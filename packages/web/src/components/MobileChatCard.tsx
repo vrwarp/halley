@@ -21,6 +21,7 @@ import { useEffect, useState, type RefObject } from 'react';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import type { BubblePos } from './MobileChatBubble.js';
 import { NewPageCard } from './NewPageCard.js';
+import { WorkingStatusBar } from './WorkingStatusBar.js';
 
 export interface MobileNotice {
   text: string;
@@ -203,13 +204,11 @@ export function MobileChatCard({
   const lastUser = lastUserIdx >= 0 ? entries[lastUserIdx]! : null;
   const turnEntries = lastUserIdx >= 0 ? entries.slice(lastUserIdx + 1) : entries;
   let lastAssistant: TranscriptEntryDto | null = null;
-  let completedToolsInTurn = 0;
   let turnPageRequest = lastUser?.pageRequest ?? null;
   for (let i = 0; i < turnEntries.length; i++) {
     const e = turnEntries[i]!;
-    if (e.role === 'tool') {
-      completedToolsInTurn += 1;
-      if (e.pageRequest) turnPageRequest = e.pageRequest;
+    if (e.role === 'tool' && e.pageRequest) {
+      turnPageRequest = e.pageRequest;
     }
     if (e.role === 'assistant' && !e.isIntermediate && e.text.trim()) {
       lastAssistant = e;
@@ -223,10 +222,6 @@ export function MobileChatCard({
   const spendPct = totalBudget > 0 ? Math.round((spend.spentTodayUsd / totalBudget) * 100) : 0;
 
   const isWorking = live.busy || Boolean(pendingSend);
-  const activeTool = live.activeTools[0];
-  const stepCount = pendingSend
-    ? 0
-    : completedToolsInTurn + (live.activeTools.length > 0 ? 1 : 0);
   const displayedUserText = pendingSend
     ? pendingSend.text
     : lastUser
@@ -373,23 +368,12 @@ export function MobileChatCard({
             )}
 
             {isWorking ? (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2 text-xs text-amber-950">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-600" />
-                  <span className="truncate font-medium">
-                    {activeTool
-                      ? `${friendlyToolLabel(activeTool.name)}…`
-                      : pendingSend
-                        ? 'Sending…'
-                        : 'Thinking…'}
-                  </span>
-                </div>
-                {stepCount > 0 && (
-                  <span className="shrink-0 rounded-full bg-white/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900 border border-amber-200/80">
-                    {stepCount} {stepCount === 1 ? 'step' : 'steps'}
-                  </span>
-                )}
-              </div>
+              <WorkingStatusBar
+                entries={entries}
+                live={live}
+                sending={Boolean(pendingSend)}
+                formatToolLabel={friendlyToolLabel}
+              />
             ) : lastAssistant ? (
               <div className="text-xs leading-relaxed text-stone-800">
                 <ChatMessageContent
