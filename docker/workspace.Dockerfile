@@ -89,6 +89,8 @@ COPY --from=build --chown=node:node /app/packages/workspace-runner/dist ./packag
 
 ENV WORKSPACES_DIR=/workspaces
 ENV SUPERVISOR_PORT=4000
+ARG HALLEY_BUILD_SHA=""
+ENV HALLEY_BUILD_SHA=${HALLEY_BUILD_SHA}
 EXPOSE 4000
 
 # The supervisor's /health requires the host Bearer token once the control plane has handshaken,

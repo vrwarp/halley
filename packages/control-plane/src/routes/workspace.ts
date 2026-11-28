@@ -1,6 +1,6 @@
 import { SyncStartRequestSchema } from '@halley/shared';
 import { readJsonObject } from '../http-body.js';
-import { ignore, orDefault } from '../log.js';
+import { ignore, logger, orDefault } from '../log.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 
 /** Registers the workspace routes (pages, changes, undo, verify, uploads, sync). */
@@ -16,6 +16,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     driver,
     convertAndBroadcastIfRevert,
     requireSessionEdit,
+    dismissedMergeReviews,
+    recordDismissedMergeReview,
   } = ctx;
   // Workspace git, undo, verify, uploads, publish
   app.get('/api/sessions/:id/routes', auth.requireAuth, async (c) => {
@@ -275,6 +277,26 @@ export function register(app: App, ctx: ControlPlaneContext) {
       };
       error?: string;
     };
+    if (data.review) {
+      const dismissedSha = dismissedMergeReviews.get(check.session.id);
+      if (!data.review.alreadyUpToDate && data.review.newBaseSha) {
+        if (dismissedSha && data.review.newBaseSha !== dismissedSha) {
+          dismissedMergeReviews.delete(check.session.id);
+        }
+      } else if (
+        dismissedSha &&
+        data.review.alreadyUpToDate &&
+        data.review.status === 'ready_for_review' &&
+        (dismissedSha === '*' || !data.review.newBaseSha || data.review.newBaseSha === dismissedSha)
+      ) {
+        data.review = {
+          ...data.review,
+          status: 'clean',
+          records: [],
+          touchedUserFiles: [],
+        } as typeof data.review;
+      }
+    }
     if (data.review?.newBaseSha && data.review.status !== 'needs_choices') {
       if (!data.review.alreadyUpToDate && data.review.kind !== 'revert') {
         db.updateSession(check.session.id, {
@@ -346,13 +368,21 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify(body),
       signal: clock.timeoutSignal(25_000),
     });
-    const data = (await orDefault(res.json(), { ok: res.ok }, 'sync undo: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
+    const data = (await orDefault(
+      res.json(),
+      res.ok ? { ok: true } : { error: 'Could not undo live update' },
+      'sync undo: runner response is not JSON',
+      { sessionId: check.session.id, status: res.status },
+      'debug',
+    )) as {
       ok?: boolean;
+      error?: string;
       changedFilesCount?: number;
       baseSha?: string;
       prevBaseSha?: string | null;
     };
     if (res.ok) {
+      dismissedMergeReviews.delete(check.session.id);
       const updates: Record<string, unknown> = {};
       if (data.baseSha) {
         updates.base_sha = data.baseSha;
@@ -381,13 +411,29 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: '{}',
       signal: clock.timeoutSignal(15_000),
     });
+    // Rolling-update compatibility: if `halley-workspace` has not been recreated to the matching
+    // build yet and lacks `/internal/sync/dismiss` (HTTP 404), record the dismissal in control-plane
+    // so "Looks good" succeeds cleanly instead of surfacing `Request failed (HTTP 404)`.
+    if (res.status === 404) {
+      const latestSession = db.getSession(check.session.id) ?? check.session;
+      recordDismissedMergeReview(check.session.id, latestSession.base_sha || '*');
+      logger.warn(
+        'sync dismiss: workspace runner lacks /internal/sync/dismiss (older halley-workspace build); recorded dismissal in control-plane',
+        { sessionId: check.session.id },
+      );
+      return c.json({ ok: true, legacyRunner: true }, 200);
+    }
     const data = await orDefault(
       res.json(),
-      { ok: res.ok },
+      res.ok ? { ok: true } : { error: 'Could not dismiss merge review' },
       'sync dismiss: runner response is not JSON',
       { sessionId: check.session.id, status: res.status },
       'debug',
     );
+    if (res.ok) {
+      const latestSession = db.getSession(check.session.id) ?? check.session;
+      recordDismissedMergeReview(check.session.id, latestSession.base_sha || '*');
+    }
     return c.json(data, res.status as 200);
   });
 

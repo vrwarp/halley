@@ -504,10 +504,12 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
     } else if (!safeEqualToken(candidate, activeHostSecret)) {
       return c.json({ error: 'Unauthorized: host secret mismatch' }, 401);
     }
+    const buildSha = (process.env.HALLEY_BUILD_SHA || '').trim() || null;
     return c.json({
       ok: true,
       protocolVersion: WORKSPACE_HOST_PROTOCOL_VERSION,
       instanceId,
+      buildSha,
     });
   });
 
@@ -523,6 +525,7 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
   });
 
   app.get('/health', async (c) => {
+    const buildSha = (process.env.HALLEY_BUILD_SHA || '').trim() || null;
     const diskUsage = await getDiskUsage();
     const activeNonWarm = [...activeSessions.values()].filter((s) => !s.isWarmStandby);
     const astroReadySessionIds: string[] = [];
@@ -547,6 +550,7 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
       ok: true,
       protocolVersion: WORKSPACE_HOST_PROTOCOL_VERSION,
       instanceId,
+      buildSha,
       activeSessionIds: activeIds,
       astroReadySessionIds,
       activeCount: activeIds.length,

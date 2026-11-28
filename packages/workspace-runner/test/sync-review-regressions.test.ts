@@ -170,6 +170,8 @@ async function setupEnv(llmReply?: () => unknown) {
     root,
     upstream,
     wsRepo,
+    stateDir,
+    runner,
     initSha,
     url,
     post,
@@ -382,5 +384,69 @@ describe('sync, conflict review & tree-mutation state machine regressions', () =
     );
     expect(ackSync.json.review.status).toBe('clean');
     expect(ackSync.json.review.alreadyUpToDate).toBe(true);
+  });
+
+  it('purges stale pre-fix merge-review.json on runner startup when touchedUserFiles were upstream-only changes', async () => {
+    const env = await setupEnv();
+    await env.runner.shutdown();
+
+    // User edits index.astro; upstream edits ci.yml and package.json
+    await fs.writeFile(path.join(env.wsRepo, 'src/pages/index.astro'), '---\n---\n<h1>Mobile Draft</h1>\n');
+    await git(env.wsRepo, 'add', '-A');
+    await git(env.wsRepo, 'commit', '-m', 'user mobile draft');
+    const preSyncSha = await git(env.wsRepo, 'rev-parse', 'HEAD');
+
+    await fs.writeFile(path.join(env.upstream, '.github/workflows/ci.yml'), 'name: CI v2\n');
+    await fs.writeFile(path.join(env.upstream, 'package.json'), '{"name":"site","version":"1.0.1"}\n');
+    await git(env.upstream, 'add', '-A');
+    await git(env.upstream, 'commit', '-m', 'ci: verify scripts');
+    await git(env.upstream, 'push', 'origin', 'main');
+    const newBaseSha = await git(env.upstream, 'rev-parse', 'HEAD');
+
+    await git(env.wsRepo, 'fetch', 'origin', 'main');
+    await git(env.wsRepo, 'merge', '--no-edit', 'origin/main');
+
+    // Write a stale pre-PR-#54 merge-review.json listing upstream-only files as touchedUserFiles
+    await fs.writeFile(
+      path.join(env.stateDir, 'merge-review.json'),
+      JSON.stringify({
+        review: {
+          mergeId: 'stale-1',
+          kind: 'publish',
+          status: 'ready_for_review',
+          preSyncSha,
+          prevBaseSha: env.initSha,
+          newBaseSha,
+          summary: 'Merged 1 live update into 2 files you edited — please review.',
+          records: [],
+          upstreamCommits: [{ sha: newBaseSha.slice(0, 7), subject: 'ci: verify scripts', author: 'Dev' }],
+          touchedUserFiles: ['.github/workflows/ci.yml', 'package.json'],
+        },
+        packs: [],
+      }),
+    );
+
+    // Boot a fresh runner on the upgraded code against the existing workspace + stateDir
+    const port2 = await freePort();
+    const rCfg2 = loadRunnerConfig({
+      HALLEY_WORKSPACE_DIR: env.wsRepo,
+      HALLEY_STATE_DIR: env.stateDir,
+      HALLEY_SESSION_ID: 'sess-1',
+      HALLEY_BASE_BRANCH: 'main',
+      HALLEY_BASE_SHA: newBaseSha,
+      HALLEY_WORKSPACE_TOKEN: 'tok-1',
+      RUNNER_PORT: String(port2),
+      RUNNER_BIND_HOST: '127.0.0.1',
+    });
+    const runner2 = await createRunner(rCfg2, {
+      createPiRuntime: () => fakePi(),
+      createAstroManager: () => fakeAstro(),
+    });
+    cleanups.push(() => runner2.shutdown());
+
+    const revRes = await fetch(`http://127.0.0.1:${port2}/internal/review`);
+    const revJson = (await revRes.json()) as { mergeReview: unknown };
+    expect(revJson.mergeReview).toBeNull();
+    await expect(fs.stat(path.join(env.stateDir, 'merge-review.json'))).rejects.toThrow();
   });
 });

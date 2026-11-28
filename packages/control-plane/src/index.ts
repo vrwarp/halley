@@ -211,6 +211,16 @@ export function createControlPlane(
     return { session: s, user };
   };
 
+  const dismissedMergeReviews = new Map<string, string>();
+  const recordDismissedMergeReview = (sessionId: string, newBaseSha: string) => {
+    dismissedMergeReviews.delete(sessionId);
+    dismissedMergeReviews.set(sessionId, newBaseSha || '*');
+    if (dismissedMergeReviews.size > 500) {
+      const oldest = dismissedMergeReviews.keys().next().value;
+      if (oldest) dismissedMergeReviews.delete(oldest);
+    }
+  };
+
   const ctx: ControlPlaneContext = {
     config,
     deps,
@@ -231,6 +241,8 @@ export function createControlPlane(
     optimizeService,
     screenshotService,
     requireSessionEdit,
+    dismissedMergeReviews,
+    recordDismissedMergeReview,
   };
 
   // Route modules, registered in the original order (Hono matches in registration order)
