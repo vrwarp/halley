@@ -80,6 +80,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   // Popover state
   let linkPopMode = 'inline'; // 'inline' | 'element'
   let imgPopMode = 'replace'; // 'replace' | 'add-block'
+  let stylePopMode = 'element'; // 'element' | 'inline'
   let moreSubmode = 'root'; // 'root' | 'add'
   let openPopover = null; // 'link' | 'image' | 'alt' | 'style' | 'more' | null
   let popoverTriggerEl = null;
@@ -272,9 +273,25 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.popover.touch [data-spacing="normal"] { display: none; }',
     '.seg-btn { flex: 1 1 auto; min-width: 0; height: 27px; border: 1px solid transparent; background: transparent; color: #A1A1AA; font-size: 11.5px; font-weight: 500; padding: 0 7px; border-radius: 5px; cursor: pointer; text-align: center; white-space: nowrap; }',
     '.popover.touch .seg-btn { height: 38px; font-size: 12.5px; border: none; border-radius: 9px; }',
-    '.seg-btn:hover { color: #F4F4F5; }',
+    '.seg-btn:hover:not(:disabled) { color: #F4F4F5; }',
+    '.seg-btn:disabled { opacity: 0.42; cursor: not-allowed; }',
     '.seg-btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.18); color: #FFFFFF; font-weight: 600; }',
     '.popover.touch .seg-btn.active { background: #2E313B; border: none; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }',
+    '.style-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }',
+    '.style-head .pop-title { margin-bottom: 0; }',
+    '.style-badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #D4D4D8; letter-spacing: 0.02em; }',
+    '.style-badge.locked { background: rgba(245,158,11,0.14); color: #FCD34D; }',
+    '.style-lock-note { font-size: 11px; color: #A1A1AA; line-height: 1.35; margin-top: 5px; }',
+    '.popover.touch [data-sg="font"] .seg-row, .popover.touch [data-sg="size"] .seg-row { flex-wrap: wrap; }',
+    '.swatch-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }',
+    '.swatch-btn { height: 28px; padding: 0 8px 0 6px; border-radius: 999px; border: 1px solid #27272A; background: #09090B; color: #D4D4D8; font-size: 11.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }',
+    '.popover.touch .swatch-btn { height: 36px; padding: 0 11px 0 8px; font-size: 12.5px; }',
+    '.swatch-btn:hover:not(:disabled) { border-color: rgba(255,255,255,0.28); color: #FFFFFF; }',
+    '.swatch-btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.45); color: #FFFFFF; font-weight: 600; }',
+    '.swatch-btn:disabled { opacity: 0.42; cursor: not-allowed; }',
+    '.swatch-dot { width: 13px; height: 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25); flex-shrink: 0; }',
+    '.swatch-btn.low-contrast { border-color: rgba(245,158,11,0.48); }',
+    '.swatch-warn { width: 6px; height: 6px; border-radius: 999px; background: #F59E0B; flex-shrink: 0; }',
     '.upload-btn { width: 100%; height: 34px; border: none; border-radius: 7px; background: #F4F4F5; color: #18181B; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; margin-bottom: 8px; }',
     '.popover.touch .upload-btn { height: 42px; font-size: 13.5px; border-radius: 12px; }',
     '.upload-btn:hover { background: #FFFFFF; }',
@@ -313,6 +330,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '        <button type="button" class="btn icon-only" data-cmd="underline" title="Underline (Cmd+U)">' + SVG.underline + '</button>',
     '        <button type="button" class="btn icon-only" data-cmd="strike" title="Strikethrough">' + SVG.strike + '</button>',
     '        <button type="button" class="btn icon-only" data-cmd="code" title="Inline code">' + SVG.code + '</button>',
+    '        <button type="button" class="btn icon-only hidden" data-cmd="inline-style" title="Font, size &amp; color" aria-label="Font, size &amp; color">' + SVG.typeAa + '</button>',
     '        <span class="sep desktop-only"></span>',
     '        <button type="button" class="btn" data-cmd="link" title="Add or edit link (Cmd+K)">' + SVG.link + '<span class="desktop-only">Link</span></button>',
     '      </span>',
@@ -324,7 +342,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '      <button type="button" class="btn hidden" data-act="link-el" title="Edit link destination">' + SVG.link + '<span class="link-el-lbl">Edit link</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-replace" title="Replace photo">' + SVG.image + '<span>Replace</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-alt" title="Edit image alt text"><span>Alt text</span></button>',
-    '      <button type="button" class="btn hidden" data-act="style" title="Alignment, photo focus & spacing">' + SVG.sliders + '<span>Style</span></button>',
+    '      <button type="button" class="btn hidden" data-act="style" title="Typography, alignment, photo focus &amp; spacing">' + SVG.sliders + '<span>Style</span></button>',
     '      <button type="button" class="btn icon-only hidden" data-act="more" title="Block actions" aria-label="Block actions">' + SVG.more + '</button>',
     '    </div>',
     '    <span class="sep desktop-only"></span>',
@@ -366,6 +384,21 @@ export function buildClientBridgeScript(previewBase: string): string {
     '<div class="popover wide style-pop">',
     '  <div class="pop-head"><div class="pop-title style-pop-title">Style</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <div class="pop-ctx-note style-ctx-note hidden"></div>',
+    '  <div class="style-group" data-sg="font">',
+    '    <div class="style-head"><div class="pop-title">Font</div><span class="style-badge hidden" data-badge="font"></span></div>',
+    '    <div class="seg-row" data-slot="font"></div>',
+    '    <div class="style-lock-note hidden" data-lock="font"></div>',
+    '  </div>',
+    '  <div class="style-group" data-sg="size">',
+    '    <div class="style-head"><div class="pop-title">Text size</div><span class="style-badge hidden" data-badge="size"></span></div>',
+    '    <div class="seg-row" data-slot="size"></div>',
+    '    <div class="style-lock-note hidden" data-lock="size"></div>',
+    '  </div>',
+    '  <div class="style-group" data-sg="color">',
+    '    <div class="style-head"><div class="pop-title">Text color</div><span class="style-badge hidden" data-badge="color"></span></div>',
+    '    <div class="swatch-row" data-slot="color"></div>',
+    '    <div class="style-lock-note hidden" data-lock="color"></div>',
+    '  </div>',
     '  <div class="style-group" data-sg="align">',
     '    <div class="pop-title">Alignment</div>',
     '    <div class="seg-row">',
@@ -476,6 +509,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   const stylePop = shadow.querySelector('.style-pop');
   const stylePopTitle = shadow.querySelector('.style-pop-title');
   const styleCtxNote = shadow.querySelector('.style-ctx-note');
+  const inlineStyleBtn = shadow.querySelector('button[data-cmd="inline-style"]');
 
   const morePop = shadow.querySelector('.more-pop');
   const moreTouchTitle = shadow.querySelector('.more-touch-title');
@@ -523,7 +557,10 @@ export function buildClientBridgeScript(previewBase: string): string {
     linkElBtn.classList.toggle('open', openPopover === 'link' && linkPopMode === 'element');
     imgReplaceBtn.classList.toggle('open', openPopover === 'image' && imgPopMode === 'replace');
     imgAltBtn.classList.toggle('open', openPopover === 'alt');
-    styleBtn.classList.toggle('open', openPopover === 'style');
+    styleBtn.classList.toggle('open', openPopover === 'style' && stylePopMode === 'element');
+    if (inlineStyleBtn) {
+      inlineStyleBtn.classList.toggle('open', openPopover === 'style' && stylePopMode === 'inline');
+    }
     moreBtn.classList.toggle('open', openPopover === 'more' || (openPopover === 'image' && imgPopMode === 'add-block'));
   }
 
@@ -1135,6 +1172,21 @@ export function buildClientBridgeScript(previewBase: string): string {
       const isActive = Boolean(anchor && findEnclosingTag(anchor, tags, activeEl));
       btn.classList.toggle('active', isActive);
     }
+    if (inlineStyleBtn) {
+      let hasInlineTypography = false;
+      if (anchor && activeEl) {
+        const inlineTarget = findEnclosingTag(anchor, ['span', 'a'], activeEl);
+        if (inlineTarget) {
+          const stCap = selInfo && selInfo.capabilities && selInfo.capabilities.style;
+          const presets = (stCap && stCap.presets) || null;
+          const state = detectInlineTypographyOnEl(inlineTarget, presets);
+          hasInlineTypography = Boolean(
+            state.font || state.fontCustom || state.textSize || state.textSizeCustom || state.textColor || state.textColorCustom
+          );
+        }
+      }
+      inlineStyleBtn.classList.toggle('active', hasInlineTypography);
+    }
   }
 
   function renderToolbar() {
@@ -1170,6 +1222,16 @@ export function buildClientBridgeScript(previewBase: string): string {
     const st = caps && caps.structural;
     const hasStruct = Boolean(st && (st.canAddAfter || st.canDuplicate || st.canMoveUp || st.canMoveDown || st.canDelete));
     const showMore = Boolean(canDirectMutate && (hasStruct || (touchLayout && showImgAlt) || (ctx && ctx.inLoopOrConditional)));
+    const presets = caps && caps.style && caps.style.presets;
+    const hasAnyInlinePreset = Boolean(
+      presets &&
+      ((presets.fonts && presets.fonts.length > 0) ||
+        (presets.textSizes && presets.textSizes.length > 0) ||
+        (presets.textColors && presets.textColors.length > 0))
+    );
+    if (inlineStyleBtn) {
+      inlineStyleBtn.classList.toggle('hidden', !(canDirectMutate && editable && hasAnyInlinePreset));
+    }
 
     formatBtn.classList.toggle('hidden', !showFormatBtn);
     linkElBtn.classList.toggle('hidden', !showLinkEl);
@@ -1561,7 +1623,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       hasHighlightedText = nextHighlighted;
       if (nextHighlighted) {
         suppressAutoFormat = false;
-        if (!touchLayout && openPopover && openPopover !== 'link') {
+        if (!touchLayout && openPopover && openPopover !== 'link' && !(openPopover === 'style' && stylePopMode === 'inline')) {
           closePopovers();
         }
       }
@@ -2572,12 +2634,514 @@ export function buildClientBridgeScript(previewBase: string): string {
     setTimeout(() => altInput.focus(), 10);
   }
 
-  function openStylePopover(triggerEl) {
+  // ---------- Curated Typography Helpers (Client Parity + Contrast + Inline Spans) ----------
+
+  const CLIENT_FONT_WEIGHT_SET = new Set([
+    'font-thin', 'font-extralight', 'font-light', 'font-normal', 'font-medium',
+    'font-semibold', 'font-bold', 'font-extrabold', 'font-black',
+    'font-stretch-ultra-condensed', 'font-stretch-extra-condensed', 'font-stretch-condensed',
+    'font-stretch-semi-condensed', 'font-stretch-normal', 'font-stretch-semi-expanded',
+    'font-stretch-expanded', 'font-stretch-extra-expanded', 'font-stretch-ultra-expanded',
+  ]);
+
+  const CLIENT_NON_COLOR_TEXT_SET = new Set([
+    'text-left', 'text-center', 'text-right', 'text-justify', 'text-start', 'text-end',
+    'text-wrap', 'text-nowrap', 'text-balance', 'text-pretty', 'text-ellipsis', 'text-clip',
+    'text-xs', 'text-sm', 'text-base', 'text-lg', 'text-xl',
+    'text-2xl', 'text-3xl', 'text-4xl', 'text-5xl', 'text-6xl', 'text-7xl', 'text-8xl', 'text-9xl',
+  ]);
+
+  const CLIENT_SIZE_SUFFIX_SET = new Set([
+    'text-xs', 'text-sm', 'text-base', 'text-lg', 'text-xl',
+    'text-2xl', 'text-3xl', 'text-4xl', 'text-5xl', 'text-6xl', 'text-7xl', 'text-8xl', 'text-9xl',
+  ]);
+
+  function splitClassTokens(raw) {
+    return String(raw || '').trim().split(/\\s+/).filter(Boolean);
+  }
+
+  function stripVariantPrefix(tok) {
+    const idx = tok.lastIndexOf(':');
+    return idx >= 0 ? tok.slice(idx + 1) : tok;
+  }
+
+  function buildPresetTokenSets(presets) {
+    const fontTokens = new Set();
+    const sizeTokens = new Set();
+    const colorTokens = new Set();
+    if (presets) {
+      const fonts = presets.fonts || [];
+      for (let i = 0; i < fonts.length; i++) {
+        splitClassTokens(fonts[i].className).forEach((t) => fontTokens.add(t));
+      }
+      const sizes = presets.textSizes || [];
+      for (let i = 0; i < sizes.length; i++) {
+        splitClassTokens(sizes[i].className).forEach((t) => sizeTokens.add(t));
+      }
+      const colors = presets.textColors || [];
+      for (let i = 0; i < colors.length; i++) {
+        splitClassTokens(colors[i].className).forEach((t) => colorTokens.add(t));
+      }
+    }
+    return { fontTokens, sizeTokens, colorTokens };
+  }
+
+  function isClientFontClass(tok, known) {
+    const base = stripVariantPrefix(tok);
+    if (known && (known.has(tok) || known.has(base))) return true;
+    if (!base.startsWith('font-')) return false;
+    if (CLIENT_FONT_WEIGHT_SET.has(base)) return false;
+    if (/^font-\\[\\d+\\]$/.test(base)) return false;
+    return /^font-[a-z][a-z0-9-]*$/.test(base);
+  }
+
+  function isClientSizeClass(tok, known) {
+    if (known && known.has(tok)) return true;
+    const base = stripVariantPrefix(tok);
+    if (CLIENT_SIZE_SUFFIX_SET.has(base)) return true;
+    if (base.startsWith('text-[') && base.endsWith(']')) {
+      const inner = base.slice(6, -1).toLowerCase();
+      return (
+        inner.startsWith('clamp(') ||
+        inner.startsWith('length:') ||
+        /^[0-9.]+(?:px|rem|em|vw|vh|ch|%)$/.test(inner)
+      );
+    }
+    return false;
+  }
+
+  function isClientColorClass(tok, known) {
+    if (known && known.has(tok)) return true;
+    const base = stripVariantPrefix(tok);
+    if (!base.startsWith('text-')) return false;
+    if (CLIENT_NON_COLOR_TEXT_SET.has(base)) return false;
+    if (isClientSizeClass(tok, null)) return false;
+    if (base.startsWith('text-[') && base.endsWith(']')) {
+      const inner = base.slice(6, -1).toLowerCase();
+      return (
+        inner.startsWith('#') ||
+        inner.startsWith('rgb(') ||
+        inner.startsWith('rgba(') ||
+        inner.startsWith('hsl(') ||
+        inner.startsWith('hsla(') ||
+        inner.startsWith('oklch(') ||
+        inner.startsWith('oklab(') ||
+        inner.startsWith('color(') ||
+        inner.startsWith('var(')
+      );
+    }
+    return /^text-[a-z][a-z0-9-]*$/.test(base.split('/')[0]);
+  }
+
+  function matchPresetId(tokens, presetsList) {
+    if (!Array.isArray(presetsList) || presetsList.length === 0) return null;
+    const set = new Set(tokens);
+    let best = null;
+    let bestLen = 0;
+    for (let i = 0; i < presetsList.length; i++) {
+      const p = presetsList[i];
+      const pTokens = splitClassTokens(p.className);
+      if (pTokens.length === 0) continue;
+      let allMatch = true;
+      for (let j = 0; j < pTokens.length; j++) {
+        if (!set.has(pTokens[j])) { allMatch = false; break; }
+      }
+      if (allMatch && pTokens.length > bestLen) {
+        best = p.id;
+        bestLen = pTokens.length;
+      }
+    }
+    return best;
+  }
+
+  function detectInlineTypographyOnEl(el, presets) {
+    const tokens = splitClassTokens(el && el.getAttribute ? el.getAttribute('class') : '');
+    const sets = buildPresetTokenSets(presets);
+    const font = matchPresetId(tokens, presets && presets.fonts);
+    const textSize = matchPresetId(tokens, presets && presets.textSizes);
+    const textColor = matchPresetId(tokens, presets && presets.textColors);
+    const fontCustom = !font && tokens.some((t) => isClientFontClass(t, sets.fontTokens));
+    const textSizeCustom = !textSize && tokens.some((t) => isClientSizeClass(t, sets.sizeTokens));
+    const textColorCustom = !textColor && tokens.some((t) => isClientColorClass(t, sets.colorTokens));
+    return { font, textSize, textColor, fontCustom, textSizeCustom, textColorCustom };
+  }
+
+  function parseCssColorToRgba(cssStr) {
+    const s = String(cssStr || '').trim();
+    if (!s || s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+    const rgbMatch = s.match(/^rgba?\\(\\s*([0-9.]+)[,\\s]+([0-9.]+)[,\\s]+([0-9.]+)(?:\\s*[,/]\\s*([0-9.]+%?))?\\s*\\)$/i);
+    if (rgbMatch) {
+      let a = 1;
+      if (rgbMatch[4] !== undefined) {
+        a = rgbMatch[4].endsWith('%') ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+      }
+      return {
+        r: Math.max(0, Math.min(255, parseFloat(rgbMatch[1]))),
+        g: Math.max(0, Math.min(255, parseFloat(rgbMatch[2]))),
+        b: Math.max(0, Math.min(255, parseFloat(rgbMatch[3]))),
+        a: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1,
+      };
+    }
+    if (s.startsWith('#')) {
+      const hex = s.slice(1);
+      if (hex.length === 3) {
+        return {
+          r: parseInt(hex[0] + hex[0], 16),
+          g: parseInt(hex[1] + hex[1], 16),
+          b: parseInt(hex[2] + hex[2], 16),
+          a: 1,
+        };
+      }
+      if (hex.length === 6 || hex.length === 8) {
+        return {
+          r: parseInt(hex.slice(0, 2), 16),
+          g: parseInt(hex.slice(2, 4), 16),
+          b: parseInt(hex.slice(4, 6), 16),
+          a: hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1,
+        };
+      }
+    }
+    try {
+      const probe = document.createElement('span');
+      probe.style.color = s;
+      probe.style.display = 'none';
+      document.body.appendChild(probe);
+      const resolved = getComputedStyle(probe).color;
+      document.body.removeChild(probe);
+      if (resolved && resolved !== s) return parseCssColorToRgba(resolved);
+    } catch (err) {
+      console.warn('[halley-dev-edit] color probe failed', err);
+    }
+    return null;
+  }
+
+  function relativeLuminance(r, g, b) {
+    const lin = (c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
+  function contrastRatio(l1, l2) {
+    const hi = Math.max(l1, l2);
+    const lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function rectsOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function estimateBackdropLuminance(el) {
+    if (!el || !el.getBoundingClientRect) return null;
+    const targetRect = el.getBoundingClientRect();
+    const layers = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const cs = getComputedStyle(cur);
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') {
+        return null;
+      }
+      // Check for overlapping media (hero <img>/<video>/<picture>) or positioned scrim siblings behind text
+      if (cur !== el && cur.children && cur.children.length > 1) {
+        for (let i = 0; i < cur.children.length; i++) {
+          const sib = cur.children[i];
+          if (sib === el || sib.contains(el)) continue;
+          const tag = sib.tagName;
+          const scs = getComputedStyle(sib);
+          const isBgMedia = tag === 'IMG' || tag === 'VIDEO' || tag === 'PICTURE' || (scs.position === 'absolute' && (scs.backgroundImage !== 'none' || sib.querySelector('img, video')));
+          if (isBgMedia) {
+            const sr = sib.getBoundingClientRect();
+            if (sr.width > 0 && sr.height > 0 && rectsOverlap(targetRect, sr)) {
+              return null;
+            }
+          }
+        }
+      }
+      const rgba = parseCssColorToRgba(cs.backgroundColor);
+      if (rgba && rgba.a > 0.01) {
+        layers.push(rgba);
+        if (rgba.a >= 0.99) break;
+      }
+      cur = cur.parentElement;
+    }
+    // Composite from bottom (white page default) to top
+    let r = 255, g = 255, b = 255;
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i];
+      const a = l.a;
+      r = l.r * a + r * (1 - a);
+      g = l.g * a + g * (1 - a);
+      b = l.b * a + b * (1 - a);
+    }
+    return relativeLuminance(r, g, b);
+  }
+
+  function computeNextInlineClassString(currentClass, update, presets) {
+    const sets = buildPresetTokenSets(presets);
+    let tokens = splitClassTokens(currentClass);
+    if (update.font !== undefined) {
+      tokens = tokens.filter((t) => !isClientFontClass(t, sets.fontTokens));
+      if (update.font) {
+        const p = (presets.fonts || []).find((x) => x.id === update.font);
+        if (p) tokens = tokens.concat(splitClassTokens(p.className));
+      }
+    }
+    if (update.textSize !== undefined) {
+      tokens = tokens.filter((t) => !isClientSizeClass(t, sets.sizeTokens));
+      if (update.textSize) {
+        const p = (presets.textSizes || []).find((x) => x.id === update.textSize);
+        if (p) tokens = tokens.concat(splitClassTokens(p.className));
+      }
+    }
+    if (update.textColor !== undefined) {
+      tokens = tokens.filter((t) => !isClientColorClass(t, sets.colorTokens));
+      if (update.textColor) {
+        const p = (presets.textColors || []).find((x) => x.id === update.textColor);
+        if (p) tokens = tokens.concat(splitClassTokens(p.className));
+      }
+    }
+    return tokens.join(' ').trim();
+  }
+
+  function applyClassesToInlineEl(el, update, presets) {
+    const nextCls = computeNextInlineClassString(el.getAttribute('class') || '', update, presets);
+    if (nextCls) {
+      el.setAttribute('class', nextCls);
+    } else {
+      el.removeAttribute('class');
+    }
+    if (el.tagName.toLowerCase() === 'span' && !hasCustomInlineAttrs(el)) {
+      unwrapNode(el);
+      return null;
+    }
+    return el;
+  }
+
+  function stripManagedFromNestedSpans(frag, update, presets) {
+    if (!frag || !frag.querySelectorAll) return;
+    const nested = Array.from(frag.querySelectorAll('span'));
+    const clearUpdate = {};
+    if (update.font !== undefined) clearUpdate.font = null;
+    if (update.textSize !== undefined) clearUpdate.textSize = null;
+    if (update.textColor !== undefined) clearUpdate.textColor = null;
+    for (let i = 0; i < nested.length; i++) {
+      const node = nested[i];
+      const nextCls = computeNextInlineClassString(node.getAttribute('class') || '', clearUpdate, presets);
+      if (nextCls) node.setAttribute('class', nextCls);
+      else node.removeAttribute('class');
+      if (!hasCustomInlineAttrs(node) && node.parentNode) {
+        const parent = node.parentNode;
+        while (node.firstChild) parent.insertBefore(node.firstChild, node);
+        parent.removeChild(node);
+      }
+    }
+  }
+
+  function mergeAdjacentIdenticalSpans(spanEl) {
+    if (!spanEl || !spanEl.parentNode || spanEl.tagName.toLowerCase() !== 'span') return spanEl;
+    const cls = spanEl.getAttribute('class') || '';
+    const prev = spanEl.previousSibling;
+    if (prev && prev.nodeType === 1 && prev.tagName.toLowerCase() === 'span' && (prev.getAttribute('class') || '') === cls) {
+      while (spanEl.firstChild) prev.appendChild(spanEl.firstChild);
+      spanEl.parentNode.removeChild(spanEl);
+      spanEl = prev;
+    }
+    const next = spanEl.nextSibling;
+    if (next && next.nodeType === 1 && next.tagName.toLowerCase() === 'span' && (next.getAttribute('class') || '') === cls) {
+      while (next.firstChild) spanEl.appendChild(next.firstChild);
+      next.parentNode.removeChild(next);
+    }
+    spanEl.normalize();
+    return spanEl;
+  }
+
+  function applyInlineTypography(update) {
+    if (!activeEl) return;
+    const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
+    const presets = (st && st.presets) || null;
+    if (!presets) return;
+    activeEl.focus();
+    const range = restoreSelection() || (window.getSelection() && window.getSelection().rangeCount ? window.getSelection().getRangeAt(0) : null);
+    if (!range || !activeEl.contains(range.commonAncestorContainer)) return;
+
+    const existingSpan = findEnclosingTag(range.commonAncestorContainer, ['span'], activeEl);
+    const existingLink = findEnclosingTag(range.commonAncestorContainer, ['a'], activeEl);
+
+    if (range.collapsed) {
+      if (existingSpan) {
+        applyClassesToInlineEl(existingSpan, update, presets);
+      } else if (existingLink) {
+        applyClassesToInlineEl(existingLink, update, presets);
+      } else {
+        showToast('Highlight text to style specific words');
+        return;
+      }
+      syncActiveFormatButtons();
+      void refreshStylesheets(selMeta && selMeta.file);
+      return;
+    }
+
+    if (existingLink && range.toString() === existingLink.textContent) {
+      applyClassesToInlineEl(existingLink, update, presets);
+      syncActiveFormatButtons();
+      void refreshStylesheets(selMeta && selMeta.file);
+      return;
+    }
+
+    if (existingSpan && range.toString() === existingSpan.textContent) {
+      const updated = applyClassesToInlineEl(existingSpan, update, presets);
+      if (updated) {
+        const merged = mergeAdjacentIdenticalSpans(updated);
+        const nr = document.createRange();
+        nr.selectNodeContents(merged);
+        const sel = window.getSelection();
+        if (sel) { sel.removeAllRanges(); sel.addRange(nr); }
+        savedRange = nr.cloneRange();
+      }
+      syncActiveFormatButtons();
+      void refreshStylesheets(selMeta && selMeta.file);
+      return;
+    }
+
+    if (existingSpan) {
+      // Partial selection inside an existing styled <span>: split into [before][mid][after]
+      const parent = existingSpan.parentNode;
+      if (!parent) return;
+      const beforeRange = document.createRange();
+      beforeRange.setStart(existingSpan, 0);
+      beforeRange.setEnd(range.startContainer, range.startOffset);
+      const afterRange = document.createRange();
+      afterRange.setStart(range.endContainer, range.endOffset);
+      afterRange.setEnd(existingSpan, existingSpan.childNodes.length);
+
+      const beforeFrag = beforeRange.extractContents();
+      const midFrag = range.extractContents();
+      const afterFrag = afterRange.extractContents();
+      stripManagedFromNestedSpans(midFrag, update, presets);
+
+      if (beforeFrag.textContent.length > 0 || (beforeFrag.querySelector && beforeFrag.querySelector('br'))) {
+        const beforeEl = cloneFormatShell(existingSpan);
+        beforeEl.appendChild(beforeFrag);
+        parent.insertBefore(beforeEl, existingSpan);
+      }
+
+      const nextMidCls = computeNextInlineClassString(existingSpan.getAttribute('class') || '', update, presets);
+      let focusStart = null;
+      let focusEnd = null;
+      if (nextMidCls) {
+        const midEl = cloneFormatShell(existingSpan);
+        midEl.setAttribute('class', nextMidCls);
+        midEl.appendChild(midFrag);
+        parent.insertBefore(midEl, existingSpan);
+        focusStart = midEl;
+        focusEnd = midEl;
+      } else {
+        focusStart = midFrag.firstChild;
+        focusEnd = midFrag.lastChild;
+        parent.insertBefore(midFrag, existingSpan);
+      }
+
+      if (afterFrag.textContent.length > 0 || (afterFrag.querySelector && afterFrag.querySelector('br'))) {
+        const afterEl = cloneFormatShell(existingSpan);
+        afterEl.appendChild(afterFrag);
+        parent.insertBefore(afterEl, existingSpan);
+      }
+      parent.removeChild(existingSpan);
+
+      if (focusStart && focusEnd) {
+        const nextR = document.createRange();
+        if (focusStart === focusEnd && focusStart.nodeType === 1) {
+          nextR.selectNodeContents(focusStart);
+        } else {
+          nextR.setStartBefore(focusStart);
+          nextR.setEndAfter(focusEnd);
+        }
+        const sel = window.getSelection();
+        if (sel) { sel.removeAllRanges(); sel.addRange(nextR); }
+        savedRange = nextR.cloneRange();
+      }
+      syncActiveFormatButtons();
+      void refreshStylesheets(selMeta && selMeta.file);
+      return;
+    }
+
+    // Plain selection not enclosed by an existing styled <span>
+    const nextCls = computeNextInlineClassString('', update, presets);
+    const frag = range.extractContents();
+    stripManagedFromNestedSpans(frag, update, presets);
+    if (!nextCls) {
+      const first = frag.firstChild;
+      const last = frag.lastChild;
+      range.insertNode(frag);
+      if (first && last) {
+        const nr = document.createRange();
+        nr.setStartBefore(first);
+        nr.setEndAfter(last);
+        const sel = window.getSelection();
+        if (sel) { sel.removeAllRanges(); sel.addRange(nr); }
+        savedRange = nr.cloneRange();
+      }
+      syncActiveFormatButtons();
+      return;
+    }
+
+    const wrapper = document.createElement('span');
+    copyAstroCid(activeEl, wrapper);
+    wrapper.setAttribute('class', nextCls);
+    wrapper.appendChild(frag);
+    wrapper.normalize();
+    range.insertNode(wrapper);
+    const merged = mergeAdjacentIdenticalSpans(wrapper);
+
+    const nextRange = document.createRange();
+    nextRange.selectNodeContents(merged);
+    const sel = window.getSelection();
+    if (sel) { sel.removeAllRanges(); sel.addRange(nextRange); }
+    savedRange = nextRange.cloneRange();
+    syncActiveFormatButtons();
+    void refreshStylesheets(selMeta && selMeta.file);
+  }
+
+  function renderStyleGroupBadgeAndLock(groupKey, isCustom, isLocked) {
+    const badge = stylePop.querySelector('[data-badge="' + groupKey + '"]');
+    const lockNote = stylePop.querySelector('[data-lock="' + groupKey + '"]');
+    if (badge) {
+      if (isLocked) {
+        badge.textContent = 'Locked';
+        badge.classList.add('locked');
+        badge.classList.remove('hidden');
+      } else if (isCustom) {
+        badge.textContent = 'Custom';
+        badge.classList.remove('locked');
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+    if (lockNote) {
+      if (isLocked) {
+        lockNote.textContent = 'Controlled by custom CSS — Ask Halley to update';
+        lockNote.classList.remove('hidden');
+      } else {
+        lockNote.classList.add('hidden');
+      }
+    }
+  }
+
+  function openStylePopover(triggerEl, modeKind) {
     const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
     const ctx = (selInfo && selInfo.context) || null;
-    if (!st || !st.canEdit) return;
-    setSheetTitle(stylePopTitle, 'Style');
-    if (ctx && ctx.inLoopOrConditional) {
+    const isInline = modeKind === 'inline';
+    if (!st) return;
+    if (!isInline && !st.canEdit) return;
+    stylePopMode = isInline ? 'inline' : 'element';
+
+    setSheetTitle(stylePopTitle, isInline ? 'Text style' : 'Style');
+    if (isInline) {
+      styleCtxNote.classList.add('hidden');
+    } else if (ctx && ctx.inLoopOrConditional) {
       styleCtxNote.textContent = 'Applies across all items in this repeated list';
       styleCtxNote.classList.remove('hidden');
     } else if (ctx && ctx.isSharedFile) {
@@ -2587,21 +3151,157 @@ export function buildClientBridgeScript(previewBase: string): string {
       styleCtxNote.classList.add('hidden');
     }
 
-    stylePop.querySelector('[data-sg="align"]').style.display = st.supportsAlign ? '' : 'none';
-    stylePop.querySelector('[data-sg="focal"]').style.display = st.supportsFocal ? '' : 'none';
-    stylePop.querySelector('[data-sg="spacing"]').style.display = st.supportsSpacing ? '' : 'none';
-    const alignBtns = stylePop.querySelectorAll('[data-align]');
-    for (let i = 0; i < alignBtns.length; i++) {
-      alignBtns[i].classList.toggle('active', alignBtns[i].getAttribute('data-align') === st.align);
+    const presets = st.presets || { fonts: [], textSizes: [], textColors: [] };
+    let activeFont = st.font || null;
+    let activeSize = st.textSize || null;
+    let activeColor = st.textColor || null;
+    let fontCustom = Boolean(st.fontCustom);
+    let sizeCustom = Boolean(st.textSizeCustom);
+    let colorCustom = Boolean(st.textColorCustom);
+
+    if (isInline && activeEl) {
+      const sel = window.getSelection();
+      const anchor = (sel && sel.rangeCount && activeEl.contains(sel.anchorNode))
+        ? sel.anchorNode
+        : (savedRange && activeEl.contains(savedRange.commonAncestorContainer) ? savedRange.commonAncestorContainer : null);
+      const inlineTarget = anchor ? findEnclosingTag(anchor, ['span', 'a'], activeEl) : null;
+      if (inlineTarget) {
+        const inlineState = detectInlineTypographyOnEl(inlineTarget, presets);
+        activeFont = inlineState.font;
+        activeSize = inlineState.textSize;
+        activeColor = inlineState.textColor;
+        fontCustom = inlineState.fontCustom;
+        sizeCustom = inlineState.textSizeCustom;
+        colorCustom = inlineState.textColorCustom;
+      } else {
+        activeFont = null;
+        activeSize = null;
+        activeColor = null;
+        fontCustom = false;
+        sizeCustom = false;
+        colorCustom = false;
+      }
     }
-    const focalBtns = stylePop.querySelectorAll('[data-focal]');
-    for (let i = 0; i < focalBtns.length; i++) {
-      focalBtns[i].classList.toggle('active', focalBtns[i].getAttribute('data-focal') === st.objectPosition);
+
+    const fontGroup = stylePop.querySelector('[data-sg="font"]');
+    const sizeGroup = stylePop.querySelector('[data-sg="size"]');
+    const colorGroup = stylePop.querySelector('[data-sg="color"]');
+    const fontSlot = stylePop.querySelector('[data-slot="font"]');
+    const sizeSlot = stylePop.querySelector('[data-slot="size"]');
+    const colorSlot = stylePop.querySelector('[data-slot="color"]');
+
+    const showFont = Boolean((isInline || st.supportsFont) && presets.fonts && presets.fonts.length > 0);
+    const showSize = Boolean((isInline || st.supportsSize) && presets.textSizes && presets.textSizes.length > 0);
+    const showColor = Boolean((isInline || st.supportsColor) && presets.textColors && presets.textColors.length > 0);
+
+    fontGroup.style.display = showFont ? '' : 'none';
+    if (showFont) {
+      fontSlot.innerHTML = '';
+      const defBtn = document.createElement('button');
+      defBtn.type = 'button';
+      defBtn.className = 'seg-btn' + (!activeFont && !fontCustom ? ' active' : '');
+      defBtn.setAttribute('data-font', '');
+      defBtn.textContent = 'Default';
+      defBtn.disabled = Boolean(st.fontLocked);
+      fontSlot.appendChild(defBtn);
+      for (let i = 0; i < presets.fonts.length; i++) {
+        const fp = presets.fonts[i];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'seg-btn' + (activeFont === fp.id ? ' active' : '');
+        b.setAttribute('data-font', fp.id);
+        b.textContent = fp.label;
+        if (fp.cssFamily) b.style.fontFamily = fp.cssFamily;
+        b.disabled = Boolean(st.fontLocked);
+        fontSlot.appendChild(b);
+      }
+      renderStyleGroupBadgeAndLock('font', fontCustom, Boolean(st.fontLocked));
     }
-    const spacingBtns = stylePop.querySelectorAll('[data-spacing]');
-    for (let i = 0; i < spacingBtns.length; i++) {
-      const val = spacingBtns[i].getAttribute('data-spacing') || null;
-      spacingBtns[i].classList.toggle('active', val === st.spacing);
+
+    sizeGroup.style.display = showSize ? '' : 'none';
+    if (showSize) {
+      sizeSlot.innerHTML = '';
+      const defBtn = document.createElement('button');
+      defBtn.type = 'button';
+      defBtn.className = 'seg-btn' + (!activeSize && !sizeCustom ? ' active' : '');
+      defBtn.setAttribute('data-size', '');
+      defBtn.textContent = 'Default';
+      defBtn.disabled = Boolean(st.textSizeLocked);
+      sizeSlot.appendChild(defBtn);
+      for (let i = 0; i < presets.textSizes.length; i++) {
+        const sp = presets.textSizes[i];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'seg-btn' + (activeSize === sp.id ? ' active' : '');
+        b.setAttribute('data-size', sp.id);
+        b.textContent = sp.label;
+        b.disabled = Boolean(st.textSizeLocked);
+        sizeSlot.appendChild(b);
+      }
+      renderStyleGroupBadgeAndLock('size', sizeCustom, Boolean(st.textSizeLocked));
+    }
+
+    colorGroup.style.display = showColor ? '' : 'none';
+    if (showColor) {
+      colorSlot.innerHTML = '';
+      const backdropLum = selEl ? estimateBackdropLuminance(selEl) : null;
+      const defBtn = document.createElement('button');
+      defBtn.type = 'button';
+      defBtn.className = 'swatch-btn' + (!activeColor && !colorCustom ? ' active' : '');
+      defBtn.setAttribute('data-color', '');
+      defBtn.textContent = 'Default';
+      defBtn.disabled = Boolean(st.textColorLocked);
+      colorSlot.appendChild(defBtn);
+      for (let i = 0; i < presets.textColors.length; i++) {
+        const cp = presets.textColors[i];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch-btn' + (activeColor === cp.id ? ' active' : '');
+        b.setAttribute('data-color', cp.id);
+        b.disabled = Boolean(st.textColorLocked);
+        const dot = document.createElement('span');
+        dot.className = 'swatch-dot';
+        dot.style.backgroundColor = cp.swatch;
+        const lbl = document.createElement('span');
+        lbl.textContent = cp.label;
+        b.appendChild(dot);
+        b.appendChild(lbl);
+        if (backdropLum !== null) {
+          const rgba = parseCssColorToRgba(cp.swatch);
+          if (rgba && rgba.a > 0.5) {
+            const lum = relativeLuminance(rgba.r, rgba.g, rgba.b);
+            if (contrastRatio(lum, backdropLum) < 3) {
+              b.classList.add('low-contrast');
+              b.title = cp.label + ' — low contrast against this background';
+              const warn = document.createElement('span');
+              warn.className = 'swatch-warn';
+              warn.setAttribute('aria-hidden', 'true');
+              b.appendChild(warn);
+            }
+          }
+        }
+        colorSlot.appendChild(b);
+      }
+      renderStyleGroupBadgeAndLock('color', colorCustom, Boolean(st.textColorLocked));
+    }
+
+    stylePop.querySelector('[data-sg="align"]').style.display = (!isInline && st.supportsAlign) ? '' : 'none';
+    stylePop.querySelector('[data-sg="focal"]').style.display = (!isInline && st.supportsFocal) ? '' : 'none';
+    stylePop.querySelector('[data-sg="spacing"]').style.display = (!isInline && st.supportsSpacing) ? '' : 'none';
+    if (!isInline) {
+      const alignBtns = stylePop.querySelectorAll('[data-align]');
+      for (let i = 0; i < alignBtns.length; i++) {
+        alignBtns[i].classList.toggle('active', alignBtns[i].getAttribute('data-align') === st.align);
+      }
+      const focalBtns = stylePop.querySelectorAll('[data-focal]');
+      for (let i = 0; i < focalBtns.length; i++) {
+        focalBtns[i].classList.toggle('active', focalBtns[i].getAttribute('data-focal') === st.objectPosition);
+      }
+      const spacingBtns = stylePop.querySelectorAll('[data-spacing]');
+      for (let i = 0; i < spacingBtns.length; i++) {
+        const val = spacingBtns[i].getAttribute('data-spacing') || null;
+        spacingBtns[i].classList.toggle('active', val === st.spacing);
+      }
     }
     showPopover('style', triggerEl);
   }
@@ -2698,8 +3398,8 @@ export function buildClientBridgeScript(previewBase: string): string {
       if (openPopover === 'alt') closePopovers();
       else openAltPopover(imgAltBtn);
     } else if (which === 'style') {
-      if (openPopover === 'style') closePopovers();
-      else openStylePopover(styleBtn);
+      if (openPopover === 'style' && stylePopMode === 'element') closePopovers();
+      else openStylePopover(styleBtn, 'element');
     } else if (which === 'more') {
       if (openPopover === 'more') closePopovers();
       else openMorePopover(moreBtn);
@@ -2730,7 +3430,10 @@ export function buildClientBridgeScript(previewBase: string): string {
     else if (cmd === 'underline') toggleInlineTag('u');
     else if (cmd === 'strike') toggleInlineTag('s', ['del', 'strike']);
     else if (cmd === 'code') toggleInlineTag('code');
-    else if (cmd === 'link') void openLinkPopover('inline', btn);
+    else if (cmd === 'inline-style') {
+      if (openPopover === 'style' && stylePopMode === 'inline') closePopovers();
+      else openStylePopover(btn, 'inline');
+    } else if (cmd === 'link') void openLinkPopover('inline', btn);
   });
 
   linkInput.addEventListener('input', () => renderRoutes(linkInput.value));
@@ -2777,11 +3480,38 @@ export function buildClientBridgeScript(previewBase: string): string {
   shadow.querySelector('[data-alt="cancel"]').addEventListener('click', () => closePopovers());
 
   stylePop.addEventListener('click', (e) => {
-    const btn = e.target.closest && e.target.closest('button.seg-btn');
-    if (!btn) return;
+    const btn = e.target.closest && e.target.closest('button.seg-btn, button.swatch-btn');
+    if (!btn || btn.disabled) return;
     const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
     if (!st) return;
-    if (btn.hasAttribute('data-align')) {
+    if (btn.hasAttribute('data-font')) {
+      const raw = btn.getAttribute('data-font');
+      const nextVal = raw ? raw : null;
+      closePopovers();
+      if (stylePopMode === 'inline') {
+        applyInlineTypography({ font: nextVal });
+      } else {
+        void runMutation({ kind: 'set-style', font: nextVal });
+      }
+    } else if (btn.hasAttribute('data-size')) {
+      const raw = btn.getAttribute('data-size');
+      const nextVal = raw ? raw : null;
+      closePopovers();
+      if (stylePopMode === 'inline') {
+        applyInlineTypography({ textSize: nextVal });
+      } else {
+        void runMutation({ kind: 'set-style', textSize: nextVal });
+      }
+    } else if (btn.hasAttribute('data-color')) {
+      const raw = btn.getAttribute('data-color');
+      const nextVal = raw ? raw : null;
+      closePopovers();
+      if (stylePopMode === 'inline') {
+        applyInlineTypography({ textColor: nextVal });
+      } else {
+        void runMutation({ kind: 'set-style', textColor: nextVal });
+      }
+    } else if (btn.hasAttribute('data-align')) {
       const val = btn.getAttribute('data-align');
       closePopovers();
       void runMutation({ kind: 'set-style', align: st.align === val ? null : val });
@@ -2917,6 +3647,9 @@ export function buildClientBridgeScript(previewBase: string): string {
         if (peers[i] !== el) {
           peers[i].innerHTML = newHtml;
         }
+      }
+      if (newHtml.includes('class=')) {
+        await refreshStylesheets(meta.file);
       }
       if (data.newHash) {
         expectedHash = data.newHash;
