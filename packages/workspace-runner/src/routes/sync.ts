@@ -105,13 +105,12 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         autoSyncOnly?: boolean;
         autoApplyCleanOnly?: boolean;
         skipFetch?: boolean;
+        acknowledgeReviewed?: boolean;
       };
       const baseBranch = body.baseBranch || BASE_BRANCH;
       const kind = body.kind ?? 'sync';
       const baseRef = `origin/${baseBranch}`;
 
-      // If we already deferred an LLM conflict pass from PublishModal open (`autoApplyCleanOnly: true`)
-      // and now the user clicked Publish/Resolve (`!autoApplyCleanOnly && !autoSyncOnly`), run the LLM pass on those virtual packs!
       const vres = await virtualMergeWithBase(REPO_ROOT, {
         baseBranch,
         identity: gitIdentity,
@@ -124,14 +123,46 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       }
 
       if (vres.status === 'clean' && vres.alreadyUpToDate) {
-        if (ctx.activeMergeState && ctx.activeMergeState.newBaseSha === vres.newBaseSha) {
-          return c.json({
-            review: {
-              ...ctx.activeMergeState,
-              alreadyUpToDate: true,
-            },
-          });
+        if (
+          ctx.activeMergeState?.kind !== 'revert' &&
+          vres.newBaseSha &&
+          ctx.baseSha !== vres.newBaseSha
+        ) {
+          ctx.baseSha = vres.newBaseSha;
+          await saveMetaLogged('heal baseSha');
         }
+
+        if (ctx.activeMergeState) {
+          if (ctx.activeMergeState.status === 'needs_choices') {
+            return c.json({
+              review: {
+                ...ctx.activeMergeState,
+                alreadyUpToDate: true,
+              },
+            });
+          }
+          if (
+            ctx.activeMergeState.status === 'ready_for_review' &&
+            (ctx.activeMergeState.newBaseSha === vres.newBaseSha ||
+              ctx.activeMergeState.kind === 'revert')
+          ) {
+            if (body.acknowledgeReviewed) {
+              ctx.activeMergeState = null;
+              ctx.activeConflictPacks.clear();
+              ctx.activeVirtualTreeSha = undefined;
+              ctx.activeMergeNeedsLlmPass = false;
+              await persistMergeReviewState();
+            } else {
+              return c.json({
+                review: {
+                  ...ctx.activeMergeState,
+                  alreadyUpToDate: true,
+                },
+              });
+            }
+          }
+        }
+
         const review: MergeReviewStateDto = {
           mergeId: randomUUID(),
           kind,
@@ -153,12 +184,18 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       const upstreamCommits = await getUpstreamCommits(REPO_ROOT, vres.prevBaseSha, baseRef);
 
       if (vres.status === 'clean') {
-        const userChanged = (await getGitChanges(REPO_ROOT, vres.prevBaseSha)).map((ch) => ch.path);
+        // Diff pre-merge user commits (prevBaseSha..preSyncSha) rather than the post-merge working
+        // tree, which already contains all upstream commits and would falsely flag upstream files.
+        const userChanged = (
+          await runLockedGit(REPO_ROOT, ['diff', '--name-only', `${vres.prevBaseSha}..${vres.preSyncSha}`])
+        ).stdout
+          .split(/\r?\n/)
+          .filter((f) => Boolean(f) && f !== '.github' && !f.startsWith('.github/'));
         const upstreamChanged = (
           await runLockedGit(REPO_ROOT, ['diff', '--name-only', `${vres.prevBaseSha}..${baseRef}`])
         ).stdout
           .split(/\r?\n/)
-          .filter(Boolean);
+          .filter((f) => Boolean(f) && f !== '.github' && !f.startsWith('.github/'));
         const overlap = userChanged.filter((f) => upstreamChanged.includes(f));
 
         const summary =
@@ -182,7 +219,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           upstreamCommits,
           touchedUserFiles: overlap,
         };
-        ctx.activeMergeState = review;
+        ctx.activeMergeState = overlap.length > 0 ? review : null;
         ctx.activeConflictPacks.clear();
         ctx.activeVirtualTreeSha = undefined;
         ctx.activeMergeNeedsLlmPass = false;
@@ -219,12 +256,12 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         } else if (body.autoSyncOnly) {
           needsAi = true;
         } else if (body.autoApplyCleanOnly) {
-          // PublishModal open preflight: $0 cost, zero disk mutation, build clear choice card until Publish/Resolve
+          // PublishModal open preflight: $0 cost, zero disk mutation, build clear choice card until Combine/Choose
           needsAi = true;
           records.push(
             buildContradictionRecord(pack, {
               explanation:
-                'Both your draft and the live site changed this section. Click Publish to combine automatically, or pick a version below.',
+                'Both your draft and the live site changed this section. Click "Combine automatically" to merge both changes, or pick a version below.',
               modelUsed: 'deferred',
             }),
           );
@@ -388,7 +425,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
             identity: gitIdentity,
             commitMessage:
               ctx.activeMergeState.kind === 'revert'
-                ? 'halley-checkpoint: Undo published edit (resolved conflicts)'
+                ? `halley-checkpoint: Undo published edit (resolved conflicts)\n\nCo-authored-by: ${gitIdentity.editorName} <${gitIdentity.editorEmail}>`
                 : undefined,
             intentKind: ctx.activeMergeState.kind === 'revert' ? 'revert' : 'sync',
           });
@@ -444,15 +481,22 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     const body = (await readJsonBodyOrEmpty(c)) as { targetSha?: string };
     const targetSha = body.targetSha || ctx.activeMergeState?.preSyncSha;
     if (!targetSha) return c.json({ error: 'No pre-sync snapshot to restore' }, 400);
-    // If the conflict was purely virtual (`needs_choices`), HEAD wasn't even moved unless the user edited later!
-    if (ctx.activeMergeState?.status !== 'needs_choices' || body.targetSha) {
+    const wasVirtualNeedsChoices = ctx.activeMergeState?.status === 'needs_choices';
+    const wasRevert = ctx.activeMergeState?.kind === 'revert';
+    const currentHead = (await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD'])).stdout.trim();
+    // If the conflict was purely virtual (`needs_choices`), HEAD wasn't moved unless the user edited later
+    if (!wasVirtualNeedsChoices || (currentHead && currentHead !== targetSha)) {
       const ok = await resetToRef(REPO_ROOT, targetSha, gitIdentity);
       if (!ok) return c.json({ error: 'Failed to undo update' }, 500);
       ctx.editUndoStack.clear();
-      if (ctx.activeMergeState?.prevBaseSha) {
-        ctx.baseSha = ctx.activeMergeState.prevBaseSha;
-        await saveMetaLogged('state change');
-      }
+    }
+    if (!wasVirtualNeedsChoices && !wasRevert && ctx.activeMergeState?.prevBaseSha) {
+      ctx.baseSha = ctx.activeMergeState.prevBaseSha;
+      ctx.prevBaseSha = '';
+      await saveMetaLogged('state change');
+    } else if (wasVirtualNeedsChoices && !wasRevert && !ctx.baseSha && ctx.activeMergeState?.prevBaseSha) {
+      ctx.baseSha = ctx.activeMergeState.prevBaseSha;
+      await saveMetaLogged('state change');
     }
     ctx.activeMergeState = null;
     ctx.activeConflictPacks.clear();
@@ -461,7 +505,25 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     await persistMergeReviewState();
     await syncPageRequestsLogged('after git operation');
     const changes = await changesOrEmpty();
-    return c.json({ ok: true, changedFilesCount: changes.length });
+    return c.json({
+      ok: true,
+      changedFilesCount: changes.length,
+      baseSha: ctx.baseSha,
+      prevBaseSha: ctx.prevBaseSha || null,
+    });
+  });
+
+  app.post('/internal/sync/dismiss', async (c) => {
+    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.activeMergeState?.status === 'needs_choices') {
+      return c.json({ error: 'Resolve pending conflict choices before dismissing' }, 409);
+    }
+    ctx.activeMergeState = null;
+    ctx.activeConflictPacks.clear();
+    ctx.activeVirtualTreeSha = undefined;
+    ctx.activeMergeNeedsLlmPass = false;
+    await persistMergeReviewState();
+    return c.json({ ok: true });
   });
 
   app.post('/internal/sync/estimate-escalation', async (c) => {
@@ -585,7 +647,12 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     for (const pick of body.picks) {
       if (pick.use !== 'advanced') continue;
       const adv = ctx.activeMergeState.advancedAttempt.records.find((r) => r.path === pick.path);
-      if (!adv?.resolvedContent) continue;
+      if (!adv?.resolvedContent) {
+        return c.json(
+          { error: `Advanced result for ${pick.path} requires a manual choice and cannot be applied automatically.` },
+          400,
+        );
+      }
       const applied = await applyResolvedFile(REPO_ROOT, adv.path, adv.resolvedContent);
       if (!applied.ok) return c.json({ error: applied.error }, 400);
       const orig = ctx.activeMergeState.records.find((r) => r.path === adv.path);
@@ -597,6 +664,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         orig.status = 'chosen';
       }
     }
+    delete ctx.activeMergeState.advancedAttempt;
     const ckpt = await createCheckpoint(
       REPO_ROOT,
       'Applied Advanced merge improvements',
@@ -685,34 +753,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
               intentKind: 'revert',
             });
             if (committed.ok) {
-              // Convert commit to single-parent checkpoint on HEAD so history stays linear
-              const treeSha = (
-                await runLockedGit(REPO_ROOT, ['rev-parse', `${committed.mergeCommitSha}^{tree}`])
-              ).stdout.trim();
-              const linearRes = await runLockedGit(
-                REPO_ROOT,
-                [
-                  'commit-tree',
-                  treeSha,
-                  '-p',
-                  headSha,
-                  '-m',
-                  `halley-checkpoint: Undo published edit (${targetShas.map((s) => s.slice(0, 7)).join(', ')})\n\nCo-authored-by: ${gitIdentity.editorName} <${gitIdentity.editorEmail}>`,
-                ],
-                {
-                  GIT_AUTHOR_NAME: gitIdentity.botName,
-                  GIT_AUTHOR_EMAIL: gitIdentity.botEmail,
-                  GIT_COMMITTER_NAME: gitIdentity.botName,
-                  GIT_COMMITTER_EMAIL: gitIdentity.botEmail,
-                },
-              );
-              const linearSha = linearRes.stdout.trim();
-              if (linearRes.code === 0 && /^[0-9a-f]{40}$/i.test(linearSha)) {
-                await runLockedGit(REPO_ROOT, ['update-ref', 'HEAD', linearSha]);
-                result.revertCheckpointSha = linearSha;
-              } else {
-                result.revertCheckpointSha = committed.mergeCommitSha;
-              }
+              result.revertCheckpointSha = committed.mergeCommitSha;
               resolvedAndCommitted = true;
               ctx.activeVirtualTreeSha = undefined;
             }

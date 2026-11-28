@@ -468,10 +468,10 @@ export async function mutateAstroElement(
     return { ok: false, code: 400, error: 'Only .astro files can be edited directly' };
   }
 
-  const urlHelperAbs = await resolveUrlHelperAbs(input.repoRoot);
-  const hasUrlHelperFile = Boolean(urlHelperAbs);
-
   return input.fileLock.withLock(input.relFile, async () => {
+    const urlHelperAbs = await resolveUrlHelperAbs(input.repoRoot);
+    const hasUrlHelperFile = Boolean(urlHelperAbs);
+
     let source: string;
     try {
       source = await fs.readFile(absPath, 'utf8');

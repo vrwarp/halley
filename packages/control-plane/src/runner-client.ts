@@ -133,6 +133,7 @@ export const ExcludePathsResponseSchema = z
 
 const SyncReviewSchema = z
   .object({
+    kind: z.enum(['sync', 'publish', 'revert']).optional(),
     status: z.enum(['clean', 'applied', 'ready_for_review', 'needs_choices']),
     alreadyUpToDate: z.boolean().optional(),
     newBaseSha: z.string().optional(),

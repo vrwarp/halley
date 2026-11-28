@@ -1306,9 +1306,13 @@ export async function commitVirtualMergeResolution(
       const id = normalizeGitIdentity(opts.identity);
       const msg =
         opts.commitMessage || `halley-sync: Updated from live site (${opts.newBaseSha.slice(0, 7)})`;
+      const parentArgs =
+        opts.intentKind === 'revert'
+          ? ['-p', currentHeadSha]
+          : ['-p', currentHeadSha, '-p', opts.newBaseSha];
       const commitRes = await gitUnlocked(
         repoRoot,
-        ['commit-tree', finalTreeSha, '-p', currentHeadSha, '-p', opts.newBaseSha, '-m', msg],
+        ['commit-tree', finalTreeSha, ...parentArgs, '-m', msg],
         {
           GIT_AUTHOR_NAME: id.botName,
           GIT_AUTHOR_EMAIL: id.botEmail,

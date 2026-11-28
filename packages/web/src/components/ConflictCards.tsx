@@ -8,13 +8,15 @@ interface Props {
   review: MergeReviewStateDto;
   onUpdated: (review: MergeReviewStateDto) => void;
   onUndone?: () => void;
+  onDismissed?: () => void;
 }
 
-export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props) {
+export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismissed }: Props) {
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [customText, setCustomText] = useState<Record<string, string>>({});
   const [customOpen, setCustomOpen] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [combiningAi, setCombiningAi] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // "Improve this merge..." escalation dialog state (Q9-Q11)
@@ -27,6 +29,22 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props)
   const [advancedPicks, setAdvancedPicks] = useState<Record<string, 'advanced' | 'first'>>({});
 
   const pendingRecords = review.records.filter((r) => r.status === 'needs_choice');
+  const hasDeferredAi = pendingRecords.some((r) => r.modelUsed === 'deferred');
+
+  const handleAutoCombineDeferred = async () => {
+    setCombiningAi(true);
+    setError(null);
+    try {
+      const res = await api.syncSession(sessionId, { kind: review.kind });
+      if (res.review) {
+        onUpdated(res.review);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not combine changes automatically');
+    } finally {
+      setCombiningAi(false);
+    }
+  };
 
   const handleApplyChoices = async () => {
     const missingCustom = pendingRecords.find((r) => {
@@ -106,7 +124,7 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props)
       });
       const defaults: Record<string, 'advanced' | 'first'> = {};
       for (const r of res.review.advancedAttempt?.records ?? []) {
-        defaults[r.path] = 'advanced';
+        defaults[r.path] = r.resolvedContent ? 'advanced' : 'first';
       }
       setAdvancedPicks(defaults);
       setShowImprove(false);
@@ -142,6 +160,19 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props)
     }
   };
 
+  const handleDismissReview = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await api.dismissSyncReview(sessionId);
+      onDismissed?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not dismiss review notice');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
@@ -157,7 +188,22 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props)
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasDeferredAi && (
+            <button
+              type="button"
+              disabled={combiningAi || submitting}
+              onClick={() => void handleAutoCombineDeferred()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+            >
+              {combiningAi ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {combiningAi ? 'Combining…' : 'Combine automatically'}
+            </button>
+          )}
           {review.records.length > 0 && review.status !== 'needs_choices' && (
             <button
               type="button"
@@ -168,9 +214,20 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props)
               Improve this merge…
             </button>
           )}
+          {review.status === 'ready_for_review' && onDismissed && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleDismissReview()}
+              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              Looks good
+            </button>
+          )}
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || combiningAi}
             onClick={() => void handleUndoSync()}
             className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
           >
@@ -305,7 +362,8 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props)
               <div className="space-y-2">
                 {review.advancedAttempt.records.map((adv) => {
                   const first = review.records.find((r) => r.path === adv.path);
-                  const pick = advancedPicks[adv.path] ?? 'advanced';
+                  const canUseAdvanced = Boolean(adv.resolvedContent);
+                  const pick = advancedPicks[adv.path] ?? (canUseAdvanced ? 'advanced' : 'first');
                   return (
                     <div key={adv.path} className="rounded-lg border border-stone-200 bg-white p-3">
                       <div className="flex items-center justify-between gap-2">
@@ -326,8 +384,9 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone }: Props)
                           </button>
                           <button
                             type="button"
+                            disabled={!canUseAdvanced}
                             onClick={() => setAdvancedPicks((p) => ({ ...p, [adv.path]: 'advanced' }))}
-                            className={`rounded px-2 py-1 text-[11px] font-medium ${
+                            className={`rounded px-2 py-1 text-[11px] font-medium disabled:opacity-40 ${
                               pick === 'advanced'
                                 ? 'bg-amber-700 text-white'
                                 : 'border border-stone-200 text-stone-700'

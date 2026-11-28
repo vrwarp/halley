@@ -69,6 +69,7 @@ export interface RunnerContext {
   activeMergeNeedsLlmPass: boolean;
   activeSyncOps: number;
   readonly persistMergeReviewState: () => Promise<void>;
+  readonly reconcileMergeStateAfterTreeChange: () => Promise<void>;
   readonly runnerNmCache: NodeModulesCacheManager;
   readonly loadRoutesDedup: () => Promise<SiteRouteEntryDto[]>;
   readonly clock: Clock;
