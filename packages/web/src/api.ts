@@ -20,6 +20,7 @@ import type {
   UserDto,
   VerificationCheckResult,
   VisualDiffPageDto,
+  WorkflowBranchDto,
 } from '@halley/shared';
 
 /** Error thrown by {@link apiFetch}; carries the HTTP status (0 for network failures). */
@@ -450,6 +451,12 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sha }),
+    }),
+  adminCreateWorkflowBranch: (body: { sha: string; findingIds: string[] }) =>
+    apiFetch<{ result: WorkflowBranchDto }>('/api/admin/optimize/workflow-branch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     }),
   adminCreateOptimizationDraft: (body: {
     sha: string;

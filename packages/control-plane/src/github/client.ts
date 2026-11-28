@@ -1,3 +1,4 @@
+import { analyzeCiCoverage, parseHalleyCheckCommands, type CiCoverageReport } from '@halley/shared';
 import crypto from 'node:crypto';
 import { realClock, type Clock, type FetchFn } from '../clock.js';
 import type { HalleyConfig } from '../config.js';
@@ -161,6 +162,16 @@ export class GitHubApiError extends Error {
   ) {
     super(message);
     this.name = 'GitHubApiError';
+  }
+}
+
+/** Thrown when a workflow branch is requested but `HALLEY_WORKFLOW_GITHUB_TOKEN` is not set. */
+export class WorkflowTokenMissingError extends Error {
+  constructor() {
+    super(
+      'Creating workflow branches is not enabled: set HALLEY_WORKFLOW_GITHUB_TOKEN to a separate fine-grained token with Contents and Workflows read & write on this repository. Until then, copy the YAML and apply it on GitHub.',
+    );
+    this.name = 'WorkflowTokenMissingError';
   }
 }
 
@@ -328,14 +339,17 @@ export class GitHubService {
    * REST call through the shared retry loop. Only idempotent methods (GET/HEAD) are retried unless
    * `retryable` is set; non-idempotent writes get their own lookup-before-retry logic.
    */
-  private async api<T>(path: string, init?: RequestInit & { retryable?: boolean }): Promise<T> {
+  private async api<T>(
+    path: string,
+    init?: RequestInit & { retryable?: boolean; /** Use this credential instead of the main one. */ token?: string },
+  ): Promise<T> {
     const method = (init?.method ?? 'GET').toUpperCase();
-    const { retryable, ...fetchInit } = init ?? {};
+    const { retryable, token: tokenOverride, ...fetchInit } = init ?? {};
     const res = await this.request(
       `${this.config.githubApiBaseUrl}${path}`,
       path,
       async () => {
-        const token = await this.getAccessToken();
+        const token = tokenOverride ?? (await this.getAccessToken());
         return {
           ...fetchInit,
           headers: {
@@ -752,6 +766,106 @@ export class GitHubService {
     }
 
     return false;
+  }
+
+  /** Text of a repository file at `ref`, or null when it does not exist there. */
+  async readRepoFile(filePath: string, ref: string): Promise<string | null> {
+    const { owner, repo } = this.ownerRepo;
+    const cleanPath = filePath.replace(/^\/+/, '');
+    try {
+      const res = await this.api<{ content?: string; encoding?: string }>(
+        `/repos/${owner}/${repo}/contents/${cleanPath.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`,
+      );
+      if (typeof res.content !== 'string') return null;
+      return res.encoding === 'base64'
+        ? Buffer.from(res.content.replace(/\s+/g, ''), 'base64').toString('utf8')
+        : res.content;
+    } catch (err) {
+      if (err instanceof GitHubApiError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Checks, at commit `ref`, whether the repo's pull-request CI only repeats checks Halley runs
+   * locally before publishing. Throws when GitHub cannot be read: callers must treat that as
+   * "not covered".
+   */
+  async getCiCoverage(ref: string): Promise<CiCoverageReport> {
+    const { owner, repo } = this.ownerRepo;
+    const data = await this.api<{ workflows: Array<{ path: string; state: string }> }>(
+      `/repos/${owner}/${repo}/actions/workflows?per_page=100`,
+    );
+    const paths = (data.workflows ?? [])
+      .filter((w) => w.state === 'active' && /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(w.path ?? ''))
+      .map((w) => w.path);
+    const [halleyJson, ...texts] = await Promise.all([
+      this.readRepoFile('.halley.json', ref),
+      ...paths.map((p) => this.readRepoFile(p, ref)),
+    ]);
+    const workflows = paths.flatMap((p, i) => (texts[i] != null ? [{ path: p, text: texts[i]! }] : []));
+    return analyzeCiCoverage(workflows, { halleyCheckCommands: parseHalleyCheckCommands(halleyJson ?? null) });
+  }
+
+  /**
+   * Creates `branch` from the tip of `baseBranch` with one commit that writes `files`. This is the
+   * only way Halley changes `.github/**`, and it deliberately stops at the branch: it never opens
+   * or merges a pull request. Every call here uses the dedicated `HALLEY_WORKFLOW_GITHUB_TOKEN`
+   * (Contents + Workflows write) and nothing else in Halley does, so the main credential never
+   * needs the Workflows permission. There is no fallback to the main credential.
+   */
+  async createBranchWithFiles(input: {
+    baseBranch: string;
+    branch: string;
+    message: string;
+    files: Array<{ path: string; content: string }>;
+  }): Promise<{ baseSha: string; headSha: string }> {
+    const token = this.config.workflowGithubToken;
+    if (!token) throw new WorkflowTokenMissingError();
+    const { owner, repo } = this.ownerRepo;
+    const base = `/repos/${owner}/${repo}`;
+    const json = (body: unknown) => ({
+      token,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const ref = await this.api<{ object: { sha: string } }>(
+      `${base}/git/ref/heads/${input.baseBranch.split('/').map(encodeURIComponent).join('/')}`,
+      { token },
+    );
+    const baseSha = ref.object.sha;
+    const baseCommit = await this.api<{ tree: { sha: string } }>(`${base}/git/commits/${baseSha}`, { token });
+    const tree = await this.api<{ sha: string }>(
+      `${base}/git/trees`,
+      json({
+        base_tree: baseCommit.tree.sha,
+        tree: input.files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })),
+      }),
+    );
+    const commit = await this.api<{ sha: string }>(
+      `${base}/git/commits`,
+      json({ message: input.message, tree: tree.sha, parents: [baseSha] }),
+    );
+    await this.api(`${base}/git/refs`, json({ ref: `refs/heads/${input.branch}`, sha: commit.sha }));
+    return { baseSha, headSha: commit.sha };
+  }
+
+  /** Files that differ between `base` and `head` (three-dot compare), with line counts. */
+  async compareRefs(
+    base: string,
+    head: string,
+  ): Promise<Array<{ path: string; status: string; additions: number; deletions: number }>> {
+    const { owner, repo } = this.ownerRepo;
+    const data = await this.api<{
+      files?: Array<{ filename: string; status: string; additions: number; deletions: number }>;
+    }>(`/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
+    return (data.files ?? []).map((f) => ({
+      path: f.filename,
+      status: f.status,
+      additions: f.additions,
+      deletions: f.deletions,
+    }));
   }
 
   async hasActiveDeployWorkflow(): Promise<boolean> {

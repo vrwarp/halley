@@ -8,12 +8,23 @@ export interface HalleyConfig {
   baseBranch: string;
   /** Optional GitHub Actions workflow filename or name used to confirm live site deployment. */
   deployWorkflow: string;
+  /**
+   * Merge the publish PR as soon as it is opened instead of waiting for its CI run. The commit has
+   * already passed Halley's local checks; if GitHub refuses the merge, Halley waits for CI as usual.
+   */
+  publishSkipCi: boolean;
   /** Optional override for live site URL used in Live vs Draft screenshots (defaults to https://<owner>.github.io/<repo> from HALLEY_REPO; "none" disables). */
   liveSiteUrl: string;
   githubAppId: string;
   githubAppPrivateKey: string;
   githubAppInstallationId: string;
   githubToken: string;
+  /**
+   * Separate credential used ONLY to create optimizer workflow branches (needs Contents and
+   * Workflows write). Keeping it apart means the main credential never holds the Workflows
+   * permission, so GitHub itself still rejects any session push that touches a workflow file.
+   */
+  workflowGithubToken: string;
   gitBotName: string;
   gitBotEmail: string;
   googleClientId: string;
@@ -155,11 +166,13 @@ export function loadConfig(): HalleyConfig {
     repo: process.env.HALLEY_REPO || 'vrwarp/thecrossing.website',
     baseBranch: process.env.HALLEY_BASE_BRANCH || 'main',
     deployWorkflow: (process.env.HALLEY_DEPLOY_WORKFLOW || '').trim(),
+    publishSkipCi: ['1', 'true', 'yes', 'on'].includes((process.env.HALLEY_PUBLISH_SKIP_CI || '').trim().toLowerCase()),
     liveSiteUrl: (process.env.HALLEY_LIVE_SITE_URL || '').trim().replace(/\/+$/, ''),
     githubAppId: process.env.GITHUB_APP_ID || '',
     githubAppPrivateKey: (process.env.GITHUB_APP_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
     githubAppInstallationId: process.env.GITHUB_APP_INSTALLATION_ID || '',
     githubToken: process.env.GITHUB_TOKEN || '',
+    workflowGithubToken: (process.env.HALLEY_WORKFLOW_GITHUB_TOKEN || '').trim(),
     gitBotName: process.env.HALLEY_GIT_BOT_NAME || 'Halley Bot',
     gitBotEmail: process.env.HALLEY_GIT_BOT_EMAIL || 'halley-bot@users.noreply.github.com',
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',

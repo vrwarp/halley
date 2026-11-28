@@ -42,6 +42,8 @@ Halley runs as a static **two-container** Compose stack with **no `/var/run/dock
    - `ANTHROPIC_API_KEY`
    - `HALLEY_REPO` (e.g. `owner/site-repo`) & `HALLEY_BASE_BRANCH` (`main`)
    - `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY` + `GITHUB_APP_INSTALLATION_ID` (or `GITHUB_TOKEN`)
+   - Optional: `HALLEY_WORKFLOW_GITHUB_TOKEN`, a separate fine-grained token (Contents + Workflows read & write on the site repo) used only when an admin applies an optimizer workflow suggestion. Halley creates a `halley-infra/*` branch and returns a prefilled "open pull request" link; it never opens or merges that pull request. Do not grant Workflows to the main credential: without it GitHub itself rejects any editing-session push that touches a workflow file.
+   - Optional: `HALLEY_PUBLISH_SKIP_CI=true` merges the publish PR as soon as it is opened instead of waiting for its CI run. Halley first inspects the site's pull-request workflows and only skips the wait when every step is setup, `check`, `build` or a `verify:*` script (checks it already ran on that exact commit); otherwise, or if branch protection refuses the merge, it waits for CI as usual. The optimizer reports any CI-only steps to move into `verify:*` scripts.
 2. Start with [`docker-compose.prod.yml`](docker-compose.prod.yml):
    ```bash
    # Optional: expose on a custom host port such as 2243 (container port stays 3000)

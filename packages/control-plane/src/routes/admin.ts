@@ -115,6 +115,22 @@ export function register(app: App, ctx: ControlPlaneContext) {
     }
   });
 
+  app.post('/api/admin/optimize/workflow-branch', auth.requireAdmin, async (c) => {
+    const body = (await readJsonObject(c)) as { sha?: string; findingIds?: string[] };
+    if (!body.sha || !Array.isArray(body.findingIds)) {
+      return c.json({ error: 'Missing sha or findingIds' }, 400);
+    }
+    try {
+      const result = await optimizeService.createWorkflowBranch(c.get('user'), {
+        sha: body.sha,
+        findingIds: body.findingIds.map(String),
+      });
+      return c.json({ result }, 201);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Failed to create the workflow branch' }, 400);
+    }
+  });
+
   app.post('/api/admin/optimize/create-draft', auth.requireAdmin, async (c) => {
     const body = (await readJsonObject(c)) as {
       sha?: string;

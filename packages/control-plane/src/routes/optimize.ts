@@ -6,11 +6,13 @@ import type {
   OptimizationPillar,
   OptimizeAiEstimateDto,
   UserDto,
+  WorkflowBranchDto,
 } from '@halley/shared';
 import { slugifyRouteSegment } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
 import { realClock, type Clock, type FetchFn, type IdGenerator } from '../clock.js';
 import type { HalleyConfig } from '../config.js';
+import { GitHubApiError, WorkflowTokenMissingError, type GitHubService } from '../github/client.js';
 import { createRunnerClient, type RunnerClient } from '../runner-client.js';
 import { ignore, logger, orDefault } from '../log.js';
 import type { ControlPlaneDb, SessionRecord } from '../db.js';
@@ -18,6 +20,8 @@ import type { WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { computeCostUsd, getModelRate, hashWorkspaceToken } from '../proxy/llm-proxy.js';
 
 export const DEEP_AI_CEILING_USD = 0.5;
+
+const WORKFLOW_PATH_RE = /^\.github\/workflows\/[\w.-]+\.ya?ml$/;
 
 const PILLAR_SET = new Set<OptimizationPillar>([
   'inline_edit',
@@ -79,8 +83,9 @@ export class OptimizeService {
     private enrichSessionDto: (row: SessionRecord, viewer: UserDto) => EditorSessionDto,
     private onSessionMetaUpdated?: (sessionId: string) => void,
     private onSpendUpdated?: (userId: string) => void,
-    deps: { fetch?: FetchFn; randomUUID?: IdGenerator; clock?: Clock } = {},
+    deps: { fetch?: FetchFn; randomUUID?: IdGenerator; clock?: Clock; github?: GitHubService } = {},
   ) {
+    this.github = deps.github ?? null;
     this.fetchImpl = deps.fetch ?? ((input, init) => fetch(input, init));
     this.randomUUID = deps.randomUUID ?? (() => crypto.randomUUID());
     this.clock = deps.clock ?? realClock;
@@ -88,6 +93,7 @@ export class OptimizeService {
   }
 
   private readonly clock: Clock;
+  private readonly github: GitHubService | null;
   private readonly fetchImpl: FetchFn;
   private readonly randomUUID: IdGenerator;
   private readonly runner: RunnerClient;
@@ -409,6 +415,112 @@ export class OptimizeService {
       throw new Error('Failed to persist Deep AI Review');
     }
     return updated;
+  }
+
+  /**
+   * Admin-only: applies the selected workflow suggestions on a fresh `halley-infra/*` branch and
+   * returns a prefilled "open pull request" link. Halley stops there: a person opens, reviews and
+   * merges the pull request on GitHub. Editing sessions still cannot touch `.github/**`.
+   */
+  async createWorkflowBranch(
+    user: UserDto,
+    input: { sha: string; findingIds: string[] },
+  ): Promise<WorkflowBranchDto> {
+    if (!this.github) throw new Error('GitHub is not configured.');
+    if (!this.config.workflowGithubToken) throw new WorkflowTokenMissingError();
+    const entry = this.db.getAuditReport(input.sha);
+    if (!entry) throw new Error('Scan report not found — run a static scan first.');
+
+    const wanted = new Set(input.findingIds ?? []);
+    const selected = entry.report.findings.filter(
+      (f) => wanted.has(f.id) && f.actionKind === 'workflow_yaml' && f.workflowSuggestion,
+    );
+    if (selected.length === 0) throw new Error('Select at least one workflow suggestion.');
+
+    const files = new Map<string, string>();
+    for (const f of selected) {
+      const target = f.workflowSuggestion!.targetPath;
+      if (!WORKFLOW_PATH_RE.test(target)) throw new Error(`Refusing to write outside .github/workflows: ${target}`);
+      if (files.has(target)) {
+        throw new Error(
+          `Two selected suggestions rewrite ${target}. Apply one, merge it, re-scan, then apply the other.`,
+        );
+      }
+      files.set(target, f.workflowSuggestion!.yamlContent);
+    }
+
+    const baseBranch = this.config.baseBranch;
+    // Suggestions were generated from the scanned commit: never overwrite a newer workflow
+    for (const target of files.keys()) {
+      const [scanned, current] = await Promise.all([
+        this.github.readRepoFile(target, input.sha),
+        this.github.readRepoFile(target, baseBranch),
+      ]);
+      if (scanned !== current) {
+        throw new Error(`${target} changed on ${baseBranch} since this scan. Re-scan and try again.`);
+      }
+    }
+
+    const title =
+      selected.length === 1 ? selected[0]!.title.replace(/`/g, '') : `Apply ${selected.length} Halley workflow suggestions`;
+    const slug = slugifyRouteSegment(title).slice(0, 40).replace(/-+$/, '') || 'workflows';
+    const branch = `halley-infra/${slug}-${this.randomUUID().slice(0, 6)}`;
+    const commitMessage = [
+      `ci: ${title}`,
+      '',
+      ...selected.map((f) => `- ${f.title.replace(/`/g, '')}`),
+      '',
+      `Suggested by the Halley optimizer; branch created by ${user.name} (${user.email}).`,
+    ].join('\n');
+
+    try {
+      await this.github.createBranchWithFiles({
+        baseBranch,
+        branch,
+        message: commitMessage,
+        files: [...files].map(([path, content]) => ({ path, content })),
+      });
+    } catch (err) {
+      if (err instanceof GitHubApiError && [403, 404, 422].includes(err.status)) {
+        throw new Error(
+          `GitHub refused to create the branch (${err.status}). HALLEY_WORKFLOW_GITHUB_TOKEN needs "Contents" and "Workflows" read & write on this repository; otherwise copy the YAML and apply it on GitHub instead.`,
+        );
+      }
+      throw err;
+    }
+
+    // Describe what the branch actually changes relative to the base branch
+    const changed = await this.github.compareRefs(baseBranch, branch).catch((err) => {
+      ignore(err, 'optimize: comparing the workflow branch with the base branch failed', { branch });
+      return [...files.keys()].map((path) => ({ path, status: 'modified', additions: 0, deletions: 0 }));
+    });
+    const body = [
+      '## Summary',
+      '',
+      ...selected.flatMap((f) => [`### ${f.title}`, '', f.description, '', `Impact: ${f.impactLabel}`, '']),
+      `## Changes (\`${baseBranch}\`...\`${branch}\`)`,
+      '',
+      ...changed.map((c) => `- \`${c.path}\` (${c.status}, +${c.additions} / -${c.deletions})`),
+      '',
+      `Suggested by the Halley optimizer from a scan of \`${input.sha.slice(0, 7)}\`. Review the workflow diff before merging.`,
+    ].join('\n');
+
+    const repoUrl = `https://github.com/${this.config.repo}`;
+    const branchRef = branch.split('/').map(encodeURIComponent).join('/');
+    const query = new URLSearchParams({ expand: '1', title: `ci: ${title}`, body: body.slice(0, 5000) });
+    logger.info('optimize: created workflow branch (no pull request opened)', {
+      branch,
+      files: [...files.keys()],
+      userId: user.id,
+    });
+    return {
+      branch,
+      branchUrl: `${repoUrl}/tree/${branchRef}`,
+      createPrUrl: `${repoUrl}/compare/${encodeURIComponent(baseBranch)}...${branchRef}?${query.toString()}`,
+      title: `ci: ${title}`,
+      body,
+      files: changed,
+    };
   }
 
   async createOptimizationDraft(
