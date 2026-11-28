@@ -6,7 +6,18 @@ import { type App, type ControlPlaneContext, type Env } from '../control-plane-c
 
 /** Registers the review routes (visual review, per-route screenshots served by id, upstream status). */
 export function register(app: App, ctx: ControlPlaneContext) {
-  const { config, clock, randomUUID, runnerFetch, db, auth, github, driver, screenshotService } = ctx;
+  const {
+    config,
+    clock,
+    randomUUID,
+    runnerFetch,
+    db,
+    auth,
+    github,
+    driver,
+    screenshotService,
+    dismissedMergeReviews,
+  } = ctx;
   // Review screenshots are served as binary by id instead of base64 inside JSON
   // (`?screenshotFormat=dataurl` keeps the legacy embedded form).
   const screenshotStore = new ScreenshotStore({ clock, randomUUID });
@@ -107,6 +118,16 @@ export function register(app: App, ctx: ControlPlaneContext) {
       baseSha?: string;
       prevBaseSha?: string | null;
     };
+
+    const mr = data.mergeReview as { status?: string; newBaseSha?: string } | null | undefined;
+    const dismissedSha = dismissedMergeReviews.get(s.id);
+    if (mr && dismissedSha) {
+      if (mr.newBaseSha && dismissedSha !== '*' && mr.newBaseSha !== dismissedSha) {
+        dismissedMergeReviews.delete(s.id);
+      } else if (mr.status === 'ready_for_review') {
+        data.mergeReview = null;
+      }
+    }
 
     const resolvedRoutes =
       Array.isArray(data.targetRoutes) && data.targetRoutes.length > 0

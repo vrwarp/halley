@@ -32,5 +32,6 @@ jobs:
           file: ${{ matrix.image.dockerfile }}
           push: false
           tags: halley/${{ matrix.image.name }}:pr-${{ github.event.pull_request.number }}
+          build-args: HALLEY_BUILD_SHA=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.image.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}

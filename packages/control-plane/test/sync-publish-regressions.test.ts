@@ -470,4 +470,188 @@ describe('control-plane sync & publish state machine regressions', () => {
     });
     expect(cp.db.getSession('s-rev')?.base_sha).toBe('shaMainLatest');
   });
+
+  it('gracefully handles HTTP 404 on sync/dismiss when halley-workspace is running an older runner build and warns on build SHA skew', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-skew-dismiss-'));
+    cleanups.push(() => fs.rm(tmp, { recursive: true, force: true }));
+
+    let activeMergeBaseSha = 'shaMain1';
+    const legacyRunner = await startServer((_req, res, url) => {
+      if (url.pathname === '/internal/sync/dismiss') {
+        // Simulate pre-PR-#54 Hono workspace-runner with plain-text 404 Not Found
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'text/plain; charset=UTF-8');
+        res.end('404 Not Found');
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json');
+      if (url.pathname === '/internal/review') {
+        res.end(
+          JSON.stringify({
+            cards: [{ id: 'c1', path: 'src/pages/index.astro', title: 'Home', summary: 'Edited', route: '/' }],
+            pages: [],
+            targetRoutes: ['/'],
+            mergeReview: {
+              mergeId: 'm-legacy',
+              kind: 'publish',
+              status: 'ready_for_review',
+              preSyncSha: 'shaPre',
+              prevBaseSha: 'shaMain0',
+              newBaseSha: activeMergeBaseSha,
+              summary: 'Merged 2 live updates into 4 files you edited — please review.',
+              records: [],
+              upstreamCommits: [],
+              touchedUserFiles: ['.github/workflows/ci.yml'],
+            },
+          }),
+        );
+        return;
+      }
+      if (url.pathname === '/internal/sync/start') {
+        res.end(
+          JSON.stringify({
+            review: {
+              kind: 'publish',
+              status: 'ready_for_review',
+              alreadyUpToDate: activeMergeBaseSha === 'shaMain1',
+              prevBaseSha: 'shaMain0',
+              newBaseSha: activeMergeBaseSha,
+            },
+          }),
+        );
+        return;
+      }
+      res.end(JSON.stringify({ ok: true }));
+    });
+
+    const supervisor = await startServer((_req, res, url) => {
+      res.setHeader('Content-Type', 'application/json');
+      if (url.pathname === '/api/handshake') {
+        res.end(JSON.stringify({ ok: true, protocolVersion: 2, instanceId: 'sup-skew', buildSha: '1111111abcdef' }));
+        return;
+      }
+      if (url.pathname === '/health') {
+        res.end(
+          JSON.stringify({
+            ok: true,
+            protocolVersion: 2,
+            instanceId: 'sup-skew',
+            buildSha: '1111111abcdef',
+            activeSessionIds: ['s-skew'],
+            astroReadySessionIds: ['s-skew'],
+            activeCount: 1,
+            maxActiveWorkspaces: 5,
+            warmPool: { enabled: false, target: 0, ready: 0, warming: 0 },
+            buildQueue: { activeSessionId: null, queueLength: 0, queuedSessionIds: [] },
+            diskUsage: null,
+          }),
+        );
+        return;
+      }
+      res.end(JSON.stringify({ ok: true }));
+    });
+
+    const prevSha = process.env.HALLEY_BUILD_SHA;
+    process.env.HALLEY_BUILD_SHA = '2222222fedcba';
+    cleanups.push(() => {
+      if (prevSha === undefined) delete process.env.HALLEY_BUILD_SHA;
+      else process.env.HALLEY_BUILD_SHA = prevSha;
+    });
+
+    const cfg = {
+      ...loadConfig(),
+      dataDir: path.join(tmp, 'data'),
+      sessionSecret: 's'.repeat(40),
+      devLoginEnabled: true,
+      repo: 'o/r',
+      workspaceHostUrl: supervisor.url,
+    };
+    // Check doctor warning via real WorkspaceHostDriver first
+    const stubScreenshots = { prewarm: () => undefined, close: async () => undefined } as never;
+    const cpWithHost = createControlPlane(cfg, undefined, stubScreenshots);
+    cleanups.push(async () => {
+      cpWithHost.dispose();
+      await cpWithHost.driver.close?.();
+      cpWithHost.db.close();
+    });
+    const docRes = await cpWithHost.app.request('/api/health/doctor');
+    expect(docRes.status).toBe(200);
+    const docJson = (await docRes.json()) as { ok: boolean; warnings: string[] };
+    expect(docJson.ok).toBe(true);
+    expect(docJson.warnings.some((w) => w.includes('Container build mismatch'))).toBe(true);
+
+    // Now verify sync/dismiss 404 fallback + review suppression against the legacy runner
+    const cfg2 = {
+      ...loadConfig(),
+      dataDir: path.join(tmp, 'data2'),
+      sessionSecret: 's'.repeat(40),
+      devLoginEnabled: true,
+      repo: 'o/r',
+    };
+    const driver = {
+      ensureRunning: async () => ({ runnerUrl: legacyRunner.url, astroUrl: legacyRunner.url, astroBase: '/' }),
+      stop: async () => {},
+      remove: async () => {},
+      fetchInSession: async () => false,
+    } as unknown as WorkspaceDriver;
+    const cp = createControlPlane(cfg2, driver, stubScreenshots);
+    cleanups.push(() => {
+      cp.dispose();
+      cp.db.close();
+    });
+
+    const loginRes = await cp.app.request('/api/auth/dev-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'ed@example.com', name: 'Editor' }),
+    });
+    const cookie = (loginRes.headers.get('set-cookie') || '').split(';')[0]!;
+    const user = cp.db.listUsers()[0]!;
+    cp.db.createSession({
+      id: 's-skew',
+      title: 'Mobile',
+      slug: 'mobile',
+      ownerUserId: user.id,
+      repo: 'o/r',
+      baseBranch: 'main',
+      workingBranch: 'halley/mobile',
+      baseSha: 'shaMain1',
+      volumeName: 'v1',
+      workspaceTokenHash: 'h1',
+    });
+    cp.db.updateSession('s-skew', { status: 'running' });
+
+    // Tapping "Looks good" against legacy runner returns 200 (never Request failed HTTP 404!)
+    const dismissRes = await cp.app.request('/api/sessions/s-skew/sync/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: '{}',
+    });
+    expect(dismissRes.status).toBe(200);
+    expect(await dismissRes.json()).toEqual({ ok: true, legacyRunner: true });
+
+    // Subsequent /review suppresses the already-dismissed ready_for_review card
+    const revRes = await cp.app.request('/api/sessions/s-skew/review', {
+      headers: { Cookie: cookie },
+    });
+    expect(revRes.status).toBe(200);
+    expect(((await revRes.json()) as { mergeReview: unknown }).mergeReview).toBeNull();
+
+    // Subsequent /sync at the same baseSha reports clean instead of re-showing the dismissed banner
+    const syncSame = await cp.app.request('/api/sessions/s-skew/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ kind: 'publish', autoApplyCleanOnly: true }),
+    });
+    expect(((await syncSame.json()) as { review: { status: string } }).review.status).toBe('clean');
+
+    // Once upstream advances to shaMain2, a fresh ready_for_review is surfaced again
+    activeMergeBaseSha = 'shaMain2';
+    const revNew = await cp.app.request('/api/sessions/s-skew/review', {
+      headers: { Cookie: cookie },
+    });
+    expect(((await revNew.json()) as { mergeReview: { newBaseSha: string } | null }).mergeReview?.newBaseSha).toBe(
+      'shaMain2',
+    );
+  });
 });

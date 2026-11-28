@@ -29,8 +29,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
   // Liveness: cheap (one cached `SELECT 1`), no network. Use for restart decisions.
   app.get('/api/health', (c) => {
     const dbOk = db.ping();
+    const buildSha = (process.env.HALLEY_BUILD_SHA || '').trim() || null;
     return c.json(
-      { ok: dbOk, db: dbOk ? 'ok' : 'unavailable', repo: config.repo, baseBranch: config.baseBranch },
+      { ok: dbOk, db: dbOk ? 'ok' : 'unavailable', repo: config.repo, baseBranch: config.baseBranch, buildSha },
       dbOk ? 200 : 503,
     );
   });
@@ -57,7 +58,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
       ok: true,
       warnings: [],
       errors: [],
-      details: { workspaceHostUrl: config.workspaceHostUrl || '(local)', dataDir: config.dataDir },
+      details: {
+        workspaceHostUrl: config.workspaceHostUrl || '(local)',
+        dataDir: config.dataDir,
+        buildSha: (process.env.HALLEY_BUILD_SHA || '').trim() || null,
+      },
     });
   });
 }

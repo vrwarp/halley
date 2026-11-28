@@ -77,6 +77,9 @@ export interface ControlPlaneContext {
   screenshotService: ScreenshotService;
   /** Owner/admin check for routes that change a draft. */
   requireSessionEdit: (c: Context<Env>) => Promise<SessionEditCheck>;
+  /** Bounded sessionId -> dismissed newBaseSha map so sync/dismiss works even against older workspace runners. */
+  dismissedMergeReviews: Map<string, string>;
+  recordDismissedMergeReview: (sessionId: string, newBaseSha: string) => void;
 }
 
 /** Values one route module produces for another (wired explicitly by the composition root). */

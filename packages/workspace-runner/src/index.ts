@@ -870,7 +870,24 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     const changedPaths = new Set(changes.map((ch) => ch.path));
 
     if (activeMergeState.status === 'ready_for_review') {
-      const remainingTouched = activeMergeState.touchedUserFiles.filter((f) => changedPaths.has(f));
+      let preSyncUserSet: Set<string> | null = null;
+      if (
+        activeMergeState.kind !== 'revert' &&
+        /^[0-9a-f]{40,64}$/i.test(activeMergeState.prevBaseSha || '') &&
+        /^[0-9a-f]{40,64}$/i.test(activeMergeState.preSyncSha || '')
+      ) {
+        const preDiff = await runLockedGit(REPO_ROOT, [
+          'diff',
+          '--name-only',
+          `${activeMergeState.prevBaseSha}..${activeMergeState.preSyncSha}`,
+        ]);
+        if (preDiff.code === 0) {
+          preSyncUserSet = new Set(preDiff.stdout.split(/\r?\n/).filter(Boolean));
+        }
+      }
+      const remainingTouched = activeMergeState.touchedUserFiles.filter(
+        (f) => changedPaths.has(f) && (!preSyncUserSet || preSyncUserSet.has(f)),
+      );
       const remainingRecords = activeMergeState.records.filter((r) => changedPaths.has(r.path));
       if (changes.length === 0 || (remainingTouched.length === 0 && remainingRecords.length === 0)) {
         await clearActiveMergeReview();
@@ -880,10 +897,16 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         remainingTouched.length !== activeMergeState.touchedUserFiles.length ||
         remainingRecords.length !== activeMergeState.records.length
       ) {
+        const upstreamCount = activeMergeState.upstreamCommits.length;
+        const nextSummary =
+          remainingRecords.length === 0 && upstreamCount > 0
+            ? `Merged ${upstreamCount} live update${upstreamCount === 1 ? '' : 's'} into ${remainingTouched.length} file${remainingTouched.length === 1 ? '' : 's'} you edited — please review.`
+            : activeMergeState.summary;
         activeMergeState = {
           ...activeMergeState,
           touchedUserFiles: remainingTouched,
           records: remainingRecords,
+          summary: nextSummary,
         };
         await persistMergeReviewState();
       }
@@ -934,6 +957,12 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       await persistMergeReviewState();
     }
   };
+
+  if (activeMergeState) {
+    await reconcileMergeStateAfterTreeChange().catch((err) =>
+      ignore(err, 'runner: reconcile persisted merge review state on startup'),
+    );
+  }
 
   const runnerNmCache = new NodeModulesCacheManager(config.nmCacheDir, config.pkgCacheDir, 2);
 

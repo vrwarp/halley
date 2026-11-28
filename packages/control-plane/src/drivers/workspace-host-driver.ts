@@ -47,6 +47,7 @@ const SupervisorHealthSchema = z
   .object({
     protocolVersion: z.number(),
     instanceId: z.string().min(1),
+    buildSha: z.string().nullable().optional(),
     activeSessionIds: z.array(z.string()),
     astroReadySessionIds: z.array(z.string()).optional(),
     activeCount: z.number().optional(),
@@ -60,7 +61,12 @@ const SupervisorHealthSchema = z
   .passthrough();
 
 const HandshakeResponseSchema = z
-  .object({ ok: z.literal(true), instanceId: z.string().optional(), protocolVersion: z.number().optional() })
+  .object({
+    ok: z.literal(true),
+    instanceId: z.string().optional(),
+    protocolVersion: z.number().optional(),
+    buildSha: z.string().nullable().optional(),
+  })
   .passthrough();
 
 const StartResponseSchema = z
@@ -90,6 +96,7 @@ interface SupervisorHealthResponse {
   ok: boolean;
   protocolVersion: number;
   instanceId: string;
+  buildSha?: string | null;
   activeSessionIds: string[];
   astroReadySessionIds?: string[];
   activeCount: number;
@@ -225,6 +232,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   }
 
   private initialReconcileInflight: Promise<void> | null = null;
+  private warnedSkewInstanceId: string | null = null;
 
   async ensureReconciledOnce(): Promise<void> {
     if (this.lastSupervisorInstanceId !== null) return;
@@ -550,6 +558,20 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     if (data.protocolVersion !== WORKSPACE_HOST_PROTOCOL_VERSION) {
       throw new Error(
         `Workspace host protocol version mismatch (control-plane expects v${WORKSPACE_HOST_PROTOCOL_VERSION}, workspaces is v${data.protocolVersion}). Please update both halley-control-plane and halley-workspace images to the same version.`,
+      );
+    }
+    const cpBuildSha = (process.env.HALLEY_BUILD_SHA || '').trim();
+    const wsBuildSha = (data.buildSha || '').trim();
+    if (
+      cpBuildSha &&
+      wsBuildSha &&
+      cpBuildSha !== wsBuildSha &&
+      this.warnedSkewInstanceId !== data.instanceId
+    ) {
+      this.warnedSkewInstanceId = data.instanceId;
+      logger.warn(
+        'control-plane and workspaces containers are running different image builds; pull and recreate both services together',
+        { controlPlaneBuildSha: cpBuildSha, workspacesBuildSha: wsBuildSha, instanceId: data.instanceId },
       );
     }
     if (this.config.workspaceHostUrl && this.handshookInstanceId !== data.instanceId) {
@@ -1301,10 +1323,12 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   async runDoctorChecks(): Promise<DoctorCheckResult> {
     const warnings: string[] = [];
     const errors: string[] = [];
+    const cpBuildSha = (process.env.HALLEY_BUILD_SHA || '').trim() || null;
     const details: Record<string, unknown> = {
       mode: this.config.workspaceHostUrl ? 'remote-workspaces' : 'local-supervisor',
       workspaceHostUrl: this.config.workspaceHostUrl || '(auto-spawned local)',
       protocolVersion: WORKSPACE_HOST_PROTOCOL_VERSION,
+      buildSha: cpBuildSha,
       dataDir: this.config.dataDir,
       maxActiveWorkspaces: this.config.maxActiveWorkspaces,
     };
@@ -1313,15 +1337,26 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       const hostUrl = await this.getHostUrl();
       const health = await this.fetchSupervisorHealth(hostUrl);
       this.reconcileFromHealth(health);
+      const wsBuildSha = (health.buildSha || '').trim() || null;
       details.supervisor = {
         instanceId: health.instanceId,
         protocolVersion: health.protocolVersion,
+        buildSha: wsBuildSha,
         activeCount: health.activeCount,
         maxActiveWorkspaces: health.maxActiveWorkspaces,
         warmPool: health.warmPool,
         buildQueue: health.buildQueue,
         diskUsage: health.diskUsage,
       };
+      if (cpBuildSha && wsBuildSha && cpBuildSha !== wsBuildSha) {
+        warnings.push(
+          `Container build mismatch: halley-control-plane is ${cpBuildSha.slice(0, 7)} while halley-workspace is ${wsBuildSha.slice(0, 7)}. Pull and recreate both containers together.`,
+        );
+      } else if (this.config.workspaceHostUrl && cpBuildSha && !wsBuildSha) {
+        warnings.push(
+          `Container build mismatch: halley-control-plane is ${cpBuildSha.slice(0, 7)} while halley-workspace is running an older image without HALLEY_BUILD_SHA. Pull and recreate halley-workspace.`,
+        );
+      }
       if (health.diskUsage && health.diskUsage.usedPercent >= 80) {
         warnings.push(
           `/workspaces disk usage is high (${health.diskUsage.usedPercent}% used). Consider pruning old sessions or expanding storage.`,
