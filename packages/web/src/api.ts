@@ -315,6 +315,13 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: filePath }),
     }),
+  /** Steps back one change; the workspace picks the target so repeated presses keep going back. */
+  undoLast: (id: string) =>
+    apiFetch<{ ok: boolean; checkpoint: CheckpointInfo | null; nothingToUndo?: boolean }>(`/api/sessions/${id}/undo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ last: true }),
+    }),
   undoCheckpoint: (id: string, targetSha: string) =>
     apiFetch<{ ok: boolean; checkpoint: CheckpointInfo | null }>(`/api/sessions/${id}/undo`, {
       method: 'POST',

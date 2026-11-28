@@ -60,6 +60,8 @@ export type PostMessageToPreview =
     }
   | { type: 'halley:lock'; locked: boolean; reason?: string }
   | { type: 'halley:reload'; force?: boolean }
+  | { type: 'halley:undo' }
+  | { type: 'halley:redo' }
   /** Numbered markers for elements currently attached to the chat composer. */
   | { type: 'halley:pins'; pins: Array<{ key: string; n: number }> }
   /** Temporarily highlight an attached element (e.g. while hovering its chip). */
