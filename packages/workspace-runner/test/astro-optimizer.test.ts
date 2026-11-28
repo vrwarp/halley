@@ -209,6 +209,7 @@ import HeroBanner from '../components/HeroBanner.astro';
       // Pillar 5: CI-only step that Halley's pre-publish checks do not run
       const ciOnly = report.findings.find((f) => f.title.includes('CI-only check'));
       expect(ciOnly?.actionKind).toBe('agent_refactor');
+      expect(ciOnly?.agentInstructions).toContain('`verify:link-hygiene`');
       expect(ciOnly?.files).toEqual([
         expect.objectContaining({ path: '.github/workflows/ci.yml', line: 14, detail: expect.stringContaining('Link hygiene') }),
       ]);

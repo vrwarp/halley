@@ -18,6 +18,10 @@ export interface CiCoverageGap {
   detail: string;
   /** 1-based line of the step in the workflow file. */
   line: number;
+  /** The step's `name:`, when it has one. */
+  stepName?: string;
+  /** 1-based inclusive line range of the step's `run:` key and script, when it is a `run` step. */
+  runLines?: { start: number; end: number };
 }
 
 export interface CiCoverageReport {
@@ -72,6 +76,7 @@ interface WorkflowStep {
   name?: string;
   uses?: string;
   run?: string;
+  runLines?: { start: number; end: number };
 }
 
 interface ParsedWorkflow {
@@ -117,6 +122,7 @@ function parseWorkflow(text: string): ParsedWorkflow {
         if (current && m) {
           const key = m[1] as 'name' | 'uses' | 'run';
           const value = m[2]!.trim();
+          if (key === 'run') current.runLines = { start: i + 1, end: i + 1 };
           if (key === 'run' && /^[|>][+-]?\d*$/.test(value)) {
             const block: string[] = [];
             while (i + 1 < lines.length) {
@@ -126,6 +132,10 @@ function parseWorkflow(text: string): ParsedWorkflow {
               i++;
             }
             current.run = block.join('\n');
+            // trailing blank lines belong to the gap between steps, not to the script
+            let end = i;
+            while (end > current.runLines!.start - 1 && !lines[end]!.trim()) end--;
+            current.runLines!.end = end + 1;
           } else {
             current[key] = unquote(value);
           }
@@ -212,6 +222,8 @@ export function analyzeCiCoverage(
           step: step.name || normalizeCommand(step.run).slice(0, 60),
           detail: reason,
           line: step.line,
+          ...(step.name ? { stepName: step.name } : {}),
+          ...(step.runLines ? { runLines: step.runLines } : {}),
         });
       }
     }
@@ -232,4 +244,52 @@ export function parseHalleyCheckCommands(halleyJsonText: string | null | undefin
     // invalid JSON: the runner ignores the file and runs the default checks
     return [];
   }
+}
+
+/** `verify:*` script name Halley expects for a CI step, e.g. "Link hygiene & covers" → `verify:link-hygiene-covers`. */
+export function verifyScriptNameForStep(stepName: string): string {
+  const slug = stepName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/^verify-/, '');
+  return `verify:${slug || 'ci-step'}`;
+}
+
+export interface CiStepRewrite {
+  /** Workflow text with each matched step's script replaced by its `verify:*` script call. */
+  yamlContent: string;
+  replaced: Array<{ step: string; script: string; line: number }>;
+}
+
+/**
+ * Rewrites CI-only `run` steps of one workflow to call the `verify:*` script named after the step
+ * (see `verifyScriptNameForStep`), for every such script that exists in `scripts`. Purely textual
+ * and deterministic: nothing but the matched `run:` blocks changes. Returns null when no step has
+ * a matching script.
+ */
+export function rewriteCiStepsToVerifyScripts(
+  workflow: { path: string; text: string },
+  opts: { scripts: Record<string, string>; runner: 'npm' | 'pnpm' | 'yarn' } & CiCoverageOptions,
+): CiStepRewrite | null {
+  if ((opts.halleyCheckCommands ?? []).length > 0) return null; // custom checks: verify:* scripts are not run
+  const { gaps } = analyzeCiCoverage([workflow], opts);
+  const lines = workflow.text.split(/\r?\n/);
+  const replaced: CiStepRewrite['replaced'] = [];
+  // bottom-up so earlier line numbers stay valid while splicing
+  for (const gap of [...gaps].sort((a, b) => b.line - a.line)) {
+    if (!gap.stepName || !gap.runLines) continue;
+    const script = verifyScriptNameForStep(gap.stepName);
+    if (!opts.scripts[script]) continue;
+    const first = lines[gap.runLines.start - 1]!;
+    const prefix = /^(\s*(?:-\s+)?)run\s*:/.exec(first)?.[1];
+    if (prefix === undefined) continue;
+    lines.splice(
+      gap.runLines.start - 1,
+      gap.runLines.end - gap.runLines.start + 1,
+      `${prefix}run: ${opts.runner} run ${script}`,
+    );
+    replaced.unshift({ step: gap.stepName, script, line: gap.line });
+  }
+  return replaced.length > 0 ? { yamlContent: lines.join('\n'), replaced } : null;
 }

@@ -951,6 +951,17 @@ export interface OptimizationFindingDto {
   agentInstructions?: string;
 }
 
+/** Result of applying workflow suggestions on a branch; a person opens the pull request. */
+export interface WorkflowBranchDto {
+  branch: string;
+  branchUrl: string;
+  /** GitHub compare page with the pull request title and description prefilled. */
+  createPrUrl: string;
+  title: string;
+  body: string;
+  files: Array<{ path: string; status: string; additions: number; deletions: number }>;
+}
+
 export interface AstroAuditMetricsDto {
   totalTextElements: number;
   inlineEditableElements: number;

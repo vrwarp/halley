@@ -3,6 +3,7 @@ import type {
   OptimizationFindingDto,
   OptimizationPillar,
   OptimizeAiEstimateDto,
+  WorkflowBranchDto,
 } from '@halley/shared';
 import {
   AlertTriangle,
@@ -12,6 +13,7 @@ import {
   Copy,
   ExternalLink,
   FileCode2,
+  GitBranch,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -118,6 +120,9 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [expandedYamlIds, setExpandedYamlIds] = useState<Set<string>>(new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [branchingId, setBranchingId] = useState<string | null>(null);
+  const [workflowBranches, setWorkflowBranches] = useState<Record<string, WorkflowBranchDto>>({});
+  const [workflowBranchErrors, setWorkflowBranchErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (autoFocus && containerRef.current) {
@@ -278,6 +283,24 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
       }, 2000);
     } catch (err) {
       reportIgnored(err, 'clipboard write denied');
+    }
+  };
+
+  // Halley only creates the branch; a person opens and merges the pull request on GitHub
+  const handleCreateWorkflowBranch = async (findingId: string) => {
+    if (!report || branchingId) return;
+    setBranchingId(findingId);
+    setWorkflowBranchErrors((prev) => ({ ...prev, [findingId]: '' }));
+    try {
+      const { result } = await api.adminCreateWorkflowBranch({ sha: report.sha, findingIds: [findingId] });
+      setWorkflowBranches((prev) => ({ ...prev, [findingId]: result }));
+    } catch (err) {
+      setWorkflowBranchErrors((prev) => ({
+        ...prev,
+        [findingId]: err instanceof Error ? err.message : 'Failed to create the branch',
+      }));
+    } finally {
+      setBranchingId(null);
     }
   };
 
@@ -683,7 +706,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                       {isWorkflow ? (
                         <div
                           className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-stone-100 text-stone-500"
-                          title="GitHub Workflow — copy YAML & apply on GitHub (keeps Halley least-privilege)"
+                          title="GitHub Workflow — create a branch for review, or copy the YAML and apply it on GitHub"
                         >
                           <FileCode2 className="h-3.5 w-3.5" />
                         </div>
@@ -725,7 +748,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                           )}
                           {isWorkflow && (
                             <span className="rounded-full bg-stone-100 border border-stone-200 px-2 py-0.5 text-[11px] font-medium text-stone-700">
-                              GitHub Workflow (Manual Copy)
+                              GitHub Workflow (Branch or Manual Copy)
                             </span>
                           )}
                           {f.source === 'ai' && (
@@ -814,7 +837,44 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                                 Edit on GitHub
                                 <ExternalLink className="h-3 w-3" />
                               </a>
+                              {workflowBranches[f.id] ? (
+                                <a
+                                  href={workflowBranches[f.id]!.createPrUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+                                >
+                                  Open pull request on GitHub
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={branchingId !== null}
+                                  onClick={() => void handleCreateWorkflowBranch(f.id)}
+                                  title="Creates a branch with this change. Halley does not open or merge the pull request."
+                                  className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+                                >
+                                  {branchingId === f.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <GitBranch className="h-3.5 w-3.5" />
+                                  )}
+                                  Create branch
+                                </button>
+                              )}
                             </div>
+                            {workflowBranches[f.id] && (
+                              <p className="text-xs text-stone-600">
+                                Created branch{' '}
+                                <code className="rounded bg-stone-100 px-1">{workflowBranches[f.id]!.branch}</code>.
+                                Review the change and open the pull request on GitHub; Halley does not open or
+                                merge it.
+                              </p>
+                            )}
+                            {workflowBranchErrors[f.id] && (
+                              <p className="text-xs text-red-700">{workflowBranchErrors[f.id]}</p>
+                            )}
 
                             {yamlOpen && (
                               <pre className="max-h-72 overflow-auto rounded-lg bg-stone-950 p-3 font-mono text-[11px] text-stone-100 leading-relaxed">

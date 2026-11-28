@@ -756,7 +756,7 @@ export class GitHubService {
   }
 
   /** Text of a repository file at `ref`, or null when it does not exist there. */
-  private async readRepoFile(filePath: string, ref: string): Promise<string | null> {
+  async readRepoFile(filePath: string, ref: string): Promise<string | null> {
     const { owner, repo } = this.ownerRepo;
     const cleanPath = filePath.replace(/^\/+/, '');
     try {
@@ -792,6 +792,61 @@ export class GitHubService {
     ]);
     const workflows = paths.flatMap((p, i) => (texts[i] != null ? [{ path: p, text: texts[i]! }] : []));
     return analyzeCiCoverage(workflows, { halleyCheckCommands: parseHalleyCheckCommands(halleyJson ?? null) });
+  }
+
+  /**
+   * Creates `branch` from the tip of `baseBranch` with one commit that writes `files`. This is the
+   * only way Halley changes `.github/**`, and it deliberately stops at the branch: it never opens
+   * or merges a pull request. Requires the token's "Workflows" write permission for workflow files.
+   */
+  async createBranchWithFiles(input: {
+    baseBranch: string;
+    branch: string;
+    message: string;
+    files: Array<{ path: string; content: string }>;
+  }): Promise<{ baseSha: string; headSha: string }> {
+    const { owner, repo } = this.ownerRepo;
+    const base = `/repos/${owner}/${repo}`;
+    const json = (body: unknown) => ({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const ref = await this.api<{ object: { sha: string } }>(
+      `${base}/git/ref/heads/${input.baseBranch.split('/').map(encodeURIComponent).join('/')}`,
+    );
+    const baseSha = ref.object.sha;
+    const baseCommit = await this.api<{ tree: { sha: string } }>(`${base}/git/commits/${baseSha}`);
+    const tree = await this.api<{ sha: string }>(
+      `${base}/git/trees`,
+      json({
+        base_tree: baseCommit.tree.sha,
+        tree: input.files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })),
+      }),
+    );
+    const commit = await this.api<{ sha: string }>(
+      `${base}/git/commits`,
+      json({ message: input.message, tree: tree.sha, parents: [baseSha] }),
+    );
+    await this.api(`${base}/git/refs`, json({ ref: `refs/heads/${input.branch}`, sha: commit.sha }));
+    return { baseSha, headSha: commit.sha };
+  }
+
+  /** Files that differ between `base` and `head` (three-dot compare), with line counts. */
+  async compareRefs(
+    base: string,
+    head: string,
+  ): Promise<Array<{ path: string; status: string; additions: number; deletions: number }>> {
+    const { owner, repo } = this.ownerRepo;
+    const data = await this.api<{
+      files?: Array<{ filename: string; status: string; additions: number; deletions: number }>;
+    }>(`/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
+    return (data.files ?? []).map((f) => ({
+      path: f.filename,
+      status: f.status,
+      additions: f.additions,
+      deletions: f.deletions,
+    }));
   }
 
   async hasActiveDeployWorkflow(): Promise<boolean> {

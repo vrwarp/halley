@@ -134,7 +134,7 @@ export function createControlPlane(
         }
       }
     },
-    { fetch: deps.fetch, randomUUID, clock },
+    { fetch: deps.fetch, randomUUID, clock, github },
   );
 
   const screenshotService =

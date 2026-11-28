@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeCiCoverage } from './ci-coverage.js';
+import { analyzeCiCoverage, rewriteCiStepsToVerifyScripts, verifyScriptNameForStep } from './ci-coverage.js';
 
 const HEAD = `name: CI
 on:
@@ -96,5 +96,37 @@ jobs:
     const r = analyze(wf, ['npm run lint']);
     expect(r.gaps.map((g) => g.step)).toEqual(['npm run build']);
     expect(analyze(wf, ['npm run lint', 'npm  run build']).covered).toBe(true);
+  });
+
+  it('rewrites CI-only steps to their verify:* script, touching nothing else', () => {
+    const text = `${HEAD}      - name: Link hygiene & covers
+        run: |
+          node -e '
+            process.exit(0)
+          '
+
+      - name: No script yet
+        run: npx eslint .
+      - name: Ensure backup untracked
+        run: git ls-files --error-unmatch x
+`;
+    expect(verifyScriptNameForStep('Link hygiene & covers')).toBe('verify:link-hygiene-covers');
+    const wf = { path: '.github/workflows/ci.yml', text };
+    const r = rewriteCiStepsToVerifyScripts(wf, {
+      runner: 'npm',
+      scripts: { 'verify:link-hygiene-covers': 'node a.mjs', 'verify:ensure-backup-untracked': 'node b.mjs' },
+    })!;
+    expect(r.replaced.map((x) => x.script)).toEqual(['verify:link-hygiene-covers', 'verify:ensure-backup-untracked']);
+    expect(r.yamlContent).toBe(`${HEAD}      - name: Link hygiene & covers
+        run: npm run verify:link-hygiene-covers
+
+      - name: No script yet
+        run: npx eslint .
+      - name: Ensure backup untracked
+        run: npm run verify:ensure-backup-untracked
+`);
+    // only the step without a script is still a gap
+    expect(analyze(r.yamlContent).gaps.map((g) => g.step)).toEqual(['No script yet']);
+    expect(rewriteCiStepsToVerifyScripts(wf, { runner: 'npm', scripts: {} })).toBeNull();
   });
 });
