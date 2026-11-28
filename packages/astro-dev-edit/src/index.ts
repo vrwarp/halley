@@ -93,6 +93,21 @@ export {
   type SerializeResult,
 } from './serializer.js';
 export {
+  DEFAULT_TEXT_SIZE_PRESETS,
+  detectScopedStyleLocks,
+  extractThemeFontsFromCss,
+  isFontFamilyClass,
+  isTextColorClass,
+  isTextSizeClass,
+  resolveRepoStylePresets,
+  sanitizeClassList,
+  type ResolvedFontPreset,
+  type ResolvedStylePresets,
+  type ResolvedTextColorPreset,
+  type ResolvedTextSizePreset,
+  type ScopedStyleLocks,
+} from './style-presets.js';
+export {
   EditUndoStack,
   type UndoEntry,
   type UndoRedoResult,

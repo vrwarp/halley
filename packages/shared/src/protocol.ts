@@ -334,6 +334,36 @@ export type ChatServerMessage = ServerFrameSequence & (
     }
 );
 
+export const EditorFontPresetSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  label: z.string().trim().min(1).max(60),
+  className: z.string().trim().min(1).max(80),
+  cssFamily: z.string().trim().min(1).max(200).optional(),
+});
+export type EditorFontPreset = z.infer<typeof EditorFontPresetSchema>;
+
+export const EditorTextSizePresetSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  label: z.string().trim().min(1).max(60),
+  className: z.string().trim().min(1).max(120),
+});
+export type EditorTextSizePreset = z.infer<typeof EditorTextSizePresetSchema>;
+
+export const EditorTextColorPresetSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  label: z.string().trim().min(1).max(60),
+  className: z.string().trim().min(1).max(80),
+  swatch: z.string().trim().min(1).max(40),
+});
+export type EditorTextColorPreset = z.infer<typeof EditorTextColorPresetSchema>;
+
+export const EditorStylePresetsSchema = z.object({
+  fonts: z.array(EditorFontPresetSchema).max(12).optional(),
+  textSizes: z.array(EditorTextSizePresetSchema).max(12).optional(),
+  textColors: z.array(EditorTextColorPresetSchema).max(16).optional(),
+});
+export type EditorStylePresets = z.infer<typeof EditorStylePresetsSchema>;
+
 export const HalleyRepoConfigSchema = z.object({
   checks: z
     .array(
@@ -350,6 +380,7 @@ export const HalleyRepoConfigSchema = z.object({
       verifyPublicAssets: z.boolean().optional(),
     })
     .optional(),
+  editor: EditorStylePresetsSchema.optional(),
 });
 export type HalleyRepoConfig = z.infer<typeof HalleyRepoConfigSchema>;
 

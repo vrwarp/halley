@@ -1,5 +1,16 @@
 import crypto from 'node:crypto';
 import { parse } from '@astrojs/compiler';
+import {
+  detectScopedStyleLocks,
+  isFontFamilyClass,
+  isTextColorClass,
+  isTextSizeClass,
+  sanitizeClassList,
+  type ResolvedFontPreset,
+  type ResolvedStylePresets,
+  type ResolvedTextColorPreset,
+  type ResolvedTextSizePreset,
+} from './style-presets.js';
 
 export type EditabilityKind = 'editable-static' | 'dynamic';
 
@@ -37,6 +48,23 @@ export interface StyleCapability {
   supportsAlign: boolean;
   supportsFocal: boolean;
   supportsSpacing: boolean;
+  font?: string | null;
+  fontCustom?: boolean;
+  fontLocked?: boolean;
+  supportsFont?: boolean;
+  textSize?: string | null;
+  textSizeCustom?: boolean;
+  textSizeLocked?: boolean;
+  supportsSize?: boolean;
+  textColor?: string | null;
+  textColorCustom?: boolean;
+  textColorLocked?: boolean;
+  supportsColor?: boolean;
+  presets?: {
+    fonts: ResolvedFontPreset[];
+    textSizes: ResolvedTextSizePreset[];
+    textColors: ResolvedTextColorPreset[];
+  };
   reason?: string;
 }
 
@@ -140,6 +168,8 @@ export interface InspectOptions {
    * classified `dynamic` with this reason so edits go to the agent instead.
    */
   disabledReason?: string;
+  /** Curated/auto-discovered repository typography presets (from `.halley.json` / `@theme`). */
+  stylePresets?: ResolvedStylePresets;
 }
 
 const VOID_TAGS = new Set(['br', 'wbr', 'img', 'hr', 'input', 'meta', 'link', 'source', 'area', 'col', 'embed', 'track']);
@@ -840,7 +870,109 @@ function analyzeImageCapability(node: AstNode): ImageCapability | null {
   return { canEditSrc, canEditAlt, src, alt, isUrlHelper };
 }
 
-function analyzeStyleCapability(node: AstNode): StyleCapability | null {
+const TEXT_TYPOGRAPHY_TAGS = new Set([
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'blockquote',
+  'figcaption',
+  'li',
+  'dt',
+  'dd',
+  'td',
+  'th',
+  'label',
+  'summary',
+  'span',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'del',
+  'strike',
+  'code',
+  'small',
+  'sup',
+  'sub',
+  'mark',
+  'cite',
+  'time',
+]);
+
+const BLOCK_CHILD_TAGS = new Set([
+  'div',
+  'section',
+  'article',
+  'aside',
+  'main',
+  'header',
+  'footer',
+  'nav',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'figure',
+  'figcaption',
+  'table',
+  'form',
+  'dl',
+]);
+
+function hasBlockChildElement(node: AstNode): boolean {
+  for (const child of node.children ?? []) {
+    if (child.type === 'element' && child.name && BLOCK_CHILD_TAGS.has(child.name.toLowerCase())) {
+      return true;
+    }
+    if (hasBlockChildElement(child)) return true;
+  }
+  return false;
+}
+
+function supportsTypographyOnNode(node: AstNode, tag: string): boolean {
+  if (TEXT_TYPOGRAPHY_TAGS.has(tag)) return true;
+  if (tag === 'a' || tag === 'button') {
+    return !hasBlockChildElement(node);
+  }
+  return false;
+}
+
+function matchLongestPreset<T extends { id: string; className: string }>(
+  classes: string[],
+  presets: T[],
+): string | null {
+  const classSet = new Set(classes);
+  let bestId: string | null = null;
+  let bestLen = 0;
+  for (const preset of presets) {
+    const tokens = sanitizeClassList(preset.className);
+    if (tokens.length === 0) continue;
+    if (tokens.every((t) => classSet.has(t)) && tokens.length > bestLen) {
+      bestId = preset.id;
+      bestLen = tokens.length;
+    }
+  }
+  return bestId;
+}
+
+function analyzeStyleCapability(
+  node: AstNode,
+  source: string,
+  stylePresets?: ResolvedStylePresets,
+): StyleCapability | null {
   const tag = node.name?.toLowerCase() ?? '';
   if (!tag || /^[A-Z]/.test(node.name ?? '') || PROTECTED_LANDMARK_TAGS.has(tag)) {
     return null;
@@ -850,10 +982,19 @@ function analyzeStyleCapability(node: AstNode): StyleCapability | null {
   const hasSpread = attrs.some((a) => a.kind === 'spread');
   const classAttr = attrs.find((a) => a.name.toLowerCase() === 'class');
 
+  const isTypographyNode = supportsTypographyOnNode(node, tag);
+  const fonts = stylePresets?.fonts ?? [];
+  const textSizes = stylePresets?.textSizes ?? [];
+  const textColors = stylePresets?.textColors ?? [];
+
   const supportsAlign = TEXT_ALIGN_TAGS.has(tag);
   const supportsFocal = tag === 'img';
   const supportsSpacing = SPACING_TAGS.has(tag);
-  if (!supportsAlign && !supportsFocal && !supportsSpacing) {
+  const supportsFont = isTypographyNode && fonts.length > 0;
+  const supportsSize = isTypographyNode && textSizes.length > 0;
+  const supportsColor = isTypographyNode && textColors.length > 0;
+
+  if (!supportsAlign && !supportsFocal && !supportsSpacing && !supportsFont && !supportsSize && !supportsColor) {
     return null;
   }
 
@@ -867,6 +1008,12 @@ function analyzeStyleCapability(node: AstNode): StyleCapability | null {
       supportsAlign,
       supportsFocal,
       supportsSpacing,
+      supportsFont,
+      supportsSize,
+      supportsColor,
+      font: null,
+      textSize: null,
+      textColor: null,
       reason: 'Dynamic classes — Ask Halley to restyle',
     };
   }
@@ -890,6 +1037,23 @@ function analyzeStyleCapability(node: AstNode): StyleCapability | null {
   else if (classes.includes('my-6')) spacing = 'normal';
   else if (classes.includes('my-12')) spacing = 'spacious';
 
+  const knownFontClasses = new Set(fonts.flatMap((p) => sanitizeClassList(p.className)));
+  const knownSizeClasses = new Set(textSizes.flatMap((p) => sanitizeClassList(p.className)));
+  const knownColorClasses = new Set(textColors.flatMap((p) => sanitizeClassList(p.className)));
+
+  const font = supportsFont ? matchLongestPreset(classes, fonts) : null;
+  const fontCustom = supportsFont && font === null && classes.some((c) => isFontFamilyClass(c, knownFontClasses));
+
+  const textSize = supportsSize ? matchLongestPreset(classes, textSizes) : null;
+  const textSizeCustom = supportsSize && textSize === null && classes.some((c) => isTextSizeClass(c, knownSizeClasses));
+
+  const textColor = supportsColor ? matchLongestPreset(classes, textColors) : null;
+  const textColorCustom = supportsColor && textColor === null && classes.some((c) => isTextColorClass(c, knownColorClasses));
+
+  const locks = isTypographyNode
+    ? detectScopedStyleLocks(source, tag, classes)
+    : { fontLocked: false, sizeLocked: false, colorLocked: false };
+
   return {
     canEdit: true,
     classes,
@@ -899,6 +1063,25 @@ function analyzeStyleCapability(node: AstNode): StyleCapability | null {
     supportsAlign,
     supportsFocal,
     supportsSpacing,
+    font,
+    fontCustom,
+    fontLocked: locks.fontLocked,
+    supportsFont,
+    textSize,
+    textSizeCustom,
+    textSizeLocked: locks.sizeLocked,
+    supportsSize,
+    textColor,
+    textColorCustom,
+    textColorLocked: locks.colorLocked,
+    supportsColor,
+    presets: stylePresets
+      ? {
+          fonts,
+          textSizes,
+          textColors,
+        }
+      : undefined,
   };
 }
 
@@ -1199,7 +1382,7 @@ export async function inspectAstroElement(
 
   const linkCap = analyzeLinkCapability(node);
   const imageCap = analyzeImageCapability(node);
-  const styleCap = analyzeStyleCapability(node);
+  const styleCap = analyzeStyleCapability(node, source, options.stylePresets);
   const structuralCap = outerSpan
     ? analyzeStructuralCapability(root, located, buf, inLoopOrConditional)
     : emptyCapabilities('Unmapped element span').structural;

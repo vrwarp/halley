@@ -11,6 +11,7 @@ import { discoverSiteRoutes } from './routes.js';
 import { patchStaticSpan } from './serializer.js';
 import { formatAstroVersions, getAstroCompat } from './compat.js';
 import { warnUnexpected } from './diagnostics.js';
+import { resolveRepoStylePresets } from './style-presets.js';
 import { EditUndoStack } from './undo-stack.js';
 
 export interface HalleyDevEditOptions {
@@ -302,10 +303,14 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 return;
               }
               const abs = path.resolve(options.repoRoot, relFile);
-              const source = await fs.readFile(abs, 'utf8');
+              const [source, stylePresets] = await Promise.all([
+                fs.readFile(abs, 'utf8'),
+                resolveRepoStylePresets(options.repoRoot),
+              ]);
               const inspected = await inspectAstroElement(source, body.loc, {
                 file: relFile,
                 disabledReason: (await getAstroCompat(options.repoRoot)).disabledReason,
+                stylePresets,
               });
               if (!inspected) {
                 sendJson(res, 200, { editability: 'dynamic', reason: 'Unmapped AST node' });

@@ -7,6 +7,7 @@ import {
   mutateAstroElement,
   patchStaticSpan,
   resolveEditorRelFile,
+  resolveRepoStylePresets,
   writeSiteImage,
   type ElementMutation,
 } from '@halley/astro-dev-edit';
@@ -26,6 +27,8 @@ const isProtectedRelFile = (relFile: string) =>
 
 const optionalString = (v: unknown, max: number): v is string | undefined =>
   v === undefined || (typeof v === 'string' && v.length <= max);
+const optionalPresetId = (v: unknown): v is string | null | undefined =>
+  v === undefined || v === null || (typeof v === 'string' && v.length >= 1 && v.length <= 40);
 const optionalEnum = <T extends string>(v: unknown, values: readonly T[]): v is T | null | undefined =>
   v === undefined || v === null || (typeof v === 'string' && (values as readonly string[]).includes(v));
 
@@ -52,7 +55,18 @@ export function parseElementMutation(raw: unknown): ElementMutation | string {
         return 'Invalid objectPosition';
       }
       if (!optionalEnum(m.spacing, ['tight', 'normal', 'spacious'] as const)) return 'Invalid spacing';
-      return { kind: 'set-style', align: m.align, objectPosition: m.objectPosition, spacing: m.spacing };
+      if (!optionalPresetId(m.font)) return 'Invalid font preset';
+      if (!optionalPresetId(m.textSize)) return 'Invalid textSize preset';
+      if (!optionalPresetId(m.textColor)) return 'Invalid textColor preset';
+      return {
+        kind: 'set-style',
+        align: m.align,
+        objectPosition: m.objectPosition,
+        spacing: m.spacing,
+        font: m.font,
+        textSize: m.textSize,
+        textColor: m.textColor,
+      };
     case 'duplicate':
       return { kind: 'duplicate' };
     case 'delete':
@@ -202,11 +216,15 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
           return c.json({ editability: 'dynamic', reason: 'Protected path' });
         }
         const abs = path.resolve(REPO_ROOT, relFile);
-        const source = await fs.readFile(abs, 'utf8');
+        const [source, stylePresets] = await Promise.all([
+          fs.readFile(abs, 'utf8'),
+          resolveRepoStylePresets(REPO_ROOT),
+        ]);
         const inspected = await inspectAstroElement(source, String(body.loc ?? ''), {
           // binds the staleness hash to this file; unsupported Astro versions route edits to the agent
           file: relFile,
           disabledReason: await inlineEditingDisabledReason(REPO_ROOT),
+          stylePresets,
         });
         if (!inspected) {
           return c.json({ editability: 'dynamic', reason: 'Unmapped AST node' });

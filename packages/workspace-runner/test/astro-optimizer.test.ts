@@ -274,4 +274,53 @@ import HeroBanner from '../components/HeroBanner.astro';
       await cleanup();
     }
   });
+
+  it('flags missing .halley.json typography presets and unlayered <style> overrides in Tailwind repos, and clears them once configured', async () => {
+    const baseFiles = {
+      '.gitignore': 'node_modules/\ndist/\n.astro/\n',
+      'package.json': JSON.stringify({
+        name: 'tw-church-site',
+        dependencies: { astro: '^5.0.0', '@tailwindcss/vite': '^4.0.0' },
+        scripts: { build: 'astro build', check: 'astro check' },
+      }),
+      'astro.config.mjs': `export default {};\n`,
+      'src/styles/global.css': `@import "tailwindcss";\n@theme { --font-sans: "Plus Jakarta Sans", sans-serif; }\n`,
+      'src/pages/index.astro': `---\n---\n<h1 class="font-sans">Hello</h1>\n<style>\n  h1 { font-family: Georgia, serif; color: #111; }\n</style>\n`,
+    };
+
+    const uncurated = await createRepoWithFiles(baseFiles);
+    try {
+      const { report } = await scanBareGitRepo(uncurated.bareDir, {
+        repoSlug: 'vrwarp/tw-site',
+        baseBranch: 'main',
+      });
+      const titles = report.findings.map((f) => f.title);
+      expect(titles.some((t) => t.includes('.halley.json'))).toBe(true);
+      expect(titles.some((t) => t.includes('unlayered `<style>` typography'))).toBe(true);
+    } finally {
+      await uncurated.cleanup();
+    }
+
+    const curated = await createRepoWithFiles({
+      ...baseFiles,
+      '.halley.json': JSON.stringify({
+        editor: {
+          fonts: [{ id: 'sans', label: 'Sans', className: 'font-sans' }],
+          textColors: [{ id: 'ink', label: 'Ink', className: 'text-stone-900', swatch: '#1C1917' }],
+        },
+      }),
+      'src/pages/index.astro': `---\n---\n<h1 class="font-sans">Hello</h1>\n<style>\n  @layer base { h1 { font-family: Georgia, serif; color: #111; } }\n</style>\n`,
+    });
+    try {
+      const { report } = await scanBareGitRepo(curated.bareDir, {
+        repoSlug: 'vrwarp/tw-site',
+        baseBranch: 'main',
+      });
+      const titles = report.findings.map((f) => f.title);
+      expect(titles.some((t) => t.includes('.halley.json'))).toBe(false);
+      expect(titles.some((t) => t.includes('unlayered `<style>` typography'))).toBe(false);
+    } finally {
+      await curated.cleanup();
+    }
+  });
 });

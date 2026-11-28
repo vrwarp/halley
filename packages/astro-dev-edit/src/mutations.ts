@@ -33,6 +33,14 @@ import {
   resolveUrlHelperAbs,
   writeFileAtomic,
 } from './serializer.js';
+import {
+  isFontFamilyClass,
+  isTextColorClass,
+  isTextSizeClass,
+  resolveRepoStylePresets,
+  sanitizeClassList,
+  type ResolvedStylePresets,
+} from './style-presets.js';
 
 export type AddBlockKind = 'paragraph' | 'heading' | 'list-item' | 'image';
 
@@ -52,6 +60,9 @@ export type ElementMutation =
       align?: TextAlignValue | null;
       objectPosition?: ObjectPositionValue | null;
       spacing?: SpacingValue | null;
+      font?: string | null;
+      textSize?: string | null;
+      textColor?: string | null;
     }
   | {
       kind: 'duplicate';
@@ -325,6 +336,10 @@ export function applyTailwindStylePresets(
     align?: TextAlignValue | null;
     objectPosition?: ObjectPositionValue | null;
     spacing?: SpacingValue | null;
+    font?: string | null;
+    textSize?: string | null;
+    textColor?: string | null;
+    stylePresets?: ResolvedStylePresets;
   },
 ): string[] {
   let next = [...existingClasses];
@@ -347,6 +362,36 @@ export function applyTailwindStylePresets(
     next = next.filter((c) => !SPACING_CLASSES.has(c));
     if (opts.spacing !== null) {
       next.push(SPACING_MAP[opts.spacing]);
+    }
+  }
+
+  if (opts.font !== undefined) {
+    const fonts = opts.stylePresets?.fonts ?? [];
+    const knownFontClasses = new Set(fonts.flatMap((p) => sanitizeClassList(p.className)));
+    next = next.filter((c) => !isFontFamilyClass(c, knownFontClasses));
+    if (opts.font !== null) {
+      const preset = fonts.find((p) => p.id === opts.font);
+      if (preset) next.push(...sanitizeClassList(preset.className));
+    }
+  }
+
+  if (opts.textSize !== undefined) {
+    const sizes = opts.stylePresets?.textSizes ?? [];
+    const knownSizeClasses = new Set(sizes.flatMap((p) => sanitizeClassList(p.className)));
+    next = next.filter((c) => !isTextSizeClass(c, knownSizeClasses));
+    if (opts.textSize !== null) {
+      const preset = sizes.find((p) => p.id === opts.textSize);
+      if (preset) next.push(...sanitizeClassList(preset.className));
+    }
+  }
+
+  if (opts.textColor !== undefined) {
+    const colors = opts.stylePresets?.textColors ?? [];
+    const knownColorClasses = new Set(colors.flatMap((p) => sanitizeClassList(p.className)));
+    next = next.filter((c) => !isTextColorClass(c, knownColorClasses));
+    if (opts.textColor !== null) {
+      const preset = colors.find((p) => p.id === opts.textColor);
+      if (preset) next.push(...sanitizeClassList(preset.className));
     }
   }
 
@@ -509,7 +554,8 @@ export async function mutateAstroElement(
       loc = matches[0]!;
     }
 
-    const inspected = await inspectAstroElement(source, loc, { file: input.relFile, disabledReason });
+    const stylePresets = await resolveRepoStylePresets(input.repoRoot);
+    const inspected = await inspectAstroElement(source, loc, { file: input.relFile, disabledReason, stylePresets });
     if (!inspected) {
       return { ok: false, code: 404, error: `Element not found at ${loc}` };
     }
@@ -759,11 +805,48 @@ export async function mutateAstroElement(
           error: styleCap?.reason || 'Element classes cannot be edited directly — Ask Halley.',
         };
       }
+      if (m.font !== undefined) {
+        if (!styleCap.supportsFont) {
+          return { ok: false, code: 422, error: 'Font cannot be changed on this container — select a text element.' };
+        }
+        if (styleCap.fontLocked) {
+          return { ok: false, code: 422, error: 'Font is locked by a scoped <style> rule — Ask Halley to update it.' };
+        }
+        if (m.font !== null && !stylePresets.fonts.some((p) => p.id === m.font)) {
+          return { ok: false, code: 400, error: `Unknown font preset: ${m.font}` };
+        }
+      }
+      if (m.textSize !== undefined) {
+        if (!styleCap.supportsSize) {
+          return { ok: false, code: 422, error: 'Text size cannot be changed on this container — select a text element.' };
+        }
+        if (styleCap.textSizeLocked) {
+          return { ok: false, code: 422, error: 'Text size is locked by a scoped <style> rule — Ask Halley to update it.' };
+        }
+        if (m.textSize !== null && !stylePresets.textSizes.some((p) => p.id === m.textSize)) {
+          return { ok: false, code: 400, error: `Unknown text size preset: ${m.textSize}` };
+        }
+      }
+      if (m.textColor !== undefined) {
+        if (!styleCap.supportsColor) {
+          return { ok: false, code: 422, error: 'Text color is not available for this element.' };
+        }
+        if (styleCap.textColorLocked) {
+          return { ok: false, code: 422, error: 'Text color is locked by a scoped <style> rule — Ask Halley to update it.' };
+        }
+        if (m.textColor !== null && !stylePresets.textColors.some((p) => p.id === m.textColor)) {
+          return { ok: false, code: 400, error: `Unknown text color preset: ${m.textColor}` };
+        }
+      }
 
       const nextClasses = applyTailwindStylePresets(styleCap.classes, {
         align: m.align,
         objectPosition: m.objectPosition,
         spacing: m.spacing,
+        font: m.font,
+        textSize: m.textSize,
+        textColor: m.textColor,
+        stylePresets,
       });
       const classStr = nextClasses.join(' ');
       const openTag = source.slice(inspected.outerStartOffset, inspected.openTagEndOffset);

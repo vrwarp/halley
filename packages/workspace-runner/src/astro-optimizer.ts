@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { parseAstroSource } from '@halley/astro-dev-edit';
+import { detectScopedStyleLocks, parseAstroSource } from '@halley/astro-dev-edit';
 import {
   analyzeCiCoverage,
   parseHalleyCheckCommands,
@@ -500,13 +500,33 @@ export async function scanBareGitRepo(
   >();
   const nestedSvgHits: Array<{ path: string; line: number; detail: string }> = [];
   const staticArrayMapHits: Array<{ path: string; line: number; detail: string }> = [];
+  const unlayeredStyleHits: Array<{ path: string; line: number; detail: string }> = [];
   const inlineSvgBlobs: Array<{ path: string; line: number; bytes: number }> = [];
   const staticJsxComponents = new Map<string, Array<{ path: string; line: number }>>();
+  const hasTailwindDep = /\btailwindcss\b/i.test(texts.get('package.json') ?? '');
 
   // Parse all .astro files
   const astroEntries = [...texts.entries()].filter(([p]) => p.startsWith('src/') && p.endsWith('.astro'));
   for (const [filePath, source] of astroEntries) {
     if (filePath.startsWith('src/pages/')) astroPageCount += 1;
+
+    if (hasTailwindDep) {
+      const locks = detectScopedStyleLocks(source);
+      const lockedProps = [
+        locks.fontLocked ? 'font-family' : null,
+        locks.sizeLocked ? 'font-size' : null,
+        locks.colorLocked ? 'color' : null,
+      ].filter((x): x is string => Boolean(x));
+      if (lockedProps.length > 0) {
+        const styleIdx = source.search(/<style\b/i);
+        const line = styleIdx >= 0 ? source.slice(0, styleIdx).split(/\r?\n/).length : 1;
+        unlayeredStyleHits.push({
+          path: filePath,
+          line,
+          detail: `Unlayered <style> sets ${lockedProps.join(', ')}`,
+        });
+      }
+    }
 
     const totalLines = source.split(/\r?\n/).length;
     if (totalLines > MEGA_ASTRO_LINES_THRESHOLD) {
@@ -736,6 +756,61 @@ export async function scanBareGitRepo(
       scorePenalty: Math.min(6, staticArrayMapHits.length * 2),
       agentInstructions: `In ${staticArrayMapHits.map((h) => `\`${h.path}:${h.line}\``).join(', ')}, replace the small static frontmatter prose array \`.map()\` with static Astro HTML markup (or a lightweight local component with \`<slot />\`) so editors can click and edit the copy inline, keeping identical rendered HTML and classes.`,
     });
+  }
+
+  if (hasTailwindDep) {
+    const halleyRaw = texts.get('.halley.json');
+    let hasCuratedFonts = false;
+    let hasCuratedColors = false;
+    if (halleyRaw) {
+      try {
+        const parsed = JSON.parse(halleyRaw) as {
+          editor?: { fonts?: unknown[]; textColors?: unknown[] };
+        };
+        hasCuratedFonts = Array.isArray(parsed?.editor?.fonts) && parsed.editor.fonts.length > 0;
+        hasCuratedColors = Array.isArray(parsed?.editor?.textColors) && parsed.editor.textColors.length > 0;
+      } catch (err) {
+        ignoreExpected(err, 'optimizer: parse .halley.json for editor presets');
+      }
+    }
+    if (!hasCuratedFonts || !hasCuratedColors) {
+      const cssFile = [...texts.keys()].find((p) => /^src\/.*\.css$/i.test(p)) ?? '.halley.json';
+      findings.push({
+        id: findingId('curated-editor-presets', '.halley.json'),
+        pillar: 'inline_edit',
+        severity: 'low',
+        actionKind: 'agent_refactor',
+        source: 'static',
+        title: 'Curate editor typography presets in `.halley.json`',
+        description:
+          'Adding curated `editor.fonts`, `editor.textSizes`, and brand `editor.textColors` to `.halley.json` unlocks human-friendly font, responsive size, and brand color pickers directly in Edit Mode without exposing raw surface or border tokens.',
+        impactLabel: 'Unlocks $0 curated font, size & brand color pickers in Edit Mode',
+        files: [
+          { path: '.halley.json', line: 1, detail: halleyRaw ? 'Missing editor presets' : 'Create .halley.json' },
+          ...(cssFile !== '.halley.json' ? [{ path: cssFile, line: 1, detail: 'Theme font & color source' }] : []),
+        ],
+        scorePenalty: 3,
+        agentInstructions:
+          'Inspect the site CSS/theme (`src/styles/global.css` or Tailwind config) and layouts, then add or update the `"editor"` section of `.halley.json` with curated, human-friendly presets: `fonts` (`{ id, label, className, cssFamily? }`, collapsing duplicate stacks like `--font-display`/`--font-sans`), `textSizes` (`{ id, label, className }`, supporting responsive classes like `"text-3xl md:text-5xl"`), and `textColors` (`{ id, label, className, swatch }`, including only intentional text/brand colors with hex swatches—skipping background, border, or hover-only tokens). Preserve any existing `.halley.json` keys.',
+      });
+    }
+
+    if (unlayeredStyleHits.length > 0) {
+      findings.push({
+        id: findingId('unlayered-style-typography', unlayeredStyleHits[0]!.path),
+        pillar: 'inline_edit',
+        severity: 'low',
+        actionKind: 'agent_refactor',
+        source: 'static',
+        title: `Move unlayered \`<style>\` typography rules into Tailwind utilities (${unlayeredStyleHits.length} file${unlayeredStyleHits.length === 1 ? '' : 's'})`,
+        description:
+          'Unlayered `<style>` blocks setting `font-family`, `font-size`, or `color` override Tailwind v4 `@layer utilities`, locking those controls in Edit Mode.',
+        impactLabel: `Unlocks Edit Mode typography controls in ${unlayeredStyleHits.length} file${unlayeredStyleHits.length === 1 ? '' : 's'}`,
+        files: unlayeredStyleHits.slice(0, 6),
+        scorePenalty: Math.min(4, unlayeredStyleHits.length * 2),
+        agentInstructions: `In ${unlayeredStyleHits.slice(0, 8).map((h) => `\`${h.path}:${h.line}\``).join(', ')}, replace unlayered \`<style>\` \`font-family\` / \`font-size\` / \`color\` rules with Tailwind utility classes on the elements (or wrap them inside \`@layer base { ... }\` / \`@layer components { ... }\`) so Edit Mode typography presets can override them cleanly without changing rendered appearance.`,
+      });
+    }
   }
 
   // Emit Pillar 2 findings (Haiku Context-Cliff Hazards)
