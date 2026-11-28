@@ -19,6 +19,12 @@ export interface HalleyConfig {
   githubAppPrivateKey: string;
   githubAppInstallationId: string;
   githubToken: string;
+  /**
+   * Separate credential used ONLY to create optimizer workflow branches (needs Contents and
+   * Workflows write). Keeping it apart means the main credential never holds the Workflows
+   * permission, so GitHub itself still rejects any session push that touches a workflow file.
+   */
+  workflowGithubToken: string;
   gitBotName: string;
   gitBotEmail: string;
   googleClientId: string;
@@ -166,6 +172,7 @@ export function loadConfig(): HalleyConfig {
     githubAppPrivateKey: (process.env.GITHUB_APP_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
     githubAppInstallationId: process.env.GITHUB_APP_INSTALLATION_ID || '',
     githubToken: process.env.GITHUB_TOKEN || '',
+    workflowGithubToken: (process.env.HALLEY_WORKFLOW_GITHUB_TOKEN || '').trim(),
     gitBotName: process.env.HALLEY_GIT_BOT_NAME || 'Halley Bot',
     gitBotEmail: process.env.HALLEY_GIT_BOT_EMAIL || 'halley-bot@users.noreply.github.com',
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',

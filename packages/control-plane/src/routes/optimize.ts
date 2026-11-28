@@ -12,7 +12,7 @@ import { slugifyRouteSegment } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
 import { realClock, type Clock, type FetchFn, type IdGenerator } from '../clock.js';
 import type { HalleyConfig } from '../config.js';
-import { GitHubApiError, type GitHubService } from '../github/client.js';
+import { GitHubApiError, WorkflowTokenMissingError, type GitHubService } from '../github/client.js';
 import { createRunnerClient, type RunnerClient } from '../runner-client.js';
 import { ignore, logger, orDefault } from '../log.js';
 import type { ControlPlaneDb, SessionRecord } from '../db.js';
@@ -427,6 +427,7 @@ export class OptimizeService {
     input: { sha: string; findingIds: string[] },
   ): Promise<WorkflowBranchDto> {
     if (!this.github) throw new Error('GitHub is not configured.');
+    if (!this.config.workflowGithubToken) throw new WorkflowTokenMissingError();
     const entry = this.db.getAuditReport(input.sha);
     if (!entry) throw new Error('Scan report not found — run a static scan first.');
 
@@ -482,7 +483,7 @@ export class OptimizeService {
     } catch (err) {
       if (err instanceof GitHubApiError && [403, 404, 422].includes(err.status)) {
         throw new Error(
-          `GitHub refused to create the branch (${err.status}). Changing workflow files needs the "Workflows: Read and write" permission on Halley's GitHub App or token; without it, copy the YAML and apply it on GitHub instead.`,
+          `GitHub refused to create the branch (${err.status}). HALLEY_WORKFLOW_GITHUB_TOKEN needs "Contents" and "Workflows" read & write on this repository; otherwise copy the YAML and apply it on GitHub instead.`,
         );
       }
       throw err;

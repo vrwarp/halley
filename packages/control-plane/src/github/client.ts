@@ -165,6 +165,16 @@ export class GitHubApiError extends Error {
   }
 }
 
+/** Thrown when a workflow branch is requested but `HALLEY_WORKFLOW_GITHUB_TOKEN` is not set. */
+export class WorkflowTokenMissingError extends Error {
+  constructor() {
+    super(
+      'Creating workflow branches is not enabled: set HALLEY_WORKFLOW_GITHUB_TOKEN to a separate fine-grained token with Contents and Workflows read & write on this repository. Until then, copy the YAML and apply it on GitHub.',
+    );
+    this.name = 'WorkflowTokenMissingError';
+  }
+}
+
 const DEFAULT_DEPLOY_WORKFLOW_RE = /(?:^|[\s/_-])(deploy|pages)(?:$|[\s/._-])/i;
 
 export function matchesDeployWorkflow(
@@ -329,14 +339,17 @@ export class GitHubService {
    * REST call through the shared retry loop. Only idempotent methods (GET/HEAD) are retried unless
    * `retryable` is set; non-idempotent writes get their own lookup-before-retry logic.
    */
-  private async api<T>(path: string, init?: RequestInit & { retryable?: boolean }): Promise<T> {
+  private async api<T>(
+    path: string,
+    init?: RequestInit & { retryable?: boolean; /** Use this credential instead of the main one. */ token?: string },
+  ): Promise<T> {
     const method = (init?.method ?? 'GET').toUpperCase();
-    const { retryable, ...fetchInit } = init ?? {};
+    const { retryable, token: tokenOverride, ...fetchInit } = init ?? {};
     const res = await this.request(
       `${this.config.githubApiBaseUrl}${path}`,
       path,
       async () => {
-        const token = await this.getAccessToken();
+        const token = tokenOverride ?? (await this.getAccessToken());
         return {
           ...fetchInit,
           headers: {
@@ -797,7 +810,9 @@ export class GitHubService {
   /**
    * Creates `branch` from the tip of `baseBranch` with one commit that writes `files`. This is the
    * only way Halley changes `.github/**`, and it deliberately stops at the branch: it never opens
-   * or merges a pull request. Requires the token's "Workflows" write permission for workflow files.
+   * or merges a pull request. Every call here uses the dedicated `HALLEY_WORKFLOW_GITHUB_TOKEN`
+   * (Contents + Workflows write) and nothing else in Halley does, so the main credential never
+   * needs the Workflows permission. There is no fallback to the main credential.
    */
   async createBranchWithFiles(input: {
     baseBranch: string;
@@ -805,18 +820,22 @@ export class GitHubService {
     message: string;
     files: Array<{ path: string; content: string }>;
   }): Promise<{ baseSha: string; headSha: string }> {
+    const token = this.config.workflowGithubToken;
+    if (!token) throw new WorkflowTokenMissingError();
     const { owner, repo } = this.ownerRepo;
     const base = `/repos/${owner}/${repo}`;
     const json = (body: unknown) => ({
+      token,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     const ref = await this.api<{ object: { sha: string } }>(
       `${base}/git/ref/heads/${input.baseBranch.split('/').map(encodeURIComponent).join('/')}`,
+      { token },
     );
     const baseSha = ref.object.sha;
-    const baseCommit = await this.api<{ tree: { sha: string } }>(`${base}/git/commits/${baseSha}`);
+    const baseCommit = await this.api<{ tree: { sha: string } }>(`${base}/git/commits/${baseSha}`, { token });
     const tree = await this.api<{ sha: string }>(
       `${base}/git/trees`,
       json({

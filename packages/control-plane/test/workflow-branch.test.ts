@@ -35,7 +35,12 @@ describe('optimizer workflow branch (admin, branch only)', () => {
     while (cleanups.length > 0) await cleanups.pop()?.();
   });
 
-  async function setup(opts: { findings: OptimizationFindingDto[]; currentCi?: string; refStatus?: number }) {
+  async function setup(opts: {
+    findings: OptimizationFindingDto[];
+    currentCi?: string;
+    refStatus?: number;
+    workflowToken?: string;
+  }) {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-wf-branch-'));
     const cfg = {
       ...loadConfig(),
@@ -43,7 +48,8 @@ describe('optimizer workflow branch (admin, branch only)', () => {
       repo: 'o/r',
       baseBranch: 'main',
       githubApiBaseUrl: 'https://gh.test',
-      githubToken: 'test-token',
+      githubToken: 'main-token',
+      workflowGithubToken: opts.workflowToken ?? 'workflow-token',
       githubAppId: '',
       githubAppPrivateKey: '',
       githubAppInstallationId: '',
@@ -69,14 +75,15 @@ describe('optimizer workflow branch (admin, branch only)', () => {
     } as unknown as AstroAuditReportDto;
     db.upsertStaticAuditReport({ sha: SHA, baseBranch: 'main', report, digest: 'digest' });
 
-    const calls: Array<{ method: string; path: string; body: any }> = [];
+    const calls: Array<{ method: string; path: string; body: any; auth: string }> = [];
     const json = (status: number, payload: unknown) =>
       new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
     const ghFetch: FetchFn = async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
       const method = init?.method ?? 'GET';
       const p = decodeURIComponent(url.pathname);
-      calls.push({ method, path: p, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const auth = new Headers(init?.headers).get('authorization') ?? '';
+      calls.push({ method, path: p, body: init?.body ? JSON.parse(String(init.body)) : undefined, auth });
       if (method === 'GET' && p.endsWith(`/contents/${CI}`)) {
         const text = url.searchParams.get('ref') === SHA ? 'old ci\n' : (opts.currentCi ?? 'old ci\n');
         return json(200, { encoding: 'base64', content: Buffer.from(text).toString('base64') });
@@ -129,6 +136,11 @@ describe('optimizer workflow branch (admin, branch only)', () => {
     expect(link.searchParams.get('body')).toContain('`.github/workflows/ci.yml` (modified, +1 / -9)');
     expect(r.body).toContain('Keeps CI and Halley on one implementation.');
 
+    // The dedicated token is used for every Git Data call and nowhere else
+    for (const c of t.calls) {
+      expect(c.auth).toBe(c.path.includes('/git/') ? 'Bearer workflow-token' : 'Bearer main-token');
+    }
+
     // Branch only: never touches the pull request, merge or GraphQL (auto-merge) APIs
     expect(t.calls.some((c) => /\/pulls(\/|$)|\/merge$|\/graphql$/.test(c.path))).toBe(false);
     // ...and the only writes are the tree, the commit and the new ref
@@ -157,8 +169,14 @@ describe('optimizer workflow branch (admin, branch only)', () => {
     for (const t of [outside, twice, other]) expect(t.calls.some((c) => c.method !== 'GET')).toBe(false);
   });
 
+  it('is disabled without HALLEY_WORKFLOW_GITHUB_TOKEN: no fallback to the main credential', async () => {
+    const t = await setup({ findings: [finding('f1', CI, 'new ci\n')], workflowToken: '' });
+    await expect(t.svc.createWorkflowBranch(t.user, { sha: SHA, findingIds: ['f1'] })).rejects.toThrow(/HALLEY_WORKFLOW_GITHUB_TOKEN/);
+    expect(t.calls).toEqual([]);
+  });
+
   it('explains the missing Workflows permission when GitHub refuses the branch', async () => {
     const t = await setup({ findings: [finding('f1', CI, 'new ci\n')], refStatus: 403 });
-    await expect(t.svc.createWorkflowBranch(t.user, { sha: SHA, findingIds: ['f1'] })).rejects.toThrow(/Workflows: Read and write/);
+    await expect(t.svc.createWorkflowBranch(t.user, { sha: SHA, findingIds: ['f1'] })).rejects.toThrow(/"Workflows" read & write/);
   });
 });
