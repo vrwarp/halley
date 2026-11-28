@@ -2176,16 +2176,17 @@ export function buildClientBridgeScript(previewBase: string): string {
       to.push(entry);
       invalidateInspectCache(data.relFile || undefined);
       closePopovers();
+      layout();
+      showToast(label, isUndo ? 'redo' : 'undo');
+      notifyParent();
       if (selEl && !selEl.isConnected) {
         selEl = null; selMeta = null; selInfo = null;
       } else if (selEl && selMeta) {
         selMeta = metaOf(selEl) || selMeta;
         selInfo = await inspect(selMeta, { force: true });
         renderToolbar();
+        layout();
       }
-      layout();
-      showToast(label, isUndo ? 'redo' : 'undo');
-      notifyParent();
     } catch (err) {
       console.warn('[halley-dev-edit] ' + direction + ' request failed', err);
       showToast(isUndo ? 'Could not undo' : 'Could not redo');
