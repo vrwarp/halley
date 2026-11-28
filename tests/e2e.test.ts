@@ -1147,18 +1147,40 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       const pEl = frameLocator.locator('p').first();
       await pEl.click();
 
-      // Fixed bottom touch toolbar appears inside shadow DOM with "Edit text", and bubble hides
+      // Fixed bottom floating dock appears inside shadow DOM with safe-zone clearance, 44px hit targets, and bubble hides
       const editTextBtn = frameLocator.locator('button[data-act="edit"]');
       await editTextBtn.waitFor({ state: 'visible', timeout: 10_000 });
       expect(await pEl.getAttribute('contenteditable')).not.toBe('true');
       await bubbleBtn.waitFor({ state: 'hidden', timeout: 5_000 });
+      const dockGeom = await frameLocator.locator('.toolbar.touch').evaluate((tb) => {
+        const cs = window.getComputedStyle(tb);
+        const r = tb.getBoundingClientRect();
+        const closeEl = tb.querySelector('button[data-act="close"]');
+        const cr = closeEl ? closeEl.getBoundingClientRect() : null;
+        return {
+          left: Math.round(r.left),
+          bottomGap: Math.round(window.innerHeight - r.bottom),
+          radius: cs.borderTopLeftRadius,
+          closeH: cr ? Math.round(cr.height) : 0,
+        };
+      });
+      expect(dockGeom.left).toBe(12);
+      expect(dockGeom.bottomGap).toBeGreaterThanOrEqual(26);
+      expect(dockGeom.radius).toBe('22px');
+      expect(dockGeom.closeH).toBeGreaterThanOrEqual(44);
       if (shotsDir) {
         await page.screenshot({ path: path.join(shotsDir, '02-mobile-touch-select-bar.png') });
       }
 
-      // 3. Tap 2 ("Edit text") enters contentEditable, edits text, taps Done -> saves
+      // 3. Tap 2 ("Edit text") enters contentEditable, snaps keyboard bar flush, edits text, taps Done -> saves
       await editTextBtn.click();
       await expect.poll(() => pEl.getAttribute('contenteditable'), { timeout: 5_000 }).toBe('true');
+      const editBarGeom = await frameLocator.locator('.toolbar.touch.editing').evaluate((tb) => {
+        const r = tb.getBoundingClientRect();
+        return { left: Math.round(r.left), bottomGap: Math.round(window.innerHeight - r.bottom) };
+      });
+      expect(editBarGeom.left).toBe(0);
+      expect(editBarGeom.bottomGap).toBe(0);
       const patchSaved = await armPatchSaved(page);
       await pEl.evaluate((el) => {
         el.textContent = 'Join us every Sunday morning at 10am — mobile edit saved!';
