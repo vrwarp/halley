@@ -208,12 +208,17 @@ const items = ['A', 'B', 'C'];
     ]);
   });
 
-  it('client-bridge script parses cleanly as JS and includes multi-instance, sourceMap clone, and /__editor/styles support', () => {
+  it('client-bridge script parses cleanly as JS and includes multi-instance, sourceMap clone, /__editor/styles, and inspect-cache/prefetch support', () => {
     const script = buildClientBridgeScript('/p/sess-1/thecrossing.website');
     expect(() => new Function(script)).not.toThrow();
     expect(script).toContain('findAllMatchingElements');
     expect(script).toContain('cloneWithSourceMap');
     expect(script).toContain('remapSubtreeByLocMap');
     expect(script).toContain('/__editor/styles');
+    expect(script).toContain('invalidateInspectCache');
+    expect(script).toContain('selInspectPending');
+    expect(script).toContain('resolveClickTarget');
+    expect(script).toContain('prefetchParent');
+    expect(script).toContain('INSPECT_GRACE_MS');
   });
 });

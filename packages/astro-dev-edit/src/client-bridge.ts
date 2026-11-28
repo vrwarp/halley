@@ -50,7 +50,18 @@ export function buildClientBridgeScript(previewBase: string): string {
   let selInfo = null;
   let selToken = 0;
   let selSlot = 'above-left'; // 'above-left' | 'above-right' | 'below-left'
+  let selInspectPending = false;
+  let selToolbarGraceTimer = null;
   let lastNotifiedSelectionActive = false;
+
+  // Per-file invalidated inspect cache + in-flight deduplication + hover/parent prefetch
+  const INSPECT_CACHE_TTL_MS = 15000;
+  const INSPECT_TIMEOUT_MS = 5000;
+  const INSPECT_GRACE_MS = 180;
+  const inspectCache = new Map();
+  const inspectInFlight = new Map();
+  let hoverPrefetchTimer = null;
+  let activePrefetchCount = 0;
 
   // Inline editing & stationary format-morph state
   let activeEl = null;
@@ -1027,8 +1038,12 @@ export function buildClientBridgeScript(previewBase: string): string {
       const r = selEl.getBoundingClientRect();
       selBox.style.display = 'block';
       place(selBox, r);
-      toolbar.classList.add('open');
-      placeToolbar(r);
+      if (selInspectPending) {
+        toolbar.classList.remove('open');
+      } else {
+        toolbar.classList.add('open');
+        placeToolbar(r);
+      }
       notifySelectionChanged(true);
     } else {
       selBox.style.display = 'none';
@@ -1198,19 +1213,148 @@ export function buildClientBridgeScript(previewBase: string): string {
     startLoop();
   }
 
-  async function inspect(meta) {
-    try {
-      const res = await fetch(BASE + '/__editor/inspect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file: meta.file, loc: meta.loc }),
-      });
-      const data = await res.json();
-      if (data && data.editability) return data;
-    } catch (err) {
-      console.warn('[halley-dev-edit] inspect request failed', err);
+  function getCachedInspect(meta) {
+    if (!meta || !meta.file || !meta.loc) return null;
+    const key = keyOf(meta);
+    const entry = inspectCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.ts > INSPECT_CACHE_TTL_MS) {
+      inspectCache.delete(key);
+      return null;
     }
-    return { editability: 'dynamic', reason: 'Could not inspect element' };
+    return entry.info;
+  }
+
+  function invalidateInspectCache(targetFile) {
+    if (!targetFile) {
+      inspectCache.clear();
+      inspectInFlight.clear();
+      return;
+    }
+    const exactPrefix = targetFile + ':';
+    let trimmed = targetFile;
+    while (trimmed.startsWith('/')) trimmed = trimmed.slice(1);
+    const relSuffix = '/' + trimmed + ':';
+    const matchesFile = (k) => k.startsWith(exactPrefix) || k.includes(relSuffix);
+    for (const k of Array.from(inspectCache.keys())) {
+      if (matchesFile(k)) inspectCache.delete(k);
+    }
+    for (const k of Array.from(inspectInFlight.keys())) {
+      if (matchesFile(k)) inspectInFlight.delete(k);
+    }
+  }
+
+  function clearToolbarGraceTimer() {
+    if (selToolbarGraceTimer) {
+      clearTimeout(selToolbarGraceTimer);
+      selToolbarGraceTimer = null;
+    }
+  }
+
+  async function inspect(meta, opts) {
+    if (!meta || !meta.file || !meta.loc) {
+      return { editability: 'dynamic', reason: 'Could not inspect element' };
+    }
+    const force = Boolean(opts && opts.force);
+    const key = keyOf(meta);
+    if (!force) {
+      const cached = getCachedInspect(meta);
+      if (cached) return cached;
+      const pending = inspectInFlight.get(key);
+      if (pending) return pending;
+    }
+
+    const reqPromise = (async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), INSPECT_TIMEOUT_MS) : null;
+      try {
+        const res = await fetch(BASE + '/__editor/inspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file: meta.file, loc: meta.loc }),
+          signal: controller ? controller.signal : undefined,
+        });
+        const data = await res.json();
+        if (data && data.editability) {
+          if (inspectCache.size >= 80) {
+            const oldestKey = inspectCache.keys().next().value;
+            if (oldestKey) inspectCache.delete(oldestKey);
+          }
+          inspectCache.set(key, { info: data, ts: Date.now() });
+          return data;
+        }
+      } catch (err) {
+        if (!err || err.name !== 'AbortError') {
+          console.warn('[halley-dev-edit] inspect request failed', err);
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (inspectInFlight.get(key) === reqPromise) {
+          inspectInFlight.delete(key);
+        }
+      }
+      return { editability: 'dynamic', reason: 'Could not inspect element' };
+    })();
+
+    inspectInFlight.set(key, reqPromise);
+    return reqPromise;
+  }
+
+  function prefetchMeta(meta) {
+    if (mode !== 'edit' || readOnly || workspaceLocked || !meta || !meta.file || !meta.loc) return;
+    if (getCachedInspect(meta) || inspectInFlight.has(keyOf(meta))) return;
+    if (activePrefetchCount >= 2) return;
+    activePrefetchCount++;
+    void inspect(meta).finally(() => {
+      activePrefetchCount = Math.max(0, activePrefetchCount - 1);
+    });
+  }
+
+  function resolveClickTarget(rawTarget) {
+    const inner = findMappedElement(rawTarget);
+    if (!inner) return null;
+    const innerTag = inner.el.tagName ? inner.el.tagName.toLowerCase() : '';
+    let linkPromote = null;
+    let blockPromote = null;
+    if (INLINE_PHRASING_SET.has(innerTag)) {
+      let cur = inner.el.parentElement;
+      while (cur && cur !== document.documentElement && cur !== host) {
+        const t = cur.tagName ? cur.tagName.toLowerCase() : '';
+        const m = metaOf(cur);
+        if (!linkPromote && (t === 'a' || t === 'button') && m) {
+          linkPromote = { el: cur, meta: m };
+          break;
+        }
+        if (TEXT_BLOCK_SET.has(t) && m) {
+          blockPromote = { el: cur, meta: m };
+          break;
+        }
+        if (BLOCK_BOUNDARY_SET.has(t)) {
+          break;
+        }
+        cur = cur.parentElement;
+      }
+    }
+    return { inner, linkPromote, blockPromote };
+  }
+
+  function prefetchTarget(rawTarget) {
+    if (mode !== 'edit' || readOnly || workspaceLocked) return;
+    if (!rawTarget || rawTarget === host || (host.contains && host.contains(rawTarget))) return;
+    const resolved = resolveClickTarget(rawTarget);
+    if (!resolved) return;
+    if (resolved.linkPromote) {
+      prefetchMeta(resolved.linkPromote.meta);
+    } else if (resolved.blockPromote) {
+      prefetchMeta(resolved.blockPromote.meta);
+    } else {
+      prefetchMeta(resolved.inner.meta);
+    }
+  }
+
+  function prefetchParent(el) {
+    const p = mappedParent(el);
+    if (p && p.meta) prefetchMeta(p.meta);
   }
 
   function placeCaret(el, point) {
@@ -1249,6 +1393,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   async function selectElement(el, meta, opts) {
     if (activeEl && activeEl !== el) await finishEditing(true);
     closePopovers();
+    clearToolbarGraceTimer();
     hasHighlightedText = false;
     manualFormatOpen = false;
     suppressAutoFormat = false;
@@ -1257,73 +1402,76 @@ export function buildClientBridgeScript(previewBase: string): string {
     meta = metaOf(el) || meta;
     selEl = el;
     selMeta = meta;
-    selInfo = null;
     selSlot = computeLockedSlot(el);
     knownEls.set(keyOf(meta), el);
     const token = ++selToken;
+
+    const cached = (opts && opts.prefetchedInfo) ? opts.prefetchedInfo : getCachedInspect(meta);
+    if (cached) {
+      selInfo = cached;
+      selInspectPending = false;
+      if (opts && opts.allowEdit && cached.editability === 'editable-static') {
+        if (workspaceLocked) showToast('Halley is updating files — you can still ask about this');
+        else beginEditing(el, meta, cached, opts.point, preInspectHtml);
+      }
+      renderToolbar();
+      prefetchParent(el);
+      return;
+    }
+
+    selInfo = null;
+    selInspectPending = true;
     renderToolbar();
-    const info = (opts && opts.prefetchedInfo) ? opts.prefetchedInfo : await inspect(meta);
+    selToolbarGraceTimer = setTimeout(() => {
+      selToolbarGraceTimer = null;
+      if (token === selToken && selInspectPending) {
+        selInspectPending = false;
+        renderToolbar();
+      }
+    }, INSPECT_GRACE_MS);
+
+    const info = await inspect(meta);
     if (token !== selToken) return;
+    clearToolbarGraceTimer();
+    selInspectPending = false;
     selInfo = info;
     if (opts && opts.allowEdit && info.editability === 'editable-static') {
       if (workspaceLocked) showToast('Halley is updating files — you can still ask about this');
       else beginEditing(el, meta, info, opts.point, preInspectHtml);
     }
     renderToolbar();
+    prefetchParent(el);
   }
 
   async function selectFromClick(rawTarget, opts) {
-    const inner = findMappedElement(rawTarget);
-    if (!inner) {
+    const resolved = resolveClickTarget(rawTarget);
+    if (!resolved) {
       await clearSelection(true);
       return;
     }
-    const innerTag = inner.el.tagName ? inner.el.tagName.toLowerCase() : '';
-    if (INLINE_PHRASING_SET.has(innerTag)) {
-      // 1. Check for an enclosing mapped <a> or <button> with no intervening block boundary
-      let cur = inner.el.parentElement;
-      let linkPromote = null;
-      let blockPromote = null;
-      while (cur && cur !== document.documentElement && cur !== host) {
-        const t = cur.tagName ? cur.tagName.toLowerCase() : '';
-        const m = metaOf(cur);
-        if (!linkPromote && (t === 'a' || t === 'button') && m) {
-          linkPromote = { el: cur, meta: m };
-          break;
-        }
-        if (TEXT_BLOCK_SET.has(t) && m) {
-          blockPromote = { el: cur, meta: m };
-          break;
-        }
-        if (BLOCK_BOUNDARY_SET.has(t)) {
-          break;
-        }
-        cur = cur.parentElement;
+    const { inner, linkPromote, blockPromote } = resolved;
+    if (linkPromote) {
+      // Second click on text inside an already-selected non-editable composite link (e.g. <a><span>Label</span><svg/></a>)
+      // drills into the static <span> so the button text can also be edited directly!
+      const drillIntoSpan = selEl === linkPromote.el && selInfo && selInfo.editability !== 'editable-static';
+      if (!drillIntoSpan) {
+        await selectElement(linkPromote.el, linkPromote.meta, opts);
+        return;
       }
-
-      if (linkPromote) {
-        // Second click on text inside an already-selected non-editable composite link (e.g. <a><span>Label</span><svg/></a>)
-        // drills into the static <span> so the button text can also be edited directly!
-        const drillIntoSpan = selEl === linkPromote.el && selInfo && selInfo.editability !== 'editable-static';
-        if (!drillIntoSpan) {
-          await selectElement(linkPromote.el, linkPromote.meta, opts);
-          return;
-        }
-      } else if (blockPromote) {
-        // Promote to the enclosing heading/paragraph/list-item WHEN that block is static-editable.
-        // If the parent block has dynamic expressions (e.g. <p>{item.time} — <span>Worship</span></p>),
-        // fall back cleanly to selecting the static <span>!
-        const clickToken = ++selToken;
-        const blockInfo = await inspect(blockPromote.meta);
-        if (clickToken !== selToken) return;
-        if (blockInfo && blockInfo.editability === 'editable-static') {
-          await selectElement(
-            blockPromote.el,
-            blockPromote.meta,
-            Object.assign({}, opts, { prefetchedInfo: blockInfo }),
-          );
-          return;
-        }
+    } else if (blockPromote) {
+      // Promote to the enclosing heading/paragraph/list-item WHEN that block is static-editable.
+      // If the parent block has dynamic expressions (e.g. <p>{item.time} — <span>Worship</span></p>),
+      // fall back cleanly to selecting the static <span>!
+      const clickToken = ++selToken;
+      const blockInfo = await inspect(blockPromote.meta);
+      if (clickToken !== selToken) return;
+      if (blockInfo && blockInfo.editability === 'editable-static') {
+        await selectElement(
+          blockPromote.el,
+          blockPromote.meta,
+          Object.assign({}, opts, { prefetchedInfo: blockInfo }),
+        );
+        return;
       }
     }
     await selectElement(inner.el, inner.meta, opts);
@@ -1331,6 +1479,8 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   async function clearSelection(save) {
     selToken++;
+    clearToolbarGraceTimer();
+    selInspectPending = false;
     if (activeEl) await finishEditing(save);
     selEl = null;
     selMeta = null;
@@ -1922,12 +2072,13 @@ export function buildClientBridgeScript(previewBase: string): string {
         entry.undoDom();
         clientRedoStack.push(entry);
       }
+      invalidateInspectCache(data.relFile || undefined);
       closePopovers();
       if (selEl && !selEl.isConnected) {
         selEl = null; selMeta = null; selInfo = null;
       } else if (selEl && selMeta) {
         selMeta = metaOf(selEl) || selMeta;
-        selInfo = await inspect(selMeta);
+        selInfo = await inspect(selMeta, { force: true });
         renderToolbar();
       }
       layout();
@@ -1959,12 +2110,13 @@ export function buildClientBridgeScript(previewBase: string): string {
         entry.redoDom();
         clientUndoStack.push(entry);
       }
+      invalidateInspectCache(data.relFile || undefined);
       closePopovers();
       if (selEl && !selEl.isConnected) {
         selEl = null; selMeta = null; selInfo = null;
       } else if (selEl && selMeta) {
         selMeta = metaOf(selEl) || selMeta;
-        selInfo = await inspect(selMeta);
+        selInfo = await inspect(selMeta, { force: true });
         renderToolbar();
       }
       layout();
@@ -2007,12 +2159,14 @@ export function buildClientBridgeScript(previewBase: string): string {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409) invalidateInspectCache(meta.file);
         showToast(data.error || 'Could not apply change');
         window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Mutation failed' }, window.location.origin);
         return null;
       }
 
       const file = meta.file;
+      invalidateInspectCache(file);
       const peers = findAllMatchingElements(file, meta.loc);
       if (!peers.includes(el)) peers.unshift(el);
 
@@ -2684,11 +2838,13 @@ export function buildClientBridgeScript(previewBase: string): string {
         return;
       }
       if (!res.ok) {
+        if (res.status === 409) invalidateInspectCache(meta.file);
         el.innerHTML = prevHtml;
         showToast(data.error || 'Could not save edit');
         window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Save failed' }, window.location.origin);
         return;
       }
+      invalidateInspectCache(meta.file);
       for (let i = 0; i < peers.length; i++) {
         if (peers[i] !== el) {
           peers[i].innerHTML = newHtml;
@@ -2777,8 +2933,27 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   // ---------- Pointer & Keyboard Handling ----------
 
-  document.addEventListener('pointerdown', () => {
+  document.addEventListener('pointerover', (e) => {
+    if (mode !== 'edit' || readOnly || touchLayout || workspaceLocked) return;
+    if (e.pointerType === 'touch') return;
+    const target = e.target;
+    if (!target || target === host || (host.contains && host.contains(target))) return;
+    if (hoverPrefetchTimer) clearTimeout(hoverPrefetchTimer);
+    hoverPrefetchTimer = setTimeout(() => {
+      hoverPrefetchTimer = null;
+      prefetchTarget(target);
+    }, 65);
+  }, { capture: true, passive: true });
+
+  document.addEventListener('pointerdown', (e) => {
     window.parent.postMessage({ type: 'halley:preview-pointerdown' }, window.location.origin);
+    if (mode === 'edit' && !readOnly && !workspaceLocked) {
+      if (hoverPrefetchTimer) {
+        clearTimeout(hoverPrefetchTimer);
+        hoverPrefetchTimer = null;
+      }
+      prefetchTarget(e.target);
+    }
   }, { capture: true, passive: true });
 
   document.addEventListener('click', (e) => {
@@ -2923,6 +3098,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       if (needsLoop()) startLoop(); else layout();
     } else if (msg.type === 'halley:lock') {
       workspaceLocked = Boolean(msg.locked);
+      invalidateInspectCache();
       if (workspaceLocked && activeEl) {
         void finishEditing(false);
         showToast('Halley is editing this page…');
@@ -2962,8 +3138,8 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
   });
 
-  window.addEventListener('popstate', notifyRoute);
-  document.addEventListener('astro:page-load', notifyRoute);
+  window.addEventListener('popstate', () => { invalidateInspectCache(); notifyRoute(); });
+  document.addEventListener('astro:page-load', () => { invalidateInspectCache(); notifyRoute(); });
   notifyRoute();
   try {
     const savedY = sessionStorage.getItem('__halley_scroll_y');
