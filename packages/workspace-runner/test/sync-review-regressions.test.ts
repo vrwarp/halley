@@ -91,6 +91,8 @@ async function setupEnv(llmReply?: () => unknown) {
   const initSha = await git(upstream, 'rev-parse', 'HEAD');
 
   await exec('git', ['clone', bare, wsRepo]);
+  await git(wsRepo, 'config', 'user.name', 'Draft Editor');
+  await git(wsRepo, 'config', 'user.email', 'editor@example.com');
   await git(wsRepo, 'checkout', '-b', 'halley/test-branch');
 
   let llmCalls = 0;
