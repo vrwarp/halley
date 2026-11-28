@@ -21,7 +21,7 @@ import {
   tryDeterministicResolve,
   type ConflictEvidencePack,
 } from '../conflict-protocol.js';
-import { ignore, logger, readJsonBodyOrEmpty } from '../log.js';
+import { ignore, readJsonBodyOrEmpty } from '../log.js';
 import { buildChangeCards, resolveVisualReviewRoutes } from '../visual-diff.js';
 import type { RunnerContext } from '../runner-context.js';
 
@@ -31,10 +31,8 @@ import type { RunnerContext } from '../runner-context.js';
  */
 export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   const {
-    config,
     randomUUID,
     REPO_ROOT,
-    STATE_DIR,
     BASE_BRANCH,
     CONTROL_PLANE_INTERNAL_URL,
     MODEL_ID,
@@ -42,6 +40,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     gitIdentity,
     saveMetaLogged,
     changesOrEmpty,
+    resolveHeadSha,
     syncPageRequestsLogged,
     broadcast,
     reportCheckpointFailure,
@@ -51,7 +50,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     cancelInlineEditTimer,
     astroManager,
     persistMergeReviewState,
-    runnerNmCache,
+    reconcileAstroAfterTreeChange,
   } = ctx;
   const runPostSyncTasks = async (upstreamSummary: string, newSha: string, prevSha: string) => {
     ctx.editUndoStack.clear();
@@ -62,33 +61,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     if (upstreamSummary) {
       ctx.piRuntime?.addSystemContextNote(`Live site updates merged into this draft: ${upstreamSummary}`);
     }
-    if (prevSha && newSha && prevSha !== newSha) {
-      const diffFiles = (
-        await runLockedGit(REPO_ROOT, ['diff', '--name-only', `${prevSha}..${newSha}`])
-      ).stdout
-        .split(/\r?\n/)
-        .filter(Boolean);
-      const changedDeps = diffFiles.some(
-        (f) => f === 'package.json' || f === 'package-lock.json' || f === 'pnpm-lock.yaml',
-      );
-      const changedConfig = diffFiles.some((f) => f.startsWith('astro.config.'));
-      if (changedDeps) {
-        await astroManager.pause().catch((e) => ignore(e, 'runner: pause astro dev before dependency change'));
-        await runnerNmCache
-          .ensureSessionNodeModules({
-            workspaceDir: REPO_ROOT,
-            stateDir: STATE_DIR,
-            devLocalRepo: config.devLocalRepo,
-          })
-          .catch((err) =>
-            // astro dev restarts on whatever node_modules is left; surface why it may now fail
-            logger.error('post-sync dependency reinstall failed', { err, prevSha, newSha }),
-          );
-        await astroManager.restart().catch((e) => ignore(e, 'post-sync astro restart'));
-      } else if (changedConfig) {
-        await astroManager.restart().catch((e) => ignore(e, 'post-sync astro restart (config)'));
-      }
-    }
+    await reconcileAstroAfterTreeChange(prevSha, newSha);
   };
 
   app.post('/internal/sync/start', async (c) => {
@@ -489,6 +462,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       const ok = await resetToRef(REPO_ROOT, targetSha, gitIdentity);
       if (!ok) return c.json({ error: 'Failed to undo update' }, 500);
       ctx.editUndoStack.clear();
+      await reconcileAstroAfterTreeChange(currentHead, await resolveHeadSha());
     }
     if (!wasVirtualNeedsChoices && !wasRevert && ctx.activeMergeState?.prevBaseSha) {
       ctx.baseSha = ctx.activeMergeState.prevBaseSha;
@@ -695,6 +669,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     ctx.editUndoStack.clear();
     ctx.activeSyncOps += 1;
     try {
+      const preHead = await resolveHeadSha();
       const body = (await c.req.json()) as { shas: string[] };
       const targetShas = body.shas ?? [];
       const result = await startRevertCommits(REPO_ROOT, targetShas, gitIdentity);
@@ -788,6 +763,9 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
             }
           }
         }
+        if (resolvedAndCommitted) {
+          await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
+        }
         await syncPageRequestsLogged('after git operation');
         const changes = await changesOrEmpty();
         ctx.activeMergeState = {
@@ -808,6 +786,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         await persistMergeReviewState();
         return c.json({ ...result, changedFilesCount: changes.length, review: ctx.activeMergeState });
       }
+      await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
       await syncPageRequestsLogged('after git operation');
       const changes = await changesOrEmpty();
       return c.json({ ...result, changedFilesCount: changes.length });

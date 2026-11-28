@@ -1,0 +1,227 @@
+// @vitest-environment happy-dom
+import type { EditorSessionDto } from '@halley/shared';
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { usePreviewBridge } from './usePreviewBridge.js';
+
+const baseSession: EditorSessionDto = {
+  id: '28c6a76b-6ce5-4d44-98ef-321efdf7cc91',
+  title: 'mobile',
+  slug: 'mobile',
+  kind: 'edit',
+  parentSessionId: null,
+  revertsSha: null,
+  revertReason: null,
+  status: 'running',
+  ownerUserId: 'u1',
+  ownerName: 'Editor',
+  ownerEmail: 'editor@example.com',
+  ownerPicture: null,
+  isOwner: true,
+  canEdit: true,
+  repo: 'acme/site',
+  baseBranch: 'main',
+  workingBranch: 'halley/mobile-28c6a7',
+  baseSha: 'abc1234',
+  prevBaseSha: null,
+  astroBase: '/thecrossing.website',
+  astroReady: true,
+  changedFilesCount: 0,
+  publishState: 'idle',
+  publishError: null,
+  prNumber: null,
+  prUrl: null,
+  mergedSha: null,
+  mergedAt: null,
+  archivedAt: null,
+  volumeExpired: false,
+  createdAt: '2026-11-28T19:39:00.000Z',
+  lastActiveAt: '2026-11-28T19:39:56.000Z',
+};
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('usePreviewBridge reloadPreview', () => {
+  it('reloads the iframe directly when the loaded page has no client bridge (e.g. 503 starting status)', () => {
+    let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
+    function Harness() {
+      apiRef = usePreviewBridge({
+        session: baseSession,
+        mode: 'browse',
+        persona: 'non-technical',
+        isMobile: false,
+        onElementContext: () => {},
+        onPreviewPointerDown: () => {},
+        onPatchSaved: () => {},
+      });
+      return null;
+    }
+
+    render(<Harness />);
+
+    const reloadSpy = vi.fn();
+    const postSpy = vi.fn();
+    const fallbackDoc = document.implementation.createHTMLDocument('Preview starting…');
+    fallbackDoc.body.innerHTML = '<span>Preview server is starting…</span>';
+    Object.defineProperty(fallbackDoc, 'readyState', { value: 'complete' });
+
+    (apiRef!.iframeRef as { current: unknown }).current = {
+      src: '',
+      contentDocument: fallbackDoc,
+      contentWindow: {
+        location: {
+          href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
+          reload: reloadSpy,
+        },
+        postMessage: postSpy,
+      },
+    };
+
+    act(() => {
+      apiRef!.reloadPreview(true);
+    });
+
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('posts halley:reload when #__halley-bridge-host is mounted so scroll position is preserved', () => {
+    let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
+    function Harness() {
+      apiRef = usePreviewBridge({
+        session: baseSession,
+        mode: 'browse',
+        persona: 'non-technical',
+        isMobile: false,
+        onElementContext: () => {},
+        onPreviewPointerDown: () => {},
+        onPatchSaved: () => {},
+      });
+      return null;
+    }
+
+    render(<Harness />);
+
+    const reloadSpy = vi.fn();
+    const postSpy = vi.fn();
+    const bridgedDoc = document.implementation.createHTMLDocument('Home');
+    const hostEl = bridgedDoc.createElement('div');
+    hostEl.id = '__halley-bridge-host';
+    bridgedDoc.documentElement.appendChild(hostEl);
+
+    (apiRef!.iframeRef as { current: unknown }).current = {
+      src: '',
+      contentDocument: bridgedDoc,
+      contentWindow: {
+        location: {
+          href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
+          reload: reloadSpy,
+        },
+        postMessage: postSpy,
+      },
+    };
+
+    act(() => {
+      apiRef!.reloadPreview(true);
+    });
+
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(postSpy).toHaveBeenCalledWith({ type: 'halley:reload', force: true }, window.location.origin);
+  });
+
+  it('self-heals via handlePreviewLoad when Vite SSR aborts mid-render ("transport was disconnected"), without looping on real code errors', async () => {
+    vi.useFakeTimers();
+    let astroReady = false;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ ok: true, astroReady, astroState: astroReady ? 'ready' : 'starting' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    try {
+      let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
+      function Harness() {
+        apiRef = usePreviewBridge({
+          session: baseSession,
+          mode: 'browse',
+          persona: 'non-technical',
+          isMobile: false,
+          onElementContext: () => {},
+          onPreviewPointerDown: () => {},
+          onPatchSaved: () => {},
+        });
+        return null;
+      }
+
+      render(<Harness />);
+
+      const reloadSpy = vi.fn();
+      const viteDisconnectDoc = document.implementation.createHTMLDocument('Error');
+      viteDisconnectDoc.body.innerHTML =
+        '<pre>[ERROR] transport was disconnected, cannot call "fetchModule"</pre>';
+      Object.defineProperty(viteDisconnectDoc, 'readyState', { value: 'complete' });
+
+      (apiRef!.iframeRef as { current: unknown }).current = {
+        src: '',
+        contentDocument: viteDisconnectDoc,
+        contentWindow: {
+          location: {
+            href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
+            reload: reloadSpy,
+          },
+          postMessage: vi.fn(),
+        },
+      };
+
+      act(() => {
+        apiRef!.handlePreviewLoad();
+      });
+
+      // Poll #1 while astroReady is false -> does not reload yet
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_200);
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(reloadSpy).not.toHaveBeenCalled();
+
+      // Poll #2 once astroReady flips true -> reloads iframe cleanly!
+      astroReady = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_600);
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
+
+      // Genuine user template error (not a transport disconnect) -> never auto-reloads
+      fetchSpy.mockClear();
+      reloadSpy.mockClear();
+      const syntaxErrorDoc = document.implementation.createHTMLDocument('SyntaxError');
+      syntaxErrorDoc.body.innerHTML = '<pre>ReferenceError: unknownVar is not defined</pre>';
+      (apiRef!.iframeRef as { current: unknown }).current = {
+        src: '',
+        contentDocument: syntaxErrorDoc,
+        contentWindow: {
+          location: {
+            href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
+            reload: reloadSpy,
+          },
+          postMessage: vi.fn(),
+        },
+      };
+      act(() => {
+        apiRef!.handlePreviewLoad();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(reloadSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

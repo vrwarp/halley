@@ -71,6 +71,11 @@ export interface RunnerContext {
   readonly persistMergeReviewState: () => Promise<void>;
   readonly reconcileMergeStateAfterTreeChange: () => Promise<void>;
   readonly runnerNmCache: NodeModulesCacheManager;
+  readonly reconcileAstroAfterTreeChange: (
+    prevSha: string | null | undefined,
+    nextSha: string | null | undefined,
+    opts?: { forceRestartOnDepTouch?: boolean },
+  ) => Promise<void>;
   readonly loadRoutesDedup: () => Promise<SiteRouteEntryDto[]>;
   readonly clock: Clock;
   readonly wsClients: Map<WebSocket, WsClientState>;

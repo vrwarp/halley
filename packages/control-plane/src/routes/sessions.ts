@@ -31,7 +31,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     screenshotService,
   } = ctx;
   // Sessions
-  app.get('/api/sessions', auth.requireAuth, (c) => {
+  app.get('/api/sessions', auth.requireAuth, async (c) => {
+    await driver.ensureReconciledOnce?.();
     const user = c.get('user');
     const sessions = db.listSessions().map((s) => enrichSessionDto(s, user));
     return c.json({ sessions, spend: db.getSpendStatus(user.id) });
@@ -106,7 +107,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     return c.json({ session: enrichSessionDto(db.getSession(s.id)!, user) });
   });
 
-  app.get('/api/sessions/:id', auth.requireAuth, (c) => {
+  app.get('/api/sessions/:id', auth.requireAuth, async (c) => {
+    await driver.ensureReconciledOnce?.();
     const user = c.get('user');
     const s = db.getSession(c.req.param('id')!);
     if (!s) return c.json({ error: 'Not found' }, 404);

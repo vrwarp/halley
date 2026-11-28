@@ -30,7 +30,7 @@ import {
   readJsonBodyOrEmpty,
   requestContextMiddleware,
 } from './log.js';
-import { NodeModulesCacheManager } from './nm-cache.js';
+import { computeDependencyHash, NodeModulesCacheManager, readNodeModulesMeta } from './nm-cache.js';
 import { PageCreationService } from './pages.js';
 import { HalleyPiRuntime, type PiRuntimeOptions } from './pi-runtime.js';
 import { RUNNER_PROTOCOL_HEADER, RUNNER_PROTOCOL_VERSION } from './runner-protocol.js';
@@ -600,6 +600,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     inlineEditTimer.unref?.();
   }
 
+  let astroCrashPaused = false;
   const astroOptions: AstroDevManagerOptions = {
     repoRoot: REPO_ROOT,
     stateDir: STATE_DIR,
@@ -609,6 +610,21 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     isReadOnly: () => readOnly,
     onPatched: ({ file }) => {
       scheduleInlineCheckpoint(`Inline edit in ${file}`);
+    },
+    onUnexpectedStateChange: (state) => {
+      if (state === 'restarting') {
+        if (!currentPreviewPaused) {
+          astroCrashPaused = true;
+          currentPreviewPaused = true;
+          currentPreviewPauseReason = 'Restarting preview server…';
+          broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview server…' });
+        }
+      } else if (astroCrashPaused) {
+        astroCrashPaused = false;
+        currentPreviewPaused = false;
+        currentPreviewPauseReason = undefined;
+        broadcast({ type: 'preview_paused', paused: false });
+      }
     },
     clock,
   };
@@ -749,6 +765,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     },
     onRunFinishedWithEdits: async (summary) => {
       editUndoStack.clear();
+      const preHead = await resolveHeadSha();
       let ckpt: Awaited<ReturnType<typeof createCheckpoint>> = null;
       try {
         ckpt = await createCheckpoint(REPO_ROOT, summary, gitIdentity);
@@ -757,6 +774,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         return;
       }
       if (ckpt) {
+        await reconcileAstroAfterTreeChange(preHead, ckpt.sha, { forceRestartOnDepTouch: true });
         const changes = await changesOrEmpty();
         broadcast({
           type: 'checkpoint_created',
@@ -918,6 +936,80 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   };
 
   const runnerNmCache = new NodeModulesCacheManager(config.nmCacheDir, config.pkgCacheDir, 2);
+
+  /**
+   * Reconciles `node_modules` and `astro dev` after any git tree transition (`sync`, `undo`,
+   * `revert`, `restore-sha`, or AI checkpoint), skipping restarts on script-only `package.json`
+   * edits and broadcasting `preview_paused` whenever `astro dev` pauses/restarts.
+   */
+  const reconcileAstroAfterTreeChange = async (
+    prevSha: string | null | undefined,
+    nextSha: string | null | undefined,
+    opts?: { forceRestartOnDepTouch?: boolean },
+  ): Promise<void> => {
+    if (!prevSha || !nextSha || prevSha === nextSha) return;
+    const diffOut = await runLockedGit(REPO_ROOT, ['diff', '--name-only', `${prevSha}..${nextSha}`]).catch((err) => {
+      ignore(err, 'runner: diff tree change for astro reconciliation', { prevSha, nextSha });
+      return { code: 1, stdout: '', stderr: '' };
+    });
+    if (diffOut.code !== 0) return;
+    const diffFiles = diffOut.stdout.split(/\r?\n/).filter(Boolean);
+    const touchedDepFiles = diffFiles.some(
+      (f) =>
+        f === 'package.json' ||
+        f === 'package-lock.json' ||
+        f === 'pnpm-lock.yaml' ||
+        f === '.npmrc',
+    );
+    const changedConfig = diffFiles.some((f) => f.startsWith('astro.config.'));
+    let needsNmUpdate = false;
+    let depLockChanged = false;
+    if (touchedDepFiles) {
+      const [nextHash, nmMeta] = await Promise.all([
+        computeDependencyHash(REPO_ROOT),
+        readNodeModulesMeta(STATE_DIR),
+      ]);
+      needsNmUpdate = Boolean(nextHash && (!nmMeta || nmMeta.hash !== nextHash || nmMeta.integrity));
+      if (opts?.forceRestartOnDepTouch && !needsNmUpdate) {
+        depLockChanged = diffFiles.some(
+          (f) => f === 'package-lock.json' || f === 'pnpm-lock.yaml' || f === '.npmrc',
+        );
+      }
+    }
+    if (!needsNmUpdate && !changedConfig && !depLockChanged) return;
+
+    const pauseReason = needsNmUpdate ? 'Updating site packages…' : 'Restarting preview server…';
+    const ownedPause = !currentPreviewPaused;
+    if (ownedPause) {
+      currentPreviewPaused = true;
+      currentPreviewPauseReason = pauseReason;
+      broadcast({ type: 'preview_paused', paused: true, reason: pauseReason });
+    }
+    try {
+      if (needsNmUpdate) {
+        await astroManager.pause().catch((e) => ignore(e, 'runner: pause astro dev before dependency change'));
+        await runnerNmCache
+          .ensureSessionNodeModules({
+            workspaceDir: REPO_ROOT,
+            stateDir: STATE_DIR,
+            devLocalRepo: config.devLocalRepo,
+          })
+          .catch((err) =>
+            logger.error('tree-change dependency reinstall failed', { err, prevSha, nextSha }),
+          );
+      }
+      await astroManager.restart().catch((e) => ignore(e, 'tree-change astro restart'));
+      const astroStatus = astroManager.getStatus();
+      if (astroStatus.originalBase) originalBase = astroStatus.originalBase;
+      if (astroStatus.previewBase) previewBase = astroStatus.previewBase;
+    } finally {
+      if (ownedPause) {
+        currentPreviewPaused = false;
+        currentPreviewPauseReason = undefined;
+        broadcast({ type: 'preview_paused', paused: false });
+      }
+    }
+  };
 
   const app = new Hono();
 
@@ -1216,6 +1308,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     persistMergeReviewState,
     reconcileMergeStateAfterTreeChange,
     runnerNmCache,
+    reconcileAstroAfterTreeChange,
     loadRoutesDedup,
     clock,
     wsClients,

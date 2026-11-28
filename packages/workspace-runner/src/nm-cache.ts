@@ -49,10 +49,57 @@ export function getPackageManagerVersion(tool: 'npm' | 'pnpm'): Promise<string> 
   return p;
 }
 
+const INSTALL_LIFECYCLE_SCRIPTS = new Set([
+  'preinstall',
+  'install',
+  'postinstall',
+  'prepare',
+  'preprepare',
+  'postprepare',
+  'prepublish',
+  'dependencies',
+]);
+
+function normalizePackageJsonForDeps(raw: Buffer): Buffer | string {
+  try {
+    const parsed = JSON.parse(raw.toString('utf8')) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return raw;
+    const obj = { ...(parsed as Record<string, unknown>) };
+    delete obj.description;
+    delete obj.keywords;
+    delete obj.homepage;
+    delete obj.bugs;
+    delete obj.repository;
+    delete obj.funding;
+    if (obj.scripts && typeof obj.scripts === 'object' && !Array.isArray(obj.scripts)) {
+      const lifecycleOnly: Record<string, unknown> = {};
+      for (const k of Object.keys(obj.scripts as Record<string, unknown>).sort()) {
+        if (INSTALL_LIFECYCLE_SCRIPTS.has(k)) {
+          lifecycleOnly[k] = (obj.scripts as Record<string, unknown>)[k];
+        }
+      }
+      if (Object.keys(lifecycleOnly).length > 0) {
+        obj.scripts = lifecycleOnly;
+      } else {
+        delete obj.scripts;
+      }
+    }
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(obj).sort()) {
+      sorted[k] = obj[k];
+    }
+    return JSON.stringify(sorted);
+  } catch (err) {
+    ignore(err, 'nm-cache: package.json is not valid JSON; hashing raw bytes');
+    return raw;
+  }
+}
+
 /**
  * Computes a stable SHA-256 hash of everything that determines the installed `node_modules`:
- * `package.json`, the lockfile (`package-lock.json` or `pnpm-lock.yaml`), `.npmrc`, the Node major
- * version (native addons / engines) and the version of the package manager that will install it.
+ * install-relevant fields of `package.json` (ignoring non-lifecycle `scripts` like `verify:*`),
+ * the lockfile (`package-lock.json` or `pnpm-lock.yaml`), `.npmrc`, the Node major version
+ * (native addons / engines) and the version of the package manager that will install it.
  */
 export async function computeDependencyHash(workspaceDir: string): Promise<string | null> {
   const pkgPath = path.join(workspaceDir, 'package.json');
@@ -60,7 +107,7 @@ export async function computeDependencyHash(workspaceDir: string): Promise<strin
 
   const hash = crypto.createHash('sha256');
   hash.update('package.json\0');
-  hash.update(await fs.readFile(pkgPath));
+  hash.update(normalizePackageJsonForDeps(await fs.readFile(pkgPath)));
 
   let tool: 'npm' | 'pnpm' = 'npm';
   for (const lockName of ['package-lock.json', 'pnpm-lock.yaml']) {

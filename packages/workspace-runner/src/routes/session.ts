@@ -3,6 +3,7 @@ import type { Hono } from 'hono';
 import { ensureGitRerere, runLockedGit } from '../checkpoints-and-git.js';
 import { pathExists } from '../fs-util.js';
 import { ignore, readJsonBodyOrEmpty } from '../log.js';
+import { computeDependencyHash, readNodeModulesMeta } from '../nm-cache.js';
 import type { RunnerContext } from '../runner-context.js';
 
 /**
@@ -19,6 +20,7 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
     savePersistedSessionMeta,
     saveMetaLogged,
     cancelSpeculativeVerify,
+    broadcast,
     astroManager,
     runnerNmCache,
   } = ctx;
@@ -38,7 +40,21 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/astro/restart', async (c) => {
-    await astroManager.restart();
+    const ownedPause = !ctx.currentPreviewPaused;
+    if (ownedPause) {
+      ctx.currentPreviewPaused = true;
+      ctx.currentPreviewPauseReason = 'Restarting preview server…';
+      broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview server…' });
+    }
+    try {
+      await astroManager.restart();
+    } finally {
+      if (ownedPause) {
+        ctx.currentPreviewPaused = false;
+        ctx.currentPreviewPauseReason = undefined;
+        broadcast({ type: 'preview_paused', paused: false });
+      }
+    }
     const astro = astroManager.getStatus();
     return c.json({
       ok: true,
@@ -96,12 +112,17 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
         ]);
         const changedList = changedFilesOut.stdout.split(/\r?\n/).filter(Boolean);
 
-        const changedLocks = changedList.some(
-          (f) => f === 'package.json' || f === 'package-lock.json' || f === 'pnpm-lock.yaml',
+        const touchedDepFiles = changedList.some(
+          (f) =>
+            f === 'package.json' ||
+            f === 'package-lock.json' ||
+            f === 'pnpm-lock.yaml' ||
+            f === '.npmrc',
         );
-        if (changedLocks || changedList.some((f) => f.startsWith('astro.config.'))) {
+        const changedConfig = changedList.some((f) => f.startsWith('astro.config.'));
+        if (changedConfig) {
           needsAstroRestart = true;
-          await astroManager.pause().catch((e) => ignore(e, 'runner: pause astro dev before dependency change'));
+          await astroManager.pause().catch((e) => ignore(e, 'runner: pause astro dev before config change'));
         }
 
         await runLockedGit(REPO_ROOT, [
@@ -111,12 +132,20 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
           `origin/${targetBaseBranch}`,
         ]);
 
-        if (changedLocks) {
-          await runnerNmCache.ensureSessionNodeModules({
-            workspaceDir: REPO_ROOT,
-            stateDir: STATE_DIR,
-            devLocalRepo: config.devLocalRepo,
-          });
+        if (touchedDepFiles) {
+          const [nextHash, nmMeta] = await Promise.all([
+            computeDependencyHash(REPO_ROOT),
+            readNodeModulesMeta(STATE_DIR),
+          ]);
+          if (nextHash && (!nmMeta || nmMeta.hash !== nextHash || nmMeta.integrity)) {
+            needsAstroRestart = true;
+            await astroManager.pause().catch((e) => ignore(e, 'runner: pause astro dev before dependency change'));
+            await runnerNmCache.ensureSessionNodeModules({
+              workspaceDir: REPO_ROOT,
+              stateDir: STATE_DIR,
+              devLocalRepo: config.devLocalRepo,
+            });
+          }
         }
         await ctx.piRuntime?.reloadAgentsMd().catch((e) => ignore(e, 'runner: reload AGENTS.md'));
       } else {

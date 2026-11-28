@@ -65,13 +65,20 @@ function createSw(clientUrls: Record<string, string>) {
 
   const dispatchFetch = async (
     pathname: string,
-    opts: { clientId?: string; mode?: string; method?: string; resultingClientId?: string } = {},
+    opts: {
+      clientId?: string;
+      referrer?: string;
+      mode?: string;
+      method?: string;
+      resultingClientId?: string;
+    } = {},
   ) => {
-    const event: FakeFetchEvent = {
+    const event: FakeFetchEvent & { request: FakeFetchEvent['request'] & { referrer: string } } = {
       request: {
         url: `${ORIGIN}${pathname}`,
         method: opts.method ?? 'GET',
         mode: opts.mode ?? 'cors',
+        referrer: opts.referrer ?? '',
         headers: new Headers(),
         redirect: 'follow',
       },
@@ -137,6 +144,20 @@ describe('unified service worker routing', () => {
     expect(responded).toBe(true);
     expect(sw.fetchFn).toHaveBeenCalledWith(
       `${ORIGIN}/__halley_p/sess-1/assets/hero.png?v=1`,
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+    expect(sw.cachePut).not.toHaveBeenCalled();
+  });
+
+  it('falls back to request.referrer when clientId is empty or not yet committed in clients.get()', async () => {
+    const sw = createSw(clients);
+    const { responded } = await sw.dispatchFetch('/favicon.svg', {
+      clientId: 'uncommitted-iframe-client',
+      referrer: `${ORIGIN}/p/sess-1/thecrossing.website/`,
+    });
+    expect(responded).toBe(true);
+    expect(sw.fetchFn).toHaveBeenCalledWith(
+      `${ORIGIN}/__halley_p/sess-1/favicon.svg`,
       expect.objectContaining({ credentials: 'same-origin' }),
     );
     expect(sw.cachePut).not.toHaveBeenCalled();
