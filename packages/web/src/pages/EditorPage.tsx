@@ -69,6 +69,7 @@ import { PageToolbarControls } from '../components/PageToolbarControls.js';
 import { PublishModal } from '../components/PublishModal.js';
 import { PreviewVerifyingOverlay } from '../components/PreviewVerifyingOverlay.js';
 import { DesktopTranscriptBlocks, friendlyToolLabel, groupTranscriptEntries } from '../components/TranscriptBlocks.js';
+import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
 
 interface Props {
@@ -1554,17 +1555,12 @@ export function EditorPage({
               ));
             })()}
 
-            {live.activeTools
-              .filter((t) => t.status !== 'done' && t.status !== 'error')
-              .map((t) => (
-                <div
-                  key={t.callId}
-                  className="flex items-center gap-2 rounded-lg border border-amber-200/70 bg-amber-50/50 px-3 py-2 text-xs text-amber-900"
-                >
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
-                  <span>{friendlyToolLabel(t.name)}…</span>
-                </div>
-              ))}
+            <WorkingStatusBar
+              entries={entries}
+              live={live}
+              sending={sendingPrompt}
+              hideWhileStreaming
+            />
 
             {live.streamingText && (
               <div>
