@@ -233,6 +233,7 @@ export function EditorPage({
     previewSelectionActive,
     postToPreview,
     reloadPreview,
+    handlePreviewLoad,
     navigatePreview: navigateBridge,
     highlightInPreview,
     setPreviewPins,
@@ -389,8 +390,15 @@ export function EditorPage({
             } else {
               setSyncToast(res.review.summary);
             }
+            setUpstreamNotice((prev) =>
+              prev ? { ...prev, behind: false, newerCount: 0, heldOverlap: undefined } : prev,
+            );
             reloadPreview(true);
             await loadSessionMeta();
+          } else if (res.review?.alreadyUpToDate) {
+            setUpstreamNotice((prev) =>
+              prev ? { ...prev, behind: false, newerCount: 0, heldOverlap: undefined } : prev,
+            );
           }
         }
       } catch (err) {
@@ -415,6 +423,9 @@ export function EditorPage({
     console.info(`[halley] resyncing session state from server (${reason})`);
     const [, transcript] = await Promise.all([loadSessionMeta(), api.getTranscript(sessionId)]);
     applyTranscript(transcript);
+    if (reason === 'epoch-change' || reason === 'server-restart-close' || reason === 'reconnect') {
+      reloadPreview(false);
+    }
   }
 
   const refreshRoutes = () =>
@@ -2027,6 +2038,7 @@ export function EditorPage({
               <iframe
                 ref={iframeRef}
                 src={previewSrc}
+                onLoad={handlePreviewLoad}
                 title="Live Astro Preview"
                 className="h-full w-full border-0"
               />

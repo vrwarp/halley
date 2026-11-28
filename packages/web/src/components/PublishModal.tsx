@@ -322,6 +322,12 @@ export function PublishModal({
 
   const hasPendingChoices = mergeReview?.status === 'needs_choices';
 
+  useEffect(() => {
+    if (state !== 'idle') {
+      setSubmitting(false);
+    }
+  }, [state]);
+
   const handlePublish = async () => {
     abortRef.current?.abort();
     setSubmitting(true);
@@ -340,8 +346,11 @@ export function PublishModal({
         excludePaths: toExclude.length > 0 ? toExclude : undefined,
         background: true,
       });
-    } finally {
+      // Safety fallback if WS publish_state is delayed or state started non-idle
+      setTimeout(() => setSubmitting(false), 3_000);
+    } catch (err) {
       setSubmitting(false);
+      throw err;
     }
   };
 

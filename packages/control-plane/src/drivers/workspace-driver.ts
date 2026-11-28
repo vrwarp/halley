@@ -236,6 +236,8 @@ export interface WorkspaceDriver {
   getSessionLogs?(sessionId: string): Promise<string[]>;
   runDoctorChecks?(): Promise<DoctorCheckResult>;
   reconcileSessions?(): Promise<void>;
+  /** Reconciles stale active SQLite rows once after control-plane boot before serving session DTOs. */
+  ensureReconciledOnce?(): Promise<void>;
   /** Readiness of the workspaces supervisor (cached, single-flight); absent → not checked. */
   getSupervisorReadiness?(): Promise<{ ok: boolean; error?: string; ageMs?: number }>;
   startWarmPool?(): void;

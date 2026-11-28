@@ -84,6 +84,8 @@ export interface AstroDevManagerOptions {
   runnerPort: number;
   isReadOnly: () => boolean;
   onPatched: (evt: { file: string; loc: string }) => void;
+  /** Fired when `astro dev` unexpectedly exits into auto-restart backoff, recovers, or exhausts retries. */
+  onUnexpectedStateChange?: (state: 'restarting' | 'ready' | 'crashed') => void;
   /** Backoff delays (ms) for unexpected-exit auto-restarts. Default: [2000, 5000, 15000]. */
   restartDelaysMs?: number[];
   /** Window (ms) in which unexpected exits count toward the restart limit. Default: 5 min. */
@@ -113,6 +115,7 @@ export class AstroDevManager {
   private recentLogs: string[] = [];
   private intentionalStop = false;
   private paused = false;
+  private inCrashRecovery = false;
   private crashTimestamps: number[] = [];
   private crashCount = 0;
   private lastExitCode: number | null = null;
@@ -279,6 +282,16 @@ export default {
       'i',
     );
 
+    const markReady = () => {
+      const wasReady = this.ready;
+      this.ready = true;
+      this.state = 'ready';
+      if (!wasReady && this.inCrashRecovery) {
+        this.inCrashRecovery = false;
+        this.opts.onUnexpectedStateChange?.('ready');
+      }
+    };
+
     let wakePoll: (() => void) | null = null;
     const pushLog = (chunk: Buffer, isErr: boolean) => {
       const lines = chunk.toString('utf8').split(/\r?\n/).filter(Boolean);
@@ -290,8 +303,7 @@ export default {
           continue;
         }
         if (listenUrlRe.test(l) || l.includes('watching for file changes')) {
-          this.ready = true;
-          this.state = 'ready';
+          markReady();
           wakePoll?.(); // end the probe loop's backoff now instead of on its next tick
         }
       }
@@ -323,9 +335,11 @@ export default {
       if (this.crashTimestamps.length <= this.restartDelaysMs.length) {
         const delay = this.restartDelaysMs[this.crashTimestamps.length - 1] ?? 15_000;
         this.state = 'starting';
+        this.inCrashRecovery = true;
         this.recentLogs.push(
           `[astro dev crashed (${this.crashTimestamps.length}/${this.restartDelaysMs.length}); restarting in ${delay}ms]`,
         );
+        this.opts.onUnexpectedStateChange?.('restarting');
         this.clearRestartTimer();
         this.restartTimer = this.clock.setTimeout(() => {
           this.restartTimer = null;
@@ -334,14 +348,18 @@ export default {
               this.recentLogs.push(
                 `[astro dev auto-restart failed: ${err instanceof Error ? err.message : String(err)}]`,
               );
+              this.inCrashRecovery = false;
               this.state = 'crashed';
+              this.opts.onUnexpectedStateChange?.('crashed');
             });
           }
         }, delay);
         this.restartTimer.unref?.();
       } else {
+        this.inCrashRecovery = false;
         this.state = 'crashed';
         this.recentLogs.push('[astro dev exceeded restart limit; marked crashed]');
+        this.opts.onUnexpectedStateChange?.('crashed');
       }
     });
 
@@ -358,8 +376,7 @@ export default {
               signal: this.clock.timeoutSignal(3_000),
             }).then((res) => res.ok);
         if (ok) {
-          this.ready = true;
-          this.state = 'ready';
+          markReady();
           break;
         }
       } catch (err) {
@@ -430,6 +447,7 @@ export default {
 
   async start(): Promise<{ originalBase: string; previewBase: string }> {
     return this.enqueueOp(async () => {
+      this.inCrashRecovery = false;
       await this.ensureWrapperConfig();
       await this.spawnAndWait();
       return { originalBase: this.originalBase, previewBase: this.previewBase };
@@ -439,6 +457,7 @@ export default {
   async pause(): Promise<void> {
     return this.enqueueOp(async () => {
       this.clearRestartTimer();
+      this.inCrashRecovery = false;
       this.paused = true;
       this.intentionalStop = true;
       this.ready = false;
@@ -460,6 +479,7 @@ export default {
   async restart(): Promise<void> {
     return this.enqueueOp(async () => {
       this.clearRestartTimer();
+      this.inCrashRecovery = false;
       this.intentionalStop = true;
       this.paused = false;
       this.ready = false;
@@ -474,6 +494,7 @@ export default {
   async stop(): Promise<void> {
     return this.enqueueOp(async () => {
       this.clearRestartTimer();
+      this.inCrashRecovery = false;
       this.intentionalStop = true;
       this.paused = false;
       this.ready = false;

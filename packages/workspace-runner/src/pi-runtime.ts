@@ -53,7 +53,7 @@ import { sanitizeProtectedPaths, withRepoGitLock } from './checkpoints-and-git.j
 import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr } from './fs-util.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
-import { detachHardlinkedNodeModules } from './nm-cache.js';
+import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
 import { formatCompactCheckSummary, runAllVerificationChecks } from './verify.js';
 import type { UploadManager } from './uploads.js';
@@ -916,7 +916,8 @@ export class HalleyPiRuntime {
         }
         const runBash = () =>
           trackMutation(async () => {
-            if (cmd && isDependencyMutationCommand(cmd)) {
+            const depMutation = Boolean(cmd && isDependencyMutationCommand(cmd));
+            if (depMutation) {
               await detachHardlinkedNodeModules(
                 opts.repoRoot,
                 opts.stateDir,
@@ -924,6 +925,17 @@ export class HalleyPiRuntime {
               ).catch((err) => logger.error('bash: node_modules detach failed', { err, cmd }));
             }
             const res = await base.execute(args as never, api, ctx);
+            if (depMutation) {
+              const nextHash = await computeDependencyHash(opts.repoRoot).catch((e) => {
+                ignore(e, 'bash: compute dependency hash after package command');
+                return null;
+              });
+              if (nextHash) {
+                await writeNodeModulesMeta(opts.stateDir, { mode: 'detached', hash: nextHash }).catch((e) =>
+                  ignore(e, 'bash: update nm-mode.json after package command'),
+                );
+              }
+            }
             await sanitizeProtectedPaths(opts.repoRoot).catch((e) => ignore(e, 'bash: sanitize protected paths'));
             return res;
           });

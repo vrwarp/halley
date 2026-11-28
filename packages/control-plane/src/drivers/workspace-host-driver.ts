@@ -221,12 +221,27 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   }
 
   isSessionAstroReady(sessionId: string): boolean {
-    if (this.astroReadySet.has(sessionId)) return true;
-    if (!this.cachedHealth) {
-      const s = this.db.getSession(sessionId);
-      return Boolean(s?.astro_url && s.status === 'running');
-    }
-    return false;
+    return this.astroReadySet.has(sessionId);
+  }
+
+  private initialReconcileInflight: Promise<void> | null = null;
+
+  async ensureReconciledOnce(): Promise<void> {
+    if (this.lastSupervisorInstanceId !== null) return;
+    const hasStaleActive = this.db
+      .listSessions()
+      .some((s) => s.status === 'running' || s.status === 'starting');
+    if (!hasStaleActive) return;
+    if (this.initialReconcileInflight) return this.initialReconcileInflight;
+    const p = this.reconcileSessions()
+      .catch((err) => {
+        ignore(err, 'initial session read: supervisor not reachable for reconciliation yet', {}, 'debug');
+      })
+      .finally(() => {
+        if (this.initialReconcileInflight === p) this.initialReconcileInflight = null;
+      });
+    this.initialReconcileInflight = p;
+    return p;
   }
 
   touchSession(sessionId: string): void {

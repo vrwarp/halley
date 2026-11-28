@@ -145,17 +145,45 @@ describe('nm-cache integrity manifest', () => {
     expect((await verifyCacheEntry(e2)).manifestCorrupt).toBe(true);
   });
 
-  it('cache key covers .npmrc, Node major and package manager version', async () => {
+  it('cache key covers .npmrc, Node major and package manager version, while ignoring non-lifecycle scripts', async () => {
     const ws = await tmpDir('halley-nmkey-');
-    await fs.writeFile(path.join(ws, 'package.json'), '{"name":"k","dependencies":{"astro":"5.0.0"}}');
+    await fs.writeFile(
+      path.join(ws, 'package.json'),
+      JSON.stringify({ name: 'k', scripts: { build: 'astro build' }, dependencies: { astro: '5.0.0' } }),
+    );
     process.env.HALLEY_NPM_VERSION = '10.0.0';
     try {
       const h1 = await computeDependencyHash(ws);
+      // Adding verify:* scripts or description must NOT churn the node_modules cache hash
+      await fs.writeFile(
+        path.join(ws, 'package.json'),
+        JSON.stringify({
+          name: 'k',
+          description: 'updated',
+          scripts: { build: 'astro build', 'verify:links': 'node scripts/verify-links.mjs' },
+          dependencies: { astro: '5.0.0' },
+        }),
+      );
+      const hScriptsOnly = await computeDependencyHash(ws);
+      expect(hScriptsOnly).toBe(h1);
+
+      // Adding an install-lifecycle script or changing dependencies MUST change the hash
+      await fs.writeFile(
+        path.join(ws, 'package.json'),
+        JSON.stringify({
+          name: 'k',
+          scripts: { build: 'astro build', postinstall: 'patch-package' },
+          dependencies: { astro: '5.0.0' },
+        }),
+      );
+      const hLifecycle = await computeDependencyHash(ws);
+      expect(hLifecycle).not.toBe(h1);
+
       await fs.writeFile(path.join(ws, '.npmrc'), 'legacy-peer-deps=true\n');
       const h2 = await computeDependencyHash(ws);
       process.env.HALLEY_NPM_VERSION = '11.0.0';
       const h3 = await computeDependencyHash(ws);
-      expect(new Set([h1, h2, h3]).size).toBe(3);
+      expect(new Set([h1, hLifecycle, h2, h3]).size).toBe(4);
     } finally {
       delete process.env.HALLEY_NPM_VERSION;
     }
@@ -1004,5 +1032,127 @@ describe('createRunner (dependency-injected runner)', () => {
       await runner.shutdown();
     }
   });
+
+  it('/internal/sync/start skips Astro dev pause/restart on script-only package.json commits and broadcasts preview_paused on config updates', async () => {
+    const root = await tmpDir('halley-sync-astro-');
+    const repo = path.join(root, 'sessions', 's1', 'workspace');
+    const stateDir = path.join(root, 'sessions', 's1', 'state');
+    await fs.mkdir(repo, { recursive: true });
+    await initRepo(repo);
+
+    await fs.writeFile(
+      path.join(repo, 'package.json'),
+      JSON.stringify({ name: 'site', scripts: { build: 'astro build' }, dependencies: { astro: '5.0.0' } }, null, 2),
+    );
+    await git(repo, 'add', '-A');
+    await git(repo, 'commit', '-qm', 'add package.json');
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    await git(repo, 'checkout', '-qb', 'halley/mobile');
+
+    const initialHash = await computeDependencyHash(repo);
+    expect(initialHash).toBeTruthy();
+    await writeNodeModulesMeta(stateDir, { mode: 'hardlinked', hash: initialHash! });
+
+    const astroOps: string[] = [];
+    const port = await freePort();
+    const config = loadRunnerConfig({
+      HALLEY_WORKSPACE_DIR: repo,
+      HALLEY_STATE_DIR: stateDir,
+      HALLEY_SESSION_ID: 's1',
+      RUNNER_PORT: String(port),
+      RUNNER_BIND_HOST: '127.0.0.1',
+    });
+    config.controlPlaneInternalUrl = '';
+    let astroOptionsCaptured: Parameters<NonNullable<Parameters<typeof createRunner>[1]>['createAstroManager']>[0] | null = null;
+    const baseFake = fakeAstro();
+    const runner = await createRunner(config, {
+      createPiRuntime: () => fakePi([]),
+      createAstroManager: (opts) => {
+        astroOptionsCaptured = opts;
+        return {
+          ...baseFake,
+          pause: async () => {
+            astroOps.push('pause');
+          },
+          restart: async () => {
+            astroOps.push('restart');
+          },
+        } as unknown as AstroManagerLike;
+      },
+    });
+    const url = `http://127.0.0.1:${port}`;
+    const { ws, messages } = await connectWs(port);
+    try {
+      await waitFor(() => messages.length >= 2);
+
+      // 1) Simulate upstream commit adding verify:* scripts to package.json (like Optimize PR)
+      const upstreamWork = path.join(root, 'upstream-work');
+      await exec('git', ['clone', '-q', repo, upstreamWork]);
+      await git(upstreamWork, 'config', 'user.name', 'Dev');
+      await git(upstreamWork, 'config', 'user.email', 'dev@x.test');
+      await git(upstreamWork, 'checkout', '-q', 'main');
+      await fs.writeFile(
+        path.join(upstreamWork, 'package.json'),
+        JSON.stringify(
+          {
+            name: 'site',
+            scripts: { build: 'astro build', 'verify:links': 'node scripts/verify-links.mjs' },
+            dependencies: { astro: '5.0.0' },
+          },
+          null,
+          2,
+        ),
+      );
+      await git(upstreamWork, 'add', '-A');
+      await git(upstreamWork, 'commit', '-qm', 'Optimize: Move 2 CI-only checks into verify:* scripts');
+      await git(repo, 'fetch', upstreamWork, '+refs/heads/main:refs/remotes/origin/main');
+
+      const sync1 = await fetch(`${url}/internal/sync/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseBranch: 'main', kind: 'sync', autoSyncOnly: true, skipFetch: true }),
+      });
+      expect(sync1.status).toBe(200);
+      // Script-only package.json update must NOT kill/restart astro dev mid-render!
+      expect(astroOps).toEqual([]);
+
+      // 2) Upstream commit modifying astro.config.mjs restarts astro dev and broadcasts preview_paused
+      await fs.writeFile(path.join(upstreamWork, 'astro.config.mjs'), 'export default { base: "/" };\n');
+      await git(upstreamWork, 'add', '-A');
+      await git(upstreamWork, 'commit', '-qm', 'chore: update astro config');
+      await git(repo, 'fetch', upstreamWork, '+refs/heads/main:refs/remotes/origin/main');
+
+      const sync2 = await fetch(`${url}/internal/sync/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseBranch: 'main', kind: 'sync', autoSyncOnly: true, skipFetch: true }),
+      });
+      expect(sync2.status).toBe(200);
+      const sync2Data = (await sync2.json()) as { review?: { preSyncSha?: string } };
+      expect(astroOps).toEqual(['restart']);
+
+      // 3) /internal/sync/undo reverting an astro.config.mjs sync ALSO reconciles & restarts astro dev!
+      const undoSyncRes = await fetch(`${url}/internal/sync/undo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetSha: sync2Data.review?.preSyncSha }),
+      });
+      expect(undoSyncRes.status).toBe(200);
+      expect(astroOps).toEqual(['restart', 'restart']);
+
+      // 4) Unexpected Astro crash-recovery broadcasts preview_paused: true -> false
+      astroOptionsCaptured!.onUnexpectedStateChange?.('restarting');
+      astroOptionsCaptured!.onUnexpectedStateChange?.('ready');
+      await waitFor(
+        () => messages.filter((m) => m.type === 'preview_paused').length >= 6,
+      );
+      const pauseFrames = messages.filter((m) => m.type === 'preview_paused');
+      expect(pauseFrames.map((m) => m.paused)).toEqual([true, false, true, false, true, false]);
+    } finally {
+      ws.close();
+      await runner.shutdown();
+    }
+  });
 });
+
 

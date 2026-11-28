@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, it } from 'vitest';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(path.resolve('packages/control-plane/package.json'));
@@ -685,6 +685,42 @@ function startFakeGitHubServer(repoDir: string): Promise<{
       return;
     }
 
+    // Commits list on base branch (drives /api/sessions/:id/upstream-status & checkAndAutoSync)
+    if (req.method === 'GET' && urlPath.endsWith('/commits')) {
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      const branch = reqUrl.searchParams.get('sha') || 'main';
+      const perPage = Math.max(1, Number(reqUrl.searchParams.get('per_page') || '30'));
+      try {
+        const { stdout } = await execFileAsync(
+          'git',
+          ['log', `-n`, String(perPage), '--format=%H%x00%an%x00%aI%x00%s', branch],
+          { cwd: repoDir },
+        );
+        const commits = stdout
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => {
+            const [sha = '', name = 'Fixture Bot', date = new Date().toISOString(), subject = ''] =
+              line.split('\0');
+            return {
+              sha,
+              commit: {
+                message: subject,
+                author: { name, date },
+              },
+              author: { login: 'fixture-bot' },
+            };
+          });
+        res.writeHead(200);
+        res.end(JSON.stringify(commits));
+      } catch {
+        res.writeHead(200);
+        res.end(JSON.stringify([]));
+      }
+      return;
+    }
+
     res.writeHead(404);
     res.end(JSON.stringify({ message: `Unhandled fake GitHub route: ${req.method} ${urlPath}` }));
   });
@@ -713,8 +749,10 @@ type Frame = import('playwright').Frame;
  */
 interface HalleyStack {
   baseUrl: string;
+  repoDir: string;
   fakeGitHub: Awaited<ReturnType<typeof startFakeGitHubServer>>;
   logs: string[];
+  restartControlPlane: (opts?: { abrupt?: boolean }) => Promise<string>;
   close: () => Promise<void>;
 }
 
@@ -863,31 +901,52 @@ async function startStack(label: string): Promise<HalleyStack> {
     cleanups.push(fakeAnthropic.close);
     const fakeGitHub = await startFakeGitHubServer(repoDir);
     cleanups.push(fakeGitHub.close);
-    const { proc, port } = await startControlPlane(
-      {
-        ...process.env,
-        DATA_DIR: dataDir,
-        HALLEY_REPO: 'test/fixture-site',
-        HALLEY_BASE_BRANCH: 'main',
-        HALLEY_DEV_LOCAL_REPO: repoDir,
-        GITHUB_TOKEN: 'fake-github-token',
-        GITHUB_API_URL: fakeGitHub.url,
-        ANTHROPIC_API_KEY: 'fake-anthropic-key',
-        ANTHROPIC_BASE_URL: fakeAnthropic.url,
-        HALLEY_MODEL_ID: 'haiku-latest',
-        HALLEY_THINKING_LEVEL: 'high',
-        HALLEY_ADMIN_EMAILS: 'admin@thecrossing.website',
-        HALLEY_ALLOWED_DOMAINS: 'thecrossing.website',
-        HALLEY_WEB_DIST: path.resolve('packages/web/dist'),
-        HALLEY_DEV_LOGIN: 'true',
-        // if this test worker dies abruptly, the control plane (and through it the supervisor,
-        // runners and astro dev servers) exits instead of leaking into the next run
-        HALLEY_EXIT_WITH_PARENT: '1',
-      },
+    const cpEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      DATA_DIR: dataDir,
+      HALLEY_REPO: 'test/fixture-site',
+      HALLEY_BASE_BRANCH: 'main',
+      HALLEY_DEV_LOCAL_REPO: repoDir,
+      GITHUB_TOKEN: 'fake-github-token',
+      GITHUB_API_URL: fakeGitHub.url,
+      ANTHROPIC_API_KEY: 'fake-anthropic-key',
+      ANTHROPIC_BASE_URL: fakeAnthropic.url,
+      HALLEY_MODEL_ID: 'haiku-latest',
+      HALLEY_THINKING_LEVEL: 'high',
+      HALLEY_ADMIN_EMAILS: 'admin@thecrossing.website',
+      HALLEY_ALLOWED_DOMAINS: 'thecrossing.website',
+      HALLEY_WEB_DIST: path.resolve('packages/web/dist'),
+      HALLEY_DEV_LOGIN: 'true',
+      // if this test worker dies abruptly, the control plane (and through it the supervisor,
+      // runners and astro dev servers) exits instead of leaking into the next run
+      HALLEY_EXIT_WITH_PARENT: '1',
+    };
+    let { proc: currentProc, port: currentPort } = await startControlPlane(cpEnv, logs);
+    cleanups.push(() => stopProcess(currentProc, tmpDir));
+    const restartControlPlane = async (opts?: { abrupt?: boolean }): Promise<string> => {
+      if (opts?.abrupt && currentProc.exitCode === null && currentProc.signalCode === null) {
+        const exited = new Promise<void>((resolve) => currentProc.once('exit', () => resolve()));
+        signalGroup(currentProc, 'SIGKILL');
+        await exited;
+        currentProc.stdout?.destroy();
+        currentProc.stderr?.destroy();
+        await sweepProcessesMentioning(tmpDir);
+      } else {
+        await stopProcess(currentProc, tmpDir);
+      }
+      const next = await startControlPlane(cpEnv, logs);
+      currentProc = next.proc;
+      currentPort = next.port;
+      return `http://127.0.0.1:${currentPort}`;
+    };
+    return {
+      baseUrl: `http://127.0.0.1:${currentPort}`,
+      repoDir,
+      fakeGitHub,
       logs,
-    );
-    cleanups.push(() => stopProcess(proc, tmpDir));
-    return { baseUrl: `http://127.0.0.1:${port}`, fakeGitHub, logs, close };
+      restartControlPlane,
+      close,
+    };
   } catch (err) {
     await close();
     throw err;
@@ -959,7 +1018,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     await browser?.close();
   });
 
-  it('signs in, creates unlisted page, edits inline, runs multi-page Pi turns, checks, and publishes via fake GitHub', async () => {
+  it('signs in, creates unlisted page, edits inline, runs multi-page Pi turns, checks, and publishes via fake GitHub', async ({ expect }) => {
     const stack = await startStack('main-flow');
     const { baseUrl, fakeGitHub } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1105,7 +1164,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('supports phone-sized (390x844, touch) editor: 2-step tap-to-edit, Ask Halley compact card, and auto-loaded mobile publish screenshots', async () => {
+  it('supports phone-sized (390x844, touch) editor: 2-step tap-to-edit, Ask Halley compact card, and auto-loaded mobile publish screenshots', async ({ expect }) => {
     const stack = await startStack('mobile');
     const { baseUrl } = stack;
     const shotsDir = process.env.HALLEY_CAPTURE_MOBILE_SHOTS_DIR;
@@ -1247,7 +1306,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('shows confirmation dialog explaining Branch off and navigates to the new instance from Editor and Dashboard', async () => {
+  it('shows confirmation dialog explaining Branch off and navigates to the new instance from Editor and Dashboard', async ({ expect }) => {
     const stack = await startStack('branch-off');
     const { baseUrl } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1318,7 +1377,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('isolates two concurrent preview tabs via Service Worker, completes durable background publish, and syncs second session from advanced main', async () => {
+  it('isolates two concurrent preview tabs via Service Worker, completes durable background publish, and syncs second session from advanced main', async ({ expect }) => {
     const stack = await startStack('two-tabs');
     const { baseUrl } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1392,6 +1451,127 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       });
     } catch (err) {
       console.error('=== 2-TAB ISOLATION & BG PUBLISH LOGS ===\n' + stack.logs.join(''));
+      throw err;
+    } finally {
+      await context.close();
+      await stack.close();
+    }
+  });
+
+  it('reconciles stale sessions after abrupt restart, auto-syncs package.json scripts without killing astro or duplicating banners, and recovers preview across astro.config restarts', async ({ expect }) => {
+    const stack = await startStack('restart-sync-recovery');
+    const { repoDir } = stack;
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+
+    try {
+      const page = await context.newPage();
+
+      // 1. Sign in, create a draft, and save a local inline edit so the draft diverges from `main`
+      await signIn(page, stack.baseUrl, 'editor-restart@thecrossing.website');
+      await page.fill('input[placeholder*="Easter service times"]', 'Restart & Sync Draft');
+      await page.click('button:has-text("New edit")');
+
+      await page.waitForSelector('iframe', { timeout: 60_000 });
+      const frame = page.frameLocator('iframe');
+      await frame.locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 60_000 });
+
+      await page.click('button:has-text("Edit")');
+      await waitForPreviewEditMode(page);
+      const pEl = frame.locator('p').first();
+      await pEl.click();
+      await expect.poll(() => pEl.getAttribute('contenteditable'), { timeout: 10_000 }).toBe('true');
+      const patchSaved = await armPatchSaved(page);
+      await pEl.evaluate((el) => {
+        el.textContent = 'Join us every Sunday morning at 10am — parking on Oak St.';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await pEl.evaluate((el) => el.blur());
+      await patchSaved();
+
+      // 2. Push an upstream commit on `main` touching non-lifecycle `package.json` scripts + content
+      // (mirrors the Optimize `verify:*` script commit that previously paused/killed `astro dev`).
+      const pkgPath = path.join(repoDir, 'package.json');
+      const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8')) as {
+        scripts: Record<string, string>;
+      };
+      pkg.scripts['verify:seo'] = 'node -e "console.log(\'seo ok\')"';
+      await fs.writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+      await fs.writeFile(
+        path.join(repoDir, 'src/content/announcements/welcome.json'),
+        JSON.stringify({ title: 'Winter Retreat Registration Open', date: '2026-12-04' }, null, 2) + '\n',
+      );
+      await execFileAsync('git', ['add', '-A'], { cwd: repoDir });
+      await execFileAsync('git', ['commit', '-m', 'Add verify:seo script and winter retreat notice'], {
+        cwd: repoDir,
+      });
+
+      // 3. Abruptly kill & restart the control plane + workspaces (leaving SQLite row as `running`).
+      const restartedBaseUrl = await stack.restartControlPlane({ abrupt: true });
+      const logCursorAfterRestart = stack.logs.length;
+
+      // Navigate to the restarted control plane (auth cookie on 127.0.0.1 + SQLite session persist!)
+      // and verify `/api/sessions` reconciled stale `running` -> `sleeping`.
+      await page.goto(restartedBaseUrl, { waitUntil: 'networkidle' });
+      await page.waitForSelector('input[placeholder*="Easter service times"]');
+      const listed = await page.evaluate(async () => {
+        const r = await fetch('/api/sessions');
+        return (await r.json()) as {
+          sessions: Array<{ id: string; title: string; status: string; astroReady?: boolean }>;
+        };
+      });
+      const draftRow = listed.sessions.find((s) => s.title === 'Restart & Sync Draft');
+      expect(draftRow).toBeTruthy();
+      expect(draftRow?.status).toBe('sleeping');
+      expect(draftRow?.astroReady).toBe(false);
+
+      // 4. Open the draft: it wakes from sleep, mounts the preview iframe, and runs checkAndAutoSync().
+      await page.click('button:has-text("Open editor →")');
+      await page.waitForSelector('iframe', { timeout: 60_000 });
+      const wokeFrame = page.frameLocator('iframe');
+
+      // Both the user's saved inline edit AND the auto-synced upstream announcement render without manual refresh!
+      await wokeFrame
+        .locator('small:has-text("Winter Retreat Registration Open")')
+        .waitFor({ timeout: 60_000 });
+      await wokeFrame
+        .locator('p:has-text("Join us every Sunday morning at 10am — parking on Oak St.")')
+        .waitFor({ timeout: 15_000 });
+
+      // Duplicate "The live site has N newer update(s)" banner must be cleared after auto-sync!
+      expect(await page.locator('text=/The live site has \\d+ newer update/').isVisible()).toBe(
+        false,
+      );
+
+      // Script-only `package.json` sync must NOT have paused/restarted `astro dev` after initial boot!
+      const logsSinceWake = stack.logs.slice(logCursorAfterRestart).join('');
+      expect(logsSinceWake).not.toContain('pause astro dev before dependency change');
+
+      // 5. Push a second upstream commit touching `astro.config.mjs` + content, forcing a real `astro dev`
+      // pause + restart during sync, and verify the preview automatically recovers (never stuck on 503).
+      const astroCfgPath = path.join(repoDir, 'astro.config.mjs');
+      const prevAstroCfg = await fs.readFile(astroCfgPath, 'utf8');
+      await fs.writeFile(astroCfgPath, `${prevAstroCfg}\n// upstream config update\n`);
+      await fs.writeFile(
+        path.join(repoDir, 'src/content/announcements/welcome.json'),
+        JSON.stringify({ title: 'Spring Baptism Sunday', date: '2027-04-04' }, null, 2) + '\n',
+      );
+      await execFileAsync('git', ['add', '-A'], { cwd: repoDir });
+      await execFileAsync('git', ['commit', '-m', 'Update astro.config.mjs and spring announcement'], {
+        cwd: repoDir,
+      });
+
+      // Click toolbar "Get latest" while concurrently reloading the preview iframe so any 503/restart window is exercised
+      await page.evaluate(() => {
+        const f = document.querySelector('iframe');
+        if (f && f.contentWindow) {
+          setTimeout(() => f.contentWindow?.location.reload(), 80);
+        }
+      });
+      await page.click('button[title="Pull latest updates from the live site"]');
+
+      await wokeFrame.locator('small:has-text("Spring Baptism Sunday")').waitFor({ timeout: 60_000 });
+    } catch (err) {
+      console.error('=== RESTART & SYNC RECOVERY LOGS ===\n' + stack.logs.join(''));
       throw err;
     } finally {
       await context.close();

@@ -163,7 +163,13 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
   app.use('*', async (c, next) => {
     const pathname = new URL(c.req.url).pathname;
     if (c.req.method === 'GET' && pathname.endsWith('/__editor/health')) {
-      return c.json({ ok: true, astroReady: astroManager.getStatus().ready });
+      const st = astroManager.getStatus();
+      return c.json({
+        ok: true,
+        astroReady: st.ready,
+        astroState: st.state,
+        ...(st.state === 'crashed' ? { logs: st.logs.slice(-15) } : {}),
+      });
     }
     if (c.req.method === 'GET' && pathname.endsWith('/__editor/routes')) {
       const routes = await loadRoutesDedup();

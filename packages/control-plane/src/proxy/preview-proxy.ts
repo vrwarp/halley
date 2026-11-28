@@ -57,17 +57,129 @@ function crashLoopHtml(sessionId: string, err: WorkspaceCrashLoopError): string 
 </html>`;
 }
 
-const STARTING_STATUS_HTML = `<!doctype html>
+export const STARTING_STATUS_HTML = `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
   <title>Preview starting…</title>
   <style>
     body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background:#FAF9F7; color:#57534E; display:flex; align-items:center; justify-content:center; height:100vh; font-size:14px; }
+      background:#FAF9F7; color:#57534E; display:flex; align-items:center; justify-content:center; height:100vh; padding:24px; box-sizing:border-box; font-size:14px; }
+    .card { text-align:center; padding:28px; max-width:420px; background:#fff; border:1px solid #FECACA; border-radius:16px; color:#1C1917; }
+    .card h1 { font-size:15px; font-weight:600; margin:0 0 8px; color:#991B1B; }
+    .card p { font-size:13px; color:#57534E; margin:0 0 12px; line-height:1.5; }
+    .card pre { text-align:left; font-size:11px; background:#FEF2F2; color:#991B1B; border:1px solid #FECACA; border-radius:10px; padding:10px; max-height:120px; overflow:auto; white-space:pre-wrap; margin:0 0 14px; }
+    .card button { background:#1C1917; color:#fff; border:0; border-radius:10px; padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer; }
+    .card button:disabled { opacity:0.6; cursor:default; }
   </style>
 </head>
-<body>Preview server is starting…</body>
+<body>
+  <div id="statusRoot">Preview server is starting…</div>
+  <script>
+    (function () {
+      var reloading = false;
+      var halted = false;
+      function triggerReload() {
+        if (reloading) return;
+        reloading = true;
+        location.reload();
+      }
+      window.addEventListener('message', function (e) {
+        if (e.origin === location.origin && e.data && e.data.type === 'halley:reload') {
+          triggerReload();
+        }
+      });
+      var m = location.pathname.match(/^\\/p\\/([^/]+)(?:\\/|$)/);
+      var sid = m ? m[1] : null;
+      var healthUrl = sid ? '/p/' + sid + '/__editor/health' : null;
+      function renderCrashed(logs) {
+        halted = true;
+        var root = document.getElementById('statusRoot');
+        if (!root) return;
+        root.innerHTML = '';
+        var card = document.createElement('div');
+        card.className = 'card';
+        var h1 = document.createElement('h1');
+        h1.textContent = 'Preview server stopped after an error';
+        var p = document.createElement('p');
+        p.textContent = 'Your saved edits are safe. Restart the preview workspace or ask Halley to check the recent change.';
+        card.appendChild(h1);
+        card.appendChild(p);
+        if (Array.isArray(logs) && logs.length > 0) {
+          var pre = document.createElement('pre');
+          pre.textContent = logs.join('\\n');
+          card.appendChild(pre);
+        }
+        if (sid) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Restart preview';
+          btn.addEventListener('click', function () {
+            btn.disabled = true;
+            btn.textContent = 'Restarting…';
+            fetch('/api/sessions/' + sid + '/restart', { method: 'POST' })
+              .catch(function (err) { console.debug('[halley-preview] restart request failed', err); })
+              .finally(function () { setTimeout(triggerReload, 1500); });
+          });
+          card.appendChild(btn);
+        }
+        root.appendChild(card);
+      }
+      var attempts = 0;
+      var delay = 1200;
+      function poll() {
+        if (reloading || halted || attempts >= 40) return;
+        attempts += 1;
+        var checkReady = healthUrl
+          ? fetch(healthUrl, { cache: 'no-store', headers: { Accept: 'application/json' } })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (d) {
+                if (d && d.astroState === 'crashed') {
+                  renderCrashed(d.logs);
+                  return false;
+                }
+                return Boolean(d && d.astroReady);
+              })
+          : Promise.resolve(true);
+        checkReady
+          .then(function (ready) {
+            if (!ready || halted) return false;
+            return fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+              return r.status < 500;
+            });
+          })
+          .then(function (canReload) {
+            if (halted) return;
+            if (canReload) {
+              try {
+                var now = Date.now();
+                var prev = Number(sessionStorage.getItem('__halley_starting_reload_at') || '0');
+                if (now - prev < 2000) {
+                  setTimeout(triggerReload, 2000 - (now - prev));
+                  return;
+                }
+                sessionStorage.setItem('__halley_starting_reload_at', String(now));
+              } catch (err) {
+                console.debug('[halley-preview] sessionStorage unavailable', err);
+              }
+              triggerReload();
+              return;
+            }
+            delay = Math.min(5000, Math.round(delay * 1.25));
+            setTimeout(poll, delay);
+          })
+          .catch(function (err) {
+            console.debug('[halley-preview] still starting', err);
+            if (!halted) {
+              delay = Math.min(5000, Math.round(delay * 1.25));
+              setTimeout(poll, delay);
+            }
+          });
+      }
+      setTimeout(poll, delay);
+    })();
+  </script>
+</body>
 </html>`;
 
 const ASTRO_TOOLBAR_STUB_JS = 'export default {};\nexport const loadDevToolbarApps = async () => [];\n';
@@ -143,7 +255,9 @@ function extractSessionFromUrl(rawUrl) {
   try {
     const u = new URL(rawUrl);
     const m = u.pathname.match(/^\\/p\\/([^/]+)(?:\\/|$)/);
-    return m ? m[1] : null;
+    if (m) return m[1];
+    const mRewrite = u.pathname.match(/^\\/__halley_p\\/([^/]+)(?:\\/|$)/);
+    return mRewrite ? decodeURIComponent(mRewrite[1]) : null;
   } catch (err) {
     if (!(err instanceof TypeError)) throw err; // only an unparseable URL is expected here
     console.debug('[halley-sw] ignoring unparseable client URL', rawUrl, err);
@@ -206,17 +320,21 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (isReservedTopLevelPath(url.pathname)) return;
-  if (!event.clientId) return;
+  if (!event.clientId && !req.referrer) return;
 
   event.respondWith(
     (async () => {
-      let sid = clientSessions.get(event.clientId) || null;
-      if (!sid) {
+      let sid = event.clientId ? clientSessions.get(event.clientId) || null : null;
+      if (!sid && event.clientId) {
         const client = await self.clients.get(event.clientId);
         if (client && client.url) {
           sid = extractSessionFromUrl(client.url);
           if (sid) clientSessions.set(event.clientId, sid);
         }
+      }
+      if (!sid && req.referrer) {
+        sid = extractSessionFromUrl(req.referrer);
+        if (sid && event.clientId) clientSessions.set(event.clientId, sid);
       }
       if (sid) {
         const rewrittenUrl = new URL(
