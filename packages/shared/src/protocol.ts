@@ -56,6 +56,7 @@ export type PostMessageToPreview =
       readOnly: boolean;
       persona?: 'non-technical' | 'developer';
       touchLayout?: boolean;
+      safeAreaBottom?: number;
     }
   | { type: 'halley:lock'; locked: boolean; reason?: string }
   | { type: 'halley:reload'; force?: boolean }

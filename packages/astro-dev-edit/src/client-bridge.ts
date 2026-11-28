@@ -41,6 +41,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   let readOnly = false;
   let persona = 'non-technical';
   let touchLayout = false;
+  let safeAreaBottom = 0;
   let workspaceLocked = false;
 
   // Current selection
@@ -86,10 +87,11 @@ export function buildClientBridgeScript(previewBase: string): string {
     backLeft: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
     chevronRight: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
     typeAa: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/></svg>',
+    pencil: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
     sliders: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="10" y1="7" y2="7"/><line x1="14" x2="20" y1="7" y2="7"/><circle cx="12" cy="7" r="2"/><line x1="4" x2="8" y1="17" y2="17"/><line x1="12" x2="20" y1="17" y2="17"/><circle cx="10" cy="17" r="2"/></svg>',
     more: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/></svg>',
     plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
-    sparkle: '<svg width="13" height="13" viewBox="0 0 24 24" fill="#FBBF24"><path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z"/></svg>',
+    sparkle: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z"/></svg>',
     close: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
     bold: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg>',
     italic: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/></svg>',
@@ -126,6 +128,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '* { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }',
     '.sel-box { position: fixed; pointer-events: none; display: none; border: 2px solid #71717A; border-radius: 6px; box-shadow: 0 0 0 1px rgba(11,13,16,0.68), inset 0 0 0 1px rgba(11,13,16,0.20); }',
     '.sel-box.editable { border-color: #F59E0B; }',
+    '.sel-box.editing { border-color: #2563EB; background: rgba(37,99,235,0.04); }',
     '.flash-box { position: fixed; pointer-events: none; display: none; border: 2px solid #F59E0B; background: rgba(245,158,11,0.12); border-radius: 6px; }',
     '.pin-box { position: fixed; pointer-events: none; border: 1px solid rgba(245,158,11,0.50); border-radius: 4px; }',
     '.pin-badge { position: absolute; top: -9px; left: -9px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #D97706; color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #fff; }',
@@ -144,6 +147,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.btn.muted:hover:not(:disabled) { color: #F4F4F5; }',
     '.btn.open, .btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.18); color: #FFFFFF; }',
     '.btn.ask { border-color: rgba(245,158,11,0.38); background: rgba(245,158,11,0.13); color: #FEF3C7; font-weight: 600; padding: 0 9px; }',
+    '.btn.ask svg { color: #FBBF24; }',
     '.btn.ask:hover { background: rgba(245,158,11,0.22); color: #FFFFFF; }',
     '.btn.light-primary { background: #F4F4F5; border-color: #F4F4F5; color: #18181B; font-weight: 700; padding: 0 12px; }',
     '.btn.light-primary:hover { background: #FFFFFF; color: #09090B; }',
@@ -157,28 +161,46 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.block-tools, .fmt-tools { display: inline-flex; align-items: center; gap: 2px; }',
     '.toolbar.format-view .id-wrap, .toolbar.format-view .block-tools { display: none !important; }',
     '.toolbar:not(.format-view) .fmt-wrap { display: none !important; }',
-    '.toolbar:not(.touch) .touch-only { display: none !important; }',
+    '.toolbar:not(.touch) .touch-only, .popover:not(.touch) .touch-only { display: none !important; }',
 
-    /* Mobile touchLayout (390px) bottom sheet & keyboard bar */
-    '.toolbar.touch { left: 0 !important; right: 0; top: auto !important; width: 100%; max-width: 100%; height: auto; border-radius: 16px 16px 0 0; border-left: none; border-right: none; border-bottom: none; padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px)); flex-direction: column; align-items: stretch; gap: 8px; box-shadow: 0 -10px 28px rgba(0,0,0,0.35); }',
+    /* Mobile touchLayout (360-430px) Floating Detached Concentric Dock & Keyboard Accessory Bar */
+    '.toolbar.touch { left: 12px; right: 12px; top: auto !important; width: auto; max-width: calc(100vw - 24px); height: auto; border-radius: 22px; border: 1px solid rgba(255,255,255,0.18); padding: 2px 10px 10px; flex-direction: column; align-items: stretch; gap: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 14px 36px rgba(0,0,0,0.48), 0 4px 12px rgba(0,0,0,0.28); }',
     '.toolbar.touch .sep { display: none; }',
-    '.toolbar.touch .btn { min-height: 44px; height: 44px; padding: 0 9px; font-size: 12px; font-weight: 600; border-radius: 9px; border-color: rgba(255,255,255,0.14); background: #27272A; color: #FAFAF9; }',
-    '.toolbar.touch .btn.icon-only { width: 40px; padding: 0; }',
+    '.toolbar.touch .touch-top-row { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 44px; padding: 0 0 0 4px; gap: 6px; border-bottom: 1px solid rgba(255,255,255,0.08); }',
+    '.toolbar.touch .label { padding: 0; height: auto; font-size: 12.5px; color: #F4F4F5; min-width: 0; overflow: hidden; }',
+    '.toolbar.touch .label > span:first-child { overflow: hidden; text-overflow: ellipsis; }',
+    '.toolbar.touch .ctx-pill { border: none; font-size: 10px; padding: 2px 7px; background: rgba(255,255,255,0.11); color: #E4E4E7; flex-shrink: 0; }',
+    '.toolbar.touch .ctx-pill.warn { background: rgba(245,158,11,0.18); color: #FCD34D; }',
+    '.toolbar.touch .touch-nav-group { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; margin-right: -4px; }',
+    '.toolbar.touch .touch-nav-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.14); margin: 0 2px; flex-shrink: 0; }',
+    '.toolbar.touch .parent-btn, .toolbar.touch .btn.close { min-height: 44px; height: 44px; border: none; background: transparent; color: #D4D4D8; border-radius: 10px; font-size: 12px; font-weight: 600; }',
+    '.toolbar.touch .parent-btn { padding: 0 10px; }',
     '.toolbar.touch .btn.close { width: 44px; padding: 0; }',
-    '.toolbar.touch .btn.open, .toolbar.touch .btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.28); color: #FFFFFF; }',
-    '.toolbar.touch .btn.light-primary { background: #F4F4F5; border-color: #F4F4F5; color: #18181B; font-weight: 700; padding: 0 13px; }',
-    '.toolbar.touch .btn.ask { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.40); color: #FEF3C7; padding: 0 9px; }',
+    '.toolbar.touch .parent-btn:hover:not(:disabled), .toolbar.touch .btn.close:hover { background: rgba(255,255,255,0.08); color: #FFFFFF; }',
     '.toolbar.touch .parent-txt { display: inline; }',
     '.toolbar.touch .desktop-only { display: none !important; }',
-    '.toolbar.touch .block-tools { gap: 4px; }',
-    '.toolbar.touch .touch-top-row { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px; }',
-    '.toolbar.touch .touch-bot-row { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 5px; overflow-x: auto; }',
+    '.toolbar.touch .touch-bot-row { display: flex; align-items: center; gap: 6px; width: 100%; }',
+    '.toolbar.touch .block-tools { display: contents; }',
+    '.toolbar.touch .touch-bot-row .btn { min-height: 44px; height: 44px; padding: 0 11px; font-size: 12.5px; font-weight: 600; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10); background: #27272A; color: #F4F4F5; gap: 6px; }',
+    '.toolbar.touch .touch-bot-row .btn.icon-only { width: 44px; padding: 0; }',
+    '.toolbar.touch .touch-bot-row .btn.open, .toolbar.touch .touch-bot-row .btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.28); color: #FFFFFF; }',
+    '.toolbar.touch .touch-bot-row .btn.light-primary, .toolbar.touch .touch-bot-row .btn.touch-primary { flex: 1 1 auto; min-width: 0; background: #FAFAF9; border-color: #FAFAF9; color: #18181B; font-weight: 700; padding: 0 12px; }',
+    '.toolbar.touch .touch-bot-row .btn.ask { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.40); color: #FDE68A; padding: 0 11px; }',
+    '.toolbar.touch .touch-bot-row .btn.ask.touch-primary-ask { flex: 1 1 auto; min-width: 0; background: #F59E0B; border-color: #F59E0B; color: #18181B; font-weight: 700; }',
+    '.toolbar.touch .touch-bot-row .btn.ask.touch-primary-ask svg { color: #18181B; }',
     '.toolbar.touch:not(.can-edit) .edit-btn { display: none !important; }',
     '.toolbar.touch:not(.editing) .done-btn { display: none !important; }',
+    '.toolbar.touch:not(.editing) .touch-kb-sep { display: none !important; }',
     '.toolbar.touch:not(.editing) .fmt-wrap { display: none !important; }',
-    '.toolbar.touch.editing { border-radius: 0; padding: 8px 10px; }',
+    '.toolbar.touch.editing { left: 0 !important; right: 0 !important; max-width: 100%; border-radius: 0; border-left: none; border-right: none; border-bottom: none; border-top: 1px solid rgba(255,255,255,0.16); padding: 6px 10px; gap: 0; box-shadow: 0 -6px 20px rgba(0,0,0,0.35); }',
     '.toolbar.touch.editing .touch-top-row, .toolbar.touch.editing .block-tools, .toolbar.touch.editing .ask, .toolbar.touch.editing .edit-btn { display: none !important; }',
-    '.toolbar.touch.editing .fmt-wrap { display: inline-flex !important; gap: 5px; }',
+    '.toolbar.touch.editing .fmt-wrap { display: flex !important; flex: 1 1 auto; min-width: 0; align-items: center; overflow-x: auto; scrollbar-width: none; }',
+    '.toolbar.touch.editing .fmt-tools { gap: 2px; }',
+    '.toolbar.touch.editing .fmt-tools .btn { width: 44px; min-height: 42px; height: 42px; padding: 0; border: none; background: transparent; border-radius: 10px; color: #E4E4E7; }',
+    '.toolbar.touch.editing .fmt-tools .btn.active { background: #3F3F46; color: #FFFFFF; }',
+    '.toolbar.touch.editing .fmt-tools button[data-cmd="code"] { display: none; }',
+    '.toolbar.touch.editing .touch-kb-sep { display: inline-block; width: 1px; height: 22px; background: rgba(255,255,255,0.14); flex-shrink: 0; }',
+    '.toolbar.touch.editing .done-btn { flex: 0 0 auto; min-height: 42px; height: 42px; padding: 0 16px; border-radius: 12px; font-size: 13px; }',
     '.toolbar.touch.editing .fmt-back { display: none !important; }',
 
     /* 100% Opaque Dark Popovers */
@@ -186,28 +208,37 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.popover.open { display: block; }',
     '.popover.menu-pop { width: 244px; padding: 5px; }',
     '.popover.wide { width: 316px; }',
-    '.popover.touch { left: 0 !important; right: 0; top: auto !important; width: 100%; max-width: 100%; border-radius: 16px 16px 0 0; border-left: none; border-right: none; border-bottom: none; padding: 12px 12px calc(14px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -14px 36px rgba(0,0,0,0.45); }',
+    '.popover.touch { left: 12px; right: 12px; top: auto !important; width: auto; max-width: calc(100vw - 24px); max-height: 60dvh; overflow-y: auto; border-radius: 22px; border: 1px solid rgba(255,255,255,0.18); padding: 4px 12px 12px; box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 18px 44px rgba(0,0,0,0.55); }',
+    '.popover.touch.kb-open { left: 0 !important; right: 0 !important; max-width: 100%; border-radius: 18px 18px 0 0; border-left: none; border-right: none; border-bottom: none; padding: 8px 12px 12px; }',
     '.pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }',
+    '.popover.touch .pop-head { min-height: 44px; padding: 0 0 0 4px; border-bottom: 1px solid rgba(255,255,255,0.08); margin-bottom: 10px; }',
     '.pop-title { font-size: 11.5px; font-weight: 600; color: #A1A1AA; letter-spacing: 0.01em; margin: 0 0 6px; }',
     '.pop-head .pop-title { margin: 0; font-size: 12.5px; color: #F4F4F5; font-weight: 700; }',
-    '.pop-close { display: none; width: 36px; height: 36px; border: 1px solid rgba(255,255,255,0.14); background: #27272A; color: #D4D4D8; border-radius: 8px; align-items: center; justify-content: center; cursor: pointer; }',
+    '.popover.touch .pop-head .pop-title { font-size: 13px; }',
+    '.pop-ctx-prefix { color: #A1A1AA; font-weight: 500; }',
+    '.pop-close { display: none; min-height: 44px; padding: 0 12px; margin-right: -4px; border: none; background: transparent; color: #FDE68A; font-size: 13px; font-weight: 700; border-radius: 10px; align-items: center; justify-content: center; cursor: pointer; }',
     '.popover.touch .pop-close { display: inline-flex; }',
     '.pop-ctx-note { font-size: 11px; color: #A1A1AA; padding: 5px 9px 6px; border-bottom: 1px solid #27272A; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
     '.loop-card { font-size: 11.5px; line-height: 1.45; color: #D4D4D8; background: #222226; border: 1px solid rgba(255,255,255,0.08); border-radius: 7px; padding: 8px 10px; margin-bottom: 8px; }',
     '.loop-card strong { color: #FCD34D; font-weight: 600; display: block; margin-bottom: 2px; }',
     '.pop-input { width: 100%; height: 34px; background: #09090B; border: 1px solid #3F3F46; border-radius: 6px; padding: 0 9px; font-size: 12.5px; color: #FAFAF9; outline: none; }',
-    '.popover.touch .pop-input { height: 42px; font-size: 16px; padding: 0 12px; border-radius: 9px; }',
+    '.popover.touch .pop-input { height: 42px; font-size: 16px; padding: 0 12px; border-radius: 12px; }',
     '.pop-input:focus { border-color: #F59E0B; }',
     '.pop-check { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #D4D4D8; margin-top: 8px; cursor: pointer; }',
     '.route-list { max-height: 156px; overflow-y: auto; margin-top: 8px; padding-top: 6px; border-top: 1px solid #27272A; }',
     '.route-item { width: 100%; text-align: left; border: none; background: transparent; padding: 6px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; color: #E4E4E7; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
-    '.popover.touch .route-item { min-height: 42px; font-size: 14px; }',
+    '.popover.touch .route-item { min-height: 44px; font-size: 14px; border-radius: 10px; }',
     '.route-item:hover { background: #27272A; color: #FFFFFF; }',
     '.route-slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #A1A1AA; flex-shrink: 0; }',
     '.pop-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid #27272A; gap: 6px; }',
+    '.popover.touch .pop-actions .btn { min-height: 42px; height: 42px; border-radius: 12px; padding: 0 14px; }',
     '.menu-item { width: 100%; min-height: 32px; text-align: left; border: none; background: transparent; padding: 6px 9px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: #F4F4F5; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }',
-    '.popover.touch .menu-item { min-height: 44px; font-size: 14px; padding: 8px 11px; }',
-    '.menu-left { display: inline-flex; align-items: center; gap: 8px; }',
+    '.popover.touch .menu-item { min-height: 46px; font-size: 13.5px; padding: 0 8px; border-radius: 12px; }',
+    '.menu-left { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }',
+    '.popover.touch .menu-left { gap: 10px; }',
+    '.menu-right { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: #A1A1AA; font-size: 12px; }',
+    '.alt-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 135px; }',
+    '.alt-preview.missing { color: #FCD34D; font-weight: 600; }',
     '.menu-item:hover:not(:disabled) { background: #27272A; }',
     '.menu-item:disabled { opacity: 0.40; cursor: default; }',
     '.menu-item.danger { color: #FCA5A5; }',
@@ -216,16 +247,25 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.menu-item.danger:disabled .menu-left { opacity: 0.72; }',
     '.reason-tag { font-size: 11px; font-weight: 500; color: #A1A1AA; }',
     '.kbd { font-size: 11px; color: #A1A1AA; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }',
+    '.popover.touch .kbd { display: none; }',
     '.menu-sep { height: 1px; background: #27272A; margin: 4px 3px; }',
+    '.popover.touch .menu-sep { background: rgba(255,255,255,0.08); margin: 3px 4px; }',
+    '.popover.touch .move-group { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 0; }',
+    '.popover.touch .move-group .menu-item { justify-content: center; min-height: 44px; background: #242429; border-radius: 12px; font-weight: 600; font-size: 13px; }',
+    '.popover.touch .move-group .menu-item:hover:not(:disabled) { background: #2E2E35; }',
     '.style-group { margin-bottom: 11px; }',
     '.style-group:last-child { margin-bottom: 0; }',
     '.seg-row { display: flex; gap: 3px; background: #09090B; padding: 3px; border-radius: 7px; border: 1px solid #27272A; flex-wrap: wrap; }',
+    '.popover.touch .seg-row { background: #0D0E12; border: none; border-radius: 12px; padding: 3px; flex-wrap: nowrap; }',
+    '.popover.touch [data-sg="focal"] .seg-row { flex-wrap: wrap; }',
+    '.popover.touch [data-spacing="normal"] { display: none; }',
     '.seg-btn { flex: 1 1 auto; min-width: 0; height: 27px; border: 1px solid transparent; background: transparent; color: #A1A1AA; font-size: 11.5px; font-weight: 500; padding: 0 7px; border-radius: 5px; cursor: pointer; text-align: center; white-space: nowrap; }',
-    '.popover.touch .seg-btn { height: 38px; font-size: 13px; }',
+    '.popover.touch .seg-btn { height: 38px; font-size: 12.5px; border: none; border-radius: 9px; }',
     '.seg-btn:hover { color: #F4F4F5; }',
     '.seg-btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.18); color: #FFFFFF; font-weight: 600; }',
+    '.popover.touch .seg-btn.active { background: #2E313B; border: none; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }',
     '.upload-btn { width: 100%; height: 34px; border: none; border-radius: 7px; background: #F4F4F5; color: #18181B; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; margin-bottom: 8px; }',
-    '.popover.touch .upload-btn { height: 42px; font-size: 13.5px; }',
+    '.popover.touch .upload-btn { height: 42px; font-size: 13.5px; border-radius: 12px; }',
     '.upload-btn:hover { background: #FFFFFF; }',
     '.img-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 204px; overflow-y: auto; margin-top: 8px; }',
     '.img-tile { border: 1px solid rgba(255,255,255,0.10); border-radius: 6px; overflow: hidden; background: #222226; cursor: pointer; padding: 0; text-align: left; display: flex; flex-direction: column; }',
@@ -246,8 +286,9 @@ export function buildClientBridgeScript(previewBase: string): string {
     '<div class="toolbar" role="toolbar" aria-label="Selected element">',
     '  <div class="touch-top-row id-wrap">',
     '    <span class="label"></span>',
-    '    <span style="display:inline-flex;align-items:center;gap:6px;">',
+    '    <span class="touch-nav-group" style="display:inline-flex;align-items:center;gap:2px;">',
     '      <button type="button" class="btn parent-btn muted" data-act="parent" title="Select parent">' + SVG.parentUp + '<span class="parent-txt">Parent</span></button>',
+    '      <span class="touch-nav-sep touch-only"></span>',
     '      <button type="button" class="btn close touch-only-close" data-act="close" title="Close selection (Esc)" aria-label="Close selection">' + SVG.close + '</button>',
     '    </span>',
     '  </div>',
@@ -265,25 +306,26 @@ export function buildClientBridgeScript(previewBase: string): string {
     '        <button type="button" class="btn" data-cmd="link" title="Add or edit link (Cmd+K)">' + SVG.link + '<span class="desktop-only">Link</span></button>',
     '      </span>',
     '    </div>',
-    '    <button type="button" class="btn light-primary touch-only edit-btn" data-act="edit" title="Edit text">Edit text</button>',
+    '    <button type="button" class="btn light-primary touch-only edit-btn" data-act="edit" title="Edit text">' + SVG.pencil + '<span>Edit text</span></button>',
     '    <div class="block-tools">',
     '      <span class="sep ctx-sep"></span>',
     '      <button type="button" class="btn desktop-only hidden" data-act="format" title="Text formatting">' + SVG.typeAa + '<span>Format</span></button>',
-    '      <button type="button" class="btn hidden" data-act="link-el" title="Edit link destination">' + SVG.link + '<span>Edit link</span></button>',
+    '      <button type="button" class="btn hidden" data-act="link-el" title="Edit link destination">' + SVG.link + '<span class="link-el-lbl">Edit link</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-replace" title="Replace photo">' + SVG.image + '<span>Replace</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-alt" title="Edit image alt text"><span>Alt text</span></button>',
     '      <button type="button" class="btn hidden" data-act="style" title="Alignment, photo focus & spacing">' + SVG.sliders + '<span>Style</span></button>',
     '      <button type="button" class="btn icon-only hidden" data-act="more" title="Block actions" aria-label="Block actions">' + SVG.more + '</button>',
     '    </div>',
     '    <span class="sep desktop-only"></span>',
-    '    <button type="button" class="btn ask" data-act="ask" title="Ask Halley about this">' + SVG.sparkle + '<span>Ask Halley</span></button>',
+    '    <button type="button" class="btn ask" data-act="ask" title="Ask Halley about this">' + SVG.sparkle + '<span class="ask-lbl">Ask Halley</span></button>',
+    '    <span class="touch-kb-sep touch-only"></span>',
     '    <button type="button" class="btn light-primary touch-only done-btn" data-act="done" title="Finish editing">Done</button>',
     '    <span class="desktop-close-slot"></span>',
     '  </div>',
     '</div>',
 
     '<div class="popover link-pop">',
-    '  <div class="pop-head"><div class="pop-title link-pop-title">Page or URL</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Close">' + SVG.close + '</button></div>',
+    '  <div class="pop-head"><div class="pop-title link-pop-title">Page or URL</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <input class="pop-input link-input" type="text" placeholder="Search pages or paste https://..." />',
     '  <label class="pop-check"><input type="checkbox" class="link-newtab" style="accent-color:#F59E0B;" /> Open in new tab</label>',
     '  <div class="route-list"></div>',
@@ -294,7 +336,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '</div>',
 
     '<div class="popover wide img-pop">',
-    '  <div class="pop-head"><div class="pop-title img-pop-title">Replace photo</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Close">' + SVG.close + '</button></div>',
+    '  <div class="pop-head"><div class="pop-title img-pop-title">Replace photo</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <button type="button" class="upload-btn" data-img="upload">' + SVG.upload + '<span>Upload photo</span></button>',
     '  <input type="file" class="img-file-input" accept="image/*" style="display:none" />',
     '  <input class="pop-input img-search" type="text" placeholder="Search library photos..." />',
@@ -302,7 +344,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '</div>',
 
     '<div class="popover alt-pop">',
-    '  <div class="pop-head"><div class="pop-title">Image alt text</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Close">' + SVG.close + '</button></div>',
+    '  <div class="pop-head"><div class="pop-title alt-pop-title">Image alt text</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <input class="pop-input alt-input" type="text" placeholder="Describe this photo for screen readers..." />',
     '  <div class="pop-actions">',
     '    <button type="button" class="btn muted" data-alt="cancel">Cancel</button>',
@@ -311,7 +353,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '</div>',
 
     '<div class="popover wide style-pop">',
-    '  <div class="pop-head"><div class="pop-title">Style</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Close">' + SVG.close + '</button></div>',
+    '  <div class="pop-head"><div class="pop-title style-pop-title">Style</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <div class="pop-ctx-note style-ctx-note hidden"></div>',
     '  <div class="style-group" data-sg="align">',
     '    <div class="pop-title">Alignment</div>',
@@ -334,8 +376,8 @@ export function buildClientBridgeScript(previewBase: string): string {
     '  <div class="style-group" data-sg="spacing">',
     '    <div class="pop-title">Vertical spacing</div>',
     '    <div class="seg-row">',
-    '      <button type="button" class="seg-btn" data-spacing="">Default</button>',
     '      <button type="button" class="seg-btn" data-spacing="tight">Compact</button>',
+    '      <button type="button" class="seg-btn" data-spacing="">Default</button>',
     '      <button type="button" class="seg-btn" data-spacing="normal">Normal</button>',
     '      <button type="button" class="seg-btn" data-spacing="spacious">Spacious</button>',
     '    </div>',
@@ -343,18 +385,22 @@ export function buildClientBridgeScript(previewBase: string): string {
     '</div>',
 
     '<div class="popover menu-pop more-pop">',
-    '  <div class="pop-head touch-only" style="padding:4px 8px 6px;border-bottom:1px solid #27272A;margin-bottom:4px;"><div class="pop-title more-touch-title">Block actions</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Close">' + SVG.close + '</button></div>',
+    '  <div class="pop-head touch-only"><div class="pop-title more-touch-title">Actions</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <div class="pop-ctx-note more-shared-note hidden">Shared &middot; updates across all pages</div>',
     '  <div class="more-loop-view hidden" style="padding:4px;">',
     '    <div class="loop-card"><strong>Repeated list item</strong>Text &amp; style changes apply across this list. Adding, moving, or deleting items is managed by Halley.</div>',
-    '    <button type="button" class="btn ask" data-more="ask-loop" style="width:100%;height:32px;justify-content:center;">' + SVG.sparkle + '<span>Ask Halley to add or reorder&hellip;</span></button>',
+    '    <button type="button" class="btn ask" data-more="ask-loop" style="width:100%;height:36px;justify-content:center;">' + SVG.sparkle + '<span>Ask Halley to add or reorder&hellip;</span></button>',
     '  </div>',
     '  <div class="more-root-view">',
-    '    <button type="button" class="menu-item" data-more="add-drill"><span class="menu-left">' + SVG.plus + '<span>Add block below</span></span>' + SVG.chevronRight + '</button>',
+    '    <button type="button" class="menu-item touch-only hidden" data-more="edit-alt"><span class="menu-left">' + SVG.pencil + '<span>Edit alt text</span></span><span class="menu-right"><span class="alt-preview"></span>' + SVG.chevronRight + '</span></button>',
+    '    <div class="menu-sep touch-only more-alt-sep hidden"></div>',
+    '    <button type="button" class="menu-item" data-more="add-drill"><span class="menu-left">' + SVG.plus + '<span>Add block below</span></span><span class="menu-right">' + SVG.chevronRight + '</span></button>',
     '    <button type="button" class="menu-item" data-more="duplicate"><span class="menu-left">' + SVG.copy + '<span>Duplicate</span></span><span class="kbd">&#8984;D</span></button>',
     '    <div class="menu-sep"></div>',
-    '    <button type="button" class="menu-item" data-more="move-up"><span class="menu-left">' + SVG.moveUp + '<span>Move up</span></span></button>',
-    '    <button type="button" class="menu-item" data-more="move-down"><span class="menu-left">' + SVG.moveDown + '<span>Move down</span></span></button>',
+    '    <div class="move-group">',
+    '      <button type="button" class="menu-item" data-more="move-up"><span class="menu-left">' + SVG.moveUp + '<span>Move up</span></span></button>',
+    '      <button type="button" class="menu-item" data-more="move-down"><span class="menu-left">' + SVG.moveDown + '<span>Move down</span></span></button>',
+    '    </div>',
     '    <div class="menu-sep"></div>',
     '    <button type="button" class="menu-item danger" data-more="delete"><span class="menu-left">' + SVG.trash + '<span>Delete</span></span><span class="reason-tag delete-reason"></span></button>',
     '  </div>',
@@ -378,6 +424,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   const idWrap = shadow.querySelector('.id-wrap');
   const labelEl = shadow.querySelector('.label');
   const parentBtn = shadow.querySelector('[data-act="parent"]');
+  const touchNavSep = shadow.querySelector('.touch-nav-sep');
   const closeBtn = shadow.querySelector('[data-act="close"]');
   const desktopCloseSlot = shadow.querySelector('.desktop-close-slot');
   const touchCloseParent = closeBtn.parentElement;
@@ -385,10 +432,13 @@ export function buildClientBridgeScript(previewBase: string): string {
   const fmtBackLbl = shadow.querySelector('.fmt-back-lbl');
   const formatBtn = shadow.querySelector('[data-act="format"]');
   const linkElBtn = shadow.querySelector('[data-act="link-el"]');
+  const linkElLbl = shadow.querySelector('.link-el-lbl');
   const imgReplaceBtn = shadow.querySelector('[data-act="img-replace"]');
   const imgAltBtn = shadow.querySelector('[data-act="img-alt"]');
   const styleBtn = shadow.querySelector('[data-act="style"]');
   const moreBtn = shadow.querySelector('[data-act="more"]');
+  const askBtn = shadow.querySelector('[data-act="ask"]');
+  const askLbl = shadow.querySelector('.ask-lbl');
   const ctxSep = shadow.querySelector('.ctx-sep');
 
   const toastEl = shadow.querySelector('.toast');
@@ -409,16 +459,22 @@ export function buildClientBridgeScript(previewBase: string): string {
   const imgGrid = shadow.querySelector('.img-grid');
 
   const altPop = shadow.querySelector('.alt-pop');
+  const altPopTitle = shadow.querySelector('.alt-pop-title');
   const altInput = shadow.querySelector('.alt-input');
 
   const stylePop = shadow.querySelector('.style-pop');
+  const stylePopTitle = shadow.querySelector('.style-pop-title');
   const styleCtxNote = shadow.querySelector('.style-ctx-note');
 
   const morePop = shadow.querySelector('.more-pop');
+  const moreTouchTitle = shadow.querySelector('.more-touch-title');
   const moreSharedNote = shadow.querySelector('.more-shared-note');
   const moreLoopView = shadow.querySelector('.more-loop-view');
   const moreRootView = shadow.querySelector('.more-root-view');
   const moreAddView = shadow.querySelector('.more-add-view');
+  const moreAltBtn = shadow.querySelector('[data-more="edit-alt"]');
+  const moreAltSep = shadow.querySelector('.more-alt-sep');
+  const moreAltPreview = shadow.querySelector('.alt-preview');
   const deleteReasonEl = shadow.querySelector('.delete-reason');
 
   const allPopovers = {
@@ -768,21 +824,28 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
     if (touchLayout) {
       const kb = keyboardBottomOffset();
-      toolbar.style.left = '0px';
+      const floatBottom = Math.max(26, safeAreaBottom + 10);
+      const isEditingBar = toolbar.classList.contains('editing');
+      const snapBarFlush = isEditingBar || kb > 0;
+      toolbar.style.left = snapBarFlush ? '0px' : '12px';
       toolbar.style.top = '';
-      toolbar.style.bottom = kb + 'px';
+      toolbar.style.bottom = (snapBarFlush ? kb : floatBottom) + 'px';
       if (openPopover && allPopovers[openPopover]) {
         const pop = allPopovers[openPopover];
+        pop.classList.toggle('kb-open', kb > 0);
         pop.style.maxHeight = '';
         pop.style.overflowY = '';
-        pop.style.left = '0px';
+        pop.style.left = kb > 0 ? '0px' : '12px';
         pop.style.top = '';
-        pop.style.bottom = kb + 'px';
+        pop.style.bottom = (kb > 0 ? kb : floatBottom) + 'px';
       }
       return;
     }
 
     toolbar.style.bottom = '';
+    for (const key of Object.keys(allPopovers)) {
+      allPopovers[key].classList.remove('kb-open');
+    }
     const tw = toolbar.offsetWidth || 340;
     const th = toolbar.offsetHeight || 36;
     const vw = window.innerWidth;
@@ -965,19 +1028,31 @@ export function buildClientBridgeScript(previewBase: string): string {
     const showLinkEl = Boolean(canDirectMutate && caps && caps.link && caps.link.canEdit);
     const showImgReplace = Boolean(canDirectMutate && caps && caps.image && caps.image.canEditSrc);
     const showImgAlt = Boolean(canDirectMutate && caps && caps.image && caps.image.canEditAlt);
-    const showStyle = Boolean(canDirectMutate && caps && caps.style && caps.style.canEdit);
+    const showImgAltBtn = Boolean(showImgAlt && !touchLayout);
+    const showStyleRaw = Boolean(canDirectMutate && caps && caps.style && caps.style.canEdit);
+    const showStyle = Boolean(showStyleRaw && !(touchLayout && editable && showLinkEl));
     const st = caps && caps.structural;
     const hasStruct = Boolean(st && (st.canAddAfter || st.canDuplicate || st.canMoveUp || st.canMoveDown || st.canDelete));
-    const showMore = Boolean(canDirectMutate && (hasStruct || (ctx && ctx.inLoopOrConditional)));
+    const showMore = Boolean(canDirectMutate && (hasStruct || (touchLayout && showImgAlt) || (ctx && ctx.inLoopOrConditional)));
 
     formatBtn.classList.toggle('hidden', !showFormatBtn);
     linkElBtn.classList.toggle('hidden', !showLinkEl);
     imgReplaceBtn.classList.toggle('hidden', !showImgReplace);
-    imgAltBtn.classList.toggle('hidden', !showImgAlt);
+    imgAltBtn.classList.toggle('hidden', !showImgAltBtn);
     styleBtn.classList.toggle('hidden', !showStyle);
     moreBtn.classList.toggle('hidden', !showMore);
 
-    const anyTool = showFormatBtn || showLinkEl || showImgReplace || showImgAlt || showStyle || showMore;
+    const hasEditTextCta = Boolean(editable && !workspaceLocked);
+    const linkIsPrimary = Boolean(touchLayout && !hasEditTextCta && showLinkEl);
+    const imgIsPrimary = Boolean(touchLayout && !hasEditTextCta && !showLinkEl && showImgReplace);
+    const askIsPrimary = Boolean(touchLayout && !hasEditTextCta && !showLinkEl && !showImgReplace);
+    linkElBtn.classList.toggle('touch-primary', linkIsPrimary);
+    imgReplaceBtn.classList.toggle('touch-primary', imgIsPrimary);
+    askBtn.classList.toggle('touch-primary-ask', askIsPrimary);
+    if (linkElLbl) linkElLbl.textContent = (touchLayout && hasEditTextCta) ? 'URL' : 'Edit link';
+    if (askLbl) askLbl.textContent = touchLayout ? (askIsPrimary ? 'Ask Halley to edit' : 'Halley') : 'Ask Halley';
+
+    const anyTool = showFormatBtn || showLinkEl || showImgReplace || showImgAltBtn || showStyle || showMore;
     ctxSep.style.display = (!touchLayout && anyTool) ? '' : 'none';
 
     const inDesktopFormatView = Boolean(
@@ -987,14 +1062,21 @@ export function buildClientBridgeScript(previewBase: string): string {
       (manualFormatOpen || (hasHighlightedText && !suppressAutoFormat))
     );
 
+    const isEditingNow = activeEl === selEl;
     toolbar.classList.toggle('touch', touchLayout);
-    toolbar.classList.toggle('can-edit', Boolean(editable && !workspaceLocked));
-    toolbar.classList.toggle('editing', activeEl === selEl);
+    toolbar.classList.toggle('can-edit', hasEditTextCta);
+    toolbar.classList.toggle('editing', isEditingNow);
     toolbar.classList.toggle('format-view', inDesktopFormatView);
 
-    const anyDirect = editable || showLinkEl || showImgReplace || showImgAlt || showStyle || showMore;
+    const anyDirect = editable || showLinkEl || showImgReplace || showImgAlt || showStyleRaw || showMore;
     selBox.classList.toggle('editable', Boolean(anyDirect));
-    parentBtn.disabled = !mappedParent(selEl);
+    selBox.classList.toggle('editing', isEditingNow);
+
+    const hasParent = Boolean(mappedParent(selEl));
+    parentBtn.disabled = !hasParent;
+    parentBtn.classList.toggle('hidden', touchLayout && !hasParent);
+    if (touchNavSep) touchNavSep.classList.toggle('hidden', !hasParent);
+
     syncActiveFormatButtons();
     syncPopoverTriggerStates();
     startLoop();
@@ -2016,10 +2098,10 @@ export function buildClientBridgeScript(previewBase: string): string {
     if (modeKind === 'element' && selInfo && selInfo.capabilities && selInfo.capabilities.link) {
       existingHref = selInfo.capabilities.link.href || '';
       existingNewTab = selInfo.capabilities.link.target === '_blank';
-      linkPopTitle.textContent = 'Page or URL';
+      setSheetTitle(linkPopTitle, 'Page or URL');
       linkRemoveBtn.style.display = 'none';
     } else {
-      linkPopTitle.textContent = 'Page or URL';
+      setSheetTitle(linkPopTitle, 'Page or URL');
       linkRemoveBtn.style.display = '';
       const sel = window.getSelection();
       if (sel && sel.anchorNode && activeEl) {
@@ -2050,9 +2132,19 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
   }
 
+  function setSheetTitle(titleEl, suffix) {
+    if (!titleEl) return;
+    if (touchLayout && selEl) {
+      const kind = friendlyKind(selEl.tagName.toLowerCase());
+      titleEl.innerHTML = '<span class="pop-ctx-prefix">' + escapeHtmlText(kind) + ' &middot; </span>' + escapeHtmlText(suffix);
+    } else {
+      titleEl.textContent = suffix;
+    }
+  }
+
   async function openImagePopover(modeKind, triggerEl) {
     imgPopMode = modeKind;
-    imgPopTitle.textContent = modeKind === 'add-block' ? 'Insert photo' : 'Replace photo';
+    setSheetTitle(imgPopTitle, modeKind === 'add-block' ? 'Insert photo' : 'Replace photo');
     imgSearch.value = '';
     showPopover('image', triggerEl);
     await loadImages(false);
@@ -2093,6 +2185,7 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   function openAltPopover(triggerEl) {
     const curAlt = (selInfo && selInfo.capabilities && selInfo.capabilities.image && selInfo.capabilities.image.alt) || (selEl && selEl.getAttribute('alt')) || '';
+    setSheetTitle(altPopTitle, 'Alt text');
     altInput.value = curAlt;
     showPopover('alt', triggerEl);
     setTimeout(() => altInput.focus(), 10);
@@ -2102,6 +2195,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
     const ctx = (selInfo && selInfo.context) || null;
     if (!st || !st.canEdit) return;
+    setSheetTitle(stylePopTitle, 'Style');
     if (ctx && ctx.inLoopOrConditional) {
       styleCtxNote.textContent = 'Applies across all items in this repeated list';
       styleCtxNote.classList.remove('hidden');
@@ -2133,14 +2227,32 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   function syncMoreSubmode() {
     const ctx = (selInfo && selInfo.context) || null;
-    const st = (selInfo && selInfo.capabilities && selInfo.capabilities.structural) || null;
+    const caps = (selInfo && selInfo.capabilities) || null;
+    const st = (caps && caps.structural) || null;
     const isLoop = Boolean(ctx && ctx.inLoopOrConditional);
     const isShared = Boolean(ctx && ctx.isSharedFile && !isLoop);
+    const showAltRow = Boolean(touchLayout && !isLoop && caps && caps.image && caps.image.canEditAlt);
 
+    setSheetTitle(moreTouchTitle, 'Actions');
     moreSharedNote.classList.toggle('hidden', !isShared);
     moreLoopView.classList.toggle('hidden', !isLoop);
     moreRootView.classList.toggle('hidden', isLoop || moreSubmode !== 'root');
     moreAddView.classList.toggle('hidden', isLoop || moreSubmode !== 'add');
+
+    if (moreAltBtn && moreAltSep) {
+      moreAltBtn.classList.toggle('hidden', !showAltRow);
+      moreAltSep.classList.toggle('hidden', !showAltRow);
+      if (showAltRow && moreAltPreview) {
+        const curAlt = String((caps.image && caps.image.alt) || (selEl && selEl.getAttribute('alt')) || '').trim();
+        if (curAlt) {
+          moreAltPreview.textContent = '"' + curAlt + '"';
+          moreAltPreview.classList.remove('missing');
+        } else {
+          moreAltPreview.textContent = 'Add alt text';
+          moreAltPreview.classList.add('missing');
+        }
+      }
+    }
 
     if (!isLoop && st) {
       const allowedKinds = Array.isArray(st.allowedAddKinds)
@@ -2320,6 +2432,10 @@ export function buildClientBridgeScript(previewBase: string): string {
     const btn = e.target.closest && e.target.closest('button[data-more]');
     if (!btn || btn.disabled) return;
     const act = btn.getAttribute('data-more');
+    if (act === 'edit-alt') {
+      openAltPopover(moreBtn);
+      return;
+    }
     if (act === 'add-drill') {
       moreSubmode = 'add';
       syncMoreSubmode();
@@ -2611,6 +2727,9 @@ export function buildClientBridgeScript(previewBase: string): string {
       readOnly = Boolean(msg.readOnly);
       if (msg.persona) persona = msg.persona;
       if (typeof msg.touchLayout === 'boolean') touchLayout = msg.touchLayout;
+      if (typeof msg.safeAreaBottom === 'number' && Number.isFinite(msg.safeAreaBottom)) {
+        safeAreaBottom = Math.max(0, Math.round(msg.safeAreaBottom));
+      }
       const next = readOnly ? 'browse' : (msg.mode === 'select' ? 'edit' : (msg.mode || 'browse'));
       mode = next;
       syncCursorStyle();

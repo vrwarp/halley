@@ -30,6 +30,20 @@ function previewPath(session: EditorSessionDto, route: string): string {
   return `/p/${session.id}${baseSuffix}${clean}`;
 }
 
+function measureSafeAreaBottom(): number {
+  if (typeof document === 'undefined' || !document.body) return 0;
+  let probe = document.getElementById('__halley-safe-area-probe');
+  if (!probe) {
+    probe = document.createElement('div');
+    probe.id = '__halley-safe-area-probe';
+    probe.style.cssText =
+      'position:fixed;bottom:0;left:0;width:0;height:0;padding-bottom:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none;';
+    document.body.appendChild(probe);
+  }
+  const px = parseFloat(window.getComputedStyle(probe).paddingBottom || '0');
+  return Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
+}
+
 /**
  * The editor side of the preview iframe's postMessage bridge: current route tracking, navigation,
  * (throttled) reloads, mode/pins/highlight messages and the inbound `halley:*` message handling.
@@ -128,13 +142,24 @@ export function usePreviewBridge({
 
   useEffect(() => {
     if (!session) return;
-    postToPreview({
-      type: 'halley:set-mode',
-      mode,
-      readOnly: !session.canEdit,
-      persona,
-      touchLayout: isMobile,
-    });
+    const sendMode = () => {
+      postToPreview({
+        type: 'halley:set-mode',
+        mode,
+        readOnly: !session.canEdit,
+        persona,
+        touchLayout: isMobile,
+        safeAreaBottom: isMobile ? measureSafeAreaBottom() : 0,
+      });
+    };
+    sendMode();
+    if (!isMobile) return;
+    window.addEventListener('orientationchange', sendMode);
+    window.addEventListener('resize', sendMode);
+    return () => {
+      window.removeEventListener('orientationchange', sendMode);
+      window.removeEventListener('resize', sendMode);
+    };
   }, [mode, session?.canEdit, persona, isMobile]);
 
   useEffect(() => {
@@ -159,6 +184,7 @@ export function usePreviewBridge({
             readOnly: !session.canEdit,
             persona,
             touchLayout: isMobile,
+            safeAreaBottom: isMobile ? measureSafeAreaBottom() : 0,
           });
         }
         postToPreview({ type: 'halley:pins', pins: pinsRef.current });
