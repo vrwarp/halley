@@ -71,12 +71,18 @@ import { PreviewVerifyingOverlay } from '../components/PreviewVerifyingOverlay.j
 import { DesktopTranscriptBlocks, friendlyToolLabel, groupTranscriptEntries } from '../components/TranscriptBlocks.js';
 import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
+import { useBackDismiss } from '../lib/app-history.js';
+import { samePreviewPage } from '../lib/app-route.js';
 
 interface Props {
   sessionId: string;
   user: UserDto;
   initialSpend: SpendStatusDto;
   initialOpenPublish?: boolean;
+  /** Preview page from the app URL (`&page=`); changes on Back/Forward. */
+  urlPage?: string;
+  /** Mirror the preview page into the app URL: push for a new step, replace for a redirect/correction. */
+  onUrlPageChange?: (page: string, replace: boolean) => void;
   onBack: () => void;
   onOpenSession: (id: string, opts?: { openPublish?: boolean }) => void;
 }
@@ -88,9 +94,15 @@ export function EditorPage({
   user,
   initialSpend,
   initialOpenPublish = false,
+  urlPage = '/',
+  onUrlPageChange,
   onBack,
   onOpenSession,
 }: Props) {
+  /** The page the app URL shows (or is about to show); updated synchronously to dedupe reports. */
+  const urlPageRef = useRef(urlPage);
+  /** Page the preview iframe first loads (frozen so React never re-navigates the iframe itself). */
+  const previewStartPageRef = useRef(urlPage);
   const [publishProgress, setPublishProgress] = useState<PublishProgressPayload | null>(null);
   const [previewPaused, setPreviewPaused] = useState<{ paused: boolean; reason?: string }>({
     paused: false,
@@ -263,13 +275,53 @@ export function EditorPage({
       clearStaleFailedPublish();
       void loadSessionMeta();
     },
+    onRouteReport: (route, shellInitiated) => {
+      // The preview never adds its own history entries (the bridge replaces in-frame navigations);
+      // the editor URL carries the page instead, so Back/Forward and reload follow the preview.
+      if (samePreviewPage(route, urlPageRef.current)) return;
+      urlPageRef.current = route;
+      onUrlPageChange?.(route, shellInitiated);
+    },
   });
 
   const navigatePreview = (route: string) => {
-    if (!navigateBridge(route)) return;
+    if (!session) return;
     setShowPageSwitcher(false);
     setMobileSheet(null);
+    const clean = route.startsWith('/') ? route : `/${route}`;
+    if (onUrlPageChange && !samePreviewPage(clean, urlPageRef.current)) {
+      // URL first, preview second (in the effect below): browsers store the iframe's URL per history
+      // entry, so navigating the frame before the new entry exists would rewrite the previous one.
+      urlPageRef.current = clean;
+      onUrlPageChange(clean, false);
+      return;
+    }
+    navigateBridge(clean);
   };
+
+  // The URL's page changed (an app navigation, or Back/Forward): make the preview show it.
+  useEffect(() => {
+    urlPageRef.current = urlPage;
+    if (samePreviewPage(urlPage, currentRouteRef.current)) return;
+    navigateBridge(urlPage);
+  }, [urlPage]);
+
+  // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app.
+  useBackDismiss(isMobile && mobileChatOpen && 'chat', () => setMobileChatOpen(false));
+  useBackDismiss(isMobile && mobileSheet, (prev) =>
+    setMobileSheet(prev as typeof mobileSheet),
+  );
+  useBackDismiss(showPublish && 'publish', () => setShowPublish(false));
+  useBackDismiss(showNewPageModal && 'new-page', () => setShowNewPageModal(false));
+  useBackDismiss(showDebug && 'debug-trace', () => setShowDebug(false));
+  useBackDismiss(showBranchOffModal && 'branch-off', () => {
+    if (!branchOffBusy) setShowBranchOffModal(false);
+  });
+  useBackDismiss(showUndoPubModal && 'undo-publication', () => {
+    if (!undoPubBusy) setShowUndoPubModal(false);
+  });
+  useBackDismiss(showHistory && 'version-history', () => setShowHistory(false));
+  useBackDismiss(showPageSwitcher && 'page-switcher', () => setShowPageSwitcher(false));
 
   const { wsConnected, wsStatus, reconnect, isOpen, dispatchClientMessage } = useChatSocket({
     sessionId,
@@ -816,7 +868,7 @@ export function EditorPage({
     'failed_deploy',
   ].includes(effectivePublishState);
   const baseSuffix = session.astroBase === '/' ? '' : session.astroBase.replace(/\/$/, '');
-  const previewSrc = `/p/${session.id}${baseSuffix}/`;
+  const previewSrc = `/p/${session.id}${baseSuffix}${previewStartPageRef.current === '/' ? '/' : previewStartPageRef.current}`;
   const spendPct = Math.min(100, (spend.spentTodayUsd / Math.max(0.01, spend.dailyCapUsd + spend.extraGrantedUsd)) * 100);
   const failedPageRequest = Object.values(pageRequestsMap).find(
     (pr) => pr.status === 'failed' || pr.status === 'capped',

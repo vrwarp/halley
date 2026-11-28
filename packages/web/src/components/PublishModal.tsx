@@ -108,6 +108,17 @@ export function PublishModal({
     Record<'mobile' | 'desktop', Record<string, { draft?: string; live?: string }>>
   >({ mobile: {}, desktop: {} });
 
+  // Escape closes, like the X button (a lightbox on top handles its own Escape first).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   useEffect(() => {
     if (!titleDirty) {
       setTitle(session.title);

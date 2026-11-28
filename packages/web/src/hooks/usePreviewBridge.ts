@@ -22,6 +22,29 @@ export interface UsePreviewBridgeOptions {
   onPreviewPointerDown: () => void;
   /** An inline edit was saved to disk by the preview bridge. */
   onPatchSaved: () => void;
+  /**
+   * The preview reported its route. `shellInitiated`: the result of a navigation the editor started
+   * (page switcher, Back/Forward, first load), so a different route is a redirect, not a new step.
+   */
+  onRouteReport?: (route: string, shellInitiated: boolean) => void;
+}
+
+/**
+ * Navigates the preview iframe without adding a session-history entry. Setting `iframe.src` (or a
+ * plain link click inside a same-origin frame) pushes onto the tab's joint history, which made Back
+ * step through preview pages and then leave the app; the editor mirrors the page into its own URL.
+ */
+function replaceFrameLocation(frame: HTMLIFrameElement, url: string): void {
+  try {
+    const win = frame.contentWindow;
+    if (win) {
+      win.location.replace(new URL(url, window.location.href).href);
+      return;
+    }
+  } catch (err) {
+    reportIgnored(err, 'replacing preview frame location failed; falling back to src');
+  }
+  frame.src = url;
 }
 
 function previewPath(session: EditorSessionDto, route: string): string {
@@ -60,6 +83,7 @@ export function usePreviewBridge({
   onElementContext,
   onPreviewPointerDown,
   onPatchSaved,
+  onRouteReport,
 }: UsePreviewBridgeOptions) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [currentRoute, setCurrentRoute] = useState('/');
@@ -77,6 +101,16 @@ export function usePreviewBridge({
   const onElementContextStable = useStableCallback(onElementContext);
   const onPreviewPointerDownStable = useStableCallback(onPreviewPointerDown);
   const onPatchSavedStable = useStableCallback(onPatchSaved);
+  const onRouteReportStable = useStableCallback((route: string, shellInitiated: boolean) =>
+    onRouteReport?.(route, shellInitiated),
+  );
+  /** The first report after mount answers the editor's own initial load. */
+  const firstRouteReportRef = useRef(true);
+  const reportRoute = (route: string, shellInitiated: boolean) => {
+    const initial = firstRouteReportRef.current;
+    firstRouteReportRef.current = false;
+    onRouteReportStable(route, shellInitiated || initial);
+  };
 
   const clearRecoveryTimer = () => {
     if (recoveryTimerRef.current) {
@@ -119,7 +153,7 @@ export function usePreviewBridge({
         const href = win?.location?.href;
         if (!href || href === 'about:blank' || !href.includes(`/p/${session.id}`)) {
           if (force || href === 'about:blank') {
-            frame.src = previewPath(session, currentRouteRef.current);
+            replaceFrameLocation(frame, previewPath(session, currentRouteRef.current));
           }
           return;
         }
@@ -129,7 +163,7 @@ export function usePreviewBridge({
             if (typeof win?.location?.reload === 'function') {
               win.location.reload();
             } else {
-              frame.src = previewPath(session, currentRouteRef.current);
+              replaceFrameLocation(frame, previewPath(session, currentRouteRef.current));
             }
           }
           return;
@@ -139,7 +173,7 @@ export function usePreviewBridge({
         // reset src back to preview when forced.
         reportIgnored(err, 'preview frame cross-origin during reload');
         if (force) {
-          frame.src = previewPath(session, currentRouteRef.current);
+          replaceFrameLocation(frame, previewPath(session, currentRouteRef.current));
         }
         return;
       }
@@ -225,7 +259,7 @@ export function usePreviewBridge({
       pendingRouteTimerRef.current = null;
     }, 5_000);
     if (iframeRef.current) {
-      iframeRef.current.src = previewPath(session, clean);
+      replaceFrameLocation(iframeRef.current, previewPath(session, clean));
     }
     setCurrentRoute(clean);
     return true;
@@ -293,6 +327,7 @@ export function usePreviewBridge({
       const data = e.data as PostMessageFromPreview;
       if (!data || typeof data !== 'object') return;
       if (data.type === 'halley:ready') {
+        reportRoute(data.route, pendingRouteRef.current !== null);
         clearRecoveryTimer();
         recoveryAttemptsRef.current = 0;
         pendingRouteRef.current = null;
@@ -322,6 +357,7 @@ export function usePreviewBridge({
           }, 1400);
         }
       } else if (data.type === 'halley:route-changed') {
+        reportRoute(data.route, pendingRouteRef.current !== null);
         pendingRouteRef.current = null;
         if (pendingRouteTimerRef.current) {
           clearTimeout(pendingRouteTimerRef.current);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { HalleyLogo } from '../components/HalleyLogo.js';
+import { signInReturnTo } from '../lib/app-route.js';
 
 interface Props {
   repo: string;
@@ -72,7 +73,8 @@ export function SignInPage({
         <div className="mt-7 space-y-3">
           {googleEnabled && (
             <a
-              href="/api/auth/google"
+              // Come back to the deep link (e.g. a shared draft) after Google sign-in.
+              href={`/api/auth/google?returnTo=${encodeURIComponent(signInReturnTo(window.location.href))}`}
               className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-900 shadow-xs transition hover:bg-stone-50"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
