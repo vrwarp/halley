@@ -1,0 +1,384 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  createRunner,
+  loadRunnerConfig,
+  type AstroManagerLike,
+  type PiRuntimeLike,
+} from '../src/index.js';
+
+const exec = promisify(execFile);
+const git = async (cwd: string, ...args: string[]) =>
+  (await exec('git', args, { cwd })).stdout.trim();
+
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    await cleanups.pop()!();
+  }
+});
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const a = srv.address();
+      srv.close(() => (a && typeof a === 'object' ? resolve(a.port) : reject(new Error('no port'))));
+    });
+  });
+}
+
+function fakeAstro(): AstroManagerLike {
+  const status = { ready: true, state: 'running', port: 4321, previewBase: '/', originalBase: '/' };
+  return {
+    start: async () => status,
+    stop: async () => undefined,
+    pause: async () => undefined,
+    resume: async () => undefined,
+    restart: async () => undefined,
+    getStatus: () => status,
+  } as unknown as AstroManagerLike;
+}
+
+function fakePi(): PiRuntimeLike {
+  return {
+    start: async () => undefined,
+    stop: async () => undefined,
+    isBusy: () => false,
+    reloadAgentsMd: async () => undefined,
+    addSystemContextNote: () => undefined,
+    getResolvedModelId: () => 'claude-haiku-5-5',
+    resolveModelAlias: (m: string) => m,
+    submitPageCreationRequest: async () => undefined,
+    submitUserInput: async () => undefined,
+    submitOptimizationRequest: async () => undefined,
+    abort: async () => undefined,
+    continueRun: async () => undefined,
+    getDebugTrace: () => ({}),
+  } as unknown as PiRuntimeLike;
+}
+
+async function setupEnv(llmReply?: () => unknown) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-sync-reg-'));
+  const bare = path.join(root, 'remote.git');
+  const upstream = path.join(root, 'upstream');
+  const wsRepo = path.join(root, 'workspace');
+  const stateDir = path.join(root, 'state');
+  await fs.mkdir(stateDir, { recursive: true });
+
+  await exec('git', ['init', '--bare', '-b', 'main', bare]);
+  await exec('git', ['clone', bare, upstream]);
+  await git(upstream, 'config', 'user.name', 'Upstream Dev');
+  await git(upstream, 'config', 'user.email', 'dev@example.com');
+  await fs.mkdir(path.join(upstream, '.github/workflows'), { recursive: true });
+  await fs.mkdir(path.join(upstream, 'scripts'), { recursive: true });
+  await fs.mkdir(path.join(upstream, 'src/pages'), { recursive: true });
+  await fs.writeFile(path.join(upstream, '.github/workflows/ci.yml'), 'name: CI v1\n');
+  await fs.writeFile(path.join(upstream, 'package.json'), '{"name":"site","version":"1.0.0"}\n');
+  await fs.writeFile(
+    path.join(upstream, 'src/pages/index.astro'),
+    '---\n---\n<h1>Line 1</h1>\n\n\n\n\n\n<p>Footer v1</p>\n',
+  );
+  await git(upstream, 'add', '-A');
+  await git(upstream, 'commit', '-m', 'init');
+  await git(upstream, 'push', 'origin', 'main');
+  const initSha = await git(upstream, 'rev-parse', 'HEAD');
+
+  await exec('git', ['clone', bare, wsRepo]);
+  await git(wsRepo, 'checkout', '-b', 'halley/test-branch');
+
+  let llmCalls = 0;
+  const llmServer = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.url?.includes('/v1/messages')) {
+        llmCalls += 1;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      const payload = llmReply
+        ? llmReply()
+        : {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  category: 'adjacent_disjoint',
+                  confidence: 'high',
+                  status: 'auto_resolved',
+                  explanation: 'Combined both edits cleanly.',
+                  resolvedContent: '---\n---\n<h1>Combined Headline</h1>\n',
+                }),
+              },
+            ],
+            usage: { input_tokens: 100, output_tokens: 50 },
+          };
+      res.end(JSON.stringify(payload));
+    });
+  });
+  await new Promise<void>((r) => llmServer.listen(0, '127.0.0.1', () => r()));
+  const llmPort = (llmServer.address() as net.AddressInfo).port;
+
+  const port = await freePort();
+  const rCfg = loadRunnerConfig({
+    HALLEY_WORKSPACE_DIR: wsRepo,
+    HALLEY_STATE_DIR: stateDir,
+    HALLEY_SESSION_ID: 'sess-1',
+    HALLEY_WORKSPACE_TOKEN: 'tok-1',
+    CONTROL_PLANE_INTERNAL_URL: `http://127.0.0.1:${llmPort}`,
+    RUNNER_PORT: String(port),
+    RUNNER_BIND_HOST: '127.0.0.1',
+  });
+  const runner = await createRunner(rCfg, {
+    createPiRuntime: () => fakePi(),
+    createAstroManager: () => fakeAstro(),
+  });
+  const url = `http://127.0.0.1:${port}`;
+
+  cleanups.push(async () => {
+    await runner.shutdown();
+    await new Promise<void>((r) => llmServer.close(() => r()));
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  const post = async <T = Record<string, unknown>>(route: string, body: unknown = {}) => {
+    const res = await fetch(`${url}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, json: (await res.json()) as T };
+  };
+
+  for (let i = 0; i < 100; i++) {
+    const h = await fetch(`${url}/health`);
+    if (h.status === 200) {
+      const data = (await h.json()) as { astroReady?: boolean };
+      if (data.astroReady) break;
+    }
+    await new Promise((r) => setImmediate(r));
+  }
+
+  return {
+    root,
+    upstream,
+    wsRepo,
+    initSha,
+    url,
+    post,
+    getLlmCalls: () => llmCalls,
+  };
+}
+
+describe('sync, conflict review & tree-mutation state machine regressions', () => {
+  it('does not flag unrelated upstream files as touchedUserFiles on a clean merge and leaves activeMergeState null', async () => {
+    const env = await setupEnv();
+    await fs.writeFile(
+      path.join(env.wsRepo, 'src/pages/index.astro'),
+      '---\n---\n<h1>User Hero</h1>\n\n\n\n\n\n<p>Footer v1</p>\n',
+    );
+    await env.post('/internal/git/checkpoint', { summary: 'Hero edit' });
+
+    // Upstream modifies 4 completely unrelated CI/config/script files
+    await fs.writeFile(path.join(env.upstream, '.github/workflows/ci.yml'), 'name: CI v2\n');
+    await fs.writeFile(path.join(env.upstream, 'package.json'), '{"name":"site","version":"1.0.1"}\n');
+    await fs.writeFile(path.join(env.upstream, 'scripts/verify-a.mjs'), 'console.log(1);\n');
+    await fs.writeFile(path.join(env.upstream, 'scripts/verify-b.mjs'), 'console.log(2);\n');
+    await git(env.upstream, 'add', '-A');
+    await git(env.upstream, 'commit', '-m', 'ci: add verify scripts');
+    await git(env.upstream, 'push', 'origin', 'main');
+
+    const syncRes = await env.post<{
+      review: { status: string; touchedUserFiles: string[]; summary: string };
+    }>('/internal/sync/start', { baseBranch: 'main', kind: 'publish', autoApplyCleanOnly: true });
+
+    expect(syncRes.status).toBe(200);
+    expect(syncRes.json.review.status).toBe('applied');
+    expect(syncRes.json.review.touchedUserFiles).toEqual([]);
+
+    const reviewRes = (await (await fetch(`${env.url}/internal/review`)).json()) as {
+      mergeReview: unknown;
+    };
+    expect(reviewRes.mergeReview).toBeNull();
+  });
+
+  it('tracks overlapping disjoint clean merges as ready_for_review, omits false overwriteWarning, and exits cleanly via acknowledgeReviewed, dismiss, or revert-file', async () => {
+    const env = await setupEnv();
+    await fs.writeFile(
+      path.join(env.wsRepo, 'src/pages/index.astro'),
+      '---\n---\n<h1>User Top Edit</h1>\n\n\n\n\n\n<p>Footer v1</p>\n',
+    );
+    await env.post('/internal/git/checkpoint', { summary: 'Top edit' });
+
+    await fs.writeFile(
+      path.join(env.upstream, 'src/pages/index.astro'),
+      '---\n---\n<h1>Line 1</h1>\n\n\n\n\n\n<p>Footer v2 from live</p>\n',
+    );
+    await git(env.upstream, 'add', '-A');
+    await git(env.upstream, 'commit', '-m', 'Update footer');
+    await git(env.upstream, 'push', 'origin', 'main');
+
+    const sync1 = await env.post<{
+      review: { status: string; touchedUserFiles: string[] };
+    }>('/internal/sync/start', { baseBranch: 'main', kind: 'sync' });
+    expect(sync1.json.review.status).toBe('ready_for_review');
+    expect(sync1.json.review.touchedUserFiles).toEqual(['src/pages/index.astro']);
+
+    // Disjoint 3-way merge preserved upstream's footer: no false overwriteWarning
+    const rev1 = (await (await fetch(`${env.url}/internal/review`)).json()) as {
+      cards: Array<{ path: string; overwriteWarning?: string }>;
+      mergeReview: { status: string } | null;
+    };
+    expect(rev1.cards[0]?.overwriteWarning).toBeUndefined();
+    expect(rev1.mergeReview?.status).toBe('ready_for_review');
+
+    // If user later overwrites upstream's footer line, overwriteWarning DOES fire
+    await fs.writeFile(
+      path.join(env.wsRepo, 'src/pages/index.astro'),
+      '---\n---\n<h1>User Top Edit</h1>\n\n\n\n\n\n<p>Footer v1</p>\n',
+    );
+    await env.post('/internal/git/checkpoint', { summary: 'Accidental footer overwrite' });
+    const revOverwritten = (await (await fetch(`${env.url}/internal/review`)).json()) as {
+      cards: Array<{ path: string; overwriteWarning?: string }>;
+    };
+    expect(revOverwritten.cards[0]?.overwriteWarning).toContain('also updated on the live site');
+
+    // Without acknowledgeReviewed, sync/start preserves ready_for_review; with acknowledgeReviewed, it clears it
+    const syncUnacked = await env.post<{ review: { status: string; alreadyUpToDate?: boolean } }>(
+      '/internal/sync/start',
+      { baseBranch: 'main', kind: 'publish', autoApplyCleanOnly: true, skipFetch: true },
+    );
+    expect(syncUnacked.json.review.status).toBe('ready_for_review');
+    expect(syncUnacked.json.review.alreadyUpToDate).toBe(true);
+
+    const syncAcked = await env.post<{ review: { status: string; alreadyUpToDate?: boolean } }>(
+      '/internal/sync/start',
+      { baseBranch: 'main', kind: 'publish', autoSyncOnly: true, skipFetch: true, acknowledgeReviewed: true },
+    );
+    expect(syncAcked.json.review.status).toBe('clean');
+    expect(syncAcked.json.review.alreadyUpToDate).toBe(true);
+  });
+
+  it('supports deferred AI combine after autoApplyCleanOnly, explicit dismiss, and automatic clearing when conflicting file is reverted', async () => {
+    const env = await setupEnv();
+    await fs.writeFile(path.join(env.wsRepo, 'src/pages/index.astro'), '---\n---\n<h1>Draft v2</h1>\n');
+    await env.post('/internal/git/checkpoint', { summary: 'Draft v2' });
+
+    await fs.writeFile(path.join(env.upstream, 'src/pages/index.astro'), '---\n---\n<h1>Live v2</h1>\n');
+    await git(env.upstream, 'add', '-A');
+    await git(env.upstream, 'commit', '-m', 'Live v2');
+    await git(env.upstream, 'push', 'origin', 'main');
+
+    // 1. $0 preflight defers AI and leaves working tree untouched
+    const pre = await env.post<{
+      review: { status: string; records: Array<{ modelUsed?: string; explanation: string }> };
+    }>('/internal/sync/start', { baseBranch: 'main', kind: 'publish', autoApplyCleanOnly: true });
+    expect(pre.json.review.status).toBe('needs_choices');
+    expect(pre.json.review.records[0]?.modelUsed).toBe('deferred');
+    expect(pre.json.review.records[0]?.explanation).toContain('Combine automatically');
+    expect(env.getLlmCalls()).toBe(0);
+
+    // Dismissing while needs_choices is refused with 409
+    const badDismiss = await env.post('/internal/sync/dismiss');
+    expect(badDismiss.status).toBe(409);
+
+    // 2. Undo on virtual needs_choices keeps baseSha at initSha (not rolled back)
+    const undoVirtual = await env.post<{ baseSha: string }>('/internal/sync/undo', {
+      targetSha: (await git(env.wsRepo, 'rev-parse', 'HEAD')),
+    });
+    expect(undoVirtual.json.baseSha).toBe(env.initSha);
+
+    // 3. Re-trigger preflight, then revert the conflicting file -> mergeReview auto-clears!
+    await env.post('/internal/sync/start', { baseBranch: 'main', kind: 'publish', autoApplyCleanOnly: true, skipFetch: true });
+    await env.post('/internal/git/revert-file', { path: 'src/pages/index.astro', baseRef: 'origin/main' });
+    const afterRevert = (await (await fetch(`${env.url}/internal/review`)).json()) as { mergeReview: unknown };
+    expect(afterRevert.mergeReview).toBeNull();
+
+    // 4. Re-introduce conflict, run deferred "Combine automatically" (`autoApplyCleanOnly: false`), then dismiss
+    await fs.writeFile(path.join(env.wsRepo, 'src/pages/index.astro'), '---\n---\n<h1>Draft v3</h1>\n');
+    await env.post('/internal/git/checkpoint', { summary: 'Draft v3' });
+    await env.post('/internal/sync/start', { baseBranch: 'main', kind: 'publish', autoApplyCleanOnly: true, skipFetch: true });
+    const combined = await env.post<{ review: { status: string } }>('/internal/sync/start', {
+      baseBranch: 'main',
+      kind: 'publish',
+      skipFetch: true,
+    });
+    expect(env.getLlmCalls()).toBe(1);
+    expect(combined.json.review.status).toBe('ready_for_review');
+    expect(await fs.readFile(path.join(env.wsRepo, 'src/pages/index.astro'), 'utf8')).toContain('Combined Headline');
+
+    const dismissed = await env.post<{ ok: boolean }>('/internal/sync/dismiss');
+    expect(dismissed.status).toBe(200);
+    expect(dismissed.json.ok).toBe(true);
+    const afterDismiss = (await (await fetch(`${env.url}/internal/review`)).json()) as { mergeReview: unknown };
+    expect(afterDismiss.mergeReview).toBeNull();
+  });
+
+  it('linearizes revert conflict resolution in sync/choose and clears ready_for_review on publish acknowledgeReviewed', async () => {
+    const env = await setupEnv(() => ({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            category: 'true_contradiction',
+            confidence: 'low',
+            status: 'needs_choice',
+            explanation: 'Conflict reverting C1',
+          }),
+        },
+      ],
+      usage: { input_tokens: 10, output_tokens: 10 },
+    }));
+
+    await fs.writeFile(path.join(env.wsRepo, 'src/pages/index.astro'), '---\n---\n<h1>C1</h1>\n');
+    await git(env.wsRepo, 'add', '-A');
+    await git(env.wsRepo, 'commit', '-m', 'C1');
+    const shaC1 = await git(env.wsRepo, 'rev-parse', 'HEAD');
+
+    await fs.writeFile(path.join(env.wsRepo, 'src/pages/index.astro'), '---\n---\n<h1>C2</h1>\n');
+    await git(env.wsRepo, 'add', '-A');
+    await git(env.wsRepo, 'commit', '-m', 'C2');
+    const shaC2 = await git(env.wsRepo, 'rev-parse', 'HEAD');
+    await git(env.wsRepo, 'update-ref', 'refs/remotes/origin/main', shaC2);
+
+    const revStart = await env.post<{
+      status: string;
+      review: { status: string; records: Array<{ id: string }> };
+    }>('/internal/git/revert-start', { shas: [shaC1] });
+    expect(revStart.json.review.status).toBe('needs_choices');
+
+    // Before choosing, sync/start must NOT report clean for an unresolved revert conflict
+    const unchosenSync = await env.post<{ review: { status: string } }>('/internal/sync/start', {
+      baseBranch: 'main',
+      kind: 'publish',
+      skipFetch: true,
+      acknowledgeReviewed: true,
+    });
+    expect(unchosenSync.json.review.status).toBe('needs_choices');
+
+    // Choose 'theirs' (force undo)
+    const chosen = await env.post<{ review: { status: string } }>('/internal/sync/choose', {
+      choices: [{ recordId: revStart.json.review.records[0]!.id, optionId: 'theirs' }],
+    });
+    expect(chosen.json.review.status).toBe('ready_for_review');
+
+    // Commit on HEAD has 1 parent (linear) and Co-authored-by trailer
+    const parents = (await git(env.wsRepo, 'log', '-1', '--format=%P', 'HEAD')).split(/\s+/);
+    expect(parents).toEqual([shaC2]);
+    const body = await git(env.wsRepo, 'log', '-1', '--format=%B', 'HEAD');
+    expect(body).toContain('Co-authored-by:');
+
+    // Publish sync with acknowledgeReviewed transitions cleanly to 'clean'
+    const ackSync = await env.post<{ review: { status: string; alreadyUpToDate?: boolean } }>(
+      '/internal/sync/start',
+      { baseBranch: 'main', kind: 'publish', autoSyncOnly: true, skipFetch: true, acknowledgeReviewed: true },
+    );
+    expect(ackSync.json.review.status).toBe('clean');
+    expect(ackSync.json.review.alreadyUpToDate).toBe(true);
+  });
+});

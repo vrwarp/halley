@@ -1382,23 +1382,29 @@ export function EditorPage({
               </div>
             )}
 
-            {syncReview && (
-              <ConflictCards
-                sessionId={session.id}
-                review={syncReview}
-                onUpdated={(next) => {
-                  setSyncReview(next);
-                  reloadPreview(true);
-                  void loadSessionMeta();
-                }}
-                onUndone={() => {
-                  setSyncReview(null);
-                  setSyncToast('Update undone.');
-                  reloadPreview(true);
-                  void loadSessionMeta();
-                }}
-              />
-            )}
+            {syncReview &&
+              (syncReview.status === 'needs_choices' ||
+                syncReview.status === 'ready_for_review' ||
+                syncReview.records.length > 0) && (
+                <ConflictCards
+                  sessionId={session.id}
+                  review={syncReview}
+                  onUpdated={(next) => {
+                    setSyncReview(next);
+                    reloadPreview(true);
+                    void loadSessionMeta();
+                  }}
+                  onUndone={() => {
+                    setSyncReview(null);
+                    setSyncToast('Update undone.');
+                    reloadPreview(true);
+                    void loadSessionMeta();
+                  }}
+                  onDismissed={() => {
+                    setSyncReview(null);
+                  }}
+                />
+              )}
 
             {/* Q2 / Q18: Unified Hybrid carry-over — read-only prior conversation above divider */}
             {priorThread && priorThread.entries.length > 0 && (
@@ -2322,24 +2328,31 @@ export function EditorPage({
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
-            {syncReview && (
-              <ConflictCards
-                sessionId={session.id}
-                review={syncReview}
-                onUpdated={(next) => {
-                  setSyncReview(next);
-                  reloadPreview(true);
-                  void loadSessionMeta();
-                }}
-                onUndone={() => {
-                  setSyncReview(null);
-                  setSyncToast('Update undone.');
-                  setMobileSheet(null);
-                  reloadPreview(true);
-                  void loadSessionMeta();
-                }}
-              />
-            )}
+            {syncReview &&
+              (syncReview.status === 'needs_choices' ||
+                syncReview.status === 'ready_for_review' ||
+                syncReview.records.length > 0) && (
+                <ConflictCards
+                  sessionId={session.id}
+                  review={syncReview}
+                  onUpdated={(next) => {
+                    setSyncReview(next);
+                    reloadPreview(true);
+                    void loadSessionMeta();
+                  }}
+                  onUndone={() => {
+                    setSyncReview(null);
+                    setSyncToast('Update undone.');
+                    setMobileSheet(null);
+                    reloadPreview(true);
+                    void loadSessionMeta();
+                  }}
+                  onDismissed={() => {
+                    setSyncReview(null);
+                    if (!failedPageRequest) setMobileSheet(null);
+                  }}
+                />
+              )}
             {Object.values(pageRequestsMap)
               .filter((pr) => pr.status === 'failed' || pr.status === 'capped')
               .map((pr) => (

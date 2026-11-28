@@ -1029,10 +1029,12 @@ export const PublishRequestSchema = z.object({
 export type PublishRequest = z.infer<typeof PublishRequestSchema>;
 
 export const SyncStartRequestSchema = z.object({
+  baseBranch: z.string().trim().min(1).max(120).optional(),
   kind: z.enum(['sync', 'publish', 'revert']).optional(),
   autoSyncOnly: z.boolean().optional(),
   autoApplyCleanOnly: z.boolean().optional(),
   skipFetch: z.boolean().optional(),
+  acknowledgeReviewed: z.boolean().optional(),
 });
 export type SyncStartRequest = z.infer<typeof SyncStartRequestSchema>;
 

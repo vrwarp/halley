@@ -553,6 +553,8 @@ export class GitHubService {
     state: 'open' | 'closed';
     headSha: string;
     nodeId: string | null;
+    mergeable: boolean | null;
+    mergeableState: string | null;
   }> {
     const { owner, repo } = this.ownerRepo;
     const pr = await this.api<{
@@ -561,6 +563,8 @@ export class GitHubService {
       state: 'open' | 'closed';
       head: { sha: string };
       node_id?: string;
+      mergeable?: boolean | null;
+      mergeable_state?: string | null;
     }>(`/repos/${owner}/${repo}/pulls/${prNumber}`);
     return {
       merged: pr.merged,
@@ -568,6 +572,8 @@ export class GitHubService {
       state: pr.state,
       headSha: pr.head.sha,
       nodeId: pr.node_id ?? null,
+      mergeable: typeof pr.mergeable === 'boolean' ? pr.mergeable : null,
+      mergeableState: typeof pr.mergeable_state === 'string' ? pr.mergeable_state : null,
     };
   }
 

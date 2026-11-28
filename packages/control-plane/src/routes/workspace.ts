@@ -267,6 +267,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     });
     const data = (await orDefault(res.json(), { error: 'Sync failed' }, 'sync: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
       review?: {
+        kind?: 'sync' | 'publish' | 'revert';
         newBaseSha?: string;
         prevBaseSha?: string;
         status?: string;
@@ -274,16 +275,24 @@ export function register(app: App, ctx: ControlPlaneContext) {
       };
       error?: string;
     };
-    if (
-      data.review?.newBaseSha &&
-      data.review.status !== 'needs_choices' &&
-      !data.review.alreadyUpToDate
-    ) {
-      db.updateSession(check.session.id, {
-        prev_base_sha: data.review.prevBaseSha ?? (check.session.base_sha || null),
-        base_sha: data.review.newBaseSha,
-        last_active_at: nowIso(),
-      });
+    if (data.review?.newBaseSha && data.review.status !== 'needs_choices') {
+      if (!data.review.alreadyUpToDate && data.review.kind !== 'revert') {
+        db.updateSession(check.session.id, {
+          prev_base_sha: data.review.prevBaseSha ?? (check.session.base_sha || null),
+          base_sha: data.review.newBaseSha,
+          last_active_at: nowIso(),
+        });
+      } else if (
+        data.review.alreadyUpToDate &&
+        data.review.kind !== 'revert' &&
+        check.session.kind !== 'revert' &&
+        check.session.base_sha !== data.review.newBaseSha
+      ) {
+        db.updateSession(check.session.id, {
+          base_sha: data.review.newBaseSha,
+          last_active_at: nowIso(),
+        });
+      }
     }
     if (
       res.ok &&
@@ -310,9 +319,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
       signal: clock.timeoutSignal(55_000),
     });
     const data = (await orDefault(res.json(), { error: 'Choice failed' }, 'sync choose: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
-      review?: { newBaseSha?: string; prevBaseSha?: string; status?: string };
+      review?: { kind?: string; newBaseSha?: string; prevBaseSha?: string; status?: string };
     };
-    if (data.review?.newBaseSha && data.review.status === 'ready_for_review') {
+    if (
+      data.review?.newBaseSha &&
+      data.review.status === 'ready_for_review' &&
+      data.review.kind !== 'revert' &&
+      check.session.kind !== 'revert'
+    ) {
       db.updateSession(check.session.id, {
         prev_base_sha: data.review.prevBaseSha ?? (check.session.base_sha || null),
         base_sha: data.review.newBaseSha,
@@ -335,10 +349,18 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const data = (await orDefault(res.json(), { ok: res.ok }, 'sync undo: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
       ok?: boolean;
       changedFilesCount?: number;
+      baseSha?: string;
+      prevBaseSha?: string | null;
     };
     if (res.ok) {
       const updates: Record<string, unknown> = {};
-      if (check.session.prev_base_sha) updates.base_sha = check.session.prev_base_sha;
+      if (data.baseSha) {
+        updates.base_sha = data.baseSha;
+        updates.prev_base_sha = data.prevBaseSha ?? null;
+      } else if (check.session.prev_base_sha) {
+        updates.base_sha = check.session.prev_base_sha;
+        updates.prev_base_sha = null;
+      }
       if (typeof data.changedFilesCount === 'number') {
         updates.changed_files_count = data.changedFilesCount;
       }
@@ -346,6 +368,26 @@ export function register(app: App, ctx: ControlPlaneContext) {
         db.updateSession(check.session.id, updates);
       }
     }
+    return c.json(data, res.status as 200);
+  });
+
+  app.post('/api/sessions/:id/sync/dismiss', auth.requireAuth, async (c) => {
+    const check = await requireSessionEdit(c);
+    if ('error' in check) return c.json({ error: check.error }, check.status);
+    const ep = await driver.ensureRunning(check.session);
+    const res = await runnerFetch(`${ep.runnerUrl}/internal/sync/dismiss`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: clock.timeoutSignal(15_000),
+    });
+    const data = await orDefault(
+      res.json(),
+      { ok: res.ok },
+      'sync dismiss: runner response is not JSON',
+      { sessionId: check.session.id, status: res.status },
+      'debug',
+    );
     return c.json(data, res.status as 200);
   });
 

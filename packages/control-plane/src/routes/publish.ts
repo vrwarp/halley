@@ -77,7 +77,7 @@ type CiWaitResult =
   | { kind: 'stopped' }
   | {
       kind: 'failed';
-      reason: 'closed' | 'head_changed' | 'ci_failed' | 'timeout' | 'error';
+      reason: 'closed' | 'head_changed' | 'ci_failed' | 'conflict' | 'timeout' | 'error';
       error: string;
       ciLogs?: string;
       prNodeId: string | null;
@@ -592,7 +592,10 @@ export class PublishService {
     try {
       let autoMergeArmed = pr.nativeAutoMerge && failure.reason !== 'closed';
       let note = '';
-      if (autoMergeArmed && (failure.reason === 'ci_failed' || failure.reason === 'head_changed')) {
+      if (
+        autoMergeArmed &&
+        (failure.reason === 'ci_failed' || failure.reason === 'head_changed' || failure.reason === 'conflict')
+      ) {
         let nodeId = pr.prNodeId;
         if (!nodeId) {
           nodeId = await this.github
@@ -644,7 +647,8 @@ export class PublishService {
           error: failure.error,
         });
       }
-      this.setState(sessionId, 'failed_ci', {
+      const targetState: PublishState = failure.reason === 'conflict' ? 'failed_conflict' : 'failed_ci';
+      this.setState(sessionId, targetState, {
         prNumber: pr.prNumber,
         prUrl: pr.prUrl,
         error: `${failure.error}${note}`,
@@ -923,6 +927,7 @@ export class PublishService {
           kind: 'publish',
           autoSyncOnly: true,
           skipFetch: fetchedByDriver,
+          acknowledgeReviewed: true,
         },
         timeoutMs: 55_000,
       });
@@ -942,7 +947,11 @@ export class PublishService {
           ignore(err, 'publish: full sync for conflict review failed', { sessionId: session.id, runId });
           return null;
         });
-        if (fullSyncData?.review?.newBaseSha && fullSyncData.review.status !== 'needs_choices') {
+        if (
+          fullSyncData?.review?.newBaseSha &&
+          fullSyncData.review.status !== 'needs_choices' &&
+          session.kind !== 'revert'
+        ) {
           this.db.updateSession(session.id, {
             prev_base_sha: fullSyncData.review.prevBaseSha ?? (session.base_sha || null),
             base_sha: fullSyncData.review.newBaseSha,
@@ -956,14 +965,23 @@ export class PublishService {
       }
 
       const review = syncData.review!;
-      if (review.newBaseSha && review.status !== 'needs_choices') {
-        this.db.updateSession(session.id, {
-          prev_base_sha: review.prevBaseSha ?? (session.base_sha || null),
-          base_sha: review.newBaseSha,
-        });
+      if (review.newBaseSha && review.status !== 'needs_choices' && review.kind !== 'revert' && session.kind !== 'revert') {
+        if (!review.alreadyUpToDate) {
+          this.db.updateSession(session.id, {
+            prev_base_sha: review.prevBaseSha ?? (session.base_sha || null),
+            base_sha: review.newBaseSha,
+          });
+        } else if (session.base_sha !== review.newBaseSha) {
+          this.db.updateSession(session.id, {
+            base_sha: review.newBaseSha,
+          });
+        }
       }
 
-      if (review.status === 'ready_for_review' || review.status === 'needs_choices') {
+      if (
+        review.status === 'needs_choices' ||
+        (review.status === 'ready_for_review' && !review.alreadyUpToDate)
+      ) {
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_conflict', {
           conflictedFiles: review.touchedUserFiles,
           error:
@@ -1157,6 +1175,42 @@ export class PublishService {
       });
       if (result.kind === 'stopped') return;
       if (result.kind === 'failed') {
+        if (result.reason === 'conflict' && runnerUrl) {
+          let syncedFetch = false;
+          if (ghToken || this.config.devLocalRepo) {
+            syncedFetch = await this.driver
+              .fetchIntoSession(session, ghToken)
+              .then(() => true)
+              .catch((fetchErr) => {
+                ignore(fetchErr, 'publish: fetch after mid-CI conflict failed', { sessionId: session.id, runId });
+                return false;
+              });
+          }
+          const postConflictSync = await this.runner
+            .callRunner(runnerUrl, '/internal/sync/start', FullSyncResponseSchema, {
+              body: {
+                baseBranch: session.base_branch,
+                kind: 'publish',
+                autoSyncOnly: false,
+                skipFetch: syncedFetch,
+              },
+              timeoutMs: 55_000,
+            })
+            .catch((syncErr) => {
+              ignore(syncErr, 'publish: sync after mid-CI conflict failed', { sessionId: session.id, runId });
+              return null;
+            });
+          if (
+            postConflictSync?.review?.newBaseSha &&
+            postConflictSync.review.status !== 'needs_choices' &&
+            session.kind !== 'revert'
+          ) {
+            this.db.updateSession(session.id, {
+              prev_base_sha: postConflictSync.review.prevBaseSha ?? (session.base_sha || null),
+              base_sha: postConflictSync.review.newBaseSha,
+            });
+          }
+        }
         await this.handleCiFailure(session.id, { ...prCtx, prNodeId: result.prNodeId ?? pr.nodeId }, result);
         return;
       }
@@ -1365,6 +1419,16 @@ export class PublishService {
           );
         }
 
+        if (
+          prState.mergeable === false &&
+          (prState.mergeableState === 'dirty' || prState.mergeableState === null)
+        ) {
+          return fail(
+            'conflict',
+            'Someone else published a conflicting update to the live site while checks were running. Please review the changes and click Publish again.',
+          );
+        }
+
         const targetSha = opts.headSha || prState.headSha;
         const ci = await this.github.checkCommitStatus(targetSha);
         consecutiveErrors = 0;
@@ -1398,6 +1462,21 @@ export class PublishService {
               }),
             };
           } catch (err) {
+            if (err instanceof GitHubApiError && err.status === 405 && /not mergeable/i.test(err.message)) {
+              const recheck = await this.github.getPrState(opts.prNumber).catch((readErr) => {
+                ignore(readErr, 'publish: re-checking PR mergeable state after 405 failed', ctx);
+                return null;
+              });
+              if (
+                recheck?.mergeable === false &&
+                (recheck.mergeableState === 'dirty' || recheck.mergeableState === null)
+              ) {
+                return fail(
+                  'conflict',
+                  'Someone else published a conflicting update to the live site while checks were running. Please review the changes and click Publish again.',
+                );
+              }
+            }
             // GitHub may still be settling branch protection; retry next poll
             logger.warn('publish: squash merge attempt failed; retrying next poll', { ...ctx, err });
           }

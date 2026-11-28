@@ -288,6 +288,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ targetSha }),
     }),
+  dismissSyncReview: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/sessions/${id}/sync/dismiss`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    }),
   estimateEscalation: (id: string, body: { recordIds?: string[]; userNote?: string }) =>
     apiFetch<{ estimate: EscalationEstimateDto }>(`/api/sessions/${id}/sync/estimate-escalation`, {
       method: 'POST',

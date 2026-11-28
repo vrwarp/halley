@@ -505,6 +505,9 @@ export function PublishModal({
                         }
                       });
                     }}
+                    onDismissed={() => {
+                      setMergeReview(null);
+                    }}
                   />
                 )}
 
@@ -716,7 +719,23 @@ export function PublishModal({
               )}
 
               <div className="flex flex-wrap items-center gap-2">
-                {isTransientFailure ? (
+                {state === 'failed_conflict' ? (
+                  hasPendingChoices ? (
+                    <p className="text-xs font-medium text-amber-950">
+                      Resolve the overlapping changes above, then click Publish to Live Site.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isInFlight || changes.length === 0}
+                      onClick={() => void handlePublish()}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isInFlight ? 'animate-spin' : ''}`} />
+                      Try publishing again
+                    </button>
+                  )
+                ) : isTransientFailure ? (
                   <>
                     <button
                       type="button"

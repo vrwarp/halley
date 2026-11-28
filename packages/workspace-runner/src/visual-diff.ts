@@ -283,8 +283,53 @@ export async function buildChangeCards(
     const route = inferRouteFromFilePath(c.path);
     const conflict = conflictMap.get(c.path);
     const upstreamInfo = upstreamTouched.get(c.path);
+    let overwroteUpstream = false;
+    if (upstreamInfo && !conflict && opts.prevBaseSha) {
+      if (c.status === 'deleted' || isImage) {
+        overwroteUpstream = true;
+      } else {
+        const upstreamPatch = await gitQuiet(repoRoot, [
+          'diff',
+          '-U0',
+          opts.prevBaseSha,
+          opts.baseRef,
+          '--',
+          c.path,
+        ]);
+        const upstreamAdded = new Set<string>();
+        const upstreamRemoved = new Set<string>();
+        for (const line of upstreamPatch.split(/\r?\n/)) {
+          if (line.startsWith('+') && !line.startsWith('+++')) {
+            const t = line.slice(1).trim();
+            if (t) upstreamAdded.add(t);
+          } else if (line.startsWith('-') && !line.startsWith('---')) {
+            const t = line.slice(1).trim();
+            if (t) upstreamRemoved.add(t);
+          }
+        }
+        for (const line of c.diff.split(/\r?\n/)) {
+          if (line.startsWith('-') && !line.startsWith('---')) {
+            const t = line.slice(1).trim();
+            if (t && upstreamAdded.has(t)) {
+              overwroteUpstream = true;
+              break;
+            }
+          } else if (
+            upstreamAdded.size === 0 &&
+            line.startsWith('+') &&
+            !line.startsWith('+++')
+          ) {
+            const t = line.slice(1).trim();
+            if (t && upstreamRemoved.has(t)) {
+              overwroteUpstream = true;
+              break;
+            }
+          }
+        }
+      }
+    }
     const overwriteWarning =
-      upstreamInfo && !conflict
+      upstreamInfo && !conflict && overwroteUpstream
         ? `This file was also updated on the live site by ${upstreamInfo} — double-check you didn't overwrite their change.`
         : undefined;
 

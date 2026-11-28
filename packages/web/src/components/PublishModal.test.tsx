@@ -7,11 +7,15 @@ const signals: AbortSignal[] = [];
 const getReview = vi.fn();
 const getReviewScreenshot = vi.fn();
 const syncSession = vi.fn();
+const dismissSyncReview = vi.fn();
+const publish = vi.fn();
 vi.mock('../api.js', () => ({
   api: {
     getReview: (...a: unknown[]) => getReview(...a),
     getReviewScreenshot: (...a: unknown[]) => getReviewScreenshot(...a),
     syncSession: (...a: unknown[]) => syncSession(...a),
+    dismissSyncReview: (...a: unknown[]) => dismissSyncReview(...a),
+    publish: (...a: unknown[]) => publish(...a),
   },
 }));
 
@@ -33,6 +37,8 @@ const session = {
 beforeEach(() => {
   signals.length = 0;
   syncSession.mockResolvedValue({ review: null });
+  dismissSyncReview.mockResolvedValue({ ok: true });
+  publish.mockResolvedValue({ ok: true });
   getReview.mockResolvedValue({ cards: [], targetRoutes: ['/', '/about'], mergeReview: null });
   // Screenshot requests hang until aborted, like a slow server render.
   getReviewScreenshot.mockImplementation(
@@ -48,12 +54,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderModal(onClose = vi.fn()) {
+function renderModal(
+  onClose = vi.fn(),
+  publishProgress: Parameters<typeof PublishModal>[0]['publishProgress'] = null,
+) {
   return render(
     <PublishModal
       session={session}
       currentRoute="/"
-      publishProgress={null}
+      publishProgress={publishProgress}
       onClose={onClose}
       onAskHalleyToFix={async () => {}}
       onStartNewEdit={() => {}}
@@ -89,5 +98,91 @@ describe('PublishModal', () => {
     expect(closeButtons.length).toBeGreaterThan(0);
     fireEvent.click(closeButtons[0]!);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('does not show Ask Halley to fix on failed_conflict and supports Looks good dismissal', async () => {
+    const readyReview = {
+      mergeId: 'm1',
+      kind: 'publish' as const,
+      status: 'ready_for_review' as const,
+      preSyncSha: 'aaa',
+      prevBaseSha: 'bbb',
+      newBaseSha: 'ccc',
+      summary: 'Merged 1 live update into 1 file you edited — please review.',
+      records: [],
+      upstreamCommits: [],
+      touchedUserFiles: ['src/pages/index.astro'],
+    };
+    syncSession.mockResolvedValue({ review: readyReview });
+    getReview.mockResolvedValue({
+      cards: [{ id: 'c1', path: 'src/pages/index.astro', status: 'modified', title: 'Home', summary: 'Updated 1 line', attribution: 'User', diff: '', included: true }],
+      targetRoutes: ['/'],
+      mergeReview: readyReview,
+    });
+
+    renderModal(vi.fn(), {
+      state: 'failed_conflict',
+      error: 'Someone just published an update to a page you edited. Please double-check Live vs Draft and click Publish again.',
+    });
+    await act(async () => {});
+
+    expect(screen.queryByText(/Ask Halley to fix/i)).toBeNull();
+    expect(screen.getByText(/Try publishing again/i)).toBeTruthy();
+
+    const looksGood = screen.getByRole('button', { name: /Looks good/i });
+    await act(async () => {
+      fireEvent.click(looksGood);
+    });
+    expect(dismissSyncReview).toHaveBeenCalledWith('s1');
+  });
+
+  it('offers Combine automatically when preflight deferred AI conflict resolution', async () => {
+    const deferredReview = {
+      mergeId: 'm2',
+      kind: 'publish' as const,
+      status: 'needs_choices' as const,
+      preSyncSha: 'aaa',
+      prevBaseSha: 'bbb',
+      newBaseSha: 'ccc',
+      summary: '1 conflict needs your choice.',
+      records: [
+        {
+          id: 'r1',
+          path: 'src/pages/index.astro',
+          category: 'true_contradiction' as const,
+          confidence: 'low' as const,
+          status: 'needs_choice' as const,
+          explanation: 'Both your draft and the live site changed this section.',
+          evidenceUsed: [],
+          modelUsed: 'deferred',
+          options: [
+            { id: 'theirs', label: 'Keep live', description: 'Live', recommended: true, source: 'theirs' as const },
+            { id: 'ours', label: 'Keep yours', description: 'Draft', source: 'ours' as const },
+          ],
+        },
+      ],
+      upstreamCommits: [],
+      touchedUserFiles: ['src/pages/index.astro'],
+    };
+    syncSession.mockResolvedValueOnce({ review: deferredReview });
+    getReview.mockResolvedValue({
+      cards: [{ id: 'c1', path: 'src/pages/index.astro', status: 'modified', title: 'Home', summary: 'Updated 1 line', attribution: 'User', diff: '', included: true }],
+      targetRoutes: ['/'],
+      mergeReview: deferredReview,
+    });
+
+    renderModal();
+    await act(async () => {});
+
+    const combineBtn = screen.getByRole('button', { name: /Combine automatically/i });
+    expect(combineBtn).toBeTruthy();
+
+    syncSession.mockResolvedValueOnce({
+      review: { ...deferredReview, status: 'ready_for_review', records: [] },
+    });
+    await act(async () => {
+      fireEvent.click(combineBtn);
+    });
+    expect(syncSession).toHaveBeenLastCalledWith('s1', { kind: 'publish' });
   });
 });

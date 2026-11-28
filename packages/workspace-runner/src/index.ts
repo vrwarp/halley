@@ -687,6 +687,16 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   } catch (err) {
     logger.error('runner: interrupted sync recovery failed on startup', { err });
   }
+  if (!baseSha) {
+    const mb = await runLockedGit(REPO_ROOT, ['merge-base', 'HEAD', `origin/${BASE_BRANCH}`]);
+    const candidate = mb.code === 0 ? mb.stdout.trim() : '';
+    if (/^[0-9a-f]{40,64}$/i.test(candidate)) {
+      baseSha = candidate;
+    } else {
+      const head = await resolveHeadSha();
+      if (head) baseSha = head;
+    }
+  }
   // Persist authoritative env metadata immediately so disk matches control-plane SQLite
   await saveMetaLogged('boot');
 
@@ -827,6 +837,86 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     else logger.error('runner: persisted merge review state is unreadable', { err, path: MERGE_REVIEW_STATE_PATH });
   }
 
+  const clearActiveMergeReview = async () => {
+    activeMergeState = null;
+    activeConflictPacks.clear();
+    activeVirtualTreeSha = undefined;
+    activeMergeNeedsLlmPass = false;
+    await persistMergeReviewState();
+  };
+
+  const reconcileMergeStateAfterTreeChange = async () => {
+    if (!activeMergeState) return;
+    const baseRef = `origin/${BASE_BRANCH}`;
+    const changes = await changesOrEmpty(baseRef);
+    const changedPaths = new Set(changes.map((ch) => ch.path));
+
+    if (activeMergeState.status === 'ready_for_review') {
+      const remainingTouched = activeMergeState.touchedUserFiles.filter((f) => changedPaths.has(f));
+      const remainingRecords = activeMergeState.records.filter((r) => changedPaths.has(r.path));
+      if (changes.length === 0 || (remainingTouched.length === 0 && remainingRecords.length === 0)) {
+        await clearActiveMergeReview();
+        return;
+      }
+      if (
+        remainingTouched.length !== activeMergeState.touchedUserFiles.length ||
+        remainingRecords.length !== activeMergeState.records.length
+      ) {
+        activeMergeState = {
+          ...activeMergeState,
+          touchedUserFiles: remainingTouched,
+          records: remainingRecords,
+        };
+        await persistMergeReviewState();
+      }
+      return;
+    }
+
+    if (activeMergeState.status === 'needs_choices' && activeMergeState.kind !== 'revert') {
+      const headSha = await resolveHeadSha();
+      const upstreamRes = await runLockedGit(REPO_ROOT, ['rev-parse', baseRef]);
+      const upstreamSha = upstreamRes.stdout.trim();
+      if (!headSha || upstreamRes.code !== 0 || !upstreamSha) return;
+      const mt = await runLockedGit(REPO_ROOT, [
+        'merge-tree',
+        '--write-tree',
+        '--name-only',
+        headSha,
+        upstreamSha,
+      ]);
+      if (mt.code === 0) {
+        await clearActiveMergeReview();
+        return;
+      }
+      const lines = mt.stdout.trim().split(/\r?\n/);
+      const stillConflicted = new Set<string>();
+      for (let i = 1; i < lines.length; i++) {
+        const l = lines[i]?.trim() ?? '';
+        if (!l) break;
+        stillConflicted.add(l);
+      }
+      const nextRecords = activeMergeState.records.filter((r) => stillConflicted.has(r.path));
+      for (const k of [...activeConflictPacks.keys()]) {
+        if (!stillConflicted.has(k)) activeConflictPacks.delete(k);
+      }
+      if (!nextRecords.some((r) => r.status === 'needs_choice')) {
+        await clearActiveMergeReview();
+        return;
+      }
+      const candidateTree = lines[0]?.trim() ?? '';
+      activeVirtualTreeSha = /^[0-9a-f]{40}$/i.test(candidateTree) ? candidateTree : undefined;
+      const pendingCount = nextRecords.filter((r) => r.status === 'needs_choice').length;
+      activeMergeState = {
+        ...activeMergeState,
+        preSyncSha: headSha,
+        records: nextRecords,
+        touchedUserFiles: [...stillConflicted],
+        summary: `${pendingCount} conflict${pendingCount === 1 ? '' : 's'} need your choice.`,
+      };
+      await persistMergeReviewState();
+    }
+  };
+
   const runnerNmCache = new NodeModulesCacheManager(config.nmCacheDir, config.pkgCacheDir, 2);
 
   const app = new Hono();
@@ -915,6 +1005,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     '/internal/sync/start',
     '/internal/sync/choose',
     '/internal/sync/undo',
+    '/internal/sync/dismiss',
     '/internal/sync/escalate',
     '/internal/sync/apply-advanced',
   ]);
@@ -958,7 +1049,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       astroCrashCount: astro.crashCount,
       astroLastExitCode: astro.lastExitCode,
       astroPort: astro.port,
-      astroLogs: astro.logs.slice(-10),
+      astroLogs: (astro.logs ?? []).slice(-10),
       piBusy,
       busy,
       pendingInlineCheckpoint: inlineEditTimer !== null || inlineCheckpointInFlight !== null,
@@ -1123,6 +1214,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       activeSyncOps = v;
     },
     persistMergeReviewState,
+    reconcileMergeStateAfterTreeChange,
     runnerNmCache,
     loadRoutesDedup,
     clock,

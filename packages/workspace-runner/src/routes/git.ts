@@ -57,6 +57,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     ctx.editUndoStack.clear();
     const body = (await c.req.json()) as { path: string; baseRef?: string };
     await revertSingleFile(REPO_ROOT, body.path, body.baseRef || `origin/${BASE_BRANCH}`, gitIdentity);
+    await ctx.reconcileMergeStateAfterTreeChange();
     await syncPageRequestsLogged('after git operation');
     const changes = await changesOrEmpty();
     const checkpoints = await listCheckpoints(REPO_ROOT, ctx.baseSha).catch((e) => {
@@ -122,6 +123,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     const ok = await resetToRef(REPO_ROOT, body.targetSha, gitIdentity);
     if (!ok) return c.json({ error: 'Failed to restore SHA' }, 500);
     ctx.editUndoStack.clear();
+    await ctx.reconcileMergeStateAfterTreeChange();
     const changes = await changesOrEmpty();
     return c.json({ ok: true, changedFilesCount: changes.length });
   });
@@ -152,6 +154,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     }
     if (!targetSha) return c.json({ error: 'Missing targetSha' }, 400);
     const ckpt = await undoToCheckpoint(REPO_ROOT, targetSha, gitIdentity);
+    await ctx.reconcileMergeStateAfterTreeChange();
     await syncPageRequestsLogged('after git operation');
     const changes = await changesOrEmpty();
     if (ckpt) {
