@@ -304,6 +304,7 @@ function isEditorRunnerEndpoint(pathname: string): string | null {
     '/__editor/health',
     '/__editor/routes',
     '/__editor/images',
+    '/__editor/styles',
     '/__editor/inspect',
     '/__editor/patch',
     '/__editor/mutate',

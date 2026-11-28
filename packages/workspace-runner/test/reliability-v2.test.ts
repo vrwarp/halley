@@ -873,4 +873,71 @@ describe('createRunner (dependency-injected runner)', () => {
     }
   });
 
+  it('tags inline, AI, and git checkpoints with explicit origin and clears editUndoStack on AI/git mutations', async () => {
+    const clock = new ManualClock();
+    const { runner, url, port, repo, piOpts } = await makeRunner(clock);
+    const { ws, messages } = await connectWs(port);
+    const rel = 'src/pages/index.astro';
+    const post = async (route: string, body: unknown) => {
+      const res = await fetch(`${url}${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+    };
+    try {
+      await waitFor(() => messages.length >= 2);
+      const inspected = await post('/__editor/inspect', { file: rel, loc: '4:3' });
+      const outer = inspected.json.outerSnapshotHash as string;
+
+      // 1) Duplicate via /__editor/mutate -> summary is "Duplicated <p> ...", origin MUST be 'inline'
+      const dup = await post('/__editor/mutate', {
+        file: rel,
+        loc: '4:3',
+        expectedOuterHash: outer,
+        mutation: { kind: 'duplicate' },
+      });
+      expect(dup.status).toBe(200);
+      clock.advance(2_000);
+      const inlineCkpt = await waitFor(() =>
+        messages.find((m) => m.type === 'checkpoint_created' && String((m.checkpoint as { summary?: string })?.summary).startsWith('Duplicated')),
+      );
+      expect(inlineCkpt.origin).toBe('inline');
+
+      // 2) AI edit clears editUndoStack and tags checkpoint_created with origin: 'ai'
+      await fs.writeFile(path.join(repo, 'src/pages/about.astro'), '<main><h1>About</h1></main>\n');
+      piOpts.current!.onLockChange?.(true, 'src/pages/about.astro');
+      piOpts.current!.onLockChange?.(false, undefined);
+      await piOpts.current!.onRunFinishedWithEdits?.('Update via Halley chat');
+
+      const aiCkpt = await waitFor(() =>
+        messages.find((m) => m.type === 'checkpoint_created' && m.origin === 'ai'),
+      );
+      expect(aiCkpt.origin).toBe('ai');
+      expect((await post('/__editor/undo', {})).status).toBe(404);
+
+      // 3) Re-mutate inline, then revert-file via git -> clears editUndoStack and emits origin: 'git'
+      const inspected2 = await post('/__editor/inspect', { file: rel, loc: '4:3' });
+      const dup2 = await post('/__editor/mutate', {
+        file: rel,
+        loc: '4:3',
+        expectedOuterHash: inspected2.json.outerSnapshotHash,
+        mutation: { kind: 'duplicate' },
+      });
+      expect(dup2.status).toBe(200);
+
+      const rev = await post('/internal/git/revert-file', { path: rel, baseRef: 'origin/main' });
+      expect(rev.status).toBe(200);
+      const gitCkpt = await waitFor(() =>
+        messages.find((m) => m.type === 'checkpoint_created' && m.origin === 'git'),
+      );
+      expect(gitCkpt.origin).toBe('git');
+      expect((await post('/__editor/undo', {})).status).toBe(404);
+    } finally {
+      ws.close();
+      await runner.shutdown();
+    }
+  });
 });
+

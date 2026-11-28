@@ -581,6 +581,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
               type: 'checkpoint_created',
               checkpoint: ckpt,
               changedFilesCount: changes.length,
+              origin: 'inline',
             });
             notifySessionDiverged(changes.length);
             if (changes.length > 0) {
@@ -731,9 +732,13 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     onLockChange: (locked, file) => {
       currentWorkspaceLocked = locked;
       currentLockedFile = locked ? file : undefined;
+      if (locked) {
+        editUndoStack.clear();
+      }
       broadcast({ type: 'workspace_lock', locked, file });
     },
     onRunFinishedWithEdits: async (summary) => {
+      editUndoStack.clear();
       let ckpt: Awaited<ReturnType<typeof createCheckpoint>> = null;
       try {
         ckpt = await createCheckpoint(REPO_ROOT, summary, gitIdentity);
@@ -747,6 +752,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
           type: 'checkpoint_created',
           checkpoint: ckpt,
           changedFilesCount: changes.length,
+          origin: 'ai',
         });
         notifySessionDiverged(changes.length);
         if (changes.length > 0) {

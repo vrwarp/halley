@@ -902,6 +902,11 @@ function analyzeStyleCapability(node: AstNode): StyleCapability | null {
   };
 }
 
+function containsSlotElement(node: AstNode): boolean {
+  if (node.type === 'slot' || node.name?.toLowerCase() === 'slot') return true;
+  return (node.children ?? []).some(containsSlotElement);
+}
+
 function analyzeStructuralCapability(
   root: AstNode,
   located: LocatedElement,
@@ -982,9 +987,14 @@ function analyzeStructuralCapability(
     };
   }
 
+  let canDuplicate = true;
   let canDelete = true;
   let blockReason: string | undefined;
-  if (tag === 'h1' && countTagInAst(root, 'h1') <= 1) {
+  if (containsSlotElement(located.node)) {
+    canDuplicate = false;
+    canDelete = false;
+    blockReason = 'Contains <slot /> — Ask Halley for layout changes';
+  } else if (tag === 'h1' && countTagInAst(root, 'h1') <= 1) {
     canDelete = false;
     blockReason = 'Cannot delete the sole page heading (<h1>)';
   }
@@ -1001,7 +1011,7 @@ function analyzeStructuralCapability(
   const canMoveDown = findAdjacentStaticSiblingNode(located, buf, 'down') !== null;
 
   return {
-    canDuplicate: true,
+    canDuplicate,
     canDelete,
     canMoveUp,
     canMoveDown,

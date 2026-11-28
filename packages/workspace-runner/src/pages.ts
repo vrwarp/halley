@@ -603,6 +603,7 @@ export class PageCreationService {
         type: 'checkpoint_created',
         checkpoint,
         changedFilesCount: changes.length,
+        origin: 'page',
       });
     }
     if (prUpdated) {
@@ -805,6 +806,7 @@ export class PageCreationService {
         type: 'checkpoint_created',
         checkpoint,
         changedFilesCount: changes.length,
+        origin: 'page',
       });
     }
     this.opts.onBroadcast({

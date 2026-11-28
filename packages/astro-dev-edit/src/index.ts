@@ -49,10 +49,12 @@ export {
   type WriteSiteImageResult,
 } from './images.js';
 export {
+  compileFreshViteStyles,
   halleyDevEdit,
   invalidateCssModulesForFile,
   resolveEditorRelFile,
   type HalleyDevEditOptions,
+  type ViteServerLike,
 } from './integration.js';
 export {
   applyTailwindStylePresets,

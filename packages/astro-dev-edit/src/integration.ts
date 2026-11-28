@@ -53,21 +53,40 @@ export function resolveEditorRelFile(repoRoot: string, rawFile: string): string 
 
 const TAILWIND_SCAN_FILE_RE = /\.(?:astro|mdx?|tsx?|jsx?|html|vue|svelte|json)$/i;
 
+interface ViteModuleNodeLike {
+  url?: string;
+}
+
 interface ViteModuleGraphLike {
-  idToModuleMap?: Map<string, unknown>;
+  idToModuleMap?: Map<string, ViteModuleNodeLike>;
+  getModuleById?: (id: string) => ViteModuleNodeLike | undefined;
+  getModulesByFile?: (file: string) => Set<ViteModuleNodeLike> | undefined;
   invalidateModule?: (mod: unknown) => void;
 }
 
-interface ViteServerLike {
+export interface ViteServerLike {
   moduleGraph?: ViteModuleGraphLike;
   environments?: Record<string, { moduleGraph?: ViteModuleGraphLike } | undefined>;
+  ssrLoadModule?: (url: string) => Promise<Record<string, unknown>>;
+}
+
+const INLINE_CSS_QUERY_RE = /(?:[?&])inline(?:$|&)/;
+const CSS_MODULE_ID_RE = /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss)(?:$|[?&])/i;
+
+function unwrapViteDevId(rawId: string): string {
+  return rawId.startsWith('/@id/') ? rawId.slice(5).replace('__x00__', '\0') : rawId;
+}
+
+function toInlineCssModuleId(modUrl: string): string {
+  if (INLINE_CSS_QUERY_RE.test(modUrl)) return modUrl;
+  return modUrl.includes('?') ? modUrl.replace('?', '?inline&') : `${modUrl}?inline`;
 }
 
 /**
- * Invalidates compiled `.css` modules in Vite's module graph (including Vite 6+
- * SSR/client environments) whenever a template or content file is added/changed/deleted.
- * Works around `@tailwindcss/vite`'s literal `addWatchFile("./**\/*")` not triggering
- * CSS re-scans for newly created `.astro` files in `astro dev`.
+ * Invalidates compiled `.css` modules (and the modified template's own module nodes) in Vite's
+ * module graph (including Vite 6+ SSR/client environments) whenever a template or content file
+ * is added/changed/deleted. Works around `@tailwindcss/vite`'s literal `addWatchFile("./**\/*")`
+ * not triggering CSS re-scans for newly created `.astro` files in `astro dev`.
  */
 export function invalidateCssModulesForFile(
   server: ViteServerLike,
@@ -94,7 +113,17 @@ export function invalidateCssModulesForFile(
   let invalidated = 0;
   const seen = new Set<unknown>();
   const invalidateGraph = (graph?: ViteModuleGraphLike) => {
-    if (!graph?.idToModuleMap || typeof graph.invalidateModule !== 'function') return;
+    if (!graph || typeof graph.invalidateModule !== 'function') return;
+    const fileMods = graph.getModulesByFile?.(abs);
+    if (fileMods) {
+      for (const mod of fileMods) {
+        if (seen.has(mod)) continue;
+        seen.add(mod);
+        graph.invalidateModule(mod);
+        invalidated += 1;
+      }
+    }
+    if (!graph.idToModuleMap) return;
     for (const [id, mod] of graph.idToModuleMap.entries()) {
       if (!id.includes('.css') || seen.has(mod)) continue;
       seen.add(mod);
@@ -110,6 +139,68 @@ export function invalidateCssModulesForFile(
     }
   }
   return invalidated;
+}
+
+function findKnownViteModule(server: ViteServerLike, unwrappedId: string): ViteModuleNodeLike | undefined {
+  const direct =
+    server.moduleGraph?.getModuleById?.(unwrappedId) ??
+    server.moduleGraph?.idToModuleMap?.get(unwrappedId);
+  if (direct) return direct;
+  if (server.environments) {
+    for (const env of Object.values(server.environments)) {
+      const found =
+        env?.moduleGraph?.getModuleById?.(unwrappedId) ??
+        env?.moduleGraph?.idToModuleMap?.get(unwrappedId);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Re-evaluates active `<style data-vite-dev-id="...">` CSS modules on demand after an inline
+ * template/style edit so newly used Tailwind v4 utility classes and scoped styles apply in-place
+ * without waiting on Chokidar or reloading the page.
+ */
+export async function compileFreshViteStyles(
+  server: ViteServerLike,
+  repoRoot: string,
+  changedFile: string,
+  rawIds: string[],
+): Promise<Array<{ id: string; css: string }>> {
+  invalidateCssModulesForFile(server, repoRoot, changedFile || 'src/pages/index.astro');
+  if (typeof server.ssrLoadModule !== 'function') return [];
+
+  const out: Array<{ id: string; css: string }> = [];
+  const uniqueIds = Array.from(new Set(rawIds.filter((s) => typeof s === 'string' && s.length > 0))).slice(0, 64);
+
+  for (const rawId of uniqueIds) {
+    const unwrapped = unwrapViteDevId(rawId);
+    if (!CSS_MODULE_ID_RE.test(unwrapped)) continue;
+    const knownMod = findKnownViteModule(server, unwrapped);
+    if (!knownMod) continue;
+
+    const inlineId = toInlineCssModuleId(knownMod.url || unwrapped);
+    const cachedInline = findKnownViteModule(server, inlineId);
+    if (cachedInline) {
+      server.moduleGraph?.invalidateModule?.(cachedInline);
+      if (server.environments) {
+        for (const env of Object.values(server.environments)) {
+          env?.moduleGraph?.invalidateModule?.(cachedInline);
+        }
+      }
+    }
+
+    try {
+      const loaded = await server.ssrLoadModule(inlineId);
+      if (typeof loaded?.default === 'string') {
+        out.push({ id: rawId, css: loaded.default });
+      }
+    } catch (err) {
+      warnUnexpected(`styles: failed to reload Vite CSS module (${rawId})`, err);
+    }
+  }
+  return out;
 }
 
 export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
@@ -165,6 +256,23 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
 
           if (req.method === 'GET' && stripped === '/__editor/health') {
             sendJson(res, 200, { ok: true });
+            return;
+          }
+
+          if (req.method === 'POST' && stripped === '/__editor/styles') {
+            try {
+              const body = await readJsonBody<{ file?: string; ids?: string[] }>(req);
+              const styles = await compileFreshViteStyles(
+                server as unknown as ViteServerLike,
+                options.repoRoot,
+                typeof body.file === 'string' ? body.file : '',
+                Array.isArray(body.ids) ? body.ids : [],
+              );
+              sendJson(res, 200, { styles });
+            } catch (err) {
+              warnUnexpected('styles: malformed /__editor/styles request', err);
+              sendJson(res, 400, { styles: [], error: 'Failed to compile styles' });
+            }
             return;
           }
 
@@ -342,7 +450,9 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 afterLineDelta: result.afterLineDelta,
                 sameLineEndCol: result.sameLineEndCol,
                 sameLineByteDelta: result.sameLineByteDelta,
+                prevSubtreeLocs: result.prevSubtreeLocs,
                 subtreeLocs: result.subtreeLocs,
+                prevSwappedSubtreeLocs: result.prevSwappedSubtreeLocs,
                 swappedSubtreeLocs: result.swappedSubtreeLocs,
                 appliedClass: result.appliedClass,
                 insertedHtml: result.insertedHtml,

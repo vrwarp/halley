@@ -106,8 +106,12 @@ export type MutateElementResult =
       afterLineDelta: number;
       sameLineEndCol: number;
       sameLineByteDelta: number;
+      /** Preorder locs of the target element subtree BEFORE `duplicate` or `move`. */
+      prevSubtreeLocs?: string[];
       /** Preorder locs of the newly created/duplicated/moved element subtree. */
       subtreeLocs?: string[];
+      /** Preorder locs of the swapped sibling BEFORE a `move` mutation. */
+      prevSwappedSubtreeLocs?: string[];
       /** Preorder locs of the sibling element swapped during a `move` mutation. */
       swappedSubtreeLocs?: string[];
       /** Applied class string for `set-style` so the client updates className optimistically. */
@@ -842,7 +846,10 @@ export async function mutateAstroElement(
       });
       if (!committed.ok) return committed;
       const re = committed.re;
-      const subtreeLocs = await collectSubtreeLocs(patched, cloneLoc);
+      const [prevSubtreeLocs, subtreeLocs] = await Promise.all([
+        collectSubtreeLocs(source, locAt(source, inspected.outerStartOffset)),
+        collectSubtreeLocs(patched, cloneLoc),
+      ]);
 
       return {
         ok: true,
@@ -857,6 +864,7 @@ export async function mutateAstroElement(
         afterLineDelta,
         sameLineEndCol,
         sameLineByteDelta,
+        prevSubtreeLocs,
         subtreeLocs,
       };
     }
@@ -975,10 +983,13 @@ export async function mutateAstroElement(
       });
       if (!committed.ok) return committed;
       const re = committed.re;
-      const [subtreeLocs, swappedSubtreeLocs] = await Promise.all([
-        collectSubtreeLocs(patched, movedLoc),
-        collectSubtreeLocs(patched, swappedLoc),
-      ]);
+      const [prevSubtreeLocs, prevSwappedSubtreeLocs, subtreeLocs, swappedSubtreeLocs] =
+        await Promise.all([
+          collectSubtreeLocs(source, locAt(source, inspected.outerStartOffset)),
+          collectSubtreeLocs(source, locAt(source, sibSpan.outerStartOffset)),
+          collectSubtreeLocs(patched, movedLoc),
+          collectSubtreeLocs(patched, swappedLoc),
+        ]);
 
       return {
         ok: true,
@@ -993,7 +1004,9 @@ export async function mutateAstroElement(
         afterLineDelta: 0,
         sameLineEndCol: 0,
         sameLineByteDelta: 0,
+        prevSubtreeLocs,
         subtreeLocs,
+        prevSwappedSubtreeLocs,
         swappedSubtreeLocs,
       };
     }

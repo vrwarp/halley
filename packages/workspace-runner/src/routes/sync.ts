@@ -54,6 +54,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     runnerNmCache,
   } = ctx;
   const runPostSyncTasks = async (upstreamSummary: string, newSha: string, prevSha: string) => {
+    ctx.editUndoStack.clear();
     ctx.prevBaseSha = prevSha;
     ctx.baseSha = newSha;
     await saveMetaLogged('state change');
@@ -415,6 +416,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           );
         }
 
+        ctx.editUndoStack.clear();
         if (ctx.activeMergeState.kind !== 'revert') {
           await runPostSyncTasks(
             ctx.activeMergeState.upstreamCommits.slice(0, 5).map((u) => u.subject).join('; '),
@@ -446,6 +448,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     if (ctx.activeMergeState?.status !== 'needs_choices' || body.targetSha) {
       const ok = await resetToRef(REPO_ROOT, targetSha, gitIdentity);
       if (!ok) return c.json({ error: 'Failed to undo update' }, 500);
+      ctx.editUndoStack.clear();
       if (ctx.activeMergeState?.prevBaseSha) {
         ctx.baseSha = ctx.activeMergeState.prevBaseSha;
         await saveMetaLogged('state change');
@@ -575,6 +578,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     }
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
+    ctx.editUndoStack.clear();
     const body = (await c.req.json()) as {
       picks: Array<{ path: string; use: 'advanced' | 'first' }>;
     };
@@ -607,6 +611,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         type: 'checkpoint_created',
         checkpoint: ckpt,
         changedFilesCount: changes.length,
+        origin: 'git',
       });
     }
     notifySessionDiverged(changes.length);
@@ -619,6 +624,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
+    ctx.editUndoStack.clear();
     ctx.activeSyncOps += 1;
     try {
       const body = (await c.req.json()) as { shas: string[] };

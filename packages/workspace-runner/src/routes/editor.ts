@@ -159,6 +159,31 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
       const images = await listSiteImages(REPO_ROOT);
       return c.json({ images });
     }
+    if (c.req.method === 'POST' && pathname.endsWith('/__editor/styles')) {
+      const astroStatus = astroManager.getStatus();
+      if (!astroStatus.ready || !astroStatus.port) {
+        return c.json({ styles: [] });
+      }
+      try {
+        const rawBody = await c.req.text();
+        const previewBase = astroStatus.previewBase || ctx.previewBase;
+        const cleanBase = previewBase === '/' ? '' : previewBase.replace(/\/$/, '');
+        const upstream = await fetch(`http://127.0.0.1:${astroStatus.port}${cleanBase}/__editor/styles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: rawBody || '{}',
+          signal: ctx.clock.timeoutSignal(5_000),
+        });
+        if (!upstream.ok) {
+          return c.json({ styles: [] });
+        }
+        const data = (await upstream.json()) as { styles?: Array<{ id: string; css: string }> };
+        return c.json({ styles: Array.isArray(data.styles) ? data.styles : [] });
+      } catch (err) {
+        ignore(err, 'editor: forward /__editor/styles to astro dev');
+        return c.json({ styles: [] });
+      }
+    }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/upload-image')) {
       if (ctx.readOnly) {
         return c.json({ error: 'Session is read-only' }, 403);
@@ -326,7 +351,9 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
           afterLineDelta: result.afterLineDelta,
           sameLineEndCol: result.sameLineEndCol,
           sameLineByteDelta: result.sameLineByteDelta,
+          prevSubtreeLocs: result.prevSubtreeLocs,
           subtreeLocs: result.subtreeLocs,
+          prevSwappedSubtreeLocs: result.prevSwappedSubtreeLocs,
           swappedSubtreeLocs: result.swappedSubtreeLocs,
           appliedClass: result.appliedClass,
           insertedHtml: result.insertedHtml,
