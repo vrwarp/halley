@@ -282,6 +282,7 @@ export type ChatServerMessage = ServerFrameSequence & (
       type: 'checkpoint_created';
       checkpoint: CheckpointInfo;
       changedFilesCount: number;
+      origin?: 'inline' | 'ai' | 'git' | 'page';
     }
   | {
       type: 'publish_state';

@@ -557,12 +557,48 @@ export function buildClientBridgeScript(previewBase: string): string {
     knownEls.set(keyOf(m), el);
   }
 
-  function applySubtreeLocs(rootEl, file, locs) {
+  function findAllMatchingElements(file, loc) {
+    const matches = [];
+    if (!file || !loc || !document.body) return matches;
+    const all = document.body.querySelectorAll('*');
+    for (let i = 0; i < all.length; i++) {
+      const node = all[i];
+      if (node === host || host.contains(node)) continue;
+      const m = metaOf(node);
+      if (m && m.file === file && m.loc === loc) {
+        matches.push(node);
+      }
+    }
+    return matches;
+  }
+
+  function cloneWithSourceMap(origRoot) {
+    const clonedRoot = origRoot.cloneNode(true);
+    const syncPair = (origNode, cloneNode) => {
+      if (!origNode || !cloneNode || origNode.nodeType !== 1 || cloneNode.nodeType !== 1) return;
+      const m = metaOf(origNode);
+      if (m) {
+        sourceMap.set(cloneNode, { file: m.file, loc: m.loc });
+      }
+      const origChildren = origNode.children || [];
+      const cloneChildren = cloneNode.children || [];
+      const len = Math.min(origChildren.length, cloneChildren.length);
+      for (let i = 0; i < len; i++) {
+        syncPair(origChildren[i], cloneChildren[i]);
+      }
+    };
+    syncPair(origRoot, clonedRoot);
+    return clonedRoot;
+  }
+
+  function applySubtreeLocs(rootEl, file, locs, includeUnmapped) {
     if (!rootEl || !Array.isArray(locs) || locs.length === 0) return;
     let idx = 0;
     const walk = (node) => {
       if (node.nodeType !== 1) return;
-      if (idx < locs.length) {
+      const m = metaOf(node);
+      const belongsToFile = includeUnmapped ? (!m || m.file === file) : Boolean(m && m.file === file);
+      if (belongsToFile && idx < locs.length) {
         setElMeta(node, file, locs[idx++]);
       }
       for (let i = 0; i < node.children.length; i++) {
@@ -572,7 +608,73 @@ export function buildClientBridgeScript(previewBase: string): string {
     walk(rootEl);
   }
 
-  function refreshStylesheets() {
+  function remapSubtreeByLocMap(rootEl, file, prevLocs, nextLocs) {
+    if (!rootEl || !Array.isArray(nextLocs) || nextLocs.length === 0) return;
+    if (!Array.isArray(prevLocs) || prevLocs.length !== nextLocs.length) {
+      applySubtreeLocs(rootEl, file, nextLocs, false);
+      return;
+    }
+    const locMap = new Map();
+    for (let i = 0; i < prevLocs.length; i++) {
+      locMap.set(prevLocs[i], nextLocs[i]);
+    }
+    const walk = (node) => {
+      if (node.nodeType !== 1) return;
+      const m = metaOf(node);
+      if (m && m.file === file && locMap.has(m.loc)) {
+        setElMeta(node, file, locMap.get(m.loc));
+      } else if (node === rootEl && nextLocs[0] && (!m || m.file === file)) {
+        setElMeta(node, file, nextLocs[0]);
+      }
+      for (let i = 0; i < node.children.length; i++) {
+        walk(node.children[i]);
+      }
+    };
+    walk(rootEl);
+  }
+
+  async function refreshStylesheets(changedFile) {
+    const viteStyleEls = Array.from(document.querySelectorAll('style[data-vite-dev-id]'));
+    if (viteStyleEls.length > 0) {
+      const ids = [];
+      for (let i = 0; i < viteStyleEls.length; i++) {
+        const devId = viteStyleEls[i].getAttribute('data-vite-dev-id');
+        if (devId && !ids.includes(devId)) ids.push(devId);
+      }
+      if (ids.length > 0) {
+        try {
+          const res = await fetch(BASE + '/__editor/styles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: changedFile || '', ids }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const styles = Array.isArray(data && data.styles) ? data.styles : [];
+            const cssById = new Map();
+            for (let i = 0; i < styles.length; i++) {
+              const item = styles[i];
+              if (item && typeof item.id === 'string' && typeof item.css === 'string') {
+                cssById.set(item.id, item.css);
+              }
+            }
+            for (let i = 0; i < viteStyleEls.length; i++) {
+              const styleEl = viteStyleEls[i];
+              const devId = styleEl.getAttribute('data-vite-dev-id');
+              if (devId && cssById.has(devId)) {
+                const nextCss = cssById.get(devId);
+                if (styleEl.textContent !== nextCss) {
+                  styleEl.textContent = nextCss;
+                }
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('[halley-dev-edit] refreshing Vite dev styles failed', err);
+        }
+      }
+    }
+
     const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'));
     const ts = String(Date.now());
     for (const oldLink of links) {
@@ -635,10 +737,24 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
   }
 
-  function countSubtreeElements(rootEl) {
+  function countSubtreeElements(rootEl, file, includeUnmapped) {
     if (!rootEl || rootEl.nodeType !== 1) return 0;
-    const desc = rootEl.querySelectorAll ? rootEl.querySelectorAll('*') : [];
-    return 1 + desc.length;
+    if (!file) {
+      const desc = rootEl.querySelectorAll ? rootEl.querySelectorAll('*') : [];
+      return 1 + desc.length;
+    }
+    let count = 0;
+    const walk = (node) => {
+      if (node.nodeType !== 1) return;
+      const m = metaOf(node);
+      const belongsToFile = includeUnmapped ? (!m || m.file === file) : Boolean(m && m.file === file);
+      if (belongsToFile) count++;
+      for (let i = 0; i < node.children.length; i++) {
+        walk(node.children[i]);
+      }
+    };
+    walk(rootEl);
+    return count;
   }
 
   function isInsideSvg(node) {
@@ -1897,77 +2013,117 @@ export function buildClientBridgeScript(previewBase: string): string {
       }
 
       const file = meta.file;
+      const peers = findAllMatchingElements(file, meta.loc);
+      if (!peers.includes(el)) peers.unshift(el);
+
       if (mutation.kind === 'set-link') {
-        const prevHref = el.getAttribute('href');
-        const prevTarget = el.getAttribute('target');
-        const prevRel = el.getAttribute('rel');
+        const prevAttrs = peers.map((node) => ({
+          node,
+          href: node.getAttribute('href'),
+          target: node.getAttribute('target'),
+          rel: node.getAttribute('rel'),
+        }));
         const applyDom = () => {
-          if (data.resolvedHref !== undefined) el.setAttribute('href', data.resolvedHref);
-          if (data.appliedTarget) {
-            el.setAttribute('target', data.appliedTarget);
-            el.setAttribute('rel', data.appliedRel || 'noopener noreferrer');
-          } else if (mutation.openInNewTab === false) {
-            el.removeAttribute('target');
-            el.removeAttribute('rel');
+          for (let i = 0; i < peers.length; i++) {
+            const p = peers[i];
+            if (data.resolvedHref !== undefined) p.setAttribute('href', data.resolvedHref);
+            if (data.appliedTarget) {
+              p.setAttribute('target', data.appliedTarget);
+              p.setAttribute('rel', data.appliedRel || 'noopener noreferrer');
+            } else if (mutation.openInNewTab === false) {
+              p.removeAttribute('target');
+              p.removeAttribute('rel');
+            }
           }
         };
         applyDom();
         shiftSourceMapLines(file, Number(data.topLineDelta || 0), Number(data.afterLine || 0), Number(data.afterLineDelta || 0), Number(data.sameLineEndCol || 0), Number(data.sameLineByteDelta || 0));
-        if (data.newLoc) setElMeta(el, file, data.newLoc); // the opening tag changed: re-point this element
+        if (data.newLoc) {
+          for (let i = 0; i < peers.length; i++) setElMeta(peers[i], file, data.newLoc);
+        }
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           summary: data.summary,
           undoDom: () => {
-            if (prevHref === null) el.removeAttribute('href'); else el.setAttribute('href', prevHref);
-            if (prevTarget === null) el.removeAttribute('target'); else el.setAttribute('target', prevTarget);
-            if (prevRel === null) el.removeAttribute('rel'); else el.setAttribute('rel', prevRel);
+            for (let i = 0; i < prevAttrs.length; i++) {
+              const item = prevAttrs[i];
+              if (item.href === null) item.node.removeAttribute('href'); else item.node.setAttribute('href', item.href);
+              if (item.target === null) item.node.removeAttribute('target'); else item.node.setAttribute('target', item.target);
+              if (item.rel === null) item.node.removeAttribute('rel'); else item.node.setAttribute('rel', item.rel);
+            }
             restoreFileLocs(file, beforeLocs);
           },
           redoDom: () => { applyDom(); restoreFileLocs(file, afterLocs); },
         });
       } else if (mutation.kind === 'set-image') {
-        const prevSrc = el.getAttribute('src');
-        const prevAlt = el.getAttribute('alt');
+        const prevAttrs = peers.map((node) => ({
+          node,
+          src: node.getAttribute('src'),
+          alt: node.getAttribute('alt'),
+        }));
         const applyDom = () => {
-          if (data.resolvedSrc !== undefined) el.setAttribute('src', data.resolvedSrc);
-          if (data.appliedAlt !== undefined) el.setAttribute('alt', data.appliedAlt);
+          for (let i = 0; i < peers.length; i++) {
+            const p = peers[i];
+            if (data.resolvedSrc !== undefined) p.setAttribute('src', data.resolvedSrc);
+            if (data.appliedAlt !== undefined) p.setAttribute('alt', data.appliedAlt);
+          }
         };
         applyDom();
         shiftSourceMapLines(file, Number(data.topLineDelta || 0), Number(data.afterLine || 0), Number(data.afterLineDelta || 0), Number(data.sameLineEndCol || 0), Number(data.sameLineByteDelta || 0));
-        if (data.newLoc) setElMeta(el, file, data.newLoc); // the opening tag changed: re-point this element
+        if (data.newLoc) {
+          for (let i = 0; i < peers.length; i++) setElMeta(peers[i], file, data.newLoc);
+        }
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           summary: data.summary,
           undoDom: () => {
-            if (prevSrc === null) el.removeAttribute('src'); else el.setAttribute('src', prevSrc);
-            if (prevAlt === null) el.removeAttribute('alt'); else el.setAttribute('alt', prevAlt);
+            for (let i = 0; i < prevAttrs.length; i++) {
+              const item = prevAttrs[i];
+              if (item.src === null) item.node.removeAttribute('src'); else item.node.setAttribute('src', item.src);
+              if (item.alt === null) item.node.removeAttribute('alt'); else item.node.setAttribute('alt', item.alt);
+            }
             restoreFileLocs(file, beforeLocs);
           },
           redoDom: () => { applyDom(); restoreFileLocs(file, afterLocs); },
         });
       } else if (mutation.kind === 'set-style') {
-        const prevClass = el.getAttribute('class');
+        const prevAttrs = peers.map((node) => ({
+          node,
+          cls: node.getAttribute('class'),
+        }));
         const applyDom = () => {
-          if (data.appliedClass) el.setAttribute('class', data.appliedClass);
-          else el.removeAttribute('class');
-          refreshStylesheets();
+          for (let i = 0; i < peers.length; i++) {
+            const p = peers[i];
+            if (data.appliedClass) p.setAttribute('class', data.appliedClass);
+            else p.removeAttribute('class');
+          }
         };
         applyDom();
+        await refreshStylesheets(file);
         shiftSourceMapLines(file, Number(data.topLineDelta || 0), Number(data.afterLine || 0), Number(data.afterLineDelta || 0), Number(data.sameLineEndCol || 0), Number(data.sameLineByteDelta || 0));
-        if (data.newLoc) setElMeta(el, file, data.newLoc); // the opening tag changed: re-point this element
+        if (data.newLoc) {
+          for (let i = 0; i < peers.length; i++) setElMeta(peers[i], file, data.newLoc);
+        }
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           summary: data.summary,
           undoDom: () => {
-            if (prevClass === null) el.removeAttribute('class'); else el.setAttribute('class', prevClass);
+            for (let i = 0; i < prevAttrs.length; i++) {
+              const item = prevAttrs[i];
+              if (item.cls === null) item.node.removeAttribute('class'); else item.node.setAttribute('class', item.cls);
+            }
             restoreFileLocs(file, beforeLocs);
-            refreshStylesheets();
+            void refreshStylesheets(file);
           },
-          redoDom: () => { applyDom(); restoreFileLocs(file, afterLocs); },
+          redoDom: () => {
+            applyDom();
+            restoreFileLocs(file, afterLocs);
+            void refreshStylesheets(file);
+          },
         });
       } else if (mutation.kind === 'duplicate') {
         const parent = el.parentNode;
-        const clone = el.cloneNode(true);
+        const clone = cloneWithSourceMap(el);
         stripContentEditableAttrs(clone);
         if (clone.removeAttribute) clone.removeAttribute('id');
         const idNodes = clone.querySelectorAll ? clone.querySelectorAll('[id]') : [];
@@ -1977,7 +2133,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const cloneDesc = clone.querySelectorAll ? clone.querySelectorAll('*') : [];
         for (let i = 0; i < cloneDesc.length; i++) skipSet.add(cloneDesc[i]);
         shiftSourceMapLines(file, Number(data.topLineDelta || 0), Number(data.afterLine || 0), Number(data.afterLineDelta || 0), Number(data.sameLineEndCol || 0), Number(data.sameLineByteDelta || 0), skipSet);
-        applySubtreeLocs(clone, file, data.subtreeLocs || [data.newLoc]);
+        remapSubtreeByLocMap(clone, file, data.prevSubtreeLocs, data.subtreeLocs || [data.newLoc]);
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           summary: data.summary,
@@ -2020,8 +2176,10 @@ export function buildClientBridgeScript(previewBase: string): string {
           } else {
             parent.insertBefore(sib, el);
           }
-          applySubtreeLocs(el, file, data.subtreeLocs || [data.newLoc]);
-          if (data.swappedSubtreeLocs) applySubtreeLocs(sib, file, data.swappedSubtreeLocs);
+          remapSubtreeByLocMap(el, file, data.prevSubtreeLocs, data.subtreeLocs || [data.newLoc]);
+          if (data.swappedSubtreeLocs) {
+            remapSubtreeByLocMap(sib, file, data.prevSwappedSubtreeLocs, data.swappedSubtreeLocs);
+          }
           const afterLocs = snapshotFileLocs(file);
           pushClientUndo({
             summary: data.summary,
@@ -2047,9 +2205,11 @@ export function buildClientBridgeScript(previewBase: string): string {
           copyAstroCid(el, inserted);
           parent.insertBefore(inserted, el.nextSibling);
           const skipSet = new Set([inserted]);
+          const insDesc = inserted.querySelectorAll ? inserted.querySelectorAll('*') : [];
+          for (let i = 0; i < insDesc.length; i++) skipSet.add(insDesc[i]);
           shiftSourceMapLines(file, Number(data.topLineDelta || 0), Number(data.afterLine || 0), Number(data.afterLineDelta || 0), Number(data.sameLineEndCol || 0), Number(data.sameLineByteDelta || 0), skipSet);
-          applySubtreeLocs(inserted, file, data.subtreeLocs || [data.newLoc]);
-          refreshStylesheets();
+          applySubtreeLocs(inserted, file, data.subtreeLocs || [data.newLoc], true);
+          await refreshStylesheets(file);
           const afterLocs = snapshotFileLocs(file);
           pushClientUndo({
             summary: data.summary,
@@ -2060,7 +2220,7 @@ export function buildClientBridgeScript(previewBase: string): string {
             redoDom: () => {
               if (parent) parent.insertBefore(inserted, el.nextSibling);
               restoreFileLocs(file, afterLocs);
-              refreshStylesheets();
+              void refreshStylesheets(file);
             },
           });
           const allowEdit = !touchLayout && mutation.blockKind !== 'image';
@@ -2483,6 +2643,12 @@ export function buildClientBridgeScript(previewBase: string): string {
       return;
     }
 
+    const peers = findAllMatchingElements(meta.file, meta.loc);
+    if (!peers.includes(el)) peers.unshift(el);
+    const peerPrevHtmls = peers.map((node) => ({
+      node,
+      html: node === el ? prevHtml : node.innerHTML,
+    }));
     const beforeLocs = snapshotFileLocs(meta.file);
     try {
       const res = await fetch(BASE + '/__editor/patch', {
@@ -2523,6 +2689,11 @@ export function buildClientBridgeScript(previewBase: string): string {
         window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Save failed' }, window.location.origin);
         return;
       }
+      for (let i = 0; i < peers.length; i++) {
+        if (peers[i] !== el) {
+          peers[i].innerHTML = newHtml;
+        }
+      }
       if (data.newHash) {
         expectedHash = data.newHash;
         expectedFileHash = data.newFileHash || '';
@@ -2537,20 +2708,30 @@ export function buildClientBridgeScript(previewBase: string): string {
         }
       }
       const subtreeLocs = Array.isArray(data.subtreeLocs) ? data.subtreeLocs : null;
+      const applyLocsToPeers = () => {
+        for (let i = 0; i < peers.length; i++) {
+          const p = peers[i];
+          if (subtreeLocs && subtreeLocs.length === countSubtreeElements(p, meta.file, true)) {
+            applySubtreeLocs(p, meta.file, subtreeLocs, true);
+          } else if (data.newLoc) {
+            setElMeta(p, meta.file, data.newLoc);
+          }
+        }
+      };
       if (data.relocated && data.newLoc) {
         // The file changed under us and the server found this element elsewhere: the page's
         // other locs are stale relative to disk anyway (HMR refreshes them), so only re-point
         // this element (and its matching subtree) instead of shifting everything by deltas.
-        if (subtreeLocs && subtreeLocs.length === countSubtreeElements(el)) {
-          applySubtreeLocs(el, meta.file, subtreeLocs);
-        } else {
-          setElMeta(el, meta.file, data.newLoc);
-        }
-        if (selEl === el) selMeta = { file: meta.file, loc: data.newLoc };
+        applyLocsToPeers();
+        if (selEl && peers.includes(selEl)) selMeta = { file: meta.file, loc: data.newLoc };
       } else {
-        const skipSet = new Set([el]);
-        const elDesc = el.querySelectorAll ? el.querySelectorAll('*') : [];
-        for (let i = 0; i < elDesc.length; i++) skipSet.add(elDesc[i]);
+        const skipSet = new Set();
+        for (let i = 0; i < peers.length; i++) {
+          const p = peers[i];
+          skipSet.add(p);
+          const pDesc = p.querySelectorAll ? p.querySelectorAll('*') : [];
+          for (let j = 0; j < pDesc.length; j++) skipSet.add(pDesc[j]);
+        }
         shiftSourceMapLines(
           meta.file,
           Number(data.topLineDelta || 0),
@@ -2560,23 +2741,24 @@ export function buildClientBridgeScript(previewBase: string): string {
           Number(data.sameLineByteDelta || 0),
           skipSet,
         );
-        if (subtreeLocs && subtreeLocs.length === countSubtreeElements(el)) {
-          applySubtreeLocs(el, meta.file, subtreeLocs);
-        } else if (data.newLoc) {
-          setElMeta(el, meta.file, data.newLoc);
-        }
-        if (selEl === el && data.newLoc) selMeta = { file: meta.file, loc: data.newLoc };
+        applyLocsToPeers();
+        if (selEl && peers.includes(selEl) && data.newLoc) selMeta = { file: meta.file, loc: data.newLoc };
       }
       const afterLocs = snapshotFileLocs(meta.file);
       pushClientUndo({
         summary: 'Edited ' + meta.file,
         undoDom: () => {
-          el.innerHTML = prevHtml;
+          for (let i = 0; i < peerPrevHtmls.length; i++) {
+            peerPrevHtmls[i].node.innerHTML = peerPrevHtmls[i].html;
+          }
           restoreFileLocs(meta.file, beforeLocs);
         },
         redoDom: () => {
-          el.innerHTML = newHtml;
+          for (let i = 0; i < peers.length; i++) {
+            peers[i].innerHTML = newHtml;
+          }
           restoreFileLocs(meta.file, afterLocs);
+          applyLocsToPeers();
         },
       });
       showToast('Saved', true);

@@ -53,6 +53,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
+    ctx.editUndoStack.clear();
     const body = (await c.req.json()) as { path: string; baseRef?: string };
     await revertSingleFile(REPO_ROOT, body.path, body.baseRef || `origin/${BASE_BRANCH}`, gitIdentity);
     await syncPageRequestsLogged('after git operation');
@@ -66,6 +67,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
         type: 'checkpoint_created',
         checkpoint: checkpoints[0],
         changedFilesCount: changes.length,
+        origin: 'git',
       });
     }
     notifySessionDiverged(changes.length);
@@ -88,6 +90,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     if (paths.length === 0) {
       return c.json({ ok: true, preExcludeSha: null });
     }
+    ctx.editUndoStack.clear();
     await createCheckpoint(REPO_ROOT, 'Before partial-undo selection', gitIdentity);
     const preExcludeSha = (await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD'])).stdout.trim();
     const baseRef = body.baseRef || `origin/${BASE_BRANCH}`;
@@ -132,7 +135,12 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     await syncPageRequestsLogged('after git operation');
     const changes = await changesOrEmpty();
     if (ckpt) {
-      broadcast({ type: 'checkpoint_created', checkpoint: ckpt, changedFilesCount: changes.length });
+      broadcast({
+        type: 'checkpoint_created',
+        checkpoint: ckpt,
+        changedFilesCount: changes.length,
+        origin: 'git',
+      });
     }
     notifySessionDiverged(changes.length);
     if (changes.length > 0) {

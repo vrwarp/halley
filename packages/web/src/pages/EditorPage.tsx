@@ -464,7 +464,12 @@ export function EditorPage({
       setChangedCount(msg.changedFilesCount);
       setCheckpoints((prev) => [msg.checkpoint, ...prev.filter((c) => c.sha !== msg.checkpoint.sha)]);
       clearStaleFailedPublish();
-      if (!msg.checkpoint.summary.startsWith('Inline edit in ')) {
+      if (msg.origin === 'inline' || msg.checkpoint.summary.startsWith('Inline edit in ')) {
+        // Inline text, style, image, link, structural, and undo/redo mutations already updated the DOM in-place.
+      } else if (msg.origin === 'ai' && (live.busy || prevBusyRef.current)) {
+        // Defer reload to the single post-turn completion handler so the iframe never reloads twice.
+        hadMutatingToolRef.current = true;
+      } else {
         reloadPreview();
       }
       if (sessionKindRef.current === 'revert') {
