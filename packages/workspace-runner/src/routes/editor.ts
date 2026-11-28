@@ -263,7 +263,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
         if (!result.ok) {
           return c.json({ error: result.error }, result.code);
         }
-        editUndoStack.push({
+        const undoId = editUndoStack.record({
           relFile,
           summary: `Inline edit in ${relFile}`,
           beforeSource: result.beforeSource,
@@ -272,6 +272,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
         scheduleInlineCheckpoint(`Inline edit in ${relFile}`);
         return c.json({
           ok: true,
+          undoId,
           updatedSource: result.updatedSource,
           newHash: result.newHash,
           newOuterHash: result.newOuterHash,
@@ -330,7 +331,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
         if (!result.ok) {
           return c.json({ error: result.error }, result.code);
         }
-        editUndoStack.push({
+        const undoId = editUndoStack.record({
           relFile,
           summary: result.summary,
           beforeSource: result.beforeSource,
@@ -339,6 +340,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
         scheduleInlineCheckpoint(result.summary);
         return c.json({
           ok: true,
+          undoId,
           kind: result.kind,
           summary: result.summary,
           newLoc: result.newLoc,

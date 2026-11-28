@@ -12,6 +12,7 @@ import {
   resetToRef,
   revertSingleFile,
   runLockedGit,
+  resolveUndoLastTarget,
   undoToCheckpoint,
 } from '../checkpoints-and-git.js';
 import { ignore, readJsonBodyOrEmpty } from '../log.js';
@@ -130,8 +131,27 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
     ctx.editUndoStack.clear();
-    const body = (await c.req.json()) as { targetSha: string };
-    const ckpt = await undoToCheckpoint(REPO_ROOT, body.targetSha, gitIdentity);
+    const body = (await c.req.json()) as { targetSha?: string; last?: boolean };
+    let targetSha = body.targetSha;
+    if (body.last) {
+      // "Undo last change": the runner picks the target from its own history, because the
+      // client's checkpoint list can be stale and an undo is itself recorded as a checkpoint.
+      // An inline edit still inside its checkpoint debounce becomes its own step first, so one
+      // press never takes back two changes.
+      try {
+        await createCheckpoint(REPO_ROOT, 'Inline edit', gitIdentity);
+      } catch (err) {
+        // undoToCheckpoint auto-saves uncommitted work before restoring, so nothing is lost here
+        ignore(err, 'runner: checkpoint pending inline edit before undo-last');
+      }
+      targetSha = (await resolveUndoLastTarget(REPO_ROOT, ctx.baseSha)) ?? undefined;
+      if (!targetSha) {
+        const unchanged = await changesOrEmpty();
+        return c.json({ ok: true, checkpoint: null, nothingToUndo: true, changedFilesCount: unchanged.length });
+      }
+    }
+    if (!targetSha) return c.json({ error: 'Missing targetSha' }, 400);
+    const ckpt = await undoToCheckpoint(REPO_ROOT, targetSha, gitIdentity);
     await syncPageRequestsLogged('after git operation');
     const changes = await changesOrEmpty();
     if (ckpt) {

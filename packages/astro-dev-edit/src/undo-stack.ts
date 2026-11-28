@@ -34,6 +34,8 @@ export class EditUndoStack {
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
   private seq = 0;
+  /** Serializes undo/redo so concurrent requests each take a distinct entry (never the same stale top). */
+  private applyQueue: Promise<unknown> = Promise.resolve();
 
   constructor(private maxEntries = 40) {}
 
@@ -51,6 +53,15 @@ export class EditUndoStack {
     }
     this.redoStack = [];
     return full;
+  }
+
+  /**
+   * Like `push`, but returns the id the client must pair its DOM undo step with, or `null` when
+   * the edit changed nothing and so was not recorded (the client must not record it either).
+   */
+  record(entry: Omit<UndoEntry, 'id' | 'timestamp'>): string | null {
+    if (entry.beforeSource === entry.afterSource) return null;
+    return this.push(entry).id;
   }
 
   clear(): void {
@@ -82,7 +93,21 @@ export class EditUndoStack {
    * it, so the entry is kept and 409 is returned. Writes go through the same atomic
    * temp → fsync → rename path as patches, under the per-file lock.
    */
-  private async apply(
+  private apply(
+    direction: 'undo' | 'redo',
+    repoRoot: string,
+    fileLock: AsyncFileLock,
+  ): Promise<UndoRedoResult> {
+    // The top entry is chosen before the file lock is taken, so two overlapping requests would
+    // otherwise pick the same entry and the second would fail with a bogus 409.
+    const run = this.applyQueue.then(() => this.applyOne(direction, repoRoot, fileLock));
+    // the caller receives a failure through `run`; the queue itself only needs to know it settled
+    const settled = (): void => undefined;
+    this.applyQueue = run.then(settled, settled);
+    return run;
+  }
+
+  private async applyOne(
     direction: 'undo' | 'redo',
     repoRoot: string,
     fileLock: AsyncFileLock,

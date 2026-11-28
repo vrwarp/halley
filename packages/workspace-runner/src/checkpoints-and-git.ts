@@ -726,6 +726,55 @@ export async function listCheckpoints(
 }
 
 /**
+ * Picks the checkpoint that "Undo last change" should restore so that repeated presses keep
+ * walking back instead of toggling.
+ *
+ * An undo is itself recorded as a new checkpoint whose tree equals an older one (a header
+ * "Undo to …", or an inline Ctrl+Z "Undid: …"). Blindly restoring the second-newest checkpoint
+ * would therefore re-apply what was just undone. Instead: follow the newest checkpoint back to the
+ * older state it returned to (repeatedly), then step one further back.
+ *
+ * Returns `null` when the working history is already back at its base (nothing left to undo).
+ */
+export async function resolveUndoLastTarget(repoRoot: string, baseSha: string): Promise<string | null> {
+  return withRepoGitLock(repoRoot, async () => {
+    const args = baseSha
+      ? ['log', '--first-parent', `${baseSha}..HEAD`, '--format=%H %T %s']
+      : ['log', '--first-parent', '-n', '30', '--format=%H %T %s'];
+    const res = await gitUnlocked(repoRoot, args);
+    if (res.code !== 0 || !res.stdout.trim()) return null;
+    const rows = res.stdout
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => {
+        const [sha = '', tree = '', ...rest] = line.split(' ');
+        return { sha, tree, message: rest.join(' ') };
+      })
+      .filter((r) => Boolean(r.sha));
+    if (baseSha) {
+      const baseTree = await gitUnlocked(repoRoot, ['rev-parse', '--verify', '-q', `${baseSha}^{tree}`]);
+      if (baseTree.code === 0 && baseTree.stdout.trim()) {
+        rows.push({ sha: baseSha, tree: baseTree.stdout.trim(), message: '' });
+      }
+    }
+
+    let cursor = 0;
+    for (;;) {
+      const row = rows[cursor]!;
+      let returnedTo = rows.findIndex((r, i) => i > cursor && r.tree === row.tree);
+      if (returnedTo < 0) {
+        // An undo across a live-site sync keeps the merged updates, so its tree matches nothing older.
+        const named = /^halley-checkpoint: Undo to ([0-9a-f]{7,40})\b/i.exec(row.message)?.[1];
+        if (named) returnedTo = rows.findIndex((r, i) => i > cursor && r.sha.startsWith(named));
+      }
+      if (returnedTo < 0) break;
+      cursor = returnedTo;
+    }
+    return rows[cursor + 1]?.sha ?? null;
+  });
+}
+
+/**
  * Restores the working tree to `targetSha` atomically via `git read-tree --reset -u`
  * (avoiding destructive `git rm -rf .` which caused Chokidar deletion storms on NAS storage).
  * Preserves merged upstream changes if a sync merge occurred between `targetSha` and `HEAD`.

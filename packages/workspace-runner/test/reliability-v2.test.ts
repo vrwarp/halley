@@ -697,6 +697,71 @@ describe('createRunner (dependency-injected runner)', () => {
     }
   });
 
+  describe('/internal/git/undo { last: true } ("Undo last change")', () => {
+    const post = (url: string, route: string, body: unknown) =>
+      fetch(`${url}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const undoLast = async (url: string) =>
+      (await (await post(url, '/internal/git/undo', { last: true })).json()) as { ok: boolean; nothingToUndo?: boolean };
+
+    it('keeps walking back on repeated presses instead of toggling the last change on and off', async () => {
+      const { runner, url, repo } = await makeRunner();
+      try {
+        const page = path.join(repo, 'src/pages/index.astro');
+        const base = await fs.readFile(page, 'utf8');
+        for (const v of ['A', 'B', 'C']) {
+          await fs.writeFile(page, `${base}<p>${v}</p>\n`);
+          await post(url, '/internal/git/checkpoint', { summary: `change ${v}` });
+        }
+        expect((await undoLast(url)).nothingToUndo).toBeUndefined();
+        expect(await fs.readFile(page, 'utf8')).toBe(`${base}<p>B</p>\n`);
+        await undoLast(url);
+        expect(await fs.readFile(page, 'utf8')).toBe(`${base}<p>A</p>\n`);
+        await undoLast(url);
+        expect(await fs.readFile(page, 'utf8')).toBe(base);
+        expect((await undoLast(url)).nothingToUndo).toBe(true);
+        expect(await fs.readFile(page, 'utf8')).toBe(base);
+      } finally {
+        await runner.shutdown();
+      }
+    });
+
+    it('takes back only the newest inline edit when its checkpoint is still debounced', async () => {
+      const { runner, url, repo } = await makeRunner();
+      try {
+        const page = path.join(repo, 'src/pages/index.astro');
+        const base = await fs.readFile(page, 'utf8');
+        await fs.writeFile(page, `${base}<p>A</p>\n`);
+        await post(url, '/internal/git/checkpoint', { summary: 'change A' });
+        await fs.writeFile(page, `${base}<p>B</p>\n`);
+        await post(url, '/internal/git/checkpoint', { summary: 'change B' });
+        await fs.writeFile(page, `${base}<p>C-not-yet-checkpointed</p>\n`);
+        await undoLast(url);
+        expect(await fs.readFile(page, 'utf8')).toBe(`${base}<p>B</p>\n`);
+      } finally {
+        await runner.shutdown();
+      }
+    });
+
+    it('does not re-apply an edit that an inline Ctrl+Z already took back', async () => {
+      const { runner, url, repo } = await makeRunner();
+      try {
+        const page = path.join(repo, 'src/pages/index.astro');
+        const base = await fs.readFile(page, 'utf8');
+        await fs.writeFile(page, `${base}<p>A</p>\n`);
+        await post(url, '/internal/git/checkpoint', { summary: 'Inline edit (A)' });
+        await fs.writeFile(page, `${base}<p>A</p><p>B</p>\n`);
+        await post(url, '/internal/git/checkpoint', { summary: 'Inline edit (B)' });
+        // what the inline undo stack records after Ctrl+Z restores the file
+        await fs.writeFile(page, `${base}<p>A</p>\n`);
+        await post(url, '/internal/git/checkpoint', { summary: 'Undid: Inline edit (B)' });
+        await undoLast(url);
+        expect(await fs.readFile(page, 'utf8')).toBe(base);
+      } finally {
+        await runner.shutdown();
+      }
+    });
+  });
+
   it('WS: every frame carries a strictly increasing seq + the boot epoch; malformed frames get an error and the socket survives', async () => {
     const { runner, port, piCalls } = await makeRunner();
     const { ws, messages } = await connectWs(port);

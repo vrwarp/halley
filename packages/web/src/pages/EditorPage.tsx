@@ -699,9 +699,11 @@ export function EditorPage({
 
   const handleUndoLast = async () => {
     if (!session?.canEdit || checkpoints.length < 1) return;
-    const target = checkpoints[1]?.sha || session.baseSha;
-    if (!target) return;
-    await api.undoCheckpoint(sessionId, target);
+    const result = await api.undoLast(sessionId);
+    if (result.nothingToUndo) {
+      setSyncToast('Nothing left to undo.');
+      return;
+    }
     clearStaleFailedPublish();
     await loadSessionMeta();
     reloadPreview(true);

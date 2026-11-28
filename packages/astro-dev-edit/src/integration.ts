@@ -362,7 +362,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 sendJson(res, result.code, { error: result.error });
                 return;
               }
-              if (result.beforeSource !== result.afterSource) undoStack.push({
+              const undoId = undoStack.record({
                 relFile,
                 summary: `Inline edit in ${relFile}`,
                 beforeSource: result.beforeSource,
@@ -378,6 +378,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               }
               sendJson(res, 200, {
                 ok: true,
+                undoId,
                 updatedSource: result.updatedSource,
                 newHash: result.newHash,
                 newOuterHash: result.newOuterHash,
@@ -429,7 +430,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 sendJson(res, result.code, { error: result.error });
                 return;
               }
-              undoStack.push({
+              const undoId = undoStack.record({
                 relFile,
                 summary: result.summary,
                 beforeSource: result.beforeSource,
@@ -438,6 +439,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               options.onPatched?.({ file: relFile, loc: result.newLoc });
               sendJson(res, 200, {
                 ok: true,
+                undoId,
                 kind: result.kind,
                 summary: result.summary,
                 newLoc: result.newLoc,

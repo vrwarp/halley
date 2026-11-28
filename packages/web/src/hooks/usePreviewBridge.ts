@@ -162,6 +162,23 @@ export function usePreviewBridge({
     };
   }, [mode, session?.canEdit, persona, isMobile]);
 
+  // Ctrl/Cmd+Z pressed while keyboard focus is in the app chrome (not in a text field) still means
+  // "undo my last inline edit": the preview only hears the shortcut when focus is inside the iframe.
+  useEffect(() => {
+    if (!session?.canEdit || mode === 'browse') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      e.preventDefault();
+      postToPreview({ type: key === 'y' || e.shiftKey ? 'halley:redo' : 'halley:undo' });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode, session?.canEdit]);
+
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.source !== iframeRef.current?.contentWindow || e.origin !== window.location.origin) {

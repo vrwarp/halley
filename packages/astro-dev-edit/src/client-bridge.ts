@@ -506,12 +506,17 @@ export function buildClientBridgeScript(previewBase: string): string {
   }
 
   let toastTimer = null;
-  function showToast(msg, withUndo) {
+  // action: true / 'undo' offers Undo, 'redo' offers Redo (only while there is such a step on this page).
+  function showToast(msg, action) {
     toastMsg.textContent = String(msg || '').replace(/\\s+in\\s+(?:src|public)\\/\\S+/i, '');
-    toastEl.classList.toggle('has-undo', Boolean(withUndo && clientUndoStack.length > 0));
+    const act = action === 'redo' ? 'redo' : (action ? 'undo' : '');
+    const available = act === 'redo' ? clientRedoStack.length > 0 : (act === 'undo' && clientUndoStack.length > 0);
+    toastUndoBtn.setAttribute('data-act', act || 'undo');
+    toastUndoBtn.textContent = act === 'redo' ? 'Redo' : 'Undo';
+    toastEl.classList.toggle('has-undo', Boolean(available));
     toastEl.classList.add('visible');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('visible'), withUndo ? 4500 : 2200);
+    toastTimer = setTimeout(() => toastEl.classList.remove('visible'), act ? 4500 : 2200);
   }
 
   function syncPopoverTriggerStates() {
@@ -2052,64 +2057,123 @@ export function buildClientBridgeScript(previewBase: string): string {
   }
 
   function pushClientUndo(entry) {
+    // No id: the server recorded nothing for this save (no source change), so there is no step to pair.
+    if (!entry.id) return;
     clientUndoStack.push(entry);
     if (clientUndoStack.length > 40) clientUndoStack.shift();
     clientRedoStack.length = 0;
   }
 
-  async function performUndo() {
-    if (workspaceLocked || readOnly) return;
-    if (activeEl) await finishEditing(true);
+  function pageRendersFile(relFile) {
+    if (!relFile) return true;
+    let trimmed = String(relFile);
+    while (trimmed.startsWith('/')) trimmed = trimmed.slice(1);
+    const all = document.body ? document.body.querySelectorAll('*') : [];
+    for (let i = 0; i < all.length; i++) {
+      const m = metaOf(all[i]);
+      if (m && m.file && (m.file === trimmed || m.file.endsWith('/' + trimmed))) return true;
+    }
+    return false;
+  }
+
+  function reloadWithToast(msg) {
     try {
-      const res = await fetch(BASE + '/__editor/undo', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || 'Nothing to undo');
-        return;
-      }
-      const entry = clientUndoStack.pop();
-      if (entry) {
-        entry.undoDom();
-        clientRedoStack.push(entry);
-      }
-      invalidateInspectCache(data.relFile || undefined);
-      closePopovers();
-      if (selEl && !selEl.isConnected) {
-        selEl = null; selMeta = null; selInfo = null;
-      } else if (selEl && selMeta) {
-        selMeta = metaOf(selEl) || selMeta;
-        selInfo = await inspect(selMeta, { force: true });
-        renderToolbar();
-      }
-      layout();
-      showToast('Undid: ' + (data.summary || 'last edit'));
-      window.parent.postMessage({
-        type: 'halley:patch-saved',
-        file: data.relFile || '',
-        loc: '',
-        summary: 'Undid ' + (data.summary || 'edit'),
-      }, window.location.origin);
+      sessionStorage.setItem('__halley_scroll_y', String(window.scrollY));
+      sessionStorage.setItem('__halley_toast', String(msg || ''));
     } catch (err) {
-      console.warn('[halley-dev-edit] undo request failed', err);
-      showToast('Could not undo');
+      // Expected when storage is blocked (sandbox / privacy mode / quota): scroll and toast are not restored.
+      if (!(err instanceof DOMException)) console.warn('[halley-dev-edit] saving reload state failed', err);
+    }
+    window.location.reload();
+  }
+
+  // Runs one DOM undo/redo step and scrolls what it changed into view when that is off screen.
+  function runDomStep(step) {
+    let records = [];
+    const obs = typeof MutationObserver === 'function' ? new MutationObserver(() => {}) : null;
+    if (obs && document.body) {
+      obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    }
+    try {
+      step();
+    } finally {
+      if (obs) { records = obs.takeRecords(); obs.disconnect(); }
+    }
+    let target = null;
+    for (let i = 0; i < records.length && !target; i++) {
+      const r = records[i];
+      if (r.type === 'attributes' && String(r.attributeName || '').indexOf('data-astro-source') === 0) continue;
+      let node = r.type === 'childList' && r.addedNodes.length > 0 ? r.addedNodes[0] : r.target;
+      if (node && node.nodeType !== 1) node = node.parentElement;
+      if (node && node.isConnected && node !== host && !host.contains(node)) target = node;
+    }
+    if (!target || !target.getBoundingClientRect) return;
+    const rect = target.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      target.scrollIntoView({ block: 'center', behavior: 'auto' });
     }
   }
 
-  async function performRedo() {
+  // Undo/redo requests run strictly one after another so each DOM step pairs with its own server step.
+  let undoRedoChain = Promise.resolve();
+  function queueUndoRedo(direction) {
+    undoRedoChain = undoRedoChain
+      .then(() => applyUndoRedo(direction))
+      .catch((err) => console.warn('[halley-dev-edit] ' + direction + ' failed', err));
+    return undoRedoChain;
+  }
+  function performUndo() { return queueUndoRedo('undo'); }
+  function performRedo() { return queueUndoRedo('redo'); }
+
+  async function applyUndoRedo(direction) {
     if (workspaceLocked || readOnly) return;
     if (activeEl) await finishEditing(true);
+    const isUndo = direction === 'undo';
+    const from = isUndo ? clientUndoStack : clientRedoStack;
+    const to = isUndo ? clientRedoStack : clientUndoStack;
     try {
-      const res = await fetch(BASE + '/__editor/redo', { method: 'POST' });
+      const res = await fetch(BASE + (isUndo ? '/__editor/undo' : '/__editor/redo'), { method: 'POST' });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || 'Nothing to redo');
+        const message = data.error || (isUndo ? 'Nothing to undo' : 'Nothing to redo');
+        if (res.status === 404 && from.length > 0) {
+          // The server has no such step although this page remembers one: its history was consumed
+          // elsewhere (another tab or device), so what is on screen may be stale.
+          clientUndoStack.length = 0;
+          clientRedoStack.length = 0;
+          reloadWithToast(message);
+          return;
+        }
+        showToast(message);
         return;
       }
-      const entry = clientRedoStack.pop();
-      if (entry) {
-        entry.redoDom();
-        clientUndoStack.push(entry);
+      const label = (isUndo ? 'Undid: ' : 'Redid: ') + (data.summary || 'edit');
+      const notifyParent = () => {
+        window.parent.postMessage({
+          type: 'halley:patch-saved',
+          file: data.relFile || '',
+          loc: '',
+          summary: (isUndo ? 'Undid ' : 'Redid ') + (data.summary || 'edit'),
+        }, window.location.origin);
+      };
+      const entry = from[from.length - 1];
+      if (!entry || entry.id !== data.id) {
+        // The server restored a step this page holds no DOM step for: it was made before a reload,
+        // on another page, or in another tab. Never pop an unrelated local step for it.
+        clientUndoStack.length = 0;
+        clientRedoStack.length = 0;
+        invalidateInspectCache(data.relFile || undefined);
+        notifyParent();
+        if (pageRendersFile(data.relFile)) {
+          reloadWithToast(label);
+          return;
+        }
+        showToast(label + ' (on another page)');
+        return;
       }
+      from.pop();
+      runDomStep(isUndo ? entry.undoDom : entry.redoDom);
+      to.push(entry);
       invalidateInspectCache(data.relFile || undefined);
       closePopovers();
       if (selEl && !selEl.isConnected) {
@@ -2120,16 +2184,11 @@ export function buildClientBridgeScript(previewBase: string): string {
         renderToolbar();
       }
       layout();
-      showToast('Redid: ' + (data.summary || 'edit'), true);
-      window.parent.postMessage({
-        type: 'halley:patch-saved',
-        file: data.relFile || '',
-        loc: '',
-        summary: 'Redid ' + (data.summary || 'edit'),
-      }, window.location.origin);
+      showToast(label, isUndo ? 'redo' : 'undo');
+      notifyParent();
     } catch (err) {
-      console.warn('[halley-dev-edit] redo request failed', err);
-      showToast('Could not redo');
+      console.warn('[halley-dev-edit] ' + direction + ' request failed', err);
+      showToast(isUndo ? 'Could not undo' : 'Could not redo');
     }
   }
 
@@ -2197,6 +2256,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         }
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
+          id: data.undoId,
           summary: data.summary,
           undoDom: () => {
             for (let i = 0; i < prevAttrs.length; i++) {
@@ -2229,6 +2289,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         }
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
+          id: data.undoId,
           summary: data.summary,
           undoDom: () => {
             for (let i = 0; i < prevAttrs.length; i++) {
@@ -2260,6 +2321,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         }
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
+          id: data.undoId,
           summary: data.summary,
           undoDom: () => {
             for (let i = 0; i < prevAttrs.length; i++) {
@@ -2290,6 +2352,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         remapSubtreeByLocMap(clone, file, data.prevSubtreeLocs, data.subtreeLocs || [data.newLoc]);
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
+          id: data.undoId,
           summary: data.summary,
           undoDom: () => {
             if (clone.parentNode) clone.parentNode.removeChild(clone);
@@ -2308,6 +2371,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         shiftSourceMapLines(file, Number(data.topLineDelta || 0), Number(data.afterLine || 0), Number(data.afterLineDelta || 0), Number(data.sameLineEndCol || 0), Number(data.sameLineByteDelta || 0));
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
+          id: data.undoId,
           summary: data.summary,
           undoDom: () => {
             if (parent) parent.insertBefore(el, nextSib);
@@ -2336,6 +2400,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           }
           const afterLocs = snapshotFileLocs(file);
           pushClientUndo({
+            id: data.undoId,
             summary: data.summary,
             undoDom: () => {
               if (mutation.direction === 'up') parent.insertBefore(sib, el);
@@ -2366,6 +2431,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           await refreshStylesheets(file);
           const afterLocs = snapshotFileLocs(file);
           pushClientUndo({
+            id: data.undoId,
             summary: data.summary,
             undoDom: () => {
               if (inserted.parentNode) inserted.parentNode.removeChild(inserted);
@@ -2650,7 +2716,8 @@ export function buildClientBridgeScript(previewBase: string): string {
   toastUndoBtn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    void performUndo();
+    if (toastUndoBtn.getAttribute('data-act') === 'redo') void performRedo();
+    else void performUndo();
   });
 
   shadow.querySelector('.fmt').addEventListener('click', (e) => {
@@ -2902,6 +2969,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       }
       const afterLocs = snapshotFileLocs(meta.file);
       pushClientUndo({
+        id: data.undoId,
         summary: 'Edited ' + meta.file,
         undoDom: () => {
           for (let i = 0; i < peerPrevHtmls.length; i++) {
@@ -3021,16 +3089,14 @@ export function buildClientBridgeScript(previewBase: string): string {
       return;
     }
 
-    // Global Edit Mode Undo/Redo when not actively typing inside contentEditable or an input
-    if (!activeEl && !shadow.activeElement && mod && k === 'z') {
+    // Global Edit Mode Undo/Redo. Also while a text edit is open but still untouched: clicking the
+    // next piece of text saves the previous edit and opens a new one, and the browser's own undo
+    // history is empty there, so Ctrl+Z would otherwise do nothing.
+    const untouchedEdit = Boolean(activeEl) && activeEl.innerHTML === originalHtml;
+    if ((!activeEl || untouchedEdit) && !shadow.activeElement && mod && (k === 'z' || k === 'y')) {
       e.preventDefault();
-      if (e.shiftKey) void performRedo();
+      if (k === 'y' || e.shiftKey) void performRedo();
       else void performUndo();
-      return;
-    }
-    if (!activeEl && !shadow.activeElement && mod && k === 'y') {
-      e.preventDefault();
-      void performRedo();
       return;
     }
 
@@ -3126,6 +3192,12 @@ export function buildClientBridgeScript(previewBase: string): string {
       if (statusEl && typeof msg.message === 'string' && msg.message.trim()) {
         statusEl.textContent = msg.message;
       }
+    } else if (msg.type === 'halley:undo' || msg.type === 'halley:redo') {
+      // Ctrl/Cmd+Z pressed while keyboard focus was in the host app rather than in this frame.
+      if (mode !== 'edit') return;
+      if (activeEl && activeEl.innerHTML !== originalHtml) return;
+      if (msg.type === 'halley:redo') void performRedo();
+      else void performUndo();
     } else if (msg.type === 'halley:reload') {
       if (activeEl && !msg.force) return;
       try {
@@ -3153,6 +3225,16 @@ export function buildClientBridgeScript(previewBase: string): string {
   } catch (err) {
     // Expected when storage is blocked (sandbox / privacy mode): nothing to restore.
     if (!(err instanceof DOMException)) console.warn('[halley-dev-edit] restoring scroll position failed', err);
+  }
+  try {
+    const pendingToast = sessionStorage.getItem('__halley_toast');
+    if (pendingToast !== null) {
+      sessionStorage.removeItem('__halley_toast');
+      if (pendingToast) showToast(pendingToast);
+    }
+  } catch (err) {
+    // Expected when storage is blocked (sandbox / privacy mode): nothing to show.
+    if (!(err instanceof DOMException)) console.warn('[halley-dev-edit] restoring toast failed', err);
   }
   window.parent.postMessage({ type: 'halley:ready', route: currentRoute() }, '*');
 })();
