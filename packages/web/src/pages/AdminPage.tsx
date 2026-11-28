@@ -2,6 +2,7 @@ import type { AllowlistEntryDto, EditorSessionDto } from '@halley/shared';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
 
 interface Props {
@@ -208,51 +209,18 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
         </section>
 
         {/* All Sessions */}
-        <section className="rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:p-6">
-          <h2 className="text-base font-semibold text-stone-900">All Sessions ({sessions.length})</h2>
-          <div className="mt-4 divide-y divide-stone-100 rounded-xl border border-stone-200">
-            {sessions.map((s) => (
-              <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                <div className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => onOpenSession(s.id)}
-                    className="text-left font-medium text-stone-900 hover:text-amber-700"
-                  >
-                    {s.title}
-                  </button>
-                  <p className="text-xs text-stone-500 break-all">
-                    {s.ownerName} · {s.status} · {s.workingBranch}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {s.status === 'running' && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api.sleepSession(s.id);
-                        await load();
-                      }}
-                      className="min-h-[36px] rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
-                    >
-                      Sleep
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await api.deleteSession(s.id);
-                      await load();
-                    }}
-                    className="flex h-9 w-9 items-center justify-center rounded text-stone-400 hover:bg-stone-100 hover:text-red-600"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+        <AdminSessionsPanel
+          sessions={sessions}
+          onOpenSession={onOpenSession}
+          onSleepSession={async (id) => {
+            await api.sleepSession(id);
+            await load();
+          }}
+          onDeleteSession={async (id) => {
+            await api.deleteSession(id);
+            await load();
+          }}
+        />
       </main>
     </div>
   );
