@@ -1082,8 +1082,8 @@ export async function runAllVerificationChecks(
   const state = getRepoState(repoRoot);
 
   // Retry loop handles the rare race where a coalesced speculative run gets
-  // preempted right before promotion completes.
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // preempted right before promotion completes (or is still queued without a lease).
+  for (let attempt = 0; attempt < 3; attempt++) {
     const treeSha = await computeWorkingTreeKey(repoRoot);
 
     if (treeSha && !lockOpts?.bypassCache) {
@@ -1104,6 +1104,13 @@ export async function runAllVerificationChecks(
       // Same-tree coalescing
       if (treeSha && existing.treeSha === treeSha && !existing.abortController.signal.aborted) {
         if (existing.priority === 'speculative' && priority === 'foreground') {
+          if (existing.supervisorUrl && !existing.leaseId) {
+            // Speculative run hasn't acquired a lease yet (e.g. deferred behind screenshot capture):
+            // abort the unstarted queue entry and acquire a true foreground lease immediately.
+            existing.abortController.abort();
+            await existing.promise.catch((e) => ignoreExpected(e, 'verify: aborted unleased speculative run'));
+            continue;
+          }
           if (existing.leaseId && existing.supervisorUrl) {
             const promoted = await promoteSupervisorBuildLock(
               existing.supervisorUrl,

@@ -1128,13 +1128,14 @@ describe('createRunner (dependency-injected runner)', () => {
         body: JSON.stringify({ baseBranch: 'main', kind: 'sync', autoSyncOnly: true, skipFetch: true }),
       });
       expect(sync2.status).toBe(200);
+      const sync2Data = (await sync2.json()) as { review?: { preSyncSha?: string } };
       expect(astroOps).toEqual(['restart']);
 
       // 3) /internal/sync/undo reverting an astro.config.mjs sync ALSO reconciles & restarts astro dev!
       const undoSyncRes = await fetch(`${url}/internal/sync/undo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ targetSha: sync2Data.review?.preSyncSha }),
       });
       expect(undoSyncRes.status).toBe(200);
       expect(astroOps).toEqual(['restart', 'restart']);

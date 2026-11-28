@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, it } from 'vitest';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(path.resolve('packages/control-plane/package.json'));
@@ -1018,7 +1018,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     await browser?.close();
   });
 
-  it('signs in, creates unlisted page, edits inline, runs multi-page Pi turns, checks, and publishes via fake GitHub', async () => {
+  it('signs in, creates unlisted page, edits inline, runs multi-page Pi turns, checks, and publishes via fake GitHub', async ({ expect }) => {
     const stack = await startStack('main-flow');
     const { baseUrl, fakeGitHub } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1164,7 +1164,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('supports phone-sized (390x844, touch) editor: 2-step tap-to-edit, Ask Halley compact card, and auto-loaded mobile publish screenshots', async () => {
+  it('supports phone-sized (390x844, touch) editor: 2-step tap-to-edit, Ask Halley compact card, and auto-loaded mobile publish screenshots', async ({ expect }) => {
     const stack = await startStack('mobile');
     const { baseUrl } = stack;
     const shotsDir = process.env.HALLEY_CAPTURE_MOBILE_SHOTS_DIR;
@@ -1306,7 +1306,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('shows confirmation dialog explaining Branch off and navigates to the new instance from Editor and Dashboard', async () => {
+  it('shows confirmation dialog explaining Branch off and navigates to the new instance from Editor and Dashboard', async ({ expect }) => {
     const stack = await startStack('branch-off');
     const { baseUrl } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1377,7 +1377,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('isolates two concurrent preview tabs via Service Worker, completes durable background publish, and syncs second session from advanced main', async () => {
+  it('isolates two concurrent preview tabs via Service Worker, completes durable background publish, and syncs second session from advanced main', async ({ expect }) => {
     const stack = await startStack('two-tabs');
     const { baseUrl } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1458,7 +1458,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('reconciles stale sessions after abrupt restart, auto-syncs package.json scripts without killing astro or duplicating banners, and recovers preview across astro.config restarts', async () => {
+  it('reconciles stale sessions after abrupt restart, auto-syncs package.json scripts without killing astro or duplicating banners, and recovers preview across astro.config restarts', async ({ expect }) => {
     const stack = await startStack('restart-sync-recovery');
     const { repoDir } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });

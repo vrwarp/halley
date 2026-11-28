@@ -328,6 +328,42 @@ describe('verification tree-SHA cache, coalescing, preemption & .astro retention
     expect(runs).toHaveLength(1);
   });
 
+  it('does not stall foreground Publish behind an unleased speculative build deferred by screenshot capture', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-vdefer-'));
+    const mockLock = await startMockBuildLockServer();
+    const restoreClock = configureVerification(tmp, { clock: new ManualClock() });
+    cleanups.push(async () => {
+      restoreClock();
+      clearVerificationCache(tmp);
+      await mockLock.close();
+      await fs.rm(tmp, { recursive: true, force: true });
+    });
+
+    await initTempAstroRepo(tmp, 'echo deferred-ok');
+
+    // Simulate PublishModal screenshot capture deferring speculative builds for 60s
+    mockLock.queue.deferSpeculativeFor(60_000);
+
+    const queued = nextEvent();
+    const specPromise = runSpeculativeVerification(tmp, {
+      supervisorUrl: mockLock.url,
+      sessionId: 'sess-defer',
+      onQueued: () => queued.fire(),
+    });
+    await queued.promise; // speculative run is queued WITHOUT a leaseId
+
+    // Foreground Publish must abort the unleased speculative queue item and run immediately (< 5s, not 60s!)
+    const start = Date.now();
+    const fgResult = await runAllVerificationChecks(tmp, {
+      supervisorUrl: mockLock.url,
+      sessionId: 'sess-defer',
+      priority: 'foreground',
+    });
+    expect(fgResult.allPassed).toBe(true);
+    expect(Date.now() - start).toBeLessThan(5_000);
+    expect(await specPromise).toBeNull();
+  });
+
   it('aborts a stale speculative build on edit invalidation without caching it, and preempts across sessions when another editor publishes', async () => {
     const tmpA = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-vpreempt-a-'));
     const tmpB = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-vpreempt-b-'));

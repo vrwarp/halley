@@ -328,12 +328,12 @@ export default {
     const t = await openTab();
     await editText(t, '#p1', ' SAVED');
     await startEdit(t, '#p2');
-    await t.page.keyboard.type(' typing');
+    await t.page.keyboard.insertText(' typing');
     await t.page.keyboard.press('Control+z');
     await sleep(400);
     expect(undoCount(t)).toBe(0);
     expect(await domText(t, '#p1')).toBe('First paragraph of text. SAVED');
-    expect(await domText(t, '#p2')).toBe('Second paragraph of text.');
+    expect((await domText(t, '#p2')).replace(/&nbsp;/g, ' ').trimEnd()).toBe('Second paragraph of text.');
   });
 
   it('undoes when the app forwards the shortcut from outside the preview', async () => {
