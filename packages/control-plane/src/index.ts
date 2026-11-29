@@ -34,6 +34,7 @@ import { register as registerAdmin } from './routes/admin.js';
 import { register as registerStatic } from './static.js';
 import { register as registerWs } from './ws-bridge.js';
 import { type ControlPlaneContext, type Env } from './control-plane-context.js';
+import { PublishSnapshotService } from './publish-snapshots.js';
 
 export function createControlPlane(
   config: HalleyConfig,
@@ -145,6 +146,16 @@ export function createControlPlane(
       clock,
     });
 
+  const publishSnapshots = new PublishSnapshotService({
+    config,
+    db,
+    driver,
+    screenshotService,
+    runnerFetch,
+    clock,
+  });
+  publishService.setPublishSnapshots(publishSnapshots);
+
   const app = new Hono<Env>();
 
   // Correlation id + access log. The id lives in AsyncLocalStorage, so every log line written while
@@ -247,6 +258,7 @@ export function createControlPlane(
     publishService,
     optimizeService,
     screenshotService,
+    publishSnapshots,
     googleResources,
     requireSessionEdit,
     dismissedMergeReviews,

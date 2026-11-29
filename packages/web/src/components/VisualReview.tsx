@@ -20,7 +20,7 @@ import {
   Smartphone,
   ZoomIn,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import { ImageLightbox } from './ImageLightbox.js';
 
 interface Props {
@@ -42,7 +42,38 @@ interface Props {
   screenshotViewport?: 'mobile' | 'desktop';
   onSelectScreenshotViewport?: (vp: 'mobile' | 'desktop') => void;
   screenshotsEnabled?: boolean;
+  /** Overrides the Live/Draft wording (e.g. Before/After for a published archive). */
+  labels?: ReviewLabels;
+  /** Hides the per-file "What changed" list (e.g. when only stored screenshots exist). */
+  hideChangeCards?: boolean;
 }
+
+export interface ReviewLabels {
+  heading: string;
+  live: string;
+  draft: string;
+  liveAsOf: (timestamp: string) => string;
+  draftOnly: string;
+}
+
+const DEFAULT_LABELS: ReviewLabels = {
+  heading: 'Live vs Draft',
+  live: 'Live',
+  draft: 'Draft',
+  liveAsOf: (t) => `Live as of ${t}`,
+  draftOnly: 'Draft preview',
+};
+
+/** Wording for a published archive: the screenshots were taken just before the change went live. */
+export const ARCHIVE_REVIEW_LABELS: ReviewLabels = {
+  heading: 'Before vs After',
+  live: 'Before',
+  draft: 'After',
+  liveAsOf: (t) => `Captured ${t}`,
+  draftOnly: 'After (no before capture)',
+};
+
+const ReviewLabelsContext = createContext<ReviewLabels>(DEFAULT_LABELS);
 
 function UnchangedDivider({ px, label }: { px: number; label?: string }) {
   if (px <= 0) return null;
@@ -76,7 +107,10 @@ export function VisualReview({
   screenshotViewport = 'desktop',
   onSelectScreenshotViewport,
   screenshotsEnabled = false,
+  labels = DEFAULT_LABELS,
+  hideChangeCards = false,
 }: Props) {
+  const L = labels;
   const [expandedDiff, setExpandedDiff] = useState<Record<string, boolean>>({});
   const [showAllCode, setShowAllCode] = useState(defaultShowTechnical);
   const [fullModeByRoute, setFullModeByRoute] = useState<Record<string, boolean>>({});
@@ -107,12 +141,13 @@ export function VisualReview({
   };
 
   return (
+    <ReviewLabelsContext.Provider value={L}>
     <div className="space-y-5">
       {/* Layer 1: Live vs Draft visual page comparison */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-            Live vs Draft
+            {L.heading}
           </h4>
 
           {showViewportToggle ? (
@@ -229,7 +264,7 @@ export function VisualReview({
                     </span>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-stone-500">
-                        {hasLive ? `Live as of ${activePage.liveTimestamp}` : 'Draft preview'}
+                        {hasLive ? L.liveAsOf(activePage.liveTimestamp) : L.draftOnly}
                       </span>
                       {canToggleFull && (
                         <div className="inline-flex rounded-md border border-stone-200 bg-white p-0.5 text-[10px]">
@@ -317,13 +352,13 @@ export function VisualReview({
                                       : side === 'live'
                                         ? {
                                             src: hunk.liveScreenshotDataUrl!,
-                                            alt: `Live ${activePage.route}`,
-                                            title: `Live · ${activePage.route} (${screenshotViewport})`,
+                                            alt: `${L.live} ${activePage.route}`,
+                                            title: `${L.live} · ${activePage.route} (${screenshotViewport})`,
                                           }
                                         : {
                                             src: hunk.draftScreenshotDataUrl,
-                                            alt: `Draft ${activePage.route}`,
-                                            title: `Draft · ${activePage.route} (${screenshotViewport})`,
+                                            alt: `${L.draft} ${activePage.route}`,
+                                            title: `${L.draft} · ${activePage.route} (${screenshotViewport})`,
                                           },
                                   )
                                 }
@@ -341,15 +376,15 @@ export function VisualReview({
                                   onClick={() =>
                                     setLightbox({
                                       src: hunk.draftScreenshotDataUrl,
-                                      alt: `Draft ${activePage.route}`,
-                                      title: `Draft · ${activePage.route} (${screenshotViewport})`,
+                                      alt: `${L.draft} ${activePage.route}`,
+                                      title: `${L.draft} · ${activePage.route} (${screenshotViewport})`,
                                     })
                                   }
                                   className="relative block w-full overflow-hidden rounded-lg border border-stone-200 bg-white text-left focus:outline-none focus:ring-2 focus:ring-amber-500"
                                 >
                                   <img
                                     src={hunk.draftScreenshotDataUrl}
-                                    alt={`Draft ${activePage.route}`}
+                                    alt={`${L.draft} ${activePage.route}`}
                                     className="w-full block"
                                   />
                                 </button>
@@ -389,13 +424,13 @@ export function VisualReview({
                               : side === 'live'
                                 ? {
                                     src: liveUrl,
-                                    alt: `Live ${activePage.route}`,
-                                    title: `Live · ${activePage.route} (${screenshotViewport})`,
+                                    alt: `${L.live} ${activePage.route}`,
+                                    title: `${L.live} · ${activePage.route} (${screenshotViewport})`,
                                   }
                                 : {
                                     src: draftUrl,
-                                    alt: `Draft ${activePage.route}`,
-                                    title: `Draft · ${activePage.route} (${screenshotViewport})`,
+                                    alt: `${L.draft} ${activePage.route}`,
+                                    title: `${L.draft} · ${activePage.route} (${screenshotViewport})`,
                                   },
                           )
                         }
@@ -417,15 +452,15 @@ export function VisualReview({
                           onClick={() =>
                             setLightbox({
                               src: draftUrl,
-                              alt: `Draft ${activePage.route}`,
-                              title: `Draft · ${activePage.route} (${screenshotViewport})`,
+                              alt: `${L.draft} ${activePage.route}`,
+                              title: `${L.draft} · ${activePage.route} (${screenshotViewport})`,
                             })
                           }
                           className="relative block w-full overflow-hidden rounded-lg border border-stone-200 bg-white text-left focus:outline-none focus:ring-2 focus:ring-amber-500"
                         >
                           <img
                             src={draftUrl}
-                            alt={`Draft ${activePage.route}`}
+                            alt={`${L.draft} ${activePage.route}`}
                             className="w-full block"
                           />
                         </button>
@@ -444,6 +479,7 @@ export function VisualReview({
       </div>
 
       {/* Layer 2: Plain-language Change Cards */}
+      {!hideChangeCards && (
       <div>
         <div className="mb-2 flex items-center justify-between">
           <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
@@ -576,8 +612,8 @@ export function VisualReview({
                         <thead className="bg-stone-50 text-stone-500">
                           <tr>
                             <th className="px-2.5 py-1.5 font-medium">Field</th>
-                            <th className="px-2.5 py-1.5 font-medium">Live</th>
-                            <th className="px-2.5 py-1.5 font-medium">Draft</th>
+                            <th className="px-2.5 py-1.5 font-medium">{L.live}</th>
+                            <th className="px-2.5 py-1.5 font-medium">{L.draft}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100">
@@ -611,6 +647,7 @@ export function VisualReview({
           </div>
         )}
       </div>
+      )}
 
       {lightbox && (
         <ImageLightbox
@@ -622,6 +659,7 @@ export function VisualReview({
         />
       )}
     </div>
+    </ReviewLabelsContext.Provider>
   );
 }
 
@@ -643,6 +681,7 @@ function BeforeAfterWipe({
   route,
   onZoom,
 }: BeforeAfterWipeProps) {
+  const L = useContext(ReviewLabelsContext);
   const [splitPct, setSplitPct] = useState(50);
   const [showDiff, setShowDiff] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -673,7 +712,7 @@ function BeforeAfterWipe({
                 : 'text-stone-500 hover:bg-stone-200/70 hover:text-stone-900'
             }`}
           >
-            Live
+            {L.live}
           </button>
           <button
             type="button"
@@ -701,7 +740,7 @@ function BeforeAfterWipe({
                 : 'text-stone-500 hover:bg-stone-200/70 hover:text-stone-900'
             }`}
           >
-            Draft
+            {L.draft}
           </button>
           {canShowDiff && (
             <button
@@ -734,7 +773,7 @@ function BeforeAfterWipe({
           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-stone-500 hover:bg-stone-200/70 hover:text-stone-900"
         >
           <ZoomIn className="h-3 w-3" />
-          Zoom {showDiff && diffUrl ? 'Diff' : splitPct > 50 ? 'Live' : 'Draft'}
+          Zoom {showDiff && diffUrl ? 'Diff' : splitPct > 50 ? L.live : L.draft}
         </button>
       </div>
 
@@ -766,11 +805,11 @@ function BeforeAfterWipe({
           ref={stageRef}
           role="slider"
           tabIndex={0}
-          aria-label={`Compare Live and Draft screenshots for ${route}`}
+          aria-label={`Compare ${L.live} and ${L.draft} screenshots for ${route}`}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(splitPct)}
-          aria-valuetext={`${Math.round(splitPct)}% Live, ${Math.round(100 - splitPct)}% Draft`}
+          aria-valuetext={`${Math.round(splitPct)}% ${L.live}, ${Math.round(100 - splitPct)}% ${L.draft}`}
           onPointerDown={(e) => {
             draggingRef.current = true;
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -812,7 +851,7 @@ function BeforeAfterWipe({
             {/* Base layer: Draft screenshot */}
             <img
               src={draftUrl}
-              alt={`Draft ${route}`}
+              alt={`${L.draft} ${route}`}
               draggable={false}
               className="block w-full pointer-events-none"
             />
@@ -824,7 +863,7 @@ function BeforeAfterWipe({
             >
               <img
                 src={liveUrl}
-                alt={`Live ${route}`}
+                alt={`${L.live} ${route}`}
                 draggable={false}
                 className="block w-full"
               />
@@ -845,14 +884,14 @@ function BeforeAfterWipe({
                   splitPct < 14 ? 'opacity-0' : 'opacity-100'
                 }`}
               >
-                Live
+                {L.live}
               </span>
               <span
                 className={`rounded-full bg-amber-600/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm backdrop-blur-sm transition-opacity ${
                   splitPct > 86 ? 'opacity-0' : 'opacity-100'
                 }`}
               >
-                Draft
+                {L.draft}
               </span>
             </div>
           </div>

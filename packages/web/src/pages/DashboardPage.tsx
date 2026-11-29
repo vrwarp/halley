@@ -2,6 +2,7 @@ import type { EditorSessionDto, LiveHistoryEntryDto, SpendStatusDto, UserDto } f
 import {
   CheckCircle2,
   Copy,
+  Eye,
   GitBranch,
   GitCommitHorizontal,
   History,
@@ -528,14 +529,15 @@ export function DashboardPage({
                           <SessionLink
                             sessionId={entry.sessionId}
                             onOpen={() => onOpenSession(entry.sessionId!)}
-                            className="rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                            className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-stone-800"
                           >
+                            <Eye className="h-3 w-3" />
                             View archive
                           </SessionLink>
                           <button
                             type="button"
                             onClick={() => void handleDuplicate(entry.sessionId!)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-stone-800"
+                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
                           >
                             <Copy className="h-3 w-3" />
                             Continue editing

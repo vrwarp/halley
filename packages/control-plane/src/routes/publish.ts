@@ -102,6 +102,12 @@ export interface PublishServiceDeps {
   fetch?: FetchFn;
 }
 
+/** Records before/after screenshots of a publication (see PublishSnapshotService). */
+export interface PublishSnapshotHooks {
+  start(sessionId: string): void;
+  waitFor(sessionId: string, timeoutMs: number): Promise<void>;
+}
+
 /** Thrown when the commit that would be pushed is not exactly the one the checks verified. */
 export class UnverifiedHeadError extends Error {
   constructor(message: string) {
@@ -139,6 +145,13 @@ export class PublishService {
       );
     }
     this.deployPollOptions = merged;
+  }
+
+  private snapshots: PublishSnapshotHooks | null = null;
+
+  /** Wires the publication screenshot recorder (created after this service). */
+  setPublishSnapshots(snapshots: PublishSnapshotHooks): void {
+    this.snapshots = snapshots;
   }
 
   /** Aborted by shutdown(): CI/deploy poll loops exit at their next step without changing state. */
@@ -1065,6 +1078,9 @@ export class PublishService {
         step: 'pushing_pr',
       });
       this.setState(session.id, 'pushing_pr');
+      // Checks passed and the live site has not changed yet: record before/after screenshots
+      // for the archive view (best effort, in the background).
+      this.snapshots?.start(session.id);
       if (!ghToken && !this.config.devLocalRepo) {
         throw new Error('GitHub credentials are not configured for pushing');
       }
@@ -1534,6 +1550,8 @@ export class PublishService {
         timeoutMs: 10_000,
       }).catch((err) => ignore(err, 'publish: setting workspace read-only failed', { sessionId }));
     }
+    // The snapshot renders the draft from this workspace: let it finish before stopping it
+    await this.snapshots?.waitFor(sessionId, 120_000);
     const updated = this.db.getSession(sessionId);
     if (updated) {
       await this.driver

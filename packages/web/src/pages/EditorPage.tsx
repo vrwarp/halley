@@ -47,6 +47,7 @@ import { usePreviewBridge } from '../hooks/usePreviewBridge.js';
 import { useSessionMeta } from '../hooks/useSessionMeta.js';
 import { useTranscript } from '../hooks/useTranscript.js';
 import { flyToChip } from '../components/attachFlight.js';
+import { ArchiveChangesView } from '../components/ArchiveChangesView.js';
 import { BranchOffModal } from '../components/BranchOffModal.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
 import { ConflictCards } from '../components/ConflictCards.js';
@@ -175,6 +176,11 @@ export function EditorPage({
   const [mobileSheet, setMobileSheet] = useState<
     null | 'history' | 'review' | 'pages' | 'menu' | 'checkpoints'
   >(null);
+  /** Published archives open on their before/after screenshots; this switches to the live preview. */
+  const [browsingArchive, setBrowsingArchive] = useState(false);
+  useEffect(() => {
+    setBrowsingArchive(false);
+  }, [sessionId]);
   const [showUndoPubModal, setShowUndoPubModal] = useState(false);
   const [undoPubReason, setUndoPubReason] = useState('');
   const [undoPubBusy, setUndoPubBusy] = useState(false);
@@ -356,6 +362,7 @@ export function EditorPage({
     if (!undoPubBusy) setShowUndoPubModal(false);
   });
   useBackDismiss(showHistory && 'version-history', () => setShowHistory(false));
+  useBackDismiss(browsingArchive && 'archive-browse', () => setBrowsingArchive(false));
   useBackDismiss(showPageSwitcher && 'page-switcher', () => setShowPageSwitcher(false));
 
   // Desktop keyboard shortcuts: E enters Edit mode, Esc returns to Browse mode
@@ -1296,6 +1303,15 @@ export function EditorPage({
             Deploying…
           </button>
         ) : session.status === 'published' || session.status === 'merged' ? (
+          <>
+          <button
+            type="button"
+            onClick={() => setBrowsingArchive(false)}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-800"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            Changes
+          </button>
           <button
             type="button"
             onClick={async () => {
@@ -1306,6 +1322,7 @@ export function EditorPage({
           >
             Continue
           </button>
+          </>
         ) : null}
 
         <button
@@ -1358,11 +1375,19 @@ export function EditorPage({
             <>
               <button
                 type="button"
+                onClick={() => setBrowsingArchive(false)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                What changed
+              </button>
+              <button
+                type="button"
                 onClick={async () => {
                   const { session: cont } = await api.duplicateSession(session.id);
                   onOpenSession(cont.id);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50"
               >
                 <Copy className="h-3.5 w-3.5" />
                 Continue editing
@@ -3063,6 +3088,27 @@ export function EditorPage({
             </div>
           )}
         </MobileFullSheet>
+      )}
+
+      {(session.status === 'published' || session.status === 'merged') && !browsingArchive && (
+        <ArchiveChangesView
+          session={session}
+          isMobile={isMobile}
+          onBack={onBack}
+          onBrowse={() => setBrowsingArchive(true)}
+          onContinueEditing={async () => {
+            const { session: cont } = await api.duplicateSession(session.id);
+            onOpenSession(cont.id);
+          }}
+          onUndo={
+            session.mergedSha
+              ? () => {
+                  setUndoPubReason('');
+                  setShowUndoPubModal(true);
+                }
+              : undefined
+          }
+        />
       )}
 
       {showUndoPubModal && (

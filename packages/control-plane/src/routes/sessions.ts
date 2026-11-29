@@ -30,6 +30,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     enrichSessionDto,
     publishService,
     screenshotService,
+    publishSnapshots,
   } = ctx;
   // Sessions
   app.get('/api/sessions', auth.requireAuth, async (c) => {
@@ -695,6 +696,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
       );
     }
     db.deleteSession(s.id);
+    void publishSnapshots
+      .remove(s.id)
+      .catch((err) => ignore(err, 'deleting session: removing publish snapshot failed', { sessionId: s.id }));
     for (const ws of browserWsBySession.get(s.id) ?? []) ws.close(1000, 'Session deleted');
     browserWsBySession.delete(s.id);
     return c.json({ ok: true });

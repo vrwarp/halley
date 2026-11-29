@@ -763,6 +763,15 @@ export interface VisualDiffPageDto {
   liveTimestamp: string;
 }
 
+/** Before/after screenshots recorded while a session was being published (archive view). */
+export interface PublishSnapshotDto {
+  version: 1;
+  capturedAt: string;
+  routes: string[];
+  baseSha: string | null;
+  pages: { desktop: VisualDiffPageDto[]; mobile: VisualDiffPageDto[] };
+}
+
 export interface LiveHistoryEntryDto {
   id: string;
   source: 'halley' | 'github';
