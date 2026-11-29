@@ -459,12 +459,24 @@ export function isAllowedWsOrigin(req: http.IncomingMessage, publicUrl?: string)
   }
 }
 
+/** Thrown internally when a cold workspace is still booting after the short response wait. */
+class PreviewStillStartingError extends Error {
+  constructor() {
+    super('Preview workspace is still starting');
+  }
+}
+
+/** How long a page load waits for a cold workspace before getting the starting page instead. */
+export const COLD_BOOT_RESPONSE_WAIT_MS = 4_000;
+
 export function createPreviewProxy(
   auth: AuthService,
   db: ControlPlaneDb,
   driver: WorkspaceDriver,
   publicUrl?: string,
+  opts: { coldBootResponseWaitMs?: number } = {},
 ) {
+  const coldBootResponseWaitMs = opts.coldBootResponseWaitMs ?? COLD_BOOT_RESPONSE_WAIT_MS;
   const proxyHttpRequest = async (
     c: Context,
     sessionId: string,
@@ -507,11 +519,40 @@ export function createPreviewProxy(
       return c.json({ error: 'Read-only preview' }, 403);
     }
 
+    // A cold workspace (e.g. a published/merged archive whose container was reaped, or an
+    // LRU-evicted draft) can take a minute or more to boot. Holding a top-level navigation open
+    // that long leaves the preview iframe blank, so for page loads and the starting page's own
+    // health poll we only wait briefly, then answer with the self-reloading starting page while
+    // the (deduplicated) boot continues in the background.
+    const acceptHeader = c.req.header('accept') || '';
+    const isRead = c.req.method === 'GET' || c.req.method === 'HEAD';
+    const answerEarlyIfCold =
+      isRead && (acceptHeader.includes('text/html') || editorAction === '/__editor/health');
+
     let endpoint;
     try {
-      endpoint = await driver.ensureRunning(session);
+      const boot = driver.ensureRunning(session);
+      if (answerEarlyIfCold) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const outcome = await Promise.race([
+          boot.then((ep) => ({ ep })),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), coldBootResponseWaitMs);
+          }),
+        ]).finally(() => clearTimeout(timer));
+        if (!outcome) {
+          // Keep booting; the starting page (or its health poll) picks it up once ready.
+          boot.catch((err) =>
+            ignore(err, 'preview proxy: background workspace boot failed', { sessionId }, 'debug'),
+          );
+          throw new PreviewStillStartingError();
+        }
+        endpoint = outcome.ep;
+      } else {
+        endpoint = await boot;
+      }
     } catch (err) {
-      const wantsHtml = (c.req.header('accept') || '').includes('text/html');
+      const wantsHtml = acceptHeader.includes('text/html');
       if (err instanceof WorkspaceCrashLoopError && wantsHtml) {
         return c.html(crashLoopHtml(session.id, err), 503);
       }
