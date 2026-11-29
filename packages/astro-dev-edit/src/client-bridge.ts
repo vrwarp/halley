@@ -41,6 +41,11 @@ export function buildClientBridgeScript(previewBase: string): string {
   let readOnly = false;
   let persona = 'non-technical';
   let touchLayout = false;
+  const NARROW_VIEWPORT_PX = 520;
+  function isNarrowLayout() {
+    return touchLayout || (window.innerWidth > 0 && window.innerWidth < NARROW_VIEWPORT_PX);
+  }
+  let lastNarrowLayout = isNarrowLayout();
   let safeAreaBottom = 0;
   let hostOccludedBottom = 0;
   let hostVisibleHeight = 0;
@@ -209,13 +214,22 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.toolbar.touch .touch-bot-row .btn.icon-only { width: 44px; padding: 0; }',
     '.toolbar.touch .touch-bot-row .btn.open, .toolbar.touch .touch-bot-row .btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.28); color: #FFFFFF; }',
     '.toolbar.touch .touch-bot-row .btn.light-primary, .toolbar.touch .touch-bot-row .btn.touch-primary { flex: 1 1 auto; min-width: 0; background: #FAFAF9; border-color: #FAFAF9; color: #18181B; font-weight: 700; padding: 0 12px; }',
-    '.toolbar.touch .touch-bot-row .btn.ask { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.40); color: #FDE68A; padding: 0 11px; }',
-    '.toolbar.touch .touch-bot-row .btn.ask.touch-primary-ask { flex: 1 1 auto; min-width: 0; background: #F59E0B; border-color: #F59E0B; color: #18181B; font-weight: 700; }',
+    '.toolbar.touch .touch-bot-row .btn.ask { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.40); color: #FDE68A; padding: 0 11px; margin-left: auto; }',
+    '.toolbar.touch .touch-bot-row .btn.ask.touch-primary-ask { flex: 1 1 auto; min-width: 0; margin-left: 0; background: #F59E0B; border-color: #F59E0B; color: #18181B; font-weight: 700; }',
     '.toolbar.touch .touch-bot-row .btn.ask.touch-primary-ask svg { color: #18181B; }',
     '.toolbar.touch:not(.can-edit) .edit-btn { display: none !important; }',
     '.toolbar.touch:not(.editing) .done-btn { display: none !important; }',
     '.toolbar.touch:not(.editing) .touch-kb-sep { display: none !important; }',
-    '.toolbar.touch:not(.editing) .fmt-wrap { display: none !important; }',
+    '.toolbar.touch:not(.editing):not(.format-view) .fmt-wrap { display: none !important; }',
+    '.toolbar.touch.format-view:not(.editing) { padding: 6px 10px; gap: 0; }',
+    '.toolbar.touch.format-view:not(.editing) .touch-top-row, .toolbar.touch.format-view:not(.editing) .block-tools, .toolbar.touch.format-view:not(.editing) .ask, .toolbar.touch.format-view:not(.editing) .edit-btn { display: none !important; }',
+    '.toolbar.touch.format-view:not(.editing) .fmt-wrap { display: flex !important; flex: 1 1 auto; min-width: 0; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }',
+    '.toolbar.touch.format-view:not(.editing) button.fmt-back { display: inline-flex !important; min-height: 36px; height: 36px; padding: 0 8px; border-radius: 10px; font-size: 12px; flex-shrink: 0; }',
+    '.toolbar.touch.format-view:not(.editing) .sep.fmt-back { display: inline-block !important; width: 1px; height: 20px; background: rgba(255,255,255,0.14); margin: 0 2px; flex-shrink: 0; }',
+    '.toolbar.touch.format-view:not(.editing) .fmt-tools { gap: 2px; }',
+    '.toolbar.touch.format-view:not(.editing) .fmt-tools .btn { width: 36px; min-height: 36px; height: 36px; padding: 0; border: none; background: transparent; border-radius: 9px; color: #E4E4E7; }',
+    '.toolbar.touch.format-view:not(.editing) .fmt-tools .btn.active { background: #3F3F46; color: #FFFFFF; }',
+    '.toolbar.touch.format-view:not(.editing) .fmt-tools button[data-cmd="code"] { display: none; }',
     '.toolbar.touch.editing { left: 0 !important; right: 0 !important; max-width: 100%; border-radius: 0; border-left: none; border-right: none; border-bottom: none; border-top: 1px solid rgba(255,255,255,0.16); padding: 6px 10px; gap: 0; box-shadow: 0 -6px 20px rgba(0,0,0,0.35); }',
     '.toolbar.touch.editing .touch-top-row, .toolbar.touch.editing .block-tools, .toolbar.touch.editing .ask, .toolbar.touch.editing .edit-btn { display: none !important; }',
     '.toolbar.touch.editing .fmt-wrap { display: flex !important; flex: 1 1 auto; min-width: 0; align-items: center; overflow-x: auto; scrollbar-width: none; }',
@@ -417,7 +431,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '    <button type="button" class="btn light-primary touch-only edit-btn" data-act="edit" title="Edit text">' + SVG.pencil + '<span>Edit text</span></button>',
     '    <div class="block-tools">',
     '      <span class="sep ctx-sep"></span>',
-    '      <button type="button" class="btn desktop-only hidden" data-act="format" title="Text formatting">' + SVG.typeAa + '<span>Format</span></button>',
+    '      <button type="button" class="btn hidden" data-act="format" title="Text formatting">' + SVG.typeAa + '<span>Format</span></button>',
     '      <button type="button" class="btn hidden" data-act="link-el" title="Edit link destination">' + SVG.link + '<span class="link-el-lbl">Edit link</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-replace" title="Replace photo">' + SVG.image + '<span>Replace</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-alt" title="Edit image alt text"><span>Alt text</span></button>',
@@ -628,8 +642,8 @@ export function buildClientBridgeScript(previewBase: string): string {
   };
 
   function syncCloseButtonSlot() {
-    // Keep strictly ONE button[data-act="close"] in DOM, moving it between desktop end-cap and mobile top-row!
-    if (touchLayout) {
+    // Keep strictly ONE button[data-act="close"] in DOM, moving it between desktop end-cap and narrow-dock top-row!
+    if (isNarrowLayout()) {
       if (closeBtn.parentElement !== touchCloseParent) touchCloseParent.appendChild(closeBtn);
     } else {
       if (closeBtn.parentElement !== desktopCloseSlot) desktopCloseSlot.appendChild(closeBtn);
@@ -994,7 +1008,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   // ---------- Collision-Aware Slot Locking & Layout ----------
 
   function computeLockedSlot(el) {
-    if (!el || touchLayout) return 'above-left';
+    if (!el || isNarrowLayout()) return 'above-left';
     const r = el.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -1118,14 +1132,15 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   function placeToolbar(r) {
     syncCloseButtonSlot();
-    toolbar.classList.toggle('touch', touchLayout);
+    const narrow = isNarrowLayout();
+    toolbar.classList.toggle('touch', narrow);
     for (const key of Object.keys(allPopovers)) {
-      allPopovers[key].classList.toggle('touch', touchLayout);
+      allPopovers[key].classList.toggle('touch', narrow);
     }
-    if (touchLayout) {
-      const kb = keyboardBottomOffset();
-      const floatBottom = Math.max(26, safeAreaBottom + 10);
-      const isEditingBar = toolbar.classList.contains('editing');
+    if (narrow) {
+      const kb = touchLayout ? keyboardBottomOffset() : 0;
+      const floatBottom = touchLayout ? Math.max(26, safeAreaBottom + 10) : 12;
+      const isEditingBar = touchLayout && toolbar.classList.contains('editing');
       const snapBarFlush = isEditingBar || kb > 0;
       const barBottom = snapBarFlush ? kb : floatBottom;
       toolbar.style.left = snapBarFlush ? '0px' : '12px';
@@ -1147,7 +1162,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           : 0;
         toastEl.style.bottom = Math.max(16, barBottom + barH) + 'px';
       }
-      if (kb > lastKbOffset + 40) {
+      if (touchLayout && kb > lastKbOffset + 40) {
         ensureActiveVisibleAboveKeyboard();
       }
       lastKbOffset = kb;
@@ -1356,20 +1371,21 @@ export function buildClientBridgeScript(previewBase: string): string {
       : '';
     fmtBackLbl.textContent = kind;
 
+    const narrow = isNarrowLayout();
     const canDirectMutate = Boolean(selInfo && !workspaceLocked && !readOnly);
     const showFormatBtn = Boolean(canDirectMutate && editable && !touchLayout);
     const showLinkEl = Boolean(canDirectMutate && caps && caps.link && caps.link.canEdit);
     const showImgReplace = Boolean(canDirectMutate && caps && caps.image && caps.image.canEditSrc);
     const showImgAlt = Boolean(canDirectMutate && caps && caps.image && caps.image.canEditAlt);
-    const showImgAltBtn = Boolean(showImgAlt && !touchLayout);
+    const showImgAltBtn = Boolean(showImgAlt && !narrow);
     const showStyleRaw = Boolean(canDirectMutate && caps && caps.style && caps.style.canEdit);
     const showStyle = showStyleRaw;
-    const compactTouchStyle = Boolean(touchLayout && editable && showLinkEl);
+    const compactTouchStyle = Boolean(narrow && editable && showLinkEl);
     styleBtn.classList.toggle('icon-only', compactTouchStyle);
     if (styleLbl) styleLbl.style.display = compactTouchStyle ? 'none' : '';
     const st = caps && caps.structural;
     const hasStruct = Boolean(st && (st.canAddAfter || st.canDuplicate || st.canMoveUp || st.canMoveDown || st.canDelete));
-    const showMore = Boolean(canDirectMutate && (hasStruct || (touchLayout && showImgAlt) || (ctx && ctx.inLoopOrConditional)));
+    const showMore = Boolean(canDirectMutate && (hasStruct || (narrow && showImgAlt) || (ctx && ctx.inLoopOrConditional)));
     const presets = caps && caps.style && caps.style.presets;
     const hasAnyInlinePreset = Boolean(
       presets &&
@@ -1388,18 +1404,19 @@ export function buildClientBridgeScript(previewBase: string): string {
     styleBtn.classList.toggle('hidden', !showStyle);
     moreBtn.classList.toggle('hidden', !showMore);
 
-    const hasEditTextCta = Boolean(editable && !workspaceLocked);
-    const linkIsPrimary = Boolean(touchLayout && !hasEditTextCta && showLinkEl);
-    const imgIsPrimary = Boolean(touchLayout && !hasEditTextCta && !showLinkEl && showImgReplace);
-    const askIsPrimary = Boolean(touchLayout && !hasEditTextCta && !showLinkEl && !showImgReplace);
+    const hasEditTextCta = Boolean(touchLayout && editable && !workspaceLocked);
+    const hasDirectTextAction = hasEditTextCta || showFormatBtn;
+    const linkIsPrimary = Boolean(narrow && !hasDirectTextAction && showLinkEl);
+    const imgIsPrimary = Boolean(narrow && !hasDirectTextAction && !showLinkEl && showImgReplace);
+    const askIsPrimary = Boolean(narrow && !hasDirectTextAction && !showLinkEl && !showImgReplace);
     linkElBtn.classList.toggle('touch-primary', linkIsPrimary);
     imgReplaceBtn.classList.toggle('touch-primary', imgIsPrimary);
     askBtn.classList.toggle('touch-primary-ask', askIsPrimary);
-    if (linkElLbl) linkElLbl.textContent = (touchLayout && hasEditTextCta) ? 'URL' : 'Edit link';
-    if (askLbl) askLbl.textContent = touchLayout ? (askIsPrimary ? 'Ask Halley to edit' : 'Halley') : 'Ask Halley';
+    if (linkElLbl) linkElLbl.textContent = (narrow && hasDirectTextAction) ? 'URL' : 'Edit link';
+    if (askLbl) askLbl.textContent = narrow ? (askIsPrimary ? 'Ask Halley to edit' : 'Halley') : 'Ask Halley';
 
     const anyTool = showFormatBtn || showLinkEl || showImgReplace || showImgAltBtn || showStyle || showMore;
-    ctxSep.style.display = (!touchLayout && anyTool) ? '' : 'none';
+    ctxSep.style.display = (!narrow && anyTool) ? '' : 'none';
 
     const inDesktopFormatView = Boolean(
       !touchLayout &&
@@ -1409,9 +1426,9 @@ export function buildClientBridgeScript(previewBase: string): string {
     );
 
     const isEditingNow = activeEl === selEl;
-    toolbar.classList.toggle('touch', touchLayout);
+    toolbar.classList.toggle('touch', narrow);
     toolbar.classList.toggle('can-edit', hasEditTextCta);
-    toolbar.classList.toggle('editing', isEditingNow);
+    toolbar.classList.toggle('editing', touchLayout && isEditingNow);
     toolbar.classList.toggle('format-view', inDesktopFormatView);
 
     const anyDirect = editable || showLinkEl || showImgReplace || showImgAlt || showStyleRaw || showMore;
@@ -1420,7 +1437,7 @@ export function buildClientBridgeScript(previewBase: string): string {
 
     const hasParent = Boolean(mappedParent(selEl));
     parentBtn.disabled = !hasParent;
-    parentBtn.classList.toggle('hidden', touchLayout && !hasParent);
+    parentBtn.classList.toggle('hidden', narrow && !hasParent);
     if (touchNavSep) touchNavSep.classList.toggle('hidden', !hasParent);
 
     syncActiveFormatButtons();
@@ -2760,7 +2777,7 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   function setSheetTitle(titleEl, suffix) {
     if (!titleEl) return;
-    if (touchLayout && selEl) {
+    if (isNarrowLayout() && selEl) {
       const kind = friendlyKind(selEl.tagName.toLowerCase());
       titleEl.innerHTML = '<span class="pop-ctx-prefix">' + escapeHtmlText(kind) + ' &middot; </span>' + escapeHtmlText(suffix);
     } else {
@@ -3923,7 +3940,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     const st = (caps && caps.structural) || null;
     const isLoop = Boolean(ctx && ctx.inLoopOrConditional);
     const isShared = Boolean(ctx && ctx.isSharedFile && !isLoop);
-    const showAltRow = Boolean(touchLayout && !isLoop && caps && caps.image && caps.image.canEditAlt);
+    const showAltRow = Boolean(isNarrowLayout() && !isLoop && caps && caps.image && caps.image.canEditAlt);
 
     setSheetTitle(moreTouchTitle, 'Actions');
     moreSharedNote.classList.toggle('hidden', !isShared);
@@ -4568,10 +4585,24 @@ export function buildClientBridgeScript(previewBase: string): string {
     }, 120);
   });
 
-  window.addEventListener('resize', () => layout());
+  function handleViewportResize() {
+    const nextNarrow = isNarrowLayout();
+    if (nextNarrow !== lastNarrowLayout) {
+      lastNarrowLayout = nextNarrow;
+      if (selEl) {
+        selSlot = computeLockedSlot(selEl);
+        renderToolbar();
+        if (openPopover === 'style') renderStylePopoverContent();
+        else if (openPopover === 'more') syncMoreSubmode();
+      }
+    }
+    layout();
+  }
+
+  window.addEventListener('resize', handleViewportResize);
   window.addEventListener('scroll', () => layout(), { capture: true, passive: true });
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => layout());
+    window.visualViewport.addEventListener('resize', handleViewportResize);
     window.visualViewport.addEventListener('scroll', () => layout());
   }
 
@@ -4583,6 +4614,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       readOnly = Boolean(msg.readOnly);
       if (msg.persona) persona = msg.persona;
       if (typeof msg.touchLayout === 'boolean') touchLayout = msg.touchLayout;
+      lastNarrowLayout = isNarrowLayout();
       if (typeof msg.safeAreaBottom === 'number' && Number.isFinite(msg.safeAreaBottom)) {
         safeAreaBottom = Math.max(0, Math.round(msg.safeAreaBottom));
       }

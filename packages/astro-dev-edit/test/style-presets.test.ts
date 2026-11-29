@@ -388,5 +388,7 @@ describe('curated typography & style presets', () => {
     expect(script).toContain('data-color-readout="1"');
     expect(script).toContain('style-locked-row');
     expect(script).toContain('coalesceKey');
+    expect(script).toContain('isNarrowLayout');
+    expect(script).toContain('handleViewportResize');
   });
 });
