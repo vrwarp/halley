@@ -73,6 +73,14 @@ import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
 import { useBackDismiss } from '../lib/app-history.js';
 import { samePreviewPage } from '../lib/app-route.js';
+import {
+  dismissCoEditorNotice,
+  formatCoEditorNotice,
+  isCoEditorDismissed,
+  readDismissedCoEditors,
+  type CoEditorNotice,
+  type DismissedCoEditorsMap,
+} from '../lib/coeditor-dismissal.js';
 
 interface Props {
   sessionId: string;
@@ -115,8 +123,20 @@ export function EditorPage({
     behind: boolean;
     newerCount: number;
     heldOverlap?: number;
-    coEditors: Array<{ ownerName: string; title: string }>;
+    coEditors: CoEditorNotice[];
   } | null>(null);
+  const [dismissedCoEditors, setDismissedCoEditors] = useState<DismissedCoEditorsMap>(() =>
+    readDismissedCoEditors(sessionId),
+  );
+  useEffect(() => {
+    setDismissedCoEditors(readDismissedCoEditors(sessionId));
+  }, [sessionId]);
+  const visibleCoEditors = (upstreamNotice?.coEditors ?? []).filter(
+    (c) => !isCoEditorDismissed(dismissedCoEditors, c),
+  );
+  const handleDismissCoEditor = (coEditor: CoEditorNotice) => {
+    setDismissedCoEditors((prev) => dismissCoEditorNotice(sessionId, coEditor, prev));
+  };
 
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches,
@@ -428,7 +448,12 @@ export function EditorPage({
         setUpstreamNotice({
           behind: up.behind,
           newerCount: up.newerCommits.length,
-          coEditors: up.coEditors.map((c) => ({ ownerName: c.ownerName, title: c.title })),
+          coEditors: up.coEditors.map((c) => ({
+            sessionId: c.sessionId,
+            ownerName: c.ownerName,
+            title: c.title,
+            overlappingFiles: c.overlappingFiles ?? [],
+          })),
         });
         // Auto-sync silently when behind and safe (never spends AI without user click)
         if (up.behind && !live.busy && !showPublish) {
@@ -927,13 +952,12 @@ export function EditorPage({
         tone: 'amber',
       };
     }
-    if (upstreamNotice && upstreamNotice.coEditors.length > 0) {
-      const other = upstreamNotice.coEditors[0]!;
+    if (visibleCoEditors.length > 0) {
+      const other = visibleCoEditors[0]!;
       return {
-        text: `${other.ownerName} also has an unpublished draft (“${other.title}”)`,
+        text: formatCoEditorNotice(other),
         actionLabel: 'Dismiss',
-        onAction: () =>
-          setUpstreamNotice((prev) => (prev ? { ...prev, coEditors: [] } : prev)),
+        onAction: () => handleDismissCoEditor(other),
         tone: 'amber',
       };
     }
@@ -1392,7 +1416,7 @@ export function EditorPage({
               </div>
             )}
 
-            {upstreamNotice && (upstreamNotice.heldOverlap || upstreamNotice.behind || upstreamNotice.coEditors.length > 0) && (
+            {upstreamNotice && (upstreamNotice.heldOverlap || upstreamNotice.behind || visibleCoEditors.length > 0) && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 space-y-1.5">
                 {upstreamNotice.heldOverlap ? (
                   <div className="flex items-center justify-between gap-2">
@@ -1425,11 +1449,20 @@ export function EditorPage({
                     </button>
                   </div>
                 ) : null}
-                {upstreamNotice.coEditors.length > 0 && (
-                  <p className="text-[11px] text-amber-800">
-                    Heads up: {upstreamNotice.coEditors[0]!.ownerName} also has an unpublished draft (
-                    &ldquo;{upstreamNotice.coEditors[0]!.title}&rdquo;).
-                  </p>
+                {visibleCoEditors.length > 0 && (
+                  <div className="flex items-start justify-between gap-2 text-[11px] text-amber-800">
+                    <p title={visibleCoEditors[0]!.overlappingFiles.join(', ')}>
+                      {formatCoEditorNotice(visibleCoEditors[0]!, { prefix: true })}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label="Dismiss"
+                      onClick={() => handleDismissCoEditor(visibleCoEditors[0]!)}
+                      className="shrink-0 text-amber-700 hover:text-amber-950"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 )}
               </div>
             )}

@@ -254,7 +254,13 @@ export const api = {
       behind: boolean;
       latestMainSha: string;
       newerCommits: Array<{ sha: string; shortSha: string; author: string; date: string; subject: string }>;
-      coEditors: Array<{ sessionId: string; title: string; ownerName: string; changedFilesCount: number }>;
+      coEditors: Array<{
+        sessionId: string;
+        title: string;
+        ownerName: string;
+        changedFilesCount: number;
+        overlappingFiles: string[];
+      }>;
     }>(`/api/sessions/${id}/upstream-status`),
   syncSession: (
     id: string,

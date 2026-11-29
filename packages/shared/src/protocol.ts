@@ -806,6 +806,7 @@ export interface CreatePageResultDto {
   pageRequest: PageRequestMetadata;
   checkpoint?: CheckpointInfo | null;
   changedFilesCount?: number;
+  changedFiles?: string[];
 }
 
 /**

@@ -3,7 +3,7 @@ import type { PublishProgressPayload, PublishState, UserDto } from '@halley/shar
 import { realClock, type Clock, type FetchFn, type IdGenerator } from '../clock.js';
 import { mapWithConcurrency } from '../concurrency.js';
 import { resolveLiveSiteUrl, type HalleyConfig } from '../config.js';
-import type { ControlPlaneDb, PublishRunRecord, SessionRecord } from '../db.js';
+import { changedFilesPatch, type ControlPlaneDb, type PublishRunRecord, type SessionRecord } from '../db.js';
 import type { WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { GitHubApiError, isTransientGitHubError, type GitHubService } from '../github/client.js';
 import { ignore, logger } from '../log.js';
@@ -883,8 +883,9 @@ export class PublishService {
           );
         });
         preExcludeSha = exclData.preExcludeSha ?? null;
-        if (typeof exclData.changedFilesCount === 'number') {
-          this.db.updateSession(session.id, { changed_files_count: exclData.changedFilesCount });
+        const exclPatch = changedFilesPatch(exclData);
+        if (Object.keys(exclPatch).length > 0) {
+          this.db.updateSession(session.id, exclPatch);
         }
         if (session.kind === 'revert') {
           const converted = this.db.convertRevertSession(session.id);

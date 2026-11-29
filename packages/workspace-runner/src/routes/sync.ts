@@ -482,6 +482,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     return c.json({
       ok: true,
       changedFilesCount: changes.length,
+      changedFiles: changes.map((ch) => ch.path),
       baseSha: ctx.baseSha,
       prevBaseSha: ctx.prevBaseSha || null,
     });
@@ -656,7 +657,10 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         origin: 'git',
       });
     }
-    notifySessionDiverged(changes.length);
+    notifySessionDiverged(
+      changes.length,
+      changes.map((ch) => ch.path),
+    );
     await persistMergeReviewState();
     scheduleIdleSpeculativeVerify();
     return c.json({ review: ctx.activeMergeState });
@@ -784,12 +788,21 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           touchedUserFiles: result.conflictedFiles,
         };
         await persistMergeReviewState();
-        return c.json({ ...result, changedFilesCount: changes.length, review: ctx.activeMergeState });
+        return c.json({
+          ...result,
+          changedFilesCount: changes.length,
+          changedFiles: changes.map((ch) => ch.path),
+          review: ctx.activeMergeState,
+        });
       }
       await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
       await syncPageRequestsLogged('after git operation');
       const changes = await changesOrEmpty();
-      return c.json({ ...result, changedFilesCount: changes.length });
+      return c.json({
+        ...result,
+        changedFilesCount: changes.length,
+        changedFiles: changes.map((ch) => ch.path),
+      });
     } finally {
       ctx.activeSyncOps = Math.max(0, ctx.activeSyncOps - 1);
     }

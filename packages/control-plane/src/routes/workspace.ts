@@ -1,4 +1,5 @@
 import { SyncStartRequestSchema } from '@halley/shared';
+import { changedFilesPatch, extractChangedFilePaths } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
@@ -58,11 +59,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify({ ...body, capped: spend.capped }),
       signal: clock.timeoutSignal(25_000),
     });
-    const data = (await res.json()) as { changedFilesCount?: number };
-    if (res.ok && typeof data.changedFilesCount === 'number') {
-      db.updateSession(check.session.id, { changed_files_count: data.changedFilesCount });
-    }
+    const data = (await res.json()) as { changedFilesCount?: number; changedFiles?: unknown };
     if (res.ok) {
+      const patch = changedFilesPatch(data);
+      if (Object.keys(patch).length > 0) db.updateSession(check.session.id, patch);
       convertAndBroadcastIfRevert(check.session.id);
     }
     return c.json(data, res.status as 200);
@@ -96,11 +96,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       `${ep.runnerUrl}/internal/pages?route=${encodeURIComponent(route)}`,
       { method: 'DELETE', signal: clock.timeoutSignal(25_000) },
     );
-    const data = (await res.json()) as { changedFilesCount?: number };
-    if (res.ok && typeof data.changedFilesCount === 'number') {
-      db.updateSession(check.session.id, { changed_files_count: data.changedFilesCount });
-    }
+    const data = (await res.json()) as { changedFilesCount?: number; changedFiles?: unknown };
     if (res.ok) {
+      const patch = changedFilesPatch(data);
+      if (Object.keys(patch).length > 0) db.updateSession(check.session.id, patch);
       convertAndBroadcastIfRevert(check.session.id);
     }
     return c.json(data, res.status as 200);
@@ -118,11 +117,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify({ ...body, capped: spend.capped }),
       signal: clock.timeoutSignal(25_000),
     });
-    const data = (await res.json()) as { changedFilesCount?: number };
-    if (res.ok && typeof data.changedFilesCount === 'number') {
-      db.updateSession(check.session.id, { changed_files_count: data.changedFilesCount });
-    }
+    const data = (await res.json()) as { changedFilesCount?: number; changedFiles?: unknown };
     if (res.ok) {
+      const patch = changedFilesPatch(data);
+      if (Object.keys(patch).length > 0) db.updateSession(check.session.id, patch);
       convertAndBroadcastIfRevert(check.session.id);
     }
     return c.json(data, res.status as 200);
@@ -139,11 +137,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify(body),
       signal: clock.timeoutSignal(25_000),
     });
-    const data = (await res.json()) as { changedFilesCount?: number };
-    if (res.ok && typeof data.changedFilesCount === 'number') {
-      db.updateSession(check.session.id, { changed_files_count: data.changedFilesCount });
-    }
+    const data = (await res.json()) as { changedFilesCount?: number; changedFiles?: unknown };
     if (res.ok) {
+      const patch = changedFilesPatch(data);
+      if (Object.keys(patch).length > 0) db.updateSession(check.session.id, patch);
       convertAndBroadcastIfRevert(check.session.id);
     }
     return c.json(data, res.status as 200);
@@ -162,7 +159,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
     );
     const data = (await res.json()) as { changes?: unknown[]; checkpoints?: unknown[] };
     if (res.ok && Array.isArray(data.changes)) {
-      db.updateSession(s.id, { changed_files_count: data.changes.length });
+      db.updateSession(s.id, {
+        changed_files_count: data.changes.length,
+        changed_files_json: JSON.stringify(extractChangedFilePaths(data.changes)),
+      });
     }
     return c.json(data, res.status as 200);
   });
@@ -178,11 +178,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify({ ...body, baseRef: `origin/${check.session.base_branch}` }),
       signal: clock.timeoutSignal(25_000),
     });
-    const data = (await res.json()) as { changedFilesCount?: number };
+    const data = (await res.json()) as { changedFilesCount?: number; changedFiles?: unknown };
     if (res.ok) {
-      if (typeof data.changedFilesCount === 'number') {
-        db.updateSession(check.session.id, { changed_files_count: data.changedFilesCount });
-      }
+      const patch = changedFilesPatch(data);
+      if (Object.keys(patch).length > 0) db.updateSession(check.session.id, patch);
       convertAndBroadcastIfRevert(check.session.id);
     }
     return c.json(data, res.status as 200);
@@ -199,9 +198,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify(body),
       signal: clock.timeoutSignal(25_000),
     });
-    const data = (await res.json()) as { changedFilesCount?: number };
-    if (res.ok && typeof data.changedFilesCount === 'number') {
-      db.updateSession(check.session.id, { changed_files_count: data.changedFilesCount });
+    const data = (await res.json()) as { changedFilesCount?: number; changedFiles?: unknown };
+    if (res.ok) {
+      const patch = changedFilesPatch(data);
+      if (Object.keys(patch).length > 0) db.updateSession(check.session.id, patch);
     }
     return c.json(data, res.status as 200);
   });
@@ -378,6 +378,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       ok?: boolean;
       error?: string;
       changedFilesCount?: number;
+      changedFiles?: unknown;
       baseSha?: string;
       prevBaseSha?: string | null;
     };
@@ -391,9 +392,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         updates.base_sha = check.session.prev_base_sha;
         updates.prev_base_sha = null;
       }
-      if (typeof data.changedFilesCount === 'number') {
-        updates.changed_files_count = data.changedFilesCount;
-      }
+      Object.assign(updates, changedFilesPatch(data));
       if (Object.keys(updates).length > 0) {
         db.updateSession(check.session.id, updates);
       }

@@ -75,11 +75,12 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
         origin: 'git',
       });
     }
-    notifySessionDiverged(changes.length);
+    const changedFiles = changes.map((ch) => ch.path);
+    notifySessionDiverged(changes.length, changedFiles);
     if (changes.length > 0) {
       scheduleIdleSpeculativeVerify();
     }
-    return c.json({ ok: true, changedFilesCount: changes.length });
+    return c.json({ ok: true, changedFilesCount: changes.length, changedFiles });
   });
 
   /**
@@ -114,7 +115,12 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
       gitIdentity,
     );
     const changes = await changesOrEmpty(baseRef);
-    return c.json({ ok: true, preExcludeSha, changedFilesCount: changes.length });
+    return c.json({
+      ok: true,
+      preExcludeSha,
+      changedFilesCount: changes.length,
+      changedFiles: changes.map((ch) => ch.path),
+    });
   });
 
   app.post('/internal/git/restore-sha', async (c) => {
@@ -130,7 +136,11 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     await ctx.reconcileMergeStateAfterTreeChange();
     await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
     const changes = await changesOrEmpty();
-    return c.json({ ok: true, changedFilesCount: changes.length });
+    return c.json({
+      ok: true,
+      changedFilesCount: changes.length,
+      changedFiles: changes.map((ch) => ch.path),
+    });
   });
 
   app.post('/internal/git/undo', async (c) => {
@@ -154,7 +164,13 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
       targetSha = (await resolveUndoLastTarget(REPO_ROOT, ctx.baseSha)) ?? undefined;
       if (!targetSha) {
         const unchanged = await changesOrEmpty();
-        return c.json({ ok: true, checkpoint: null, nothingToUndo: true, changedFilesCount: unchanged.length });
+        return c.json({
+          ok: true,
+          checkpoint: null,
+          nothingToUndo: true,
+          changedFilesCount: unchanged.length,
+          changedFiles: unchanged.map((ch) => ch.path),
+        });
       }
     }
     if (!targetSha) return c.json({ error: 'Missing targetSha' }, 400);
@@ -172,11 +188,12 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
         origin: 'git',
       });
     }
-    notifySessionDiverged(changes.length);
+    const changedFiles = changes.map((ch) => ch.path);
+    notifySessionDiverged(changes.length, changedFiles);
     if (changes.length > 0) {
       scheduleIdleSpeculativeVerify();
     }
-    return c.json({ ok: true, checkpoint: ckpt, changedFilesCount: changes.length });
+    return c.json({ ok: true, checkpoint: ckpt, changedFilesCount: changes.length, changedFiles });
   });
 
   app.post('/internal/git/checkpoint', async (c) => {

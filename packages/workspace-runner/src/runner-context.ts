@@ -50,7 +50,7 @@ export interface RunnerContext {
   currentPreviewPauseReason: string | undefined;
   readonly broadcast: (msg: ChatServerMessage) => void;
   readonly reportCheckpointFailure: (context: string, err: unknown) => void;
-  readonly notifySessionDiverged: (changedFilesCount?: number) => void;
+  readonly notifySessionDiverged: (changedFilesCount?: number, changedFiles?: string[]) => void;
   readonly notifyOptimizationSettled: () => Promise<void>;
   readonly cancelSpeculativeVerify: () => void;
   readonly triggerImmediateSpeculativeVerify: () => void;

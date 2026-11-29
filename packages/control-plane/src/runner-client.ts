@@ -128,6 +128,7 @@ export const ExcludePathsResponseSchema = z
   .object({
     preExcludeSha: z.string().nullable().optional(),
     changedFilesCount: z.number().optional(),
+    changedFiles: z.array(z.string()).optional(),
   })
   .passthrough();
 

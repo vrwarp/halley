@@ -51,6 +51,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
           pageRequest: result.pageRequest,
           checkpoint: result.checkpoint,
           changedFilesCount: result.changedFilesCount,
+          changedFiles: result.changedFiles,
         },
         201,
       );
@@ -142,6 +143,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
         file: res.file,
         checkpoint: res.checkpoint,
         changedFilesCount: res.changedFilesCount,
+        changedFiles: res.changedFiles,
       });
     } catch (err) {
       if (err instanceof PageValidationError) {
