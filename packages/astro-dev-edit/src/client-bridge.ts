@@ -3966,7 +3966,20 @@ export function buildClientBridgeScript(previewBase: string): string {
       if (url.origin !== window.location.origin) return;
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
       e.preventDefault();
-      window.location.replace(url.href);
+      const here = new URL(window.location.href);
+      if (url.pathname === here.pathname && url.search === here.search) {
+        // Same page (e.g. a #section link): no new editor step.
+        window.location.replace(url.href);
+        return;
+      }
+      // Let the editor add the history step first and then navigate this frame: browsers store the
+      // frame URL per history entry, so navigating here first would rewrite the previous entry.
+      const nextHref = url.href;
+      window.parent.postMessage({ type: 'halley:navigate-request', href: nextHref }, '*');
+      // No editor answering (e.g. the preview opened on its own): navigate directly.
+      setTimeout(() => {
+        if (window.location.href !== nextHref) window.location.replace(nextHref);
+      }, 1500);
     });
     // Client-side routers (e.g. Astro's ClientRouter) push history entries of their own.
     const replaceState = history.replaceState.bind(history);

@@ -27,6 +27,8 @@ export interface UsePreviewBridgeOptions {
    * (page switcher, Back/Forward, first load), so a different route is a redirect, not a new step.
    */
   onRouteReport?: (route: string, shellInitiated: boolean) => void;
+  /** A link inside the preview was clicked; `route` is relative to the preview base (may carry `?query`). */
+  onNavigateRequest?: (route: string) => void;
 }
 
 /**
@@ -84,6 +86,7 @@ export function usePreviewBridge({
   onPreviewPointerDown,
   onPatchSaved,
   onRouteReport,
+  onNavigateRequest,
 }: UsePreviewBridgeOptions) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [currentRoute, setCurrentRoute] = useState('/');
@@ -101,6 +104,7 @@ export function usePreviewBridge({
   const onElementContextStable = useStableCallback(onElementContext);
   const onPreviewPointerDownStable = useStableCallback(onPreviewPointerDown);
   const onPatchSavedStable = useStableCallback(onPatchSaved);
+  const onNavigateRequestStable = useStableCallback((route: string) => onNavigateRequest?.(route));
   const onRouteReportStable = useStableCallback((route: string, shellInitiated: boolean) =>
     onRouteReport?.(route, shellInitiated),
   );
@@ -356,6 +360,23 @@ export function usePreviewBridge({
             postToPreview({ type: 'halley:highlight', key: null });
           }, 1400);
         }
+      } else if (data.type === 'halley:navigate-request') {
+        const frame = iframeRef.current;
+        let target: URL | null = null;
+        try {
+          target = new URL(data.href, window.location.href);
+        } catch (err) {
+          reportIgnored(err, 'preview navigate-request with an unparsable href');
+        }
+        if (!frame || !target || target.origin !== window.location.origin) return;
+        const prefix = session ? previewPath(session, '/').replace(/\/$/, '') : null;
+        const inPreview = prefix !== null && (target.pathname === prefix || target.pathname.startsWith(`${prefix}/`));
+        if (!inPreview || !onNavigateRequest) {
+          replaceFrameLocation(frame, target.href);
+          return;
+        }
+        const route = `${target.pathname.slice(prefix.length) || '/'}${target.search}`;
+        onNavigateRequestStable(route);
       } else if (data.type === 'halley:route-changed') {
         reportRoute(data.route, pendingRouteRef.current !== null);
         pendingRouteRef.current = null;

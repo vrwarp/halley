@@ -282,6 +282,7 @@ export function EditorPage({
       urlPageRef.current = route;
       onUrlPageChange?.(route, shellInitiated);
     },
+    onNavigateRequest: (route) => navigatePreview(route),
   });
 
   const navigatePreview = (route: string) => {

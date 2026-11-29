@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { reportIgnored } from './retry.js';
 
 /**
@@ -136,11 +136,19 @@ export class AppHistory {
 
   // ---- overlays ----
 
-  /** Registers an open overlay; `onPop` runs when the user goes Back past its entry. */
+  /**
+   * Registers an open overlay; `onPop` runs when the user goes Back past its entry. Flushes
+   * synchronously so the entry exists before the overlay is painted: a Back pressed the moment it
+   * appears must close it, not leave the screen underneath.
+   */
   openOverlay(onPop: () => void, label = 'overlay'): string {
     const token = `${label}#${this.nextToken++}`;
     this.open.push({ token, onPop });
-    this.scheduleFlush();
+    if (this.flushTimer !== null) {
+      this.win.clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    this.flush();
     return token;
   }
 
@@ -388,7 +396,8 @@ export function useBackDismiss(
   const chainRef = useRef<Array<{ key: string; token: string }>>([]);
   const k = key || null;
 
-  useEffect(() => {
+  // Layout effect: runs in the same task as the DOM commit, before paint (see openOverlay).
+  useLayoutEffect(() => {
     const ctl = getAppHistory();
     const chain = chainRef.current;
     if (k === null) {
