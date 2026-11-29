@@ -1,8 +1,24 @@
+import path from 'node:path';
 import type { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { RunnerContext } from '../runner-context.js';
 
-/** Image upload staging. Registered by createRunner (see RunnerContext). */
+const MIME_BY_EXT: Record<string, string> = {
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+};
+
+function safeDownloadFilename(raw: string | undefined, fallbackPath: string): string {
+  const base = path.basename((raw || '').trim() || path.basename(fallbackPath));
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '');
+  return cleaned || path.basename(fallbackPath);
+}
+
+/** Image upload staging & serving. Registered by createRunner (see RunnerContext). */
 export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
   const { config, uploadManager } = ctx;
   const MAX_UPLOAD_BYTES = config.maxUploadBytes;
@@ -12,6 +28,7 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
     onError: (c) =>
       c.json({ error: `File is too large (max ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB)` }, 413),
   });
+
   app.post('/internal/uploads', uploadLimit, async (c) => {
     if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
     const form = await c.req.formData();
@@ -22,5 +39,25 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
     const buf = Buffer.from(await file.arrayBuffer());
     const staged = await uploadManager.stageImage(file.name, file.type || 'image/png', buf);
     return c.json({ attachment: staged });
+  });
+
+  app.get('/internal/uploads/:stagedId', async (c) => {
+    const stagedId = c.req.param('stagedId') || '';
+    const resolved = await uploadManager.resolveStagedFile(stagedId);
+    if (!resolved) {
+      return c.json({ error: 'Image not found' }, 404);
+    }
+    const ext = path.extname(resolved.path).toLowerCase();
+    const contentType = MIME_BY_EXT[ext] ?? 'application/octet-stream';
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Cache-Control': 'private, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (c.req.query('download') === '1') {
+      const dlName = safeDownloadFilename(c.req.query('filename'), resolved.path);
+      headers['Content-Disposition'] = `attachment; filename="${dlName}"`;
+    }
+    return new Response(new Uint8Array(resolved.bytes), { status: 200, headers });
   });
 }

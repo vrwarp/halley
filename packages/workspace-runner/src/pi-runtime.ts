@@ -762,12 +762,26 @@ export class HalleyPiRuntime {
               if (imgBytes.length > SCREENSHOT_MAX_BYTES) {
                 return { error: `Screenshot too large (${imgBytes.length} bytes)` as string };
               }
+              const routeSlug =
+                cleanRoute === '/'
+                  ? 'home'
+                  : cleanRoute.replace(/^\/+|\/+$/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase() || 'page';
+              const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+              const shotFilename = `agent-${vp}-${routeSlug}.${ext}`;
+              let stagedMeta: { stagedId: string; filename: string } | null = null;
+              try {
+                const staged = await opts.uploadManager.stageImage(shotFilename, mimeType, imgBytes);
+                stagedMeta = { stagedId: staged.stagedId, filename: staged.filename };
+              } catch (err) {
+                ignoreExpected(err, 'pi: stage screenshot_page capture for debug viewing');
+              }
               return {
                 vp,
                 width,
                 height,
                 mimeType,
                 base64: imgBytes.toString('base64'),
+                stagedMeta,
               };
             }),
           );
@@ -779,10 +793,13 @@ export class HalleyPiRuntime {
                 isError: true,
               };
             }
+            const stagedTag = r.stagedMeta
+              ? ` [stagedId=${r.stagedMeta.stagedId} filename=${JSON.stringify(r.stagedMeta.filename)}]`
+              : '';
             output.push(
               {
                 type: 'text' as const,
-                text: `Captured ${r.vp} (${r.width}x${r.height}${args.fullPage ? ', fullPage' : ''}) screenshot of ${cleanRoute}`,
+                text: `Captured ${r.vp} (${r.width}x${r.height}${args.fullPage ? ', fullPage' : ''}) screenshot of ${cleanRoute}${stagedTag}`,
               },
               {
                 type: 'image' as const,

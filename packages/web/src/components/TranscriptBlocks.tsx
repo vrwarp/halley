@@ -3,6 +3,7 @@ import { AlertCircle, Check, ChevronDown } from 'lucide-react';
 import { memo } from 'react';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import { NewPageCard } from './NewPageCard.js';
+import { UserMessageAttachments, type LightboxImageTarget } from './UserMessageAttachments.js';
 
 export type TranscriptDisplayBlock =
   | { kind: 'entry'; entry: TranscriptEntryDto }
@@ -202,6 +203,8 @@ interface DesktopTranscriptBlocksProps {
   spendCapped: boolean;
   astroBase: string;
   onNavigateRoute: (route: string) => void;
+  sessionId: string;
+  onOpenImage: (target: LightboxImageTarget) => void;
   onRetry: (pageRequestId: string) => Promise<void>;
   onDelete: (route: string) => Promise<void>;
 }
@@ -221,6 +224,8 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
   canEdit,
   spendCapped,
   astroBase,
+  sessionId,
+  onOpenImage,
   onNavigateRoute,
   onRetry,
   onDelete,
@@ -327,6 +332,14 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
                     </span>
                   ))}
                 </div>
+              )}
+              {parsed.images.length > 0 && (
+                <UserMessageAttachments
+                  sessionId={sessionId}
+                  images={parsed.images}
+                  align="end"
+                  onOpenImage={onOpenImage}
+                />
               )}
               <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-stone-900 px-3.5 py-2 text-sm text-white">
                 <p className="whitespace-pre-wrap">{parsed.body}</p>

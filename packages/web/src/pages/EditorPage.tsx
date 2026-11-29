@@ -72,6 +72,8 @@ import {
 } from '../lib/preview-capture.js';
 import { QueuedMessagesShelf } from '../components/QueuedMessagesShelf.js';
 import { DesktopTranscriptBlocks, friendlyToolLabel, groupTranscriptEntries } from '../components/TranscriptBlocks.js';
+import { ImageLightbox } from '../components/ImageLightbox.js';
+import { UserMessageAttachments, type LightboxImageTarget } from '../components/UserMessageAttachments.js';
 import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
 import { useBackDismiss } from '../lib/app-history.js';
@@ -459,6 +461,7 @@ export function EditorPage({
   const [capturePrimerHint, setCapturePrimerHint] = useState<string | null>(null);
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [markupFrame, setMarkupFrame] = useState<CapturedFrame | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
   const canCapturePreview = useMemo(
     () => !isMobile && Boolean(session?.canEdit) && supportsDesktopTabCapture(),
     [isMobile, session?.canEdit],
@@ -1771,6 +1774,8 @@ export function EditorPage({
               canEdit={session.canEdit}
               spendCapped={spend.capped}
               astroBase={session.astroBase}
+              sessionId={session.id}
+              onOpenImage={setLightboxImage}
               onNavigateRoute={navigatePreviewStable}
               onRetry={handleRetryPageRequestStable}
               onDelete={handleDeletePageStable}
@@ -2493,6 +2498,14 @@ export function EditorPage({
                           ))}
                         </div>
                       )}
+                      {parsed.images.length > 0 && (
+                        <UserMessageAttachments
+                          sessionId={session.id}
+                          images={parsed.images}
+                          align="end"
+                          onOpenImage={setLightboxImage}
+                        />
+                      )}
                       <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-stone-900 px-3.5 py-2.5 text-sm text-white whitespace-pre-wrap">
                         {parsed.body}
                       </div>
@@ -3026,6 +3039,17 @@ export function EditorPage({
           currentRoute={currentRoute}
           wsConnected={wsConnected}
           onClose={() => setShowDebug(false)}
+        />
+      )}
+
+      {lightboxImage && (
+        <ImageLightbox
+          src={lightboxImage.src}
+          alt={lightboxImage.filename}
+          title={lightboxImage.filename}
+          downloadUrl={lightboxImage.downloadUrl}
+          downloadFilename={lightboxImage.filename}
+          onClose={() => setLightboxImage(null)}
         />
       )}
     </div>

@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Copy,
   Download,
-  FileCode2,
   FileJson,
   Loader2,
   RefreshCw,
@@ -16,6 +15,9 @@ import {
 } from 'lucide-react';
 import { api } from '../api.js';
 import { reportIgnored } from '../lib/retry.js';
+import { parseStagedImagesFromToolOutput, parseUserMessageDisplay } from './ChatMessageContent.js';
+import { ImageLightbox } from './ImageLightbox.js';
+import { UserMessageAttachments, type LightboxImageTarget } from './UserMessageAttachments.js';
 
 interface Props {
   sessionId: string;
@@ -26,127 +28,6 @@ interface Props {
 }
 
 type FilterMode = 'all' | 'prompts' | 'tools' | 'responses' | 'errors';
-
-export function formatDebugTraceAsMarkdown(trace: DebugTraceDto, sessionTitle: string): string {
-  const lines: string[] = [];
-  lines.push(`# Halley Debug Trace — ${sessionTitle}`);
-  lines.push('');
-  lines.push(`- **Exported At:** ${trace.exportedAt}`);
-  lines.push(`- **Session ID:** \`${trace.sessionId}\``);
-  lines.push(`- **Model:** \`${trace.modelId}\` (thinking: \`${trace.thinkingLevel}\`)`);
-  lines.push(`- **Persona:** \`${trace.persona}\``);
-  lines.push(`- **Preview Base:** \`${trace.previewBase}\``);
-  if (trace.lastEditorContext) {
-    lines.push(
-      `- **Last Preview Context:** route=\`${trace.lastEditorContext.currentRoute}\` viewport=\`${trace.lastEditorContext.viewport ?? 'desktop'}\` mode=\`${trace.lastEditorContext.mode ?? 'browse'}\``,
-    );
-  }
-  lines.push(`- **Total Cost:** \$${trace.usageUsd.toFixed(4)}`);
-  lines.push('');
-
-  lines.push('## System Prompt (`halley_role`)');
-  lines.push('');
-  lines.push('```text');
-  lines.push(trace.systemPrompt.halleyRole);
-  lines.push('```');
-  lines.push('');
-
-  if (trace.systemPrompt.agentsMd) {
-    lines.push('<details>');
-    lines.push('<summary>Repository AGENTS.md</summary>');
-    lines.push('');
-    lines.push('```markdown');
-    lines.push(trace.systemPrompt.agentsMd);
-    lines.push('```');
-    lines.push('</details>');
-    lines.push('');
-  }
-
-  if (trace.systemPrompt.contextNotes && trace.systemPrompt.contextNotes.length > 0) {
-    lines.push('## Session & Live-Site Context Notes (`halley_context_notes`)');
-    lines.push('');
-    lines.push('```text');
-    lines.push(trace.systemPrompt.contextNotes.map((n) => `- ${n}`).join('\n\n'));
-    lines.push('```');
-    lines.push('');
-  }
-
-  lines.push(`## Conversation Thread (${trace.entries.length} entries)`);
-  lines.push('');
-
-  trace.entries.forEach((entry, idx) => {
-    const num = idx + 1;
-    if (entry.role === 'user') {
-      lines.push(`### ${num}. User Prompt (id: \`${entry.id}\`)`);
-      if (entry.imagesCount) {
-        lines.push(`_Attached images: ${entry.imagesCount}_`);
-      }
-      lines.push('');
-      lines.push('```text');
-      lines.push(entry.text ?? '');
-      lines.push('```');
-      lines.push('');
-    } else if (entry.role === 'assistant') {
-      const meta = [entry.model, entry.stopReason].filter(Boolean).join(' · ');
-      lines.push(`### ${num}. Assistant${meta ? ` (${meta})` : ''} (id: \`${entry.id}\`)`);
-      lines.push('');
-      if (entry.thinking) {
-        lines.push('<details>');
-        lines.push('<summary>Thinking</summary>');
-        lines.push('');
-        lines.push('```text');
-        lines.push(entry.thinking);
-        lines.push('```');
-        lines.push('</details>');
-        lines.push('');
-      }
-      if (entry.text) {
-        lines.push(entry.text);
-        lines.push('');
-      }
-      if (entry.toolCalls && entry.toolCalls.length > 0) {
-        for (const call of entry.toolCalls) {
-          lines.push(`**Tool Call:** \`${call.name}\`${call.id ? ` (\`${call.id}\`)` : ''}`);
-          lines.push('');
-          lines.push('```json');
-          lines.push(JSON.stringify(call.arguments ?? {}, null, 2));
-          lines.push('```');
-          lines.push('');
-        }
-      }
-    } else if (entry.role === 'tool') {
-      const status = entry.isError ? 'ERROR' : 'OK';
-      lines.push(
-        `### ${num}. Tool Result: \`${entry.toolName ?? 'tool'}\` [${status}]${entry.toolCallId ? ` (\`${entry.toolCallId}\`)` : ''}`,
-      );
-      lines.push('');
-      lines.push('```text');
-      lines.push(entry.toolOutput ?? '');
-      lines.push('```');
-      lines.push('');
-    }
-  });
-
-  if (Object.keys(trace.usageByModel).length > 0) {
-    lines.push('## Usage By Model');
-    lines.push('');
-    lines.push('```json');
-    lines.push(JSON.stringify(trace.usageByModel, null, 2));
-    lines.push('```');
-    lines.push('');
-  }
-
-  if (trace.recentLogs && trace.recentLogs.length > 0) {
-    lines.push(`## Recent Workspace Logs (${trace.recentLogs.length} lines)`);
-    lines.push('');
-    lines.push('```text');
-    lines.push(trace.recentLogs.join('\n'));
-    lines.push('```');
-    lines.push('');
-  }
-
-  return lines.join('\n');
-}
 
 function triggerDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -185,6 +66,7 @@ export function DebugTraceDrawer({
   const [showAgentsMd, setShowAgentsMd] = useState(false);
   const [showContextNotes, setShowContextNotes] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
 
   const loadTrace = async () => {
     setLoading(true);
@@ -246,21 +128,6 @@ export function DebugTraceDrawer({
     );
   };
 
-  const handleDownloadMarkdown = () => {
-    if (!trace) return;
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    triggerDownload(
-      `halley-trace-${safeSlug(sessionTitle)}-${stamp}.md`,
-      formatDebugTraceAsMarkdown(trace, sessionTitle),
-      'text/markdown;charset=utf-8',
-    );
-  };
-
-  const handleCopyMarkdown = () => {
-    if (!trace) return;
-    void handleCopy('all-md', formatDebugTraceAsMarkdown(trace, sessionTitle));
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-stone-950/40 backdrop-blur-[1px]">
       <div className="flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl border-l border-stone-200">
@@ -293,30 +160,6 @@ export function DebugTraceDrawer({
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCopyMarkdown}
-              disabled={!trace}
-              title="Copy full thread as Markdown"
-              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50"
-            >
-              {copiedId === 'all-md' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copiedId === 'all-md' ? 'Copied' : 'Copy MD'}
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadMarkdown}
-              disabled={!trace}
-              title="Download full thread as Markdown (.md)"
-              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50"
-            >
-              <FileCode2 className="h-3.5 w-3.5" />
-              .md
             </button>
             <button
               type="button"
@@ -536,31 +379,49 @@ export function DebugTraceDrawer({
           {filteredEntries.map((entry, idx) => (
             <TraceEntryCard
               key={entry.id}
+              sessionId={sessionId}
               entry={entry}
               index={idx + 1}
               copiedId={copiedId}
               onCopy={handleCopy}
+              onOpenImage={setLightboxImage}
             />
           ))}
         </div>
       </div>
+
+      {lightboxImage && (
+        <ImageLightbox
+          src={lightboxImage.src}
+          alt={lightboxImage.filename}
+          title={lightboxImage.filename}
+          downloadUrl={lightboxImage.downloadUrl}
+          downloadFilename={lightboxImage.filename}
+          onClose={() => setLightboxImage(null)}
+        />
+      )}
     </div>
   );
 }
 
 function TraceEntryCard({
+  sessionId,
   entry,
   index,
   copiedId,
   onCopy,
+  onOpenImage,
 }: {
+  sessionId: string;
   entry: DebugTraceEntryDto;
   index: number;
   copiedId: string | null;
   onCopy: (id: string, text: string) => void;
+  onOpenImage: (target: LightboxImageTarget) => void;
 }) {
   if (entry.role === 'user') {
     const rawText = entry.text ?? '';
+    const parsedUser = parseUserMessageDisplay(rawText);
     const lines = rawText.split('\n');
     const contextLines: string[] = [];
     const bodyLines: string[] = [];
@@ -602,6 +463,16 @@ function TraceEntryCard({
             Copy
           </button>
         </div>
+
+        {parsedUser.images.length > 0 && (
+          <UserMessageAttachments
+            sessionId={sessionId}
+            images={parsedUser.images}
+            align="start"
+            showDownloadLink
+            onOpenImage={onOpenImage}
+          />
+        )}
 
         {contextLines.length > 0 && (
           <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 px-2.5 py-2 space-y-1">
@@ -712,6 +583,7 @@ function TraceEntryCard({
 
   // Tool result
   const out = entry.toolOutput ?? '';
+  const toolImages = parseStagedImagesFromToolOutput(out);
   return (
     <div
       className={`rounded-xl border p-3 ${
@@ -743,6 +615,17 @@ function TraceEntryCard({
           Copy output
         </button>
       </div>
+      {toolImages.length > 0 && (
+        <div className="mb-2">
+          <UserMessageAttachments
+            sessionId={sessionId}
+            images={toolImages}
+            align="start"
+            showDownloadLink
+            onOpenImage={onOpenImage}
+          />
+        </div>
+      )}
       <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-stone-700">
         {out || '(empty output)'}
       </pre>
