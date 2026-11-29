@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bug,
+  Camera,
   CheckCircle2,
   ChevronDown,
   Copy,
@@ -61,7 +62,14 @@ import { NewPageModal } from '../components/NewPageModal.js';
 import { PageToolbarControls } from '../components/PageToolbarControls.js';
 import { PreviewToolbar } from '../components/PreviewToolbar.js';
 import { PublishModal } from '../components/PublishModal.js';
+import { PreviewMarkupOverlay } from '../components/PreviewMarkupOverlay.js';
 import { PreviewVerifyingOverlay } from '../components/PreviewVerifyingOverlay.js';
+import {
+  PreviewCaptureSession,
+  supportsDesktopTabCapture,
+  waitForNextPaint,
+  type CapturedFrame,
+} from '../lib/preview-capture.js';
 import { QueuedMessagesShelf } from '../components/QueuedMessagesShelf.js';
 import { DesktopTranscriptBlocks, friendlyToolLabel, groupTranscriptEntries } from '../components/TranscriptBlocks.js';
 import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
@@ -265,6 +273,7 @@ export function EditorPage({
     navigatePreview: navigateBridge,
     highlightInPreview,
     setPreviewPins,
+    setCaptureMode,
     highlightOnNextReady,
   } = usePreviewBridge({
     session,
@@ -435,12 +444,99 @@ export function EditorPage({
     sendingPrompt,
     sendPrompt,
     handleFiles,
+    addImageFile,
   } = useComposer({
     sessionId,
     canEdit: Boolean(session?.canEdit),
     editorContext: { currentRoute, viewport, mode },
     dispatch: dispatchClientMessage,
   });
+
+  // Desktop Chromium Capture-into-Draw preview screenshot state
+  const previewFrameRef = useRef<HTMLDivElement>(null);
+  const captureSessionRef = useRef<PreviewCaptureSession | null>(null);
+  const [showCapturePrimer, setShowCapturePrimer] = useState(false);
+  const [capturePrimerHint, setCapturePrimerHint] = useState<string | null>(null);
+  const [capturingScreenshot, setCapturingScreenshot] = useState(false);
+  const [markupFrame, setMarkupFrame] = useState<CapturedFrame | null>(null);
+  const canCapturePreview = useMemo(
+    () => !isMobile && Boolean(session?.canEdit) && supportsDesktopTabCapture(),
+    [isMobile, session?.canEdit],
+  );
+
+  useEffect(() => {
+    captureSessionRef.current?.stop();
+    captureSessionRef.current = new PreviewCaptureSession();
+    setShowCapturePrimer(false);
+    setCapturePrimerHint(null);
+    setMarkupFrame(null);
+    return () => {
+      captureSessionRef.current?.stop();
+      captureSessionRef.current = null;
+    };
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!showCapturePrimer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowCapturePrimer(false);
+        setCapturePrimerHint(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCapturePrimer]);
+
+  const grabPreviewIntoMarkup = async () => {
+    const target = previewFrameRef.current;
+    const cap = captureSessionRef.current;
+    if (!target || !cap) return;
+    setCapturingScreenshot(true);
+    setCaptureMode(true);
+    try {
+      await waitForNextPaint();
+      const frame = await cap.grabFrame(target);
+      setMarkupFrame(frame);
+    } catch (err) {
+      reportIgnored(err, 'grabbing preview screenshot frame failed');
+      cap.stop();
+    } finally {
+      setCaptureMode(false);
+      setCapturingScreenshot(false);
+    }
+  };
+
+  const handleScreenshotClick = () => {
+    if (!canCapturePreview || capturingScreenshot || isPreviewPaused) return;
+    const cap = captureSessionRef.current;
+    if (cap?.isWarm()) {
+      setShowCapturePrimer(false);
+      setCapturePrimerHint(null);
+      void grabPreviewIntoMarkup();
+      return;
+    }
+    setCapturePrimerHint(null);
+    setShowCapturePrimer((prev) => !prev);
+  };
+
+  const handleConfirmCapturePrimer = async () => {
+    const target = previewFrameRef.current;
+    const cap = captureSessionRef.current;
+    if (!target || !cap) return;
+    setCapturePrimerHint(null);
+    // Must be called synchronously inside the click handler to satisfy Chrome transient user activation.
+    const status = await cap.ensureStream(target);
+    if (status === 'ready') {
+      setShowCapturePrimer(false);
+      await grabPreviewIntoMarkup();
+    } else if (status === 'wrong-surface') {
+      setCapturePrimerHint('Please select this Halley tab so we can capture the preview.');
+    } else {
+      // User dismissed Chrome's dialog — return quietly with draft text preserved.
+      setShowCapturePrimer(false);
+    }
+  };
 
   const handleRetryBoot = async () => {
     crashLoopHaltedRef.current = false;
@@ -1881,88 +1977,167 @@ export function EditorPage({
                       )}
                       <button
                         type="button"
+                        aria-label={`Remove ${a.filename}`}
                         onClick={() =>
                           setAttachments((prev) => prev.filter((x) => x.stagedId !== a.stagedId))
                         }
-                        className="absolute -right-1.5 -top-1.5 rounded-full bg-stone-900 p-0.5 text-white shadow"
+                        className="absolute -right-1.5 -top-1.5 rounded-full border-2 border-white bg-stone-900 p-0.5 text-white shadow"
                       >
                         <X className="h-2.5 w-2.5" />
                       </button>
                     </div>
                   ))}
+                  {canCapturePreview && !markupFrame && (
+                    <button
+                      type="button"
+                      disabled={uploading || capturingScreenshot || isPreviewPaused}
+                      onClick={handleScreenshotClick}
+                      title="Take another preview screenshot"
+                      aria-label="Take another preview screenshot"
+                      className="flex h-12 w-10 flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-stone-300 bg-[#FAF9F7] text-stone-500 transition hover:border-stone-400 hover:text-stone-800 disabled:opacity-40"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      <span className="text-[9px] font-semibold leading-none">+</span>
+                    </button>
+                  )}
                   {attachments.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setAttachments([])}
                       className="text-[11px] font-medium text-stone-500 underline decoration-stone-300 underline-offset-2 hover:text-red-700"
                     >
-                      Clear photos
+                      Clear images
                     </button>
                   )}
                 </div>
               )}
 
-              <div
-                ref={composerRef}
-                className="rounded-xl border border-stone-300 bg-[#FAF9F7] p-2 focus-within:border-amber-600 focus-within:bg-white"
-              >
-                <textarea
-                  ref={textareaRef}
-                  rows={2}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void sendPrompt(live.busy ? 'followUp' : undefined);
-                    }
-                  }}
-                  placeholder={
-                    live.busy
-                      ? 'Send a redirect or queue your next request…'
-                      : chips.length > 0
-                        ? `What should Halley change about ${chips.length === 1 ? 'this' : 'these'}?`
-                        : `Ask Halley about ${currentRoute}, or drop an image…`
-                  }
-                  className="w-full resize-none bg-transparent text-sm text-stone-900 placeholder:text-stone-400 outline-none"
-                />
-
-                <div className="mt-1.5 flex items-center justify-between">
-                  <div className="flex items-center gap-1">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => void handleFiles(e.target.files)}
+              <div className="relative">
+                {showCapturePrimer && canCapturePreview && !markupFrame && (
+                  <div
+                    role="dialog"
+                    aria-label="Take a preview screenshot"
+                    className="absolute bottom-full left-0 right-0 z-20 mb-2 rounded-xl border border-[#DCD8D0] bg-white p-3 shadow-[0_12px_28px_rgba(28,25,23,0.14)]"
+                  >
+                    <p className="text-xs font-semibold text-stone-900">Take a preview screenshot</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-stone-600">
+                      Chrome will ask once to share this tab so Halley can capture your preview. You can stop anytime.
+                    </p>
+                    {capturePrimerHint && (
+                      <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900">
+                        {capturePrimerHint}
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCapturePrimer(false);
+                          setCapturePrimerHint(null);
+                        }}
+                        className="rounded-md px-2.5 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100 hover:text-stone-800"
+                      >
+                        Not now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmCapturePrimer()}
+                        className="rounded-md bg-stone-900 px-3 py-1 text-[11px] font-semibold text-white hover:bg-stone-800"
+                      >
+                        Continue
+                      </button>
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-1.5 left-24 h-3 w-3 rotate-45 border-b border-r border-[#DCD8D0] bg-white"
                     />
-                    <button
-                      type="button"
-                      disabled={uploading}
-                      onClick={() => fileInputRef.current?.click()}
-                      title="Attach photo"
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5" />
-                      {uploading ? 'Uploading…' : 'Photo'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const next = persona === 'non-technical' ? 'developer' : 'non-technical';
-                        setPersona(next);
-                        await api.updatePreferences(next).catch((err) => {
-                          setPersona(persona);
-                          reportIgnored(err, 'saving persona preference failed; reverted');
-                        });
-                      }}
-                      title="Switch Halley's communication style"
-                      className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-400 hover:bg-stone-200/60 hover:text-stone-700"
-                    >
-                      {persona === 'non-technical' ? 'Tone: Plain-English' : 'Tone: Technical'}
-                    </button>
                   </div>
+                )}
+
+                <div
+                  ref={composerRef}
+                  className={`rounded-xl border border-stone-300 bg-[#FAF9F7] p-2 transition-opacity focus-within:border-amber-600 focus-within:bg-white ${
+                    markupFrame ? 'pointer-events-none opacity-50' : ''
+                  }`}
+                >
+                  <textarea
+                    ref={textareaRef}
+                    rows={2}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void sendPrompt(live.busy ? 'followUp' : undefined);
+                      }
+                    }}
+                    placeholder={
+                      live.busy
+                        ? 'Send a redirect or queue your next request…'
+                        : chips.length > 0
+                          ? `What should Halley change about ${chips.length === 1 ? 'this' : 'these'}?`
+                          : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}, or drop an image…`
+                    }
+                    className="w-full resize-none bg-transparent text-sm text-stone-900 placeholder:text-stone-400 outline-none"
+                  />
+
+                  <div
+                    className={`mt-1.5 flex items-center justify-between transition-opacity ${
+                      showCapturePrimer ? 'opacity-55' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => void handleFiles(e.target.files)}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => fileInputRef.current?.click()}
+                        title="Attach photo"
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        {uploading ? 'Uploading…' : 'Photo'}
+                      </button>
+                      {canCapturePreview && (
+                        <button
+                          type="button"
+                          disabled={uploading || capturingScreenshot || isPreviewPaused}
+                          onClick={handleScreenshotClick}
+                          title="Take a preview screenshot"
+                          aria-expanded={showCapturePrimer}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs transition disabled:opacity-40 ${
+                            showCapturePrimer
+                              ? 'bg-[#EFECE7] font-semibold text-stone-900'
+                              : 'text-stone-500 hover:bg-stone-200/60 hover:text-stone-900'
+                          }`}
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>{capturingScreenshot ? 'Capturing…' : 'Screenshot'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const next = persona === 'non-technical' ? 'developer' : 'non-technical';
+                          setPersona(next);
+                          await api.updatePreferences(next).catch((err) => {
+                            setPersona(persona);
+                            reportIgnored(err, 'saving persona preference failed; reverted');
+                          });
+                        }}
+                        title="Switch Halley's communication style"
+                        className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-400 hover:bg-stone-200/60 hover:text-stone-700"
+                      >
+                        {persona === 'non-technical' ? 'Tone: Plain-English' : 'Tone: Technical'}
+                      </button>
+                    </div>
 
                   <div className="flex items-center gap-1.5">
                     {live.busy ? (
@@ -1995,6 +2170,7 @@ export function EditorPage({
                     )}
                   </div>
                 </div>
+                </div>
               </div>
             </div>
           )}
@@ -2002,40 +2178,43 @@ export function EditorPage({
 
         {/* Right Preview Stage */}
         <main className="flex flex-1 flex-col min-w-0 bg-[#F3F1EE]">
-          <PreviewToolbar
-            sessionId={session.id}
-            currentRoute={currentRoute}
-            siteRoutes={siteRoutes}
-            canEdit={session.canEdit}
-            mode={mode}
-            viewport={viewport}
-            showPageSwitcher={showPageSwitcher}
-            onShowPageSwitcherChange={setShowPageSwitcher}
-            onRefreshRoutes={async () => {
-              try {
-                const rt = await api.getRoutes(sessionId);
-                setSiteRoutes(rt.routes);
-              } catch (err) {
-                reportIgnored(err, 'route list refresh failed; showing cached routes');
-              }
-            }}
-            onNavigateRoute={navigatePreview}
-            onOpenNewPage={openNewPageWizard}
-            onReloadPreview={() => reloadPreview(true)}
-            onChangeMode={setMode}
-            onChangeViewport={setViewport}
-            onVisibilityChanged={async () => {
-              await loadSessionMeta();
-              reloadPreview(true);
-            }}
-            onRenamed={async (newRoute) => {
-              await loadSessionMeta();
-              navigatePreview(newRoute);
-            }}
-          />
+          <div className={markupFrame ? 'pointer-events-none opacity-40 transition-opacity' : 'transition-opacity'}>
+            <PreviewToolbar
+              sessionId={session.id}
+              currentRoute={currentRoute}
+              siteRoutes={siteRoutes}
+              canEdit={session.canEdit}
+              mode={mode}
+              viewport={viewport}
+              showPageSwitcher={showPageSwitcher}
+              onShowPageSwitcherChange={setShowPageSwitcher}
+              onRefreshRoutes={async () => {
+                try {
+                  const rt = await api.getRoutes(sessionId);
+                  setSiteRoutes(rt.routes);
+                } catch (err) {
+                  reportIgnored(err, 'route list refresh failed; showing cached routes');
+                }
+              }}
+              onNavigateRoute={navigatePreview}
+              onOpenNewPage={openNewPageWizard}
+              onReloadPreview={() => reloadPreview(true)}
+              onChangeMode={setMode}
+              onChangeViewport={setViewport}
+              onVisibilityChanged={async () => {
+                await loadSessionMeta();
+                reloadPreview(true);
+              }}
+              onRenamed={async (newRoute) => {
+                await loadSessionMeta();
+                navigatePreview(newRoute);
+              }}
+            />
+          </div>
 
           <div className="flex flex-1 items-center justify-center overflow-auto p-0 sm:p-4">
             <div
+              ref={previewFrameRef}
               className={`relative h-full overflow-hidden bg-white transition-all duration-200 sm:rounded-xl sm:border sm:shadow-sm ${
                 !isMobile && session.canEdit && mode === 'edit'
                   ? 'sm:border-amber-600 sm:ring-[1.5px] sm:ring-amber-600/80'
@@ -2058,6 +2237,22 @@ export function EditorPage({
                 title="Live Astro Preview"
                 className="h-full w-full border-0"
               />
+              {markupFrame && (
+                <PreviewMarkupOverlay
+                  frame={markupFrame}
+                  route={currentRoute}
+                  viewport={viewport}
+                  onAttach={async (file) => {
+                    await addImageFile(file);
+                    setMarkupFrame(null);
+                    requestAnimationFrame(() => textareaRef.current?.focus());
+                  }}
+                  onCancel={() => {
+                    setMarkupFrame(null);
+                    requestAnimationFrame(() => textareaRef.current?.focus());
+                  }}
+                />
+              )}
               {isPreviewPaused && (
                 <PreviewVerifyingOverlay reason={previewPaused.reason} />
               )}

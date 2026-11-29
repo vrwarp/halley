@@ -69,6 +69,8 @@ export type PostMessageToPreview =
   | { type: 'halley:redo' }
   /** Numbered markers for elements currently attached to the chat composer. */
   | { type: 'halley:pins'; pins: Array<{ key: string; n: number }> }
+  /** Temporarily hide transient Edit-mode chrome during a screenshot grab while keeping pins visible. */
+  | { type: 'halley:capture-mode'; active: boolean }
   /** Temporarily highlight an attached element (e.g. while hovering its chip). */
   | { type: 'halley:highlight'; key: string | null }
   /** Update the live progress text inside a newly created page placeholder. */
