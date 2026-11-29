@@ -398,6 +398,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.toast-undo { border: 1px solid rgba(245,158,11,0.40); background: rgba(245,158,11,0.16); color: #FCD34D; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; cursor: pointer; display: none; }',
     '.toast-undo:hover { background: rgba(245,158,11,0.26); }',
     '.toast.has-undo .toast-undo { display: inline-block; }',
+    ':host(.capture-hide) .sel-box, :host(.capture-hide) .flash-box, :host(.capture-hide) .toolbar, :host(.capture-hide) .popover, :host(.capture-hide) .toast { visibility: hidden !important; }',
     '</style>',
 
     '<div class="sel-box"></div>',
@@ -4650,6 +4651,8 @@ export function buildClientBridgeScript(previewBase: string): string {
     } else if (msg.type === 'halley:pins') {
       pins = Array.isArray(msg.pins) ? msg.pins : [];
       renderPins();
+    } else if (msg.type === 'halley:capture-mode') {
+      host.classList.toggle('capture-hide', Boolean(msg.active));
     } else if (msg.type === 'halley:highlight') {
       flashKey = msg.key || null;
       if (flashKey) {

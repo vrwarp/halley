@@ -99,6 +99,17 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     });
   };
 
+  const addImageFile = async (file: File) => {
+    if (!canEdit || !file.type.startsWith('image/')) return;
+    setUploading(true);
+    try {
+      const att = await api.uploadImage(sessionId, file);
+      setAttachments((prev) => [...prev, att]);
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleFiles = async (files: FileList | null) => {
     if (!files || !canEdit) return;
     setUploading(true);
@@ -127,5 +138,6 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     sendingPrompt,
     sendPrompt,
     handleFiles,
+    addImageFile,
   };
 }

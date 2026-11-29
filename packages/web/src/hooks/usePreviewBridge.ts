@@ -279,6 +279,11 @@ export function usePreviewBridge({
     postToPreview({ type: 'halley:pins', pins });
   };
 
+  /** Temporarily hides transient Edit-mode chrome (toolbar/popovers/selection box) while keeping pins visible. */
+  const setCaptureMode = (active: boolean) => {
+    postToPreview({ type: 'halley:capture-mode', active });
+  };
+
   /** Flash-highlight `key` once the preview reports ready (after a navigation). */
   const highlightOnNextReady = (key: string) => {
     pendingHighlightKeyRef.current = key;
@@ -447,6 +452,7 @@ export function usePreviewBridge({
     navigatePreview,
     highlightInPreview,
     setPreviewPins,
+    setCaptureMode,
     highlightOnNextReady,
   };
 }
