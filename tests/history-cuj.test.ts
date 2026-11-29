@@ -219,11 +219,8 @@ async function openDraftFromDashboard(page: Page, title = 'Fix the hero') {
   await preview(page).locator('#h').waitFor();
 }
 
-async function switchPage(page: Page, mobile: boolean, label: string) {
-  await (mobile
-    ? button(page, 'Switch page')
-    : page.locator('button[title="Switch or create page"]').filter({ visible: true }).first()
-  ).click();
+async function switchPage(page: Page, _mobile: boolean, label: string) {
+  await button(page, 'Switch page').click();
   // Page entries are labelled by route (e.g. "/about").
   const route = `/${label.toLowerCase()}`;
   await page.getByRole('button', { name: new RegExp(`(^|\\s)${route}(\\s|$)`) }).filter({ visible: true }).last().click();
