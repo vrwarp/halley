@@ -32,7 +32,6 @@ import {
   RotateCcw,
   Send,
   Smartphone,
-  Square,
   Tablet,
   Undo2,
   X,
@@ -68,6 +67,7 @@ import { NewPageModal } from '../components/NewPageModal.js';
 import { PageToolbarControls } from '../components/PageToolbarControls.js';
 import { PublishModal } from '../components/PublishModal.js';
 import { PreviewVerifyingOverlay } from '../components/PreviewVerifyingOverlay.js';
+import { QueuedMessagesShelf } from '../components/QueuedMessagesShelf.js';
 import { DesktopTranscriptBlocks, friendlyToolLabel, groupTranscriptEntries } from '../components/TranscriptBlocks.js';
 import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
@@ -1613,6 +1613,11 @@ export function EditorPage({
               live={live}
               sending={sendingPrompt}
               hideWhileStreaming
+              onStop={
+                session.canEdit
+                  ? () => void dispatchClientMessage({ type: 'abort' })
+                  : undefined
+              }
             />
 
             {live.streamingText && (
@@ -1635,6 +1640,15 @@ export function EditorPage({
 
             <div ref={chatEndRef} />
           </div>
+
+          {session.canEdit && (
+            <QueuedMessagesShelf
+              queuedMessages={live.queuedMessages ?? []}
+              onRemove={(submissionId) =>
+                void dispatchClientMessage({ type: 'cancel_queued', submissionId })
+              }
+            />
+          )}
 
           {/* Composer */}
           {session.canEdit && (
@@ -1859,13 +1873,6 @@ export function EditorPage({
                   <div className="flex items-center gap-1.5">
                     {live.busy ? (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => void dispatchClientMessage({ type: 'abort' })}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
-                        >
-                          <Square className="h-3 w-3 fill-current" /> Stop
-                        </button>
                         <button
                           type="button"
                           onClick={() => void sendPrompt('steer')}
@@ -2162,6 +2169,9 @@ export function EditorPage({
           onTriggerPhotoUpload={() => fileInputRef.current?.click()}
           onSend={(whenBusy, overrideText) => sendPrompt(whenBusy, overrideText)}
           onAbort={() => void dispatchClientMessage({ type: 'abort' })}
+          onCancelQueued={(submissionId) =>
+            void dispatchClientMessage({ type: 'cancel_queued', submissionId })
+          }
           onOpenNewPage={() => {
             setMobileChatOpen(false);
             openNewPageWizard();

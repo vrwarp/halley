@@ -171,7 +171,8 @@ export type PiRuntimeLike = Pick<
   | 'continueRun'
   | 'getDebugTrace'
   | 'resolveModelAlias'
->;
+> &
+  Partial<Pick<HalleyPiRuntime, 'cancelQueued'>>;
 
 /** The subset of `AstroDevManager` the runner uses; tests inject a fake. */
 export type AstroManagerLike = Pick<
