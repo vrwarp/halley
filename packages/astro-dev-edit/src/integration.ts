@@ -417,6 +417,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 loc: string;
                 expectedOuterHash: string;
                 fileHash?: string;
+                coalesceKey?: string;
                 mutation: ElementMutation;
               }>(req);
               const relFile = resolveEditorRelFile(options.repoRoot, body.file);
@@ -435,11 +436,15 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 sendJson(res, result.code, { error: result.error });
                 return;
               }
+              const coalesceKey = typeof body.coalesceKey === 'string' && body.coalesceKey.length <= 160
+                ? body.coalesceKey
+                : undefined;
               const undoId = undoStack.record({
                 relFile,
                 summary: result.summary,
                 beforeSource: result.beforeSource,
                 afterSource: result.afterSource,
+                ...(coalesceKey ? { coalesceKey } : {}),
               });
               options.onPatched?.({ file: relFile, loc: result.newLoc });
               sendJson(res, 200, {

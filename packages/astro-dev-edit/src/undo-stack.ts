@@ -11,6 +11,7 @@ export interface UndoEntry {
   beforeSource: string;
   afterSource: string;
   timestamp: number;
+  coalesceKey?: string;
 }
 
 export type UndoRedoResult =
@@ -47,6 +48,14 @@ export class EditUndoStack {
       timestamp: Date.now(),
     };
     if (entry.beforeSource === entry.afterSource) return full;
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (entry.coalesceKey && top && top.coalesceKey === entry.coalesceKey && top.relFile === entry.relFile) {
+      top.afterSource = entry.afterSource;
+      top.summary = entry.summary;
+      top.timestamp = Date.now();
+      this.redoStack = [];
+      return top;
+    }
     this.undoStack.push(full);
     if (this.undoStack.length > this.maxEntries) {
       this.undoStack.shift();
@@ -57,10 +66,23 @@ export class EditUndoStack {
 
   /**
    * Like `push`, but returns the id the client must pair its DOM undo step with, or `null` when
-   * the edit changed nothing and so was not recorded (the client must not record it either).
+   * the edit changed nothing (or coalesced back to the original source) and so was not recorded.
    */
   record(entry: Omit<UndoEntry, 'id' | 'timestamp'>): string | null {
     if (entry.beforeSource === entry.afterSource) return null;
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (entry.coalesceKey && top && top.coalesceKey === entry.coalesceKey && top.relFile === entry.relFile) {
+      if (top.beforeSource === entry.afterSource) {
+        this.undoStack.pop();
+        this.redoStack = [];
+        return null;
+      }
+      top.afterSource = entry.afterSource;
+      top.summary = entry.summary;
+      top.timestamp = Date.now();
+      this.redoStack = [];
+      return top.id;
+    }
     return this.push(entry).id;
   }
 

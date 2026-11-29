@@ -374,7 +374,7 @@ describe('curated typography & style presets', () => {
     );
   });
 
-  it('generates syntactically valid client bridge JavaScript with halley:viewport keyboard sync', () => {
+  it('generates syntactically valid client bridge JavaScript with halley:viewport keyboard sync and Iteration 3 style popover', () => {
     const script = buildClientBridgeScript('/preview-base');
     expect(() => new Function(script)).not.toThrow();
     expect(script).toContain('data-cmd="inline-style"');
@@ -382,5 +382,11 @@ describe('curated typography & style presets', () => {
     expect(script).toContain("msg.type === 'halley:viewport'");
     expect(script).toContain('ensureActiveVisibleAboveKeyboard');
     expect(script).toContain('class="style-lbl"');
+    expect(script).toContain('data-style-reset="1"');
+    expect(script).toContain('data-size-step');
+    expect(script).toContain('data-size-drill');
+    expect(script).toContain('data-color-readout="1"');
+    expect(script).toContain('style-locked-row');
+    expect(script).toContain('coalesceKey');
   });
 });
