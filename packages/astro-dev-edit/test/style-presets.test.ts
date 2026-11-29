@@ -374,10 +374,13 @@ describe('curated typography & style presets', () => {
     );
   });
 
-  it('generates syntactically valid client bridge JavaScript', () => {
+  it('generates syntactically valid client bridge JavaScript with halley:viewport keyboard sync', () => {
     const script = buildClientBridgeScript('/preview-base');
     expect(() => new Function(script)).not.toThrow();
     expect(script).toContain('data-cmd="inline-style"');
     expect(script).toContain('applyInlineTypography');
+    expect(script).toContain("msg.type === 'halley:viewport'");
+    expect(script).toContain('ensureActiveVisibleAboveKeyboard');
+    expect(script).toContain('class="style-lbl"');
   });
 });

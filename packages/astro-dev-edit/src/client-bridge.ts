@@ -42,6 +42,9 @@ export function buildClientBridgeScript(previewBase: string): string {
   let persona = 'non-technical';
   let touchLayout = false;
   let safeAreaBottom = 0;
+  let hostOccludedBottom = 0;
+  let hostVisibleHeight = 0;
+  let lastKbOffset = 0;
   let workspaceLocked = false;
 
   // Current selection
@@ -342,7 +345,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '      <button type="button" class="btn hidden" data-act="link-el" title="Edit link destination">' + SVG.link + '<span class="link-el-lbl">Edit link</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-replace" title="Replace photo">' + SVG.image + '<span>Replace</span></button>',
     '      <button type="button" class="btn hidden" data-act="img-alt" title="Edit image alt text"><span>Alt text</span></button>',
-    '      <button type="button" class="btn hidden" data-act="style" title="Typography, alignment, photo focus &amp; spacing">' + SVG.sliders + '<span>Style</span></button>',
+    '      <button type="button" class="btn hidden" data-act="style" title="Typography, alignment, photo focus &amp; spacing" aria-label="Style">' + SVG.sliders + '<span class="style-lbl">Style</span></button>',
     '      <button type="button" class="btn icon-only hidden" data-act="more" title="Block actions" aria-label="Block actions">' + SVG.more + '</button>',
     '    </div>',
     '    <span class="sep desktop-only"></span>',
@@ -480,6 +483,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   const imgReplaceBtn = shadow.querySelector('[data-act="img-replace"]');
   const imgAltBtn = shadow.querySelector('[data-act="img-alt"]');
   const styleBtn = shadow.querySelector('[data-act="style"]');
+  const styleLbl = shadow.querySelector('.style-lbl');
   const moreBtn = shadow.querySelector('[data-act="more"]');
   const askBtn = shadow.querySelector('[data-act="ask"]');
   const askLbl = shadow.querySelector('.ask-lbl');
@@ -981,8 +985,40 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   function keyboardBottomOffset() {
     const vv = window.visualViewport;
-    if (!vv) return 0;
-    return Math.max(0, Math.round(window.innerHeight - (vv.offsetTop + vv.height)));
+    const localOffset = vv ? Math.max(0, Math.round(window.innerHeight - (vv.offsetTop + vv.height))) : 0;
+    return Math.max(localOffset, hostOccludedBottom);
+  }
+
+  function effectiveVisibleHeight() {
+    const kb = keyboardBottomOffset();
+    const localVisible = Math.max(120, window.innerHeight - kb);
+    return hostVisibleHeight > 0 ? Math.min(localVisible, hostVisibleHeight) : localVisible;
+  }
+
+  function visibleBottomY() {
+    const kb = keyboardBottomOffset();
+    const barReserve = (mode === 'edit' && selEl && touchLayout) ? (toolbar.offsetHeight || 56) + 12 : 0;
+    return Math.max(80, window.innerHeight - kb - barReserve);
+  }
+
+  function ensureActiveVisibleAboveKeyboard() {
+    if (!touchLayout || !activeEl || !activeEl.isConnected) return;
+    const kb = keyboardBottomOffset();
+    const barH = toolbar.offsetHeight || 56;
+    const availBottom = window.innerHeight - kb - barH - 14;
+    if (availBottom <= 60) return;
+    let rect = activeEl.getBoundingClientRect();
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && activeEl.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      const cr = sel.getRangeAt(0).getBoundingClientRect();
+      if (cr.height > 0) rect = cr;
+    }
+    if (rect.bottom > availBottom) {
+      const delta = Math.min(rect.bottom - availBottom, rect.top - 16);
+      if (delta > 4) window.scrollBy({ top: delta, behavior: 'smooth' });
+    } else if (rect.top < 12) {
+      window.scrollBy({ top: rect.top - 16, behavior: 'smooth' });
+    }
   }
 
   function placeToolbar(r) {
@@ -996,21 +1032,35 @@ export function buildClientBridgeScript(previewBase: string): string {
       const floatBottom = Math.max(26, safeAreaBottom + 10);
       const isEditingBar = toolbar.classList.contains('editing');
       const snapBarFlush = isEditingBar || kb > 0;
+      const barBottom = snapBarFlush ? kb : floatBottom;
       toolbar.style.left = snapBarFlush ? '0px' : '12px';
       toolbar.style.top = '';
-      toolbar.style.bottom = (snapBarFlush ? kb : floatBottom) + 'px';
+      toolbar.style.bottom = barBottom + 'px';
       if (openPopover && allPopovers[openPopover]) {
         const pop = allPopovers[openPopover];
         pop.classList.toggle('kb-open', kb > 0);
-        pop.style.maxHeight = '';
-        pop.style.overflowY = '';
+        const maxPopH = Math.max(150, effectiveVisibleHeight() - 16);
+        pop.style.maxHeight = maxPopH + 'px';
+        pop.style.overflowY = 'auto';
         pop.style.left = kb > 0 ? '0px' : '12px';
         pop.style.top = '';
         pop.style.bottom = (kb > 0 ? kb : floatBottom) + 'px';
       }
+      if (toastEl) {
+        const barH = (mode === 'edit' && selEl && toolbar.classList.contains('open'))
+          ? (toolbar.offsetHeight || 56) + 10
+          : 0;
+        toastEl.style.bottom = Math.max(16, barBottom + barH) + 'px';
+      }
+      if (kb > lastKbOffset + 40) {
+        ensureActiveVisibleAboveKeyboard();
+      }
+      lastKbOffset = kb;
       return;
     }
 
+    lastKbOffset = 0;
+    if (toastEl) toastEl.style.bottom = '';
     toolbar.style.bottom = '';
     for (const key of Object.keys(allPopovers)) {
       allPopovers[key].classList.remove('kb-open');
@@ -1218,7 +1268,10 @@ export function buildClientBridgeScript(previewBase: string): string {
     const showImgAlt = Boolean(canDirectMutate && caps && caps.image && caps.image.canEditAlt);
     const showImgAltBtn = Boolean(showImgAlt && !touchLayout);
     const showStyleRaw = Boolean(canDirectMutate && caps && caps.style && caps.style.canEdit);
-    const showStyle = Boolean(showStyleRaw && !(touchLayout && editable && showLinkEl));
+    const showStyle = showStyleRaw;
+    const compactTouchStyle = Boolean(touchLayout && editable && showLinkEl);
+    styleBtn.classList.toggle('icon-only', compactTouchStyle);
+    if (styleLbl) styleLbl.style.display = compactTouchStyle ? 'none' : '';
     const st = caps && caps.structural;
     const hasStruct = Boolean(st && (st.canAddAfter || st.canDuplicate || st.canMoveUp || st.canMoveDown || st.canDelete));
     const showMore = Boolean(canDirectMutate && (hasStruct || (touchLayout && showImgAlt) || (ctx && ctx.inLoopOrConditional)));
@@ -1455,6 +1508,9 @@ export function buildClientBridgeScript(previewBase: string): string {
     el.contentEditable = 'true';
     el.focus();
     placeCaret(el, point);
+    if (touchLayout) {
+      setTimeout(() => ensureActiveVisibleAboveKeyboard(), 120);
+    }
   }
 
   async function selectElement(el, meta, opts) {
@@ -2171,7 +2227,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
     if (!target || !target.getBoundingClientRect) return;
     const rect = target.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+    if (rect.bottom < 0 || rect.top > visibleBottomY()) {
       target.scrollIntoView({ block: 'center', behavior: 'auto' });
     }
   }
@@ -3896,6 +3952,14 @@ export function buildClientBridgeScript(previewBase: string): string {
         renderToolbar();
       }
       if (needsLoop()) startLoop(); else layout();
+    } else if (msg.type === 'halley:viewport') {
+      if (typeof msg.occludedBottom === 'number' && Number.isFinite(msg.occludedBottom)) {
+        hostOccludedBottom = Math.max(0, Math.round(msg.occludedBottom));
+      }
+      if (typeof msg.visibleHeight === 'number' && Number.isFinite(msg.visibleHeight)) {
+        hostVisibleHeight = Math.max(0, Math.round(msg.visibleHeight));
+      }
+      layout();
     } else if (msg.type === 'halley:lock') {
       workspaceLocked = Boolean(msg.locked);
       invalidateInspectCache();
@@ -3917,7 +3981,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const el = findByKey(flashKey);
         if (el) {
           const r = el.getBoundingClientRect();
-          if (r.bottom < 0 || r.top > window.innerHeight) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          if (r.bottom < 0 || r.top > visibleBottomY()) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
       }
       if (needsLoop()) startLoop(); else layout();

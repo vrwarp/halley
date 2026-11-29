@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState, type RefObject } from 'react';
+import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import type { BubblePos } from './MobileChatBubble.js';
 import { NewPageCard } from './NewPageCard.js';
@@ -118,10 +119,7 @@ export function MobileChatCard({
     text: string;
     baselineEntryCount: number;
   } | null>(null);
-  const [vvMetrics, setVvMetrics] = useState(() => ({
-    height: typeof window !== 'undefined' ? window.visualViewport?.height ?? window.innerHeight : 800,
-    offsetBottom: 0,
-  }));
+  const vvMetrics = useVisualViewport();
 
   useEffect(() => {
     if (open) {
@@ -151,27 +149,6 @@ export function MobileChatCard({
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
     el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
   }, [input, open, rendered, textareaRef]);
-
-  useEffect(() => {
-    const update = () => {
-      const vv = window.visualViewport;
-      if (!vv) {
-        setVvMetrics({ height: window.innerHeight, offsetBottom: 0 });
-        return;
-      }
-      const offsetBottom = Math.max(0, Math.round(window.innerHeight - (vv.offsetTop + vv.height)));
-      setVvMetrics({ height: Math.round(vv.height), offsetBottom });
-    };
-    update();
-    window.visualViewport?.addEventListener('resize', update);
-    window.visualViewport?.addEventListener('scroll', update);
-    window.addEventListener('resize', update);
-    return () => {
-      window.visualViewport?.removeEventListener('resize', update);
-      window.visualViewport?.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-    };
-  }, []);
 
   if (!rendered) return null;
 
