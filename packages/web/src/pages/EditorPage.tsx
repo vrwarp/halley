@@ -23,16 +23,10 @@ import {
   ImagePlus,
   LayoutGrid,
   Loader2,
-  Monitor,
   MoreHorizontal,
-  MousePointer,
-  PenLine,
-  Plus,
   RefreshCw,
   RotateCcw,
   Send,
-  Smartphone,
-  Tablet,
   Undo2,
   X,
   Zap,
@@ -65,6 +59,7 @@ import { MobileFullSheet } from '../components/MobileFullSheet.js';
 import { NewPageCard, pageStatusText } from '../components/NewPageCard.js';
 import { NewPageModal } from '../components/NewPageModal.js';
 import { PageToolbarControls } from '../components/PageToolbarControls.js';
+import { PreviewToolbar } from '../components/PreviewToolbar.js';
 import { PublishModal } from '../components/PublishModal.js';
 import { PreviewVerifyingOverlay } from '../components/PreviewVerifyingOverlay.js';
 import { QueuedMessagesShelf } from '../components/QueuedMessagesShelf.js';
@@ -323,6 +318,61 @@ export function EditorPage({
   });
   useBackDismiss(showHistory && 'version-history', () => setShowHistory(false));
   useBackDismiss(showPageSwitcher && 'page-switcher', () => setShowPageSwitcher(false));
+
+  // Desktop keyboard shortcuts: E enters Edit mode, Esc returns to Browse mode
+  // (yields to inputs, modals, popovers, and inline editing).
+  useEffect(() => {
+    if (isMobile || !session?.canEdit) return;
+    const isBooting =
+      session.status === 'starting' ||
+      session.status === 'sleeping' ||
+      session.status === 'error' ||
+      (session.status === 'running' && session.astroReady === false && !astroReady);
+    if (isBooting) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        showPublish ||
+        showNewPageModal ||
+        showDebug ||
+        showBranchOffModal ||
+        showUndoPubModal ||
+        showHistory ||
+        showPageSwitcher
+      ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) {
+        return;
+      }
+      if ((e.key === 'e' || e.key === 'E') && mode === 'browse') {
+        e.preventDefault();
+        setMode('edit');
+      } else if (e.key === 'Escape' && mode === 'edit') {
+        e.preventDefault();
+        setMode('browse');
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isMobile,
+    session?.canEdit,
+    session?.status,
+    session?.astroReady,
+    astroReady,
+    mode,
+    showPublish,
+    showNewPageModal,
+    showDebug,
+    showBranchOffModal,
+    showUndoPubModal,
+    showHistory,
+    showPageSwitcher,
+  ]);
 
   const { wsConnected, wsStatus, reconnect, isOpen, dispatchClientMessage } = useChatSocket({
     sessionId,
@@ -1023,25 +1073,36 @@ export function EditorPage({
         </button>
 
         {session.canEdit && !isWorkspaceBooting && (
-          <div className="inline-flex shrink-0 rounded-lg border border-stone-200 bg-white p-0.5 text-[11px]">
-            {(
-              [
-                { id: 'browse', label: 'Browse', Icon: MousePointer },
-                { id: 'edit', label: 'Edit', Icon: PenLine },
-              ] as const
-            ).map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setMode(id)}
-                className={`inline-flex min-h-[30px] items-center gap-1 rounded-md px-2 py-1 font-medium whitespace-nowrap transition ${
-                  mode === id ? 'bg-stone-900 text-white' : 'text-stone-600'
-                }`}
-              >
-                <Icon className="hidden h-3 w-3 min-[430px]:inline" />
-                <span>{label}</span>
-              </button>
-            ))}
+          <div
+            role="group"
+            aria-label="Preview interaction mode"
+            className="grid h-[30px] w-[120px] shrink-0 grid-cols-2 gap-0.5 rounded-lg bg-[#EFECE7] p-[2.5px]"
+          >
+            <button
+              type="button"
+              onClick={() => setMode('browse')}
+              aria-pressed={mode === 'browse'}
+              className={`inline-flex items-center justify-center rounded-md text-[11px] whitespace-nowrap transition ${
+                mode === 'browse'
+                  ? 'bg-white font-semibold text-stone-900 shadow-[0_1px_2px_rgba(28,25,23,0.08)] ring-1 ring-stone-900/[0.06]'
+                  : 'font-medium text-stone-600'
+              }`}
+            >
+              Browse
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('edit')}
+              aria-pressed={mode === 'edit'}
+              className={`inline-flex items-center justify-center gap-1 rounded-md text-[11px] whitespace-nowrap transition ${
+                mode === 'edit'
+                  ? 'bg-white font-semibold text-amber-800 shadow-[0_1px_2px_rgba(180,83,9,0.12)] ring-1 ring-amber-600/50'
+                  : 'font-medium text-stone-600'
+              }`}
+            >
+              {mode === 'edit' && <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-amber-600" />}
+              <span>Edit</span>
+            </button>
           </div>
         )}
 
@@ -1908,179 +1969,45 @@ export function EditorPage({
 
         {/* Right Preview Stage */}
         <main className="flex flex-1 flex-col min-w-0 bg-[#F3F1EE]">
-          <div className="hidden h-11 shrink-0 items-center justify-between border-b border-[#E7E5E4] bg-[#FAF9F7] px-4 sm:flex">
-            <div className="relative flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={async () => {
-                  const next = !showPageSwitcher;
-                  setShowPageSwitcher(next);
-                  if (next) {
-                    try {
-                      const rt = await api.getRoutes(sessionId);
-                      setSiteRoutes(rt.routes);
-                    } catch (err) {
-                      reportIgnored(err, 'route list refresh failed; showing cached routes');
-                    }
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-md border border-stone-200 bg-white px-2.5 py-1 font-mono text-xs text-stone-700 hover:border-stone-300 hover:text-stone-900"
-                title="Switch or create page"
-              >
-                <span>{currentRoute}</span>
-                <ChevronDown className="h-3 w-3 text-stone-400" />
-              </button>
-
-              {showPageSwitcher && (
-                <div className="absolute left-0 top-9 z-40 w-80 rounded-xl border border-stone-200 bg-white p-2 shadow-lg">
-                  <input
-                    type="text"
-                    value={routeQuery}
-                    onChange={(e) => setRouteQuery(e.target.value)}
-                    placeholder="Filter pages…"
-                    className="w-full rounded-lg border border-stone-200 bg-[#FAF9F7] px-2.5 py-1.5 text-xs outline-none focus:border-amber-600 focus:bg-white"
-                  />
-                  <div className="mt-1.5 max-h-60 overflow-y-auto divide-y divide-stone-100">
-                    {siteRoutes
-                      .filter((r) => r.route.toLowerCase().includes(routeQuery.toLowerCase()))
-                      .map((r) => (
-                        <button
-                          key={r.route}
-                          type="button"
-                          onClick={() => navigatePreview(r.route)}
-                          className={`flex w-full items-center justify-between px-2.5 py-2 text-left text-xs hover:bg-stone-50 ${
-                            currentRoute === r.route ? 'font-semibold text-amber-800 bg-amber-50/40' : 'text-stone-700'
-                          }`}
-                        >
-                          <span className="font-mono truncate">{r.route}</span>
-                          {r.unlisted && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-500">
-                              <EyeOff className="h-2.5 w-2.5" /> Unlisted
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    {siteRoutes.length === 0 && (
-                      <p className="px-2.5 py-3 text-xs text-stone-400">Loading pages…</p>
-                    )}
-                  </div>
-
-                  {session.canEdit && (
-                    <div className="mt-1.5 border-t border-stone-100 pt-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const filtered = siteRoutes.filter((r) =>
-                            r.route.toLowerCase().includes(routeQuery.toLowerCase()),
-                          );
-                          const prefill = filtered.length === 0 ? routeQuery.trim() : '';
-                          setRouteQuery('');
-                          openNewPageWizard(prefill);
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50"
-                      >
-                        <FilePlus className="h-3.5 w-3.5" />
-                        {routeQuery.trim() &&
-                        siteRoutes.filter((r) => r.route.toLowerCase().includes(routeQuery.toLowerCase())).length === 0
-                          ? `New page "${routeQuery.trim()}"…`
-                          : 'New page…'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <PageToolbarControls
-                sessionId={session.id}
-                currentRoute={currentRoute}
-                currentRouteEntry={siteRoutes.find((r) => r.route === currentRoute)}
-                canEdit={session.canEdit}
-                viewport={viewport}
-                onVisibilityChanged={async () => {
-                  await loadSessionMeta();
-                  reloadPreview(true);
-                }}
-                onRenamed={async (newRoute) => {
-                  await loadSessionMeta();
-                  navigatePreview(newRoute);
-                }}
-              />
-
-              {session.canEdit && (
-                <button
-                  type="button"
-                  onClick={() => openNewPageWizard()}
-                  title="Create a new page"
-                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[11px] font-medium text-stone-700 hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900"
-                >
-                  <Plus className="h-3 w-3" />
-                  <span>New page</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => reloadPreview(true)}
-                title="Reload preview"
-                className="rounded-md p-1 text-stone-500 hover:bg-stone-200/70 hover:text-stone-900"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {session.canEdit && (
-              <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 text-xs">
-                {(
-                  [
-                    { id: 'browse', label: 'Browse', Icon: MousePointer },
-                    { id: 'edit', label: 'Edit', Icon: PenLine },
-                  ] as const
-                ).map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setMode(id)}
-                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
-                      mode === id
-                        ? 'bg-stone-900 text-white'
-                        : 'text-stone-600 hover:text-stone-900'
-                    }`}
-                  >
-                    <Icon className="h-3 w-3" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5">
-              {(
-                [
-                  { id: 'desktop', Icon: Monitor },
-                  { id: 'tablet', Icon: Tablet },
-                  { id: 'mobile', Icon: Smartphone },
-                ] as const
-              ).map(({ id, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setViewport(id)}
-                  className={`rounded-md p-1.5 transition ${
-                    viewport === id
-                      ? 'bg-stone-100 text-stone-900'
-                      : 'text-stone-400 hover:text-stone-700'
-                  }`}
-                  title={id}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                </button>
-              ))}
-            </div>
-          </div>
+          <PreviewToolbar
+            sessionId={session.id}
+            currentRoute={currentRoute}
+            siteRoutes={siteRoutes}
+            canEdit={session.canEdit}
+            mode={mode}
+            viewport={viewport}
+            showPageSwitcher={showPageSwitcher}
+            onShowPageSwitcherChange={setShowPageSwitcher}
+            onRefreshRoutes={async () => {
+              try {
+                const rt = await api.getRoutes(sessionId);
+                setSiteRoutes(rt.routes);
+              } catch (err) {
+                reportIgnored(err, 'route list refresh failed; showing cached routes');
+              }
+            }}
+            onNavigateRoute={navigatePreview}
+            onOpenNewPage={openNewPageWizard}
+            onReloadPreview={() => reloadPreview(true)}
+            onChangeMode={setMode}
+            onChangeViewport={setViewport}
+            onVisibilityChanged={async () => {
+              await loadSessionMeta();
+              reloadPreview(true);
+            }}
+            onRenamed={async (newRoute) => {
+              await loadSessionMeta();
+              navigatePreview(newRoute);
+            }}
+          />
 
           <div className="flex flex-1 items-center justify-center overflow-auto p-0 sm:p-4">
             <div
-              className="relative h-full overflow-hidden bg-white transition-all duration-200 sm:rounded-xl sm:border sm:border-[#E7E5E4] sm:shadow-sm"
+              className={`relative h-full overflow-hidden bg-white transition-all duration-200 sm:rounded-xl sm:border sm:shadow-sm ${
+                !isMobile && session.canEdit && mode === 'edit'
+                  ? 'sm:border-amber-600 sm:ring-[1.5px] sm:ring-amber-600/80'
+                  : 'sm:border-[#E7E5E4]'
+              }`}
               style={{
                 width: isMobile
                   ? '100%'
