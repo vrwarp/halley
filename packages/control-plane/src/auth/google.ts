@@ -10,6 +10,29 @@ import { ignore } from '../log.js';
 const COOKIE_NAME = 'halley_session';
 const OAUTH_STATE_COOKIE = 'halley_oauth_state';
 
+/**
+ * Where to land after Google sign-in (e.g. a shared `/?session=ID` link). Only same-origin app paths:
+ * anything else (absolute / protocol-relative URLs, backslashes, API paths, control chars) becomes `/`.
+ */
+export function sanitizeReturnTo(raw: string | null | undefined): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return '/';
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return '/';
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, 'http://halley.invalid');
+  } catch (err) {
+    ignore(err, 'unparsable OAuth returnTo');
+    return '/';
+  }
+  if (parsed.origin !== 'http://halley.invalid') return '/';
+  if (/^\/(api|internal|p|__halley_p)(\/|$)/.test(parsed.pathname)) return '/';
+  parsed.searchParams.delete('authError');
+  parsed.searchParams.delete('email');
+  // Keep `page=/about` readable (URLSearchParams re-encodes slashes on any change).
+  return `${parsed.pathname}${parsed.search.replace(/%2F/gi, '/')}${parsed.hash}` || '/';
+}
+
 interface SessionPayload {
   userId: string;
   exp: number;
@@ -110,13 +133,13 @@ export class AuthService {
     deleteCookie(c, COOKIE_NAME, { path: '/' });
   }
 
-  buildGoogleAuthUrl(c: Context): string {
+  buildGoogleAuthUrl(c: Context, returnTo?: string | null): string {
     const state = crypto.randomBytes(16).toString('hex');
     const codeVerifier = crypto.randomBytes(32).toString('base64url');
     const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
 
     const cookieVal = signToken(
-      { state, codeVerifier, exp: this.clock.now() + 10 * 60_000 },
+      { state, codeVerifier, exp: this.clock.now() + 10 * 60_000, returnTo: sanitizeReturnTo(returnTo) },
       this.config.sessionSecret,
     );
     setCookie(c, OAUTH_STATE_COOKIE, cookieVal, {
@@ -143,12 +166,12 @@ export class AuthService {
     c: Context,
     code: string,
     state: string,
-  ): Promise<{ ok: true; user: UserDto } | { ok: false; reason: string; email?: string }> {
+  ): Promise<{ ok: true; user: UserDto; returnTo: string } | { ok: false; reason: string; email?: string }> {
     const rawCookie = getCookie(c, OAUTH_STATE_COOKIE);
     deleteCookie(c, OAUTH_STATE_COOKIE, { path: '/' });
     if (!rawCookie) return { ok: false, reason: 'Missing OAuth state cookie' };
 
-    const saved = verifyToken<{ state: string; codeVerifier: string; exp: number }>(
+    const saved = verifyToken<{ state: string; codeVerifier: string; exp: number; returnTo?: string | null }>(
       rawCookie,
       this.config.sessionSecret,
       this.clock.now(),
@@ -205,7 +228,7 @@ export class AuthService {
       picture: profile.picture || null,
     });
     this.issueSessionCookie(c, user.id);
-    return { ok: true, user };
+    return { ok: true, user, returnTo: sanitizeReturnTo(saved.returnTo) };
   }
 
   requireAuth = async (c: Context, next: Next) => {

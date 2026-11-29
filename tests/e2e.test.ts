@@ -1525,7 +1525,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       expect(draftRow?.astroReady).toBe(false);
 
       // 4. Open the draft: it wakes from sleep, mounts the preview iframe, and runs checkAndAutoSync().
-      await page.click('button:has-text("Open editor →")');
+      await page.click('a:has-text("Open editor →")');
       await page.waitForSelector('iframe', { timeout: 60_000 });
       const wokeFrame = page.frameLocator('iframe');
 

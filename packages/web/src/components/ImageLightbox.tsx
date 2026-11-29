@@ -1,6 +1,7 @@
 import type { VisualDiffHighlightDto } from '@halley/shared';
 import { X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useBackDismiss } from '../lib/app-history.js';
 
 interface Props {
   src: string;
@@ -15,11 +16,15 @@ export function ImageLightbox({ src, alt, title, highlights = [], onClose }: Pro
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      // Capture phase + preventDefault: the modal underneath must not also close on this Escape.
+      e.preventDefault();
+      onClose();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
+  useBackDismiss('lightbox', () => onClose());
 
   return (
     <div

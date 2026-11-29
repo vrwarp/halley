@@ -76,6 +76,8 @@ export type PostMessageFromPreview =
   | { type: 'halley:element-context'; context: ElementContext; rect?: PreviewRect }
   | { type: 'halley:patch-saved'; file: string; loc: string; summary: string }
   | { type: 'halley:route-changed'; route: string; fullPath: string; title: string }
+  /** A same-origin link was clicked: the editor records the step in its own history, then navigates the frame. */
+  | { type: 'halley:navigate-request'; href: string }
   | { type: 'halley:edit-error'; message: string }
   /** Sent whenever an element selection opens or closes in the preview (used to hide mobile chat bubble). */
   | { type: 'halley:selection-changed'; active: boolean }

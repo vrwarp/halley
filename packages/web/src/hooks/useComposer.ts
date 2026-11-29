@@ -1,8 +1,20 @@
 import type { ElementContext, PreviewMode, StagedAttachment } from '@halley/shared';
 import { elementKey, friendlyElementKind } from '@halley/shared';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { sendPromptDraft } from '../lib/prompt-draft.js';
+import { reportIgnored } from '../lib/retry.js';
+
+const draftKey = (sessionId: string) => `halley:prompt-draft:${sessionId}`;
+
+function readSavedDraft(sessionId: string): string {
+  try {
+    return window.localStorage.getItem(draftKey(sessionId)) ?? '';
+  } catch (err) {
+    reportIgnored(err, 'reading the saved prompt draft failed');
+    return '';
+  }
+}
 
 /** Chips are unique per element + highlighted phrase. */
 export const chipKeyOf = (c: ElementContext) => `${elementKey(c)}|${c.selectedText ?? ''}`;
@@ -22,7 +34,16 @@ export interface UseComposerOptions {
 
 /** The chat composer draft: text, attached element chips, staged image uploads and sending. */
 export function useComposer({ sessionId, canEdit, editorContext, dispatch }: UseComposerOptions) {
-  const [input, setInput] = useState('');
+  // The unsent prompt text survives leaving the editor (Back, reload, the PWA being killed).
+  const [input, setInput] = useState(() => readSavedDraft(sessionId));
+  useEffect(() => {
+    try {
+      if (input) window.localStorage.setItem(draftKey(sessionId), input);
+      else window.localStorage.removeItem(draftKey(sessionId));
+    } catch (err) {
+      reportIgnored(err, 'saving the prompt draft failed');
+    }
+  }, [sessionId, input]);
   const [chips, setChips] = useState<ElementContext[]>([]);
   const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
   const [uploading, setUploading] = useState(false);

@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, type AuthMeResponse } from './api.js';
 import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
+import { getAppHistory, useAppHref } from './lib/app-history.js';
+import { adminUrl, dashboardUrl, editorUrl, parseAppRoute } from './lib/app-route.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
 import { AdminPage } from './pages/AdminPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
@@ -18,36 +20,18 @@ export function App() {
     extraGrantedUsd: 0,
     capped: false,
   });
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('session') || null;
-    } catch (err) {
-      reportIgnored(err, 'reading ?session= from the URL failed');
-      return null;
-    }
-  });
+  // Screens live in the URL so Back/Forward, reload and the Android back gesture work (see app-history).
+  const href = useAppHref();
+  const route = parseAppRoute(href);
+  const activeSessionId = route.sessionId;
   const [openPublishOnLoad, setOpenPublishOnLoad] = useState(false);
-  const [showAdmin, setShowAdmin] = useState(false);
-  const [focusOptimize, setFocusOptimize] = useState(false);
 
-  const syncSessionUrl = (id: string | null) => {
-    try {
-      const next = new URL(window.location.href);
-      if (id) {
-        next.searchParams.set('session', id);
-      } else {
-        next.searchParams.delete('session');
-      }
-      window.history.replaceState(null, '', `${next.pathname}${next.search}${next.hash}`);
-    } catch (err) {
-      reportIgnored(err, 'history.replaceState for ?session= failed');
-    }
-  };
+  const isDashboardHref = (h: string) => parseAppRoute(h).screen === 'dashboard';
+  const goToDashboard = () => getAppHistory().up(dashboardUrl(), isDashboardHref);
 
   const openSession = (id: string, opts?: { openPublish?: boolean }) => {
     setOpenPublishOnLoad(Boolean(opts?.openPublish));
-    setActiveSessionId(id);
-    syncSessionUrl(id);
+    getAppHistory().navigate(editorUrl(id), { fromRoot: route.screen === 'dashboard' });
     void api
       .listSessions()
       .then((list) => {
@@ -57,9 +41,19 @@ export function App() {
       .catch((err) => reportIgnored(err, 'background session list refresh failed; next refresh retries'));
   };
 
-  const params = new URLSearchParams(window.location.search);
-  const authError = params.get('authError');
-  const deniedEmail = params.get('email');
+  // One-shot sign-in notices: read once, then drop them from the URL (and from history).
+  const [authNotice] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return { authError: params.get('authError'), deniedEmail: params.get('email') };
+  });
+  const { authError, deniedEmail } = authNotice;
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has('authError') && !u.searchParams.has('email')) return;
+    u.searchParams.delete('authError');
+    u.searchParams.delete('email');
+    getAppHistory().navigate(`${u.pathname}${u.search}${u.hash}`, { replace: true });
+  }, []);
 
   const [loadError, setLoadError] = useState<{ message: string; retryInMs: number | null } | null>(
     null,
@@ -104,6 +98,13 @@ export function App() {
       }, delay);
     }
   };
+
+  const prevScreenRef = useRef(route.screen);
+  useEffect(() => {
+    const prev = prevScreenRef.current;
+    prevScreenRef.current = route.screen;
+    if (prev !== 'dashboard' && route.screen === 'dashboard') void refresh();
+  }, [route.screen]);
 
   useEffect(() => {
     void refresh();
@@ -166,20 +167,12 @@ export function App() {
         onLoggedIn={() => void refresh()}
       />
     );
-  } else if (showAdmin && auth.user.isAdmin) {
+  } else if (route.screen === 'admin' && auth.user.isAdmin) {
     view = (
       <AdminPage
-        focusOptimize={focusOptimize}
-        onBack={() => {
-          setShowAdmin(false);
-          setFocusOptimize(false);
-          void refresh();
-        }}
-        onOpenSession={(id) => {
-          setShowAdmin(false);
-          setFocusOptimize(false);
-          openSession(id);
-        }}
+        focusOptimize={route.focusOptimize}
+        onBack={goToDashboard}
+        onOpenSession={(id) => openSession(id)}
       />
     );
   } else if (activeSessionId) {
@@ -190,11 +183,13 @@ export function App() {
         user={auth.user}
         initialSpend={spend}
         initialOpenPublish={openPublishOnLoad}
+        urlPage={route.page}
+        onUrlPageChange={(page, replace) =>
+          getAppHistory().navigate(editorUrl(activeSessionId, page), { replace })
+        }
         onBack={() => {
-          setActiveSessionId(null);
-          syncSessionUrl(null);
           setOpenPublishOnLoad(false);
-          void refresh();
+          goToDashboard();
         }}
         onOpenSession={(id, opts) => openSession(id, opts)}
       />
@@ -206,15 +201,11 @@ export function App() {
         repo={auth.repo}
         sessions={sessions}
         spend={spend}
+        tab={route.tab}
+        onTabChange={(tab) => getAppHistory().navigate(dashboardUrl(tab))}
         onOpenSession={(id, opts) => openSession(id, opts)}
-        onOpenAdmin={() => {
-          setFocusOptimize(false);
-          setShowAdmin(true);
-        }}
-        onOpenOptimize={() => {
-          setFocusOptimize(true);
-          setShowAdmin(true);
-        }}
+        onOpenAdmin={() => getAppHistory().navigate(adminUrl(false), { fromRoot: true })}
+        onOpenOptimize={() => getAppHistory().navigate(adminUrl(true), { fromRoot: true })}
         onRefresh={refresh}
         onLogout={async () => {
           try {
@@ -223,8 +214,7 @@ export function App() {
             setLoadError({ message: `Sign out failed: ${errorMessage(err)}`, retryInMs: null });
             return;
           }
-          setActiveSessionId(null);
-          syncSessionUrl(null);
+          getAppHistory().navigate(dashboardUrl(), { replace: true });
           await refresh();
         }}
       />

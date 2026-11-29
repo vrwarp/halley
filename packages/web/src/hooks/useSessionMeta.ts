@@ -36,7 +36,7 @@ export function useSessionMeta({ sessionId, initialSpend, onReadOnly, onLoadStar
   const [changedCount, setChangedCount] = useState(0);
   const [siteRoutes, setSiteRoutes] = useState<SiteRouteEntryDto[]>([]);
   const [metaError, setMetaError] = useState<string | null>(null);
-  const [initialLoadError, setInitialLoadError] = useState<{ message: string; retryInMs: number } | null>(
+  const [initialLoadError, setInitialLoadError] = useState<{ message: string; retryInMs: number | null } | null>(
     null,
   );
   const [initialLoadNonce, setInitialLoadNonce] = useState(0);
@@ -144,6 +144,12 @@ export function useSessionMeta({ sessionId, initialSpend, onReadOnly, onLoadStar
         setMetaError(null);
       } catch (err) {
         if (cancelled) return;
+        const status = (err as { status?: unknown } | null)?.status;
+        if (status === 404 || status === 403) {
+          // A stale or foreign deep link (e.g. /?session=deleted): retrying cannot help.
+          setInitialLoadError({ message: errorMessage(err, 'This draft is not available'), retryInMs: null });
+          return;
+        }
         const delay = backoffDelayMs(attempt++);
         console.warn(`[halley] loading session failed, retrying in ${delay}ms`, err);
         setInitialLoadError({ message: errorMessage(err, 'Could not load this workspace'), retryInMs: delay });

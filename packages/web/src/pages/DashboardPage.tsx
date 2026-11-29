@@ -17,6 +17,9 @@ import { AccountMenu } from '../components/AccountMenu.js';
 import { BranchOffModal } from '../components/BranchOffModal.js';
 import { HalleyLogo } from '../components/HalleyLogo.js';
 import { InstallAppBanner } from '../components/InstallAppBanner.js';
+import { SessionLink } from '../components/SessionLink.js';
+import { useBackDismiss } from '../lib/app-history.js';
+import type { DashboardTab } from '../lib/app-route.js';
 import { reportIgnored } from '../lib/retry.js';
 
 interface Props {
@@ -24,6 +27,8 @@ interface Props {
   repo: string;
   sessions: EditorSessionDto[];
   spend: SpendStatusDto;
+  tab: DashboardTab;
+  onTabChange: (tab: DashboardTab) => void;
   onOpenSession: (id: string, opts?: { openPublish?: boolean }) => void;
   onOpenAdmin: () => void;
   onOpenOptimize?: () => void;
@@ -104,6 +109,8 @@ export function DashboardPage({
   repo,
   sessions,
   spend,
+  tab,
+  onTabChange,
   onOpenSession,
   onOpenAdmin,
   onOpenOptimize,
@@ -112,7 +119,6 @@ export function DashboardPage({
 }: Props) {
   const [title, setTitle] = useState('');
   const [creating, setCreating] = useState(false);
-  const [tab, setTab] = useState<'drafts' | 'history'>('drafts');
   const [history, setHistory] = useState<LiveHistoryEntryDto[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [undoTarget, setUndoTarget] = useState<LiveHistoryEntryDto | null>(null);
@@ -124,6 +130,17 @@ export function DashboardPage({
   const [branchTarget, setBranchTarget] = useState<EditorSessionDto | null>(null);
   const [branchingOff, setBranchingOff] = useState(false);
   const [branchError, setBranchError] = useState<string | null>(null);
+
+  // Back closes the confirmation dialogs instead of leaving the app (unless an action is in flight).
+  useBackDismiss(undoTarget && 'undo-publication', () => {
+    if (!undoBusy) setUndoTarget(null);
+  });
+  useBackDismiss(deleteTarget && 'discard-draft', () => {
+    if (!deleting) setDeleteTarget(null);
+  });
+  useBackDismiss(branchTarget && 'branch-off', () => {
+    if (!branchingOff) setBranchTarget(null);
+  });
 
   const isFinished = (s: EditorSessionDto) => s.status === 'published' || s.status === 'merged';
   const myDrafts = sessions.filter((s) => s.isOwner && !isFinished(s));
@@ -303,7 +320,7 @@ export function DashboardPage({
         <div className="mt-6 flex items-center gap-1 border-b border-stone-200 sm:mt-8 sm:gap-2">
           <button
             type="button"
-            onClick={() => setTab('drafts')}
+            onClick={() => onTabChange('drafts')}
             className={`border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
               tab === 'drafts'
                 ? 'border-stone-900 text-stone-900'
@@ -315,7 +332,7 @@ export function DashboardPage({
           <button
             type="button"
             onClick={() => {
-              setTab('history');
+              onTabChange('history');
               void loadHistory();
             }}
             className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
@@ -347,10 +364,10 @@ export function DashboardPage({
                       className="group flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-white p-4 transition hover:border-stone-300 hover:shadow-xs"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSession(s.id)}
-                          className="text-left flex-1"
+                        <SessionLink
+                          sessionId={s.id}
+                          onOpen={() => onOpenSession(s.id)}
+                          className="block text-left flex-1"
                         >
                           <div className="flex items-center gap-1.5">
                             <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">
@@ -374,18 +391,18 @@ export function DashboardPage({
                             {' · '}
                             {new Date(s.lastActiveAt).toLocaleDateString()}
                           </p>
-                        </button>
+                        </SessionLink>
                         {statusBadge(s)}
                       </div>
 
                       <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSession(s.id)}
+                        <SessionLink
+                          sessionId={s.id}
+                          onOpen={() => onOpenSession(s.id)}
                           className="text-xs font-semibold text-stone-700 hover:text-amber-700"
                         >
                           Open editor →
-                        </button>
+                        </SessionLink>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
@@ -435,13 +452,13 @@ export function DashboardPage({
                       </div>
 
                       <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSession(s.id)}
+                        <SessionLink
+                          sessionId={s.id}
+                          onOpen={() => onOpenSession(s.id)}
                           className="text-xs font-medium text-stone-600 hover:text-stone-900"
                         >
                           View read-only →
-                        </button>
+                        </SessionLink>
                         <button
                           type="button"
                           onClick={() => void handleDuplicate(s.id)}
@@ -508,13 +525,13 @@ export function DashboardPage({
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       {entry.sessionId && (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => onOpenSession(entry.sessionId!)}
+                          <SessionLink
+                            sessionId={entry.sessionId}
+                            onOpen={() => onOpenSession(entry.sessionId!)}
                             className="rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
                           >
                             View archive
-                          </button>
+                          </SessionLink>
                           <button
                             type="button"
                             onClick={() => void handleDuplicate(entry.sessionId!)}

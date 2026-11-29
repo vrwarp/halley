@@ -29,7 +29,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (!config.googleClientId || !config.googleClientSecret) {
       return c.text('Google OAuth is not configured', 500);
     }
-    return c.redirect(auth.buildGoogleAuthUrl(c));
+    return c.redirect(auth.buildGoogleAuthUrl(c, c.req.query('returnTo')));
   });
 
   app.get('/api/auth/google/callback', async (c) => {
@@ -46,7 +46,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       }
       return c.redirect(`/?authError=${encodeURIComponent(result.reason)}`);
     }
-    return c.redirect('/');
+    return c.redirect(result.returnTo);
   });
 
   app.post('/api/auth/dev-login', async (c) => {

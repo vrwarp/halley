@@ -3944,6 +3944,51 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
   });
 
+  // Keep preview navigations out of the editor tab's session history. A same-origin iframe shares
+  // the top-level joint history, so every link click here used to become a Back step in the editor
+  // (and the editor's Back then left the app). The editor mirrors the route into its own URL
+  // instead (halley:route-changed), so in-frame navigations replace the current entry.
+  if (window.parent !== window) {
+    document.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a || typeof a.href !== 'string') return;
+      const target = (a.getAttribute('target') || '').toLowerCase();
+      if (target && target !== '_self') return;
+      if (a.hasAttribute('download')) return;
+      let url;
+      try {
+        url = new URL(a.href, window.location.href);
+      } catch (err) {
+        console.warn('[halley-dev-edit] unparsable link href', err);
+        return;
+      }
+      if (url.origin !== window.location.origin) return;
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+      e.preventDefault();
+      const here = new URL(window.location.href);
+      if (url.pathname === here.pathname && url.search === here.search) {
+        // Same page (e.g. a #section link): no new editor step.
+        window.location.replace(url.href);
+        return;
+      }
+      // Let the editor add the history step first and then navigate this frame: browsers store the
+      // frame URL per history entry, so navigating here first would rewrite the previous entry.
+      const nextHref = url.href;
+      window.parent.postMessage({ type: 'halley:navigate-request', href: nextHref }, '*');
+      // No editor answering (e.g. the preview opened on its own): navigate directly.
+      setTimeout(() => {
+        if (window.location.href !== nextHref) window.location.replace(nextHref);
+      }, 1500);
+    });
+    // Client-side routers (e.g. Astro's ClientRouter) push history entries of their own.
+    const replaceState = history.replaceState.bind(history);
+    history.pushState = function (state, unused, url) {
+      replaceState(state, unused, url);
+      setTimeout(notifyRoute, 0);
+    };
+  }
+
   window.addEventListener('popstate', () => { invalidateInspectCache(); notifyRoute(); });
   document.addEventListener('astro:page-load', () => { invalidateInspectCache(); notifyRoute(); });
   notifyRoute();
