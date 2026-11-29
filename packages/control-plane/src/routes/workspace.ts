@@ -230,6 +230,35 @@ export function register(app: App, ctx: ControlPlaneContext) {
     return c.json(await res.json(), res.status as 200);
   });
 
+  app.get('/api/sessions/:id/uploads/:stagedId', auth.requireAuth, async (c) => {
+    const s = db.getSession(c.req.param('id')!);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if ((s.status === 'published' || s.status === 'merged') && !s.runner_url) {
+      return c.json({ error: 'Image not available for archived session' }, 404);
+    }
+    const stagedId = c.req.param('stagedId')!;
+    const qs = new URLSearchParams();
+    if (c.req.query('download') === '1') qs.set('download', '1');
+    const filename = c.req.query('filename');
+    if (filename) qs.set('filename', filename);
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : '';
+    const ep = await driver.ensureRunning(s);
+    const res = await runnerFetch(`${ep.runnerUrl}/internal/uploads/${encodeURIComponent(stagedId)}${suffix}`, {
+      signal: clock.timeoutSignal(20_000),
+    });
+    if (!res.ok) {
+      return c.json({ error: 'Image not found' }, res.status as 404);
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': res.headers.get('content-type') || 'application/octet-stream',
+      'Cache-Control': res.headers.get('cache-control') || 'private, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    const disp = res.headers.get('content-disposition');
+    if (disp) headers['Content-Disposition'] = disp;
+    return new Response(res.body, { status: 200, headers });
+  });
+
   app.post('/api/sessions/:id/sync', auth.requireAuth, async (c) => {
     const check = await requireSessionEdit(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);

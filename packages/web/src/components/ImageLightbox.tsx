@@ -1,5 +1,5 @@
 import type { VisualDiffHighlightDto } from '@halley/shared';
-import { X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useBackDismiss } from '../lib/app-history.js';
 
@@ -7,11 +7,21 @@ interface Props {
   src: string;
   alt: string;
   title: string;
+  downloadUrl?: string;
+  downloadFilename?: string;
   highlights?: VisualDiffHighlightDto[];
   onClose: () => void;
 }
 
-export function ImageLightbox({ src, alt, title, highlights = [], onClose }: Props) {
+export function ImageLightbox({
+  src,
+  alt,
+  title,
+  downloadUrl,
+  downloadFilename,
+  highlights = [],
+  onClose,
+}: Props) {
   const [zoom, setZoom] = useState(1);
 
   useEffect(() => {
@@ -39,6 +49,18 @@ export function ImageLightbox({ src, alt, title, highlights = [], onClose }: Pro
       >
         <p className="truncate text-xs font-medium text-stone-200">{title}</p>
         <div className="flex items-center gap-1.5">
+          {downloadUrl && (
+            <a
+              href={downloadUrl}
+              download={downloadFilename || true}
+              aria-label={`Download ${downloadFilename || title}`}
+              title="Download image"
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-medium text-white hover:bg-white/20"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Download</span>
+            </a>
+          )}
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}

@@ -266,15 +266,56 @@ export const ChatMessageContent = memo(function ChatMessageContent({
   return <div className="space-y-2 text-sm leading-relaxed text-stone-800">{blocks}</div>;
 });
 
+export interface ParsedStagedImage {
+  stagedId: string | null;
+  filename: string;
+}
+
+const STAGED_UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const UPLOADED_IMAGE_LINE_RE = new RegExp(
+  `^\\[Uploaded Image\\](?:.*?stagedId=(${STAGED_UUID_RE}))?.*?filename=("(?:\\\\.|[^"\\\\])*")`,
+  'i',
+);
+const TOOL_STAGED_IMAGE_RE = new RegExp(
+  `\\[stagedId=(${STAGED_UUID_RE})\\s+filename=("(?:\\\\.|[^"\\\\])*")\\]`,
+  'gi',
+);
+
+function parseJsonStringOrRaw(raw: string, fallback: string): string {
+  try {
+    return JSON.parse(raw) as string;
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+    return raw || fallback;
+  }
+}
+
+/** Extracts staged screenshot references emitted by `screenshot_page` tool outputs. */
+export function parseStagedImagesFromToolOutput(output: string): Array<{ stagedId: string; filename: string }> {
+  const images: Array<{ stagedId: string; filename: string }> = [];
+  for (const match of output.matchAll(TOOL_STAGED_IMAGE_RE)) {
+    const stagedId = match[1];
+    const rawFilename = match[2];
+    if (!stagedId || !rawFilename) continue;
+    images.push({
+      stagedId,
+      filename: parseJsonStringOrRaw(rawFilename, 'screenshot.jpg'),
+    });
+  }
+  return images;
+}
+
 /**
  * Strips internal `[Selected Element N] ...` and `[Uploaded Image] ...` lines from user transcript bubbles
- * so non-technical editors see clean context tags + their actual prompt.
+ * so non-technical editors see clean context tags, clickable image thumbnails, and their actual prompt.
  */
 export function parseUserMessageDisplay(raw: string): {
   badges: string[];
+  images: ParsedStagedImage[];
   body: string;
 } {
   const badges: string[] = [];
+  const images: ParsedStagedImage[] = [];
   const bodyLines: string[] = [];
   for (const line of raw.split('\n')) {
     if (line.startsWith('[Current Preview] ')) {
@@ -285,13 +326,7 @@ export function parseUserMessageDisplay(raw: string): {
     );
     if (elMatch) {
       const kind = friendlyElementKind(elMatch[1] ?? 'div');
-      let snippet = elMatch[3] ?? elMatch[2] ?? '';
-      try {
-        snippet = JSON.parse(snippet) as string;
-      } catch (err) {
-        // Expected: snippet is not a JSON string literal, keep it raw.
-        if (!(err instanceof SyntaxError)) throw err;
-      }
+      const snippet = parseJsonStringOrRaw(elMatch[3] ?? elMatch[2] ?? '', '');
       badges.push(
         elMatch[3]
           ? `“${snippet.slice(0, 42)}”`
@@ -301,22 +336,18 @@ export function parseUserMessageDisplay(raw: string): {
       );
       continue;
     }
-    const imgMatch = line.match(/^\[Uploaded Image\].*?filename=(".*?")/);
+    const imgMatch = line.match(UPLOADED_IMAGE_LINE_RE);
     if (imgMatch) {
-      let name = imgMatch[1] ?? 'Image';
-      try {
-        name = JSON.parse(name) as string;
-      } catch (err) {
-        // Expected: filename is not a JSON string literal, keep it raw.
-        if (!(err instanceof SyntaxError)) throw err;
-      }
-      badges.push(`Image: ${name}`);
+      const stagedId = imgMatch[1] ?? null;
+      const name = parseJsonStringOrRaw(imgMatch[2] ?? '"Image"', 'Image');
+      images.push({ stagedId, filename: name });
       continue;
     }
     bodyLines.push(line);
   }
   return {
     badges,
+    images,
     body: bodyLines.join('\n').trim() || raw,
   };
 }
