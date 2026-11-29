@@ -227,8 +227,18 @@ export const ChatClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('continue_run'),
   }),
+  z.object({
+    type: z.literal('cancel_queued'),
+    submissionId: z.string().min(1),
+  }),
 ]);
 export type ChatClientMessage = z.infer<typeof ChatClientMessageSchema>;
+
+export interface QueuedMessageDto {
+  id: string;
+  text: string;
+  mode: 'steer' | 'followUp';
+}
 
 export interface TranscriptEntryDto {
   id: string;
@@ -258,6 +268,7 @@ export interface LiveRunStateDto {
     status: 'running' | 'sleeping' | 'waiting' | 'done' | 'error';
   }>;
   queuedCount: number;
+  queuedMessages?: QueuedMessageDto[];
   runFailure?: {
     reason: string;
     detail?: string;

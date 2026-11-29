@@ -89,11 +89,57 @@ export interface PiRuntimeOptions {
 }
 
 interface CachedEntryDto {
-  dto: TranscriptEntryDto;
+  dto: TranscriptEntryDto | null;
   /** user entry carrying a `[Halley Page Request]` marker */
   pageRequestId?: string;
   /** successful create_page tool result */
   pageRoute?: string;
+  /** assistant entry carrying toolCall id -> concise target summary */
+  toolCallArgs?: Record<string, string>;
+  /** toolResult entry's toolCallId for attaching toolArgsSummary */
+  toolCallId?: string;
+}
+
+function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefined {
+  if (!rawArgs || typeof rawArgs !== 'object') return undefined;
+  const args = rawArgs as Record<string, unknown>;
+  const str = (key: string): string | undefined => {
+    const v = args[key];
+    return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+  };
+  switch (name) {
+    case 'read':
+    case 'edit':
+    case 'write': {
+      const p = str('path') ?? str('file') ?? str('filePath');
+      return p ? p.replace(/^\.\//, '') : undefined;
+    }
+    case 'create_page':
+      return str('route') ?? str('title');
+    case 'screenshot_page':
+      return str('route') ?? str('path');
+    case 'process_image':
+      return str('outputPath') ?? str('destPath') ?? str('outputName') ?? str('filename');
+    case 'bash': {
+      const cmd = str('command');
+      if (!cmd) return undefined;
+      const firstLine = cmd.split('\n')[0]!.trim();
+      return firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine;
+    }
+    default:
+      return str('path') ?? str('route') ?? str('file');
+  }
+}
+
+function extractInboxText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((b): b is { type: 'text'; text: string } => Boolean(b && typeof b === 'object' && (b as { type?: unknown }).type === 'text' && typeof (b as { text?: unknown }).text === 'string'))
+      .map((b) => b.text)
+      .join('\n');
+  }
+  return '';
 }
 
 function isProtectedPath(repoRoot: string, targetPath: string): boolean {
@@ -339,6 +385,10 @@ export class HalleyPiRuntime {
    */
   private entryDtoCache = new WeakMap<object, CachedEntryDto | null>();
   private transcriptThrottle: LatestWinsThrottle<unknown> | null = null;
+  private pendingSubmissions = new Map<
+    string,
+    { abort: (ctx: typeof BACKGROUND_CONTEXT) => Promise<unknown> }
+  >();
 
   constructor(private opts: PiRuntimeOptions) {}
 
@@ -1269,22 +1319,42 @@ export class HalleyPiRuntime {
     }
     if (AssistantEntry.is(entry)) {
       const msg = entry.model?.[0] as
-        | { content?: Array<{ type: string; text?: string }>; stopReason?: string }
+        | {
+            content?: Array<{
+              type: string;
+              text?: string;
+              id?: string;
+              name?: string;
+              arguments?: unknown;
+            }>;
+            stopReason?: string;
+          }
         | undefined;
       const blocks = Array.isArray(msg?.content) ? msg.content : [];
+      const toolCallArgs: Record<string, string> = {};
+      for (const b of blocks) {
+        if (b.type === 'toolCall' && typeof b.id === 'string' && typeof b.name === 'string') {
+          const summary = summarizeToolCallArgs(b.name, b.arguments);
+          if (summary) toolCallArgs[b.id] = summary;
+        }
+      }
+      const hasToolArgs = Object.keys(toolCallArgs).length > 0;
       const text = blocks
         .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
         .map((b) => b.text)
         .join('');
-      if (!text.trim()) return null;
+      if (!text.trim() && !hasToolArgs) return null;
       return {
-        dto: {
-          id: String(entry.id),
-          kind: entry.kind,
-          role: 'assistant',
-          text,
-          ...(msg?.stopReason === 'toolUse' ? { isIntermediate: true } : {}),
-        },
+        dto: text.trim()
+          ? {
+              id: String(entry.id),
+              kind: entry.kind,
+              role: 'assistant',
+              text,
+              ...(msg?.stopReason === 'toolUse' ? { isIntermediate: true } : {}),
+            }
+          : null,
+        ...(hasToolArgs ? { toolCallArgs } : {}),
       };
     }
     if (ToolResultEntry.is(entry)) {
@@ -1311,6 +1381,7 @@ export class HalleyPiRuntime {
           toolStatus: msg.isError ? 'error' : 'done',
           toolOutput: textOut.slice(0, 1200),
         },
+        toolCallId: msg.toolCallId,
         ...(pageRoute ? { pageRoute } : {}),
       };
     }
@@ -1319,6 +1390,7 @@ export class HalleyPiRuntime {
 
   private mapWatchValueUncached(value: NonNullable<typeof this.watchHandle>['value']): TranscriptSnapshot {
     const entries: TranscriptEntryDto[] = [];
+    const toolArgsByCallId = new Map<string, string>();
 
     for (const entry of value.entries) {
       let cached = this.entryDtoCache.get(entry as object);
@@ -1327,15 +1399,30 @@ export class HalleyPiRuntime {
         this.entryDtoCache.set(entry as object, cached);
       }
       if (!cached) continue;
+      if (cached.toolCallArgs) {
+        for (const [callId, summary] of Object.entries(cached.toolCallArgs)) {
+          toolArgsByCallId.set(callId, summary);
+        }
+      }
+      if (!cached.dto) continue;
+
+      let dto = cached.dto;
+      if (cached.toolCallId) {
+        const argsSummary = toolArgsByCallId.get(cached.toolCallId);
+        if (argsSummary) {
+          dto = { ...dto, toolArgsSummary: argsSummary };
+        }
+      }
+
       // Page-request metadata is mutable (status changes), so it is looked up on every mapping
       if (cached.pageRequestId && this.opts.pageService) {
         const pageRequest = this.opts.pageService.getPageRequest(cached.pageRequestId);
-        entries.push(pageRequest ? { ...cached.dto, pageRequest } : cached.dto);
+        entries.push(pageRequest ? { ...dto, pageRequest } : dto);
       } else if (cached.pageRoute && this.opts.pageService) {
         const pageRequest = this.opts.pageService.findLatestByRoute(cached.pageRoute);
-        entries.push(pageRequest ? { ...cached.dto, pageRequest } : cached.dto);
+        entries.push(pageRequest ? { ...dto, pageRequest } : dto);
       } else {
-        entries.push(cached.dto);
+        entries.push(dto);
       }
     }
 
@@ -1359,7 +1446,7 @@ export class HalleyPiRuntime {
       .map((t) => ({
         callId: t.callId,
         name: t.name,
-        summary: t.name,
+        summary: toolArgsByCallId.get(t.callId) ?? t.name,
         output: t.output?.slice(0, 600),
         status: t.status as LiveRunStateDto['activeTools'][number]['status'],
       }));
@@ -1372,7 +1459,38 @@ export class HalleyPiRuntime {
       }
     }
 
-    const inboxDoc = value.docs['pi.inbox'] as { items?: unknown[] } | undefined;
+    const inboxDoc = value.docs['pi.inbox'] as
+      | {
+          items?: Array<{
+            id?: unknown;
+            mode?: unknown;
+            content?: unknown;
+          }>;
+        }
+      | undefined;
+    const rawInboxItems = Array.isArray(inboxDoc?.items) ? inboxDoc.items : [];
+    const queuedMessages: NonNullable<LiveRunStateDto['queuedMessages']> = [];
+    const liveInboxIds = new Set<string>();
+    for (const item of rawInboxItems) {
+      if (!item || (item.mode !== 'steer' && item.mode !== 'followUp')) continue;
+      const id = String(item.id ?? '');
+      if (!id) continue;
+      liveInboxIds.add(id);
+      const text = extractInboxText(item.content).trim();
+      if (text) {
+        queuedMessages.push({
+          id,
+          text,
+          mode: item.mode,
+        });
+      }
+    }
+    // Prune submission handles that are no longer queued in pi.inbox
+    for (const key of this.pendingSubmissions.keys()) {
+      if (!liveInboxIds.has(key)) {
+        this.pendingSubmissions.delete(key);
+      }
+    }
 
     return {
       entries,
@@ -1380,7 +1498,8 @@ export class HalleyPiRuntime {
         busy: Boolean(liveDoc?.run),
         streamingText,
         activeTools,
-        queuedCount: inboxDoc?.items?.length ?? 0,
+        queuedCount: queuedMessages.length,
+        queuedMessages,
         runFailure: liveDoc?.runFailure
           ? {
               reason: liveDoc.runFailure.reason,
@@ -1451,7 +1570,7 @@ export class HalleyPiRuntime {
 
     parts.unshift({ type: 'text', text: enrichedText });
 
-    await this.root.submit(
+    const submission = await this.root.submit(
       {
         type: 'input',
         requestId: input.requestId,
@@ -1460,6 +1579,9 @@ export class HalleyPiRuntime {
       },
       BACKGROUND_CONTEXT,
     );
+    if (submission?.id != null) {
+      this.pendingSubmissions.set(String(submission.id), submission);
+    }
   }
 
   async submitPageCreationRequest(
@@ -1496,7 +1618,7 @@ export class HalleyPiRuntime {
 
     parts.unshift({ type: 'text', text: enrichedText });
 
-    await this.root.submit(
+    const submission = await this.root.submit(
       {
         type: 'input',
         requestId: `page-create-${pageRequest.pageRequestId}-${Date.now()}`,
@@ -1505,6 +1627,18 @@ export class HalleyPiRuntime {
       },
       BACKGROUND_CONTEXT,
     );
+    if (submission?.id != null) {
+      this.pendingSubmissions.set(String(submission.id), submission);
+    }
+  }
+
+  async cancelQueued(submissionId: string): Promise<void> {
+    const sub = this.pendingSubmissions.get(submissionId);
+    if (!sub) return;
+    this.pendingSubmissions.delete(submissionId);
+    await sub.abort(BACKGROUND_CONTEXT).catch((err) => {
+      ignoreExpected(err, 'pi: cancelQueued submission already placed or settled');
+    });
   }
 
   async abort(): Promise<void> {

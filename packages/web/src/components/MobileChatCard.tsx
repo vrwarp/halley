@@ -14,7 +14,6 @@ import {
   Loader2,
   Send,
   Sparkles,
-  Square,
   X,
 } from 'lucide-react';
 import { useEffect, useState, type RefObject } from 'react';
@@ -22,6 +21,7 @@ import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import type { BubblePos } from './MobileChatBubble.js';
 import { NewPageCard } from './NewPageCard.js';
+import { QueuedMessagesShelf } from './QueuedMessagesShelf.js';
 import { WorkingStatusBar } from './WorkingStatusBar.js';
 
 export interface MobileNotice {
@@ -55,6 +55,7 @@ interface Props {
   /** May resolve to false when the send failed (the draft is kept and an error shown by the parent). */
   onSend: (whenBusy?: 'steer' | 'followUp', overrideText?: string) => void | Promise<boolean>;
   onAbort: () => void;
+  onCancelQueued?: (submissionId: string) => void;
   onOpenNewPage: () => void;
   onNavigateRouteAndClose: (route: string) => void;
   onRetryPageRequest?: (pageRequestId: string) => Promise<void>;
@@ -100,6 +101,7 @@ export function MobileChatCard({
   onTriggerPhotoUpload,
   onSend,
   onAbort,
+  onCancelQueued,
   onOpenNewPage,
   onNavigateRouteAndClose,
   onRetryPageRequest,
@@ -350,6 +352,14 @@ export function MobileChatCard({
                 live={live}
                 sending={Boolean(pendingSend)}
                 formatToolLabel={friendlyToolLabel}
+                onStop={
+                  canEdit
+                    ? () => {
+                        setPendingSend(null);
+                        onAbort();
+                      }
+                    : undefined
+                }
               />
             ) : lastAssistant ? (
               <div className="text-xs leading-relaxed text-stone-800">
@@ -370,6 +380,13 @@ export function MobileChatCard({
           </>
         )}
       </div>
+
+      {canEdit && (
+        <QueuedMessagesShelf
+          queuedMessages={live.queuedMessages ?? []}
+          onRemove={onCancelQueued}
+        />
+      )}
 
       {/* Compact Composer */}
       {canEdit && (
@@ -527,28 +544,15 @@ export function MobileChatCard({
             />
 
             {isWorking ? (
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingSend(null);
-                    onAbort();
-                  }}
-                  aria-label="Stop"
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 text-xs font-medium text-stone-700"
-                >
-                  <Square className="h-3 w-3 fill-current" /> Stop
-                </button>
-                <button
-                  type="button"
-                  disabled={spend.capped}
-                  onClick={() => submitPrompt('followUp')}
-                  aria-label="Send queued message"
-                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-stone-900 px-2.5 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  <Send className="h-3 w-3" /> Send
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={spend.capped}
+                onClick={() => submitPrompt('followUp')}
+                aria-label="Queue next message"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-stone-900 px-3 text-xs font-semibold text-white disabled:opacity-40"
+              >
+                Queue
+              </button>
             ) : (
               <button
                 type="button"

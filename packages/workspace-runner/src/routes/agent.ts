@@ -98,6 +98,8 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
     } else if (body.type === 'continue_run') {
       cancelSpeculativeVerify();
       await ctx.piRuntime?.continueRun();
+    } else if (body.type === 'cancel_queued') {
+      await ctx.piRuntime?.cancelQueued?.(body.submissionId);
     }
     return c.json({ ok: true });
   });

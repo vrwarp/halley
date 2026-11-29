@@ -83,6 +83,8 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
         } else if (parsed.type === 'continue_run') {
           cancelSpeculativeVerify();
           await ctx.piRuntime?.continueRun();
+        } else if (parsed.type === 'cancel_queued') {
+          await ctx.piRuntime?.cancelQueued?.(parsed.submissionId);
         }
       } catch (err) {
         safeSend(
