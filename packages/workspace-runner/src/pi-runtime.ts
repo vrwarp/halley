@@ -44,6 +44,8 @@ import {
   type ElementContext,
   type LiveRunStateDto,
   type PageRequestMetadata,
+  type GoogleResourceAttachment,
+  type GoogleResourceKind,
   type StagedAttachment,
   type TranscriptEntryDto,
 } from '@halley/shared';
@@ -52,6 +54,7 @@ import { checkSharedContainerBashCommand, isDependencyMutationCommand } from './
 import { sanitizeProtectedPaths, withRepoGitLock } from './checkpoints-and-git.js';
 import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr } from './fs-util.js';
+import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
@@ -112,6 +115,11 @@ function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefin
     case 'edit':
     case 'write': {
       const p = str('path') ?? str('file') ?? str('filePath');
+      return p ? p.replace(/^\.\//, '') : undefined;
+    }
+    case 'stage_to_public':
+    case 'process_image': {
+      const p = str('destPath');
       return p ? p.replace(/^\.\//, '') : undefined;
     }
     case 'create_page':
@@ -375,6 +383,7 @@ export class HalleyPiRuntime {
   private lastEditorContext: EditorContext | null = null;
   private agentsMdText: string | null = null;
   private systemContextNotes: string[] = [];
+  private activeGoogleKinds = new Set<GoogleResourceKind>();
   private availableModelIds: Array<{ id: string }> = [];
   private trackedPageRequestIds = new Set<string>();
   /** W8: last mapped snapshot, keyed by watch-value identity (isBusy/debug/broadcast reuse it). */
@@ -698,6 +707,60 @@ export class HalleyPiRuntime {
       },
     });
 
+    const stageToPublicTool = defineTool({
+      name: 'stage_to_public',
+      description:
+        'Copy a staged non-image file (such as a downloaded Google Drive PDF, CSV, or document) into the repository under public/... so visitors can download or view it directly from the site.',
+      parameters: obj({
+        stagedId: str({ description: 'The stagedId from [Google Resource Detail]' }),
+        destPath: str({
+          description:
+            'Repository-relative destination path inside public/ (e.g. public/documents/retreat-packet.pdf)',
+        }),
+      }),
+      execute: async (args) => {
+        if (isProtectedPath(opts.repoRoot, args.destPath)) {
+          return { output: [{ type: 'text', text: 'Cannot write to protected path.' }], isError: true };
+        }
+        const cleanRel = args.destPath.replace(/^\.?\//, '');
+        if (!cleanRel.startsWith('public/')) {
+          return {
+            output: [{ type: 'text', text: 'destPath must be inside public/ (e.g. public/documents/file.pdf).' }],
+            isError: true,
+          };
+        }
+        const resolved = await opts.uploadManager.resolveStagedFile(args.stagedId);
+        if (!resolved) {
+          return {
+            output: [{ type: 'text', text: `Staged file not found: ${args.stagedId}` }],
+            isError: true,
+          };
+        }
+        const destAbs = path.resolve(opts.repoRoot, cleanRel);
+        if (!destAbs.startsWith(path.resolve(opts.repoRoot) + path.sep)) {
+          return { output: [{ type: 'text', text: 'Invalid destination path.' }], isError: true };
+        }
+
+        await trackMutation(() =>
+          opts.fileLock.withLock(cleanRel, async () => {
+            await fs.mkdir(path.dirname(destAbs), { recursive: true });
+            const tmp = `${destAbs}.tmp-${Date.now()}`;
+            await fs.writeFile(tmp, resolved.bytes);
+            await fs.rename(tmp, destAbs);
+          }),
+        );
+
+        return {
+          output: [
+            {
+              type: 'text',
+              text: `Saved ${resolved.bytes.length} bytes to ${cleanRel} (reference via url('/${cleanRel.slice('public/'.length)}'))`,
+            },
+          ],
+        };
+      },
+    });
+
     const screenshotPageTool = defineTool({
       name: 'screenshot_page',
       description:
@@ -1015,10 +1078,11 @@ export class HalleyPiRuntime {
 
     return defineExtension({
       name: 'halley',
-      tools: [processImageTool, screenshotPageTool, runChecksTool, createPageTool],
+      tools: [processImageTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
         section('halley_role', () => this.buildHalleyRolePrompt()),
+        section('google_workspace_skill', () => this.getActiveGoogleSkillPrompt()),
         section('repo_agents_md', () =>
           this.agentsMdText ? `Repository AGENTS.md:\n\n${this.agentsMdText}` : undefined,
         ),
@@ -1084,7 +1148,7 @@ export class HalleyPiRuntime {
               if (!ToolResultEntry.is(entry)) return false;
               const msg = entry.model?.[0];
               if (!msg || msg.role !== 'toolResult') return false;
-              return ['edit', 'write', 'process_image'].includes(msg.toolName);
+              return ['edit', 'write', 'process_image', 'stage_to_public'].includes(msg.toolName);
             });
             if (didMutate || nonBashMutated) {
               await opts.onRunFinishedWithEdits('Update via Halley chat');
@@ -1120,6 +1184,36 @@ export class HalleyPiRuntime {
         }),
       ],
     });
+  }
+
+  /**
+   * Computes the on-demand `google-workspace-resources` skill section.
+   * Only loaded when a Google Doc, Sheet, Slide, Form, or Drive file is attached or referenced
+   * in the conversation; returns `undefined` on normal editing sessions so zero extra tokens are used.
+   */
+  private getActiveGoogleSkillPrompt(): string | undefined {
+    const val = this.watchHandle?.value;
+    const userTexts: string[] = [];
+    if (val) {
+      for (const entry of val.entries) {
+        if (!UserEntry.is(entry)) continue;
+        const content = entry.model?.[0]?.content;
+        if (typeof content === 'string') {
+          userTexts.push(content);
+        } else if (Array.isArray(content)) {
+          for (const b of content) {
+            if (b.type === 'text' && typeof b.text === 'string') {
+              userTexts.push(b.text);
+            }
+          }
+        }
+      }
+    }
+    const kinds = detectActiveGoogleSkillKinds({
+      explicitKinds: this.activeGoogleKinds,
+      texts: userTexts,
+    });
+    return buildGoogleWorkspaceSkillPrompt(kinds);
   }
 
   private buildHalleyRolePrompt(): string {
@@ -1287,6 +1381,7 @@ export class HalleyPiRuntime {
       lastEditorContext: this.lastEditorContext,
       systemPrompt: {
         halleyRole: this.buildHalleyRolePrompt(),
+        googleWorkspaceSkill: this.getActiveGoogleSkillPrompt() ?? null,
         agentsMd: this.agentsMdText,
         contextNotes: [...this.systemContextNotes],
       },
@@ -1533,6 +1628,7 @@ export class HalleyPiRuntime {
     text: string;
     contextChips?: ElementContext[];
     attachments?: StagedAttachment[];
+    googleResources?: GoogleResourceAttachment[];
     editorContext?: EditorContext;
     whenBusy?: 'steer' | 'followUp';
   }): Promise<void> {
@@ -1548,6 +1644,9 @@ export class HalleyPiRuntime {
     const parts: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> = [];
 
     let enrichedText = input.text.trim();
+    for (const k of detectActiveGoogleSkillKinds({ texts: [enrichedText] })) {
+      this.activeGoogleKinds.add(k);
+    }
     if (input.editorContext) {
       const ctxLine = `[Current Preview] route=${input.editorContext.currentRoute} viewport=${input.editorContext.viewport ?? 'desktop'} mode=${input.editorContext.mode ?? 'edit'}`;
       enrichedText = `${ctxLine}\n\n${enrichedText}`;
@@ -1559,6 +1658,64 @@ export class HalleyPiRuntime {
           (c.selectedText ? ` highlighted=${JSON.stringify(c.selectedText)}` : ''),
       );
       enrichedText = `${chipLines.join('\n')}\n\n${enrichedText}`;
+    }
+
+    if (input.googleResources && input.googleResources.length > 0) {
+      const resourceLines: string[] = [];
+      const model = this.models.getModel('anthropic', this.resolvedModelId);
+      const limits = imageLimits(model);
+
+      for (let i = 0; i < input.googleResources.length; i++) {
+        const res = input.googleResources[i]!;
+        this.activeGoogleKinds.add(res.kind);
+        resourceLines.push(
+          `[Google Resource ${i + 1}] kind=${res.kind} title=${JSON.stringify(res.title)} visibility=${res.visibility} intent=${res.intent} viewUrl=${JSON.stringify(res.viewUrl)}`,
+        );
+        if (res.embedUrl) {
+          resourceLines.push(`[Google Resource Detail] embedUrl=${JSON.stringify(res.embedUrl)}`);
+        }
+        if (res.embedHtml) {
+          resourceLines.push(`[Google Resource Detail] embedHtml=${JSON.stringify(res.embedHtml)}`);
+        }
+        if (res.instructions) {
+          resourceLines.push(`[Google Resource Detail] instructions=${JSON.stringify(res.instructions)}`);
+        }
+        if (res.warnings && res.warnings.length > 0) {
+          resourceLines.push(`[Google Resource Detail] warnings=${JSON.stringify(res.warnings)}`);
+        }
+        if (res.stagedAttachment) {
+          const att = res.stagedAttachment;
+          const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
+          if (resolved) {
+            resourceLines.push(
+              `[Google Resource Detail] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType} path=${JSON.stringify(resolved.path)} sizeBytes=${att.sizeBytes}`,
+            );
+            if (att.mimeType.toLowerCase().startsWith('image/')) {
+              const fitted = await fitImage(resolved.bytes, att.mimeType, limits, this.images);
+              if (fitted.kind === 'fitted') {
+                parts.push({
+                  type: 'image',
+                  data: fitted.image.data,
+                  mimeType: fitted.image.mimeType,
+                });
+              }
+            } else if (
+              att.mimeType.startsWith('text/') ||
+              att.mimeType === 'application/json' ||
+              /\.(md|csv|txt|tsv|json)$/i.test(att.filename)
+            ) {
+              const textContent = resolved.bytes.toString('utf8');
+              const MAX_PREVIEW = 4000;
+              const preview =
+                textContent.length > MAX_PREVIEW
+                  ? `${textContent.slice(0, MAX_PREVIEW)}\n... [truncated; read full file at ${resolved.path}]`
+                  : textContent;
+              resourceLines.push(`[Google Resource Detail] contentPreview=${JSON.stringify(preview)}`);
+            }
+          }
+        }
+      }
+      enrichedText = `${resourceLines.join('\n')}\n\n${enrichedText}`;
     }
 
     if (input.attachments && input.attachments.length > 0) {

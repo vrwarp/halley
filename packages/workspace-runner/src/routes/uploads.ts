@@ -60,4 +60,20 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
     }
     return new Response(new Uint8Array(resolved.bytes), { status: 200, headers });
   });
+
+  app.post('/internal/uploads/file', uploadLimit, async (c) => {
+    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    const form = await c.req.formData();
+    const file = form.get('file');
+    if (!file || typeof file === 'string') {
+      return c.json({ error: 'Missing file' }, 400);
+    }
+    const buf = Buffer.from(await file.arrayBuffer());
+    const staged = await uploadManager.stageFile(
+      file.name,
+      file.type || 'application/octet-stream',
+      buf,
+    );
+    return c.json({ attachment: staged });
+  });
 }

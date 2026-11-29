@@ -15,6 +15,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     auth,
     github,
     driver,
+    googleResources,
     convertAndBroadcastIfRevert,
     requireSessionEdit,
     dismissedMergeReviews,
@@ -257,6 +258,66 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const disp = res.headers.get('content-disposition');
     if (disp) headers['Content-Disposition'] = disp;
     return new Response(res.body, { status: 200, headers });
+  });
+
+  app.post('/api/sessions/:id/google/inspect', auth.requireAuth, async (c) => {
+    const check = await requireSessionEdit(c);
+    if ('error' in check) return c.json({ error: check.error }, check.status);
+    const body = (await readJsonObject(c)) as { url?: unknown };
+    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!rawUrl) {
+      return c.json({ error: 'Missing url' }, 400);
+    }
+
+    const result = await googleResources.inspect(rawUrl);
+    if (!result.ok) {
+      return c.json({ error: result.error, reason: result.reason }, 400);
+    }
+
+    const resource = result.resource;
+    if (result.downloadedFile) {
+      try {
+        const ep = await driver.ensureRunning(check.session);
+        const form = new FormData();
+        const blob = new Blob([new Uint8Array(result.downloadedFile.bytes)], {
+          type: result.downloadedFile.mimeType,
+        });
+        form.append('file', blob, result.downloadedFile.filename);
+        const stageRes = await runnerFetch(`${ep.runnerUrl}/internal/uploads/file`, {
+          method: 'POST',
+          body: form,
+          signal: clock.timeoutSignal(30_000),
+        });
+        if (stageRes.ok) {
+          const stagedData = (await stageRes.json()) as {
+            attachment?: import('@halley/shared').StagedAttachment;
+          };
+          if (stagedData.attachment) {
+            resource.stagedAttachment = stagedData.attachment;
+          }
+        } else {
+          ignore(
+            new Error(`HTTP ${stageRes.status}`),
+            'google inspect: staging downloaded file failed',
+            { sessionId: check.session.id, status: stageRes.status },
+          );
+          resource.downloadStatus = 'failed';
+          resource.downloadLabel = undefined;
+          resource.availableIntents = resource.availableIntents.filter((i) => i !== 'extract');
+          if (resource.intent === 'extract') resource.intent = 'embed';
+        }
+      } catch (err) {
+        ignore(err, 'google inspect: failed to stage downloaded file into runner', {
+          sessionId: check.session.id,
+        });
+        resource.downloadStatus = 'failed';
+        resource.downloadLabel = undefined;
+        resource.availableIntents = resource.availableIntents.filter((i) => i !== 'extract');
+        if (resource.intent === 'extract') resource.intent = 'embed';
+      }
+    }
+
+    return c.json({ resource }, 200);
   });
 
   app.post('/api/sessions/:id/sync', auth.requireAuth, async (c) => {

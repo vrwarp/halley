@@ -85,6 +85,32 @@ export class UploadManager {
   }
 
   /**
+   * Stages any uploaded or downloaded file (Markdown, CSV, TXT, PDF, or image).
+   * Images automatically go through `stageImage()` for EXIF stripping and thumbnails.
+   */
+  async stageFile(
+    filename: string,
+    mimeType: string,
+    bytes: Buffer,
+  ): Promise<StagedAttachment> {
+    if (mimeType.toLowerCase().startsWith('image/')) {
+      return this.stageImage(filename, mimeType, bytes);
+    }
+    await this.init();
+    const stagedId = crypto.randomUUID();
+    const safeExt = path.extname(filename).replace(/[^a-zA-Z0-9.]/g, '').toLowerCase() || '.bin';
+    const dest = path.join(this.uploadDir, `${stagedId}${safeExt}`);
+    await writeFileAtomic(dest, bytes);
+    this.index.set(stagedId, path.basename(dest));
+    return {
+      stagedId,
+      filename: path.basename(filename),
+      mimeType: mimeType || 'application/octet-stream',
+      sizeBytes: bytes.length,
+    };
+  }
+
+  /**
    * Absolute path of a staged upload, or null. Served from an in-memory index filled at staging
    * time (no readdir per attachment); a miss (runner restarted since staging) falls back to one
    * directory scan, which then indexes every staged file. Matches the exact `<stagedId>.<ext>`

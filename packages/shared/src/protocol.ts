@@ -206,6 +206,62 @@ export const StagedAttachmentSchema = z.object({
 });
 export type StagedAttachment = z.infer<typeof StagedAttachmentSchema>;
 
+export const GoogleResourceKindSchema = z.enum(['doc', 'sheet', 'slide', 'form', 'drive_file']);
+
+export const GoogleResourceVisibilitySchema = z.enum([
+  'public',
+  'private',
+  'not_found',
+  'closed',
+  'error',
+]);
+export type GoogleResourceVisibility = z.infer<typeof GoogleResourceVisibilitySchema>;
+
+export const GoogleResourceIntentSchema = z.enum(['embed', 'extract', 'link']);
+export type GoogleResourceIntent = z.infer<typeof GoogleResourceIntentSchema>;
+
+export const GoogleResourceDownloadStatusSchema = z.enum([
+  'downloaded',
+  'not_applicable',
+  'skipped_private',
+  'skipped_too_large',
+  'skipped_unsupported',
+  'failed',
+]);
+export type GoogleResourceDownloadStatus = z.infer<typeof GoogleResourceDownloadStatusSchema>;
+
+export const GoogleResourceAttachmentSchema = z.object({
+  /** Stable canonical key (e.g. `doc:1abc...`, `form:e/1FAIpQL...`). */
+  canonicalKey: z.string(),
+  kind: GoogleResourceKindSchema,
+  id: z.string(),
+  title: z.string(),
+  originalUrl: z.string(),
+  viewUrl: z.string(),
+  embedUrl: z.string().optional(),
+  embedHtml: z.string().optional(),
+  visibility: GoogleResourceVisibilitySchema,
+  /** Plain-English summary of visitor accessibility and recommended next step. */
+  instructions: z.string(),
+  /** Step-by-step sharing fix instructions when visibility is `private` (or editor link). */
+  fixSteps: z.array(z.string()).default([]),
+  /** Non-blocking warnings (e.g. form closed, file upload sign-in caveat, large file). */
+  warnings: z.array(z.string()).default([]),
+  /** User's chosen mode in the inspector (`embed`, `extract`, or `link`). */
+  intent: GoogleResourceIntentSchema.default('embed'),
+  /** Available modes for this resource type & download state. */
+  availableIntents: z.array(GoogleResourceIntentSchema).default(['embed', 'link']),
+  downloadStatus: GoogleResourceDownloadStatusSchema.default('not_applicable'),
+  /** Staged file attachment in the workspace (when downloaded & staged). */
+  stagedAttachment: StagedAttachmentSchema.optional(),
+  /** Short plain-English download badge (e.g. "Table saved (12 KB)", "Markdown saved"). */
+  downloadLabel: z.string().optional(),
+  /** Detected file MIME type (for Drive files or exported format). */
+  mimeType: z.string().optional(),
+  sizeBytes: z.number().optional(),
+});
+export type GoogleResourceAttachment = z.infer<typeof GoogleResourceAttachmentSchema>;
+
 export const EditorContextSchema = z.object({
   currentRoute: z.string(),
   viewport: z.enum(['desktop', 'tablet', 'mobile']).optional(),
@@ -220,6 +276,7 @@ export const ChatClientMessageSchema = z.discriminatedUnion('type', [
     text: z.string(),
     contextChips: z.array(ElementContextSchema).default([]),
     attachments: z.array(StagedAttachmentSchema).default([]),
+    googleResources: z.array(GoogleResourceAttachmentSchema).default([]),
     editorContext: EditorContextSchema.optional(),
     whenBusy: z.enum(['steer', 'followUp']).optional(),
   }),
@@ -507,6 +564,7 @@ export interface DebugTraceDto {
   lastEditorContext?: EditorContext | null;
   systemPrompt: {
     halleyRole: string;
+    googleWorkspaceSkill?: string | null;
     agentsMd: string | null;
     contextNotes?: string[];
   };

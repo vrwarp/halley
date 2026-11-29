@@ -15,6 +15,7 @@ import { ControlPlaneDb } from './db.js';
 import { type WorkspaceDriver } from './drivers/workspace-driver.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
+import { GoogleResourceService } from './google-resources.js';
 import { ignore, isLogLevelEnabled, log, logger } from './log.js';
 import { REQUEST_ID_HEADER, resolveRequestId, runWithContext } from './request-context.js';
 import { createRunnerClient } from './runner-client.js';
@@ -221,6 +222,12 @@ export function createControlPlane(
     }
   };
 
+  const googleResources = new GoogleResourceService({
+    clock,
+    fetch: deps.fetch,
+    maxDownloadBytes: config.uploadBodyLimitBytes,
+  });
+
   const ctx: ControlPlaneContext = {
     config,
     deps,
@@ -240,6 +247,7 @@ export function createControlPlane(
     publishService,
     optimizeService,
     screenshotService,
+    googleResources,
     requireSessionEdit,
     dismissedMergeReviews,
     recordDismissedMergeReview,
