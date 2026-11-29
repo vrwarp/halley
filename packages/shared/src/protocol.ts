@@ -58,6 +58,11 @@ export type PostMessageToPreview =
       touchLayout?: boolean;
       safeAreaBottom?: number;
     }
+  | {
+      type: 'halley:viewport';
+      occludedBottom: number;
+      visibleHeight: number;
+    }
   | { type: 'halley:lock'; locked: boolean; reason?: string }
   | { type: 'halley:reload'; force?: boolean }
   | { type: 'halley:undo' }

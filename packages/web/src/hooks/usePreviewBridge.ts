@@ -284,6 +284,24 @@ export function usePreviewBridge({
     pendingHighlightKeyRef.current = key;
   };
 
+  const sendViewportMetrics = () => {
+    const frame = iframeRef.current;
+    if (!frame || typeof window === 'undefined') return;
+    const rect = frame.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vvTop = vv ? vv.offsetTop : 0;
+    const vvBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const occludedBottom = Math.max(0, Math.round(rect.bottom - vvBottom));
+    const visibleTop = Math.max(rect.top, vvTop);
+    const visibleBottom = Math.min(rect.bottom, vvBottom);
+    const visibleHeight = Math.max(120, Math.round(visibleBottom - visibleTop));
+    postToPreview({
+      type: 'halley:viewport',
+      occludedBottom,
+      visibleHeight,
+    });
+  };
+
   useEffect(() => {
     if (!session) return;
     const sendMode = () => {
@@ -295,14 +313,19 @@ export function usePreviewBridge({
         touchLayout: isMobile,
         safeAreaBottom: isMobile ? measureSafeAreaBottom() : 0,
       });
+      sendViewportMetrics();
     };
     sendMode();
     if (!isMobile) return;
     window.addEventListener('orientationchange', sendMode);
     window.addEventListener('resize', sendMode);
+    window.visualViewport?.addEventListener('resize', sendViewportMetrics);
+    window.visualViewport?.addEventListener('scroll', sendViewportMetrics);
     return () => {
       window.removeEventListener('orientationchange', sendMode);
       window.removeEventListener('resize', sendMode);
+      window.visualViewport?.removeEventListener('resize', sendViewportMetrics);
+      window.visualViewport?.removeEventListener('scroll', sendViewportMetrics);
     };
   }, [mode, session?.canEdit, persona, isMobile]);
 
@@ -350,6 +373,7 @@ export function usePreviewBridge({
             touchLayout: isMobile,
             safeAreaBottom: isMobile ? measureSafeAreaBottom() : 0,
           });
+          sendViewportMetrics();
         }
         postToPreview({ type: 'halley:pins', pins: pinsRef.current });
         if (pendingHighlightKeyRef.current) {

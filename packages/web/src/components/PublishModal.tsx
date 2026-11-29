@@ -26,6 +26,7 @@ import {
 import { isTransientPublishError, resolvePublishedSiteUrl } from '../lib/publish-helpers.js';
 import { ConflictCards } from './ConflictCards.js';
 import { VisualReview } from './VisualReview.js';
+import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { reportIgnored } from '../lib/retry.js';
 
 interface Props {
@@ -444,13 +445,17 @@ export function PublishModal({
     .map((r) => activePagesMap[r])
     .filter((p): p is VisualDiffPageDto => Boolean(p));
   const anyScreenshotsLoading = Object.values(activeLoadingRoutes).some(Boolean);
+  const vv = useVisualViewport();
   const progressPct = isPublished
     ? 100
     : Math.min(95, Math.max(12, Math.round(((Math.max(0, activeStepIdx) + 0.5) / STEPS.length) * 100)));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/35 sm:p-4 backdrop-blur-[2px]">
-      <div className="flex h-dvh w-full flex-col bg-white sm:h-auto sm:max-h-[92vh] sm:max-w-3xl sm:rounded-2xl sm:border sm:border-[#E7E5E4] sm:shadow-xl">
+    <div
+      style={vv.offsetBottom > 0 ? { top: `${vv.offsetTop}px`, height: `${vv.height}px` } : undefined}
+      className="fixed inset-x-0 top-0 bottom-0 z-50 flex items-center justify-center bg-stone-950/35 sm:p-4 backdrop-blur-[2px]"
+    >
+      <div className="flex h-full w-full flex-col bg-white sm:h-auto sm:max-h-[92vh] sm:max-w-3xl sm:rounded-2xl sm:border sm:border-[#E7E5E4] sm:shadow-xl">
         <div
           className="flex shrink-0 items-center justify-between border-b border-stone-100 px-4 py-3 sm:px-6 sm:py-4"
           style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
@@ -847,7 +852,9 @@ export function PublishModal({
 
         <div
           className="flex shrink-0 items-center justify-end gap-2.5 border-t border-stone-100 bg-white px-4 py-3 sm:px-6 sm:py-4"
-          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+          style={{
+            paddingBottom: vv.offsetBottom > 0 ? '0.75rem' : 'max(0.75rem, env(safe-area-inset-bottom))',
+          }}
         >
           {isPublished ? (
             <button

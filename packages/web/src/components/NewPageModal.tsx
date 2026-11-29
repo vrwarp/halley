@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { reportIgnored } from '../lib/retry.js';
 
 interface Props {
@@ -202,6 +203,7 @@ export function NewPageModal({
     () => (options?.routes ?? []).filter((r) => r.section === section),
     [options, section],
   );
+  const vv = useVisualViewport();
   const otherRoutes = useMemo(
     () => (options?.routes ?? []).filter((r) => r.section !== section),
     [options, section],
@@ -209,7 +211,8 @@ export function NewPageModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 sm:p-4 backdrop-blur-[1px]"
+      style={vv.offsetBottom > 0 ? { top: `${vv.offsetTop}px`, height: `${vv.height}px` } : undefined}
+      className="fixed inset-x-0 top-0 bottom-0 z-50 flex items-center justify-center bg-stone-900/40 sm:p-4 backdrop-blur-[1px]"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
@@ -218,7 +221,7 @@ export function NewPageModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-page-modal-title"
-        className="flex h-dvh w-full flex-col overflow-hidden bg-white sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-2xl sm:border sm:border-stone-200 sm:shadow-2xl"
+        className="flex h-full w-full flex-col overflow-hidden bg-white sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-2xl sm:border sm:border-stone-200 sm:shadow-2xl"
       >
         <div
           className="flex shrink-0 items-center justify-between border-b border-stone-100 px-4 py-3 sm:px-5 sm:py-3.5"
@@ -241,7 +244,8 @@ export function NewPageModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 py-4 space-y-4 sm:max-h-[82vh] sm:px-5">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col sm:max-h-[82vh]">
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 sm:px-5">
           {/* Title */}
           <div>
             <label className="block text-xs font-medium text-stone-700 mb-1" htmlFor="new-page-title">
@@ -527,7 +531,14 @@ export function NewPageModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-stone-100 pt-3">
+          </div>
+
+          <div
+            className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-100 bg-white px-4 py-3 sm:px-5"
+            style={{
+              paddingBottom: vv.offsetBottom > 0 ? '0.75rem' : 'max(0.75rem, env(safe-area-inset-bottom))',
+            }}
+          >
             <button
               type="button"
               onClick={onClose}

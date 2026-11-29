@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useVisualViewport } from '../hooks/useVisualViewport.js';
 
 interface Props {
   title: string;
@@ -18,12 +19,14 @@ export function MobileFullSheet({
   footer,
   children,
 }: Props) {
+  const vv = useVisualViewport();
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex flex-col bg-white"
+      style={{ top: `${vv.offsetTop}px`, height: `${vv.height}px` }}
+      className="fixed inset-x-0 z-50 flex flex-col bg-white"
     >
       <div
         className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white px-4 py-3"
