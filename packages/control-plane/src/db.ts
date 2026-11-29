@@ -61,6 +61,7 @@ export interface SessionRecord {
   workspace_token_hash: string;
   astro_base: string;
   changed_files_count: number;
+  changed_files_json: string | null;
   optimize_escalation_allowed: number;
   active_model_label: string | null;
   state_version: number;
@@ -109,6 +110,64 @@ function parseFailures(json: string): number[] {
     if (!(err instanceof SyntaxError)) throw err;
     return []; // a corrupt row only loses the failure history, never blocks a boot
   }
+}
+
+/** Deduplicates, trims, and sorts repo-relative file paths for deterministic overlap checks. */
+export function normalizeChangedFiles(files: readonly unknown[]): string[] {
+  const unique = new Set<string>();
+  for (const item of files) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (trimmed) unique.add(trimmed);
+  }
+  return Array.from(unique).sort();
+}
+
+export function parseChangedFilesJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? normalizeChangedFiles(parsed) : [];
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+    return []; // corrupt cache only hides overlap hints until the next change report
+  }
+}
+
+export function extractChangedFilePaths(changes: readonly unknown[]): string[] {
+  const paths: string[] = [];
+  for (const entry of changes) {
+    if (entry && typeof entry === 'object' && typeof (entry as { path?: unknown }).path === 'string') {
+      paths.push((entry as { path: string }).path);
+    }
+  }
+  return normalizeChangedFiles(paths);
+}
+
+/**
+ * Builds a SessionRecord patch for changed_files_count and changed_files_json from a runner
+ * payload. Supports rolling updates where older runners only send changedFilesCount.
+ */
+export function changedFilesPatch(data: {
+  changedFilesCount?: unknown;
+  changedFiles?: unknown;
+}): Partial<SessionRecord> {
+  const hasCount =
+    typeof data.changedFilesCount === 'number' && Number.isFinite(data.changedFilesCount);
+  if (Array.isArray(data.changedFiles)) {
+    const paths = normalizeChangedFiles(data.changedFiles);
+    return {
+      changed_files_count: hasCount ? (data.changedFilesCount as number) : paths.length,
+      changed_files_json: JSON.stringify(paths),
+    };
+  }
+  if (hasCount) {
+    const count = data.changedFilesCount as number;
+    return count === 0
+      ? { changed_files_count: 0, changed_files_json: '[]' }
+      : { changed_files_count: count };
+  }
+  return {};
 }
 
 export class InvalidSessionStateError extends Error {
@@ -202,6 +261,7 @@ const BASELINE_SCHEMA_SQL = `
         workspace_token_hash TEXT NOT NULL,
         astro_base TEXT NOT NULL DEFAULT '/',
         changed_files_count INTEGER NOT NULL DEFAULT 0,
+        changed_files_json TEXT,
         last_active_at TEXT NOT NULL,
         archived_at TEXT,
         node_modules_pruned_at TEXT,
@@ -350,6 +410,16 @@ const MIGRATIONS: Migration[] = [
       if (!cols.has('revert_pending_json')) d.db.exec('ALTER TABLE editor_sessions ADD COLUMN revert_pending_json TEXT');
       // Last revert-start failure ('retryable:' prefix = the request never reached the runner)
       if (!cols.has('revert_start_error')) d.db.exec('ALTER TABLE editor_sessions ADD COLUMN revert_start_error TEXT');
+    },
+  },
+  {
+    version: 5,
+    name: 'cache changed file paths per session for co-editor overlap detection',
+    up: (d) => {
+      const cols = d.tableColumns('editor_sessions');
+      if (!cols.has('changed_files_json')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN changed_files_json TEXT');
+      }
     },
   },
 ];

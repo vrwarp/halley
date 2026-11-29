@@ -1,4 +1,5 @@
 import { resolveLiveSiteUrl } from '../config.js';
+import { parseChangedFilesJson } from '../db.js';
 import { ignore, orDefault } from '../log.js';
 import { ScreenshotBusyError, type ScreenshotViewport } from '../screenshot-service.js';
 import { externalizeDataUrls, ScreenshotStore } from '../screenshot-store.js';
@@ -242,23 +243,37 @@ export function register(app: App, ctx: ControlPlaneContext) {
         )
       : [];
 
-    // Warn early if teammates have other active drafts with edits
-    const coEditors = db
-      .listSessions()
-      .filter(
-        (other) =>
-          other.id !== s.id &&
-          other.status !== 'published' &&
-          other.status !== 'merged' &&
-          !other.volume_expired_at &&
-          other.changed_files_count > 0,
-      )
-      .map((other) => ({
-        sessionId: other.id,
-        title: other.title,
-        ownerName: other.owner_name ?? 'A teammate',
-        changedFilesCount: other.changed_files_count,
-      }));
+    // Warn only when teammates have other active drafts that touch the same files
+    const myFiles = new Set(parseChangedFilesJson(s.changed_files_json));
+    const coEditors =
+      myFiles.size === 0
+        ? []
+        : db
+            .listSessions()
+            .flatMap((other) => {
+              if (
+                other.id === s.id ||
+                other.status === 'published' ||
+                other.status === 'merged' ||
+                other.volume_expired_at ||
+                other.changed_files_count <= 0
+              ) {
+                return [];
+              }
+              const overlappingFiles = parseChangedFilesJson(other.changed_files_json).filter((p) =>
+                myFiles.has(p),
+              );
+              if (overlappingFiles.length === 0) return [];
+              return [
+                {
+                  sessionId: other.id,
+                  title: other.title,
+                  ownerName: other.owner_name ?? 'A teammate',
+                  changedFilesCount: other.changed_files_count,
+                  overlappingFiles,
+                },
+              ];
+            });
 
     return c.json({
       behind,

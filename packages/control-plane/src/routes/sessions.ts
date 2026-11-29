@@ -6,6 +6,7 @@ import {
   type RevertedCommitSummaryDto,
 } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
+import { changedFilesPatch } from '../db.js';
 import { runGit } from '../drivers/workspace-driver.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
@@ -236,7 +237,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
         workspaceTokenHash: hashWorkspaceToken(rawToken),
       });
       if (mode === 'branch-off' && src.changed_files_count > 0) {
-        db.updateSession(created.id, { changed_files_count: src.changed_files_count });
+        db.updateSession(created.id, {
+          changed_files_count: src.changed_files_count,
+          changed_files_json: src.changed_files_json,
+        });
         return db.getSession(created.id) ?? created;
       }
       return created;
@@ -276,6 +280,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     revertedCommits?: RevertedCommitSummaryDto[];
     conflictedFiles?: string[];
     changedFilesCount?: number;
+    changedFiles?: string[];
     [key: string]: unknown;
   };
 
@@ -331,9 +336,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       if (revertResult?.revertCheckpointSha) {
         revUpdates.initial_revert_sha = revertResult.revertCheckpointSha;
       }
-      if (typeof revertResult?.changedFilesCount === 'number') {
-        revUpdates.changed_files_count = revertResult.changedFilesCount;
-      }
+      Object.assign(revUpdates, changedFilesPatch(revertResult ?? {}));
       db.updateSession(revertSession.id, revUpdates);
 
       const undoSummary = buildUndoHandoffSummary({

@@ -57,7 +57,10 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
         checkpoint: prePass.checkpoint,
         changedFilesCount: changes.length,
       });
-      notifySessionDiverged();
+      notifySessionDiverged(
+        changes.length,
+        changes.map((c) => c.path),
+      );
     }
 
     if (prePass.agentFindings.length > 0 && ctx.piRuntime) {

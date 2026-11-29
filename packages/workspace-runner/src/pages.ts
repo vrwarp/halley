@@ -441,11 +441,18 @@ export class PageCreationService {
       pageRequest,
       checkpoint,
       changedFilesCount: changes.length,
+      changedFiles: changes.map((c) => c.path),
       instructions,
     };
   }
 
-  async deletePage(route: string): Promise<{ ok: true; deletedFile: string; checkpoint: CheckpointInfo | null }> {
+  async deletePage(route: string): Promise<{
+    ok: true;
+    deletedFile: string;
+    checkpoint: CheckpointInfo | null;
+    changedFilesCount: number;
+    changedFiles: string[];
+  }> {
     const clean = route.startsWith('/') ? route.replace(/\/+$/, '') : `/${route.replace(/\/+$/, '')}`;
     if (!clean || clean === '/') {
       throw new PageValidationError('Cannot delete the homepage.', 400);
@@ -514,7 +521,13 @@ export class PageCreationService {
       pageRequests: this.listPageRequests(),
     });
 
-    return { ok: true, deletedFile: foundRel, checkpoint };
+    return {
+      ok: true,
+      deletedFile: foundRel,
+      checkpoint,
+      changedFilesCount: changes.length,
+      changedFiles: changes.map((c) => c.path),
+    };
   }
 
   private async resolvePageFile(route: string): Promise<{ fileRel: string; fileAbs: string; ext: string } | null> {
@@ -552,6 +565,7 @@ export class PageCreationService {
     file: string;
     checkpoint: CheckpointInfo | null;
     changedFilesCount: number;
+    changedFiles: string[];
     followUpPrompt?: string;
   }> {
     const clean = route.startsWith('/') ? route.replace(/\/+$/, '') : `/${route.replace(/\/+$/, '')}`;
@@ -638,6 +652,7 @@ export class PageCreationService {
       file: found.fileRel,
       checkpoint,
       changedFilesCount: changes.length,
+      changedFiles: changes.map((c) => c.path),
       followUpPrompt,
     };
   }
@@ -654,6 +669,7 @@ export class PageCreationService {
     updatedReferencesCount: number;
     checkpoint: CheckpointInfo | null;
     changedFilesCount: number;
+    changedFiles: string[];
   }> {
     const cleanFrom = input.fromRoute.startsWith('/')
       ? input.fromRoute.replace(/\/+$/, '')
@@ -822,6 +838,7 @@ export class PageCreationService {
       updatedReferencesCount,
       checkpoint,
       changedFilesCount: changes.length,
+      changedFiles: changes.map((c) => c.path),
     };
   }
 

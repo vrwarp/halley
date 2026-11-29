@@ -1,6 +1,7 @@
 import { deriveInternalHostToken, extractBearerToken, safeEqualToken } from '@halley/shared/auth';
 import { createInternalGitHttpHandler } from '../git-http.js';
 import { z } from 'zod';
+import { changedFilesPatch } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger } from '../log.js';
 import { createLlmProxyHandler } from '../proxy/llm-proxy.js';
@@ -169,9 +170,13 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (!session) {
       return c.json({ error: 'Invalid workspace token' }, 401);
     }
-    const body = (await readJsonObject(c)) as { changedFilesCount?: unknown };
-    if (typeof body.changedFilesCount === 'number' && Number.isFinite(body.changedFilesCount)) {
-      db.updateSession(session.id, { changed_files_count: body.changedFilesCount });
+    const body = (await readJsonObject(c)) as {
+      changedFilesCount?: unknown;
+      changedFiles?: unknown;
+    };
+    const patch = changedFilesPatch(body);
+    if (Object.keys(patch).length > 0) {
+      db.updateSession(session.id, patch);
     }
     const converted = convertAndBroadcastIfRevert(session.id);
     return c.json({ ok: true, converted: Boolean(converted), kind: converted?.kind ?? session.kind });

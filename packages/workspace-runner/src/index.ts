@@ -480,18 +480,19 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
 
   let lastTranscriptPayload = '';
 
-  function notifySessionDiverged(changedFilesCount?: number): void {
+  function notifySessionDiverged(changedFilesCount?: number, changedFiles?: string[]): void {
     if (!CONTROL_PLANE_INTERNAL_URL || !workspaceToken) return;
     const endpoint = `${CONTROL_PLANE_INTERNAL_URL.replace(/\/$/, '')}/internal/session/diverged`;
+    const payload: { changedFilesCount?: number; changedFiles?: string[] } = {};
+    if (typeof changedFilesCount === 'number') payload.changedFilesCount = changedFilesCount;
+    if (Array.isArray(changedFiles)) payload.changedFiles = changedFiles;
     void fetch(endpoint, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${workspaceToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(
-        typeof changedFilesCount === 'number' ? { changedFilesCount } : {},
-      ),
+      body: JSON.stringify(payload),
       signal: clock.timeoutSignal(5000),
     }).catch((err) =>
       // the control plane re-derives divergence on its next poll; this is only a fast path
@@ -584,7 +585,10 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
               changedFilesCount: changes.length,
               origin: 'inline',
             });
-            notifySessionDiverged(changes.length);
+            notifySessionDiverged(
+              changes.length,
+              changes.map((c) => c.path),
+            );
             if (changes.length > 0) {
               scheduleIdleSpeculativeVerify();
             }
@@ -783,7 +787,10 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
           changedFilesCount: changes.length,
           origin: 'ai',
         });
-        notifySessionDiverged(changes.length);
+        notifySessionDiverged(
+          changes.length,
+          changes.map((c) => c.path),
+        );
         if (changes.length > 0) {
           scheduleIdleSpeculativeVerify();
         }
