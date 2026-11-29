@@ -12,6 +12,7 @@ import type { ControlPlaneDb, SessionRecord } from './db.js';
 import type { WorkspaceDriver } from './drivers/workspace-driver.js';
 import type { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import type { GitHubService } from './github/client.js';
+import type { GoogleResourceService } from './google-resources.js';
 import type { createPreviewProxy } from './proxy/preview-proxy.js';
 import type { OptimizeService } from './routes/optimize.js';
 import type { PublishService } from './routes/publish.js';
@@ -75,6 +76,7 @@ export interface ControlPlaneContext {
   publishService: PublishService;
   optimizeService: OptimizeService;
   screenshotService: ScreenshotService;
+  googleResources: GoogleResourceService;
   /** Owner/admin check for routes that change a draft. */
   requireSessionEdit: (c: Context<Env>) => Promise<SessionEditCheck>;
   /** Bounded sessionId -> dismissed newBaseSha map so sync/dismiss works even against older workspace runners. */

@@ -23,6 +23,7 @@ import {
   History,
   ImagePlus,
   LayoutGrid,
+  Link2,
   Loader2,
   MoreHorizontal,
   RefreshCw,
@@ -50,6 +51,13 @@ import { BranchOffModal } from '../components/BranchOffModal.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
 import { ConflictCards } from '../components/ConflictCards.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
+import {
+  AddGoogleLinkPopover,
+  GoogleFolderNotice,
+  GoogleResourceChipStrip,
+  GoogleResourceInspector,
+  type GoogleChipState,
+} from '../components/GoogleResourceChips.js';
 import {
   defaultBubblePos,
   MobileChatBubble,
@@ -440,6 +448,17 @@ export function EditorPage({
     addChip,
     attachments,
     setAttachments,
+    googleChips,
+    activeGoogleKey,
+    setActiveGoogleKey,
+    folderNotice,
+    setFolderNotice,
+    attachGoogleUrl,
+    recheckGoogleChip,
+    setGoogleIntent,
+    removeGoogleChip,
+    clearGoogleChips,
+    handlePasteText,
     uploading,
     dragOver,
     setDragOver,
@@ -453,6 +472,14 @@ export function EditorPage({
     editorContext: { currentRoute, viewport, mode },
     dispatch: dispatchClientMessage,
   });
+
+  const [showAddGooglePopover, setShowAddGooglePopover] = useState(false);
+  const activeGoogleChip = activeGoogleKey
+    ? (googleChips.find(
+        (c): c is Extract<GoogleChipState, { status: 'ready' }> =>
+          c.status === 'ready' && c.canonicalKey === activeGoogleKey,
+      ) ?? null)
+    : null;
 
   // Desktop Chromium Capture-into-Draw preview screenshot state
   const previewFrameRef = useRef<HTMLDivElement>(null);
@@ -2017,8 +2044,81 @@ export function EditorPage({
                 </div>
               )}
 
+              {folderNotice && (
+                <GoogleFolderNotice
+                  message={folderNotice}
+                  onDismiss={() => setFolderNotice(null)}
+                />
+              )}
+
+              {googleChips.length > 0 && (
+                <div className="space-y-1.5">
+                  <GoogleResourceChipStrip
+                    chips={googleChips}
+                    activeKey={activeGoogleKey}
+                    onSelect={(k) => {
+                      setShowAddGooglePopover(false);
+                      setActiveGoogleKey((prev) => (prev === k ? null : k));
+                    }}
+                    onRemove={removeGoogleChip}
+                    onClearAll={clearGoogleChips}
+                    variant="desktop"
+                  />
+                  {!input.trim() &&
+                    !live.busy &&
+                    !spend.capped &&
+                    googleChips.some((c) => c.status === 'ready' && c.resource.visibility === 'public') && (
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {(
+                          [
+                            {
+                              label: 'Embed on page',
+                              prompt: 'Embed this Google resource cleanly on the current page.',
+                            },
+                            {
+                              label: 'Import content',
+                              prompt: 'Import the content from this Google resource natively into the current page.',
+                            },
+                            {
+                              label: 'Add link button',
+                              prompt: 'Add a clear link button for this Google resource on the current page.',
+                            },
+                          ] as const
+                        ).map((q) => (
+                          <button
+                            key={q.label}
+                            type="button"
+                            onClick={() => void sendPrompt(undefined, q.prompt)}
+                            className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-[11px] font-medium text-stone-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                          >
+                            {q.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                </div>
+              )}
+
               <div className="relative">
-                {showCapturePrimer && canCapturePreview && !markupFrame && (
+                {activeGoogleChip && !markupFrame && (
+                  <GoogleResourceInspector
+                    chip={activeGoogleChip}
+                    currentRoute={currentRoute}
+                    onChangeIntent={setGoogleIntent}
+                    onRecheck={recheckGoogleChip}
+                    onClose={() => setActiveGoogleKey(null)}
+                    variant="desktop"
+                  />
+                )}
+
+                {showAddGooglePopover && !activeGoogleChip && !markupFrame && (
+                  <AddGoogleLinkPopover
+                    onSubmitUrl={attachGoogleUrl}
+                    onClose={() => setShowAddGooglePopover(false)}
+                  />
+                )}
+
+                {showCapturePrimer && !activeGoogleChip && !showAddGooglePopover && canCapturePreview && !markupFrame && (
                   <div
                     role="dialog"
                     aria-label="Take a preview screenshot"
@@ -2070,6 +2170,12 @@ export function EditorPage({
                     rows={2}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
+                    onPaste={(e) => {
+                      const text = e.clipboardData?.getData('text/plain');
+                      if (text && handlePasteText(text)) {
+                        e.preventDefault();
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
@@ -2081,7 +2187,9 @@ export function EditorPage({
                         ? 'Send a redirect or queue your next request…'
                         : chips.length > 0
                           ? `What should Halley change about ${chips.length === 1 ? 'this' : 'these'}?`
-                          : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}, or drop an image…`
+                          : googleChips.length > 0
+                            ? 'What should Halley do with these Google links?'
+                            : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}, or paste a Google link…`
                     }
                     className="w-full resize-none bg-transparent text-sm text-stone-900 placeholder:text-stone-400 outline-none"
                   />
@@ -2127,6 +2235,24 @@ export function EditorPage({
                           <span>{capturingScreenshot ? 'Capturing…' : 'Screenshot'}</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveGoogleKey(null);
+                          setShowCapturePrimer(false);
+                          setShowAddGooglePopover((v) => !v);
+                        }}
+                        title="Attach a Google Doc, Sheet, Slide, Form, or Drive file"
+                        aria-expanded={showAddGooglePopover}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs transition ${
+                          showAddGooglePopover
+                            ? 'bg-[#EFECE7] font-semibold text-stone-900'
+                            : 'text-stone-500 hover:bg-stone-200/60 hover:text-stone-900'
+                        }`}
+                      >
+                        <Link2 className="h-3.5 w-3.5" />
+                        <span>Google</span>
+                      </button>
                       <button
                         type="button"
                         onClick={async () => {
@@ -2325,6 +2451,16 @@ export function EditorPage({
           onRemoveAttachment={(stagedId) =>
             setAttachments((prev) => prev.filter((x) => x.stagedId !== stagedId))
           }
+          googleChips={googleChips}
+          activeGoogleKey={activeGoogleKey}
+          folderNotice={folderNotice}
+          onSelectGoogleChip={setActiveGoogleKey}
+          onRemoveGoogleChip={removeGoogleChip}
+          onChangeGoogleIntent={setGoogleIntent}
+          onRecheckGoogleChip={recheckGoogleChip}
+          onAttachGoogleUrl={attachGoogleUrl}
+          onDismissFolderNotice={() => setFolderNotice(null)}
+          onPasteText={handlePasteText}
           uploading={uploading}
           onTriggerPhotoUpload={() => fileInputRef.current?.click()}
           onSend={(whenBusy, overrideText) => sendPrompt(whenBusy, overrideText)}

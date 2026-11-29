@@ -22,10 +22,21 @@ export async function sendPromptDraft<C, A>(opts: {
   setInput: Updater<string>;
   setChips: Updater<C[]>;
   setAttachments: Updater<A[]>;
+  /** True when additional non-image attachments (e.g. Google resource chips) are attached. */
+  hasExtraAttachments?: boolean;
+  /** Called on successful send to clear only the sent extra attachments. */
+  clearExtra?: () => void;
 }): Promise<boolean> {
   const { draft, overrideText } = opts;
   const textToSend = (overrideText ?? draft.input).trim();
-  if (!textToSend && draft.attachments.length === 0 && draft.chips.length === 0) return false;
+  if (
+    !textToSend &&
+    draft.attachments.length === 0 &&
+    draft.chips.length === 0 &&
+    !opts.hasExtraAttachments
+  ) {
+    return false;
+  }
   const sentInput = draft.input;
   const sentChipKeys = new Set(draft.chips.map(opts.chipKey));
   const sentAttachmentIds = new Set(draft.attachments.map(opts.attachmentKey));
@@ -34,5 +45,6 @@ export async function sendPromptDraft<C, A>(opts: {
   if (overrideText === undefined) opts.setInput((prev) => (prev === sentInput ? '' : prev));
   opts.setChips((prev) => prev.filter((c) => !sentChipKeys.has(opts.chipKey(c))));
   opts.setAttachments((prev) => prev.filter((a) => !sentAttachmentIds.has(opts.attachmentKey(a))));
+  opts.clearExtra?.();
   return true;
 }

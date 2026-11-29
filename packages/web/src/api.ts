@@ -15,6 +15,7 @@ import type {
   PageRequestMetadata,
   SiteRouteEntryDto,
   SpendStatusDto,
+  GoogleResourceAttachment,
   StagedAttachment,
   TranscriptEntryDto,
   UserDto,
@@ -353,6 +354,17 @@ export const api = {
       body: fd,
     });
     return data.attachment;
+  },
+  inspectGoogleUrl: async (id: string, url: string): Promise<GoogleResourceAttachment> => {
+    const data = await apiFetch<{ resource: GoogleResourceAttachment }>(
+      `/api/sessions/${id}/google/inspect`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      },
+    );
+    return data.resource;
   },
   publish: (
     id: string,

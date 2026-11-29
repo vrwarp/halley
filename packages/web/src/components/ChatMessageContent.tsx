@@ -343,6 +343,30 @@ export function parseUserMessageDisplay(raw: string): {
       images.push({ stagedId, filename: name });
       continue;
     }
+    if (line.startsWith('[Google Resource Detail] ')) {
+      continue;
+    }
+    const gMatch = line.match(
+      /^\[Google Resource \d+\]\s+kind=([a-z_]+)\s+title=("(?:\\.|[^"\\])*")/,
+    );
+    if (gMatch) {
+      const kindMap: Record<string, string> = {
+        doc: 'Doc',
+        sheet: 'Sheet',
+        slide: 'Slides',
+        form: 'Form',
+        drive_file: 'Drive',
+      };
+      const label = kindMap[gMatch[1] ?? ''] ?? 'Google';
+      let title = gMatch[2] ?? '';
+      try {
+        title = JSON.parse(title) as string;
+      } catch (err) {
+        if (!(err instanceof SyntaxError)) throw err;
+      }
+      badges.push(`${label}: ${title.slice(0, 42)}`);
+      continue;
+    }
     bodyLines.push(line);
   }
   return {

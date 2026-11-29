@@ -1,5 +1,6 @@
 import type {
   ElementContext,
+  GoogleResourceIntent,
   LiveRunStateDto,
   SpendStatusDto,
   StagedAttachment,
@@ -11,6 +12,7 @@ import {
   FilePlus,
   History,
   ImagePlus,
+  Link2,
   Loader2,
   Send,
   Sparkles,
@@ -19,6 +21,13 @@ import {
 import { useEffect, useState, type RefObject } from 'react';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
+import {
+  AddGoogleLinkPopover,
+  GoogleFolderNotice,
+  GoogleResourceChipStrip,
+  GoogleResourceInspector,
+  type GoogleChipState,
+} from './GoogleResourceChips.js';
 import type { BubblePos } from './MobileChatBubble.js';
 import { NewPageCard } from './NewPageCard.js';
 import { QueuedMessagesShelf } from './QueuedMessagesShelf.js';
@@ -50,6 +59,16 @@ interface Props {
   onFocusChip: (c: ElementContext) => void;
   attachments: StagedAttachment[];
   onRemoveAttachment: (stagedId: string) => void;
+  googleChips?: GoogleChipState[];
+  activeGoogleKey?: string | null;
+  folderNotice?: string | null;
+  onSelectGoogleChip?: (key: string | null) => void;
+  onRemoveGoogleChip?: (key: string) => void;
+  onChangeGoogleIntent?: (key: string, intent: GoogleResourceIntent) => void;
+  onRecheckGoogleChip?: (key: string) => void;
+  onAttachGoogleUrl?: (url: string) => string | null;
+  onDismissFolderNotice?: () => void;
+  onPasteText?: (text: string) => boolean;
   uploading: boolean;
   onTriggerPhotoUpload: () => void;
   /** May resolve to false when the send failed (the draft is kept and an error shown by the parent). */
@@ -97,6 +116,16 @@ export function MobileChatCard({
   onFocusChip,
   attachments,
   onRemoveAttachment,
+  googleChips = [],
+  activeGoogleKey = null,
+  folderNotice = null,
+  onSelectGoogleChip,
+  onRemoveGoogleChip,
+  onChangeGoogleIntent,
+  onRecheckGoogleChip,
+  onAttachGoogleUrl,
+  onDismissFolderNotice,
+  onPasteText,
   uploading,
   onTriggerPhotoUpload,
   onSend,
@@ -117,6 +146,7 @@ export function MobileChatCard({
   textareaRef,
 }: Props) {
   const [rendered, setRendered] = useState(open);
+  const [showAddGoogle, setShowAddGoogle] = useState(false);
   const [pendingSend, setPendingSend] = useState<{
     text: string;
     baselineEntryCount: number;
@@ -154,16 +184,25 @@ export function MobileChatCard({
 
   if (!rendered) return null;
 
+  const readyGoogleChips = googleChips.filter(
+    (c): c is Extract<GoogleChipState, { status: 'ready' }> => c.status === 'ready',
+  );
+  const activeGoogleChip = activeGoogleKey
+    ? readyGoogleChips.find((c) => c.canonicalKey === activeGoogleKey) ?? null
+    : null;
+
   const submitPrompt = (whenBusy?: 'steer' | 'followUp', overrideText?: string) => {
     const raw = (overrideText ?? input).trim();
-    if (!raw && attachments.length === 0 && chips.length === 0) return;
+    if (!raw && attachments.length === 0 && chips.length === 0 && readyGoogleChips.length === 0) return;
     const displayText =
       raw ||
-      (attachments.length > 0 && chips.length === 0
-        ? 'Use attached photo'
-        : chips.length === 1
-          ? 'Update selected section'
-          : 'Update selected sections');
+      (readyGoogleChips.length > 0 && chips.length === 0 && attachments.length === 0
+        ? `Add ${readyGoogleChips[0]!.resource.title}`
+        : attachments.length > 0 && chips.length === 0
+          ? 'Use attached photo'
+          : chips.length === 1
+            ? 'Update selected section'
+            : 'Update selected sections');
     if (!live.busy) {
       setPendingSend({ text: displayText, baselineEntryCount: entries.length });
     }
@@ -503,69 +542,126 @@ export function MobileChatCard({
             </div>
           )}
 
-          <div
-            ref={composerRef}
-            className="flex items-end gap-1.5 rounded-xl border border-stone-300 bg-[#FAF9F7] px-2 py-1.5 focus-within:border-amber-600 focus-within:bg-white"
-          >
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={onTriggerPhotoUpload}
-              aria-label="Attach photo"
-              title="Attach photo"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
-            >
-              {uploading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ImagePlus className="h-4 w-4" />
-              )}
-            </button>
+          {folderNotice && onDismissFolderNotice && (
+            <GoogleFolderNotice message={folderNotice} onDismiss={onDismissFolderNotice} />
+          )}
 
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={input}
-              onChange={(e) => onChangeInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  submitPrompt(isWorking ? 'followUp' : undefined);
-                }
-              }}
-              placeholder={
-                isWorking
-                  ? 'Queue next message…'
-                  : chips.length > 0
-                    ? 'What should Halley change?'
-                    : `Ask Halley about ${currentRoute}…`
-              }
-              className="max-h-[120px] flex-1 resize-none overflow-y-auto bg-transparent py-1 text-sm leading-5 text-stone-900 placeholder:text-stone-400 outline-none"
+          {googleChips.length > 0 && onSelectGoogleChip && onRemoveGoogleChip && (
+            <GoogleResourceChipStrip
+              chips={googleChips}
+              activeKey={activeGoogleKey}
+              onSelect={(k) => onSelectGoogleChip(activeGoogleKey === k ? null : k)}
+              onRemove={onRemoveGoogleChip}
+              variant="mobile"
             />
+          )}
 
-            {isWorking ? (
-              <button
-                type="button"
-                disabled={spend.capped}
-                onClick={() => submitPrompt('followUp')}
-                aria-label="Queue next message"
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-stone-900 px-3 text-xs font-semibold text-white disabled:opacity-40"
-              >
-                Queue
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={spend.capped}
-                onClick={() => submitPrompt()}
-                aria-label="Send message"
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-stone-900 px-2.5 text-xs font-semibold text-white disabled:opacity-40"
-              >
-                <Send className="h-3 w-3" /> Send
-              </button>
+          <div className="relative">
+            {showAddGoogle && onAttachGoogleUrl && (
+              <AddGoogleLinkPopover
+                onSubmitUrl={onAttachGoogleUrl}
+                onClose={() => setShowAddGoogle(false)}
+              />
             )}
+            <div
+              ref={composerRef}
+              className="flex items-end gap-1.5 rounded-xl border border-stone-300 bg-[#FAF9F7] px-2 py-1.5 focus-within:border-amber-600 focus-within:bg-white"
+            >
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={onTriggerPhotoUpload}
+                aria-label="Attach photo"
+                title="Attach photo"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
+              >
+                {uploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ImagePlus className="h-4 w-4" />
+                )}
+              </button>
+
+              {onAttachGoogleUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddGoogle((v) => !v)}
+                  aria-label="Attach Google link"
+                  title="Attach Google Doc, Sheet, Slide, Form, or Drive file"
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
+                    showAddGoogle
+                      ? 'bg-[#EFECE7] text-stone-900'
+                      : 'text-stone-500 hover:bg-stone-200/60 hover:text-stone-900'
+                  }`}
+                >
+                  <Link2 className="h-4 w-4" />
+                </button>
+              )}
+
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={input}
+                onChange={(e) => onChangeInput(e.target.value)}
+                onPaste={(e) => {
+                  const text = e.clipboardData?.getData('text/plain');
+                  if (text && onPasteText?.(text)) {
+                    e.preventDefault();
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    submitPrompt(isWorking ? 'followUp' : undefined);
+                  }
+                }}
+                placeholder={
+                  isWorking
+                    ? 'Queue next message…'
+                    : chips.length > 0
+                      ? 'What should Halley change?'
+                      : readyGoogleChips.length > 0
+                        ? 'Tell Halley what to do with this…'
+                        : `Ask Halley about ${currentRoute}…`
+                }
+                className="max-h-[120px] flex-1 resize-none overflow-y-auto bg-transparent py-1 text-sm leading-5 text-stone-900 placeholder:text-stone-400 outline-none"
+              />
+
+              {isWorking ? (
+                <button
+                  type="button"
+                  disabled={spend.capped}
+                  onClick={() => submitPrompt('followUp')}
+                  aria-label="Queue next message"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-stone-900 px-3 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  Queue
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={spend.capped}
+                  onClick={() => submitPrompt()}
+                  aria-label="Send message"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-stone-900 px-2.5 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  <Send className="h-3 w-3" /> Send
+                </button>
+              )}
+            </div>
           </div>
         </div>
+      )}
+
+      {activeGoogleChip && onSelectGoogleChip && onChangeGoogleIntent && onRecheckGoogleChip && (
+        <GoogleResourceInspector
+          chip={activeGoogleChip}
+          currentRoute={currentRoute}
+          onChangeIntent={onChangeGoogleIntent}
+          onRecheck={onRecheckGoogleChip}
+          onClose={() => onSelectGoogleChip(null)}
+          variant="mobile"
+        />
       )}
     </div>
   );

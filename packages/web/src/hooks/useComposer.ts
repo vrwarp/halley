@@ -1,9 +1,21 @@
-import type { ElementContext, PreviewMode, StagedAttachment } from '@halley/shared';
-import { elementKey, friendlyElementKind } from '@halley/shared';
+import type {
+  ElementContext,
+  GoogleResourceAttachment,
+  GoogleResourceIntent,
+  PreviewMode,
+  StagedAttachment,
+} from '@halley/shared';
+import {
+  elementKey,
+  extractGoogleUrlsFromText,
+  friendlyElementKind,
+  parseGoogleUrl,
+} from '@halley/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import type { GoogleChipState } from '../components/GoogleResourceChips.js';
 import { sendPromptDraft } from '../lib/prompt-draft.js';
-import { reportIgnored } from '../lib/retry.js';
+import { errorMessage, reportIgnored } from '../lib/retry.js';
 
 const draftKey = (sessionId: string) => `halley:prompt-draft:${sessionId}`;
 
@@ -32,7 +44,7 @@ export interface UseComposerOptions {
   dispatch: (payload: Record<string, unknown>) => Promise<boolean>;
 }
 
-/** The chat composer draft: text, attached element chips, staged image uploads and sending. */
+/** The chat composer draft: text, attached element chips, staged image uploads, Google resources and sending. */
 export function useComposer({ sessionId, canEdit, editorContext, dispatch }: UseComposerOptions) {
   // The unsent prompt text survives leaving the editor (Back, reload, the PWA being killed).
   const [input, setInput] = useState(() => readSavedDraft(sessionId));
@@ -46,6 +58,9 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
   }, [sessionId, input]);
   const [chips, setChips] = useState<ElementContext[]>([]);
   const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
+  const [googleChips, setGoogleChips] = useState<GoogleChipState[]>([]);
+  const [activeGoogleKey, setActiveGoogleKey] = useState<string | null>(null);
+  const [folderNotice, setFolderNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [sendingPrompt, setSendingPrompt] = useState(false);
@@ -57,15 +72,187 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     setChips((prev) => (prev.some((c) => chipKeyOf(c) === key) ? prev : [...prev, ctx]));
   };
 
-  /** Keeps the draft (text, chips, attachments) until the send is confirmed; resolves to success. */
+  /**
+   * Inspects a Google Docs/Sheets/Slides/Forms/Drive-file URL via the control plane
+   * (without calling the LLM agent) and attaches it as a smart chip.
+   * Returns a synchronous validation error string if invalid/folder, or `null` if accepted.
+   */
+  const attachGoogleUrl = (rawUrl: string): string | null => {
+    if (!canEdit) return 'Session is read-only.';
+    const parsed = parseGoogleUrl(rawUrl);
+    if (!parsed) {
+      return 'Please paste a Google Docs, Sheets, Slides, Forms, or Drive file link.';
+    }
+    if (!parsed.supported) {
+      setFolderNotice(parsed.message);
+      return parsed.message;
+    }
+
+    const key = parsed.canonicalKey;
+    setFolderNotice(null);
+    setGoogleChips((prev) => {
+      if (prev.some((c) => c.canonicalKey === key)) return prev;
+      return [
+        ...prev,
+        {
+          status: 'checking',
+          canonicalKey: key,
+          kind: parsed.kind,
+          originalUrl: parsed.originalUrl,
+        },
+      ];
+    });
+
+    void api
+      .inspectGoogleUrl(sessionId, parsed.originalUrl)
+      .then((resource) => {
+        setGoogleChips((prev) => {
+          const exists = prev.some((c) => c.canonicalKey === key || c.canonicalKey === resource.canonicalKey);
+          if (!exists) return prev; // user dismissed it while checking
+          const next: GoogleChipState = {
+            status: 'ready',
+            canonicalKey: resource.canonicalKey,
+            resource,
+          };
+          const deduped = prev.filter(
+            (c) => c.canonicalKey !== key && c.canonicalKey !== resource.canonicalKey,
+          );
+          return [...deduped, next];
+        });
+        // Auto-open the inspector when a link is private so the editor sees the fix steps immediately
+        if (resource.visibility === 'private') {
+          setActiveGoogleKey(resource.canonicalKey);
+        }
+      })
+      .catch((err) => {
+        const msg = errorMessage(err);
+        if (/folder/i.test(msg)) {
+          setFolderNotice(msg);
+          setGoogleChips((prev) => prev.filter((c) => c.canonicalKey !== key));
+          return;
+        }
+        setGoogleChips((prev) =>
+          prev.map((c) =>
+            c.canonicalKey === key
+              ? {
+                  status: 'ready',
+                  canonicalKey: key,
+                  resource: {
+                    canonicalKey: key,
+                    kind: parsed.kind,
+                    id: parsed.id,
+                    title: parsed.kind === 'drive_file' ? 'Drive File' : `Google ${parsed.kind}`,
+                    originalUrl: parsed.originalUrl,
+                    viewUrl: parsed.viewUrl,
+                    visibility: 'error',
+                    instructions: 'Could not verify this link right now. You can re-check access or still send it as a link.',
+                    fixSteps: [],
+                    warnings: [msg],
+                    intent: 'link',
+                    availableIntents: ['link'],
+                    downloadStatus: 'failed',
+                  },
+                }
+              : c,
+          ),
+        );
+      });
+
+    return null;
+  };
+
+  /** Re-checks visitor access for an already-attached Google chip (e.g. after user updates Share settings). */
+  const recheckGoogleChip = (canonicalKey: string) => {
+    const existing = googleChips.find((c) => c.canonicalKey === canonicalKey);
+    if (!existing || existing.status !== 'ready') return;
+    const url = existing.resource.originalUrl;
+    setGoogleChips((prev) =>
+      prev.map((c) =>
+        c.canonicalKey === canonicalKey && c.status === 'ready' ? { ...c, rechecking: true } : c,
+      ),
+    );
+    void api
+      .inspectGoogleUrl(sessionId, url)
+      .then((resource) => {
+        setGoogleChips((prev) =>
+          prev.map((c) =>
+            c.canonicalKey === canonicalKey
+              ? { status: 'ready', canonicalKey: resource.canonicalKey, resource }
+              : c,
+          ),
+        );
+        if (activeGoogleKey === canonicalKey) {
+          setActiveGoogleKey(resource.canonicalKey);
+        }
+      })
+      .catch((err) => {
+        reportIgnored(err, 're-checking Google resource failed');
+        setGoogleChips((prev) =>
+          prev.map((c) =>
+            c.canonicalKey === canonicalKey && c.status === 'ready' ? { ...c, rechecking: false } : c,
+          ),
+        );
+      });
+  };
+
+  const setGoogleIntent = (canonicalKey: string, intent: GoogleResourceIntent) => {
+    setGoogleChips((prev) =>
+      prev.map((c) =>
+        c.canonicalKey === canonicalKey && c.status === 'ready'
+          ? { ...c, resource: { ...c.resource, intent } }
+          : c,
+      ),
+    );
+  };
+
+  const removeGoogleChip = (canonicalKey: string) => {
+    setGoogleChips((prev) => prev.filter((c) => c.canonicalKey !== canonicalKey));
+    setActiveGoogleKey((prev) => (prev === canonicalKey ? null : prev));
+  };
+
+  const clearGoogleChips = () => {
+    setGoogleChips([]);
+    setActiveGoogleKey(null);
+  };
+
+  /**
+   * Handles paste events on the composer textarea.
+   * Returns `true` when the paste consisted exclusively of Google URLs (so the caller should preventDefault
+   * and keep the textarea clean while promoting the URL(s) into smart chips).
+   */
+  const handlePasteText = (pastedText: string): boolean => {
+    if (!canEdit || !pastedText) return false;
+    const extracted = extractGoogleUrlsFromText(pastedText);
+    if (extracted.supported.length === 0 && extracted.rejectedFolders.length === 0) {
+      return false;
+    }
+    if (extracted.rejectedFolders.length > 0) {
+      setFolderNotice(extracted.rejectedFolders[0]!.message);
+    }
+    for (const item of extracted.supported) {
+      attachGoogleUrl(item.originalUrl);
+    }
+    return extracted.isOnlyGoogleUrls;
+  };
+
+  /** Keeps the draft (text, chips, attachments, Google resources) until the send is confirmed; resolves to success. */
   const sendPrompt = async (whenBusy?: 'steer' | 'followUp', overrideText?: string): Promise<boolean> => {
     if (!canEdit || sendingPromptRef.current) return false;
+    const readyGoogleResources: GoogleResourceAttachment[] = googleChips
+      .filter((c): c is Extract<GoogleChipState, { status: 'ready' }> => c.status === 'ready')
+      .map((c) => c.resource);
+    const sentGoogleKeys = new Set(readyGoogleResources.map((r) => r.canonicalKey));
+
     const defaultEmptyPrompt =
-      attachments.length > 0 && chips.length === 0
-        ? 'Please use the attached photo.'
-        : chips.length === 1
-          ? 'What is this section on the page and how could I update or improve it?'
-          : 'How could I update or improve these selected sections?';
+      readyGoogleResources.length > 0 && chips.length === 0 && attachments.length === 0
+        ? readyGoogleResources.length === 1
+          ? `Please add "${readyGoogleResources[0]!.title}" to this page using my selected mode.`
+          : 'Please add these attached Google resources to this page.'
+        : attachments.length > 0 && chips.length === 0
+          ? 'Please use the attached photo.'
+          : chips.length === 1
+            ? 'What is this section on the page and how could I update or improve it?'
+            : 'How could I update or improve these selected sections?';
     return sendPromptDraft({
       draft: { input, chips, attachments },
       overrideText,
@@ -74,6 +261,11 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
       setInput,
       setChips,
       setAttachments,
+      hasExtraAttachments: readyGoogleResources.length > 0,
+      clearExtra: () => {
+        setGoogleChips((prev) => prev.filter((c) => !sentGoogleKeys.has(c.canonicalKey)));
+        setActiveGoogleKey((prev) => (prev && sentGoogleKeys.has(prev) ? null : prev));
+      },
       dispatch: async (textToSend) => {
         sendingPromptRef.current = true;
         setSendingPrompt(true);
@@ -84,6 +276,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
             text: textToSend || defaultEmptyPrompt,
             contextChips: chips,
             attachments,
+            googleResources: readyGoogleResources,
             editorContext: {
               currentRoute: editorContext.currentRoute,
               viewport: editorContext.viewport,
@@ -132,6 +325,17 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     addChip,
     attachments,
     setAttachments,
+    googleChips,
+    activeGoogleKey,
+    setActiveGoogleKey,
+    folderNotice,
+    setFolderNotice,
+    attachGoogleUrl,
+    recheckGoogleChip,
+    setGoogleIntent,
+    removeGoogleChip,
+    clearGoogleChips,
+    handlePasteText,
     uploading,
     dragOver,
     setDragOver,
