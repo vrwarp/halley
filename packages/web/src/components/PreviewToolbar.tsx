@@ -1,0 +1,450 @@
+import type { PreviewMode, SiteRouteEntryDto } from '@halley/shared';
+import {
+  Check,
+  Eye,
+  EyeOff,
+  FilePlus,
+  Monitor,
+  MousePointer,
+  Pencil,
+  PenLine,
+  Plus,
+  RefreshCw,
+  Smartphone,
+  Tablet,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { PageRenamePopover, PageVisibilityPopover } from './PageToolbarControls.js';
+
+export type PreviewViewport = 'desktop' | 'tablet' | 'mobile';
+
+interface PreviewToolbarProps {
+  sessionId: string;
+  currentRoute: string;
+  siteRoutes: SiteRouteEntryDto[];
+  canEdit: boolean;
+  mode: PreviewMode;
+  viewport: PreviewViewport;
+  showPageSwitcher: boolean;
+  onShowPageSwitcherChange: (open: boolean) => void;
+  onRefreshRoutes: () => Promise<void>;
+  onNavigateRoute: (route: string) => void;
+  onOpenNewPage: (prefill?: string) => void;
+  onReloadPreview: () => void;
+  onChangeMode: (mode: PreviewMode) => void;
+  onChangeViewport: (viewport: PreviewViewport) => void;
+  onVisibilityChanged: (route: string, unlisted: boolean) => Promise<void>;
+  onRenamed: (newRoute: string) => Promise<void>;
+}
+
+export function PreviewToolbar({
+  sessionId,
+  currentRoute,
+  siteRoutes,
+  canEdit,
+  mode,
+  viewport,
+  showPageSwitcher,
+  onShowPageSwitcherChange,
+  onRefreshRoutes,
+  onNavigateRoute,
+  onOpenNewPage,
+  onReloadPreview,
+  onChangeMode,
+  onChangeViewport,
+  onVisibilityChanged,
+  onRenamed,
+}: PreviewToolbarProps) {
+  const [routeQuery, setRouteQuery] = useState('');
+  const [activeToolPopover, setActiveToolPopover] = useState<'visibility' | 'rename' | null>(null);
+  const urlClusterRef = useRef<HTMLDivElement>(null);
+
+  const isHome = currentRoute === '/';
+  const currentRouteEntry = siteRoutes.find((r) => r.route === currentRoute);
+  const isUnlisted = Boolean(currentRouteEntry?.unlisted);
+  const hasInlinePageActions = canEdit && !isHome;
+
+  // Close inline popovers when route changes
+  useEffect(() => {
+    setActiveToolPopover(null);
+  }, [currentRoute]);
+
+  // Close switcher/popovers on outside click or Escape
+  useEffect(() => {
+    if (!showPageSwitcher && !activeToolPopover) return;
+
+    const onPointerDown = (e: MouseEvent) => {
+      if (urlClusterRef.current && !urlClusterRef.current.contains(e.target as Node)) {
+        onShowPageSwitcherChange(false);
+        setActiveToolPopover(null);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onShowPageSwitcherChange(false);
+        setActiveToolPopover(null);
+      }
+    };
+
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showPageSwitcher, activeToolPopover, onShowPageSwitcherChange]);
+
+  const toggleSwitcher = () => {
+    const next = !showPageSwitcher;
+    setActiveToolPopover(null);
+    onShowPageSwitcherChange(next);
+    if (next) {
+      void onRefreshRoutes();
+    }
+  };
+
+  const toggleToolPopover = (which: 'visibility' | 'rename') => {
+    onShowPageSwitcherChange(false);
+    setActiveToolPopover((cur) => (cur === which ? null : which));
+  };
+
+  const normalizedQuery = routeQuery.trim().toLowerCase();
+  const filteredRoutes = siteRoutes.filter((r) => {
+    if (!normalizedQuery) return true;
+    if (r.route.toLowerCase().includes(normalizedQuery)) return true;
+    if (r.route === '/' && 'home page'.includes(normalizedQuery)) return true;
+    return false;
+  });
+
+  return (
+    <div className="hidden h-11 shrink-0 items-center justify-between gap-3 border-b border-[#E7E5E4] bg-[#FAF9F7] px-3.5 sm:flex">
+      {/* Left: Far-left locked + Page | Unified 3-zone URL bar + standalone Reload */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        {canEdit && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                onShowPageSwitcherChange(false);
+                setActiveToolPopover(null);
+                onOpenNewPage();
+              }}
+              title="Create a new page"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[7px] px-2 text-xs font-medium text-stone-700 transition hover:bg-stone-200/60 hover:text-stone-900"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Page</span>
+            </button>
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-[#E2DFDA]" />
+          </>
+        )}
+
+        <div ref={urlClusterRef} className="relative flex min-w-0 items-center gap-1">
+          <div
+            className={`inline-flex h-[30px] min-w-[176px] max-w-full items-stretch overflow-hidden rounded-lg border bg-white shadow-[0_1px_1px_rgba(0,0,0,0.02)] transition ${
+              showPageSwitcher || activeToolPopover
+                ? 'border-[#C7C2BA] ring-2 ring-stone-900/[0.05]'
+                : 'border-[#E2DFDA] hover:border-stone-300'
+            }`}
+          >
+            {hasInlinePageActions && (
+              <button
+                type="button"
+                onClick={() => toggleToolPopover('visibility')}
+                title={
+                  isUnlisted
+                    ? 'Visibility: Unlisted — click to make public'
+                    : 'Visibility: Public — click to unlist'
+                }
+                aria-label={isUnlisted ? 'Page visibility: Unlisted' : 'Page visibility: Public'}
+                aria-expanded={activeToolPopover === 'visibility'}
+                className={`inline-flex w-7 shrink-0 items-center justify-center border-r border-[#EFECE7] transition ${
+                  isUnlisted
+                    ? 'bg-[#EFECE7] text-stone-700 hover:bg-stone-200/80 hover:text-stone-900'
+                    : activeToolPopover === 'visibility'
+                      ? 'bg-[#F5F3F0] text-stone-900'
+                      : 'text-stone-500 hover:bg-stone-100 hover:text-stone-900'
+                }`}
+              >
+                {isUnlisted ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={toggleSwitcher}
+              title={isHome ? 'Home Page (/) — click to switch pages' : `${currentRoute} — click to switch pages`}
+              aria-label="Switch page"
+              aria-expanded={showPageSwitcher}
+              className={`inline-flex min-w-0 flex-1 items-center px-2.5 text-left transition max-w-[215px] xl:max-w-[265px] ${
+                showPageSwitcher ? 'bg-[#F5F3F0]' : 'hover:bg-stone-50'
+              }`}
+            >
+              {isHome ? (
+                <span className="truncate text-xs font-medium text-stone-800">Home Page</span>
+              ) : (
+                <span className="truncate font-mono text-[11.5px] text-stone-800">{currentRoute}</span>
+              )}
+            </button>
+
+            {hasInlinePageActions && (
+              <button
+                type="button"
+                onClick={() => toggleToolPopover('rename')}
+                title="Rename URL"
+                aria-label="Rename URL"
+                aria-expanded={activeToolPopover === 'rename'}
+                className={`inline-flex w-7 shrink-0 items-center justify-center border-l border-[#EFECE7] transition ${
+                  activeToolPopover === 'rename'
+                    ? 'bg-[#F5F3F0] text-stone-900'
+                    : 'text-stone-500 hover:bg-stone-100 hover:text-stone-900'
+                }`}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onReloadPreview}
+            title="Reload preview"
+            aria-label="Reload preview"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-stone-500 transition hover:bg-stone-200/60 hover:text-stone-900"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+
+          {/* De-boxed Page Switcher Dropdown */}
+          {showPageSwitcher && (
+            <div
+              role="dialog"
+              aria-label="Switch page"
+              className="absolute left-0 top-9 z-40 w-[336px] overflow-hidden rounded-xl border border-stone-300 bg-white shadow-xl"
+            >
+              {hasInlinePageActions && (
+                <div className="border-b border-[#E7E5E4] bg-[#FAF9F7] px-3 py-2.5">
+                  <div className="mb-0.5 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-stone-400">
+                      Current Page
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-600">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isUnlisted ? 'bg-stone-400' : 'bg-emerald-500'
+                        }`}
+                      />
+                      {isUnlisted ? 'Unlisted' : 'Public'}
+                    </span>
+                  </div>
+                  <p className="mb-2 truncate font-mono text-[11.5px] font-semibold text-stone-900">
+                    {currentRoute}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onShowPageSwitcherChange(false);
+                        setActiveToolPopover('visibility');
+                      }}
+                      className="inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] border border-[#E2DFDA] bg-white px-2 text-[11px] font-medium text-stone-800 shadow-[0_1px_1px_rgba(0,0,0,0.02)] transition hover:border-stone-300 hover:bg-stone-50"
+                    >
+                      {isUnlisted ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      <span>{isUnlisted ? 'Make public' : 'Make unlisted'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onShowPageSwitcherChange(false);
+                        setActiveToolPopover('rename');
+                      }}
+                      className="inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] border border-[#E2DFDA] bg-white px-2 text-[11px] font-medium text-stone-800 shadow-[0_1px_1px_rgba(0,0,0,0.02)] transition hover:border-stone-300 hover:bg-stone-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Rename URL</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="p-2">
+                <input
+                  type="text"
+                  value={routeQuery}
+                  onChange={(e) => setRouteQuery(e.target.value)}
+                  placeholder="Filter pages…"
+                  className="w-full rounded-[7px] border border-[#E7E5E4] bg-[#FAF9F7] px-2.5 py-1.5 text-xs text-stone-900 outline-none placeholder:text-stone-400 focus:border-stone-400 focus:bg-white"
+                />
+                <div className="mt-1.5 max-h-60 space-y-0.5 overflow-y-auto">
+                  {filteredRoutes.map((r) => {
+                    const isActive = currentRoute === r.route;
+                    const isRouteHome = r.route === '/';
+                    return (
+                      <button
+                        key={r.route}
+                        type="button"
+                        onClick={() => {
+                          setRouteQuery('');
+                          onNavigateRoute(r.route);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] transition ${
+                          isActive
+                            ? 'bg-[#F5F3F0] font-semibold text-stone-900'
+                            : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
+                        }`}
+                      >
+                        <span className={isRouteHome ? 'truncate font-medium' : 'truncate font-mono'}>
+                          {isRouteHome ? 'Home Page' : r.route}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          {isRouteHome && (
+                            <span className="rounded-full bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] font-normal text-stone-500">
+                              /
+                            </span>
+                          )}
+                          {r.unlisted && (
+                            <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
+                              Unlisted
+                            </span>
+                          )}
+                          {isActive && <Check className="h-3.5 w-3.5 text-stone-800" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {siteRoutes.length === 0 && (
+                    <p className="px-2 py-3 text-xs text-stone-400">Loading pages…</p>
+                  )}
+                  {siteRoutes.length > 0 && filteredRoutes.length === 0 && (
+                    <p className="px-2 py-3 text-xs text-stone-400">No matching pages.</p>
+                  )}
+                </div>
+
+                {canEdit && (
+                  <div className="mt-1.5 border-t border-stone-100 pt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prefill = filteredRoutes.length === 0 ? routeQuery.trim() : '';
+                        setRouteQuery('');
+                        onShowPageSwitcherChange(false);
+                        onOpenNewPage(prefill);
+                      }}
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900"
+                    >
+                      <FilePlus className="h-3.5 w-3.5" />
+                      {routeQuery.trim() && filteredRoutes.length === 0
+                        ? `New page "${routeQuery.trim()}"…`
+                        : 'New page…'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Inline Visibility Popover */}
+          {activeToolPopover === 'visibility' && hasInlinePageActions && (
+            <PageVisibilityPopover
+              sessionId={sessionId}
+              currentRoute={currentRoute}
+              isUnlisted={isUnlisted}
+              viewport={viewport}
+              onClose={() => setActiveToolPopover(null)}
+              onVisibilityChanged={onVisibilityChanged}
+            />
+          )}
+
+          {/* Inline Rename URL Popover */}
+          {activeToolPopover === 'rename' && hasInlinePageActions && (
+            <PageRenamePopover
+              sessionId={sessionId}
+              currentRoute={currentRoute}
+              onClose={() => setActiveToolPopover(null)}
+              onRenamed={onRenamed}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Right: Quiet recessed [ Browse | Edit ] tray | Bare quiet viewport icon strip */}
+      <div className="flex shrink-0 items-center gap-2">
+        {canEdit && (
+          <>
+            <div
+              role="group"
+              aria-label="Preview interaction mode"
+              className="inline-flex h-[30px] items-center gap-0.5 rounded-lg bg-[#EFECE7] p-[2.5px]"
+            >
+              <button
+                type="button"
+                onClick={() => onChangeMode('browse')}
+                aria-pressed={mode === 'browse'}
+                title="Browse site links (Esc)"
+                className={`inline-flex h-[25px] items-center justify-center gap-[5px] rounded-md px-2.5 text-[11.5px] whitespace-nowrap transition ${
+                  mode === 'browse'
+                    ? 'bg-white font-semibold text-stone-900 shadow-[0_1px_2px_rgba(28,25,23,0.08)] ring-1 ring-stone-900/[0.06]'
+                    : 'font-medium text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                  <MousePointer className="h-3 w-3" />
+                </span>
+                <span>Browse</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeMode('edit')}
+                aria-pressed={mode === 'edit'}
+                title="Edit page directly (E)"
+                className={`inline-flex h-[25px] items-center justify-center gap-[5px] rounded-md px-2.5 text-[11.5px] whitespace-nowrap transition ${
+                  mode === 'edit'
+                    ? 'bg-white font-semibold text-amber-800 shadow-[0_1px_2px_rgba(180,83,9,0.12)] ring-1 ring-amber-600/50'
+                    : 'font-medium text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                  {mode === 'edit' ? (
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
+                  ) : (
+                    <PenLine className="h-3 w-3" />
+                  )}
+                </span>
+                <span>Edit</span>
+              </button>
+            </div>
+            <span aria-hidden="true" className="h-4 w-px shrink-0 bg-[#E2DFDA]" />
+          </>
+        )}
+
+        <div role="group" aria-label="Preview viewport" className="inline-flex items-center gap-0.5">
+          {(
+            [
+              { id: 'desktop', label: 'Desktop view', Icon: Monitor },
+              { id: 'tablet', label: 'Tablet view', Icon: Tablet },
+              { id: 'mobile', label: 'Mobile view', Icon: Smartphone },
+            ] as const
+          ).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onChangeViewport(id)}
+              aria-pressed={viewport === id}
+              aria-label={label}
+              title={label}
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition ${
+                viewport === id
+                  ? 'bg-[#E8E4DE] text-stone-900'
+                  : 'text-stone-400 hover:bg-stone-200/50 hover:text-stone-700'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

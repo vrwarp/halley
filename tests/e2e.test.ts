@@ -1099,23 +1099,23 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await frameLocator.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 15_000 });
 
       // Verify Page Switcher lists the new unlisted page with Unlisted badge
-      await page.click('button[title="Switch or create page"]');
-      await page.waitForSelector('button:has-text("/womens-gathering")');
-      await page.click('button:has-text("/womens-gathering")');
+      await page.click('button[aria-label="Switch page"]');
+      await page.waitForSelector('div[role="dialog"] button:has-text("/womens-gathering")');
+      await page.click('div[role="dialog"] button:has-text("/womens-gathering")');
 
       // 4b. Test toolbar visibility toggle (Unlisted -> Public -> Unlisted)
-      await page.click('button[title*="Page is unlisted"]');
+      await page.click('button[aria-label="Page visibility: Unlisted"]');
       await page.click('button:has-text("Make public")');
-      await page.waitForSelector('button[title*="Page is public"]', { timeout: 10_000 });
-      await page.click('button[title*="Page is public"]');
+      await page.waitForSelector('button[aria-label="Page visibility: Public"]', { timeout: 10_000 });
+      await page.click('button[aria-label="Page visibility: Public"]');
       await page.click('button:has-text("Make unlisted")');
-      await page.waitForSelector('button[title*="Page is unlisted"]', { timeout: 10_000 });
+      await page.waitForSelector('button[aria-label="Page visibility: Unlisted"]', { timeout: 10_000 });
 
       // 4c. Test toolbar URL rename (/womens-gathering -> /womens-fellowship)
-      await page.click('button[title="Change page URL"]');
+      await page.click('button[aria-label="Rename URL"]');
       await page.fill('#rename-slug', 'womens-fellowship');
       await page.click('button:has-text("Update URL")');
-      await page.waitForSelector('button[title="Switch or create page"]:has-text("/womens-fellowship")', {
+      await page.waitForSelector('button[aria-label="Switch page"]:has-text("/womens-fellowship")', {
         timeout: 15_000,
       });
       await frameLocator.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 15_000 });
