@@ -41,4 +41,71 @@ describe('EditUndoStack pairing and concurrency', () => {
       await fs.rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it('coalesces consecutive edits with the same coalesceKey into a single undo step and pops on net no-op', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-undo-coalesce-'));
+    try {
+      const rel = 'src/pages/style.astro';
+      const abs = path.join(tmp, rel);
+      await fs.mkdir(path.dirname(abs), { recursive: true });
+      const stack = new EditUndoStack();
+      const lock = new PerFileMutex();
+
+      const id1 = stack.record({
+        relFile: rel,
+        summary: 'set font',
+        beforeSource: '<p>hi</p>\n',
+        afterSource: '<p class="font-serif">hi</p>\n',
+        coalesceKey: 'style:1:a',
+      });
+      const id2 = stack.record({
+        relFile: rel,
+        summary: 'set size',
+        beforeSource: '<p class="font-serif">hi</p>\n',
+        afterSource: '<p class="font-serif text-xl">hi</p>\n',
+        coalesceKey: 'style:1:a',
+      });
+      const id3 = stack.record({
+        relFile: rel,
+        summary: 'set color',
+        beforeSource: '<p class="font-serif text-xl">hi</p>\n',
+        afterSource: '<p class="font-serif text-xl text-amber-700">hi</p>\n',
+        coalesceKey: 'style:1:a',
+      });
+
+      expect(id1).toBeTruthy();
+      expect(id2).toBe(id1);
+      expect(id3).toBe(id1);
+      expect(stack.getStatus().undoCount).toBe(1);
+
+      await fs.writeFile(abs, '<p class="font-serif text-xl text-amber-700">hi</p>\n');
+      const undone = await stack.undo(tmp, lock);
+      expect(undone.ok).toBe(true);
+      if (undone.ok) expect(undone.id).toBe(id1);
+      expect(await fs.readFile(abs, 'utf8')).toBe('<p>hi</p>\n');
+      expect(stack.getStatus().canUndo).toBe(false);
+
+      // Coalescing back to original source pops the entry and returns null
+      const id4 = stack.record({
+        relFile: rel,
+        summary: 'set font',
+        beforeSource: '<p>hi</p>\n',
+        afterSource: '<p class="font-serif">hi</p>\n',
+        coalesceKey: 'style:2:a',
+      });
+      expect(id4).toBeTruthy();
+      expect(stack.getStatus().undoCount).toBe(1);
+      const id5 = stack.record({
+        relFile: rel,
+        summary: 'reset font',
+        beforeSource: '<p class="font-serif">hi</p>\n',
+        afterSource: '<p>hi</p>\n',
+        coalesceKey: 'style:2:a',
+      });
+      expect(id5).toBeNull();
+      expect(stack.getStatus().undoCount).toBe(0);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

@@ -84,6 +84,9 @@ export function buildClientBridgeScript(previewBase: string): string {
   let linkPopMode = 'inline'; // 'inline' | 'element'
   let imgPopMode = 'replace'; // 'replace' | 'add-block'
   let stylePopMode = 'element'; // 'element' | 'inline'
+  let styleSubmode = 'root'; // 'root' | 'size' | 'font'
+  let styleSessionKey = null;
+  let styleSessionSeq = 0;
   let moreSubmode = 'root'; // 'root' | 'add'
   let openPopover = null; // 'link' | 'image' | 'alt' | 'style' | 'more' | null
   let popoverTriggerEl = null;
@@ -120,6 +123,12 @@ export function buildClientBridgeScript(previewBase: string): string {
     moveUp: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>',
     moveDown: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>',
     trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+    alignLeft: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>',
+    alignCenter: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
+    alignRight: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>',
+    spacingV: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m8 7 4-4 4 4"/><path d="m8 17 4 4 4-4"/></svg>',
+    lock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
   };
 
   const cursorStyle = document.createElement('style');
@@ -270,31 +279,98 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.popover.touch .move-group .menu-item:hover:not(:disabled) { background: #2E2E35; }',
     '.style-group { margin-bottom: 11px; }',
     '.style-group:last-child { margin-bottom: 0; }',
-    '.seg-row { display: flex; gap: 3px; background: #09090B; padding: 3px; border-radius: 7px; border: 1px solid #27272A; flex-wrap: wrap; }',
-    '.popover.touch .seg-row { background: #0D0E12; border: none; border-radius: 12px; padding: 3px; flex-wrap: nowrap; }',
+    '.popover.touch .style-group { margin-bottom: 10px; }',
+    '.style-grab { display: none; width: 36px; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.20); margin: 2px auto 6px; }',
+    '.popover.touch:not(.kb-open) .style-grab { display: block; }',
+    '.style-head-actions { display: inline-flex; align-items: center; gap: 14px; }',
+    '.style-reset-btn { border: none; background: transparent; color: #A1A1AA; font-size: 12px; font-weight: 500; padding: 4px 2px; cursor: pointer; }',
+    '.style-reset-btn:hover { color: #F4F4F5; }',
+    '.popover.touch .style-reset-btn { min-height: 36px; padding: 0 6px; font-size: 13px; }',
+    '.style-done-btn { border: none; background: #F4F4F5; color: #18181B; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 8px; cursor: pointer; }',
+    '.style-done-btn:hover { background: #FFFFFF; }',
+    '.popover.touch .style-done-btn { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13px; }',
+    '.style-back-btn { display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; color: #FAFAFA; font-size: 13px; font-weight: 700; padding: 0; cursor: pointer; }',
+    '.style-back-btn:hover { color: #FFFFFF; }',
+    '.seg-row { display: flex; gap: 3px; background: #09090B; padding: 3px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.09); flex-wrap: wrap; }',
+    '.popover.touch .seg-row { background: #111114; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 2px; flex-wrap: nowrap; }',
     '.popover.touch [data-sg="focal"] .seg-row { flex-wrap: wrap; }',
-    '.popover.touch [data-spacing="normal"] { display: none; }',
-    '.seg-btn { flex: 1 1 auto; min-width: 0; height: 27px; border: 1px solid transparent; background: transparent; color: #A1A1AA; font-size: 11.5px; font-weight: 500; padding: 0 7px; border-radius: 5px; cursor: pointer; text-align: center; white-space: nowrap; }',
-    '.popover.touch .seg-btn { height: 38px; font-size: 12.5px; border: none; border-radius: 9px; }',
+    '.seg-btn { flex: 1 1 auto; min-width: 0; height: 28px; border: 1px solid transparent; background: transparent; color: #A1A1AA; font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 7px; cursor: pointer; text-align: center; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }',
+    '.popover.touch .seg-btn { height: 36px; font-size: 12px; border: none; border-radius: 8px; }',
     '.seg-btn:hover:not(:disabled) { color: #F4F4F5; }',
     '.seg-btn:disabled { opacity: 0.42; cursor: not-allowed; }',
-    '.seg-btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.18); color: #FFFFFF; font-weight: 600; }',
+    '.seg-btn.active { background: #27272A; border-color: rgba(255,255,255,0.16); color: #FFFFFF; }',
     '.popover.touch .seg-btn.active { background: #2E313B; border: none; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }',
-    '.style-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }',
-    '.style-head .pop-title { margin-bottom: 0; }',
-    '.style-badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #D4D4D8; letter-spacing: 0.02em; }',
-    '.style-badge.locked { background: rgba(245,158,11,0.14); color: #FCD34D; }',
-    '.style-lock-note { font-size: 11px; color: #A1A1AA; line-height: 1.35; margin-top: 5px; }',
-    '.popover.touch [data-sg="font"] .seg-row, .popover.touch [data-sg="size"] .seg-row { flex-wrap: wrap; }',
-    '.swatch-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }',
-    '.swatch-btn { height: 28px; padding: 0 8px 0 6px; border-radius: 999px; border: 1px solid #27272A; background: #09090B; color: #D4D4D8; font-size: 11.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }',
-    '.popover.touch .swatch-btn { height: 36px; padding: 0 11px 0 8px; font-size: 12.5px; }',
-    '.swatch-btn:hover:not(:disabled) { border-color: rgba(255,255,255,0.28); color: #FFFFFF; }',
-    '.swatch-btn.active { background: #2E2E34; border-color: rgba(255,255,255,0.45); color: #FFFFFF; font-weight: 600; }',
-    '.swatch-btn:disabled { opacity: 0.42; cursor: not-allowed; }',
-    '.swatch-dot { width: 13px; height: 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25); flex-shrink: 0; }',
-    '.swatch-btn.low-contrast { border-color: rgba(245,158,11,0.48); }',
-    '.swatch-warn { width: 6px; height: 6px; border-radius: 999px; background: #F59E0B; flex-shrink: 0; }',
+    '.style-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }',
+    '.style-sec-lbl { font-size: 11px; font-weight: 600; color: #A1A1AA; letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }',
+    '.style-sec-val { font-size: 11.5px; font-weight: 500; color: #E4E4E7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; min-width: 0; }',
+    '.style-sec-val.warn { color: #FBBF24; }',
+    '.font-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }',
+    '.font-cards.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }',
+    '.font-cards.one-col { grid-template-columns: 1fr; }',
+    '.font-rail-wrap { position: relative; overflow: hidden; border-radius: 10px; }',
+    '.font-rail { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; padding-right: 20px; }',
+    '.font-rail::-webkit-scrollbar { display: none; }',
+    '.font-rail .font-card { flex: 0 0 82px; scroll-snap-align: start; }',
+    '.font-rail-fade { position: absolute; top: 0; right: 0; bottom: 0; width: 30px; background: linear-gradient(90deg, rgba(24,24,27,0), rgba(24,24,27,0.92) 95%); pointer-events: none; }',
+    '.font-card { background: #111114; border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 8px 6px 7px; text-align: center; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; color: #F4F4F5; }',
+    '.popover.touch .font-card { padding: 7px 6px; min-height: 48px; }',
+    '.font-card:hover:not(:disabled) { border-color: rgba(255,255,255,0.24); background: #1C1C20; }',
+    '.font-card.active { background: #27272A; border-color: rgba(255,255,255,0.40); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); }',
+    '.font-card:disabled { opacity: 0.42; cursor: not-allowed; }',
+    '.font-aa { font-size: 20px; line-height: 1.1; color: #F4F4F5; height: 22px; display: inline-flex; align-items: center; justify-content: center; }',
+    '.font-name { font-size: 10.5px; color: #A1A1AA; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; display: block; }',
+    '.font-card.active .font-name { color: #FFFFFF; font-weight: 600; }',
+    '.font-dd-btn { width: 100%; height: 36px; background: #111114; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; padding: 0 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #FAFAFA; cursor: pointer; }',
+    '.popover.touch .font-dd-btn { height: 44px; }',
+    '.font-dd-btn:hover { border-color: rgba(255,255,255,0.24); }',
+    '.font-dd-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }',
+    '.font-dd-aa { font-size: 15px; color: #A1A1AA; flex-shrink: 0; }',
+    '.font-dd-lbl { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.size-stepper { display: flex; align-items: center; background: #111114; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; height: 36px; overflow: hidden; }',
+    '.popover.touch .size-stepper { height: 44px; }',
+    '.step-btn { width: 38px; height: 100%; border: none; background: transparent; color: #E4E4E7; font-size: 16px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }',
+    '.popover.touch .step-btn { width: 48px; font-size: 18px; }',
+    '.step-btn:hover:not(:disabled) { background: #27272A; color: #FFFFFF; }',
+    '.step-btn:disabled { opacity: 0.32; cursor: not-allowed; }',
+    '.step-btn.step-dec { border-right: 1px solid rgba(255,255,255,0.07); }',
+    '.step-btn.step-inc { border-left: 1px solid rgba(255,255,255,0.07); }',
+    '.step-mid { flex: 1; min-width: 0; height: 100%; border: none; background: transparent; color: #FAFAFA; font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; cursor: pointer; }',
+    '.step-mid:hover { background: rgba(255,255,255,0.04); }',
+    '.step-mid.custom { font-style: italic; color: #D4D4D8; font-weight: 500; }',
+    '.step-mid-lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.step-px { font-size: 10.5px; font-weight: 500; color: #71717A; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; flex-shrink: 0; }',
+    '.step-chev { font-size: 10px; color: #71717A; flex-shrink: 0; }',
+    '.swatch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; justify-items: center; padding: 2px 0; }',
+    '.swatch-hit { width: 34px; height: 34px; border: none; background: transparent; padding: 0; display: inline-flex; align-items: center; justify-content: center; position: relative; cursor: pointer; border-radius: 999px; }',
+    '.popover.touch .swatch-hit { width: 44px; height: 40px; }',
+    '.swatch-hit:disabled { opacity: 0.42; cursor: not-allowed; }',
+    '.swatch-circle { width: 26px; height: 26px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.24); position: relative; display: inline-flex; align-items: center; justify-content: center; transition: transform 110ms ease; }',
+    '.popover.touch .swatch-circle { width: 32px; height: 32px; }',
+    '.swatch-hit:hover:not(:disabled) .swatch-circle { transform: scale(1.08); }',
+    '.swatch-circle.default { background: #111114; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.28); }',
+    '.swatch-circle.default::after { content: ""; width: 18px; height: 1.5px; background: #A1A1AA; transform: rotate(-45deg); border-radius: 2px; }',
+    '.swatch-hit.active .swatch-circle { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 0 2px #18181B, 0 0 0 3.5px #FFFFFF; }',
+    '.swatch-warn-dot { position: absolute; right: 1px; bottom: 1px; width: 7px; height: 7px; border-radius: 999px; background: #F59E0B; box-shadow: 0 0 0 2px #18181B; pointer-events: none; }',
+    '.popover.touch .swatch-warn-dot { right: 3px; bottom: 1px; width: 8px; height: 8px; }',
+    '.style-layout-row { display: grid; grid-template-columns: 44% 1fr; gap: 8px; }',
+    '.style-layout-row.single-col { grid-template-columns: 1fr; }',
+    '.style-layout-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; }',
+    '.style-locked-row { height: 36px; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.14); border-radius: 10px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
+    '.popover.touch .style-locked-row { height: 42px; }',
+    '.style-locked-left { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A1A1AA; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.style-ask-mini { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: #FDE68A; background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.34); border-radius: 999px; padding: 3px 9px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }',
+    '.style-ask-mini:hover { background: rgba(245,158,11,0.24); }',
+    '.style-drill-wrap { position: relative; }',
+    '.style-drill-list { display: flex; flex-direction: column; gap: 2px; max-height: 214px; overflow-y: auto; padding-bottom: 18px; }',
+    '.style-drill-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(180deg, rgba(24,24,27,0), #18181B 92%); pointer-events: none; }',
+    '.style-drill-row { width: 100%; border: none; background: transparent; color: #F4F4F5; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 8px; cursor: pointer; text-align: left; }',
+    '.popover.touch .style-drill-row { min-height: 42px; padding: 8px 10px; }',
+    '.style-drill-row:hover { background: rgba(255,255,255,0.06); }',
+    '.style-drill-row.active { background: #27272A; }',
+    '.style-drill-left { display: flex; align-items: baseline; gap: 8px; min-width: 0; }',
+    '.style-drill-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.style-drill-meta { font-size: 10.5px; color: #71717A; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex-shrink: 0; }',
+    '.style-drill-check { color: #F59E0B; display: inline-flex; flex-shrink: 0; }',
     '.upload-btn { width: 100%; height: 34px; border: none; border-radius: 7px; background: #F4F4F5; color: #18181B; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; margin-bottom: 8px; }',
     '.popover.touch .upload-btn { height: 42px; font-size: 13.5px; border-radius: 12px; }',
     '.upload-btn:hover { background: #FFFFFF; }',
@@ -385,48 +461,65 @@ export function buildClientBridgeScript(previewBase: string): string {
     '</div>',
 
     '<div class="popover wide style-pop">',
-    '  <div class="pop-head"><div class="pop-title style-pop-title">Style</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
+    '  <div class="style-grab" aria-hidden="true"></div>',
+    '  <div class="pop-head style-root-head">',
+    '    <div class="pop-title style-pop-title">Style</div>',
+    '    <div class="style-head-actions">',
+    '      <button type="button" class="style-reset-btn hidden" data-style-reset="1">Reset</button>',
+    '      <button type="button" class="style-done-btn" data-pop-close="1" aria-label="Done">Done</button>',
+    '    </div>',
+    '  </div>',
+    '  <div class="pop-head style-drill-head hidden">',
+    '    <button type="button" class="style-back-btn" data-style-back="1">' + SVG.backLeft + '<span class="style-drill-title">Text size</span></button>',
+    '    <button type="button" class="style-done-btn" data-pop-close="1" aria-label="Done">Done</button>',
+    '  </div>',
     '  <div class="pop-ctx-note style-ctx-note hidden"></div>',
-    '  <div class="style-group" data-sg="font">',
-    '    <div class="style-head"><div class="pop-title">Font</div><span class="style-badge hidden" data-badge="font"></span></div>',
-    '    <div class="seg-row" data-slot="font"></div>',
-    '    <div class="style-lock-note hidden" data-lock="font"></div>',
-    '  </div>',
-    '  <div class="style-group" data-sg="size">',
-    '    <div class="style-head"><div class="pop-title">Text size</div><span class="style-badge hidden" data-badge="size"></span></div>',
-    '    <div class="seg-row" data-slot="size"></div>',
-    '    <div class="style-lock-note hidden" data-lock="size"></div>',
-    '  </div>',
-    '  <div class="style-group" data-sg="color">',
-    '    <div class="style-head"><div class="pop-title">Text color</div><span class="style-badge hidden" data-badge="color"></span></div>',
-    '    <div class="swatch-row" data-slot="color"></div>',
-    '    <div class="style-lock-note hidden" data-lock="color"></div>',
-    '  </div>',
-    '  <div class="style-group" data-sg="align">',
-    '    <div class="pop-title">Alignment</div>',
-    '    <div class="seg-row">',
-    '      <button type="button" class="seg-btn" data-align="left">Left</button>',
-    '      <button type="button" class="seg-btn" data-align="center">Center</button>',
-    '      <button type="button" class="seg-btn" data-align="right">Right</button>',
+    '  <div class="style-root-view">',
+    '    <div class="style-group" data-sg="font">',
+    '      <div data-slot="font"></div>',
+    '    </div>',
+    '    <div class="style-group" data-sg="size">',
+    '      <div data-slot="size"></div>',
+    '    </div>',
+    '    <div class="style-group" data-sg="color">',
+    '      <div class="style-sec-head"><span class="style-sec-lbl">Color</span><span class="style-sec-val" data-color-readout="1">Default</span></div>',
+    '      <div data-slot="color"></div>',
+    '    </div>',
+    '    <div class="style-group" data-sg="focal">',
+    '      <div class="style-sec-head"><span class="style-sec-lbl">Photo focus (crop protection)</span></div>',
+    '      <div class="seg-row">',
+    '        <button type="button" class="seg-btn" data-focal="top">Top</button>',
+    '        <button type="button" class="seg-btn" data-focal="center">Center</button>',
+    '        <button type="button" class="seg-btn" data-focal="bottom">Bottom</button>',
+    '        <button type="button" class="seg-btn" data-focal="left">Left</button>',
+    '        <button type="button" class="seg-btn" data-focal="right">Right</button>',
+    '      </div>',
+    '    </div>',
+    '    <div class="style-group" data-sg="layout">',
+    '      <div class="style-layout-row" data-layout-row="1">',
+    '        <div class="style-layout-col" data-sg="align">',
+    '          <span class="style-sec-lbl">Align</span>',
+    '          <div class="seg-row">',
+    '            <button type="button" class="seg-btn" data-align="left" title="Align left" aria-label="Align left">' + SVG.alignLeft + '</button>',
+    '            <button type="button" class="seg-btn" data-align="center" title="Align center" aria-label="Align center">' + SVG.alignCenter + '</button>',
+    '            <button type="button" class="seg-btn" data-align="right" title="Align right" aria-label="Align right">' + SVG.alignRight + '</button>',
+    '          </div>',
+    '        </div>',
+    '        <div class="style-layout-col" data-sg="spacing">',
+    '          <span class="style-sec-lbl">' + SVG.spacingV + ' Spacing</span>',
+    '          <div class="seg-row">',
+    '            <button type="button" class="seg-btn" data-spacing="tight" title="Compact vertical spacing">Tight</button>',
+    '            <button type="button" class="seg-btn" data-spacing="" title="Default vertical spacing">Auto</button>',
+    '            <button type="button" class="seg-btn" data-spacing="spacious" title="Spacious vertical spacing">Wide</button>',
+    '          </div>',
+    '        </div>',
+    '      </div>',
     '    </div>',
     '  </div>',
-    '  <div class="style-group" data-sg="focal">',
-    '    <div class="pop-title">Photo focus (crop protection)</div>',
-    '    <div class="seg-row">',
-    '      <button type="button" class="seg-btn" data-focal="top">Top (faces)</button>',
-    '      <button type="button" class="seg-btn" data-focal="center">Center</button>',
-    '      <button type="button" class="seg-btn" data-focal="bottom">Bottom</button>',
-    '      <button type="button" class="seg-btn" data-focal="left">Left</button>',
-    '      <button type="button" class="seg-btn" data-focal="right">Right</button>',
-    '    </div>',
-    '  </div>',
-    '  <div class="style-group" data-sg="spacing">',
-    '    <div class="pop-title">Vertical spacing</div>',
-    '    <div class="seg-row">',
-    '      <button type="button" class="seg-btn" data-spacing="tight">Compact</button>',
-    '      <button type="button" class="seg-btn" data-spacing="">Default</button>',
-    '      <button type="button" class="seg-btn" data-spacing="normal">Normal</button>',
-    '      <button type="button" class="seg-btn" data-spacing="spacious">Spacious</button>',
+    '  <div class="style-drill-view hidden">',
+    '    <div class="style-drill-wrap">',
+    '      <div class="style-drill-list" data-slot="drill"></div>',
+    '      <div class="style-drill-fade" aria-hidden="true"></div>',
     '    </div>',
     '  </div>',
     '</div>',
@@ -572,6 +665,8 @@ export function buildClientBridgeScript(previewBase: string): string {
     openPopover = null;
     popoverTriggerEl = null;
     moreSubmode = 'root';
+    styleSubmode = 'root';
+    styleSessionKey = null;
     for (const key of Object.keys(allPopovers)) {
       allPopovers[key].classList.remove('open');
     }
@@ -2175,8 +2270,24 @@ export function buildClientBridgeScript(previewBase: string): string {
   }
 
   function pushClientUndo(entry) {
-    // No id: the server recorded nothing for this save (no source change), so there is no step to pair.
-    if (!entry.id) return;
+    // No id: the server recorded nothing for this save (no source change or coalesced back to original).
+    if (!entry.id) {
+      if (entry.coalesceKey && clientUndoStack.length > 0) {
+        const top = clientUndoStack[clientUndoStack.length - 1];
+        if (top && top.coalesceKey === entry.coalesceKey) {
+          clientUndoStack.pop();
+          clientRedoStack.length = 0;
+        }
+      }
+      return;
+    }
+    const top = clientUndoStack[clientUndoStack.length - 1];
+    if (top && top.id === entry.id) {
+      top.summary = entry.summary;
+      top.redoDom = entry.redoDom;
+      clientRedoStack.length = 0;
+      return;
+    }
     clientUndoStack.push(entry);
     if (clientUndoStack.length > 40) clientUndoStack.shift();
     clientRedoStack.length = 0;
@@ -2313,13 +2424,15 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   // ---------- Server Mutations ----------
 
-  async function runMutation(mutation) {
-    if (activeEl) await finishEditing(true);
+  async function runMutation(mutation, opts) {
+    const keepPopoverOpen = Boolean(opts && opts.keepPopoverOpen);
+    if (activeEl) await finishEditing(true, { keepPopoverOpen });
     if (!selEl || !selMeta || !selInfo) return null;
     if (workspaceLocked || readOnly) return null;
     const el = selEl;
     const meta = selMeta;
     const expectedOuterHash = selInfo.outerSnapshotHash || selInfo.snapshotHash || '';
+    const coalesceKey = opts && opts.coalesceKey ? String(opts.coalesceKey) : undefined;
 
     const beforeLocs = snapshotFileLocs(meta.file);
 
@@ -2332,6 +2445,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           loc: meta.loc,
           expectedOuterHash,
           fileHash: selInfo.fileHash || undefined,
+          coalesceKey,
           mutation,
         }),
       });
@@ -2376,6 +2490,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           id: data.undoId,
+          coalesceKey,
           summary: data.summary,
           undoDom: () => {
             for (let i = 0; i < prevAttrs.length; i++) {
@@ -2409,6 +2524,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           id: data.undoId,
+          coalesceKey,
           summary: data.summary,
           undoDom: () => {
             for (let i = 0; i < prevAttrs.length; i++) {
@@ -2441,6 +2557,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           id: data.undoId,
+          coalesceKey,
           summary: data.summary,
           undoDom: () => {
             for (let i = 0; i < prevAttrs.length; i++) {
@@ -2472,6 +2589,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           id: data.undoId,
+          coalesceKey,
           summary: data.summary,
           undoDom: () => {
             if (clone.parentNode) clone.parentNode.removeChild(clone);
@@ -2491,6 +2609,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const afterLocs = snapshotFileLocs(file);
         pushClientUndo({
           id: data.undoId,
+          coalesceKey,
           summary: data.summary,
           undoDom: () => {
             if (parent) parent.insertBefore(el, nextSib);
@@ -2520,6 +2639,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           const afterLocs = snapshotFileLocs(file);
           pushClientUndo({
             id: data.undoId,
+            coalesceKey,
             summary: data.summary,
             undoDom: () => {
               if (mutation.direction === 'up') parent.insertBefore(sib, el);
@@ -2551,6 +2671,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           const afterLocs = snapshotFileLocs(file);
           pushClientUndo({
             id: data.undoId,
+            coalesceKey,
             summary: data.summary,
             undoDom: () => {
               if (inserted.parentNode) inserted.parentNode.removeChild(inserted);
@@ -2571,8 +2692,14 @@ export function buildClientBridgeScript(previewBase: string): string {
         selMeta = metaOf(el) || selMeta;
         selInfo = await inspect(selMeta);
         renderToolbar();
+        if (keepPopoverOpen && openPopover === 'style') {
+          renderStylePopoverContent();
+          layout();
+        }
       }
-      showToast('Saved', true);
+      if (!keepPopoverOpen) {
+        showToast('Saved', true);
+      }
       window.parent.postMessage({
         type: 'halley:patch-saved',
         file,
@@ -3160,53 +3287,156 @@ export function buildClientBridgeScript(previewBase: string): string {
     void refreshStylesheets(selMeta && selMeta.file);
   }
 
-  function renderStyleGroupBadgeAndLock(groupKey, isCustom, isLocked) {
-    const badge = stylePop.querySelector('[data-badge="' + groupKey + '"]');
-    const lockNote = stylePop.querySelector('[data-lock="' + groupKey + '"]');
-    if (badge) {
-      if (isLocked) {
-        badge.textContent = 'Locked';
-        badge.classList.add('locked');
-        badge.classList.remove('hidden');
-      } else if (isCustom) {
-        badge.textContent = 'Custom';
-        badge.classList.remove('locked');
-        badge.classList.remove('hidden');
-      } else {
-        badge.classList.add('hidden');
+  const TAILWIND_SIZE_PX = {
+    'text-xs': 12,
+    'text-sm': 14,
+    'text-base': 16,
+    'text-lg': 18,
+    'text-xl': 20,
+    'text-2xl': 24,
+    'text-3xl': 30,
+    'text-4xl': 36,
+    'text-5xl': 48,
+    'text-6xl': 60,
+    'text-7xl': 72,
+    'text-8xl': 96,
+    'text-9xl': 128,
+  };
+
+  const TAILWIND_BP_MIN_W = {
+    sm: 640,
+    md: 768,
+    lg: 1024,
+    xl: 1280,
+    '2xl': 1536,
+  };
+
+  function parseSingleSizeTokenPx(base) {
+    if (Object.prototype.hasOwnProperty.call(TAILWIND_SIZE_PX, base)) {
+      return TAILWIND_SIZE_PX[base];
+    }
+    const m = base.match(/^text-\\[([0-9.]+)(px|rem)\\]$/i);
+    if (m) {
+      const val = parseFloat(m[1]);
+      if (Number.isFinite(val)) {
+        return Math.round(m[2].toLowerCase() === 'rem' ? val * 16 : val);
       }
     }
-    if (lockNote) {
-      if (isLocked) {
-        lockNote.textContent = 'Controlled by custom CSS — Ask Halley to update';
-        lockNote.classList.remove('hidden');
-      } else {
-        lockNote.classList.add('hidden');
-      }
-    }
+    return null;
   }
 
-  function openStylePopover(triggerEl, modeKind) {
-    const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
-    const ctx = (selInfo && selInfo.context) || null;
-    const isInline = modeKind === 'inline';
-    if (!st) return;
-    if (!isInline && !st.canEdit) return;
-    stylePopMode = isInline ? 'inline' : 'element';
-
-    setSheetTitle(stylePopTitle, isInline ? 'Text style' : 'Style');
-    if (isInline) {
-      styleCtxNote.classList.add('hidden');
-    } else if (ctx && ctx.inLoopOrConditional) {
-      styleCtxNote.textContent = 'Applies across all items in this repeated list';
-      styleCtxNote.classList.remove('hidden');
-    } else if (ctx && ctx.isSharedFile) {
-      styleCtxNote.textContent = 'Shared · style updates across all pages';
-      styleCtxNote.classList.remove('hidden');
-    } else {
-      styleCtxNote.classList.add('hidden');
+  function estimatePresetPx(className) {
+    const tokens = splitClassTokens(className);
+    const vw = window.innerWidth || 1280;
+    let bestBp = -1;
+    let bestPx = null;
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      const colonIdx = tok.lastIndexOf(':');
+      let bpW = 0;
+      let base = tok;
+      if (colonIdx >= 0) {
+        const prefix = tok.slice(0, colonIdx);
+        base = tok.slice(colonIdx + 1);
+        if (Object.prototype.hasOwnProperty.call(TAILWIND_BP_MIN_W, prefix)) {
+          bpW = TAILWIND_BP_MIN_W[prefix];
+          if (vw < bpW) continue;
+        } else {
+          continue;
+        }
+      }
+      const px = parseSingleSizeTokenPx(base);
+      if (px !== null && bpW >= bestBp) {
+        bestBp = bpW;
+        bestPx = px;
+      }
     }
+    return bestPx;
+  }
 
+  function getStyleTargetEl(isInline) {
+    if (isInline && activeEl) {
+      const sel = window.getSelection();
+      const anchor = (sel && sel.rangeCount && activeEl.contains(sel.anchorNode))
+        ? sel.anchorNode
+        : (savedRange && activeEl.contains(savedRange.commonAncestorContainer) ? savedRange.commonAncestorContainer : null);
+      const inlineEl = anchor ? findEnclosingTag(anchor, ['span', 'a'], activeEl) : null;
+      return inlineEl || activeEl;
+    }
+    return selEl;
+  }
+
+  function getStyleMeasuredPx(isInline) {
+    const target = getStyleTargetEl(isInline);
+    if (!target || typeof getComputedStyle !== 'function') return null;
+    const raw = parseFloat(getComputedStyle(target).fontSize);
+    return Number.isFinite(raw) ? Math.round(raw) : null;
+  }
+
+  function stepSizePreset(dir, activeSizeId, presetsList, isInline) {
+    if (!Array.isArray(presetsList) || presetsList.length === 0) return undefined;
+    if (activeSizeId) {
+      const idx = presetsList.findIndex((p) => p.id === activeSizeId);
+      if (idx >= 0) {
+        const nextIdx = idx + dir;
+        if (nextIdx < 0 || nextIdx >= presetsList.length) return undefined;
+        return presetsList[nextIdx].id;
+      }
+    }
+    const measuredPx = getStyleMeasuredPx(isInline);
+    const items = [];
+    for (let i = 0; i < presetsList.length; i++) {
+      const px = estimatePresetPx(presetsList[i].className);
+      if (px !== null) items.push({ id: presetsList[i].id, px, idx: i });
+    }
+    if (measuredPx !== null && items.length > 0) {
+      items.sort((a, b) => a.px - b.px);
+      if (dir < 0) {
+        let best = null;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].px < measuredPx - 0.5) best = items[i];
+        }
+        return best ? best.id : undefined;
+      } else {
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].px > measuredPx + 0.5) return items[i].id;
+        }
+        return undefined;
+      }
+    }
+    return dir > 0 ? presetsList[0].id : presetsList[presetsList.length - 1].id;
+  }
+
+  function buildLockedRowEl() {
+    const row = document.createElement('div');
+    row.className = 'style-locked-row';
+    const left = document.createElement('span');
+    left.className = 'style-locked-left';
+    left.innerHTML = SVG.lock + '<span>Styled in CSS</span>';
+    const askMini = document.createElement('button');
+    askMini.type = 'button';
+    askMini.className = 'style-ask-mini';
+    askMini.setAttribute('data-style-ask', '1');
+    askMini.innerHTML = SVG.sparkle + '<span>Ask Halley</span>';
+    row.appendChild(left);
+    row.appendChild(askMini);
+    return row;
+  }
+
+  let styleColorReadoutDefault = { text: 'Default', warn: false };
+
+  function setColorReadout(text, isWarn) {
+    const el = stylePop.querySelector('[data-color-readout]');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('warn', Boolean(isWarn));
+    el.title = text;
+  }
+
+  function getStyleState() {
+    const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
+    if (!st) return null;
+    const isInline = stylePopMode === 'inline';
     const presets = st.presets || { fonts: [], textSizes: [], textColors: [] };
     let activeFont = st.font || null;
     let activeSize = st.textSize || null;
@@ -3239,6 +3469,162 @@ export function buildClientBridgeScript(previewBase: string): string {
       }
     }
 
+    const fontLocked = !isInline && Boolean(st.fontLocked);
+    const sizeLocked = !isInline && Boolean(st.textSizeLocked);
+    const colorLocked = !isInline && Boolean(st.textColorLocked);
+    const hasAnyOverride = Boolean(
+      (!fontLocked && (activeFont || fontCustom)) ||
+      (!sizeLocked && (activeSize || sizeCustom)) ||
+      (!colorLocked && (activeColor || colorCustom))
+    );
+
+    return {
+      st,
+      presets,
+      isInline,
+      activeFont,
+      activeSize,
+      activeColor,
+      fontCustom,
+      sizeCustom,
+      colorCustom,
+      fontLocked,
+      sizeLocked,
+      colorLocked,
+      hasAnyOverride,
+    };
+  }
+
+  function renderStylePopoverContent() {
+    const state = getStyleState();
+    if (!state) return;
+    const {
+      st, presets, isInline,
+      activeFont, activeSize, activeColor,
+      fontCustom, sizeCustom, colorCustom,
+      fontLocked, sizeLocked, colorLocked,
+      hasAnyOverride,
+    } = state;
+    const ctx = (selInfo && selInfo.context) || null;
+
+    const rootHead = stylePop.querySelector('.style-root-head');
+    const drillHead = stylePop.querySelector('.style-drill-head');
+    const drillTitle = stylePop.querySelector('.style-drill-title');
+    const rootView = stylePop.querySelector('.style-root-view');
+    const drillView = stylePop.querySelector('.style-drill-view');
+    const resetBtn = stylePop.querySelector('[data-style-reset]');
+
+    const inDrill = styleSubmode === 'size' || styleSubmode === 'font';
+    rootHead.classList.toggle('hidden', inDrill);
+    drillHead.classList.toggle('hidden', !inDrill);
+    rootView.classList.toggle('hidden', inDrill);
+    drillView.classList.toggle('hidden', !inDrill);
+
+    setSheetTitle(stylePopTitle, isInline ? 'Text style' : 'Style');
+    if (resetBtn) resetBtn.classList.toggle('hidden', !hasAnyOverride);
+
+    if (isInline || inDrill) {
+      styleCtxNote.classList.add('hidden');
+    } else if (ctx && ctx.inLoopOrConditional) {
+      styleCtxNote.textContent = 'Applies across all items in this repeated list';
+      styleCtxNote.classList.remove('hidden');
+    } else if (ctx && ctx.isSharedFile) {
+      styleCtxNote.textContent = 'Shared · style updates across all pages';
+      styleCtxNote.classList.remove('hidden');
+    } else {
+      styleCtxNote.classList.add('hidden');
+    }
+
+    if (inDrill) {
+      const drillSlot = stylePop.querySelector('[data-slot="drill"]');
+      drillSlot.innerHTML = '';
+      if (styleSubmode === 'size') {
+        if (drillTitle) drillTitle.textContent = 'Text size';
+        const sizes = presets.textSizes || [];
+        const defRow = document.createElement('button');
+        defRow.type = 'button';
+        const isDefActive = !activeSize && !sizeCustom;
+        defRow.className = 'style-drill-row' + (isDefActive ? ' active' : '');
+        defRow.setAttribute('data-size', '');
+        defRow.innerHTML = '<span class="style-drill-left"><span class="style-drill-name" style="font-size:13px;">Default</span><span class="style-drill-meta">Inherited</span></span>' + (isDefActive ? '<span class="style-drill-check">' + SVG.check + '</span>' : '');
+        drillSlot.appendChild(defRow);
+        for (let i = 0; i < sizes.length; i++) {
+          const sp = sizes[i];
+          const isAct = activeSize === sp.id;
+          const px = estimatePresetPx(sp.className);
+          const previewPx = px !== null ? Math.max(11, Math.min(22, Math.round(px * 0.68))) : 13;
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'style-drill-row' + (isAct ? ' active' : '');
+          row.setAttribute('data-size', sp.id);
+          row.title = sp.label;
+          const left = document.createElement('span');
+          left.className = 'style-drill-left';
+          const name = document.createElement('span');
+          name.className = 'style-drill-name';
+          name.style.fontSize = previewPx + 'px';
+          name.textContent = sp.label;
+          left.appendChild(name);
+          if (px !== null) {
+            const meta = document.createElement('span');
+            meta.className = 'style-drill-meta';
+            meta.textContent = px + 'px';
+            left.appendChild(meta);
+          }
+          row.appendChild(left);
+          if (isAct) {
+            const chk = document.createElement('span');
+            chk.className = 'style-drill-check';
+            chk.innerHTML = SVG.check;
+            row.appendChild(chk);
+          }
+          drillSlot.appendChild(row);
+        }
+      } else if (styleSubmode === 'font') {
+        if (drillTitle) drillTitle.textContent = 'Font';
+        const fonts = presets.fonts || [];
+        const defRow = document.createElement('button');
+        defRow.type = 'button';
+        const isDefActive = !activeFont && !fontCustom;
+        defRow.className = 'style-drill-row' + (isDefActive ? ' active' : '');
+        defRow.setAttribute('data-font', '');
+        defRow.innerHTML = '<span class="style-drill-left"><span class="style-drill-name" style="font-size:13px;">Default</span><span class="style-drill-meta">Inherited</span></span>' + (isDefActive ? '<span class="style-drill-check">' + SVG.check + '</span>' : '');
+        drillSlot.appendChild(defRow);
+        for (let i = 0; i < fonts.length; i++) {
+          const fp = fonts[i];
+          const isAct = activeFont === fp.id;
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'style-drill-row' + (isAct ? ' active' : '');
+          row.setAttribute('data-font', fp.id);
+          row.title = fp.label;
+          const left = document.createElement('span');
+          left.className = 'style-drill-left';
+          const name = document.createElement('span');
+          name.className = 'style-drill-name';
+          name.style.fontSize = '14px';
+          if (fp.cssFamily) name.style.fontFamily = fp.cssFamily;
+          name.textContent = fp.label;
+          left.appendChild(name);
+          row.appendChild(left);
+          if (isAct) {
+            const chk = document.createElement('span');
+            chk.className = 'style-drill-check';
+            chk.innerHTML = SVG.check;
+            row.appendChild(chk);
+          }
+          drillSlot.appendChild(row);
+        }
+      }
+      requestAnimationFrame(() => {
+        const activeRow = drillSlot.querySelector('.style-drill-row.active');
+        if (activeRow && activeRow.scrollIntoView) {
+          activeRow.scrollIntoView({ block: 'nearest' });
+        }
+      });
+      return;
+    }
+
     const fontGroup = stylePop.querySelector('[data-sg="font"]');
     const sizeGroup = stylePop.querySelector('[data-sg="size"]');
     const colorGroup = stylePop.querySelector('[data-sg="color"]');
@@ -3250,100 +3636,257 @@ export function buildClientBridgeScript(previewBase: string): string {
     const showSize = Boolean((isInline || st.supportsSize) && presets.textSizes && presets.textSizes.length > 0);
     const showColor = Boolean((isInline || st.supportsColor) && presets.textColors && presets.textColors.length > 0);
 
+    // 1. Adaptive Font Picker
     fontGroup.style.display = showFont ? '' : 'none';
     if (showFont) {
       fontSlot.innerHTML = '';
-      const defBtn = document.createElement('button');
-      defBtn.type = 'button';
-      defBtn.className = 'seg-btn' + (!activeFont && !fontCustom ? ' active' : '');
-      defBtn.setAttribute('data-font', '');
-      defBtn.textContent = 'Default';
-      defBtn.disabled = Boolean(st.fontLocked);
-      fontSlot.appendChild(defBtn);
-      for (let i = 0; i < presets.fonts.length; i++) {
-        const fp = presets.fonts[i];
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'seg-btn' + (activeFont === fp.id ? ' active' : '');
-        b.setAttribute('data-font', fp.id);
-        b.textContent = fp.label;
-        if (fp.cssFamily) b.style.fontFamily = fp.cssFamily;
-        b.disabled = Boolean(st.fontLocked);
-        fontSlot.appendChild(b);
+      if (fontLocked) {
+        fontSlot.appendChild(buildLockedRowEl());
+      } else {
+        const fonts = presets.fonts;
+        if (fonts.length <= 3) {
+          const grid = document.createElement('div');
+          grid.className = 'font-cards' + (fonts.length === 1 ? ' one-col' : (fonts.length === 2 ? ' two-col' : ''));
+          for (let i = 0; i < fonts.length; i++) {
+            const fp = fonts[i];
+            const isAct = activeFont === fp.id;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'font-card' + (isAct ? ' active' : '');
+            b.setAttribute('data-font', fp.id);
+            b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+            b.title = fp.label;
+            const aa = document.createElement('span');
+            aa.className = 'font-aa';
+            aa.textContent = 'Aa';
+            if (fp.cssFamily) aa.style.fontFamily = fp.cssFamily;
+            const nm = document.createElement('span');
+            nm.className = 'font-name';
+            nm.textContent = fp.label;
+            b.appendChild(aa);
+            b.appendChild(nm);
+            grid.appendChild(b);
+          }
+          fontSlot.appendChild(grid);
+        } else if (fonts.length <= 5) {
+          const wrap = document.createElement('div');
+          wrap.className = 'font-rail-wrap';
+          const rail = document.createElement('div');
+          rail.className = 'font-rail';
+          for (let i = 0; i < fonts.length; i++) {
+            const fp = fonts[i];
+            const isAct = activeFont === fp.id;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'font-card' + (isAct ? ' active' : '');
+            b.setAttribute('data-font', fp.id);
+            b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+            b.title = fp.label;
+            const aa = document.createElement('span');
+            aa.className = 'font-aa';
+            aa.textContent = 'Aa';
+            if (fp.cssFamily) aa.style.fontFamily = fp.cssFamily;
+            const nm = document.createElement('span');
+            nm.className = 'font-name';
+            nm.textContent = fp.label;
+            b.appendChild(aa);
+            b.appendChild(nm);
+            rail.appendChild(b);
+          }
+          const fade = document.createElement('div');
+          fade.className = 'font-rail-fade';
+          fade.setAttribute('aria-hidden', 'true');
+          wrap.appendChild(rail);
+          wrap.appendChild(fade);
+          fontSlot.appendChild(wrap);
+        } else {
+          const activeFp = fonts.find((f) => f.id === activeFont) || null;
+          const dd = document.createElement('button');
+          dd.type = 'button';
+          dd.className = 'font-dd-btn';
+          dd.setAttribute('data-font-drill', '1');
+          dd.title = activeFp ? activeFp.label : (fontCustom ? 'Custom font' : 'Default font');
+          const left = document.createElement('span');
+          left.className = 'font-dd-left';
+          const aa = document.createElement('span');
+          aa.className = 'font-dd-aa';
+          aa.textContent = 'Aa';
+          if (activeFp && activeFp.cssFamily) aa.style.fontFamily = activeFp.cssFamily;
+          const lbl = document.createElement('span');
+          lbl.className = 'font-dd-lbl';
+          if (activeFp && activeFp.cssFamily) lbl.style.fontFamily = activeFp.cssFamily;
+          lbl.textContent = activeFp ? activeFp.label : (fontCustom ? 'Custom' : 'Default');
+          left.appendChild(aa);
+          left.appendChild(lbl);
+          const chev = document.createElement('span');
+          chev.className = 'step-chev';
+          chev.textContent = '▾';
+          dd.appendChild(left);
+          dd.appendChild(chev);
+          fontSlot.appendChild(dd);
+        }
       }
-      renderStyleGroupBadgeAndLock('font', fontCustom, Boolean(st.fontLocked));
     }
 
+    // 2. 1-Row Size Stepper
     sizeGroup.style.display = showSize ? '' : 'none';
     if (showSize) {
       sizeSlot.innerHTML = '';
-      const defBtn = document.createElement('button');
-      defBtn.type = 'button';
-      defBtn.className = 'seg-btn' + (!activeSize && !sizeCustom ? ' active' : '');
-      defBtn.setAttribute('data-size', '');
-      defBtn.textContent = 'Default';
-      defBtn.disabled = Boolean(st.textSizeLocked);
-      sizeSlot.appendChild(defBtn);
-      for (let i = 0; i < presets.textSizes.length; i++) {
-        const sp = presets.textSizes[i];
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'seg-btn' + (activeSize === sp.id ? ' active' : '');
-        b.setAttribute('data-size', sp.id);
-        b.textContent = sp.label;
-        b.disabled = Boolean(st.textSizeLocked);
-        sizeSlot.appendChild(b);
+      if (sizeLocked) {
+        sizeSlot.appendChild(buildLockedRowEl());
+      } else {
+        const sizes = presets.textSizes;
+        const activeSp = sizes.find((s) => s.id === activeSize) || null;
+        const prevId = stepSizePreset(-1, activeSize, sizes, isInline);
+        const nextId = stepSizePreset(1, activeSize, sizes, isInline);
+        const stepper = document.createElement('div');
+        stepper.className = 'size-stepper';
+
+        const decBtn = document.createElement('button');
+        decBtn.type = 'button';
+        decBtn.className = 'step-btn step-dec';
+        decBtn.setAttribute('data-size-step', '-1');
+        decBtn.setAttribute('aria-label', 'Smaller text size');
+        decBtn.textContent = '−';
+        decBtn.disabled = prevId === undefined;
+
+        const midBtn = document.createElement('button');
+        midBtn.type = 'button';
+        midBtn.className = 'step-mid' + (!activeSp && sizeCustom ? ' custom' : '');
+        midBtn.setAttribute('data-size-drill', '1');
+        const midLbl = document.createElement('span');
+        midLbl.className = 'step-mid-lbl';
+        let pxHint = null;
+        if (activeSp) {
+          midLbl.textContent = activeSp.label;
+          midBtn.title = activeSp.label;
+          pxHint = estimatePresetPx(activeSp.className);
+        } else if (sizeCustom) {
+          midLbl.textContent = 'Custom';
+          midBtn.title = 'Custom text size';
+          pxHint = getStyleMeasuredPx(isInline);
+        } else {
+          midLbl.textContent = 'Default';
+          midBtn.title = 'Default (inherited)';
+          pxHint = getStyleMeasuredPx(isInline);
+        }
+        midBtn.appendChild(midLbl);
+        if (pxHint !== null) {
+          const pxEl = document.createElement('span');
+          pxEl.className = 'step-px';
+          pxEl.textContent = pxHint + 'px';
+          midBtn.appendChild(pxEl);
+        }
+        const chev = document.createElement('span');
+        chev.className = 'step-chev';
+        chev.textContent = '▾';
+        midBtn.appendChild(chev);
+
+        const incBtn = document.createElement('button');
+        incBtn.type = 'button';
+        incBtn.className = 'step-btn step-inc';
+        incBtn.setAttribute('data-size-step', '1');
+        incBtn.setAttribute('aria-label', 'Larger text size');
+        incBtn.textContent = '+';
+        incBtn.disabled = nextId === undefined;
+
+        stepper.appendChild(decBtn);
+        stepper.appendChild(midBtn);
+        stepper.appendChild(incBtn);
+        sizeSlot.appendChild(stepper);
       }
-      renderStyleGroupBadgeAndLock('size', sizeCustom, Boolean(st.textSizeLocked));
     }
 
+    // 3. Pure Circular Color Swatch Grid
     colorGroup.style.display = showColor ? '' : 'none';
     if (showColor) {
       colorSlot.innerHTML = '';
       const backdropLum = selEl ? estimateBackdropLuminance(selEl) : null;
-      const defBtn = document.createElement('button');
-      defBtn.type = 'button';
-      defBtn.className = 'swatch-btn' + (!activeColor && !colorCustom ? ' active' : '');
-      defBtn.setAttribute('data-color', '');
-      defBtn.textContent = 'Default';
-      defBtn.disabled = Boolean(st.textColorLocked);
-      colorSlot.appendChild(defBtn);
-      for (let i = 0; i < presets.textColors.length; i++) {
-        const cp = presets.textColors[i];
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'swatch-btn' + (activeColor === cp.id ? ' active' : '');
-        b.setAttribute('data-color', cp.id);
-        b.disabled = Boolean(st.textColorLocked);
-        const dot = document.createElement('span');
-        dot.className = 'swatch-dot';
-        dot.style.backgroundColor = cp.swatch;
-        const lbl = document.createElement('span');
-        lbl.textContent = cp.label;
-        b.appendChild(dot);
-        b.appendChild(lbl);
-        if (backdropLum !== null) {
-          const rgba = parseCssColorToRgba(cp.swatch);
-          if (rgba && rgba.a > 0.5) {
-            const lum = relativeLuminance(rgba.r, rgba.g, rgba.b);
-            if (contrastRatio(lum, backdropLum) < 3) {
-              b.classList.add('low-contrast');
-              b.title = cp.label + ' — low contrast against this background';
-              const warn = document.createElement('span');
-              warn.className = 'swatch-warn';
-              warn.setAttribute('aria-hidden', 'true');
-              b.appendChild(warn);
+      const colors = presets.textColors;
+      let activeLabel = colorCustom ? 'Custom' : 'Default';
+      let activeWarn = false;
+
+      if (colorLocked) {
+        styleColorReadoutDefault = { text: 'Locked', warn: false };
+        setColorReadout('Locked', false);
+        colorSlot.appendChild(buildLockedRowEl());
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'swatch-grid';
+
+        const defBtn = document.createElement('button');
+        defBtn.type = 'button';
+        defBtn.className = 'swatch-hit' + (!activeColor && !colorCustom ? ' active' : '');
+        defBtn.setAttribute('data-color', '');
+        defBtn.setAttribute('data-color-label', 'Default');
+        defBtn.title = 'Default (inherited)';
+        defBtn.setAttribute('aria-label', 'Default color');
+        const defCircle = document.createElement('span');
+        defCircle.className = 'swatch-circle default';
+        defBtn.appendChild(defCircle);
+        grid.appendChild(defBtn);
+
+        for (let i = 0; i < colors.length; i++) {
+          const cp = colors[i];
+          const isAct = activeColor === cp.id;
+          let lowContrast = false;
+          if (backdropLum !== null) {
+            const rgba = parseCssColorToRgba(cp.swatch);
+            if (rgba && rgba.a > 0.5) {
+              const lum = relativeLuminance(rgba.r, rgba.g, rgba.b);
+              if (contrastRatio(lum, backdropLum) < 3) {
+                lowContrast = true;
+              }
             }
           }
+          if (isAct) {
+            activeLabel = cp.label + (lowContrast ? ' · Low contrast' : '');
+            activeWarn = lowContrast;
+          }
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'swatch-hit' + (isAct ? ' active' : '') + (lowContrast ? ' low-contrast' : '');
+          b.setAttribute('data-color', cp.id);
+          b.setAttribute('data-color-label', cp.label);
+          if (lowContrast) b.setAttribute('data-low-contrast', '1');
+          b.title = lowContrast ? (cp.label + ' — low contrast against this background') : cp.label;
+          b.setAttribute('aria-label', cp.label);
+          const circle = document.createElement('span');
+          circle.className = 'swatch-circle';
+          circle.style.backgroundColor = cp.swatch;
+          b.appendChild(circle);
+          if (lowContrast) {
+            const warn = document.createElement('span');
+            warn.className = 'swatch-warn-dot';
+            warn.setAttribute('aria-hidden', 'true');
+            b.appendChild(warn);
+          }
+          grid.appendChild(b);
         }
-        colorSlot.appendChild(b);
+        styleColorReadoutDefault = { text: activeLabel, warn: activeWarn };
+        setColorReadout(activeLabel, activeWarn);
+        colorSlot.appendChild(grid);
       }
-      renderStyleGroupBadgeAndLock('color', colorCustom, Boolean(st.textColorLocked));
     }
 
-    stylePop.querySelector('[data-sg="align"]').style.display = (!isInline && st.supportsAlign) ? '' : 'none';
-    stylePop.querySelector('[data-sg="focal"]').style.display = (!isInline && st.supportsFocal) ? '' : 'none';
-    stylePop.querySelector('[data-sg="spacing"]').style.display = (!isInline && st.supportsSpacing) ? '' : 'none';
+    // 4. Photo Focus & Unified Bottom Align + Spacing Row (element-level only)
+    const showFocal = Boolean(!isInline && st.supportsFocal);
+    const showAlign = Boolean(!isInline && st.supportsAlign);
+    const showSpacing = Boolean(!isInline && st.supportsSpacing);
+    const showLayout = showAlign || showSpacing;
+
+    const focalGroup = stylePop.querySelector('[data-sg="focal"]');
+    const layoutGroup = stylePop.querySelector('[data-sg="layout"]');
+    const layoutRow = stylePop.querySelector('[data-layout-row]');
+    const alignCol = stylePop.querySelector('[data-sg="align"]');
+    const spacingCol = stylePop.querySelector('[data-sg="spacing"]');
+
+    if (focalGroup) focalGroup.style.display = showFocal ? '' : 'none';
+    if (layoutGroup) layoutGroup.style.display = showLayout ? '' : 'none';
+    if (alignCol) alignCol.style.display = showAlign ? '' : 'none';
+    if (spacingCol) spacingCol.style.display = showSpacing ? '' : 'none';
+    if (layoutRow) layoutRow.classList.toggle('single-col', !(showAlign && showSpacing));
+
     if (!isInline) {
       const alignBtns = stylePop.querySelectorAll('[data-align]');
       for (let i = 0; i < alignBtns.length; i++) {
@@ -3359,7 +3902,19 @@ export function buildClientBridgeScript(previewBase: string): string {
         spacingBtns[i].classList.toggle('active', val === st.spacing);
       }
     }
+  }
+
+  function openStylePopover(triggerEl, modeKind) {
+    const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
+    const isInline = modeKind === 'inline';
+    if (!st) return;
+    if (!isInline && !st.canEdit) return;
+    stylePopMode = isInline ? 'inline' : 'element';
     showPopover('style', triggerEl);
+    styleSubmode = 'root';
+    styleSessionKey = 'style:' + (++styleSessionSeq) + ':' + (selMeta ? keyOf(selMeta) : 'none');
+    renderStylePopoverContent();
+    layout();
   }
 
   function syncMoreSubmode() {
@@ -3536,50 +4091,136 @@ export function buildClientBridgeScript(previewBase: string): string {
   shadow.querySelector('[data-alt="cancel"]').addEventListener('click', () => closePopovers());
 
   stylePop.addEventListener('click', (e) => {
-    const btn = e.target.closest && e.target.closest('button.seg-btn, button.swatch-btn');
-    if (!btn || btn.disabled) return;
-    const st = selInfo && selInfo.capabilities && selInfo.capabilities.style;
-    if (!st) return;
-    if (btn.hasAttribute('data-font')) {
-      const raw = btn.getAttribute('data-font');
-      const nextVal = raw ? raw : null;
-      closePopovers();
-      if (stylePopMode === 'inline') {
-        applyInlineTypography({ font: nextVal });
-      } else {
-        void runMutation({ kind: 'set-style', font: nextVal });
-      }
-    } else if (btn.hasAttribute('data-size')) {
-      const raw = btn.getAttribute('data-size');
-      const nextVal = raw ? raw : null;
-      closePopovers();
-      if (stylePopMode === 'inline') {
-        applyInlineTypography({ textSize: nextVal });
-      } else {
-        void runMutation({ kind: 'set-style', textSize: nextVal });
-      }
-    } else if (btn.hasAttribute('data-color')) {
-      const raw = btn.getAttribute('data-color');
-      const nextVal = raw ? raw : null;
-      closePopovers();
-      if (stylePopMode === 'inline') {
-        applyInlineTypography({ textColor: nextVal });
-      } else {
-        void runMutation({ kind: 'set-style', textColor: nextVal });
-      }
-    } else if (btn.hasAttribute('data-align')) {
-      const val = btn.getAttribute('data-align');
-      closePopovers();
-      void runMutation({ kind: 'set-style', align: st.align === val ? null : val });
-    } else if (btn.hasAttribute('data-focal')) {
-      const val = btn.getAttribute('data-focal');
-      closePopovers();
-      void runMutation({ kind: 'set-style', objectPosition: st.objectPosition === val ? null : val });
-    } else if (btn.hasAttribute('data-spacing')) {
-      const raw = btn.getAttribute('data-spacing');
-      closePopovers();
-      void runMutation({ kind: 'set-style', spacing: raw ? raw : null });
+    const btn = e.target.closest && e.target.closest('button');
+    if (!btn || btn.disabled || btn.hasAttribute('data-pop-close')) return;
+    const state = getStyleState();
+    if (!state) return;
+    const { st, presets, isInline, activeFont, activeSize } = state;
+
+    if (btn.hasAttribute('data-style-back')) {
+      styleSubmode = 'root';
+      renderStylePopoverContent();
+      layout();
+      return;
     }
+    if (btn.hasAttribute('data-style-ask')) {
+      closePopovers();
+      void askHalley();
+      return;
+    }
+    if (btn.hasAttribute('data-style-reset')) {
+      if (isInline) {
+        applyInlineTypography({ font: null, textSize: null, textColor: null });
+        renderStylePopoverContent();
+        layout();
+      } else {
+        const resetMutation = { kind: 'set-style' };
+        if (!state.fontLocked) resetMutation.font = null;
+        if (!state.sizeLocked) resetMutation.textSize = null;
+        if (!state.colorLocked) resetMutation.textColor = null;
+        void runMutation(resetMutation, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+      }
+      return;
+    }
+    if (btn.hasAttribute('data-font-drill')) {
+      styleSubmode = 'font';
+      renderStylePopoverContent();
+      layout();
+      return;
+    }
+    if (btn.hasAttribute('data-size-drill')) {
+      styleSubmode = 'size';
+      renderStylePopoverContent();
+      layout();
+      return;
+    }
+    if (btn.hasAttribute('data-size-step')) {
+      const dir = Number(btn.getAttribute('data-size-step'));
+      const nextId = stepSizePreset(dir, activeSize, presets.textSizes || [], isInline);
+      if (nextId === undefined) return;
+      if (isInline) {
+        applyInlineTypography({ textSize: nextId });
+        renderStylePopoverContent();
+        layout();
+      } else {
+        void runMutation({ kind: 'set-style', textSize: nextId }, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+      }
+      return;
+    }
+    if (btn.hasAttribute('data-font')) {
+      const raw = btn.getAttribute('data-font') || '';
+      const nextVal = (styleSubmode === 'root' && raw && raw === activeFont) ? null : (raw || null);
+      if (styleSubmode === 'font') styleSubmode = 'root';
+      if (isInline) {
+        applyInlineTypography({ font: nextVal });
+        renderStylePopoverContent();
+        layout();
+      } else {
+        void runMutation({ kind: 'set-style', font: nextVal }, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+      }
+      return;
+    }
+    if (btn.hasAttribute('data-size')) {
+      const raw = btn.getAttribute('data-size') || '';
+      const nextVal = raw || null;
+      if (styleSubmode === 'size') styleSubmode = 'root';
+      if (isInline) {
+        applyInlineTypography({ textSize: nextVal });
+        renderStylePopoverContent();
+        layout();
+      } else {
+        void runMutation({ kind: 'set-style', textSize: nextVal }, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+      }
+      return;
+    }
+    if (btn.hasAttribute('data-color')) {
+      const raw = btn.getAttribute('data-color') || '';
+      const nextVal = raw || null;
+      if (isInline) {
+        applyInlineTypography({ textColor: nextVal });
+        renderStylePopoverContent();
+        layout();
+      } else {
+        void runMutation({ kind: 'set-style', textColor: nextVal }, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+      }
+      return;
+    }
+    if (btn.hasAttribute('data-align')) {
+      const val = btn.getAttribute('data-align');
+      void runMutation({ kind: 'set-style', align: st.align === val ? null : val }, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+      return;
+    }
+    if (btn.hasAttribute('data-focal')) {
+      const val = btn.getAttribute('data-focal');
+      void runMutation({ kind: 'set-style', objectPosition: st.objectPosition === val ? null : val }, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+      return;
+    }
+    if (btn.hasAttribute('data-spacing')) {
+      const raw = btn.getAttribute('data-spacing');
+      void runMutation({ kind: 'set-style', spacing: raw ? raw : null }, { coalesceKey: styleSessionKey, keepPopoverOpen: true });
+    }
+  });
+
+  function previewColorSwatch(target) {
+    const sw = target && target.closest && target.closest('button[data-color]');
+    if (!sw) return;
+    const lbl = sw.getAttribute('data-color-label') || 'Default';
+    const isLow = sw.getAttribute('data-low-contrast') === '1';
+    setColorReadout(isLow ? (lbl + ' · Low contrast') : lbl, isLow);
+  }
+  stylePop.addEventListener('pointerover', (e) => previewColorSwatch(e.target));
+  stylePop.addEventListener('focusin', (e) => previewColorSwatch(e.target));
+  stylePop.addEventListener('pointerout', (e) => {
+    const sw = e.target && e.target.closest && e.target.closest('button[data-color]');
+    if (!sw) return;
+    const related = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('button[data-color]');
+    if (!related) setColorReadout(styleColorReadoutDefault.text, styleColorReadoutDefault.warn);
+  });
+  stylePop.addEventListener('focusout', (e) => {
+    const sw = e.target && e.target.closest && e.target.closest('button[data-color]');
+    if (!sw) return;
+    const related = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('button[data-color]');
+    if (!related) setColorReadout(styleColorReadoutDefault.text, styleColorReadoutDefault.warn);
   });
   stylePop.addEventListener('pointerdown', (e) => { e.preventDefault(); });
   morePop.addEventListener('pointerdown', (e) => { e.preventDefault(); });
@@ -3630,7 +4271,7 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   // ---------- Inline Text Save ----------
 
-  async function finishEditing(save) {
+  async function finishEditing(save, opts) {
     if (!activeEl || !activeMeta) return;
     const el = activeEl;
     const meta = activeMeta;
@@ -3643,7 +4284,9 @@ export function buildClientBridgeScript(previewBase: string): string {
     hasHighlightedText = false;
     manualFormatOpen = false;
     suppressAutoFormat = false;
-    closePopovers();
+    if (!(opts && opts.keepPopoverOpen)) {
+      closePopovers();
+    }
     if (selEl === el) renderToolbar();
 
     if (!save || newHtml === prevHtml) {

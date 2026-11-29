@@ -355,11 +355,16 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
         if (!result.ok) {
           return c.json({ error: result.error }, result.code);
         }
+        const coalesceKey =
+          typeof body.coalesceKey === 'string' && body.coalesceKey.length <= 160
+            ? body.coalesceKey
+            : undefined;
         const undoId = editUndoStack.record({
           relFile,
           summary: result.summary,
           beforeSource: result.beforeSource,
           afterSource: result.afterSource,
+          ...(coalesceKey ? { coalesceKey } : {}),
         });
         scheduleInlineCheckpoint(result.summary);
         return c.json({
