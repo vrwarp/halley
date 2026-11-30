@@ -199,7 +199,7 @@ export class EmailStore {
 
   countSessionsCreatedToday(userId: string, dayPrefix: string): number {
     const row = this.db
-      .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE user_id = ? AND status IN ('session_created') AND created_at LIKE ?")
+      .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE user_id = ? AND status IN ('session_created', 'delivered') AND created_at LIKE ?")
       .get(userId, `${dayPrefix}%`) as { n: number };
     return row.n;
   }

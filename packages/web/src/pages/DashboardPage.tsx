@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { EmailDashboardCard } from '../components/EmailDashboardCard.js';
 import { api } from '../api.js';
 import { AccountMenu } from '../components/AccountMenu.js';
 import { BranchOffModal } from '../components/BranchOffModal.js';
@@ -292,6 +293,9 @@ export function DashboardPage({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+        <div className="mb-6">
+          <EmailDashboardCard user={user} onOpenSession={(id) => onOpenSession(id)} />
+        </div>
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs sm:p-6">
           <h2 className="text-lg font-semibold text-stone-900">Start a new website edit</h2>
           <p className="mt-1 text-sm text-stone-500">

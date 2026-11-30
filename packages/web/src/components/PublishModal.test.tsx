@@ -16,6 +16,8 @@ vi.mock('../api.js', () => ({
     syncSession: (...a: unknown[]) => syncSession(...a),
     dismissSyncReview: (...a: unknown[]) => dismissSyncReview(...a),
     publish: (...a: unknown[]) => publish(...a),
+    requestHistory: async () => ({ owner: null, originalOwner: null, requestedBy: null, provenance: null, emails: [], publishedBy: null, publishedAt: null, reverts: [], parentSessionId: null }),
+    headsUps: async () => ({ headsUps: [] }),
   },
 }));
 

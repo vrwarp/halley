@@ -18,6 +18,7 @@ import { createSessionForUser, duplicateSessionForUser } from '../session-factor
 import {
   formatEmailBlock,
   prepareAttachments,
+  transcribeAudio,
   quotedSenders,
   stageFiles,
   submitAndWait,
@@ -50,6 +51,11 @@ export interface EmailSettings {
   orgMonthlyBudgetUsd: number;
   /** UTC hour the daily digest goes out. */
   digestHourUtc: number;
+  /** Admin-written standing instructions added to every email request (empty = none). */
+  standingInstructions: string;
+  /** OpenAI-compatible transcription endpoint for voice memos (empty = off). Key: HALLEY_TRANSCRIBE_API_KEY. */
+  transcriptionUrl: string;
+  transcriptionModel: string;
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
@@ -65,6 +71,9 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   weeklyRecipientUserIds: [],
   orgMonthlyBudgetUsd: 0,
   digestHourUtc: 13,
+  standingInstructions: '',
+  transcriptionUrl: '',
+  transcriptionModel: 'whisper-1',
 };
 
 const SETTINGS_KEY = 'email_settings';
@@ -682,15 +691,30 @@ export class EmailService {
     const skipped: SkippedFile[] = [];
     try {
       const ep = await this.ctx.driver.ensureRunning(session);
+      const s = this.settings();
       const staged = [];
-      for (const it of items) {
+      const blocks: string[] = [];
+      for (const [i, it] of items.entries()) {
         const prep = await prepareAttachments(it.mail);
         skipped.push(...prep.skipped);
         const res = await stageFiles({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, prep.files);
         staged.push(...res.staged);
         skipped.push(...res.failed);
+        const voiceMemos: Array<{ filename: string; text: string }> = [];
+        for (const a of prep.audio) {
+          const text = s.transcriptionUrl
+            ? await transcribeAudio(
+                { fetch: this.ctx.deps.fetch, clock: this.ctx.clock },
+                { url: s.transcriptionUrl, model: s.transcriptionModel, apiKey: process.env.HALLEY_TRANSCRIBE_API_KEY ?? '' },
+                a,
+              )
+            : null;
+          if (text) voiceMemos.push({ filename: a.filename, text });
+          else skipped.push({ filename: a.filename, reason: 'audio' });
+        }
+        blocks.push(formatEmailBlock({ ...it, voiceMemos, standingInstructions: i === 0 ? s.standingInstructions : '' }));
       }
-      const text = items.map((it) => formatEmailBlock({ ...it })).join('\n\n');
+      const text = blocks.join('\n\n');
       this.ctx.db.touchSessionActivity(session.id);
       const outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
         text,
@@ -973,8 +997,89 @@ export class EmailService {
     }
   }
 
+  // --- scheduled follow-ups (e.g. "take the snow-day banner down on Thursday") ---------------
+  listFollowUps(sessionId: string): Array<{ id: string; runAt: string; instruction: string; status: string; resultSessionId: string | null; createdBy: string | null }> {
+    const rows = this.ctx.db
+      .prepared('SELECT * FROM scheduled_followups WHERE session_id = ? ORDER BY run_at')
+      .all(sessionId) as Array<{ id: string; run_at: string; instruction: string; status: string; result_session_id: string | null; created_by: string }>;
+    return rows.map((r) => ({ id: r.id, runAt: r.run_at, instruction: r.instruction, status: r.status, resultSessionId: r.result_session_id, createdBy: this.ctx.db.getUserById(r.created_by)?.name ?? null }));
+  }
+
+  scheduleFollowUp(session: SessionRecord, user: UserDto, runAtIso: string, instruction: string): string {
+    const runAt = new Date(runAtIso);
+    if (Number.isNaN(runAt.getTime())) throw new ReviewError('Choose a valid date', 400);
+    if (runAt.getTime() < this.ctx.clock.now() - 60_000) throw new ReviewError('Choose a time in the future', 400);
+    const id = this.ctx.randomUUID();
+    this.ctx.db
+      .prepared('INSERT INTO scheduled_followups (id, session_id, run_at, instruction, created_by, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, session.id, runAt.toISOString(), instruction.trim().slice(0, 2000), user.id, 'scheduled', new Date(this.ctx.clock.now()).toISOString());
+    return id;
+  }
+
+  cancelFollowUp(id: string): boolean {
+    const res = this.ctx.db.prepared("UPDATE scheduled_followups SET status = 'cancelled' WHERE id = ? AND status = 'scheduled'").run(id);
+    return Number(res.changes) > 0;
+  }
+
+  followUpSessionId(id: string): string | null {
+    const row = this.ctx.db.prepared('SELECT session_id FROM scheduled_followups WHERE id = ?').get(id) as { session_id: string } | undefined;
+    return row?.session_id ?? null;
+  }
+
+  /** Runs due follow-ups: a draft from the live site (or the open draft) with the instruction. */
+  async runDueFollowUps(): Promise<void> {
+    const due = this.ctx.db
+      .prepared("SELECT * FROM scheduled_followups WHERE status = 'scheduled' AND run_at <= ? ORDER BY run_at LIMIT 10")
+      .all(new Date(this.ctx.clock.now()).toISOString()) as Array<{ id: string; session_id: string; instruction: string; created_by: string; run_at: string }>;
+    for (const f of due) {
+      this.ctx.db.prepared("UPDATE scheduled_followups SET status = 'running' WHERE id = ?").run(f.id);
+      const src = this.ctx.db.getSession(f.session_id);
+      const by = this.ctx.db.getUserById(f.created_by);
+      if (!src || !by) {
+        this.ctx.db.prepared("UPDATE scheduled_followups SET status = 'failed', error = ? WHERE id = ?").run('The draft or the person who scheduled it no longer exists', f.id);
+        continue;
+      }
+      try {
+        let target = src;
+        if (src.status === 'published' || src.status === 'merged') {
+          const owner = this.ctx.db.getUserById(src.owner_user_id) ?? by;
+          target = await duplicateSessionForUser(this.ctx, src, owner, { title: `Follow-up: ${cleanSubject(src.title)}` });
+          this.ctx.db.updateSession(target.id, { requested_by_email: by.email, email_thread_root: src.email_thread_root ?? null });
+          target = this.ctx.db.getSession(target.id)!;
+        }
+        this.ctx.db.prepared("UPDATE scheduled_followups SET result_session_id = ? WHERE id = ?").run(target.id, f.id);
+        const marker = `f${f.id.slice(0, 8)}`;
+        this.track(
+          (async () => {
+            let outcome: TurnOutcome;
+            try {
+              const ep = await this.ctx.driver.ensureRunning(target);
+              outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
+                text: `[Scheduled ref=${marker}] Scheduled by ${by.name} for ${f.run_at.slice(0, 16).replace('T', ' ')} UTC on "${src.title}":\n${f.instruction}`,
+                attachments: [],
+                marker,
+                pollMs: this.turnPollMs,
+              });
+            } catch (err) {
+              outcome = { status: 'failed', summary: err instanceof Error ? err.message : String(err) };
+            }
+            this.ctx.db.prepared('UPDATE scheduled_followups SET status = ? WHERE id = ?').run(outcome.status === 'failed' ? 'failed' : 'done', f.id);
+            if (this.driver() && this.settings().mode === 'on') {
+              await this.sendStatus(target, outcome, [], [{ address: by.email, name: by.name, userId: by.id }], null);
+            }
+            this.ctx.broadcastToSession(src.id, { type: 'session_meta_updated' });
+          })(),
+        );
+      } catch (err) {
+        ignore(err, 'scheduled follow-up failed', { id: f.id });
+        this.ctx.db.prepared("UPDATE scheduled_followups SET status = 'failed', error = ? WHERE id = ?").run(err instanceof Error ? err.message : String(err), f.id);
+      }
+    }
+  }
+
   async housekeeping(): Promise<void> {
     this.lastHousekeepingAt = this.ctx.clock.now();
+    await this.runDueFollowUps().catch((err) => ignore(err, 'email: scheduled follow-ups failed'));
     const driver = await orDefault(this.ensureDriver(), null, 'email: building driver failed');
     const s = this.settings();
     if (s.mode === 'on' && driver) {

@@ -18,22 +18,34 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|avif)$/i;
 
 export interface SkippedFile {
   filename: string;
-  reason: 'type' | 'limit' | 'heic' | 'error';
+  reason: 'type' | 'limit' | 'heic' | 'error' | 'audio';
 }
 
 export interface PreparedAttachments {
   files: Array<{ filename: string; contentType: string; data: Buffer }>;
   skipped: SkippedFile[];
+  /** Voice memos (audio attachments) to transcribe. */
+  audio: Array<{ filename: string; contentType: string; data: Buffer }>;
 }
+
+const AUDIO = /^audio\//i;
+const AUDIO_EXT = /\.(m4a|mp3|wav|ogg|oga|opus|aac|caf|amr|webm)$/i;
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 /** Decides which attachments to stage: images and PDFs, at most 10 files / 20 MB per message. */
 export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAttachments> {
   const files: PreparedAttachments['files'] = [];
   const skipped: SkippedFile[] = [];
+  const audio: PreparedAttachments['audio'] = [];
   let total = 0;
   for (const att of mail.attachments) {
     // Inline images under 15 KB are signature logos and social icons
     if (att.inline && att.data.length < 15_000) continue;
+    if (AUDIO.test(att.contentType) || AUDIO_EXT.test(att.filename)) {
+      if (att.data.length > MAX_AUDIO_BYTES || audio.length >= 3) skipped.push({ filename: att.filename, reason: 'limit' });
+      else audio.push({ filename: att.filename, contentType: att.contentType || 'audio/mp4', data: att.data });
+      continue;
+    }
     const isImage = ALLOWED_IMAGE.test(att.contentType) || IMAGE_EXT.test(att.filename);
     const isPdf = att.contentType === 'application/pdf' || /\.pdf$/i.test(att.filename);
     if (!isImage && !isPdf) {
@@ -64,7 +76,7 @@ export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAtta
     total += att.data.length;
     files.push(file);
   }
-  return { files, skipped };
+  return { files, skipped, audio };
 }
 
 function isHeic(att: MailAttachment): boolean {
@@ -108,6 +120,10 @@ async function convertHeic(att: MailAttachment): Promise<PreparedAttachments['fi
 
 export interface EmailBlockSource {
   mail: ParsedMail;
+  /** Transcripts of voice memos attached by the sender (their own words). */
+  voiceMemos?: Array<{ filename: string; text: string }>;
+  /** Admin-written standing instructions for email requests (empty by default). */
+  standingInstructions?: string;
   /** Who is passing the message to the agent when it isn't the sender (claimed outsider mail). */
   forwardedBy?: string | null;
   /** Label for an unverified sender. */
@@ -124,7 +140,12 @@ export function formatEmailBlock(src: EmailBlockSource): string {
   if (src.forwardedBy) lines.push(`Forwarded by ${src.forwardedBy} from ${from}${src.unverified ? ' (sender not verified)' : ''}:`);
   lines.push(`[Email ref=${src.ref}] from ${from} · subject "${m.subject || '(no subject)'}"${m.date ? ` · sent ${m.date.toUTCString()}` : ''}`);
   lines.push('Request:');
-  lines.push(split.request || '(no text of their own)');
+  lines.push(split.request || (src.voiceMemos?.length ? '(see voice memo)' : '(no text of their own)'));
+  for (const v of src.voiceMemos ?? []) {
+    lines.push('');
+    lines.push(`Request, voice memo ${v.filename} (transcript):`);
+    lines.push(v.text);
+  }
   for (const e of split.earlier) {
     lines.push('');
     lines.push(`${e.kind === 'forwarded' ? 'Forwarded' : 'Quoted'}${e.attribution ? ` (${e.attribution})` : ''}:`);
@@ -137,6 +158,7 @@ export function formatEmailBlock(src: EmailBlockSource): string {
     lines.push(inner.text);
   }
   lines.push('[/Email]');
+  if (src.standingInstructions?.trim()) lines.unshift(`Standing instructions for email requests (from the church's Halley admin):\n${src.standingInstructions.trim()}\n`);
   let text = lines.join('\n');
   if (text.length > MAX_BLOCK_CHARS) text = `${text.slice(0, MAX_BLOCK_CHARS)}\n…(email truncated)\n[/Email]`;
   return text;
@@ -277,4 +299,31 @@ export async function submitAndWait(
 function findLastIndex<T>(arr: T[], pred: (v: T) => boolean): number {
   for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i]!)) return i;
   return -1;
+}
+
+/**
+ * Transcribes a voice memo with an OpenAI-compatible endpoint (`/v1/audio/transcriptions`):
+ * OpenAI, Groq, or a Whisper server running next to Halley. Returns null on failure.
+ */
+export async function transcribeAudio(
+  deps: { fetch?: typeof fetch; clock: Clock },
+  cfg: { url: string; model: string; apiKey: string },
+  file: { filename: string; contentType: string; data: Buffer },
+): Promise<string | null> {
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(file.data)], { type: file.contentType }), file.filename);
+    form.append('model', cfg.model || 'whisper-1');
+    form.append('response_format', 'json');
+    const headers: Record<string, string> = {};
+    if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+    const res = await (deps.fetch ?? fetch)(cfg.url, { method: 'POST', headers, body: form, signal: deps.clock.timeoutSignal(120_000) });
+    if (!res.ok) throw new Error(`transcription failed (HTTP ${res.status})`);
+    const body = (await res.json()) as { text?: string };
+    const text = (body.text ?? '').trim();
+    return text || null;
+  } catch (err) {
+    ignore(err, 'email: voice memo transcription failed', { filename: file.filename });
+    return null;
+  }
 }

@@ -23,6 +23,9 @@ const SettingsPatchSchema = z
     weeklyRecipientUserIds: z.array(z.string()).max(50),
     orgMonthlyBudgetUsd: z.number().min(0).max(100_000),
     digestHourUtc: z.number().int().min(0).max(23),
+    standingInstructions: z.string().max(4000),
+    transcriptionUrl: z.string().trim().max(2000).refine((v) => v === '' || /^https?:\/\//.test(v), 'Must be an http(s) URL'),
+    transcriptionModel: z.string().trim().max(100),
   })
   .partial();
 
@@ -137,8 +140,45 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     }
   });
 
+  // --- Scheduled follow-ups (e.g. take a temporary banner down) ---------------------------
+  app.get('/api/sessions/:id/follow-ups', auth.requireAuth, (c) => {
+    const s = db.getSession(c.req.param('id')!);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    return c.json({ followUps: email.listFollowUps(s.id) });
+  });
+
+  app.post('/api/sessions/:id/follow-ups', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getSession(c.req.param('id')!);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can schedule follow-ups' }, 403);
+    const body = (await readJsonObject(c)) as { runAt?: unknown; instruction?: unknown };
+    if (typeof body.runAt !== 'string' || typeof body.instruction !== 'string' || !body.instruction.trim()) {
+      return c.json({ error: 'Give a date and what Halley should do' }, 400);
+    }
+    try {
+      return c.json({ id: email.scheduleFollowUp(s, user, body.runAt, body.instruction) });
+    } catch (err) {
+      const r = handleReviewError(err);
+      return c.json(r.body, r.status);
+    }
+  });
+
+  app.delete('/api/follow-ups/:id', auth.requireAuth, (c) => {
+    const user = c.get('user');
+    const sid = email.followUpSessionId(c.req.param('id')!);
+    const s = sid ? db.getSession(sid) : null;
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!canSteerSession(s, user)) return c.json({ error: 'Forbidden' }, 403);
+    return c.json({ ok: email.cancelFollowUp(c.req.param('id')!) });
+  });
+
   // --- Held list (staff editors) ----------------------------------------------------------
   app.get('/api/email/held', auth.requireStaffEditor, async (c) => c.json({ held: await email.listHeld() }));
+
+  app.get('/api/email/people', auth.requireStaffEditor, (c) =>
+    c.json({ users: db.listUsers().map((u) => ({ id: u.id, name: u.name, email: u.email, isAdmin: u.isAdmin, isStaffEditor: u.isStaffEditor, picture: null, persona: u.persona })) }),
+  );
 
   app.get('/api/email/held/:id/html', auth.requireStaffEditor, async (c) => {
     const html = await email.heldHtml(c.req.param('id')!);

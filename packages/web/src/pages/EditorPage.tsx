@@ -51,6 +51,8 @@ import { BranchOffModal } from '../components/BranchOffModal.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
 import { ConflictCards } from '../components/ConflictCards.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
+import { EmailReviewChip, EmailReviewModal } from '../components/EmailReview.js';
+import { ScheduleFollowUp } from '../components/ScheduleFollowUp.js';
 import {
   AddGoogleLinkPopover,
   GoogleFolderNotice,
@@ -130,6 +132,9 @@ export function EditorPage({
   });
   const prevPreviewPausedRef = useRef(false);
   const [syncing, setSyncing] = useState(false);
+  // Links in Halley's emails: `&review=1` opens the Review screen, `&takeover=1` highlights Take over
+  const [showEmailReview, setShowEmailReview] = useState(() => new URLSearchParams(window.location.search).get('review') === '1');
+  const [takeoverPrompt, setTakeoverPrompt] = useState(() => new URLSearchParams(window.location.search).get('takeover') === '1');
   const [syncToast, setSyncToast] = useState<string | null>(null);
   const [syncReview, setSyncReview] = useState<MergeReviewStateDto | null>(null);
   const [upstreamNotice, setUpstreamNotice] = useState<{
@@ -1256,7 +1261,7 @@ export function EditorPage({
           </div>
         )}
 
-        {session.canEdit ? (
+        {(session.canPublish ?? session.canEdit) ? (
           <button
             type="button"
             onClick={() => {
@@ -1367,6 +1372,7 @@ export function EditorPage({
                 <Copy className="h-3.5 w-3.5" />
                 Continue editing
               </button>
+              {session.canReviewEmails && <ScheduleFollowUp sessionId={session.id} onOpenSession={(id) => onOpenSession(id)} />}
               {session.mergedSha && (
                 <button
                   type="button"
@@ -1420,7 +1426,7 @@ export function EditorPage({
                 <Copy className="h-3.5 w-3.5" />
                 Duplicate into my edit
               </button>
-              {user.isAdmin && (
+              {(session.canTakeOver ?? user.isAdmin) && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -1433,6 +1439,23 @@ export function EditorPage({
                 </button>
               )}
             </>
+          )}
+
+          {session.canTakeOver && session.canEdit && (
+            <button
+              type="button"
+              onClick={async () => {
+                await api.takeoverSession(session.id);
+                setTakeoverPrompt(false);
+                await loadSessionMeta();
+              }}
+              title={`Take over this draft from ${session.ownerName}: it becomes yours to finish and publish`}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                takeoverPrompt ? 'bg-amber-600 text-white hover:bg-amber-700' : 'border border-stone-200 bg-white text-stone-800 hover:bg-stone-50'
+              }`}
+            >
+              Take over
+            </button>
           )}
 
           <button
@@ -1534,6 +1557,7 @@ export function EditorPage({
                 )}
               </div>
 
+              {(session.canPublish ?? session.canEdit) && (
               <button
                 type="button"
                 onClick={() => setShowPublish(true)}
@@ -1563,6 +1587,7 @@ export function EditorPage({
                   </>
                 )}
               </button>
+              )}
             </>
           )}
         </div>
@@ -1862,6 +1887,10 @@ export function EditorPage({
 
             <div ref={chatEndRef} />
           </div>
+
+          {session.canReviewEmails && (
+            <EmailReviewChip count={session.pendingEmailCount ?? 0} onOpen={() => setShowEmailReview(true)} />
+          )}
 
           {session.canEdit && (
             <QueuedMessagesShelf
@@ -2977,7 +3006,7 @@ export function EditorPage({
                     <Copy className="h-4 w-4 text-stone-500" />
                     Duplicate into my edit
                   </button>
-                  {user.isAdmin && (
+                  {(session.canTakeOver ?? user.isAdmin) && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -3131,6 +3160,18 @@ export function EditorPage({
             void loadSessionMeta();
           }}
           onOpenExistingRoute={(route) => navigatePreview(route)}
+        />
+      )}
+
+      {showEmailReview && session && (
+        <EmailReviewModal
+          session={session}
+          onClose={() => setShowEmailReview(false)}
+          onDone={(res) => {
+            setShowEmailReview(false);
+            if (res.sessionId !== session.id) onOpenSession(res.sessionId);
+            else void loadSessionMeta();
+          }}
         />
       )}
 

@@ -539,6 +539,18 @@ const MIGRATIONS: Migration[] = [
           created_at TEXT NOT NULL,
           confirmed_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS scheduled_followups (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          run_at TEXT NOT NULL,
+          instruction TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'scheduled',
+          result_session_id TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_followups_due ON scheduled_followups(status, run_at);
         CREATE TABLE IF NOT EXISTS email_notify_state (
           user_id TEXT NOT NULL,
           kind TEXT NOT NULL,
@@ -1503,6 +1515,7 @@ export class ControlPlaneDb {
       canEdit: canSteerSession(row, viewer) && !isFrozen,
       canPublish: canPublishSession(row, viewer) && !isFrozen,
       canTakeOver: staff && !isOwner && !isFrozen,
+      canReviewEmails: canSteerSession(row, viewer),
       originalOwnerUserId: row.original_owner_user_id ?? null,
       originalOwnerName: row.original_owner_name ?? null,
       requestedByEmail: row.requested_by_email ?? null,

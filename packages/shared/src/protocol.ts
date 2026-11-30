@@ -498,6 +498,8 @@ export interface EditorSessionDto {
   originalOwnerName?: string | null;
   /** Set when the session was started by an email request. */
   requestedByEmail?: string | null;
+  /** Owner, original owner or staff editor (also on published sessions: adding starts a follow-up). */
+  canReviewEmails?: boolean;
   /** Follow-up emails waiting behind the Review chip. */
   pendingEmailCount?: number;
   repo: string;
