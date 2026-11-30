@@ -234,7 +234,7 @@ Describe 'Fake vs Microsoft documentation: Exchange Online' {
     $a.Name | Should -BeLike 'Application Mail.Read*'
   }
 
-  It 'New-ManagementRoleAssignment -App accepts the ObjectID, AppID or DisplayName (AppRBAC: -App <ObjectID, AppID, or DisplayName>)' {
+  It 'New-ManagementRoleAssignment -App accepts the ObjectID, AppID or DisplayName (AppRBAC syntax: -App takes ObjectID, AppID, or DisplayName)' {
     $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
     foreach ($id in $script:Sp.Id, $script:App.AppId, 'Halley Mail') {
       (New-ManagementRoleAssignment -App $id -Role 'Application Mail.Read').RoleAssigneeName | Should -Be $script:Sp.Id

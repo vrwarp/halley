@@ -140,7 +140,7 @@ function global:Get-ConnectionInformation {
   [CmdletBinding()] param()
   if (-not $global:FakeTenant.ExoConnected) { return }
   # Property names and sample values from learn.microsoft.com/powershell/module/exchangepowershell/get-connectioninformation
-  [pscustomobject]@{ ConnectionId = 1; State = 'Connected'; Id = 1; Name = 'ExchangeOnline_1'; UserPrincipalName = $global:FakeTenant.Account; ConnectionUri = 'https://outlook.office365.com'; TenantID = [guid]$global:FakeTenant.ExchangeTenantId; TokenStatus = 'Active'; Organization = $null; AppId = $null; CertificateAuthentication = $false; ModuleName = '/tmp/tmpEXO_abc'; ModulePrefix = ''; ConnectionUsedForInbuiltCmdlets = $true; IsEopSession = $false }
+  [pscustomobject]@{ ConnectionId = 1; State = 'Connected'; Id = 1; Name = 'ExchangeOnline_1'; UserPrincipalName = $global:FakeTenant.Account; ConnectionUri = 'https://outlook.office365.com'; TenantID = [string]$global:FakeTenant.ExchangeTenantId; TokenStatus = 'Active'; Organization = $null; AppId = $null; CertificateAuthentication = $false; ModuleName = '/tmp/tmpEXO_abc'; ModulePrefix = ''; ConnectionUsedForInbuiltCmdlets = $true; IsEopSession = $false }
 }
 
 # --- Exchange: mailboxes --------------------------------------------------------------------------
@@ -197,7 +197,7 @@ function global:Get-MgApplication {
   if ($ApplicationId) {
     # -ApplicationId is the object id; an appId here is a 404 (application-get docs)
     $a = $global:FakeTenant.Applications | Where-Object { $_.Id -eq $ApplicationId }
-    if (-not $a) { $PSCmdlet.WriteError((Graph-Error 'Get-MgApplication_Get' 404 'NotFound' 'Request_ResourceNotFound' "Resource '$ApplicationId' does not exist or one of its queried reference-property objects are not present.")); return }
+    if (-not $a) { $PSCmdlet.WriteError((Graph-Error 'GetMgApplication_Get' 404 'NotFound' 'Request_ResourceNotFound' "Resource '$ApplicationId' does not exist or one of its queried reference-property objects are not present.")); return }
     # key bytes only with $select=keyCredentials on a single object; otherwise null (keyCredential docs)
     if ($Property -contains 'keyCredentials') {
       return [pscustomobject]@{ Id = $a.Id; KeyCredentials = @($a.KeyCredentials | ForEach-Object { $c = $_.PSObject.Copy(); $c.Key = $global:FakeTenant.KeyBytes[$c.KeyId]; $c }) }
@@ -224,8 +224,8 @@ function global:Update-MgApplication {
   # what nais/azurerator reports (KeyCredentialsInvalidValue). Microsoft Q&A reports the opposite for
   # service principals, so the script must not rely on either.
   foreach ($k in $KeyCredentials) {
-    if (-not $k.Key) { $PSCmdlet.WriteError((Graph-Error 'Update-MgApplication_UpdateExpanded' 400 'BadRequest' 'KeyCredentialsInvalidValue' 'Key credential property is invalid. Key value is required.')); return }
-    if ($k.Type -ne 'AsymmetricX509Cert' -or $k.Usage -ne 'Verify') { $PSCmdlet.WriteError((Graph-Error 'Update-MgApplication_UpdateExpanded' 400 'BadRequest' 'KeyCredentialsInvalidValue' 'Key credential type and usage must be AsymmetricX509Cert and Verify.')); return }
+    if (-not $k.Key) { $PSCmdlet.WriteError((Graph-Error 'UpdateMgApplication_UpdateExpanded' 400 'BadRequest' 'KeyCredentialsInvalidValue' 'Key credential property is invalid. Key value is required.')); return }
+    if ($k.Type -ne 'AsymmetricX509Cert' -or $k.Usage -ne 'Verify') { $PSCmdlet.WriteError((Graph-Error 'UpdateMgApplication_UpdateExpanded' 400 'BadRequest' 'KeyCredentialsInvalidValue' 'Key credential type and usage must be AsymmetricX509Cert and Verify.')); return }
   }
   $global:FakeTenant.KeyBytes.Clear()
   $new = foreach ($k in $KeyCredentials) {
