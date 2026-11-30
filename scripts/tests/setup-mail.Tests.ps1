@@ -32,9 +32,21 @@ BeforeAll {
   function Get-Step($report, [string]$name) { $report.steps | Where-Object { $_.step -eq $name } | Select-Object -Last 1 }
   function Get-Statuses($report) { @($report.steps | ForEach-Object { $_.status }) }
 
-  Mock Get-Module { [pscustomobject]@{ Name = "$Name"; Version = [version]'2.25.0'; ModuleBase = "/fake/modules/$Name" } } -ParameterFilter { $ListAvailable }
+  # Pester can only mock commands that exist; PowerShell 7.4+ may lack PowerShellGet (Install-Module)
+  # and older versions lack PSResourceGet (Install-PSResource). Stub whichever is missing.
+  if (-not (Get-Command Install-Module -ErrorAction SilentlyContinue)) { function global:Install-Module { param([Parameter(Position = 0)][string]$Name, [string]$Scope, [switch]$Force, [switch]$AllowClobber) } }
+  if (-not (Get-Command Install-PSResource -ErrorAction SilentlyContinue)) { function global:Install-PSResource { param([string]$Name, [string]$Scope, [switch]$TrustRepository, [switch]$Quiet) } }
+
+  # Modules listed here are "not installed" until an install mock adds them to $script:Installed
+  $script:MissingModules = @()
+  $script:Installed = @()
+  Mock Get-Module {
+    if ("$Name" -in $script:MissingModules -and "$Name" -notin $script:Installed) { return }
+    [pscustomobject]@{ Name = "$Name"; Version = [version]'2.25.0'; ModuleBase = "/fake/modules/$Name" }
+  } -ParameterFilter { $ListAvailable }
   Mock Import-Module { } -ParameterFilter { "$Name" -match '^(ExchangeOnlineManagement|Microsoft\.Graph\.)' }
-  Mock Install-Module { }
+  Mock Install-Module { $script:Installed += "$Name" }
+  Mock Install-PSResource { $script:Installed += "$Name" }
   Mock Start-Sleep { }
   Mock Read-Host { 'n' }
 }
@@ -42,6 +54,25 @@ BeforeAll {
 Describe 'setup-mail.ps1' {
   BeforeEach {
     $null = New-FakeTenant
+    $script:MissingModules = @()
+    $script:Installed = @()
+  }
+
+  It 'installs a missing module with whichever installer this PowerShell has' {
+    $script:MissingModules = @('ExchangeOnlineManagement')
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 0
+    $script:Installed | Should -Be @('ExchangeOnlineManagement')
+    (Get-Step $r.Report 'Modules').status | Should -Be 'OK'
+  }
+
+  It 'stops with a clear error when the admin declines to install a missing module' {
+    $script:MissingModules = @('Microsoft.Graph.Applications')
+    $r = Invoke-Setup @{ Yes = $false }
+    $r.ExitCode | Should -Be 1
+    $r.Report.outcome | Should -Be 'aborted'
+    (Get-Step $r.Report 'Modules').detail | Should -Match 'Microsoft.Graph.Applications is required'
+    $global:FakeTenant.Calls | Should -Not -Contain 'Connect-MgGraph'
   }
 
   It 'parses without errors' {

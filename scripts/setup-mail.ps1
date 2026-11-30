@@ -149,7 +149,13 @@ try {
     foreach ($m in @('ExchangeOnlineManagement', 'Microsoft.Graph.Applications', 'Microsoft.Graph.Identity.DirectoryManagement')) {
       if (-not (Get-Module -ListAvailable -Name $m)) {
         if (Confirm-Step "Install PowerShell module $m for the current user?") {
-          Install-Module $m -Scope CurrentUser -Force -AllowClobber
+          # PowerShell 7.4+ ships PSResourceGet; older versions have PowerShellGet's Install-Module
+          if (Get-Command Install-PSResource -ErrorAction SilentlyContinue) {
+            Install-PSResource -Name $m -Scope CurrentUser -TrustRepository -Quiet
+          } elseif (Get-Command Install-Module -ErrorAction SilentlyContinue) {
+            Install-Module $m -Scope CurrentUser -Force -AllowClobber
+          } else { throw "Neither Install-PSResource nor Install-Module is available to install $m. Install it manually, then rerun." }
+          if (-not (Get-Module -ListAvailable -Name $m)) { throw "Installing $m did not make it available." }
         } else { throw "Module $m is required." }
       }
       $mod = Get-Module -ListAvailable -Name $m | Sort-Object Version -Descending | Select-Object -First 1
