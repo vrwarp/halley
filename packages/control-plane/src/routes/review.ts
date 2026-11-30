@@ -17,6 +17,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     github,
     driver,
     screenshotService,
+    publishSnapshots,
     dismissedMergeReviews,
   } = ctx;
   // Review screenshots are served as binary by id instead of base64 inside JSON
@@ -34,6 +35,28 @@ export function register(app: App, ctx: ControlPlaneContext) {
         'Content-Length': String(img.bytes.byteLength),
         // Ids are never reused: safe to cache for the store's lifetime
         'Cache-Control': `private, max-age=${Math.floor(screenshotStore.ttlMs / 1000)}, immutable`,
+      },
+    });
+  });
+
+  // Durable before/after screenshots recorded when the session was published (archive view)
+  app.get('/api/sessions/:id/publish-snapshot', auth.requireAuth, async (c) => {
+    const s = db.getSession(c.req.param('id')!);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    const snapshot = await publishSnapshots.load(s.id);
+    return c.json({ snapshot, capturing: publishSnapshots.isCapturing(s.id) });
+  });
+  app.get('/api/sessions/:id/publish-snapshot/files/:name', auth.requireAuth, async (c) => {
+    const id = c.req.param('id')!;
+    if (!db.getSession(id)) return c.json({ error: 'Not found' }, 404);
+    const file = await publishSnapshots.readFile(id, c.req.param('name')!);
+    if (!file) return c.json({ error: 'Not found' }, 404);
+    return new Response(new Uint8Array(file.bytes), {
+      headers: {
+        'Content-Type': file.contentType,
+        'Content-Length': String(file.bytes.byteLength),
+        // A re-capture rewrites the manifest, so cache only briefly
+        'Cache-Control': 'private, max-age=300',
       },
     });
   });

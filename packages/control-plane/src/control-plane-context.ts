@@ -18,6 +18,7 @@ import type { OptimizeService } from './routes/optimize.js';
 import type { PublishService } from './routes/publish.js';
 import type { RunnerClient } from './runner-client.js';
 import type { ScreenshotService } from './screenshot-service.js';
+import type { PublishSnapshotService } from './publish-snapshots.js';
 
 export type Env = {
   Variables: {
@@ -76,6 +77,7 @@ export interface ControlPlaneContext {
   publishService: PublishService;
   optimizeService: OptimizeService;
   screenshotService: ScreenshotService;
+  publishSnapshots: PublishSnapshotService;
   googleResources: GoogleResourceService;
   /** Owner/admin check for routes that change a draft. */
   requireSessionEdit: (c: Context<Env>) => Promise<SessionEditCheck>;

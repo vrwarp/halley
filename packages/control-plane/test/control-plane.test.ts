@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Browser } from 'playwright';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { ControlPlaneDb } from '../src/db.js';
 import {
@@ -964,11 +964,16 @@ describe('control-plane auth, allowlist, spend caps & session permissions', () =
       expect(revSession.kind).toBe('revert');
       expect(revSession.title).toBe('Undo: test10');
       expect(revSession.revertsSha).toBe('318648242c35b6c3e6bba74a94c35a844c2d95bb');
+      // The revert is applied in the background (the request no longer waits for a cold boot)
+      expect((revSession as { revertPending?: boolean }).revertPending).toBe(true);
+      await vi.waitFor(() => {
+        expect(cp.db.getSession(revSession.id)?.revert_pending_json).toBeNull();
+        expect(capturedContextNotes).toHaveLength(1);
+      });
       expect(cp.db.getSession(revSession.id)?.initial_revert_sha).toBe(
         'ffd9078000000000000000000000000000000000',
       );
 
-      expect(capturedContextNotes).toHaveLength(1);
       expect(capturedContextNotes[0]?.persist).toBe(true);
       expect(capturedContextNotes[0]?.note).toContain('UNDO DRAFT CONTEXT');
       expect(capturedContextNotes[0]?.note).toContain('Partial-undo rule:');

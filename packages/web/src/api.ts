@@ -10,6 +10,7 @@ import type {
   GitFileChange,
   LiveHistoryEntryDto,
   MergeReviewStateDto,
+  PublishSnapshotDto,
   OptimizeAiEstimateDto,
   PageCreationOptionsDto,
   PageRequestMetadata,
@@ -233,6 +234,10 @@ export const api = {
       prevBaseSha: string | null;
     }>(`/api/sessions/${id}/review?${qs.toString()}`);
   },
+  getPublishSnapshot: (id: string) =>
+    apiFetch<{ snapshot: PublishSnapshotDto | null; capturing: boolean }>(
+      `/api/sessions/${id}/publish-snapshot`,
+    ),
   getReviewScreenshot: (
     id: string,
     opts: {

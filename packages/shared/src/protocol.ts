@@ -481,6 +481,8 @@ export interface EditorSessionDto {
   parentSessionId: string | null;
   revertsSha: string | null;
   revertReason: string | null;
+  /** Undo draft whose revert has not been applied to the workspace yet (it applies in the background). */
+  revertPending?: boolean;
   ownerUserId: string;
   ownerName: string;
   ownerEmail: string;
@@ -761,6 +763,15 @@ export interface VisualDiffPageDto {
   };
   viewport?: 'desktop' | 'mobile';
   liveTimestamp: string;
+}
+
+/** Before/after screenshots recorded while a session was being published (archive view). */
+export interface PublishSnapshotDto {
+  version: 1;
+  capturedAt: string;
+  routes: string[];
+  baseSha: string | null;
+  pages: { desktop: VisualDiffPageDto[]; mobile: VisualDiffPageDto[] };
 }
 
 export interface LiveHistoryEntryDto {
