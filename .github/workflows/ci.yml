@@ -132,6 +132,12 @@ jobs:
           }
           Import-Module Pester -MinimumVersion 5.5.0
           (Get-Module Pester).Version.ToString()
+          # The real modules, for the fake's fidelity tests (metadata only: nothing connects to a tenant)
+          foreach ($m in 'Microsoft.Graph.Authentication', 'Microsoft.Graph.Applications', 'ExchangeOnlineManagement') {
+            if (-not (Get-Module -ListAvailable $m)) { Install-PSResource -Name $m -Scope CurrentUser -TrustRepository -Quiet }
+            "{0} {1}" -f $m, (Get-Module -ListAvailable $m | Sort-Object Version -Descending | Select-Object -First 1).Version
+          }
+          $env:HALLEY_REQUIRE_REAL_MODULES = '1'
           $cfg = New-PesterConfiguration
           $cfg.Run.Path = 'scripts/tests'
           $cfg.Run.Exit = $true
