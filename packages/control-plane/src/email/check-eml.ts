@@ -93,7 +93,7 @@ function arg(argv: string[], name: string, fallback = ''): string {
 async function main(argv: string[]): Promise<void> {
   const dir = argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
   if (!dir) {
-    console.error('usage: email:check <folder of .eml> --tenant <guid> --domains a.org,b.org --users x@a.org,y@a.org [--mailbox halley@a.org]');
+    console.error('usage: email:check <folder of .eml> --tenant <guid> --domains a.org,b.org --users x@a.org,y@a.org [--mailbox halley@a.org] [--json report.json]');
     process.exitCode = 2;
     return;
   }
@@ -115,6 +115,18 @@ async function main(argv: string[]): Promise<void> {
     for (const e of r.earlier) console.log(`   earlier: ${e}`);
     for (const a of r.attachments) console.log(`   attachment: ${a}`);
     for (const s of r.skipped) console.log(`   skipped: ${s}`);
+  }
+  const jsonOut = arg(argv, 'json');
+  if (jsonOut) {
+    // Headers that decide the verdict and threading are included so a report can be debugged
+    // without the original messages (no bodies).
+    const withHeaders = rows.map((r, i) => {
+      const mail = parseMail(files[i]!.raw);
+      const h = (n: string) => mail.headerAll(n);
+      return { ...r, headers: { from: h('from'), sender: h('sender'), 'message-id': h('message-id'), 'in-reply-to': h('in-reply-to'), references: h('references'), 'authentication-results': h('authentication-results'), 'x-ms-exchange-organization-authas': h('x-ms-exchange-organization-authas'), 'x-ms-exchange-crosstenant-id': h('x-ms-exchange-crosstenant-id'), 'x-mailer': h('x-mailer') } };
+    });
+    await fs.writeFile(jsonOut, JSON.stringify({ generatedAt: new Date().toISOString(), options: opts, rows: withHeaders }, null, 2));
+    console.log(`\nWrote ${jsonOut}`);
   }
   const unlinked = rows.filter((r) => r.threading === 'unlinked-reply');
   console.log(`\n${rows.length} messages · ${rows.filter((r) => r.verdict.startsWith('verified')).length} verified editors · ${unlinked.length} replies that did not link to a saved message`);

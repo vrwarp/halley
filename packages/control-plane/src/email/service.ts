@@ -27,11 +27,12 @@ import {
 } from './agent-bridge.js';
 import { generateSelfSignedCertificate, inspectCertificate } from './cert.js';
 import { classify, type Verdict } from './classify.js';
-import { FixturesMailDriver, GraphMailDriver, MailDriverError, type MailDriver, type MailFolder } from './drivers.js';
+import { FixturesMailDriver, GraphMailDriver, MailDriverError, type DriverCallEvent, type MailDriver, type MailFolder } from './drivers.js';
 import { COURTESY, Mailer, cleanSubject, statusEmail, type Recipient } from './mailer.js';
 import { parseMail, type ParsedMail } from './mime.js';
 import { splitEmailBody } from './split.js';
-import { EmailStore, type InboundEmailRow } from './store.js';
+import { analyzeSetupReport, parseSetupReport, type SetupCheck, type SetupReport } from './setup-report.js';
+import { EmailStore, type EmailEventKind, type EmailEventLevel, type EmailEventRow, type InboundEmailRow } from './store.js';
 
 export type IntakeMode = 'off' | 'dry_run' | 'on';
 
@@ -133,6 +134,10 @@ export class EmailService {
   private webhookError: string | null = null;
   private inFlight = new Set<Promise<unknown>>();
   private readonly turnPollMs: number;
+  /** The last 300 Graph/Entra calls (successes too), for the diagnostics bundle. */
+  private graphCalls: DriverCallEvent[] = [];
+  private lastSigninFailed = false;
+  private pollFailing = false;
 
   constructor(
     private ctx: ControlPlaneContext,
@@ -147,7 +152,63 @@ export class EmailService {
       mailbox: () => this.settings().mailbox || 'halley@localhost',
       randomUUID: ctx.randomUUID,
       now: () => new Date(ctx.clock.now()),
+      onEvent: (level, summary, detail) => this.recordEvent('send', level, summary, detail),
     });
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Diagnostics
+  // ------------------------------------------------------------------------------------------
+
+  /** Persists a diagnostics event (Admin → Email → Diagnostics) and mirrors it to the log. */
+  recordEvent(kind: EmailEventKind, level: EmailEventLevel, summary: string, detail?: Record<string, unknown> | null): void {
+    try {
+      this.store.addEvent(kind, level, summary, detail ?? null);
+    } catch (err) {
+      ignore(err, 'email: recording diagnostics event failed');
+    }
+    const fields = { kind, ...(detail ?? {}) };
+    if (level === 'error') logger.error(`email: ${summary}`, fields);
+    else if (level === 'warn') logger.warn(`email: ${summary}`, fields);
+    else logger.info(`email: ${summary}`, fields);
+  }
+
+  private onGraphCall = (e: DriverCallEvent): void => {
+    this.graphCalls.push(e);
+    if (this.graphCalls.length > 300) this.graphCalls.splice(0, this.graphCalls.length - 300);
+    const signin = e.path.includes('/oauth2/');
+    if (signin) {
+      if (e.error) this.recordEvent('signin', 'error', `Sign-in to Microsoft failed (${e.error})`, { ...e });
+      else if (this.lastSigninFailed) this.recordEvent('signin', 'info', 'Sign-in to Microsoft works again', { ...e });
+      this.lastSigninFailed = Boolean(e.error);
+      return;
+    }
+    // 404 on move/delete is normal (a person moved the message); retried throttling is noted as a warning
+    if (e.error && !(e.status === 404 && /\/(move|permanentDelete|\$value)$/.test(e.path))) {
+      const level = e.status === 429 || e.status === 503 || e.status === 504 ? 'warn' : 'error';
+      const where = `${e.method} ${e.path.replace(/\/messages\/[^/]+/, '/messages/…')}`;
+      // The same failure repeating (an outage) is recorded once per 10 minutes, with a count
+      const key = `${where} ${e.status}`;
+      const now = this.ctx.clock.now();
+      const seen = this.graphErrorSeen.get(key);
+      if (seen && now - seen.at < 10 * 60_000) {
+        seen.suppressed++;
+        return;
+      }
+      this.graphErrorSeen.set(key, { at: now, suppressed: 0 });
+      const repeats = seen?.suppressed ? ` (${seen.suppressed} more like this since the last entry)` : '';
+      this.recordEvent('graph', level, `Microsoft Graph ${where} → ${e.status || 'no response'}${repeats}`, { ...e });
+    }
+  };
+  private graphErrorSeen = new Map<string, { at: number; suppressed: number }>();
+
+  private driverDeps() {
+    return { fetch: this.ctx.deps.fetch, clock: this.ctx.clock, onCall: this.onGraphCall };
+  }
+
+  /** Recent events for the admin page. */
+  listEvents(opts: { limit?: number; minLevel?: EmailEventLevel; kinds?: EmailEventKind[] } = {}): EmailEventRow[] {
+    return this.store.listEvents(opts);
   }
 
   // ------------------------------------------------------------------------------------------
@@ -177,6 +238,10 @@ export class EmailService {
     next.maxSessionsPerUserPerDay = Math.max(1, Math.min(100, Math.round(next.maxSessionsPerUserPerDay || 15)));
     this.store.setJson(SETTINGS_KEY, next);
     this.cachedDriver = null;
+    const changed = (Object.keys(next) as Array<keyof EmailSettings>).filter((k) => JSON.stringify(prev[k]) !== JSON.stringify(next[k]));
+    if (changed.length) {
+      this.recordEvent('config', 'info', `Settings changed: ${changed.join(', ')}`, Object.fromEntries(changed.map((k) => [k, { from: prev[k], to: next[k] }])));
+    }
     if (prev.mode !== next.mode) {
       logger.info('email intake mode changed', { from: prev.mode, to: next.mode });
       if (prev.mode === 'dry_run' && next.mode === 'on') {
@@ -226,6 +291,7 @@ export class EmailService {
     await fs.mkdir(this.certDir(), { recursive: true, mode: 0o700 });
     await fs.writeFile(path.join(this.certDir(), 'cert-pending.key'), cert.privateKeyPem, { mode: 0o600 });
     await fs.writeFile(path.join(this.certDir(), 'cert-pending.pem'), cert.certificatePem, { mode: 0o644 });
+    this.recordEvent('cert', 'info', 'Generated a new certificate (pending upload to Entra)', { thumbprint: cert.thumbprint, notAfter: cert.notAfter.toISOString() });
     return { der: cert.certificateDer, pem: cert.certificatePem, thumbprint: cert.thumbprint, notAfter: cert.notAfter.toISOString() };
   }
 
@@ -242,9 +308,16 @@ export class EmailService {
     if (!s.tenantId || !s.clientId || !s.mailbox) return { ok: false, detail: 'Enter the tenant ID, app ID and mailbox first.' };
     const driver = new GraphMailDriver(
       { tenantId: s.tenantId, clientId: s.clientId, mailbox: s.mailbox, privateKeyPem: pending.keyPem, certificateDer: inspectCertificate(pending.certPem).der },
-      { fetch: this.ctx.deps.fetch, clock: this.ctx.clock },
+      this.driverDeps(),
     );
     const check = await driver.checkAccess();
+    this.recordEvent('cert', check.ok ? 'info' : 'error', check.ok ? 'New certificate signs in: activating it' : 'New certificate could not be activated', {
+      detail: check.detail,
+      thumbprint: inspectCertificate(pending.certPem).thumbprint,
+      tenantId: s.tenantId,
+      clientId: s.clientId,
+      mailbox: s.mailbox,
+    });
     if (!check.ok) return check;
     await fs.rename(path.join(this.certDir(), 'cert-pending.key'), path.join(this.certDir(), 'cert-active.key'));
     await fs.rename(path.join(this.certDir(), 'cert-pending.pem'), path.join(this.certDir(), 'cert-active.pem'));
@@ -278,7 +351,7 @@ export class EmailService {
       key,
       driver: new GraphMailDriver(
         { tenantId: s.tenantId, clientId: s.clientId, mailbox: s.mailbox, privateKeyPem: cert.keyPem, certificateDer: der },
-        { fetch: this.ctx.deps.fetch, clock: this.ctx.clock },
+        this.driverDeps(),
       ),
     };
     return this.cachedDriver.driver;
@@ -361,22 +434,44 @@ export class EmailService {
     const driver = await this.ensureDriver();
     if (!driver) return;
     this.lastPollAt = this.ctx.clock.now();
+    const started = this.ctx.clock.now();
+    const counts: Record<string, number> = {};
+    let failed = 0;
     try {
       for (const folder of ['inbox', 'junk'] as MailFolder[]) {
         const items = await driver.listMessages(folder, 25);
+        counts[folder] = items.length;
         if (folder === 'junk') this.lastJunkCount = items.length;
         for (const item of items) {
           await this.processMessage(driver, folder, item.id, item.receivedAt).catch((err) => {
-            ignore(err, 'email: processing message failed', { id: item.id });
+            failed++;
+            const row = this.store.getInbound(item.id);
+            this.recordEvent('message', 'error', `Processing a message failed (attempt ${row?.attempts ?? 1}): ${(err as Error).message}`, {
+              id: item.id,
+              folder,
+              from: row?.from_address ?? null,
+              status: row?.status ?? null,
+              attempts: row?.attempts ?? null,
+              ...errorDetail(err),
+            });
           });
         }
       }
       this.lastPollOkAt = this.ctx.clock.now();
       this.lastError = null;
+      const detail = { driver: driver.kind, inbox: counts.inbox ?? 0, junk: counts.junk ?? 0, failed, ms: this.ctx.clock.now() - started, webhook: this.webhookHealthy() };
+      if (this.pollFailing) this.recordEvent('poll', 'info', 'Mailbox check works again', detail);
+      else if (detail.inbox > 0) this.recordEvent('poll', 'info', `Mailbox check: ${detail.inbox} new in Inbox, ${detail.junk} in Junk`, detail);
+      this.pollFailing = false;
       void this.heartbeat();
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
-      ignore(err, 'email: poll failed');
+      // Record the first failure and then at most one an hour while it keeps failing
+      const last = this.store.listEvents({ limit: 1, kinds: ['poll'], minLevel: 'error' })[0];
+      if (!this.pollFailing || !last || this.ctx.clock.now() - Date.parse(last.at) > 3_600_000) {
+        this.recordEvent('poll', 'error', `Mailbox check failed: ${this.lastError}`, { driver: driver.kind, ms: this.ctx.clock.now() - started, ...errorDetail(err) });
+      }
+      this.pollFailing = true;
     }
   }
 
@@ -441,6 +536,7 @@ export class EmailService {
       if (row.attempts >= MAX_ATTEMPTS) {
         this.store.updateInbound(id, { status: 'held', held_reason: `failed ${row.attempts} times: ${row.last_error ?? 'unknown error'}` });
         this.store.appendTrace(id, `held for admins after ${row.attempts} failed attempts`);
+        this.recordEvent('message', 'error', `Gave up after ${row.attempts} attempts; moved to held mail`, { id, from: row.from_address, lastError: row.last_error });
         await this.move(driver, id);
         return;
       }
@@ -492,6 +588,7 @@ export class EmailService {
     if (nonce && pendingTest.nonce && safeEq(nonce.trim(), pendingTest.nonce)) {
       const secs = Math.round((this.ctx.clock.now() - pendingTest.sentAt) / 1000);
       this.store.setJson('email_selftest_result', { ok: true, detail: `Sent, received and processed in ${secs} s`, at: new Date(this.ctx.clock.now()).toISOString() });
+      this.recordEvent('selftest', 'info', `Self-test passed in ${secs} s`, { folder, headers: diagnosticHeaders(mail) });
       this.store.setSetting('email_selftest_pending', null);
       trace.push(`self-test ✓ (${secs} s)`);
       await finish({ status: 'self_test', verdict: 'drop' });
@@ -1094,6 +1191,15 @@ export class EmailService {
       await this.dailyJobs(driver).catch((err) => ignore(err, 'email: daily jobs failed'));
     }
     if (driver) await this.retention(driver).catch((err) => ignore(err, 'email: retention failed'));
+    this.store.pruneEvents(new Date(this.ctx.clock.now() - 30 * 86_400_000).toISOString());
+    // A self-test that never came back is worth an event of its own
+    const pendingTest = this.store.getJson<{ nonce: string; sentAt: number }>('email_selftest_pending', { nonce: '', sentAt: 0 });
+    if (pendingTest.nonce && this.ctx.clock.now() - pendingTest.sentAt > 10 * 60_000) {
+      this.store.setSetting('email_selftest_pending', null);
+      const detail = 'Sent, but it did not arrive within 10 minutes. Check Junk/quarantine in Microsoft 365 and the mailbox-check errors below.';
+      this.store.setJson('email_selftest_result', { ok: false, detail, at: new Date(this.ctx.clock.now()).toISOString() });
+      this.recordEvent('selftest', 'error', 'Self-test did not arrive within 10 minutes', { sentAt: new Date(pendingTest.sentAt).toISOString(), junkCount: this.lastJunkCount });
+    }
   }
 
   private async scanNowLive(): Promise<void> {
@@ -1147,6 +1253,7 @@ export class EmailService {
     if (s.canaryMailbox && driver.kind === 'graph') {
       const res = await driver.checkCanary(s.canaryMailbox).catch((err: Error) => ({ ok: false, detail: err.message }));
       this.store.setJson('email_canary', { ...res, checkedAt: now.toISOString() });
+      this.recordEvent('check', res.ok ? 'info' : 'error', `Daily scope check: ${res.detail}`, { canaryMailbox: s.canaryMailbox });
     }
 
     const status = await this.status();
@@ -1295,7 +1402,11 @@ export class EmailService {
     const sub = this.store.getJson<{ id: string; expiresAt: string; clientState: string }>(SUB_KEY, { id: '', expiresAt: '', clientState: '' });
     if (!s.webhookEnabled || !/^https:\/\//.test(this.ctx.config.publicUrl)) {
       if (sub.id) await this.dropSubscription();
-      if (s.webhookEnabled) this.webhookError = 'Push notifications need HALLEY_PUBLIC_URL to be an https:// address reachable from the internet. Polling is used instead.';
+      if (s.webhookEnabled) {
+        const msg = 'Push notifications need HALLEY_PUBLIC_URL to be an https:// address reachable from the internet. Polling is used instead.';
+        if (this.webhookError !== msg) this.recordEvent('subscription', 'warn', msg, { publicUrl: this.ctx.config.publicUrl });
+        this.webhookError = msg;
+      }
       return;
     }
     const target = new Date(this.ctx.clock.now() + 2.5 * 86_400_000);
@@ -1305,15 +1416,29 @@ export class EmailService {
         const renewed = await driver.renewSubscription(sub.id, target);
         this.store.setJson(SUB_KEY, { ...sub, expiresAt: renewed.expiresAt });
         this.webhookError = null;
+        this.recordEvent('subscription', 'info', 'Renewed the push subscription', { id: sub.id, expiresAt: renewed.expiresAt });
         return;
       } catch (err) {
-        ignore(err, 'email: renewing subscription failed; creating a new one');
+        this.recordEvent('subscription', 'warn', `Renewing the push subscription failed; creating a new one: ${(err as Error).message}`, { id: sub.id, ...errorDetail(err) });
       }
     }
     const clientState = crypto.randomBytes(24).toString('base64url');
-    const created = await driver.createSubscription(this.webhookUrl(), clientState, target);
+    let created: { id: string; expiresAt: string };
+    try {
+      created = await driver.createSubscription(this.webhookUrl(), clientState, target);
+    } catch (err) {
+      // Graph calls the notification URL before answering; a failure here usually means it could not reach Halley
+      this.recordEvent('subscription', 'error', `Creating the push subscription failed: ${(err as Error).message}`, {
+        notificationUrl: this.webhookUrl(),
+        hint: `Microsoft must reach this URL from the internet over HTTPS within 10 seconds. Open ${this.webhookUrl()} on a phone using mobile data (not the church Wi-Fi): it should say the endpoint is reachable. If not, check the reverse proxy, the certificate and that /api/email/notifications is not behind sign-in.`,
+        lastValidationAt: this.store.getSetting('email_last_validation_at'),
+        ...errorDetail(err),
+      });
+      throw err;
+    }
     this.store.setJson(SUB_KEY, { id: created.id, expiresAt: created.expiresAt, clientState });
     this.webhookError = null;
+    this.recordEvent('subscription', 'info', 'Created the push subscription', { id: created.id, expiresAt: created.expiresAt, notificationUrl: this.webhookUrl() });
   }
 
   private async dropSubscription(): Promise<void> {
@@ -1322,6 +1447,7 @@ export class EmailService {
     const driver = this.driver();
     if (driver) await driver.deleteSubscription(sub.id).catch((err) => ignore(err, 'email: deleting subscription failed'));
     this.store.setSetting(SUB_KEY, null);
+    this.recordEvent('subscription', 'info', 'Removed the push subscription', { id: sub.id });
   }
 
   /**
@@ -1331,21 +1457,118 @@ export class EmailService {
   handleNotification(body: unknown): { accepted: number } {
     const sub = this.store.getJson<{ id: string; expiresAt: string; clientState: string }>(SUB_KEY, { id: '', expiresAt: '', clientState: '' });
     const values = (body as { value?: Array<{ clientState?: string; subscriptionId?: string; lifecycleEvent?: string }> })?.value;
-    if (!Array.isArray(values) || !sub.clientState) return { accepted: 0 };
+    if (!Array.isArray(values) || !sub.clientState) {
+      this.noteNotification('warn', `Ignored a notification: ${!Array.isArray(values) ? 'no value array in the body' : 'Halley has no active subscription'}`, { count: Array.isArray(values) ? values.length : 0 });
+      return { accepted: 0 };
+    }
     let accepted = 0;
+    const rejected: Record<string, number> = {};
+    const lifecycle: string[] = [];
     for (const v of values.slice(0, 100)) {
-      if (!v.clientState || !safeEq(v.clientState, sub.clientState) || v.subscriptionId !== sub.id) continue;
+      const why = !v.clientState || !safeEq(v.clientState, sub.clientState) ? 'clientState does not match' : v.subscriptionId !== sub.id ? `unknown subscription ${String(v.subscriptionId).slice(0, 60)}` : null;
+      if (why) {
+        rejected[why] = (rejected[why] ?? 0) + 1;
+        continue;
+      }
       accepted++;
+      if (v.lifecycleEvent) lifecycle.push(v.lifecycleEvent);
       if (v.lifecycleEvent === 'subscriptionRemoved' || v.lifecycleEvent === 'reauthorizationRequired') {
         this.store.setJson(SUB_KEY, { ...sub, expiresAt: new Date(0).toISOString() });
         this.lastHousekeepingAt = 0;
       }
     }
+    if (Object.keys(rejected).length) this.noteNotification('warn', `Rejected ${values.length - accepted} notification(s)`, { rejected, accepted });
+    if (lifecycle.length) this.recordEvent('webhook', 'warn', `Lifecycle notification: ${lifecycle.join(', ')}`, { subscriptionId: sub.id });
     if (accepted > 0) {
       this.store.setSetting('email_last_notification_at', new Date(this.ctx.clock.now()).toISOString());
       this.requestPoll();
     }
     return { accepted };
+  }
+
+  /** Rejected notifications: recorded at most once a minute so a flood cannot fill the log. */
+  private lastNotificationNoteAt = 0;
+  private noteNotification(level: EmailEventLevel, summary: string, detail: Record<string, unknown>): void {
+    const now = this.ctx.clock.now();
+    if (now - this.lastNotificationNoteAt < 60_000) return;
+    this.lastNotificationNoteAt = now;
+    this.recordEvent('webhook', level, summary, detail);
+  }
+
+  /** Graph's validation handshake reached Halley (the route answers it). */
+  noteValidation(): void {
+    this.store.setSetting('email_last_validation_at', new Date(this.ctx.clock.now()).toISOString());
+    this.recordEvent('webhook', 'info', 'Microsoft validated the notification URL (handshake reached Halley)', { url: this.webhookUrl() });
+  }
+
+  // --- setup report / diagnostics bundle -----------------------------------------------------
+  /** Stores an uploaded setup-mail.ps1 report and cross-checks it against Halley's settings. */
+  async importSetupReport(input: unknown): Promise<{ report: SetupReport; checks: SetupCheck[] }> {
+    const report = parseSetupReport(input);
+    this.store.setJson('email_setup_report', { report, importedAt: new Date(this.ctx.clock.now()).toISOString() });
+    const checks = await this.setupChecks(report);
+    const fails = checks.filter((c) => c.level === 'fail');
+    this.recordEvent('setup', fails.length ? 'error' : 'info', `Imported a setup report (${report.outcome ?? 'unknown outcome'}, ${fails.length} problem(s))`, {
+      scriptVersion: report.scriptVersion,
+      finishedAt: report.finishedAt,
+      problems: fails.map((f) => `${f.label}: ${f.detail}`),
+    });
+    return { report, checks };
+  }
+
+  async setupChecks(report: SetupReport): Promise<SetupCheck[]> {
+    return analyzeSetupReport(report, { settings: this.settings(), cert: await this.certInfo(), now: this.ctx.clock.now() });
+  }
+
+  async lastSetupReport(): Promise<{ report: SetupReport; importedAt: string; checks: SetupCheck[] } | null> {
+    const stored = this.store.getJson<{ report: SetupReport; importedAt: string } | null>('email_setup_report', null);
+    if (!stored?.report) return null;
+    return { ...stored, checks: await this.setupChecks(stored.report) };
+  }
+
+  /**
+   * Everything needed to debug email from outside the NAS, in one JSON file: configuration, health,
+   * recent events and Graph calls (with Microsoft request ids), and the processing trail of recent
+   * messages. No message bodies, attachments, keys or tokens.
+   */
+  async diagnostics(): Promise<Record<string, unknown>> {
+    const inbound = this.store.listInbound({ limit: 100 }).map((r) => ({
+      id: r.id,
+      folder: r.folder,
+      receivedAt: r.received_at,
+      from: r.from_address,
+      subject: r.subject,
+      internetMessageId: r.internet_message_id,
+      status: r.status,
+      verdict: r.verdict,
+      authenticated: Boolean(r.authenticated),
+      spoof: Boolean(r.spoof),
+      heldReason: r.held_reason,
+      sessionId: r.session_id,
+      rootSessionId: r.root_session_id,
+      attempts: r.attempts,
+      lastError: r.last_error,
+      trace: r.trace,
+      contentPurged: Boolean(r.content_purged_at),
+    }));
+    const outbound = this.ctx.db
+      .prepared('SELECT message_id, kind, to_address, subject, sent_at, session_id, root_session_id FROM outbound_emails ORDER BY sent_at DESC LIMIT 100')
+      .all();
+    const counts = this.ctx.db.prepared('SELECT status, COUNT(*) AS n FROM inbound_emails GROUP BY status').all();
+    const setup = await this.lastSetupReport();
+    return {
+      format: 'halley-email-diagnostics',
+      version: 1,
+      generatedAt: new Date(this.ctx.clock.now()).toISOString(),
+      halley: { buildSha: (process.env.HALLEY_BUILD_SHA || '').trim() || null, publicUrl: this.ctx.config.publicUrl, node: process.version, platform: `${process.platform} ${process.arch}`, uptimeSeconds: Math.round(process.uptime()) },
+      status: await this.status(),
+      inboundCounts: counts,
+      setupReport: setup,
+      events: this.store.listEvents({ limit: 1000 }),
+      graphCalls: [...this.graphCalls].reverse(),
+      inbound,
+      outbound,
+    };
   }
 
   // --- status / checks ----------------------------------------------------------------------
@@ -1413,6 +1636,8 @@ export class EmailService {
       canary = await driver.checkCanary(s.canaryMailbox);
       this.store.setJson('email_canary', { ...canary, checkedAt: new Date(this.ctx.clock.now()).toISOString() });
     }
+    const ok = access.ok && (canary?.ok ?? true);
+    this.recordEvent('check', ok ? 'info' : 'error', `Test connection: ${ok ? 'passed' : 'failed'}`, { access, canary, tenantId: s.tenantId, clientId: s.clientId, mailbox: s.mailbox });
     return { access, canary };
   }
 
@@ -1422,6 +1647,7 @@ export class EmailService {
     const nonce = crypto.randomBytes(12).toString('hex');
     this.store.setJson('email_selftest_pending', { nonce, sentAt: this.ctx.clock.now() });
     this.store.setSetting('email_selftest_result', null);
+    this.recordEvent('selftest', 'info', 'Self-test sent; waiting for it to arrive', { mailbox: s.mailbox });
     await this.mailer.send('selftest', { address: s.mailbox }, 'Halley self-test', 'This message checks that Halley can send, receive and process email. It is deleted automatically.', { rootSessionId: null, sessionId: null }, { 'X-Halley-Selftest': nonce });
     this.requestPoll();
   }
@@ -1476,4 +1702,30 @@ function splitForDisplay(mail: ParsedMail): { request: string; quoted: string } 
     .map((e) => `${e.kind === 'forwarded' ? 'Forwarded' : 'Quoted'}${e.attribution ? ` (${e.attribution})` : ''}:\n${e.text}`)
     .join('\n\n');
   return { request: split.request.slice(0, 20_000), quoted: quoted.slice(0, 20_000) };
+}
+
+/** Error fields worth keeping: Graph/Entra ids, status, code, and where it was thrown. */
+export function errorDetail(err: unknown): Record<string, unknown> {
+  if (err instanceof MailDriverError) return { error: err.message, status: err.status, code: err.code, graph: err.diag };
+  if (err instanceof Error) return { error: err.message, errorName: err.name, stack: err.stack?.split('\n').slice(0, 6).join('\n') };
+  return { error: String(err) };
+}
+
+/** The headers that decide classification and threading (no body, no attachments). */
+export function diagnosticHeaders(mail: ParsedMail): Record<string, string[]> {
+  const names = [
+    'from',
+    'sender',
+    'return-path',
+    'message-id',
+    'in-reply-to',
+    'references',
+    'authentication-results',
+    'x-ms-exchange-organization-authas',
+    'x-ms-exchange-crosstenant-id',
+    'x-ms-exchange-organization-scl',
+    'auto-submitted',
+    'x-mailer',
+  ];
+  return Object.fromEntries(names.map((n) => [n, mail.headerAll(n)]).filter(([, v]) => (v as string[]).length > 0));
 }

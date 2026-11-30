@@ -560,6 +560,23 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    name: 'email diagnostics events',
+    up: (d) => {
+      d.db.exec(`
+        CREATE TABLE IF NOT EXISTS email_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          level TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          detail TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_email_events_at ON email_events(at);
+      `);
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

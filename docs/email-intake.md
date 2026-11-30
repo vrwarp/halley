@@ -101,6 +101,36 @@ Email › Log) so it can become a test in `packages/control-plane/test/fixtures/
 - **Testing without a tenant**: set `HALLEY_MAIL_FIXTURES_DIR` to read `.eml` files from a folder.
   "Save as test fixture" on an Email log row exports an anonymised copy of a real message.
 
+## Troubleshooting and diagnostics
+
+Every part of the setup leaves a record you can send to whoever is helping you. None of it
+contains keys, tokens, passwords or message bodies.
+
+| Where | What it records | How to get it |
+| --- | --- | --- |
+| `setup-mail.ps1` | `halley-mail-setup-<time>.log`: the full transcript, each error with its type, stack and the service response (Microsoft request and correlation ids). `halley-mail-setup-<time>.json`: each step's result, the IDs it found (tenant, app, mailbox object id), the certificates on the app, the management scope filter, role assignments, any Entra Mail permissions, the raw scope-test rows, RejectDirectSend, Full Access and inbox rules. Both are written even when the script stops early. | In the folder you ran the script from (or `-LogDirectory`). |
+| Admin → Email → Setup → **Check setup report** | Upload the `.json`: Halley checks that the tenant ID, app ID, mailbox and canary match its settings, that its certificate is on the app, and that no step failed or found broad permissions. | Step 3 of the wizard. |
+| Admin → Email → **Diagnostics** | An event log: Microsoft sign-ins (Entra trace and correlation ids on failure), failed Graph calls (request-id, client-request-id, data centre), mailbox checks that fail or recover, messages that fail to process, push subscription created/renewed/failed, the validation handshake, rejected notifications, every email sent or failed, settings and certificate changes, test connection, scope check and self-test results. Kept 30 days. A repeating failure is recorded once every 10 minutes with a count. | Filter by warnings or errors and expand an entry for the details. |
+| **Download diagnostics** | One JSON file: the health status and settings, the setup report and its checks, the last 1,000 events, the last 300 Graph calls (successful ones too), and the processing trail of the last 100 received and sent emails (sender, subject, status, verdict trace, errors). | The button on the Diagnostics tab. |
+| Admin → Email → Email log → **Why?** | The decision trace for one email, and an anonymised copy of its headers to turn into a test. | Per message. |
+| `email:check --json report.json` | Halley's verdict, threading and attachment handling for saved `.eml` files, with the deciding headers. | See "Checking real mail before going live". |
+
+Common failures and where they show:
+
+- **Sign-in to Microsoft failed (AADSTS…)**: Diagnostics shows the AADSTS code with a plain-English
+  cause and Microsoft's trace and correlation ids. Most often the certificate was not uploaded
+  (upload the setup report to confirm the thumbprint is on the app) or the app ID is wrong.
+- **Reading the mailbox fails with 403**: the mailbox-scoped grant has not applied yet (up to 2
+  hours) or the scope filter points at another mailbox. The setup report's scope-test rows show
+  which.
+- **Push subscription failed**: Graph could not reach `/api/email/notifications`. Open that address
+  on a phone using mobile data: it should say the endpoint is reachable. The Diagnostics entry says
+  whether Microsoft's validation request ever reached Halley. Polling keeps working meanwhile.
+- **Self-test did not arrive**: recorded after 10 minutes. Check Junk and quarantine in Microsoft 365.
+
+When asking Microsoft support about a failed call, give them the request-id (Graph) or the trace
+and correlation ids (sign-in) and the time from the Diagnostics entry.
+
 ## Extras
 
 - **Status tags** in subjects (`[Halley: Ready]`, `[Halley: Question]`, `[Halley: No change]`,

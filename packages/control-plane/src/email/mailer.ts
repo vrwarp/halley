@@ -52,6 +52,7 @@ export class Mailer {
       mailbox: () => string;
       randomUUID: () => string;
       now: () => Date;
+      onEvent?: (level: 'info' | 'error', summary: string, detail: Record<string, unknown>) => void;
     },
   ) {}
 
@@ -78,7 +79,15 @@ export class Mailer {
         ...extraHeaders,
       },
     });
-    await driver.sendRaw(mime);
+    const detail = { kind, to: to.address, subject, messageId, inReplyTo: thread.inReplyTo ?? null, sessionId: thread.sessionId };
+    try {
+      await driver.sendRaw(mime);
+    } catch (err) {
+      const e = err as Error & { diag?: unknown; status?: number; code?: string };
+      this.deps.onEvent?.('error', `Sending "${kind}" email to ${to.address} failed: ${e.message}`, { ...detail, error: e.message, status: e.status, code: e.code, graph: e.diag });
+      throw err;
+    }
+    this.deps.onEvent?.('info', `Sent "${kind}" email to ${to.address}`, detail);
     this.deps.store.recordOutbound({
       message_id: messageId,
       root_session_id: thread.rootSessionId,

@@ -564,6 +564,16 @@ export const api = {
   emailLog: (limit = 100) => apiFetch<{ emails: EmailLogRowDto[] }>(`/api/admin/email/log?limit=${limit}`),
   emailDeleteNow: (id: string) => apiFetch<{ ok: boolean }>(`/api/admin/email/log/${encodeURIComponent(id)}/delete`, { method: 'POST' }),
   emailFixtureUrl: (id: string) => `/api/admin/email/log/${encodeURIComponent(id)}/fixture`,
+  emailEvents: (opts: { limit?: number; level?: 'warn' | 'error' } = {}) =>
+    apiFetch<{ events: EmailEventDto[] }>(`/api/admin/email/events?limit=${opts.limit ?? 200}${opts.level ? `&level=${opts.level}` : ''}`),
+  emailDiagnosticsUrl: () => '/api/admin/email/diagnostics',
+  emailSetupReport: () => apiFetch<{ setup: { report: SetupReportSummaryDto; importedAt: string; checks: SetupCheckDto[] } | null }>('/api/admin/email/setup-report'),
+  uploadEmailSetupReport: (text: string) =>
+    apiFetch<{ report: SetupReportSummaryDto; checks: SetupCheckDto[] }>('/api/admin/email/setup-report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: text,
+    }),
   setStaffEditor: (userId: string, isStaffEditor: boolean) =>
     apiFetch<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}/staff-editor`, {
       method: 'POST',
@@ -682,4 +692,28 @@ export interface EmailLogRowDto {
   attempts: number;
   lastError: string | null;
   purged: boolean;
+}
+
+export interface EmailEventDto {
+  id: number;
+  at: string;
+  kind: string;
+  level: 'info' | 'warn' | 'error';
+  summary: string;
+  detail: Record<string, unknown> | null;
+}
+
+export interface SetupCheckDto {
+  level: 'ok' | 'warn' | 'fail';
+  label: string;
+  detail: string;
+}
+
+export interface SetupReportSummaryDto {
+  scriptVersion?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  outcome?: string;
+  signedInAs?: string | null;
+  steps?: Array<{ step: string; status: string; detail: string }>;
 }

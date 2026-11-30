@@ -49,12 +49,17 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     const validationToken = c.req.query('validationToken');
     if (validationToken !== undefined) {
       // Subscription handshake: echo the token as plain text within 10 seconds
+      email.noteValidation();
       return c.text(validationToken.slice(0, 4096), 200, { 'Content-Type': 'text/plain' });
     }
     const body = await readJsonObject(c);
     const { accepted } = email.handleNotification(body);
     return c.body(null, accepted > 0 ? 202 : 202);
   });
+
+  // Reachability probe for admins: open this URL from a phone (off the church Wi-Fi) to check that
+  // the internet can reach Halley's notification endpoint. Records nothing.
+  app.get('/api/email/notifications', (c) => c.text('Halley notification endpoint is reachable. Microsoft Graph POSTs here.', 200));
 
   // --- Review chip -------------------------------------------------------------------------
   app.get('/api/sessions/:id/emails/pending', auth.requireAuth, async (c) => {
@@ -386,6 +391,40 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   });
 
   // Ledger (Phase 3): what went live, who asked, who published, what it cost
+  // --- Diagnostics -----------------------------------------------------------------------------
+  app.get('/api/admin/email/events', auth.requireAdmin, (c) => {
+    const level = c.req.query('level');
+    const limit = Number(c.req.query('limit') ?? 200) || 200;
+    return c.json({ events: email.listEvents({ limit, minLevel: level === 'warn' || level === 'error' ? level : undefined }) });
+  });
+
+  app.get('/api/admin/email/diagnostics', auth.requireAdmin, async (c) => {
+    const bundle = await email.diagnostics();
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    return c.body(JSON.stringify(bundle, null, 2), 200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="halley-email-diagnostics-${stamp}.json"`,
+    });
+  });
+
+  app.get('/api/admin/email/setup-report', auth.requireAdmin, async (c) => c.json({ setup: await email.lastSetupReport() }));
+
+  app.post('/api/admin/email/setup-report', auth.requireAdmin, async (c) => {
+    const text = await c.req.text();
+    if (text.length > 2_000_000) return c.json({ error: 'The report is too large (over 2 MB).' }, 413);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+    } catch (err) {
+      return c.json({ error: `The file is not valid JSON: ${(err as Error).message}` }, 400);
+    }
+    try {
+      return c.json(await email.importSetupReport(parsed));
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 400);
+    }
+  });
+
   app.get('/api/admin/ledger.csv', auth.requireAdmin, (c) => {
     const rows = db
       .prepared(

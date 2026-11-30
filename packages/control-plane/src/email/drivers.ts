@@ -48,15 +48,49 @@ export interface MailDriver {
   deleteSubscription(id: string): Promise<void>;
 }
 
+/** Identifiers Microsoft support asks for, plus where the call went. */
+export interface GraphDiagnostics {
+  method: string;
+  path: string;
+  status: number;
+  /** Graph's request-id response header (or Entra's trace_id for sign-in). */
+  requestId: string | null;
+  /** The client-request-id Halley sent (or Entra's correlation_id for sign-in). */
+  clientRequestId: string | null;
+  /** Server timestamp (Date header or Entra's timestamp). */
+  serverTime: string | null;
+  /** x-ms-ags-diagnostic: the Graph data-centre that served the call. */
+  agsDiagnostic?: string | null;
+  /** Entra error codes (sign-in failures). */
+  errorCodes?: number[];
+}
+
+/** One Graph or Entra round trip, reported to the service's diagnostics log. */
+export interface DriverCallEvent extends GraphDiagnostics {
+  at: string;
+  ms: number;
+  attempt: number;
+  /** Graph or Entra error code for failed calls. */
+  error?: string;
+}
+
 export class MailDriverError extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly code: string,
+    readonly diag: GraphDiagnostics | null = null,
   ) {
     super(message);
     this.name = 'MailDriverError';
   }
+}
+
+/** Short "(request-id …, …)" suffix for messages shown to admins. */
+export function diagSuffix(d: GraphDiagnostics | null | undefined): string {
+  if (!d) return '';
+  const parts = [d.requestId && `request-id ${d.requestId}`, d.clientRequestId && `client-request-id ${d.clientRequestId}`, d.serverTime && `at ${d.serverTime}`].filter(Boolean);
+  return parts.length ? ` (${parts.join(', ')})` : '';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -193,7 +227,7 @@ export class GraphMailDriver implements MailDriver {
 
   constructor(
     private creds: GraphCredentials,
-    private deps: { fetch?: FetchFn; clock: Clock; graphBase?: string; loginBase?: string },
+    private deps: { fetch?: FetchFn; clock: Clock; graphBase?: string; loginBase?: string; onCall?: (e: DriverCallEvent) => void },
   ) {}
 
   private get f(): FetchFn {
@@ -220,26 +254,66 @@ export class GraphMailDriver implements MailDriver {
       nowMs: now,
     });
     const loginBase = this.deps.loginBase ?? 'https://login.microsoftonline.com';
-    const res = await this.f(`${loginBase}/${encodeURIComponent(this.creds.tenantId)}/oauth2/v2.0/token`, {
+    const started = Date.now();
+    const clientRequestId = crypto.randomUUID();
+    const tokenPath = `/${this.creds.tenantId}/oauth2/v2.0/token`;
+    let res: Response;
+    try {
+      res = await this.f(`${loginBase}/${encodeURIComponent(this.creds.tenantId)}/oauth2/v2.0/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'client-request-id': clientRequestId, 'return-client-request-id': 'true' },
+        body: new URLSearchParams({
+          client_id: this.creds.clientId,
+          scope: 'https://graph.microsoft.com/.default',
+          grant_type: 'client_credentials',
+          client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+          client_assertion: assertion,
+        }),
+        signal: this.deps.clock.timeoutSignal(20_000),
+      });
+    } catch (err) {
+      const diag: GraphDiagnostics = { method: 'POST', path: tokenPath, status: 0, requestId: null, clientRequestId, serverTime: null };
+      this.report(diag, started, 0, 'network');
+      throw new MailDriverError(`Could not reach Microsoft sign-in (${(err as Error).message}). Check the NAS's internet access and DNS.`, 0, 'network', diag);
+    }
+    const body = (await orDefault(res.json(), {}, 'graph: token response is not JSON', { status: res.status })) as {
+      access_token?: string;
+      expires_in?: number;
+      error?: string;
+      error_description?: string;
+      error_codes?: number[];
+      trace_id?: string;
+      correlation_id?: string;
+      timestamp?: string;
+    };
+    const diag: GraphDiagnostics = {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: this.creds.clientId,
-        scope: 'https://graph.microsoft.com/.default',
-        grant_type: 'client_credentials',
-        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
-        client_assertion: assertion,
-      }),
-      signal: this.deps.clock.timeoutSignal(20_000),
-    });
-    const body = (await orDefault(res.json(), {}, 'graph: token response is not JSON', { status: res.status })) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
+      path: tokenPath,
+      status: res.status,
+      requestId: body.trace_id ?? res.headers.get('x-ms-request-id'),
+      clientRequestId: body.correlation_id ?? res.headers.get('client-request-id') ?? clientRequestId,
+      serverTime: body.timestamp ?? res.headers.get('date'),
+      errorCodes: body.error_codes,
+    };
     if (!res.ok || !body.access_token) {
       const desc = body.error_description ?? '';
       const code = /AADSTS\d+/.exec(desc)?.[0] ?? body.error ?? `HTTP ${res.status}`;
-      throw new MailDriverError(`Sign-in to Microsoft failed (${code}): ${describeAadError(code)}`, res.status || 401, code);
+      this.report(diag, started, 0, code);
+      const first = desc.split(/\r?\n/)[0]?.trim();
+      throw new MailDriverError(`Sign-in to Microsoft failed (${code}): ${describeAadError(code)}${first ? ` Microsoft said: ${first}` : ''}${diagSuffix(diag)}`, res.status || 401, code, diag);
     }
+    this.report(diag, started, 0);
     this.token = { value: body.access_token, expiresAt: now + (body.expires_in ?? 3600) * 1000 };
     return body.access_token;
+  }
+
+  private report(d: GraphDiagnostics, started: number, attempt: number, error?: string): void {
+    if (!this.deps.onCall) return;
+    try {
+      this.deps.onCall({ ...d, at: new Date(started).toISOString(), ms: Date.now() - started, attempt, ...(error ? { error } : {}) });
+    } catch (err) {
+      ignore(err, 'graph: diagnostics callback failed', {}, 'debug');
+    }
   }
 
   private async graph(url: string, init: RequestInit & { raw?: boolean } = {}, attempt = 0): Promise<Response> {
@@ -247,7 +321,24 @@ export class GraphMailDriver implements MailDriver {
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${token}`);
     headers.set('Prefer', 'IdType="ImmutableId"');
-    const res = await this.f(url, { ...init, headers, signal: init.signal ?? this.deps.clock.timeoutSignal(60_000) });
+    const clientRequestId = crypto.randomUUID();
+    headers.set('client-request-id', clientRequestId);
+    headers.set('return-client-request-id', 'true');
+    const method = init.method ?? 'GET';
+    const u = new URL(url);
+    const pathOnly = u.pathname.replace(/^\/(v1\.0|beta)/, '');
+    const started = Date.now();
+    let res: Response;
+    try {
+      res = await this.f(url, { ...init, headers, signal: init.signal ?? this.deps.clock.timeoutSignal(60_000) });
+    } catch (err) {
+      const diag: GraphDiagnostics = { method, path: pathOnly, status: 0, requestId: null, clientRequestId, serverTime: null };
+      this.report(diag, started, attempt, 'network');
+      throw new MailDriverError(`Could not reach Microsoft Graph (${(err as Error).message}). Check the NAS's internet access and DNS.`, 0, 'network', diag);
+    }
+    const diag = responseDiag(res, method, pathOnly, clientRequestId);
+    this.report(diag, started, attempt, res.ok ? undefined : `HTTP${res.status}`);
+    diagnosticsByResponse.set(res, diag);
     if ((res.status === 429 || res.status === 503 || res.status === 504) && attempt < 4) {
       const retryAfter = Number(res.headers.get('retry-after')) || 2 ** attempt * 2;
       await this.deps.clock.sleep(Math.min(120, retryAfter) * 1000);
@@ -360,9 +451,10 @@ export class GraphMailDriver implements MailDriver {
     const readDenied = read.status === 403;
     const sendDenied = send.status === 403;
     if (readDenied && sendDenied) return { ok: true, detail: `Read and send on ${canaryMailbox} are denied (403), as they should be` };
+    const ids = [diagnosticsByResponse.get(read), diagnosticsByResponse.get(send)].map((d) => d?.requestId ?? '?').join(', ');
     return {
       ok: false,
-      detail: `Halley can reach ${canaryMailbox} (read HTTP ${read.status}, send HTTP ${send.status}). The app's permissions are not limited to the Halley mailbox: remove any Mail.* permissions in Entra and rerun setup-mail.ps1.`,
+      detail: `Halley can reach ${canaryMailbox} (read HTTP ${read.status}, send HTTP ${send.status}; request-ids ${ids}). The app's permissions are not limited to the Halley mailbox: remove any Mail.* permissions in Entra and rerun setup-mail.ps1.`,
     };
   }
 
@@ -397,17 +489,35 @@ export class GraphMailDriver implements MailDriver {
   }
 }
 
+/** The diagnostics of each Graph response, for building errors after the fact. */
+const diagnosticsByResponse = new WeakMap<Response, GraphDiagnostics>();
+
+function responseDiag(res: Response, method: string, path: string, clientRequestId: string): GraphDiagnostics {
+  return {
+    method,
+    path,
+    status: res.status,
+    requestId: res.headers.get('request-id'),
+    clientRequestId: res.headers.get('client-request-id') ?? clientRequestId,
+    serverTime: res.headers.get('date'),
+    agsDiagnostic: res.headers.get('x-ms-ags-diagnostic'),
+  };
+}
+
 async function graphError(res: Response): Promise<MailDriverError> {
+  const diag = diagnosticsByResponse.get(res) ?? null;
   let code = `HTTP${res.status}`;
   let message = `Microsoft Graph returned HTTP ${res.status}`;
   try {
-    const body = (await res.json()) as { error?: { code?: string; message?: string } };
+    const body = (await res.json()) as { error?: { code?: string; message?: string; innerError?: { 'request-id'?: string; date?: string } } };
     if (body.error?.code) code = body.error.code;
     if (body.error?.message) message = `${body.error.code}: ${body.error.message}`;
+    if (diag && !diag.requestId && body.error?.innerError?.['request-id']) diag.requestId = body.error.innerError['request-id'];
   } catch (err) {
     ignore(err, 'graph: error body is not JSON', { status: res.status }, 'debug');
   }
-  return new MailDriverError(message, res.status, code);
+  const where = diag ? ` [${diag.method} ${diag.path}]` : '';
+  return new MailDriverError(`${message}${where}${diagSuffix(diag)}`, res.status, code, diag);
 }
 
 export function describeAadError(code: string): string {

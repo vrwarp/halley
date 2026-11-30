@@ -71,6 +71,18 @@ export interface OutboundEmailRow {
   purged_at: string | null;
 }
 
+export type EmailEventKind = 'graph' | 'signin' | 'poll' | 'message' | 'webhook' | 'subscription' | 'send' | 'config' | 'cert' | 'check' | 'setup' | 'selftest';
+export type EmailEventLevel = 'info' | 'warn' | 'error';
+
+export interface EmailEventRow {
+  id: number;
+  at: string;
+  kind: EmailEventKind;
+  level: EmailEventLevel;
+  summary: string;
+  detail: Record<string, unknown> | null;
+}
+
 export class EmailStore {
   constructor(
     private db: ControlPlaneDb,
@@ -364,5 +376,33 @@ export class EmailStore {
         'INSERT INTO email_notify_state (user_id, kind, last_sent_at) VALUES (?, ?, ?) ON CONFLICT(user_id, kind) DO UPDATE SET last_sent_at = excluded.last_sent_at',
       )
       .run(userId, kind, this.now());
+  }
+
+  // --- diagnostics events -----------------------------------------------------------------------
+  addEvent(kind: EmailEventKind, level: EmailEventLevel, summary: string, detail?: Record<string, unknown> | null): void {
+    this.db
+      .prepared('INSERT INTO email_events (at, kind, level, summary, detail) VALUES (?, ?, ?, ?, ?)')
+      .run(this.now(), kind, level, summary.slice(0, 2000), detail ? JSON.stringify(detail).slice(0, 20_000) : null);
+  }
+
+  listEvents(opts: { limit?: number; kinds?: EmailEventKind[]; minLevel?: EmailEventLevel } = {}): EmailEventRow[] {
+    const where: string[] = [];
+    const args: string[] = [];
+    if (opts.kinds?.length) {
+      where.push(`kind IN (${opts.kinds.map(() => '?').join(',')})`);
+      args.push(...opts.kinds);
+    }
+    if (opts.minLevel === 'warn') where.push("level IN ('warn','error')");
+    if (opts.minLevel === 'error') where.push("level = 'error'");
+    const rows = this.db
+      .prepared(`SELECT * FROM email_events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ${Math.max(1, Math.min(5000, opts.limit ?? 200))}`)
+      .all(...args) as Array<Omit<EmailEventRow, 'detail'> & { detail: string | null }>;
+    return rows.map((r) => ({ ...r, detail: r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : null }));
+  }
+
+  /** Keeps 30 days and at most 5,000 events. */
+  pruneEvents(before: string): void {
+    this.db.prepared('DELETE FROM email_events WHERE at < ?').run(before);
+    this.db.prepared('DELETE FROM email_events WHERE id <= (SELECT id FROM email_events ORDER BY id DESC LIMIT 1 OFFSET 5000)').run();
   }
 }

@@ -1,10 +1,10 @@
 import type { UserDto } from '@halley/shared';
 import { AlertTriangle, CheckCircle2, Circle, Copy, Download, Mail, RefreshCw, Trash2 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { api, type EmailLogRowDto, type EmailSettingsDto, type EmailStatusDto, type HeldEmailDto } from '../api.js';
+import { api, type EmailEventDto, type EmailLogRowDto, type EmailSettingsDto, type EmailStatusDto, type HeldEmailDto, type SetupCheckDto } from '../api.js';
 import { errorMessage } from '../lib/retry.js';
 
-type Tab = 'setup' | 'overview' | 'held' | 'log' | 'people' | 'settings';
+type Tab = 'setup' | 'overview' | 'held' | 'log' | 'diagnostics' | 'people' | 'settings';
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50 disabled:opacity-50';
 const btnDark = 'inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50';
@@ -91,6 +91,7 @@ export function EmailAdminPanel({ users, onOpenSession, onUsersChanged }: { user
     ['overview', 'Health'],
     ['held', `Held mail${status?.heldCount ? ` (${status.heldCount})` : ''}`],
     ['log', 'Email log'],
+    ['diagnostics', 'Diagnostics'],
     ['people', 'People'],
     ['settings', 'Settings'],
   ];
@@ -152,6 +153,8 @@ export function EmailAdminPanel({ users, onOpenSession, onUsersChanged }: { user
           <HeldMailList users={users} onOpenSession={onOpenSession} onChanged={() => void load()} />
         ) : tab === 'log' ? (
           <EmailLog onOpenSession={onOpenSession} />
+        ) : tab === 'diagnostics' ? (
+          <Diagnostics />
         ) : tab === 'people' ? (
           <People status={status} users={users} run={run} onUsersChanged={onUsersChanged} />
         ) : (
@@ -261,6 +264,7 @@ function SetupWizard({ status, users, run, onUsersChanged }: { status: EmailStat
         <button type="button" className={btnDark} onClick={() => void run(() => api.updateEmailSettings({ tenantId, clientId }), 'Saved.')}>
           Save IDs
         </button>
+        <SetupReportUpload />
       </StepCard>
 
       <StepCard n={4} title="Test & activate" done={connected && (!s.canaryMailbox || status.canary?.ok === true)}>
@@ -784,5 +788,113 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
         Save settings
       </button>
     </form>
+  );
+}
+
+/** Upload halley-mail-setup-*.json: Halley compares it with its own settings and certificate. */
+function SetupReportUpload() {
+  const [result, setResult] = useState<{ checks: SetupCheckDto[]; when: string | null; outcome?: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .emailSetupReport()
+      .then((r) => r.setup && setResult({ checks: r.setup.checks, when: r.setup.report.finishedAt ?? r.setup.importedAt, outcome: r.setup.report.outcome }))
+      .catch((e: unknown) => setErr(errorMessage(e)));
+  }, []);
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setErr(null);
+    try {
+      const r = await api.uploadEmailSetupReport(await file.text());
+      setResult({ checks: r.checks, when: r.report.finishedAt ?? null, outcome: r.report.outcome });
+    } catch (e) {
+      setErr(errorMessage(e));
+    }
+  };
+  return (
+    <div className="space-y-2 rounded-lg border border-stone-200 p-3">
+      <p className="text-xs text-stone-600">
+        <span className="font-semibold">Check setup report.</span> The script saves halley-mail-setup-&lt;time&gt;.json (and a .log transcript) in the folder you ran it from. Upload the .json and Halley checks it against these settings
+        and its certificate.
+      </p>
+      <input type="file" accept=".json,application/json" aria-label="Setup report" className="text-xs" onChange={(e) => void onFile(e.target.files?.[0])} />
+      {err && <Result ok={false} text={err} />}
+      {result && (
+        <div className="space-y-1">
+          <p className="text-xs text-stone-500">
+            Report from {result.when ? new Date(result.when).toLocaleString() : 'an unknown time'}
+            {result.outcome ? ` · ${result.outcome}` : ''}
+          </p>
+          {result.checks.map((c) => (
+            <SetupCheckLine key={`${c.label}:${c.detail}`} check={c} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SetupCheckLine({ check }: { check: SetupCheckDto }) {
+  const cls = check.level === 'ok' ? 'bg-emerald-50 text-emerald-800' : check.level === 'warn' ? 'bg-amber-50 text-amber-900' : 'bg-red-50 text-red-800';
+  return (
+    <p className={`rounded-lg px-3 py-1.5 text-xs ${cls}`}>
+      <span className="font-semibold">{check.label}:</span> <span className="break-words">{check.detail}</span>
+    </p>
+  );
+}
+
+/** Recent events (sign-ins, Graph errors with request ids, webhook, sends) and the downloadable bundle. */
+function Diagnostics() {
+  const [events, setEvents] = useState<EmailEventDto[] | null>(null);
+  const [level, setLevel] = useState<'' | 'warn' | 'error'>('');
+  const [open, setOpen] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setErr(null);
+    api
+      .emailEvents({ limit: 300, level: level || undefined })
+      .then((r) => setEvents(r.events))
+      .catch((e: unknown) => setErr(errorMessage(e)));
+  }, [level]);
+  useEffect(() => load(), [load]);
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-stone-500">
+        What Halley did with Microsoft 365: sign-ins, mailbox checks, push notifications, sends and errors. Microsoft request ids are kept with every failed call; quote them when asking Microsoft support.
+        The diagnostics file has this plus recent Graph calls, settings and the processing trail of recent emails (no message bodies, keys or tokens).
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <a className={btn} href={api.emailDiagnosticsUrl()} download>
+          <Download className="h-3.5 w-3.5" /> Download diagnostics
+        </a>
+        <select aria-label="Show" className="rounded-md border border-stone-200 px-2 py-1 text-xs" value={level} onChange={(e) => setLevel(e.target.value as '' | 'warn' | 'error')}>
+          <option value="">All events</option>
+          <option value="warn">Warnings and errors</option>
+          <option value="error">Errors only</option>
+        </select>
+        <button type="button" className={btn} onClick={load}>
+          Refresh
+        </button>
+      </div>
+      {err && <Result ok={false} text={err} />}
+      {!events ? (
+        <p className="text-sm text-stone-500">Loading…</p>
+      ) : events.length === 0 ? (
+        <p className="text-sm text-stone-500">No events yet.</p>
+      ) : (
+        <ul className="divide-y divide-stone-100 rounded-lg border border-stone-200">
+          {events.map((e) => (
+            <li key={e.id} className="px-3 py-2 text-xs">
+              <button type="button" className="flex w-full items-start gap-2 text-left" onClick={() => setOpen(open === e.id ? null : e.id)} aria-expanded={open === e.id}>
+                <span className={`mt-0.5 shrink-0 rounded px-1.5 font-semibold ${e.level === 'error' ? 'bg-red-100 text-red-800' : e.level === 'warn' ? 'bg-amber-100 text-amber-900' : 'bg-stone-100 text-stone-600'}`}>{e.kind}</span>
+                <span className="min-w-0 flex-1 break-words text-stone-800">{e.summary}</span>
+                <span className="shrink-0 text-stone-400">{new Date(e.at).toLocaleString()}</span>
+              </button>
+              {open === e.id && e.detail && <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-stone-50 p-2 text-[11px] text-stone-700">{JSON.stringify(e.detail, null, 2)}</pre>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
