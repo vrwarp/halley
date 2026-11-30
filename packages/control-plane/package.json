@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "email:check": "tsx src/email/check-eml.ts"
   },
   "dependencies": {
     "@halley/shared": "workspace:*",

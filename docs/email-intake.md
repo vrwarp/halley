@@ -63,6 +63,31 @@ topmost `Authentication-Results` header (added by Microsoft on arrival) to show 
 - To hand something off, Cc the person: Halley users on Cc get the status replies, and staff
   editors get a **Take over** link.
 
+## Checking real mail before going live (Phase 0)
+
+Before turning email on, check how Halley reads mail from your own tenant and devices. You don't
+need the mailbox set up for this. Save a few messages as `.eml`:
+
+- **Outlook:** open the message, File › Save As (desktop) or ⋯ › Download (web).
+- **Gmail:** open the message, ⋮ › Download message.
+- **iPhone:** reply from the iPhone to a message in Outlook, then save that reply from Outlook.
+  Include one with a photo taken by the Camera app (HEIC).
+
+Send a new request, a reply, a reply-all that adds someone, and a forward from each. Put the files in
+one folder and run:
+
+```
+pnpm --filter @halley/control-plane email:check ./saved-mail \
+  --tenant <tenant GUID> --domains church.org --users office@church.org,pastor@church.org
+```
+
+For each file it prints the verdict and the reasons (the same trace as **Why?** in the admin log),
+whether a reply links to an earlier saved message, the split between request and quoted text, and
+how each attachment would be handled. Expect staff mail sent inside the tenant to show "verified
+editor", Gmail to show "authenticated outsider" (or "verified editor" for a registered alias), and
+every reply to link. Anything else is a finding: send the file (or the anonymised copy from Admin ›
+Email › Log) so it can become a test in `packages/control-plane/test/fixtures/real-mail/`.
+
 ## Running it
 
 - **Health**: Admin → Email requests → Health, and `/api/health/doctor` (`email` section: handoff
