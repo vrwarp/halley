@@ -1,0 +1,249 @@
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
+<#
+  Runs the real scripts/setup-mail.ps1 against the fake Microsoft 365 tenant in FakeM365.ps1.
+    pwsh -c "Invoke-Pester scripts/tests -Output Detailed"
+  Set HALLEY_SETUP_REPORT_OUT to a folder to keep the happy-path report (CI feeds it to Halley's
+  setup-report checker so the PowerShell and TypeScript sides agree on the format).
+#>
+
+BeforeAll {
+  . (Join-Path $PSScriptRoot 'FakeM365.ps1')
+  $script:SetupScript = (Resolve-Path (Join-Path $PSScriptRoot '..' 'setup-mail.ps1')).Path
+  $script:Cert1 = New-TestCertificate (Join-Path $TestDrive 'halley-mail.cer')
+  $script:Cert2 = New-TestCertificate (Join-Path $TestDrive 'halley-mail-2.cer')
+
+  function Invoke-Setup([hashtable]$Params = @{}) {
+    $logDir = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+    $p = @{ Mailbox = 'halley@church.org'; CanaryMailbox = 'office@church.org'; CertificatePath = $script:Cert1.Path; LogDirectory = $logDir; Yes = $true }
+    foreach ($k in $Params.Keys) { $p[$k] = $Params[$k] }
+    $global:LASTEXITCODE = 0
+    $output = & $script:SetupScript @p *>&1 | Out-String
+    $exit = $global:LASTEXITCODE
+    $json = Get-ChildItem -Path $logDir -Filter 'halley-mail-setup-*.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $log = Get-ChildItem -Path $logDir -Filter 'halley-mail-setup-*.log' -ErrorAction SilentlyContinue | Select-Object -First 1
+    [pscustomobject]@{
+      ExitCode = $exit
+      Output = $output
+      Report = if ($json) { Get-Content $json.FullName -Raw | ConvertFrom-Json } else { $null }
+      ReportPath = $json.FullName
+      LogPath = $log.FullName
+    }
+  }
+  function Get-Step($report, [string]$name) { $report.steps | Where-Object { $_.step -eq $name } | Select-Object -Last 1 }
+  function Get-Statuses($report) { @($report.steps | ForEach-Object { $_.status }) }
+
+  Mock Get-Module { [pscustomobject]@{ Name = "$Name"; Version = [version]'2.25.0'; ModuleBase = "/fake/modules/$Name" } } -ParameterFilter { $ListAvailable }
+  Mock Import-Module { } -ParameterFilter { "$Name" -match '^(ExchangeOnlineManagement|Microsoft\.Graph\.)' }
+  Mock Install-Module { }
+  Mock Start-Sleep { }
+  Mock Read-Host { 'n' }
+}
+
+Describe 'setup-mail.ps1' {
+  BeforeEach {
+    $null = New-FakeTenant
+  }
+
+  It 'parses without errors' {
+    $tokens = $null; $errors = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseFile($script:SetupScript, [ref]$tokens, [ref]$errors)
+    $errors | Should -BeNullOrEmpty
+  }
+
+  It 'sets up a fresh tenant end to end and writes a report and transcript' {
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 0
+    $rep = $r.Report
+    $rep.format | Should -Be 'halley-mail-setup'
+    $rep.version | Should -Be 1
+    $rep.outcome | Should -Be 'warnings' # the new app has no owners yet
+    foreach ($s in 'Shared mailbox', 'App registration', 'Enterprise app', 'Certificate', 'Exchange service principal', 'Management scope', 'Application Mail.ReadWrite', 'Application Mail.Send', 'RejectDirectSend') {
+      (Get-Step $rep $s).status | Should -Be 'CHANGED' -Because $s
+    }
+    (Get-Step $rep 'Scope: Halley mailbox').status | Should -Be 'OK'
+    (Get-Step $rep 'Scope: office@church.org').status | Should -Be 'OK'
+    (Get-Step $rep 'Entra Mail permissions').status | Should -Be 'OK'
+    (Get-Step $rep 'App owners').status | Should -Be 'WARN'
+
+    # the tenant ends up as intended
+    $t = $global:FakeTenant
+    $mbx = $t.Mailboxes['halley@church.org']
+    $mbx.RecipientTypeDetails | Should -Be 'SharedMailbox'
+    $t.Applications.Count | Should -Be 1
+    $app = $t.Applications[0]
+    $app.KeyCredentials.Count | Should -Be 1
+    ([System.BitConverter]::ToString($app.KeyCredentials[0].CustomKeyIdentifier) -replace '-', '') | Should -Be $script:Cert1.Thumbprint
+    $t.Scopes['Halley mailbox only'].RecipientFilter | Should -Be "ExternalDirectoryObjectId -eq '$($mbx.ExternalDirectoryObjectId)'"
+    @($t.RoleAssignments | Where-Object { $_.CustomResourceScope -eq 'Halley mailbox only' }).Count | Should -Be 2
+    $t.RejectDirectSend | Should -BeTrue
+
+    # the report carries what Halley and a helper need
+    $rep.tenantId | Should -Be $t.TenantId
+    $rep.signedInAs | Should -Be 'admin@church.org'
+    $rep.appId | Should -Be $app.AppId
+    $rep.mailboxObjectId | Should -Be $mbx.ExternalDirectoryObjectId
+    $rep.certificate.thumbprint | Should -Be $script:Cert1.Thumbprint
+    $rep.appCertificates[0].thumbprint | Should -Be $script:Cert1.Thumbprint
+    $rep.appCertificates[0].endDateTime | Should -Not -BeNullOrEmpty
+    $rep.managementScope.filter | Should -Match $mbx.ExternalDirectoryObjectId
+    @($rep.roleAssignments).Count | Should -Be 2
+    @($rep.entraMailPermissions).Count | Should -Be 0
+    $rep.scopeTests.own | Should -BeTrue
+    $rep.scopeTests.canary | Should -BeFalse
+    @($rep.scopeTests.ownRaw).Count | Should -Be 2
+    $rep.rejectDirectSend | Should -BeTrue
+    $rep.environment.psVersion | Should -Not -BeNullOrEmpty
+    @($rep.environment.modules).Count | Should -Be 3
+    $rep.environment.graphContext.tenantId | Should -Be $t.TenantId
+    $rep.finishedAt | Should -Not -BeNullOrEmpty
+
+    $r.LogPath | Should -Exist
+    Get-Content $r.LogPath -Raw | Should -Match 'Management scope'
+    $r.Output | Should -Match ([regex]::Escape("App (client) ID:    $($app.AppId)"))
+
+    if ($env:HALLEY_SETUP_REPORT_OUT) {
+      New-Item -ItemType Directory -Force -Path $env:HALLEY_SETUP_REPORT_OUT | Out-Null
+      Copy-Item $r.ReportPath (Join-Path $env:HALLEY_SETUP_REPORT_OUT 'fresh-tenant.json')
+    }
+  }
+
+  It 'changes nothing when run again' {
+    $null = Invoke-Setup
+    $global:FakeTenant.Calls.Clear()
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 0
+    Get-Statuses $r.Report | Should -Not -Contain 'CHANGED'
+    @($global:FakeTenant.Calls | Where-Object { $_ -match '^(New|Set|Update)-' }) | Should -BeNullOrEmpty
+    $global:FakeTenant.Applications.Count | Should -Be 1
+    $global:FakeTenant.RoleAssignments.Count | Should -Be 2
+    $global:FakeTenant.Applications[0].KeyCredentials.Count | Should -Be 1
+  }
+
+  It 'adds a new certificate and keeps the old one (rotation)' {
+    $null = Invoke-Setup
+    $r = Invoke-Setup @{ CertificatePath = $script:Cert2.Path }
+    $r.ExitCode | Should -Be 0
+    (Get-Step $r.Report 'Certificate').status | Should -Be 'CHANGED'
+    (Get-Step $r.Report 'Certificate').detail | Should -Match 'Older certificates were kept'
+    $thumbs = @($r.Report.appCertificates | ForEach-Object { $_.thumbprint })
+    $thumbs | Should -Contain $script:Cert1.Thumbprint
+    $thumbs | Should -Contain $script:Cert2.Thumbprint
+  }
+
+  It 'fails when the app has tenant-wide Mail permissions in Entra' {
+    $existing = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $existing.ServicePrincipal.Id; ResourceId = 'sp-graph'; AppRoleId = 'role-0002' })
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    $r.Report.outcome | Should -Be 'failed'
+    @($r.Report.entraMailPermissions) | Should -Contain 'Mail.ReadWrite'
+    (Get-Step $r.Report 'Entra Mail permissions').status | Should -Be 'FAIL'
+  }
+
+  It 'fails when an unscoped role assignment lets the app reach the canary mailbox' {
+    $existing = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.RoleAssignments.Add([pscustomobject]@{ Name = 'Mail.Read-everyone'; Role = 'Application Mail.Read'; RoleAssignee = $existing.ServicePrincipal.Id; RoleAssigneeName = $existing.ServicePrincipal.Id; CustomResourceScope = $null; RecipientWriteScope = 'Organization'; Enabled = $true })
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    $r.Report.scopeTests.canary | Should -BeTrue
+    (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'FAIL'
+    (Get-Step $r.Report 'Scope: office@church.org').detail | Should -Match 'Application Mail.Read \(Organization\)'
+    @($r.Report.scopeTests.canaryRaw | Where-Object { $_.inScope }).Count | Should -Be 1
+  }
+
+  It 'fails when a Mail role is granted with a different scope' {
+    $existing = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $null = New-ManagementScope -Name 'Old scope' -RecipientRestrictionFilter "Department -eq 'Office'"
+    ($global:FakeTenant.RoleAssignments | Where-Object { $_.Role -eq 'Application Mail.Send' }).CustomResourceScope = 'Old scope'
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    (Get-Step $r.Report 'Application Mail.Send').status | Should -Be 'FAIL'
+    (Get-Step $r.Report 'Application Mail.Send').detail | Should -Match 'scope=Old scope'
+  }
+
+  It 'stops at a sign-in failure but still writes the report (with the service response) and the transcript' {
+    $global:FakeTenant.Fail['Connect-MgGraph'] = @{ Message = 'AADSTS50076: Due to a configuration change made by your administrator, you must use multi-factor authentication.'; ErrorId = 'AADSTS50076'; Category = 'AuthenticationError' }
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    $r.Report.outcome | Should -Be 'aborted'
+    $r.Report.error.message | Should -Match 'AADSTS50076'
+    $r.Report.error.response | Should -Match 'req-Connect-MgGraph'
+    $r.Report.error.stack | Should -Not -BeNullOrEmpty
+    (Get-Step $r.Report 'Sign in to Microsoft Graph').status | Should -Be 'FAIL'
+    Get-Step $r.Report 'Shared mailbox' | Should -BeNullOrEmpty
+    $r.LogPath | Should -Exist
+    $r.Output | Should -Match 'Setup stopped'
+    $global:FakeTenant.Calls | Should -Not -Contain 'New-Mailbox'
+  }
+
+  It 'records a failing step with its error details and still runs the steps after it' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.Fail['Get-ManagementScope'] = @{ Message = "Access denied. The user doesn't have the Organization Management role."; ErrorId = 'AccessDenied'; Category = 'PermissionDenied' }
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    $r.Report.outcome | Should -Be 'failed'
+    $step = Get-Step $r.Report 'Management scope'
+    $step.status | Should -Be 'FAIL'
+    $step.error.message | Should -Match 'Access denied'
+    $step.error.response | Should -Match 'req-Get-ManagementScope'
+    $step.error.errorId | Should -Not -BeNullOrEmpty
+    $step.error.stack | Should -Not -BeNullOrEmpty
+    (Get-Step $r.Report 'RejectDirectSend').status | Should -Be 'CHANGED'
+    (Get-Step $r.Report 'Inbox rules').status | Should -Be 'OK'
+  }
+
+  It 'stops when Exchange and Graph are signed in to different tenants' {
+    $null = New-FakeTenant -ExchangeTenantId '99999999-9999-9999-9999-999999999999'
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    $r.Report.outcome | Should -Be 'aborted'
+    @($r.Report.steps | Where-Object { $_.step -eq 'Sign in to Exchange Online' }).Count | Should -Be 1
+    (Get-Step $r.Report 'Sign in to Exchange Online').detail | Should -Match '99999999-9999-9999-9999-999999999999'
+    $global:FakeTenant.Calls | Should -Not -Contain 'New-Mailbox'
+  }
+
+  It 'warns while the scoped permission is still propagating' {
+    $null = New-FakeTenant -PropagationPending
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 0
+    $r.Report.scopeTests.own | Should -BeFalse
+    (Get-Step $r.Report 'Scope: Halley mailbox').status | Should -Be 'WARN'
+  }
+
+  It 'reports Full Access, inbox rules, duplicate app names and a non-shared mailbox' {
+    $null = New-FakeTenant -Mailboxes @('office@church.org', 'halley@church.org')
+    $null = New-MgApplication -DisplayName 'Halley Mail' -SignInAudience 'AzureADMyOrg'
+    $null = New-MgApplication -DisplayName 'Halley Mail' -SignInAudience 'AzureADMyOrg'
+    $global:FakeTenant.MailboxPermissions['halley@church.org'] = @('linda@church.org')
+    $global:FakeTenant.InboxRules['halley@church.org'] = @('Move newsletters')
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Mailbox type').status | Should -Be 'WARN'
+    (Get-Step $r.Report 'App registration').detail | Should -Match '2 apps are named'
+    @($r.Report.fullAccess) | Should -Be @('linda@church.org')
+    $r.Report.inboxRules[0].name | Should -Be 'Move newsletters'
+    (Get-Step $r.Report 'Full Access').status | Should -Be 'WARN'
+    (Get-Step $r.Report 'Inbox rules').status | Should -Be 'WARN'
+  }
+
+  It 'asks before turning on RejectDirectSend and respects no' {
+    $r = Invoke-Setup @{ Yes = $false }
+    Should -Invoke Read-Host -Times 1 -Exactly
+    (Get-Step $r.Report 'RejectDirectSend').detail | Should -Be 'Left off'
+    $global:FakeTenant.RejectDirectSend | Should -BeFalse
+    $r.Report.rejectDirectSend | Should -BeFalse
+  }
+
+  It 'skips RejectDirectSend on request' {
+    $r = Invoke-Setup @{ SkipRejectDirectSend = $true }
+    (Get-Step $r.Report 'RejectDirectSend').detail | Should -Be 'Skipped by request'
+    $global:FakeTenant.Calls | Should -Not -Contain 'Set-OrganizationConfig'
+  }
+
+  It 'warns and carries on when the certificate file is missing' {
+    $r = Invoke-Setup @{ CertificatePath = (Join-Path $TestDrive 'nope.cer') }
+    $r.ExitCode | Should -Be 0
+    (Get-Step $r.Report 'Certificate').status | Should -Be 'WARN'
+    @($r.Report.appCertificates).Count | Should -Be 0
+    (Get-Step $r.Report 'Application Mail.Send').status | Should -Be 'CHANGED'
+  }
+}

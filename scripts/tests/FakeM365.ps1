@@ -1,0 +1,326 @@
+<#
+  A stateful fake of the Microsoft 365 surface setup-mail.ps1 uses: Microsoft Graph PowerShell
+  (Microsoft.Graph.Applications / Identity.DirectoryManagement) and Exchange Online PowerShell.
+
+  The fakes are global functions, which take precedence over any real cmdlets of the same name.
+  Each one:
+    - accepts the same parameters the real cmdlet does (for the parameters the script uses),
+    - honours -ErrorAction like a real cmdlet (not-found is a non-terminating error), and
+    - returns objects with the real property names and types (byte[] CustomKeyIdentifier,
+      DateTime EndDateTime, RecipientTypeDetails, ExternalDirectoryObjectId, ...).
+  Behaviour that matters to the script is modelled, not stubbed:
+    - Update-MgApplication replaces KeyCredentials. Entries without key bytes are kept only if their
+      KeyId matches an existing credential (GET never returns key bytes). Graph derives
+      customKeyIdentifier (the SHA-1 thumbprint) and the dates from the certificate.
+    - New-ManagementRoleAssignment -App needs the app registered with Exchange (New-ServicePrincipal)
+      and the custom scope to exist.
+    - Test-ServicePrincipalAuthorization evaluates each assignment's scope filter against the
+      resource's ExternalDirectoryObjectId; an unscoped assignment covers every mailbox.
+  Failures can be injected per command (Fail) and look like the services' errors: the exception
+  message plus ErrorDetails holding the response with request-id / client-request-id.
+
+  The assumptions about the real services are stated above; the first real run's report confirms
+  or corrects them.
+#>
+
+$global:FakeGraphAppId = '00000003-0000-0000-c000-000000000000'
+
+function New-FakeTenant {
+  param(
+    [string]$TenantId = '11111111-2222-3333-4444-555555555555',
+    [string]$Account = 'admin@church.org',
+    [string]$ExchangeTenantId,
+    [string[]]$Mailboxes = @('office@church.org', 'pastor@church.org'),
+    [switch]$PropagationPending
+  )
+  $mailboxes = [ordered]@{}
+  $i = 0
+  foreach ($m in $Mailboxes) {
+    $i++
+    $mailboxes[$m] = [pscustomobject]@{
+      PrimarySmtpAddress = $m
+      DisplayName = $m.Split('@')[0]
+      RecipientTypeDetails = 'UserMailbox'
+      ExternalDirectoryObjectId = ('aaaaaaaa-0000-0000-0000-{0:D12}' -f $i)
+    }
+  }
+  $graphRoles = @(
+    @{ Value = 'Mail.Read'; Id = 'role-0001' },
+    @{ Value = 'Mail.ReadWrite'; Id = 'role-0002' },
+    @{ Value = 'Mail.Send'; Id = 'role-0003' },
+    @{ Value = 'MailboxSettings.Read'; Id = 'role-0004' },
+    @{ Value = 'User.Read.All'; Id = 'role-0005' }
+  ) | ForEach-Object { [pscustomobject]@{ Value = $_.Value; Id = $_.Id; DisplayName = $_.Value; AllowedMemberTypes = @('Application') } }
+  $global:FakeTenant = [ordered]@{
+    TenantId = $TenantId
+    ExchangeTenantId = if ($ExchangeTenantId) { $ExchangeTenantId } else { $TenantId }
+    Account = $Account
+    Mailboxes = $mailboxes
+    Applications = [System.Collections.Generic.List[object]]::new()
+    ServicePrincipals = [System.Collections.Generic.List[object]]::new()
+    GraphServicePrincipal = [pscustomobject]@{ Id = 'sp-graph'; AppId = $global:FakeGraphAppId; DisplayName = 'Microsoft Graph'; AppRoles = $graphRoles }
+    AppRoleAssignments = [System.Collections.Generic.List[object]]::new()
+    Owners = @{}
+    ExchangeServicePrincipals = [System.Collections.Generic.List[object]]::new()
+    Scopes = [ordered]@{}
+    RoleAssignments = [System.Collections.Generic.List[object]]::new()
+    RejectDirectSend = $false
+    MailboxPermissions = @{}
+    InboxRules = @{}
+    PropagationPending = [bool]$PropagationPending
+    Fail = @{}
+    Calls = [System.Collections.Generic.List[string]]::new()
+    Seq = 0
+  }
+  return $global:FakeTenant
+}
+
+function global:Next-Id([string]$prefix) {
+  $global:FakeTenant.Seq++
+  return ('{0}-{1:D4}-0000-0000-000000000000' -f $prefix, $global:FakeTenant.Seq)
+}
+
+function global:Fake-Error([string]$message, [string]$errorId, [string]$category = 'NotSpecified', [object]$target = $null, [hashtable]$response = $null) {
+  $ex = [System.Exception]::new($message)
+  $rec = [System.Management.Automation.ErrorRecord]::new($ex, $errorId, [System.Management.Automation.ErrorCategory]::$category, $target)
+  if ($response) {
+    $body = [ordered]@{ error = [ordered]@{ code = $errorId; message = $message; innerError = [ordered]@{ 'request-id' = $response.requestId; 'client-request-id' = $response.clientRequestId; date = '2026-11-30T10:00:00' } } }
+    $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new(($body | ConvertTo-Json -Depth 5 -Compress))
+  }
+  return $rec
+}
+
+<# Records the call; throws the injected failure for this command, if any. #>
+function global:Enter-Fake([System.Management.Automation.PSCmdlet]$cmdlet, [string]$name) {
+  $global:FakeTenant.Calls.Add($name)
+  $f = $global:FakeTenant.Fail[$name]
+  if ($f) {
+    $cmdlet.ThrowTerminatingError((Fake-Error $f.Message $f.ErrorId $f.Category $null @{ requestId = 'req-' + $name; clientRequestId = 'corr-' + $name }))
+  }
+}
+
+# --- Sessions ---------------------------------------------------------------------------------------
+function global:Connect-MgGraph {
+  [CmdletBinding()] param([string[]]$Scopes, [switch]$NoWelcome)
+  Enter-Fake $PSCmdlet 'Connect-MgGraph'
+  $global:FakeTenant.GraphScopes = $Scopes
+  $global:FakeTenant.GraphConnected = $true
+}
+function global:Get-MgContext {
+  [CmdletBinding()] param()
+  if (-not $global:FakeTenant.GraphConnected) { return $null }
+  [pscustomobject]@{ Account = $global:FakeTenant.Account; TenantId = $global:FakeTenant.TenantId; Scopes = $global:FakeTenant.GraphScopes; Environment = 'Global'; AuthType = 'Delegated' }
+}
+function global:Connect-ExchangeOnline {
+  [CmdletBinding()] param([switch]$ShowBanner)
+  Enter-Fake $PSCmdlet 'Connect-ExchangeOnline'
+  $global:FakeTenant.ExoConnected = $true
+}
+function global:Get-ConnectionInformation {
+  [CmdletBinding()] param()
+  if (-not $global:FakeTenant.ExoConnected) { return }
+  [pscustomobject]@{ UserPrincipalName = $global:FakeTenant.Account; TenantID = [guid]$global:FakeTenant.ExchangeTenantId; ModuleVersion = '3.5.1'; ConnectionUri = 'https://outlook.office365.com'; State = 'Connected' }
+}
+
+# --- Exchange: mailboxes --------------------------------------------------------------------------
+function global:Get-EXOMailbox {
+  [CmdletBinding()] param([Parameter(Position = 0)][string]$Identity)
+  Enter-Fake $PSCmdlet 'Get-EXOMailbox'
+  $m = $global:FakeTenant.Mailboxes[$Identity.ToLowerInvariant()]
+  if (-not $m) {
+    $PSCmdlet.WriteError((Fake-Error "The specified mailbox Identity:$Identity doesn't exist." 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity))
+    return
+  }
+  $m
+}
+function global:New-Mailbox {
+  [CmdletBinding()] param([switch]$Shared, [string]$Name, [string]$DisplayName, [string]$PrimarySmtpAddress)
+  Enter-Fake $PSCmdlet 'New-Mailbox'
+  $addr = $PrimarySmtpAddress.ToLowerInvariant()
+  if ($global:FakeTenant.Mailboxes.Contains($addr)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The proxy address SMTP:$addr is already being used." 'ProxyAddressExistsException' 'InvalidOperation')) }
+  $m = [pscustomobject]@{ PrimarySmtpAddress = $addr; DisplayName = $DisplayName; RecipientTypeDetails = $(if ($Shared) { 'SharedMailbox' } else { 'UserMailbox' }); ExternalDirectoryObjectId = (Next-Id 'bbbbbbbb') }
+  $global:FakeTenant.Mailboxes[$addr] = $m
+  $m
+}
+function global:Get-MailboxPermission {
+  [CmdletBinding()] param([Parameter(Position = 0)][string]$Identity)
+  Enter-Fake $PSCmdlet 'Get-MailboxPermission'
+  [pscustomobject]@{ User = 'NT AUTHORITY\SELF'; AccessRights = @('FullAccess', 'ReadPermission'); IsInherited = $false; Deny = $false }
+  foreach ($u in @($global:FakeTenant.MailboxPermissions[$Identity])) { if ($u) { [pscustomobject]@{ User = $u; AccessRights = @('FullAccess'); IsInherited = $false; Deny = $false } } }
+}
+function global:Get-InboxRule {
+  [CmdletBinding()] param([string]$Mailbox)
+  Enter-Fake $PSCmdlet 'Get-InboxRule'
+  foreach ($r in @($global:FakeTenant.InboxRules[$Mailbox])) { if ($r) { [pscustomobject]@{ Name = $r; Enabled = $true; Description = "If the message: ... Take the following actions: Move the message to folder '$r'" } } }
+}
+function global:Get-OrganizationConfig {
+  [CmdletBinding()] param()
+  Enter-Fake $PSCmdlet 'Get-OrganizationConfig'
+  [pscustomobject]@{ Name = 'church.onmicrosoft.com'; RejectDirectSend = $global:FakeTenant.RejectDirectSend }
+}
+function global:Set-OrganizationConfig {
+  [CmdletBinding()] param([bool]$RejectDirectSend)
+  Enter-Fake $PSCmdlet 'Set-OrganizationConfig'
+  $global:FakeTenant.RejectDirectSend = $RejectDirectSend
+}
+
+# --- Graph: applications --------------------------------------------------------------------------
+function global:Parse-Filter([string]$filter) {
+  if ($filter -match "^(\w+) eq '((?:[^']|'')*)'$") { return @{ Field = $Matches[1]; Value = $Matches[2].Replace("''", "'") } }
+  throw "Fake Graph: unsupported filter: $filter"
+}
+function global:Get-MgApplication {
+  [CmdletBinding()] param([string]$Filter, [switch]$All, [string]$ApplicationId)
+  Enter-Fake $PSCmdlet 'Get-MgApplication'
+  if ($ApplicationId) {
+    $a = $global:FakeTenant.Applications | Where-Object { $_.Id -eq $ApplicationId }
+    if (-not $a) { $PSCmdlet.ThrowTerminatingError((Fake-Error "Resource '$ApplicationId' does not exist or one of its queried reference-property objects are not present." 'Request_ResourceNotFound' 'ObjectNotFound' $null @{ requestId = 'req-app'; clientRequestId = 'corr-app' })) }
+    return $a
+  }
+  $f = Parse-Filter $Filter
+  $global:FakeTenant.Applications | Where-Object { $_.($f.Field) -eq $f.Value }
+}
+function global:New-MgApplication {
+  [CmdletBinding()] param([string]$DisplayName, [string]$SignInAudience)
+  Enter-Fake $PSCmdlet 'New-MgApplication'
+  $a = [pscustomobject]@{ Id = (Next-Id 'app0bjct'); AppId = (Next-Id 'c11e0000'); DisplayName = $DisplayName; SignInAudience = $SignInAudience; KeyCredentials = @() }
+  $global:FakeTenant.Applications.Add($a)
+  $a
+}
+function global:Update-MgApplication {
+  [CmdletBinding()] param([string]$ApplicationId, [object[]]$KeyCredentials)
+  Enter-Fake $PSCmdlet 'Update-MgApplication'
+  $a = $global:FakeTenant.Applications | Where-Object { $_.Id -eq $ApplicationId }
+  if (-not $a) { $PSCmdlet.ThrowTerminatingError((Fake-Error "Resource '$ApplicationId' does not exist." 'Request_ResourceNotFound' 'ObjectNotFound')) }
+  $new = foreach ($k in $KeyCredentials) {
+    if ($k.Key) {
+      $c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$k.Key)
+      [pscustomobject]@{ KeyId = [guid]::NewGuid().ToString(); CustomKeyIdentifier = $c.GetCertHash(); DisplayName = $k.DisplayName; Type = $k.Type; Usage = $k.Usage; Key = $null; StartDateTime = $c.NotBefore.ToUniversalTime(); EndDateTime = $c.NotAfter.ToUniversalTime() }
+    } else {
+      $old = $a.KeyCredentials | Where-Object { $_.KeyId -eq $k.KeyId }
+      if (-not $old) { $PSCmdlet.ThrowTerminatingError((Fake-Error 'Key credential key is invalid or missing.' 'KeyCredentialsInvalidKey' 'InvalidArgument' $null @{ requestId = 'req-upd'; clientRequestId = 'corr-upd' })) }
+      $old
+    }
+  }
+  $a.KeyCredentials = @($new)
+}
+function global:Get-MgApplicationOwner {
+  [CmdletBinding()] param([string]$ApplicationId)
+  Enter-Fake $PSCmdlet 'Get-MgApplicationOwner'
+  foreach ($o in @($global:FakeTenant.Owners[$ApplicationId])) { if ($o) { [pscustomobject]@{ Id = $o } } }
+}
+function global:Get-MgServicePrincipal {
+  [CmdletBinding()] param([string]$Filter)
+  Enter-Fake $PSCmdlet 'Get-MgServicePrincipal'
+  $f = Parse-Filter $Filter
+  if ($f.Field -eq 'appId' -and $f.Value -eq $global:FakeGraphAppId) { return $global:FakeTenant.GraphServicePrincipal }
+  $global:FakeTenant.ServicePrincipals | Where-Object { $_.($f.Field) -eq $f.Value }
+}
+function global:New-MgServicePrincipal {
+  [CmdletBinding()] param([string]$AppId)
+  Enter-Fake $PSCmdlet 'New-MgServicePrincipal'
+  if (-not ($global:FakeTenant.Applications | Where-Object { $_.AppId -eq $AppId })) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The appId '$AppId' of the service principal does not reference a valid application object." 'Request_BadRequest' 'InvalidArgument')) }
+  $sp = [pscustomobject]@{ Id = (Next-Id '5e7a1ce0'); AppId = $AppId }
+  $global:FakeTenant.ServicePrincipals.Add($sp)
+  $sp
+}
+function global:Get-MgServicePrincipalAppRoleAssignment {
+  [CmdletBinding()] param([string]$ServicePrincipalId)
+  Enter-Fake $PSCmdlet 'Get-MgServicePrincipalAppRoleAssignment'
+  $global:FakeTenant.AppRoleAssignments | Where-Object { $_.PrincipalId -eq $ServicePrincipalId }
+}
+
+# --- Exchange: RBAC for Applications --------------------------------------------------------------
+function global:Get-ServicePrincipal {
+  [CmdletBinding()] param([string]$Identity)
+  Enter-Fake $PSCmdlet 'Get-ServicePrincipal'
+  $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $Identity -or $_.ObjectId -eq $Identity }
+  if (-not $sp) { $PSCmdlet.WriteError((Fake-Error "The operation couldn't be performed because object '$Identity' couldn't be found." 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity)); return }
+  $sp
+}
+function global:New-ServicePrincipal {
+  [CmdletBinding()] param([string]$AppId, [string]$ObjectId, [string]$DisplayName)
+  Enter-Fake $PSCmdlet 'New-ServicePrincipal'
+  if (-not ($global:FakeTenant.ServicePrincipals | Where-Object { $_.Id -eq $ObjectId -and $_.AppId -eq $AppId })) {
+    $PSCmdlet.ThrowTerminatingError((Fake-Error "The service principal with ObjectId $ObjectId and AppId $AppId was not found in Microsoft Entra ID." 'ADOperationException' 'ObjectNotFound'))
+  }
+  $sp = [pscustomobject]@{ AppId = $AppId; ObjectId = $ObjectId; DisplayName = $DisplayName; Identity = $ObjectId }
+  $global:FakeTenant.ExchangeServicePrincipals.Add($sp)
+  $sp
+}
+function global:Get-ManagementScope {
+  [CmdletBinding()] param([string]$Identity)
+  Enter-Fake $PSCmdlet 'Get-ManagementScope'
+  $s = $global:FakeTenant.Scopes[$Identity]
+  if (-not $s) { $PSCmdlet.WriteError((Fake-Error "The operation couldn't be performed because object '$Identity' couldn't be found." 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity)); return }
+  $s
+}
+function global:New-ManagementScope {
+  [CmdletBinding()] param([string]$Name, [string]$RecipientRestrictionFilter)
+  Enter-Fake $PSCmdlet 'New-ManagementScope'
+  if ($global:FakeTenant.Scopes.Contains($Name)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The management scope '$Name' already exists." 'ADObjectAlreadyExistsException' 'ResourceExists')) }
+  $s = [pscustomobject]@{ Name = $Name; RecipientFilter = $RecipientRestrictionFilter; ScopeRestrictionType = 'RecipientScope' }
+  $global:FakeTenant.Scopes[$Name] = $s
+  $s
+}
+function global:Set-ManagementScope {
+  [CmdletBinding()] param([string]$Identity, [string]$RecipientRestrictionFilter)
+  Enter-Fake $PSCmdlet 'Set-ManagementScope'
+  $global:FakeTenant.Scopes[$Identity].RecipientFilter = $RecipientRestrictionFilter
+}
+function global:Get-ManagementRoleAssignment {
+  [CmdletBinding()] param([string]$Role)
+  Enter-Fake $PSCmdlet 'Get-ManagementRoleAssignment'
+  $global:FakeTenant.RoleAssignments | Where-Object { -not $Role -or $_.Role -eq $Role }
+}
+function global:New-ManagementRoleAssignment {
+  [CmdletBinding()] param([string]$App, [string]$Role, [string]$CustomResourceScope)
+  Enter-Fake $PSCmdlet 'New-ManagementRoleAssignment'
+  $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $App -or $_.ObjectId -eq $App }
+  if (-not $sp) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The service principal '$App' wasn't found. Run New-ServicePrincipal first." 'ManagementObjectNotFoundException' 'ObjectNotFound')) }
+  if ($CustomResourceScope -and -not $global:FakeTenant.Scopes.Contains($CustomResourceScope)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The management scope '$CustomResourceScope' couldn't be found." 'ManagementObjectNotFoundException' 'ObjectNotFound')) }
+  $a = [pscustomobject]@{ Name = "$Role-$($sp.ObjectId)"; Role = $Role; RoleAssignee = $sp.ObjectId; RoleAssigneeName = $sp.ObjectId; RoleAssigneeType = 'ServicePrincipal'; CustomResourceScope = $CustomResourceScope; RecipientWriteScope = $(if ($CustomResourceScope) { 'CustomRecipientScope' } else { 'Organization' }); Enabled = $true }
+  $global:FakeTenant.RoleAssignments.Add($a)
+  $a
+}
+function global:Test-ServicePrincipalAuthorization {
+  [CmdletBinding()] param([string]$Identity, [string]$Resource)
+  Enter-Fake $PSCmdlet 'Test-ServicePrincipalAuthorization'
+  $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $Identity -or $_.ObjectId -eq $Identity }
+  if (-not $sp) { return }
+  $mbx = $global:FakeTenant.Mailboxes[$Resource.ToLowerInvariant()]
+  foreach ($a in ($global:FakeTenant.RoleAssignments | Where-Object { $_.RoleAssignee -eq $sp.ObjectId })) {
+    $inScope = $false
+    if (-not $a.CustomResourceScope) { $inScope = [bool]$mbx }
+    elseif (-not $global:FakeTenant.PropagationPending -and $mbx) {
+      $filter = $global:FakeTenant.Scopes[$a.CustomResourceScope].RecipientFilter
+      if ($filter -match "ExternalDirectoryObjectId -eq '([^']+)'") { $inScope = $Matches[1] -eq $mbx.ExternalDirectoryObjectId }
+    }
+    [pscustomobject]@{ RoleName = $a.Role; GrantedPermissions = $a.Role.Replace('Application ', ''); AllowedResourceScope = $(if ($a.CustomResourceScope) { $a.CustomResourceScope } else { 'Organization' }); ScopeType = $a.RecipientWriteScope; InScope = $inScope }
+  }
+}
+
+# --- Test helpers -----------------------------------------------------------------------------------
+<# Pre-creates what an earlier, complete run would have left behind. #>
+function Add-FakeHalleySetup {
+  param([string]$Mailbox = 'halley@church.org', [string]$AppName = 'Halley Mail', [byte[]]$CertBytes)
+  $t = $global:FakeTenant
+  $null = New-Mailbox -Shared -Name 'Halley' -DisplayName 'Halley' -PrimarySmtpAddress $Mailbox
+  $app = New-MgApplication -DisplayName $AppName -SignInAudience 'AzureADMyOrg'
+  $sp = New-MgServicePrincipal -AppId $app.AppId
+  if ($CertBytes) { Update-MgApplication -ApplicationId $app.Id -KeyCredentials @(@{ Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $CertBytes; DisplayName = 'Halley' }) }
+  $null = New-ServicePrincipal -AppId $app.AppId -ObjectId $sp.Id -DisplayName $AppName
+  $null = New-ManagementScope -Name 'Halley mailbox only' -RecipientRestrictionFilter "ExternalDirectoryObjectId -eq '$($t.Mailboxes[$Mailbox].ExternalDirectoryObjectId)'"
+  foreach ($r in 'Application Mail.ReadWrite', 'Application Mail.Send') { $null = New-ManagementRoleAssignment -App $app.AppId -Role $r -CustomResourceScope 'Halley mailbox only' }
+  $t.Calls.Clear()
+  return [pscustomobject]@{ App = $app; ServicePrincipal = $sp }
+}
+
+function New-TestCertificate([string]$Path, [int]$Days = 730) {
+  $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+  $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Halley Mail', $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+  $cert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-5), [DateTimeOffset]::UtcNow.AddDays($Days))
+  $bytes = $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert)
+  [System.IO.File]::WriteAllBytes($Path, $bytes)
+  return [pscustomobject]@{ Path = $Path; Thumbprint = $cert.Thumbprint; Bytes = $bytes }
+}
