@@ -720,6 +720,7 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
               digestHourUtc: form.digestHourUtc,
               weeklyRecipientUserIds: form.weeklyRecipientUserIds,
               standingInstructions: form.standingInstructions,
+              timeZone: form.timeZone.trim(),
               transcriptionUrl: form.transcriptionUrl,
               transcriptionModel: form.transcriptionModel,
             }),
@@ -741,6 +742,10 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
           <input id="em-digest" type="number" min={0} max={23} className={input} value={form.digestHourUtc} onChange={(e) => set('digestHourUtc', Number(e.target.value))} />
         </label>
       </div>
+      <label className="block text-xs font-medium text-stone-600" htmlFor="em-tz">
+        Church time zone (for email times Halley reads; empty uses the server's: {status.effectiveTimeZone})
+        <input id="em-tz" className={`${input} max-w-xs`} value={form.timeZone ?? ''} onChange={(e) => set('timeZone', e.target.value)} placeholder="America/Los_Angeles" />
+      </label>
       <label className="block text-xs font-medium text-stone-600" htmlFor="em-standing">
         Standing instructions for email requests (optional, leave empty for none)
         <textarea

@@ -16,7 +16,6 @@ import type { SessionRecord } from '../db.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 import {
-  formatEmailBlock,
   prepareAttachments,
   transcribeAudio,
   quotedSenders,
@@ -31,6 +30,7 @@ import { FixturesMailDriver, GraphMailDriver, MailDriverError, type DriverCallEv
 import { COURTESY, Mailer, cleanSubject, statusEmail, type Recipient } from './mailer.js';
 import { parseMail, type ParsedMail } from './mime.js';
 import { splitEmailBody } from './split.js';
+import { formatEmailThread, isValidTimeZone, type ThreadItem } from './thread-format.js';
 import { analyzeSetupReport, parseSetupReport, type SetupCheck, type SetupReport } from './setup-report.js';
 import { EmailStore, type EmailEventKind, type EmailEventLevel, type EmailEventRow, type InboundEmailRow } from './store.js';
 
@@ -54,6 +54,8 @@ export interface EmailSettings {
   digestHourUtc: number;
   /** Admin-written standing instructions added to every email request (empty = none). */
   standingInstructions: string;
+  /** IANA time zone for times shown to the agent (empty: the server's zone). */
+  timeZone: string;
   /** OpenAI-compatible transcription endpoint for voice memos (empty = off). Key: HALLEY_TRANSCRIBE_API_KEY. */
   transcriptionUrl: string;
   transcriptionModel: string;
@@ -73,6 +75,7 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   orgMonthlyBudgetUsd: 0,
   digestHourUtc: 13,
   standingInstructions: '',
+  timeZone: '',
   transcriptionUrl: '',
   transcriptionModel: 'whisper-1',
 };
@@ -106,6 +109,7 @@ export interface EmailStatus {
   selfTest: { ok: boolean; detail: string; at: string } | null;
   alertRecipients: Array<{ id: string; email: string; name: string }>;
   staffEditors: Array<{ id: string; email: string; name: string; isAdmin: boolean }>;
+  effectiveTimeZone: string;
   warnings: string[];
 }
 
@@ -780,18 +784,38 @@ export class EmailService {
     await this.sendStatus(session, outcome, skipped, recipients, mail);
   }
 
+  /** The church's time zone: the setting, else the server's. */
+  timeZone(): string {
+    const configured = this.settings().timeZone;
+    if (configured && isValidTimeZone(configured)) return configured;
+    return process.env.TZ && isValidTimeZone(process.env.TZ) ? process.env.TZ : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  }
+
+  /** "staff editor", "editor" or "outside sender" for an address. */
+  private roleOf(address: string | null | undefined): string {
+    const match = address ? this.store.findUserByAddress(address) : null;
+    const user = match ? this.ctx.db.getUserById(match.userId) : null;
+    if (!user) return 'outside sender';
+    return user.isAdmin || user.isStaffEditor ? 'staff editor' : 'editor';
+  }
+
+  private personWithRole(user: UserDto): string {
+    return `${user.name} (${user.isAdmin || user.isStaffEditor ? 'staff editor' : 'editor'})`;
+  }
+
   private async runTurn(
     session: SessionRecord,
     items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean }>,
     marker: string,
+    opts: { approvedBy?: string | null } = {},
   ): Promise<{ outcome: TurnOutcome; skipped: SkippedFile[] }> {
     const skipped: SkippedFile[] = [];
     try {
       const ep = await this.ctx.driver.ensureRunning(session);
       const s = this.settings();
       const staged = [];
-      const blocks: string[] = [];
-      for (const [i, it] of items.entries()) {
+      const threadItems: ThreadItem[] = [];
+      for (const it of items) {
         const prep = await prepareAttachments(it.mail);
         skipped.push(...prep.skipped);
         const res = await stageFiles({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, prep.files);
@@ -809,9 +833,17 @@ export class EmailService {
           if (text) voiceMemos.push({ filename: a.filename, text });
           else skipped.push({ filename: a.filename, reason: 'audio' });
         }
-        blocks.push(formatEmailBlock({ ...it, voiceMemos, standingInstructions: i === 0 ? s.standingInstructions : '', staged: res.linked, droppedInline: prep.droppedInline }));
+        const approver = it.forwardedBy ? it.forwardedBy.replace(/\s*<[^>]*>\s*$/, '') : null;
+        threadItems.push({
+          mail: it.mail,
+          role: approver ? `outside sender, approved by ${approver}` : this.roleOf(it.mail.from?.address),
+          unverified: it.unverified,
+          staged: res.linked,
+          droppedInline: prep.droppedInline,
+          voiceMemos,
+        });
       }
-      const text = blocks.join('\n\n');
+      const text = formatEmailThread(threadItems, { ref: marker, mailbox: s.mailbox, timeZone: this.timeZone(), approvedBy: opts.approvedBy ?? null, standingInstructions: s.standingInstructions });
       this.ctx.db.touchSessionActivity(session.id);
       const outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
         text,
@@ -971,7 +1003,7 @@ export class EmailService {
     const tagged = items.map((it, i) => (i === 0 ? { ...it, ref: marker } : it));
     this.track(
       (async () => {
-        const { outcome, skipped } = await this.runTurn(target, tagged, marker);
+        const { outcome, skipped } = await this.runTurn(target, tagged, marker, { approvedBy: this.personWithRole(reviewer) });
         const reviewerRecipient: Recipient = { address: reviewer.email, name: reviewer.name, userId: reviewer.id };
         await this.sendStatus(target, outcome, skipped, [reviewerRecipient], last);
       })(),
@@ -1045,6 +1077,7 @@ export class EmailService {
           fresh,
           [{ mail, ref: marker, forwardedBy: fromUser ? null : `${claimer.name} <${claimer.email}>`, unverified: row.spoof === 1 || row.authenticated === 0 }],
           marker,
+          { approvedBy: this.personWithRole(claimer) },
         );
         const recips: Recipient[] = [{ address: claimer.email, name: claimer.name, userId: claimer.id }];
         await this.sendStatus(fresh, outcome, skipped, recips, null);
@@ -1622,6 +1655,7 @@ export class EmailService {
       selfTest: this.store.getJson<{ ok: boolean; detail: string; at: string } | null>('email_selftest_result', null),
       alertRecipients: admins.map((a) => ({ id: a.id, email: a.email, name: a.name })),
       staffEditors: staff.map((u) => ({ id: u.id, email: u.email, name: u.name, isAdmin: u.isAdmin })),
+      effectiveTimeZone: this.timeZone(),
       warnings,
     };
   }

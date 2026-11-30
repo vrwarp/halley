@@ -26,8 +26,8 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     await run();
     expect(transcribed).toHaveLength(1);
     const p = runner.prompts[1]!.text;
-    expect(p).toContain('Request, voice memo memo.m4a (transcript):\nAdd the grief group, Tuesdays at 7');
-    expect(p.startsWith("Standing instructions for email requests (from the church's Halley admin):\nBulletins replace public/bulletin.pdf.")).toBe(true);
+    expect(p).toContain('(voice memo memo.m4a, transcript:)\nAdd the grief group, Tuesdays at 7');
+    expect(p.startsWith(`<standing_instructions from="the church's Halley admin">\nBulletins replace public/bulletin.pdf.\n</standing_instructions>`)).toBe(true);
     sent = await mail.sent();
     expect(sent.at(-1)!.text).not.toContain("Couldn't use voice memo");
   });

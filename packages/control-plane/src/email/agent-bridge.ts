@@ -10,8 +10,6 @@ import { splitEmailBody } from './split.js';
 
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 export const MAX_ATTACHMENT_BYTES_PER_MESSAGE = 20 * 1024 * 1024;
-/** Whole emails pass through; this only guards against pathological sizes. */
-const MAX_BLOCK_CHARS = 100_000;
 
 const ALLOWED_IMAGE = /^image\/(png|jpe?g|gif|webp|heic|heif|avif)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|avif)$/i;
@@ -142,23 +140,6 @@ async function convertHeic(att: MailAttachment): Promise<{ filename: string; con
   }
 }
 
-export interface EmailBlockSource {
-  mail: ParsedMail;
-  /** Transcripts of voice memos attached by the sender (their own words). */
-  voiceMemos?: Array<{ filename: string; text: string }>;
-  /** Admin-written standing instructions for email requests (empty by default). */
-  standingInstructions?: string;
-  /** Who is passing the message to the agent when it isn't the sender (claimed outsider mail). */
-  forwardedBy?: string | null;
-  /** Label for an unverified sender. */
-  unverified?: boolean;
-  ref: string;
-  /** Files staged from this email: inline-image placeholders in the text are linked to them. */
-  staged?: StagedEmailFile[];
-  /** Small inline images that were left out. */
-  droppedInline?: Array<{ filename: string; contentId: string | null }>;
-}
-
 const normCid = (cid: string) => cid.trim().replace(/^<|>$/g, '').toLowerCase();
 
 /**
@@ -189,40 +170,6 @@ export function linkInlineImages(text: string, staged: StagedEmailFile[], droppe
     .replace(/<([^<>\s@/]+\.(?:jpe?g|png|gif|heic|heif|webp))>/gi, (m, name: string) => lookup(null, name) ?? m);
 }
 
-
-/** Formats one email as the [Email] block the email skill describes. */
-export function formatEmailBlock(src: EmailBlockSource): string {
-  const m = src.mail;
-  const from = m.from ? (m.from.name ? `${m.from.name} <${m.from.address}>` : m.from.address) : 'unknown sender';
-  const body = linkInlineImages(m.text, src.staged ?? [], src.droppedInline ?? []);
-  const split = splitEmailBody(body, { subject: m.subject });
-  const lines: string[] = [];
-  if (src.forwardedBy) lines.push(`Forwarded by ${src.forwardedBy} from ${from}${src.unverified ? ' (sender not verified)' : ''}:`);
-  lines.push(`[Email ref=${src.ref}] from ${from} · subject "${m.subject || '(no subject)'}"${m.date ? ` · sent ${m.date.toUTCString()}` : ''}`);
-  lines.push('Request:');
-  lines.push(split.request || (src.voiceMemos?.length ? '(see voice memo)' : '(no text of their own)'));
-  for (const v of src.voiceMemos ?? []) {
-    lines.push('');
-    lines.push(`Request, voice memo ${v.filename} (transcript):`);
-    lines.push(v.text);
-  }
-  for (const e of split.earlier) {
-    lines.push('');
-    lines.push(`${e.kind === 'forwarded' ? 'Forwarded' : 'Quoted'}${e.attribution ? ` (${e.attribution})` : ''}:`);
-    lines.push(e.text);
-  }
-  for (const inner of m.attachedMessages) {
-    const innerFrom = inner.from ? inner.from.address : 'unknown sender';
-    lines.push('');
-    lines.push(`Forwarded (attached email from ${innerFrom}, subject "${inner.subject}"):`);
-    lines.push(inner.text);
-  }
-  lines.push('[/Email]');
-  if (src.standingInstructions?.trim()) lines.unshift(`Standing instructions for email requests (from the church's Halley admin):\n${src.standingInstructions.trim()}\n`);
-  let text = lines.join('\n');
-  if (text.length > MAX_BLOCK_CHARS) text = `${text.slice(0, MAX_BLOCK_CHARS)}\n…(email truncated)\n[/Email]`;
-  return text;
-}
 
 /** Names of senders whose words are quoted/forwarded inside the email (provenance line). */
 export function quotedSenders(mail: ParsedMail): string[] {
@@ -332,7 +279,7 @@ export async function submitAndWait(
       ignore(err, 'email: polling transcript failed', { runnerUrl }, 'debug');
       continue;
     }
-    const idx = findLastIndex(state.entries, (e) => e.role === 'user' && e.text.includes(`ref=${input.marker}`));
+    const idx = findLastIndex(state.entries, (e) => e.role === 'user' && (e.text.includes(`ref="${input.marker}"`) || e.text.includes(`ref=${input.marker}`)));
     if (idx < 0) continue;
     sawOurEntry = true;
     if (state.live.busy) {

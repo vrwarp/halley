@@ -646,6 +646,8 @@ export interface EmailSettingsDto {
   orgMonthlyBudgetUsd: number;
   digestHourUtc: number;
   standingInstructions: string;
+  /** IANA time zone for times shown to the agent; empty uses the server's. */
+  timeZone: string;
   transcriptionUrl: string;
   transcriptionModel: string;
 }
@@ -674,6 +676,8 @@ export interface EmailStatusDto {
   selfTest: { ok: boolean; detail: string; at: string } | null;
   alertRecipients: Array<{ id: string; email: string; name: string }>;
   staffEditors: Array<{ id: string; email: string; name: string; isAdmin: boolean }>;
+  /** The zone actually used (the setting, else the server's). */
+  effectiveTimeZone: string;
   warnings: string[];
 }
 

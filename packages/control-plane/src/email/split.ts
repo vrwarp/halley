@@ -99,7 +99,11 @@ export function splitEmailBody(text: string, opts: { subject?: string } = {}): S
     const first = rest[0]!.trim();
     let attribution = '';
     let bodyLines = rest;
-    if (FORWARD_MARKERS.some((re) => re.test(first))) bodyLines = rest.slice(1);
+    if (FORWARD_MARKERS.some((re) => re.test(first))) {
+      bodyLines = rest.slice(1);
+      // Apple Mail leaves a blank line between "Begin forwarded message:" and the headers
+      while (bodyLines.length && !bodyLines[0]!.trim()) bodyLines = bodyLines.slice(1);
+    }
     if (ATTRIBUTION.test(bodyLines[0]?.trim() ?? '')) {
       attribution = bodyLines[0]!.trim();
       bodyLines = bodyLines.slice(1);

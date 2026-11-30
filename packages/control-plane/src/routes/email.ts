@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidTimeZone } from '../email/thread-format.js';
 import { canSteerSession } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore } from '../log.js';
@@ -24,6 +25,7 @@ const SettingsPatchSchema = z
     orgMonthlyBudgetUsd: z.number().min(0).max(100_000),
     digestHourUtc: z.number().int().min(0).max(23),
     standingInstructions: z.string().max(4000),
+    timeZone: z.string().max(64).refine((tz) => tz === '' || isValidTimeZone(tz), 'Not a known time zone (use a name like America/Los_Angeles)'),
     transcriptionUrl: z.string().trim().max(2000).refine((v) => v === '' || /^https?:\/\//.test(v), 'Must be an http(s) URL'),
     transcriptionModel: z.string().trim().max(100),
   })

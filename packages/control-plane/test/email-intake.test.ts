@@ -38,10 +38,11 @@ describe('email intake (fixtures driver)', () => {
     expect(runner.uploads).toEqual(['flyer.png']);
     expect(runner.prompts).toHaveLength(1);
     const prompt = runner.prompts[0]!.text;
-    expect(prompt).toContain('[Email ref=');
-    expect(prompt).toContain('Request:\nPlease put the details below on the Events page.');
+    expect(prompt).toMatch(/^<email_thread ref="/);
+    expect(prompt).toMatch(/<request from="Linda Office \(office@church\.org\)" role="staff editor"(?: sent="[^"]+")? subject="Easter brunch">\nPlease put the details below on the Events page\./);
     expect(prompt).toContain('Brunch is at 10 in the hall'); // whole email passes through
-    expect(prompt).toMatch(/Quoted \(On Mon, Jen/);
+    expect(prompt).toMatch(/<message n="1" from="Jen[^"]*" sent="Mon[^"]*">/);
+    expect(prompt.indexOf('<earlier_messages')).toBeLessThan(prompt.indexOf('<request'));
 
     let sent = await mail.sent();
     const toOffice = sent.find((m) => m.to[0]!.address === 'office@church.org')!;
@@ -90,7 +91,9 @@ describe('email intake (fixtures driver)', () => {
     expect(review.status).toBe(200);
     await cp.email.idle();
     expect(runner.prompts).toHaveLength(2);
-    expect(runner.prompts[1]!.text).toContain('Forwarded by Linda Office <office@church.org> from Jen <jen@gmail.com>:');
+    expect(runner.prompts[1]!.text).toMatch(/^<email_thread ref="[^"]+" approved_by="Linda Office \(staff editor\)">/);
+    expect(runner.prompts[1]!.text).toMatch(/<request n="1 of 2" from="Jen \(jen@gmail\.com\)" role="outside sender, approved by Linda Office"/);
+    expect(runner.prompts[1]!.text).toContain('<note>These 2 emails are in the order they were sent.');
     expect(runner.prompts[1]!.text).toContain('Make it 10:45');
     expect(runner.prompts[1]!.text).not.toContain('thanks everyone');
     expect(cp.email.store.getInbound(pending[2]!.id)!.content_purged_at).toBeTruthy();
@@ -131,7 +134,8 @@ describe('email intake (fixtures driver)', () => {
     const claimed = cp.db.getSession(claimedId)!;
     expect(claimed.owner_user_id).toBe(users.youth.id);
     expect(claimed.requested_by_email).toBe('director@preschool.org');
-    expect(runner.prompts[2]!.text).toContain('Forwarded by Linda Office <office@church.org> from Preschool <director@preschool.org>');
+    expect(runner.prompts[2]!.text).toMatch(/approved_by="Linda Office \(staff editor\)"/);
+    expect(runner.prompts[2]!.text).toMatch(/<request from="Preschool \(director@preschool\.org\)" role="outside sender, approved by Linda Office"/);
 
     // Request history + provenance
     const hist = (await (await cp.app.request(`/api/sessions/${s1.id}/request-history`, { headers: { Cookie: users.youth.cookie } })).json()) as { provenance: string };
