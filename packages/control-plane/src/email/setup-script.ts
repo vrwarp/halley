@@ -200,7 +200,7 @@ try {
   try {
     Connect-ExchangeOnline -ShowBanner:$false
     $conn = Get-ConnectionInformation | Select-Object -First 1
-    if ($conn) { $report.environment.exchangeConnection = [ordered]@{ user = $conn.UserPrincipalName; tenantId = "$($conn.TenantID)"; moduleVersion = "$($conn.ModuleVersion)"; connectionUri = "$($conn.ConnectionUri)" } }
+    if ($conn) { $report.environment.exchangeConnection = [ordered]@{ user = $conn.UserPrincipalName; tenantId = "$($conn.TenantID)"; moduleVersion = "$((Get-Module -ListAvailable ExchangeOnlineManagement | Sort-Object Version -Descending | Select-Object -First 1).Version)"; state = "$($conn.State)"; connectionUri = "$($conn.ConnectionUri)" } }
     if ($conn -and $report.tenantId -and "$($conn.TenantID)" -ne "$($report.tenantId)") {
       Step 'Sign in to Exchange Online' 'FAIL' "Exchange is connected to tenant $($conn.TenantID) but Graph to $($report.tenantId). Sign in with the same account to both."
       throw 'Tenant mismatch between Graph and Exchange sign-ins.'
@@ -343,7 +343,10 @@ try {
     $other = @($otherRows | Where-Object { $_.InScope })
     $report.scopeTests.own = [bool]$own.Count
     $report.scopeTests.canary = [bool]$other.Count
-    if ($own.Count) { Step 'Scope: Halley mailbox' 'OK' 'Allowed' } else { Step 'Scope: Halley mailbox' 'WARN' 'Not yet allowed (changes can take up to 2 hours to apply). Rerun later.' }
+    # Test-ServicePrincipalAuthorization bypasses Exchange's permission cache, so "not in scope" here is a
+    # real misconfiguration, not a delay. Real calls from Halley can still be refused for 30 minutes to
+    # 2 hours while the cache catches up (learn.microsoft.com/exchange/permissions-exo/application-rbac).
+    if ($own.Count) { Step 'Scope: Halley mailbox' 'OK' 'Allowed. Halley itself may be refused for up to 2 hours while Microsoft''s permission cache catches up; Test connection in Halley will show when it works.' } else { Step 'Scope: Halley mailbox' 'FAIL' ('Not allowed. Role assignments found: ' + ((@($ownRows) | ForEach-Object { "$($_.RoleName) scope=$($_.AllowedResourceScope)" }) -join '; ') + '. Check the management scope filter targets this mailbox, then rerun.') }
     if ($other.Count) { Step "Scope: $CanaryMailbox" 'FAIL' ('Halley could reach another mailbox via: ' + (($other | ForEach-Object { "$($_.RoleName) ($($_.AllowedResourceScope))" }) -join ', ') + '. Do not turn email intake on until this is fixed.') } else { Step "Scope: $CanaryMailbox" 'OK' 'Denied, as it should be' }
   } catch { Fail-Step 'Scope test' $_ }
 

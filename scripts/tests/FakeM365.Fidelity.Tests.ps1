@@ -42,7 +42,6 @@ BeforeDiscovery {
     foreach ($e in $c.CommandElements) { if ($e -is [System.Management.Automation.Language.CommandParameterAst]) { $null = $uses[$name].Add($e.ParameterName) } }
   }
   $script:ScriptUses = $uses
-  $script:UsageCases = @($uses.Keys | Sort-Object | ForEach-Object { @{ Command = $_; Parameters = @($uses[$_]) } })
 
   # Offline-available real commands (Graph SDK + the EXO module's own cmdlets)
   $script:OfflineModules = @{
@@ -52,6 +51,7 @@ BeforeDiscovery {
     'Get-MgServicePrincipalAppRoleAssignment' = 'Microsoft.Graph.Applications'
     'Connect-ExchangeOnline' = 'ExchangeOnlineManagement'; 'Get-ConnectionInformation' = 'ExchangeOnlineManagement'; 'Get-EXOMailbox' = 'ExchangeOnlineManagement'
   }
+  $script:UsageCases = @($uses.Keys | Sort-Object | ForEach-Object { @{ Command = $_; Parameters = @($uses[$_]); Module = $script:OfflineModules[$_] } })
   $script:OfflineCases = @($script:OfflineModules.Keys | Sort-Object | ForEach-Object { @{ Command = $_; Module = $script:OfflineModules[$_] } })
 }
 
@@ -68,8 +68,8 @@ BeforeAll {
   }
   function Get-FakeCommand([string]$Name) {
     # The fakes are global functions defined by FakeM365.ps1, loaded into a throwaway scope
-    $fn = Get-Item "function:global:$Name" -ErrorAction SilentlyContinue
-    if (-not $fn) { . (Join-Path $PSScriptRoot 'FakeM365.ps1'); $fn = Get-Item "function:global:$Name" }
+    $fn = Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $fn) { throw "FakeM365.ps1 defines no function $Name" }
     return $fn
   }
   . (Join-Path $PSScriptRoot 'FakeM365.ps1')
@@ -77,9 +77,9 @@ BeforeAll {
 
 Describe 'Fake vs the installed modules' -Skip:(-not $script:HaveRealModules) {
   Context 'parameters setup-mail.ps1 passes exist on the real cmdlet' {
-    It '<Command> accepts -<Parameters>' -ForEach ($script:UsageCases | Where-Object { $script:OfflineModules.ContainsKey($_.Command) }) {
-      $real = Get-RealCommand $Command $script:OfflineModules[$Command]
-      foreach ($p in $Parameters) {
+    It '<Command> accepts -<Parameters>' -ForEach ($script:UsageCases | Where-Object { $_.Module }) {
+      $real = Get-RealCommand $Command $Module
+      foreach ($p in $Parameters | Where-Object { $_ -notin $script:Common }) {
         Find-Parameter $real $p | Should -Not -BeNullOrEmpty -Because "setup-mail.ps1 passes -$p to $Command"
       }
     }
@@ -89,7 +89,7 @@ Describe 'Fake vs the installed modules' -Skip:(-not $script:HaveRealModules) {
     It '<Command> (<Module>)' -ForEach $script:OfflineCases {
       $real = Get-RealCommand $Command $Module
       $fake = Get-FakeCommand $Command
-      foreach ($fp in $fake.Parameters.Values | Where-Object { $_.Name -notin $script:Common }) {
+      foreach ($fp in @($fake.Parameters.Values) | Where-Object { $_ -and $_.Name -notin $script:Common }) {
         $rp = Find-Parameter $real $fp.Name
         $rp | Should -Not -BeNullOrEmpty -Because "the fake's -$($fp.Name) must exist on the real $Command"
         ($fp.ParameterType -eq [switch]) | Should -Be ($rp.ParameterType -eq [switch]) -Because "-$($fp.Name) is a switch on one side only (fake: $($fp.ParameterType.Name), real: $($rp.ParameterType.Name))"
@@ -177,8 +177,164 @@ Describe 'Fake vs the installed modules' -Skip:(-not $script:HaveRealModules) {
 Describe 'Fake vs the parameters setup-mail.ps1 uses (all commands)' {
   It 'the fake <Command> accepts -<Parameters>' -ForEach $script:UsageCases {
     $fake = Get-FakeCommand $Command
-    foreach ($p in $Parameters) {
+    foreach ($p in $Parameters | Where-Object { $_ -notin $script:Common }) {
       $fake.Parameters.ContainsKey($p) | Should -BeTrue -Because "setup-mail.ps1 passes -$p to $Command; the fake must model it"
     }
+  }
+}
+
+# ------------------------------------------------------------------------------------------------
+# Part 2: documented behaviour. Each It names the page it comes from; quotes are verbatim.
+# AppRBAC = https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac
+# Ref     = https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/<cmdlet>
+# ------------------------------------------------------------------------------------------------
+Describe 'Fake vs Microsoft documentation: Exchange Online' {
+  BeforeEach {
+    $null = New-FakeTenant -Mailboxes @('office@church.org', 'halley@church.org')
+    $script:App = New-MgApplication -DisplayName 'Halley Mail' -SignInAudience 'AzureADMyOrg'
+    $script:Sp = New-MgServicePrincipal -AppId $script:App.AppId
+  }
+
+  It 'New-ServicePrincipal takes the enterprise-app (service principal) object id, not the app registration''s (AppRBAC: "Don''t use the IDs from the App Registrations page")' {
+    { New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:App.Id -DisplayName 'x' } | Should -Throw
+    $esp = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
+    # AppRBAC example output columns: DisplayName ObjectId AppId
+    foreach ($p in 'DisplayName', 'ObjectId', 'AppId') { $esp.PSObject.Properties.Name | Should -Contain $p }
+  }
+
+  It 'Get-ServicePrincipal -Identity accepts the AppId or ObjectId (Ref get-serviceprincipal)' {
+    $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
+    (Get-ServicePrincipal -Identity $script:App.AppId).ObjectId | Should -Be $script:Sp.Id
+    (Get-ServicePrincipal -Identity $script:Sp.Id).AppId | Should -Be $script:App.AppId
+    Get-ServicePrincipal -Identity 'nope' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+  }
+
+  It 'New-ManagementScope output: Name, ScopeRestrictionType=RecipientScope, Exclusive=False, filter in RecipientFilter (AppRBAC example)' {
+    $s = New-ManagementScope -Name 'Canadian users' -RecipientRestrictionFilter "CustomAttribute1 -eq '012332'"
+    $s.ScopeRestrictionType | Should -Be 'RecipientScope'
+    $s.Exclusive | Should -BeFalse
+    $s.RecipientFilter | Should -Be "CustomAttribute1 -eq '012332'"
+  }
+
+  It 'role assignment for an app: RoleAssigneeName is the service principal ObjectId, RoleAssigneeType ServicePrincipal, AssignmentMethod Direct, Name starts with the role (AppRBAC example)' {
+    $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
+    $a = New-ManagementRoleAssignment -App $script:Sp.Id -Role 'Application Mail.Read'
+    $a.RoleAssigneeName | Should -Be $script:Sp.Id
+    $a.RoleAssigneeType | Should -Be 'ServicePrincipal'
+    $a.AssignmentMethod | Should -Be 'Direct'
+    $a.Name | Should -BeLike 'Application Mail.Read*'
+  }
+
+  It 'New-ManagementRoleAssignment -App accepts the ObjectID, AppID or DisplayName (AppRBAC: -App <ObjectID, AppID, or DisplayName>)' {
+    $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
+    foreach ($id in $script:Sp.Id, $script:App.AppId, 'Halley Mail') {
+      (New-ManagementRoleAssignment -App $id -Role 'Application Mail.Read').RoleAssigneeName | Should -Be $script:Sp.Id
+    }
+  }
+
+  It 'application roles can only be assigned to registered service principals (AppRBAC: "Application roles can only be assigned to Service Principals")' {
+    { New-ManagementRoleAssignment -App $script:App.AppId -Role 'Application Mail.Read' } | Should -Throw
+  }
+
+  It 'setup-mail.ps1 only uses documented application role names (AppRBAC role list)' {
+    $documented = 'Application Mail.Read', 'Application Mail.ReadBasic', 'Application Mail.ReadWrite', 'Application Mail.Send', 'Application MailboxSettings.Read', 'Application MailboxSettings.ReadWrite', 'Application Calendars.Read', 'Application Calendars.ReadWrite', 'Application Contacts.Read', 'Application Contacts.ReadWrite', 'Application Mail Full Access', 'Application Exchange Full Access', 'Application EWS.AccessAsApp', 'Application SMTP.SendAsApp'
+    $text = Get-Content (Join-Path $PSScriptRoot '..' 'setup-mail.ps1') -Raw
+    $used = [regex]::Matches($text, "'(Application [A-Za-z.\- ]+?)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+    $used | Should -Not -BeNullOrEmpty
+    foreach ($r in $used) { $documented | Should -Contain $r }
+  }
+
+  It 'Test-ServicePrincipalAuthorization output columns and values (Ref test-serviceprincipalauthorization, Example 1)' {
+    # RoleName  GrantedPermissions  AllowedResourceScope  ScopeType  InScope
+    # Application Mail.Read  Mail.Read  Canadian Employees  CustomRecipientScope  True
+    # Application Contacts.Read  Contacts.Read  Organization  Organization  True
+    $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
+    $mbx = $global:FakeTenant.Mailboxes['halley@church.org']
+    $null = New-ManagementScope -Name 'Halley only' -RecipientRestrictionFilter "ExternalDirectoryObjectId -eq '$($mbx.ExternalDirectoryObjectId)'"
+    $null = New-ManagementRoleAssignment -App $script:App.AppId -Role 'Application Mail.Read' -CustomResourceScope 'Halley only'
+    $null = New-ManagementRoleAssignment -App $script:App.AppId -Role 'Application Contacts.Read'
+    $rows = @(Test-ServicePrincipalAuthorization -Identity $script:App.AppId -Resource 'office@church.org')
+    $rows.Count | Should -Be 2
+    $rows[0].PSObject.Properties.Name | Should -Be @('RoleName', 'GrantedPermissions', 'AllowedResourceScope', 'ScopeType', 'InScope')
+    $scoped = $rows | Where-Object RoleName -eq 'Application Mail.Read'
+    $scoped.GrantedPermissions | Should -Be 'Mail.Read'
+    $scoped.AllowedResourceScope | Should -Be 'Halley only'
+    $scoped.ScopeType | Should -Be 'CustomRecipientScope'
+    $scoped.InScope | Should -BeFalse -Because 'the canary mailbox is outside the scope'
+    $org = $rows | Where-Object RoleName -eq 'Application Contacts.Read'
+    $org.AllowedResourceScope | Should -Be 'Organization'
+    $org.ScopeType | Should -Be 'Organization'
+    $org.InScope | Should -BeTrue
+    (Test-ServicePrincipalAuthorization -Identity $script:App.AppId -Resource 'halley@church.org' | Where-Object RoleName -eq 'Application Mail.Read').InScope | Should -BeTrue
+  }
+
+  It 'Test-ServicePrincipalAuthorization excludes Entra grants (Ref: "This method excludes permissions that might be granted separately in Microsoft Entra ID")' {
+    $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
+    $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $script:Sp.Id; ResourceId = 'sp-graph'; AppRoleId = 'role-0002' })
+    Test-ServicePrincipalAuthorization -Identity $script:App.AppId -Resource 'office@church.org' | Should -BeNullOrEmpty
+  }
+
+  It 'Test-ServicePrincipalAuthorization bypasses the permission cache (AppRBAC Limitations: "the test command bypasses this cache")' {
+    $global:FakeTenant.PropagationPending = $true
+    $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
+    $null = New-ManagementScope -Name 'Halley only' -RecipientRestrictionFilter "ExternalDirectoryObjectId -eq '$($global:FakeTenant.Mailboxes['halley@church.org'].ExternalDirectoryObjectId)'"
+    $null = New-ManagementRoleAssignment -App $script:App.AppId -Role 'Application Mail.Read' -CustomResourceScope 'Halley only'
+    (Test-ServicePrincipalAuthorization -Identity $script:App.AppId -Resource 'halley@church.org').InScope | Should -BeTrue
+  }
+
+  It 'the scope filter setup-mail.ps1 writes uses a documented filterable property and syntax (recipientfilter-properties: ExternalDirectoryObjectId; syntax "Property -ComparisonOperator ''Value''")' {
+    $text = Get-Content (Join-Path $PSScriptRoot '..' 'setup-mail.ps1') -Raw
+    $text | Should -Match ([regex]::Escape('$filter = "ExternalDirectoryObjectId -eq ''$mailboxObjectId''"'))
+  }
+
+  It 'Get-EXOMailbox default (Minimum) property set includes the properties the script reads (cmdlet-property-sets)' {
+    $m = Get-EXOMailbox -Identity 'office@church.org'
+    foreach ($p in 'ExternalDirectoryObjectId', 'RecipientTypeDetails', 'PrimarySmtpAddress', 'DisplayName') { $m.PSObject.Properties.Name | Should -Contain $p }
+  }
+
+  It 'Get-EXOMailbox for a missing mailbox: a non-terminating ManagementObjectNotFoundException REST error (Microsoft Q&A sample)' {
+    Get-EXOMailbox -Identity 'nobody@church.org' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+    $e = $null
+    try { Get-EXOMailbox -Identity 'nobody@church.org' -ErrorAction Stop } catch { $e = $_ }
+    $e.Exception.Message | Should -Match 'HttpStatusCode=404'
+    $e.Exception.Message | Should -Match "ManagementObjectNotFoundException\|The operation couldn't be performed because object 'nobody@church.org' couldn't be found"
+  }
+
+  It 'New-Mailbox -Shared creates a SharedMailbox (Ref new-mailbox: the Shared switch "is required to create shared mailboxes")' {
+    (New-Mailbox -Shared -Name 'Sales Department' -DisplayName 'Sales Department' -PrimarySmtpAddress 'sales@church.org').RecipientTypeDetails | Should -Be 'SharedMailbox'
+  }
+
+  It 'Get-MailboxPermission fields and the default SELF entry (Ref get-mailboxpermission: "FullAccess and ReadPermission are directly assigned to NT AUTHORITY\SELF")' {
+    $rows = @(Get-MailboxPermission -Identity 'halley@church.org')
+    foreach ($p in 'Identity', 'User', 'AccessRights', 'IsInherited', 'Deny') { $rows[0].PSObject.Properties.Name | Should -Contain $p }
+    $self = $rows | Where-Object User -eq 'NT AUTHORITY\SELF'
+    $self.AccessRights | Should -Contain 'FullAccess'
+    $self.AccessRights | Should -Contain 'ReadPermission'
+    $self.IsInherited | Should -BeFalse
+  }
+
+  It 'RejectDirectSend is a Boolean, off by default for existing tenants (Ref set-organizationconfig; Exchange Team blog)' {
+    (Get-OrganizationConfig).RejectDirectSend | Should -BeOfType [bool]
+    (Get-OrganizationConfig).RejectDirectSend | Should -BeFalse
+    Set-OrganizationConfig -RejectDirectSend $true
+    (Get-OrganizationConfig).RejectDirectSend | Should -BeTrue
+  }
+
+  It 'Get-ConnectionInformation returns the documented properties (Ref get-connectioninformation)' {
+    Connect-ExchangeOnline -ShowBanner:$false
+    $c = Get-ConnectionInformation
+    foreach ($p in 'ConnectionId', 'State', 'Id', 'Name', 'UserPrincipalName', 'ConnectionUri', 'TenantID', 'TokenStatus') { $c.PSObject.Properties.Name | Should -Contain $p }
+    $c.State | Should -Be 'Connected'
+    $c.Name | Should -Be 'ExchangeOnline_1'
+    $c.ConnectionUri | Should -Be 'https://outlook.office365.com'
+    $c.TokenStatus | Should -Be 'Active'
+    $c.PSObject.Properties.Name | Should -Not -Contain 'ModuleVersion' -Because 'ModuleVersion is not a documented property; the script must not read it'
+  }
+
+  It 'setup-mail.ps1 reads only documented Get-ConnectionInformation properties' {
+    $text = Get-Content (Join-Path $PSScriptRoot '..' 'setup-mail.ps1') -Raw
+    $read = [regex]::Matches($text, '\$conn\.(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+    $documented = 'ConnectionId', 'State', 'Id', 'Name', 'UserPrincipalName', 'ConnectionUri', 'AzureAdAuthorizationEndpointUri', 'TokenExpiryTimeUTC', 'CertificateAuthentication', 'ModuleName', 'ModulePrefix', 'Organization', 'DelegatedOrganization', 'AppId', 'PageSize', 'TenantID', 'TokenStatus', 'ConnectionUsedForInbuiltCmdlets', 'IsEopSession'
+    foreach ($p in $read) { $documented | Should -Contain $p }
   }
 }

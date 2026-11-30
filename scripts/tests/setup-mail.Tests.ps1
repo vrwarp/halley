@@ -233,12 +233,25 @@ Describe 'setup-mail.ps1' {
     $global:FakeTenant.Calls | Should -Not -Contain 'New-Mailbox'
   }
 
-  It 'warns while the scoped permission is still propagating' {
+  It 'the scope test ignores the permission cache, and says real access can lag' {
+    # Test-ServicePrincipalAuthorization bypasses the cache (learn.microsoft.com/exchange/permissions-exo/application-rbac)
     $null = New-FakeTenant -PropagationPending
     $r = Invoke-Setup
     $r.ExitCode | Should -Be 0
-    $r.Report.scopeTests.own | Should -BeFalse
-    (Get-Step $r.Report 'Scope: Halley mailbox').status | Should -Be 'WARN'
+    $r.Report.scopeTests.own | Should -BeTrue
+    (Get-Step $r.Report 'Scope: Halley mailbox').detail | Should -Match 'up to 2 hours'
+  }
+
+  It 'fails when the scope does not cover the Halley mailbox' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.Scopes['Halley mailbox only'].RecipientFilter = "ExternalDirectoryObjectId -eq '$($global:FakeTenant.Mailboxes['office@church.org'].ExternalDirectoryObjectId)'"
+    $global:FakeTenant.Fail['Set-ManagementScope'] = @{ Message = "Access denied. The user doesn't have the Organization Management role."; ErrorId = 'AccessDenied'; Category = 'PermissionDenied' }
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    (Get-Step $r.Report 'Management scope').status | Should -Be 'FAIL'
+    (Get-Step $r.Report 'Scope: Halley mailbox').status | Should -Be 'FAIL'
+    (Get-Step $r.Report 'Scope: Halley mailbox').detail | Should -Match 'scope=Halley mailbox only'
+    (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'FAIL'
   }
 
   It 'reports Full Access, inbox rules, duplicate app names and a non-shared mailbox' {

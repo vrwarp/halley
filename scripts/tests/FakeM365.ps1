@@ -119,7 +119,8 @@ function global:Connect-ExchangeOnline {
 function global:Get-ConnectionInformation {
   [CmdletBinding()] param()
   if (-not $global:FakeTenant.ExoConnected) { return }
-  [pscustomobject]@{ UserPrincipalName = $global:FakeTenant.Account; TenantID = [guid]$global:FakeTenant.ExchangeTenantId; ModuleVersion = '3.5.1'; ConnectionUri = 'https://outlook.office365.com'; State = 'Connected' }
+  # Property names and sample values from learn.microsoft.com/powershell/module/exchangepowershell/get-connectioninformation
+  [pscustomobject]@{ ConnectionId = 1; State = 'Connected'; Id = 1; Name = 'ExchangeOnline_1'; UserPrincipalName = $global:FakeTenant.Account; ConnectionUri = 'https://outlook.office365.com'; TenantID = [guid]$global:FakeTenant.ExchangeTenantId; TokenStatus = 'Active'; Organization = $null; AppId = $null; CertificateAuthentication = $false; ModuleName = '/tmp/tmpEXO_abc'; ModulePrefix = ''; ConnectionUsedForInbuiltCmdlets = $true; IsEopSession = $false }
 }
 
 # --- Exchange: mailboxes --------------------------------------------------------------------------
@@ -128,7 +129,8 @@ function global:Get-EXOMailbox {
   Enter-Fake $PSCmdlet 'Get-EXOMailbox'
   $m = $global:FakeTenant.Mailboxes[$Identity.ToLowerInvariant()]
   if (-not $m) {
-    $PSCmdlet.WriteError((Fake-Error "The specified mailbox Identity:$Identity doesn't exist." 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity))
+    # Shape of the REST error (Microsoft Q&A sample; the not-found text itself is not on Learn)
+    $PSCmdlet.WriteError((Fake-Error ('Error while querying REST service. HttpStatusCode=404 ErrorMessage={"error":{"code":"NotFound","message":"Ex6F9304|Microsoft.Exchange.Configuration.Tasks.ManagementObjectNotFoundException|The operation couldn''t be performed because object ''' + $Identity + ''' couldn''t be found on ''NAMPR00A000.PROD.OUTLOOK.COM''."}}') 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity))
     return
   }
   $m
@@ -145,8 +147,8 @@ function global:New-Mailbox {
 function global:Get-MailboxPermission {
   [CmdletBinding()] param([Parameter(Position = 0)][string]$Identity)
   Enter-Fake $PSCmdlet 'Get-MailboxPermission'
-  [pscustomobject]@{ User = 'NT AUTHORITY\SELF'; AccessRights = @('FullAccess', 'ReadPermission'); IsInherited = $false; Deny = $false }
-  foreach ($u in @($global:FakeTenant.MailboxPermissions[$Identity])) { if ($u) { [pscustomobject]@{ User = $u; AccessRights = @('FullAccess'); IsInherited = $false; Deny = $false } } }
+  [pscustomobject]@{ Identity = $Identity; User = 'NT AUTHORITY\SELF'; AccessRights = @('FullAccess', 'ReadPermission'); IsInherited = $false; Deny = $false }
+  foreach ($u in @($global:FakeTenant.MailboxPermissions[$Identity])) { if ($u) { [pscustomobject]@{ Identity = $Identity; User = $u; AccessRights = @('FullAccess'); IsInherited = $false; Deny = $false } } }
 }
 function global:Get-InboxRule {
   [CmdletBinding()] param([string]$Mailbox)
@@ -259,7 +261,7 @@ function global:New-ManagementScope {
   [CmdletBinding()] param([string]$Name, [string]$RecipientRestrictionFilter)
   Enter-Fake $PSCmdlet 'New-ManagementScope'
   if ($global:FakeTenant.Scopes.Contains($Name)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The management scope '$Name' already exists." 'ADObjectAlreadyExistsException' 'ResourceExists')) }
-  $s = [pscustomobject]@{ Name = $Name; RecipientFilter = $RecipientRestrictionFilter; ScopeRestrictionType = 'RecipientScope' }
+  $s = [pscustomobject]@{ Name = $Name; ScopeRestrictionType = 'RecipientScope'; Exclusive = $false; RecipientRoot = $null; RecipientFilter = $RecipientRestrictionFilter }
   $global:FakeTenant.Scopes[$Name] = $s
   $s
 }
@@ -276,10 +278,11 @@ function global:Get-ManagementRoleAssignment {
 function global:New-ManagementRoleAssignment {
   [CmdletBinding()] param([string]$App, [string]$Role, [string]$CustomResourceScope)
   Enter-Fake $PSCmdlet 'New-ManagementRoleAssignment'
-  $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $App -or $_.ObjectId -eq $App }
+  # -App takes the ObjectID, AppID or DisplayName of the Exchange service principal (application-rbac docs)
+  $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $App -or $_.ObjectId -eq $App -or $_.DisplayName -eq $App } | Select-Object -First 1
   if (-not $sp) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The service principal '$App' wasn't found. Run New-ServicePrincipal first." 'ManagementObjectNotFoundException' 'ObjectNotFound')) }
   if ($CustomResourceScope -and -not $global:FakeTenant.Scopes.Contains($CustomResourceScope)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The management scope '$CustomResourceScope' couldn't be found." 'ManagementObjectNotFoundException' 'ObjectNotFound')) }
-  $a = [pscustomobject]@{ Name = "$Role-$($sp.ObjectId)"; Role = $Role; RoleAssignee = $sp.ObjectId; RoleAssigneeName = $sp.ObjectId; RoleAssigneeType = 'ServicePrincipal'; CustomResourceScope = $CustomResourceScope; RecipientWriteScope = $(if ($CustomResourceScope) { 'CustomRecipientScope' } else { 'Organization' }); Enabled = $true }
+  $a = [pscustomobject]@{ Name = "$Role-$($sp.ObjectId)"; Role = $Role; AssignmentMethod = 'Direct'; RoleAssignee = $sp.ObjectId; RoleAssigneeName = $sp.ObjectId; RoleAssigneeType = 'ServicePrincipal'; CustomResourceScope = $CustomResourceScope; RecipientWriteScope = $(if ($CustomResourceScope) { 'CustomRecipientScope' } else { 'Organization' }); Enabled = $true }
   $global:FakeTenant.RoleAssignments.Add($a)
   $a
 }
@@ -292,7 +295,9 @@ function global:Test-ServicePrincipalAuthorization {
   foreach ($a in ($global:FakeTenant.RoleAssignments | Where-Object { $_.RoleAssignee -eq $sp.ObjectId })) {
     $inScope = $false
     if (-not $a.CustomResourceScope) { $inScope = [bool]$mbx }
-    elseif (-not $global:FakeTenant.PropagationPending -and $mbx) {
+    # The test command bypasses Exchange's permission cache (application-rbac docs, Limitations), so the
+    # tenant's PropagationPending flag (real API calls still refused) does not affect it.
+    elseif ($mbx) {
       $filter = $global:FakeTenant.Scopes[$a.CustomResourceScope].RecipientFilter
       if ($filter -match "ExternalDirectoryObjectId -eq '([^']+)'") { $inScope = $Matches[1] -eq $mbx.ExternalDirectoryObjectId }
     }
