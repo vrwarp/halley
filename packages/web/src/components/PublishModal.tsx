@@ -274,9 +274,12 @@ export function PublishModal({
     }
   };
 
+  // An Undo draft applies its revert in the background after opening: wait for it, then load
+  const waitingForRevert = isUndoMode && Boolean(session.revertPending);
   useEffect(() => {
     let active = true;
     setLoadingChanges(true);
+    if (waitingForRevert) return;
     (async () => {
       // Virtual $0 preflight: silently applies clean non-overlapping upstream merges without
       // spending AI tokens or writing conflict markers on disk before the user clicks Publish.
@@ -307,7 +310,7 @@ export function PublishModal({
     return () => {
       active = false;
     };
-  }, [session.id]);
+  }, [session.id, waitingForRevert]);
 
   useEffect(() => {
     if (state === 'failed_conflict') {
@@ -538,7 +541,10 @@ export function PublishModal({
 
               {loadingChanges ? (
                 <p className="flex items-center gap-2 text-xs text-stone-400">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Syncing with live site &amp; loading changes…
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />{' '}
+                  {waitingForRevert
+                    ? 'Preparing the undo (starting a workspace can take a minute)…'
+                    : 'Syncing with live site & loading changes…'}
                 </p>
               ) : (
                 <VisualReview

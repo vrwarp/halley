@@ -540,16 +540,28 @@ export function register(app: App, ctx: ControlPlaneContext) {
     // Durable marker first: if revert-start fails (or we die mid-call) the Undo draft is known to
     // be missing its revert, and the chat bridge retries or surfaces it.
     db.updateSession(revertSession.id, { revert_pending_json: JSON.stringify(pending), revert_start_error: null });
-    const revertResult = await runRevertStart(db.getSession(revertSession.id) ?? revertSession, pending, {
+    // Booting a fresh workspace and applying the revert can take minutes: never hold the request
+    // open for it (a reverse-proxy timeout would fail the request and invite a duplicate Undo).
+    // The editor opens on the draft right away, shows the revert as pending (`revertPending`),
+    // and refreshes on `session_meta_updated` once it lands.
+    void runRevertStart(db.getSession(revertSession.id) ?? revertSession, pending, {
       srcSession,
       srcArchive,
       parentArchive,
-    });
+    })
+      .then(async (result) => {
+        // The editor's chat bridge may already be connected (it only retries on connect), so
+        // retry a failure that never reached the runner here, and surface a final failure.
+        const message = result ? null : await resumePendingRevert(revertSession.id);
+        broadcastToSession(revertSession.id, { type: 'session_meta_updated' });
+        if (message) broadcastToSession(revertSession.id, { type: 'error', message });
+      })
+      .catch((err) => logger.error('revert: background revert start failed', { sessionId: revertSession.id, err }));
 
     return c.json(
       {
         session: enrichSessionDto(db.getSession(revertSession.id)!, user),
-        revertResult,
+        revertResult: null,
       },
       201,
     );

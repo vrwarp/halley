@@ -1352,6 +1352,7 @@ export class ControlPlaneDb {
       parentSessionId: row.parent_session_id ?? null,
       revertsSha: row.reverts_sha ?? null,
       revertReason: row.revert_reason ?? null,
+      revertPending: Boolean(row.revert_pending_json),
       ownerUserId: row.owner_user_id,
       ownerName: row.owner_name ?? 'Editor',
       ownerEmail: row.owner_email ?? '',

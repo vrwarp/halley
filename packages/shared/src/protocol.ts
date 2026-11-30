@@ -481,6 +481,8 @@ export interface EditorSessionDto {
   parentSessionId: string | null;
   revertsSha: string | null;
   revertReason: string | null;
+  /** Undo draft whose revert has not been applied to the workspace yet (it applies in the background). */
+  revertPending?: boolean;
   ownerUserId: string;
   ownerName: string;
   ownerEmail: string;
