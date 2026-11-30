@@ -33,11 +33,11 @@ function New-FakeTenant {
     [string[]]$Mailboxes = @('office@church.org', 'pastor@church.org'),
     [switch]$PropagationPending
   )
-  $mailboxes = [ordered]@{}
+  $boxes = [ordered]@{}
   $i = 0
   foreach ($m in $Mailboxes) {
     $i++
-    $mailboxes[$m] = [pscustomobject]@{
+    $boxes[$m] = [pscustomobject]@{
       PrimarySmtpAddress = $m
       DisplayName = $m.Split('@')[0]
       RecipientTypeDetails = 'UserMailbox'
@@ -55,7 +55,7 @@ function New-FakeTenant {
     TenantId = $TenantId
     ExchangeTenantId = if ($ExchangeTenantId) { $ExchangeTenantId } else { $TenantId }
     Account = $Account
-    Mailboxes = $mailboxes
+    Mailboxes = $boxes
     Applications = [System.Collections.Generic.List[object]]::new()
     ServicePrincipals = [System.Collections.Generic.List[object]]::new()
     GraphServicePrincipal = [pscustomobject]@{ Id = 'sp-graph'; AppId = $global:FakeGraphAppId; DisplayName = 'Microsoft Graph'; AppRoles = $graphRoles }
