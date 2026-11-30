@@ -37,16 +37,16 @@ BeforeAll {
   if (-not (Get-Command Install-Module -ErrorAction SilentlyContinue)) { function global:Install-Module { param([Parameter(Position = 0)][string]$Name, [string]$Scope, [switch]$Force, [switch]$AllowClobber) } }
   if (-not (Get-Command Install-PSResource -ErrorAction SilentlyContinue)) { function global:Install-PSResource { param([string]$Name, [string]$Scope, [switch]$TrustRepository, [switch]$Quiet) } }
 
-  # Modules listed here are "not installed" until an install mock adds them to $script:Installed
-  $script:MissingModules = @()
-  $script:Installed = @()
+  # Modules listed here are "not installed" until an install mock adds them to $global:Installed
+  $global:MissingModules = @()
+  $global:Installed = @()
   Mock Get-Module {
-    if ("$Name" -in $script:MissingModules -and "$Name" -notin $script:Installed) { return }
+    if ("$Name" -in $global:MissingModules -and "$Name" -notin $global:Installed) { return }
     [pscustomobject]@{ Name = "$Name"; Version = [version]'2.25.0'; ModuleBase = "/fake/modules/$Name" }
   } -ParameterFilter { $ListAvailable }
   Mock Import-Module { } -ParameterFilter { "$Name" -match '^(ExchangeOnlineManagement|Microsoft\.Graph\.)' }
-  Mock Install-Module { $script:Installed += "$Name" }
-  Mock Install-PSResource { $script:Installed += "$Name" }
+  Mock Install-Module { $global:Installed += "$Name" }
+  Mock Install-PSResource { $global:Installed += "$Name" }
   Mock Start-Sleep { }
   Mock Read-Host { 'n' }
 }
@@ -54,20 +54,20 @@ BeforeAll {
 Describe 'setup-mail.ps1' {
   BeforeEach {
     $null = New-FakeTenant
-    $script:MissingModules = @()
-    $script:Installed = @()
+    $global:MissingModules = @()
+    $global:Installed = @()
   }
 
   It 'installs a missing module with whichever installer this PowerShell has' {
-    $script:MissingModules = @('ExchangeOnlineManagement')
+    $global:MissingModules = @('ExchangeOnlineManagement')
     $r = Invoke-Setup
     $r.ExitCode | Should -Be 0
-    $script:Installed | Should -Be @('ExchangeOnlineManagement')
+    $global:Installed | Should -Be @('ExchangeOnlineManagement')
     (Get-Step $r.Report 'Modules').status | Should -Be 'OK'
   }
 
   It 'stops with a clear error when the admin declines to install a missing module' {
-    $script:MissingModules = @('Microsoft.Graph.Applications')
+    $global:MissingModules = @('Microsoft.Graph.Applications')
     $r = Invoke-Setup @{ Yes = $false }
     $r.ExitCode | Should -Be 1
     $r.Report.outcome | Should -Be 'aborted'
@@ -249,7 +249,8 @@ Describe 'setup-mail.ps1' {
     $global:FakeTenant.InboxRules['halley@church.org'] = @('Move newsletters')
     $r = Invoke-Setup
     (Get-Step $r.Report 'Mailbox type').status | Should -Be 'WARN'
-    (Get-Step $r.Report 'App registration').detail | Should -Match '2 apps are named'
+    (Get-Step $r.Report 'Duplicate apps').detail | Should -Match '2 apps are named'
+    (Get-Step $r.Report 'App registration').status | Should -Be 'OK'
     @($r.Report.fullAccess) | Should -Be @('linda@church.org')
     $r.Report.inboxRules[0].name | Should -Be 'Move newsletters'
     (Get-Step $r.Report 'Full Access').status | Should -Be 'WARN'

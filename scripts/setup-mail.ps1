@@ -206,7 +206,7 @@ try {
   # --- 2. App registration -------------------------------------------------------------------------
   try {
     $app = Get-MgApplication -Filter "displayName eq '$($AppName.Replace("'", "''"))'" -All
-    if (@($app).Count -gt 1) { Step 'App registration' 'WARN' "$(@($app).Count) apps are named '$AppName'; using the first ($(@($app)[0].AppId)). Rename or delete the others to avoid confusion." }
+    if (@($app).Count -gt 1) { Step 'Duplicate apps' 'WARN' "$(@($app).Count) apps are named '$AppName'; using the first ($(@($app)[0].AppId)). Rename or delete the others to avoid confusion." }
     $app = @($app) | Select-Object -First 1
     if (-not $app) {
       $app = New-MgApplication -DisplayName $AppName -SignInAudience 'AzureADMyOrg'
