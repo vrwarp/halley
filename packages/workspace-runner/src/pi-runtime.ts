@@ -24,6 +24,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createFitImagesExtension, fitImage } from '@earendil-works/pi-durable/images/fit';
+import { MAX_PAGES_PER_CALL, pdfPreview, pdfToolsAvailable, viewPdfPages } from './pdf-pages.js';
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import {
@@ -55,6 +56,7 @@ import { sanitizeProtectedPaths, withRepoGitLock } from './checkpoints-and-git.j
 import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
+import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
@@ -384,6 +386,8 @@ export class HalleyPiRuntime {
   private agentsMdText: string | null = null;
   private systemContextNotes: string[] = [];
   private activeGoogleKinds = new Set<GoogleResourceKind>();
+  /** Set once the conversation contains an [Email] block (from intake); loads the email skill. */
+  private emailSkillActive = false;
   private availableModelIds: Array<{ id: string }> = [];
   private trackedPageRequestIds = new Set<string>();
   /** W8: last mapped snapshot, keyed by watch-value identity (isBusy/debug/broadcast reuse it). */
@@ -707,12 +711,40 @@ export class HalleyPiRuntime {
       },
     });
 
+    const viewPdfPagesTool = defineTool({
+      name: 'view_pdf_pages',
+      description:
+        'Look at pages of a staged PDF ([Uploaded File] with mime=application/pdf, or a Google Drive PDF with a stagedId). ' +
+        'format "image" (default) returns the pages as images and says which of them have a text layer. ' +
+        'format "text" returns only the text layer of those pages: use it when you need exact spellings, times or phone numbers from a page that has one. ' +
+        `At most ${MAX_PAGES_PER_CALL} pages per call.`,
+      parameters: obj({
+        stagedId: str({ description: 'The stagedId of the PDF' }),
+        pages: opt(str({ description: `Pages to view, e.g. "4", "2-5" or "1,3" (default: the first ${MAX_PAGES_PER_CALL})` })),
+        format: opt(oneOf(['image', 'text'])),
+      }),
+      execute: async (args) => {
+        if (!(await pdfToolsAvailable())) {
+          return { output: [{ type: 'text', text: "PDF viewing isn't available in this workspace (poppler-utils is not installed). Don't guess the PDF's contents; ask the user." }], isError: true };
+        }
+        const resolved = await opts.uploadManager.resolveStagedPath(args.stagedId);
+        if (!resolved) return { output: [{ type: 'text', text: `Staged file not found: ${args.stagedId}` }], isError: true };
+        try {
+          const res = await viewPdfPages(resolved, `PDF ${args.stagedId}`, { pages: args.pages, format: args.format === 'text' ? 'text' : 'image' });
+          if (res.error) return { output: [{ type: 'text', text: res.error }], isError: true };
+          return { output: res.parts };
+        } catch (err) {
+          return { output: [{ type: 'text', text: `Could not read this PDF: ${err instanceof Error ? err.message : String(err)}` }], isError: true };
+        }
+      },
+    });
+
     const stageToPublicTool = defineTool({
       name: 'stage_to_public',
       description:
-        'Copy a staged non-image file (such as a downloaded Google Drive PDF, CSV, or document) into the repository under public/... so visitors can download or view it directly from the site.',
+        'Copy a staged non-image file (an [Uploaded File] such as an emailed PDF, or a downloaded Google Drive PDF, CSV, or document) into the repository under public/... so visitors can download or view it directly from the site.',
       parameters: obj({
-        stagedId: str({ description: 'The stagedId from [Google Resource Detail]' }),
+        stagedId: str({ description: 'The stagedId from [Uploaded File] or [Google Resource Detail]' }),
         destPath: str({
           description:
             'Repository-relative destination path inside public/ (e.g. public/documents/retreat-packet.pdf)',
@@ -1078,11 +1110,12 @@ export class HalleyPiRuntime {
 
     return defineExtension({
       name: 'halley',
-      tools: [processImageTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool],
+      tools: [processImageTool, viewPdfPagesTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
         section('halley_role', () => this.buildHalleyRolePrompt()),
         section('google_workspace_skill', () => this.getActiveGoogleSkillPrompt()),
+        section('email_skill', () => this.getEmailSkillPrompt()),
         section('repo_agents_md', () =>
           this.agentsMdText ? `Repository AGENTS.md:\n\n${this.agentsMdText}` : undefined,
         ),
@@ -1184,6 +1217,24 @@ export class HalleyPiRuntime {
         }),
       ],
     });
+  }
+
+  /**
+   * The on-demand `email-requests` skill: loaded once the conversation contains an [Email] block
+   * (including after a runner restart restored the transcript); otherwise zero extra tokens.
+   */
+  private getEmailSkillPrompt(): string | undefined {
+    if (!this.emailSkillActive) {
+      const texts: string[] = [];
+      for (const entry of this.watchHandle?.value?.entries ?? []) {
+        if (!UserEntry.is(entry)) continue;
+        const content = entry.model?.[0]?.content;
+        if (typeof content === 'string') texts.push(content);
+        else if (Array.isArray(content)) for (const b of content) if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
+      }
+      if (hasEmailContent(texts)) this.emailSkillActive = true;
+    }
+    return this.emailSkillActive ? EMAIL_SKILL_PROMPT : undefined;
   }
 
   /**
@@ -1647,6 +1698,7 @@ export class HalleyPiRuntime {
     for (const k of detectActiveGoogleSkillKinds({ texts: [enrichedText] })) {
       this.activeGoogleKinds.add(k);
     }
+    if (!this.emailSkillActive && hasEmailContent([enrichedText])) this.emailSkillActive = true;
     if (input.editorContext) {
       const ctxLine = `[Current Preview] route=${input.editorContext.currentRoute} viewport=${input.editorContext.viewport ?? 'desktop'} mode=${input.editorContext.mode ?? 'edit'}`;
       enrichedText = `${ctxLine}\n\n${enrichedText}`;
@@ -1724,9 +1776,14 @@ export class HalleyPiRuntime {
       const limits = imageLimits(model);
 
       for (const att of input.attachments) {
-        attachLines.push(
-          `[Uploaded Image] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`,
-        );
+        const isImage = att.mimeType.toLowerCase().startsWith('image/');
+        const label = `[${isImage ? 'Uploaded Image' : 'Uploaded File'}] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`;
+        if (!isImage) {
+          // PDFs: the first pages are shown as images; more pages, or the text layer, via view_pdf_pages
+          attachLines.push(att.mimeType === 'application/pdf' ? `${label} ${await this.pdfPreview(att.stagedId, att.filename, parts)}` : label);
+          continue;
+        }
+        attachLines.push(label);
         const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
         if (resolved) {
           const fitted = await fitImage(resolved.bytes, att.mimeType, limits, this.images);
@@ -1755,6 +1812,20 @@ export class HalleyPiRuntime {
     );
     if (submission?.id != null) {
       this.pendingSubmissions.set(String(submission.id), submission);
+    }
+  }
+
+  /** Shows a PDF's first pages as images (appended to `parts`) and returns the line describing them. */
+  private async pdfPreview(stagedId: string, filename: string, parts: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>): Promise<string> {
+    const file = await this.opts.uploadManager.resolveStagedPath(stagedId);
+    if (!file || !(await pdfToolsAvailable())) return "(PDF preview isn't available here: don't guess its contents; ask the user)";
+    try {
+      const preview = await pdfPreview(file, filename);
+      parts.push(...preview.images);
+      return preview.line;
+    } catch (err) {
+      ignore(err, 'pi: PDF preview failed', { stagedId });
+      return "(this PDF couldn't be read: don't guess its contents; ask the user)";
     }
   }
 

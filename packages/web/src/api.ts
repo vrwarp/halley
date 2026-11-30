@@ -505,4 +505,224 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
+
+  // --- Scheduled follow-ups ------------------------------------------------------------------
+  followUps: (sessionId: string) =>
+    apiFetch<{ followUps: Array<{ id: string; runAt: string; instruction: string; status: string; resultSessionId: string | null; createdBy: string | null }> }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/follow-ups`,
+    ),
+  scheduleFollowUp: (sessionId: string, runAt: string, instruction: string) =>
+    apiFetch<{ id: string }>(`/api/sessions/${encodeURIComponent(sessionId)}/follow-ups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ runAt, instruction }),
+    }),
+  cancelFollowUp: (id: string) => apiFetch<{ ok: boolean }>(`/api/follow-ups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // --- Email intake -------------------------------------------------------------------------
+  pendingEmails: (sessionId: string) =>
+    apiFetch<{ emails: PendingEmailDto[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/emails/pending`),
+  reviewEmails: (sessionId: string, body: { addIds: string[]; dismissIds: string[]; muteThread?: boolean }) =>
+    apiFetch<{ sessionId: string; added: number; dismissed: number }>(`/api/sessions/${encodeURIComponent(sessionId)}/emails/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  requestHistory: (sessionId: string) => apiFetch<RequestHistoryDto>(`/api/sessions/${encodeURIComponent(sessionId)}/request-history`),
+  headsUps: (sessionId: string) =>
+    apiFetch<{ headsUps: Array<{ kind: string; message: string; file: string }> }>(`/api/sessions/${encodeURIComponent(sessionId)}/heads-ups`),
+  heldEmails: () => apiFetch<{ held: HeldEmailDto[] }>('/api/email/held'),
+  emailPeople: () => apiFetch<{ users: UserDto[] }>('/api/email/people'),
+  claimHeld: (id: string, body: { forUserId?: string | null; suggestAlias?: boolean }) =>
+    apiFetch<{ sessionId: string }>(`/api/email/held/${encodeURIComponent(id)}/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  dismissHeld: (id: string) => apiFetch<{ ok: boolean }>(`/api/email/held/${encodeURIComponent(id)}/dismiss`, { method: 'POST' }),
+  heldHtmlUrl: (id: string) => `/api/email/held/${encodeURIComponent(id)}/html`,
+  myAliases: () =>
+    apiFetch<{ aliases: Array<{ id: string; address: string; status: 'pending' | 'confirmed'; proposedByAdmin: boolean }>; mailbox: string | null }>('/api/me/email-aliases'),
+  addMyAlias: (address: string) =>
+    apiFetch<{ ok: boolean }>('/api/me/email-aliases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address }) }),
+  confirmMyAlias: (id: string, token?: string) =>
+    apiFetch<{ ok: boolean }>(`/api/me/email-aliases/${encodeURIComponent(id)}/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(token ? { token } : {}),
+    }),
+  removeMyAlias: (id: string) => apiFetch<{ ok: boolean }>(`/api/me/email-aliases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  emailStatus: () => apiFetch<EmailStatusDto>('/api/admin/email/status'),
+  updateEmailSettings: (patch: Partial<EmailSettingsDto>) =>
+    apiFetch<{ settings: EmailSettingsDto }>('/api/admin/email/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }),
+  generateEmailCert: () => apiFetch<{ thumbprint: string; notAfter: string }>('/api/admin/email/cert/generate', { method: 'POST' }),
+  activateEmailCert: () => apiFetch<{ ok: boolean; detail: string }>('/api/admin/email/cert/activate', { method: 'POST' }),
+  testEmailConnection: () =>
+    apiFetch<{ access: { ok: boolean; detail: string }; canary: { ok: boolean; detail: string } | null }>('/api/admin/email/test', { method: 'POST' }),
+  emailSelfTest: () => apiFetch<{ ok: boolean }>('/api/admin/email/selftest', { method: 'POST' }),
+  emailPollNow: () => apiFetch<{ ok: boolean }>('/api/admin/email/poll', { method: 'POST' }),
+  emailLog: (limit = 100) => apiFetch<{ emails: EmailLogRowDto[] }>(`/api/admin/email/log?limit=${limit}`),
+  emailDeleteNow: (id: string) => apiFetch<{ ok: boolean }>(`/api/admin/email/log/${encodeURIComponent(id)}/delete`, { method: 'POST' }),
+  emailFixtureUrl: (id: string) => `/api/admin/email/log/${encodeURIComponent(id)}/fixture`,
+  emailEvents: (opts: { limit?: number; level?: 'warn' | 'error' } = {}) =>
+    apiFetch<{ events: EmailEventDto[] }>(`/api/admin/email/events?limit=${opts.limit ?? 200}${opts.level ? `&level=${opts.level}` : ''}`),
+  emailDiagnosticsUrl: () => '/api/admin/email/diagnostics',
+  emailSetupReport: () => apiFetch<{ setup: { report: SetupReportSummaryDto; importedAt: string; checks: SetupCheckDto[] } | null }>('/api/admin/email/setup-report'),
+  uploadEmailSetupReport: (text: string) =>
+    apiFetch<{ report: SetupReportSummaryDto; checks: SetupCheckDto[] }>('/api/admin/email/setup-report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: text,
+    }),
+  setStaffEditor: (userId: string, isStaffEditor: boolean) =>
+    apiFetch<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}/staff-editor`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isStaffEditor }),
+    }),
+  adminAliases: () => apiFetch<{ aliases: Array<{ id: string; address: string; status: string; userId: string; userName: string }> }>('/api/admin/email/aliases'),
+  adminAddAlias: (userId: string, address: string) =>
+    apiFetch<{ alias: unknown }>(`/api/admin/users/${encodeURIComponent(userId)}/email-aliases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    }),
+  adminRemoveAlias: (id: string) => apiFetch<{ ok: boolean }>(`/api/admin/email/aliases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
+
+export interface PendingEmailDto {
+  id: string;
+  from: string;
+  fromName: string;
+  subject: string;
+  receivedAt: string;
+  badge: 'staff' | 'editor' | 'outsider' | 'outsider_unverified' | 'failed_verification';
+  defaultChecked: boolean;
+  text: string;
+  quoted: string;
+  attachments: Array<{ filename: string; size: number }>;
+}
+
+export interface HeldEmailDto {
+  id: string;
+  from: string;
+  fromName: string;
+  subject: string;
+  receivedAt: string;
+  reason: string | null;
+  spoof: boolean;
+  authenticated: boolean;
+  verdict: string | null;
+  text: string;
+  quoted: string;
+  attachments: Array<{ filename: string; size: number }>;
+  hasHtml: boolean;
+  canSuggestAlias: boolean;
+}
+
+export interface RequestHistoryDto {
+  owner: string | null;
+  originalOwner: string | null;
+  requestedBy: string | null;
+  provenance: string | null;
+  emails: Array<{ id: string; from: string; subject: string; receivedAt: string; status: string }>;
+  publishedBy: string | null;
+  publishedAt: string | null;
+  reverts: Array<{ sessionId: string; by: string | null; at: string | null }>;
+  parentSessionId: string | null;
+}
+
+export interface EmailSettingsDto {
+  mode: 'off' | 'dry_run' | 'on';
+  mailbox: string;
+  tenantId: string;
+  clientId: string;
+  internalDomains: string[];
+  canaryMailbox: string;
+  heartbeatUrl: string;
+  webhookEnabled: boolean;
+  maxSessionsPerUserPerDay: number;
+  weeklyRecipientUserIds: string[];
+  orgMonthlyBudgetUsd: number;
+  digestHourUtc: number;
+  standingInstructions: string;
+  /** IANA time zone for times shown to the agent; empty uses the server's. */
+  timeZone: string;
+  transcriptionUrl: string;
+  transcriptionModel: string;
+}
+
+export interface EmailCertInfoDto {
+  thumbprint: string;
+  notAfter: string;
+  daysLeft: number;
+}
+
+export interface EmailStatusDto {
+  configured: boolean;
+  mode: 'off' | 'dry_run' | 'on';
+  driver: 'graph' | 'fixtures' | null;
+  settings: EmailSettingsDto;
+  cert: { active: EmailCertInfoDto | null; pending: EmailCertInfoDto | null };
+  lastPollAt: string | null;
+  lastPollOkAt: string | null;
+  lastError: string | null;
+  oldestUnprocessedMinutes: number | null;
+  heldCount: number;
+  pendingReviewCount: number;
+  junkCount: number | null;
+  webhook: { enabled: boolean; subscriptionId: string | null; expiresAt: string | null; lastNotificationAt: string | null; url: string; error: string | null };
+  canary: { ok: boolean; detail: string; checkedAt: string } | null;
+  selfTest: { ok: boolean; detail: string; at: string } | null;
+  alertRecipients: Array<{ id: string; email: string; name: string }>;
+  staffEditors: Array<{ id: string; email: string; name: string; isAdmin: boolean }>;
+  /** The zone actually used (the setting, else the server's). */
+  effectiveTimeZone: string;
+  warnings: string[];
+}
+
+export interface EmailLogRowDto {
+  id: string;
+  from: string;
+  fromName: string;
+  subject: string;
+  receivedAt: string;
+  folder: string;
+  status: string;
+  verdict: string | null;
+  heldReason: string | null;
+  sessionId: string | null;
+  trace: string;
+  attempts: number;
+  lastError: string | null;
+  purged: boolean;
+}
+
+export interface EmailEventDto {
+  id: number;
+  at: string;
+  kind: string;
+  level: 'info' | 'warn' | 'error';
+  summary: string;
+  detail: Record<string, unknown> | null;
+}
+
+export interface SetupCheckDto {
+  level: 'ok' | 'warn' | 'fail';
+  label: string;
+  detail: string;
+}
+
+export interface SetupReportSummaryDto {
+  scriptVersion?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  outcome?: string;
+  signedInAs?: string | null;
+  steps?: Array<{ step: string; status: string; detail: string }>;
+}

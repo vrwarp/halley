@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { RequestHistoryCard } from './EmailReview.js';
 import { api } from '../api.js';
 import {
   processVisualDiffPageClient,
@@ -483,6 +484,7 @@ export function PublishModal({
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5 sm:max-h-[78vh] sm:px-6 sm:py-5">
+          {!isInFlight && !isPublished && !isDeployFailed && <RequestHistoryCard sessionId={session.id} />}
           {!isInFlight && !isPublished && !isDeployFailed && (
             <>
               <div>

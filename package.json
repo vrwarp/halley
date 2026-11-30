@@ -14,6 +14,7 @@
     "test": "pnpm -r test",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:docker-smoke": "tsx tests/docker-smoke.ts",
+    "test:setup-script": "pwsh -NoProfile -Command \"Invoke-Pester -Path scripts/tests -Output Detailed -CI\"",
     "dev:control-plane": "pnpm --filter @halley/control-plane dev",
     "dev:web": "pnpm --filter @halley/web dev",
     "docker:build:workspace": "docker build $HALLEY_DOCKER_BUILD_ARGS -f docker/workspace.Dockerfile -t halley-workspace:latest -t halley-workspace:ci-smoke .",

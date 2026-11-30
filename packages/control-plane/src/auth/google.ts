@@ -238,6 +238,14 @@ export class AuthService {
     await next();
   };
 
+  requireStaffEditor = async (c: Context, next: Next) => {
+    const user = this.getUserFromContext(c);
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    if (!user.isAdmin && !user.isStaffEditor) return c.json({ error: 'Forbidden' }, 403);
+    c.set('user', user);
+    await next();
+  };
+
   requireAdmin = async (c: Context, next: Next) => {
     const user = this.getUserFromContext(c);
     if (!user) return c.json({ error: 'Unauthorized' }, 401);

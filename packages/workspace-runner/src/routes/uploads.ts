@@ -10,6 +10,7 @@ const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',
   '.gif': 'image/gif',
   '.avif': 'image/avif',
+  '.pdf': 'application/pdf',
 };
 
 function safeDownloadFilename(raw: string | undefined, fallbackPath: string): string {
@@ -37,7 +38,9 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
       return c.json({ error: 'Missing file' }, 400);
     }
     const buf = Buffer.from(await file.arrayBuffer());
-    const staged = await uploadManager.stageImage(file.name, file.type || 'image/png', buf);
+    // Photos and PDFs from the chat (stageFile sends images through stageImage)
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    const staged = isPdf ? await uploadManager.stageFile(file.name, 'application/pdf', buf) : await uploadManager.stageImage(file.name, file.type || 'image/png', buf);
     return c.json({ attachment: staged });
   });
 
@@ -54,7 +57,8 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
     };
-    if (c.req.query('download') === '1') {
+    // Only images display inline; anything else (PDFs) is always a download
+    if (c.req.query('download') === '1' || !contentType.startsWith('image/')) {
       const dlName = safeDownloadFilename(c.req.query('filename'), resolved.path);
       headers['Content-Disposition'] = `attachment; filename="${dlName}"`;
     }

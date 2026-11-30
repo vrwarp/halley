@@ -6,9 +6,9 @@ import { type App, type ControlPlaneContext } from '../control-plane-context.js'
 
 /** Registers the session action routes (publish, prompt, transcript, debug trace, fix-with-pi). */
 export function register(app: App, ctx: ControlPlaneContext) {
-  const { clock, runnerFetch, db, auth, driver, broadcastToSession, publishService, requireSessionEdit } = ctx;
+  const { clock, runnerFetch, db, auth, driver, broadcastToSession, publishService, requireSessionEdit, requireSessionPublish } = ctx;
   app.post('/api/sessions/:id/publish', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = await requireSessionPublish(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const rawBody = await readJsonObject(c);
     const parsed = PublishRequestSchema.safeParse(rawBody);
@@ -16,6 +16,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Invalid publish request' }, 400);
     }
     const body = parsed.data;
+    db.updateSession(check.session.id, { published_by_user_id: check.user.id });
 
     // Run durable publish pipeline in background so UI can dismiss modal & stream progress over WS
     void publishService.publish(check.session, check.user, {

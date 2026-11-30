@@ -470,6 +470,8 @@ export interface UserDto {
   name: string;
   picture: string | null;
   isAdmin: boolean;
+  /** Staff editors (and every admin) can edit, publish or take over any session. */
+  isStaffEditor: boolean;
   persona: AgentPersona;
 }
 
@@ -489,6 +491,19 @@ export interface EditorSessionDto {
   ownerPicture: string | null;
   isOwner: boolean;
   canEdit: boolean;
+  /** Owner or staff editor (the original owner can edit after a takeover but not publish). */
+  canPublish?: boolean;
+  /** Viewer is a staff editor who is not the owner. */
+  canTakeOver?: boolean;
+  /** Who owned the session before a staff editor took it over. */
+  originalOwnerUserId?: string | null;
+  originalOwnerName?: string | null;
+  /** Set when the session was started by an email request. */
+  requestedByEmail?: string | null;
+  /** Owner, original owner or staff editor (also on published sessions: adding starts a follow-up). */
+  canReviewEmails?: boolean;
+  /** Follow-up emails waiting behind the Review chip. */
+  pendingEmailCount?: number;
   repo: string;
   baseBranch: string;
   workingBranch: string;

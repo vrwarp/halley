@@ -308,7 +308,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     setUploading(true);
     try {
       for (const file of Array.from(files)) {
-        if (!file.type.startsWith('image/')) continue;
+        if (!file.type.startsWith('image/') && file.type !== 'application/pdf') continue;
         const att = await api.uploadImage(sessionId, file);
         setAttachments((prev) => [...prev, att]);
       }

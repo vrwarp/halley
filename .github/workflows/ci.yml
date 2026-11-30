@@ -39,6 +39,9 @@ jobs:
       - name: Check silent catch blocks did not increase
         run: pnpm check:no-silent-catch
 
+      - name: Install poppler-utils (PDF page rendering in the workspace runner)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
+
       - name: Run unit & integration tests
         run: pnpm test
 
@@ -99,6 +102,53 @@ jobs:
 
       - name: Run 2-container Docker smoke test
         run: pnpm test:docker-smoke
+
+  setup-script:
+    name: setup-mail.ps1 (Pester against a fake Microsoft 365 tenant)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies (for the setup-report checker)
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Pester
+        shell: pwsh
+        env:
+          HALLEY_SETUP_REPORT_OUT: ${{ runner.temp }}/setup-reports
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          if (-not (Get-Module -ListAvailable Pester | Where-Object { $_.Version -ge [version]'5.5.0' })) {
+            Install-Module Pester -MinimumVersion 5.5.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          }
+          Import-Module Pester -MinimumVersion 5.5.0
+          (Get-Module Pester).Version.ToString()
+          # The real modules, for the fake's fidelity tests (metadata only: nothing connects to a tenant)
+          foreach ($m in 'Microsoft.Graph.Authentication', 'Microsoft.Graph.Applications', 'ExchangeOnlineManagement') {
+            if (-not (Get-Module -ListAvailable $m)) { Install-PSResource -Name $m -Scope CurrentUser -TrustRepository -Quiet }
+            "{0} {1}" -f $m, (Get-Module -ListAvailable $m | Sort-Object Version -Descending | Select-Object -First 1).Version
+          }
+          $env:HALLEY_REQUIRE_REAL_MODULES = '1'
+          $cfg = New-PesterConfiguration
+          $cfg.Run.Path = 'scripts/tests'
+          $cfg.Run.Exit = $true
+          $cfg.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $cfg
+
+      - name: Check the produced report with Halley's setup-report checker
+        run: pnpm --filter @halley/control-plane exec tsx src/email/setup-report-cli.ts "$RUNNER_TEMP/setup-reports/fresh-tenant.json"
 
   # Release: only runs for pushes to main, and only after verify + docker-smoke succeeded for
   # this exact SHA (replaces the former independent dockerhub-push.yml, which raced CI).

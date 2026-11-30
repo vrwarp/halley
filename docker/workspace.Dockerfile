@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     jq \
     gosu \
     tini \
+    poppler-utils \
   && rm -rf /var/lib/apt/lists/*
 
 # Ensure Node 22 + pnpm are available and prepare directories for unprivileged node user

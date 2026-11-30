@@ -592,7 +592,7 @@ describe('control-plane sync & publish state machine regressions', () => {
       ensureRunning: async () => ({ runnerUrl: legacyRunner.url, astroUrl: legacyRunner.url, astroBase: '/' }),
       stop: async () => {},
       remove: async () => {},
-      fetchInSession: async () => false,
+      fetchIntoSession: async () => undefined,
     } as unknown as WorkspaceDriver;
     const cp = createControlPlane(cfg2, driver, stubScreenshots);
     cleanups.push(() => {

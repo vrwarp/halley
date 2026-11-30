@@ -11,7 +11,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { AuthService } from './auth/google.js';
 import { loadConfig, resolveLiveSiteUrl, type HalleyConfig } from './config.js';
 import { realClock, type Clock, type ControlPlaneDeps } from './clock.js';
-import { ControlPlaneDb } from './db.js';
+import { canPublishSession, canSteerSession, ControlPlaneDb } from './db.js';
 import { type WorkspaceDriver } from './drivers/workspace-driver.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
@@ -31,6 +31,8 @@ import { register as registerWorkspace } from './routes/workspace.js';
 import { register as registerReview } from './routes/review.js';
 import { register as registerActions } from './routes/session-actions.js';
 import { register as registerAdmin } from './routes/admin.js';
+import { register as registerEmail } from './routes/email.js';
+import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
 import { register as registerWs } from './ws-bridge.js';
 import { type ControlPlaneContext, type Env } from './control-plane-context.js';
@@ -214,13 +216,22 @@ export function createControlPlane(
     const user = c.get('user');
     const s = db.getSession(c.req.param('id')!);
     if (!s) return { error: 'Not found', status: 404 as const };
-    if (s.owner_user_id !== user.id && !user.isAdmin) {
-      return { error: 'Read-only: only the owner or an admin can edit this session', status: 403 as const };
+    if (!canSteerSession(s, user)) {
+      return { error: 'Read-only: only the owner or a staff editor can edit this session', status: 403 as const };
     }
     if (s.status === 'published' || s.status === 'merged') {
       return { error: 'This edit has already been merged or published', status: 409 as const };
     }
     return { session: s, user };
+  };
+
+  const requireSessionPublish = async (c: import('hono').Context<Env>) => {
+    const check = await requireSessionEdit(c);
+    if (check.error !== undefined) return check;
+    if (!canPublishSession(check.session, check.user)) {
+      return { error: 'Only the owner or a staff editor can publish this session', status: 403 as const };
+    }
+    return check;
   };
 
   const dismissedMergeReviews = new Map<string, string>();
@@ -261,9 +272,13 @@ export function createControlPlane(
     publishSnapshots,
     googleResources,
     requireSessionEdit,
+    requireSessionPublish,
     dismissedMergeReviews,
     recordDismissedMergeReview,
   };
+
+  const email = new EmailService(ctx, { driver: deps.mailDriver ?? null, turnPollMs: deps.emailTurnPollMs });
+  ctx.email = email;
 
   // Route modules, registered in the original order (Hono matches in registration order)
   registerHealth(app, ctx);
@@ -274,12 +289,14 @@ export function createControlPlane(
   registerReview(app, ctx);
   registerActions(app, ctx);
   registerAdmin(app, ctx);
+  registerEmail(app, ctx, email);
   const { previewProxy } = registerStatic(app, ctx);
   const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
 
   /** Stops control-plane-owned background timers (the armed-run reconcile loop). Idempotent. */
   const dispose = () => {
     disposed = true;
+    email.stop();
     clock.clearTimeout(reconcileTimer);
     reconcileTimer = null;
     // Publish CI/deploy poll loops stop at their next step; their runs resume after restart
@@ -302,6 +319,7 @@ export function createControlPlane(
     github,
     publishService,
     screenshotService,
+    email,
     handleWsUpgrade,
     dispose,
     drainInFlight,
@@ -441,4 +459,5 @@ if (isMain) {
     })();
   }
   cp.driver.startWarmPool?.();
+  cp.email.start();
 }

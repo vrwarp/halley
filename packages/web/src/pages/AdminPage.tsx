@@ -1,8 +1,9 @@
-import type { AllowlistEntryDto, EditorSessionDto } from '@halley/shared';
+import type { AllowlistEntryDto, EditorSessionDto, UserDto } from '@halley/shared';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
+import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
 
 interface Props {
@@ -30,6 +31,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
     Array<{ purpose: string; requestCount: number; costUsd: number }>
   >([]);
   const [sessions, setSessions] = useState<EditorSessionDto[]>([]);
+  const [users, setUsers] = useState<UserDto[]>([]);
   const [kind, setKind] = useState<'email' | 'domain'>('email');
   const [val, setVal] = useState('');
 
@@ -40,6 +42,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
     setTodaySpend(data.todaySpend);
     setSpendByPurpose(data.spendByPurpose ?? []);
     setSessions(data.sessions);
+    setUsers(data.users);
   };
 
   useEffect(() => {
@@ -64,6 +67,8 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-8 space-y-8">
+        <EmailAdminPanel users={users} onOpenSession={onOpenSession} onUsersChanged={() => void load()} />
+
         <OptimizeAstroPanel
           onOpenSession={onOpenSession}
           onSpendChanged={() => void load()}

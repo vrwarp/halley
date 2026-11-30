@@ -39,6 +39,17 @@ export interface SessionRecord {
   /** Last revert-start failure; a `retryable:` prefix means the request never reached the runner. */
   revert_start_error?: string | null;
   owner_user_id: string;
+  /** Owner before a staff editor took the session over (keeps editing rights). */
+  original_owner_user_id?: string | null;
+  original_owner_name?: string | null;
+  /** Address of the person whose email started this session. */
+  requested_by_email?: string | null;
+  /** inbound_emails.id of the email that started this session (unique: retries cannot duplicate). */
+  inbound_email_id?: string | null;
+  /** Root session of the email thread this session belongs to. */
+  email_thread_root?: string | null;
+  /** Who started the latest publish (kept after the publish run row is deleted). */
+  published_by_user_id?: string | null;
   owner_name?: string;
   owner_email?: string;
   owner_picture?: string | null;
@@ -168,6 +179,27 @@ export function changedFilesPatch(data: {
       : { changed_files_count: count };
   }
   return {};
+}
+
+/** Owner, the original owner after a takeover, or any staff editor (admins included). */
+export function canSteerSession(
+  s: Pick<SessionRecord, 'owner_user_id' | 'original_owner_user_id'>,
+  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean },
+): boolean {
+  return (
+    s.owner_user_id === user.id ||
+    (Boolean(s.original_owner_user_id) && s.original_owner_user_id === user.id) ||
+    user.isAdmin ||
+    user.isStaffEditor === true
+  );
+}
+
+/** Owner or any staff editor (admins included). The original owner can edit but not publish. */
+export function canPublishSession(
+  s: Pick<SessionRecord, 'owner_user_id'>,
+  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean },
+): boolean {
+  return s.owner_user_id === user.id || user.isAdmin || user.isStaffEditor === true;
 }
 
 export class InvalidSessionStateError extends Error {
@@ -422,6 +454,129 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 6,
+    name: 'email intake: inbound/outbound mail, threads, aliases, staff editors',
+    up: (d) => {
+      const userCols = d.tableColumns('users');
+      if (!userCols.has('is_staff_editor')) d.db.exec('ALTER TABLE users ADD COLUMN is_staff_editor INTEGER NOT NULL DEFAULT 0');
+      const cols = d.tableColumns('editor_sessions');
+      const addCol = (name: string, def: string) => {
+        if (!cols.has(name)) d.db.exec(`ALTER TABLE editor_sessions ADD COLUMN ${name} ${def}`);
+      };
+      addCol('original_owner_user_id', 'TEXT');
+      addCol('requested_by_email', 'TEXT');
+      addCol('inbound_email_id', 'TEXT');
+      addCol('email_thread_root', 'TEXT');
+      addCol('published_by_user_id', 'TEXT');
+      d.db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_inbound_email ON editor_sessions(inbound_email_id) WHERE inbound_email_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_sessions_thread_root ON editor_sessions(email_thread_root) WHERE email_thread_root IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS inbound_emails (
+          id TEXT PRIMARY KEY,
+          internet_message_id TEXT,
+          folder TEXT NOT NULL DEFAULT 'inbox',
+          from_address TEXT NOT NULL DEFAULT '',
+          from_name TEXT NOT NULL DEFAULT '',
+          subject TEXT NOT NULL DEFAULT '',
+          received_at TEXT NOT NULL,
+          verdict TEXT,
+          user_id TEXT,
+          authenticated INTEGER NOT NULL DEFAULT 0,
+          spoof INTEGER NOT NULL DEFAULT 0,
+          claimed_address TEXT,
+          status TEXT NOT NULL DEFAULT 'processing',
+          held_for_user_id TEXT,
+          held_reason TEXT,
+          session_id TEXT,
+          root_session_id TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          last_error TEXT,
+          trace TEXT NOT NULL DEFAULT '',
+          moved INTEGER NOT NULL DEFAULT 0,
+          content_purged_at TEXT,
+          courtesy_sent INTEGER NOT NULL DEFAULT 0,
+          quoted_from TEXT,
+          reviewed_by TEXT,
+          reviewed_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_inbound_status ON inbound_emails(status, received_at);
+        CREATE INDEX IF NOT EXISTS idx_inbound_root ON inbound_emails(root_session_id, status);
+        CREATE INDEX IF NOT EXISTS idx_inbound_msgid ON inbound_emails(internet_message_id);
+        CREATE TABLE IF NOT EXISTS outbound_emails (
+          message_id TEXT PRIMARY KEY,
+          root_session_id TEXT,
+          session_id TEXT,
+          to_user_id TEXT,
+          to_address TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          subject TEXT NOT NULL DEFAULT '',
+          sent_at TEXT NOT NULL,
+          purged_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_outbound_to_kind ON outbound_emails(to_address, kind, sent_at);
+        CREATE TABLE IF NOT EXISTS thread_messages (
+          message_id TEXT PRIMARY KEY,
+          root_session_id TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_thread_messages_root ON thread_messages(root_session_id);
+        CREATE TABLE IF NOT EXISTS email_threads (
+          root_session_id TEXT PRIMARY KEY,
+          last_activity_at TEXT NOT NULL,
+          muted INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS email_aliases (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          address TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'pending',
+          proposed_by TEXT,
+          created_at TEXT NOT NULL,
+          confirmed_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS scheduled_followups (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          run_at TEXT NOT NULL,
+          instruction TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'scheduled',
+          result_session_id TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_followups_due ON scheduled_followups(status, run_at);
+        CREATE TABLE IF NOT EXISTS email_notify_state (
+          user_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          last_sent_at TEXT NOT NULL,
+          PRIMARY KEY(user_id, kind)
+        );
+      `);
+    },
+  },
+  {
+    version: 7,
+    name: 'email diagnostics events',
+    up: (d) => {
+      d.db.exec(`
+        CREATE TABLE IF NOT EXISTS email_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          level TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          detail TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_email_events_at ON email_events(at);
+      `);
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
@@ -659,7 +814,7 @@ export class ControlPlaneDb {
 
     const existing = this.prepared('SELECT * FROM users WHERE email = ?')
       .get(email) as
-      | { id: string; email: string; name: string; picture: string | null; is_admin: number; persona?: string }
+      | { id: string; email: string; name: string; picture: string | null; is_admin: number; is_staff_editor?: number; persona?: string }
       | undefined;
 
     if (existing) {
@@ -673,6 +828,7 @@ export class ControlPlaneDb {
         name: input.name,
         picture: input.picture,
         isAdmin: nextAdmin === 1,
+        isStaffEditor: nextAdmin === 1 || existing.is_staff_editor === 1,
         persona,
       };
     }
@@ -690,13 +846,14 @@ export class ControlPlaneDb {
       name: input.name,
       picture: input.picture,
       isAdmin: isAdmin === 1,
+      isStaffEditor: isAdmin === 1,
       persona: 'non-technical',
     };
   }
 
   getUserById(id: string): UserDto | null {
     const row = this.prepared('SELECT * FROM users WHERE id = ?').get(id) as
-      | { id: string; email: string; name: string; picture: string | null; is_admin: number; persona?: string }
+      | { id: string; email: string; name: string; picture: string | null; is_admin: number; is_staff_editor?: number; persona?: string }
       | undefined;
     if (!row) return null;
     return {
@@ -705,6 +862,7 @@ export class ControlPlaneDb {
       name: row.name,
       picture: row.picture,
       isAdmin: row.is_admin === 1,
+      isStaffEditor: row.is_admin === 1 || row.is_staff_editor === 1,
       persona: row.persona === 'developer' ? 'developer' : 'non-technical',
     };
   }
@@ -716,6 +874,7 @@ export class ControlPlaneDb {
       name: string;
       picture: string | null;
       is_admin: number;
+      is_staff_editor?: number;
       persona?: string;
     }>;
     return rows.map((r) => ({
@@ -724,12 +883,22 @@ export class ControlPlaneDb {
       name: r.name,
       picture: r.picture,
       isAdmin: r.is_admin === 1,
+      isStaffEditor: r.is_admin === 1 || r.is_staff_editor === 1,
       persona: r.persona === 'developer' ? 'developer' : 'non-technical',
     }));
   }
 
   setUserPersona(userId: string, persona: 'non-technical' | 'developer'): void {
     this.prepared('UPDATE users SET persona = ? WHERE id = ?').run(persona, userId);
+  }
+
+  setUserStaffEditor(userId: string, isStaffEditor: boolean): void {
+    this.prepared('UPDATE users SET is_staff_editor = ? WHERE id = ?').run(isStaffEditor ? 1 : 0, userId);
+  }
+
+  getUserByEmail(email: string): UserDto | null {
+    const row = this.prepared('SELECT id FROM users WHERE email = ?').get(email.trim().toLowerCase()) as { id: string } | undefined;
+    return row ? this.getUserById(row.id) : null;
   }
 
   setUserAdmin(userId: string, isAdmin: boolean): void {
@@ -923,9 +1092,11 @@ export class ControlPlaneDb {
 
   getSession(id: string): SessionRecord | null {
     const row = this.prepared(
-        `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture
+        `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture,
+                ou.name as original_owner_name
          FROM editor_sessions s
          JOIN users u ON u.id = s.owner_user_id
+         LEFT JOIN users ou ON ou.id = s.original_owner_user_id
          WHERE s.id = ?`,
       )
       .get(id) as SessionRecord | undefined;
@@ -1344,6 +1515,7 @@ export class ControlPlaneDb {
   toSessionDto(row: SessionRecord, viewer: UserDto): EditorSessionDto {
     const isOwner = row.owner_user_id === viewer.id;
     const isFrozen = row.status === 'published' || row.status === 'merged';
+    const staff = viewer.isAdmin || viewer.isStaffEditor === true;
     return {
       id: row.id,
       title: row.title,
@@ -1358,7 +1530,14 @@ export class ControlPlaneDb {
       ownerEmail: row.owner_email ?? '',
       ownerPicture: row.owner_picture ?? null,
       isOwner,
-      canEdit: (isOwner || viewer.isAdmin) && !isFrozen,
+      canEdit: canSteerSession(row, viewer) && !isFrozen,
+      canPublish: canPublishSession(row, viewer) && !isFrozen,
+      canTakeOver: staff && !isOwner && !isFrozen,
+      canReviewEmails: canSteerSession(row, viewer),
+      originalOwnerUserId: row.original_owner_user_id ?? null,
+      originalOwnerName: row.original_owner_name ?? null,
+      requestedByEmail: row.requested_by_email ?? null,
+      pendingEmailCount: this.countPendingEmails(row.email_thread_root ?? null, row.id),
       repo: row.repo,
       baseBranch: row.base_branch,
       workingBranch: row.working_branch,
@@ -1379,6 +1558,19 @@ export class ControlPlaneDb {
       lastActiveAt: row.last_active_at,
       createdAt: row.created_at,
     };
+  }
+
+  /** Follow-up emails waiting behind the Review chip for this session's thread. */
+  countPendingEmails(rootSessionId: string | null, sessionId: string): number {
+    if (!rootSessionId) return 0;
+    const row = this.prepared(
+      "SELECT COUNT(*) AS n FROM inbound_emails WHERE root_session_id = ? AND status = 'pending_review'",
+    ).get(rootSessionId) as { n: number } | undefined;
+    // Pending mail belongs to the thread's newest session only
+    const newest = this.prepared(
+      'SELECT id FROM editor_sessions WHERE email_thread_root = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+    ).get(rootSessionId) as { id: string } | undefined;
+    return newest?.id === sessionId ? (row?.n ?? 0) : 0;
   }
 
   private hydrateAuditReportRow(row: {

@@ -22,6 +22,10 @@ pnpm test
 pnpm test:e2e   # Self-contained Playwright + Astro E2E suite using local fakes (no API keys needed)
 ```
 
+## Email Requests (optional)
+
+Staff can email a shared Microsoft 365 mailbox to start a draft; Halley replies when it is ready for review, later emails in the thread wait for an editor to add them, and email can never publish. Set it up in **Admin → Email requests → Setup wizard** (it generates a certificate and serves a prefilled [`scripts/setup-mail.ps1`](scripts/setup-mail.ps1)). See [`docs/email-intake.md`](docs/email-intake.md).
+
 ## Docker Setup & Deployment
 
 Halley runs as a static **two-container** Compose stack with **no `/var/run/docker.sock` mount**:
