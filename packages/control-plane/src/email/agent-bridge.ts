@@ -21,11 +21,31 @@ export interface SkippedFile {
   reason: 'type' | 'limit' | 'heic' | 'error' | 'audio';
 }
 
+export interface PreparedFile {
+  filename: string;
+  contentType: string;
+  data: Buffer;
+  /** The name in the email (before HEIC conversion) and its Content-ID, to find it in the body. */
+  originalName: string;
+  contentId: string | null;
+}
+
 export interface PreparedAttachments {
-  files: Array<{ filename: string; contentType: string; data: Buffer }>;
+  files: PreparedFile[];
   skipped: SkippedFile[];
   /** Voice memos (audio attachments) to transcribe. */
   audio: Array<{ filename: string; contentType: string; data: Buffer }>;
+  /** Small inline images left out as signature logos (so their placeholders can say so). */
+  droppedInline: Array<{ filename: string; contentId: string | null }>;
+}
+
+/** A staged image or file and where it came from in the email. */
+export interface StagedEmailFile {
+  stagedId: string;
+  filename: string;
+  contentType: string;
+  originalName: string;
+  contentId: string | null;
 }
 
 const AUDIO = /^audio\//i;
@@ -37,10 +57,14 @@ export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAtta
   const files: PreparedAttachments['files'] = [];
   const skipped: SkippedFile[] = [];
   const audio: PreparedAttachments['audio'] = [];
+  const droppedInline: PreparedAttachments['droppedInline'] = [];
   let total = 0;
   for (const att of mail.attachments) {
     // Inline images under 15 KB are signature logos and social icons
-    if (att.inline && att.data.length < 15_000) continue;
+    if (att.inline && att.data.length < 15_000) {
+      droppedInline.push({ filename: att.filename, contentId: att.contentId });
+      continue;
+    }
     if (AUDIO.test(att.contentType) || AUDIO_EXT.test(att.filename)) {
       if (att.data.length > MAX_AUDIO_BYTES || audio.length >= 3) skipped.push({ filename: att.filename, reason: 'limit' });
       else audio.push({ filename: att.filename, contentType: att.contentType || 'audio/mp4', data: att.data });
@@ -64,19 +88,19 @@ export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAtta
       skipped.push({ filename: att.filename, reason: 'limit' });
       continue;
     }
-    let file = { filename: att.filename, contentType: isPdf ? 'application/pdf' : att.contentType, data: att.data };
+    let file: PreparedFile = { filename: att.filename, contentType: isPdf ? 'application/pdf' : att.contentType, data: att.data, originalName: att.filename, contentId: att.contentId };
     if (isHeic(att)) {
       const converted = await convertHeic(att);
       if (!converted) {
         skipped.push({ filename: att.filename, reason: 'heic' });
         continue;
       }
-      file = converted;
+      file = { ...converted, originalName: att.filename, contentId: att.contentId };
     }
     total += att.data.length;
     files.push(file);
   }
-  return { files, skipped, audio };
+  return { files, skipped, audio, droppedInline };
 }
 
 function isHeic(att: MailAttachment): boolean {
@@ -101,7 +125,7 @@ function magicLooksLikeImage(data: Buffer): boolean {
   );
 }
 
-async function convertHeic(att: MailAttachment): Promise<PreparedAttachments['files'][number] | null> {
+async function convertHeic(att: MailAttachment): Promise<{ filename: string; contentType: string; data: Buffer } | null> {
   try {
     const mod = (await import('heic-convert')) as unknown as {
       default: (opts: { buffer: Buffer; format: 'JPEG'; quality: number }) => Promise<ArrayBuffer | Buffer>;
@@ -129,13 +153,53 @@ export interface EmailBlockSource {
   /** Label for an unverified sender. */
   unverified?: boolean;
   ref: string;
+  /** Files staged from this email: inline-image placeholders in the text are linked to them. */
+  staged?: StagedEmailFile[];
+  /** Small inline images that were left out. */
+  droppedInline?: Array<{ filename: string; contentId: string | null }>;
+}
+
+const normCid = (cid: string) => cid.trim().replace(/^<|>$/g, '').toLowerCase();
+
+/**
+ * Rewrites inline-image placeholders so the agent knows which staged file sits where:
+ * Outlook "[cid:image001.png@01DA…]", Gmail "[image: photo.jpg]", Apple Mail "<IMG_1234.jpeg>",
+ * and "[cid:…]" produced from <img src="cid:…"> in HTML-only mail.
+ */
+export function linkInlineImages(text: string, staged: StagedEmailFile[], dropped: Array<{ filename: string; contentId: string | null }> = []): string {
+  const byCid = new Map<string, string>();
+  const byName = new Map<string, string>();
+  for (const f of staged) {
+    const label = `[image: ${f.filename}, stagedId=${f.stagedId}]`;
+    if (f.contentId) byCid.set(normCid(f.contentId), label);
+    byName.set(f.originalName.toLowerCase(), label);
+    byName.set(f.filename.toLowerCase(), label);
+  }
+  for (const d of dropped) {
+    const label = `[image: ${d.filename} (small inline image, not attached)]`;
+    if (d.contentId && !byCid.has(normCid(d.contentId))) byCid.set(normCid(d.contentId), label);
+    if (!byName.has(d.filename.toLowerCase())) byName.set(d.filename.toLowerCase(), label);
+  }
+  if (!byCid.size && !byName.size) return text;
+  const lookup = (cid: string | null, name: string | null) =>
+    (cid && byCid.get(normCid(cid))) || (name && byName.get(name.trim().toLowerCase())) || null;
+  return text
+    .replace(/\[cid:([^\]\s]+)\]/gi, (m, cid: string) => lookup(cid, cid.split('@')[0] ?? null) ?? m)
+    .replace(/\[image: ?([^\]\n]+)\]/gi, (m, name: string) => lookup(null, name) ?? m)
+    .replace(/<([^<>\s@/]+\.(?:jpe?g|png|gif|heic|heif|webp))>/gi, (m, name: string) => lookup(null, name) ?? m);
+}
+
+/** What the agent is told about a PDF it can see listed but not read. */
+export function pdfNote(f: StagedEmailFile): string {
+  return `Attachment ${f.filename} (PDF, stagedId=${f.stagedId}): its contents are not available to you. Don't guess what it says. If the request depends on it, ask the sender to paste the text; to offer it as a download, copy it into the site with stage_to_public.`;
 }
 
 /** Formats one email as the [Email] block the email skill describes. */
 export function formatEmailBlock(src: EmailBlockSource): string {
   const m = src.mail;
   const from = m.from ? (m.from.name ? `${m.from.name} <${m.from.address}>` : m.from.address) : 'unknown sender';
-  const split = splitEmailBody(m.text, { subject: m.subject });
+  const body = linkInlineImages(m.text, src.staged ?? [], src.droppedInline ?? []);
+  const split = splitEmailBody(body, { subject: m.subject });
   const lines: string[] = [];
   if (src.forwardedBy) lines.push(`Forwarded by ${src.forwardedBy} from ${from}${src.unverified ? ' (sender not verified)' : ''}:`);
   lines.push(`[Email ref=${src.ref}] from ${from} · subject "${m.subject || '(no subject)'}"${m.date ? ` · sent ${m.date.toUTCString()}` : ''}`);
@@ -156,6 +220,11 @@ export function formatEmailBlock(src: EmailBlockSource): string {
     lines.push('');
     lines.push(`Forwarded (attached email from ${innerFrom}, subject "${inner.subject}"):`);
     lines.push(inner.text);
+  }
+  const pdfs = (src.staged ?? []).filter((f) => f.contentType === 'application/pdf');
+  if (pdfs.length) {
+    lines.push('');
+    for (const f of pdfs) lines.push(pdfNote(f));
   }
   lines.push('[/Email]');
   if (src.standingInstructions?.trim()) lines.unshift(`Standing instructions for email requests (from the church's Halley admin):\n${src.standingInstructions.trim()}\n`);
@@ -190,10 +259,11 @@ export interface RunnerBridgeDeps {
 export async function stageFiles(
   deps: RunnerBridgeDeps,
   runnerUrl: string,
-  files: PreparedAttachments['files'],
-): Promise<{ staged: StagedAttachment[]; failed: SkippedFile[] }> {
+  files: PreparedFile[],
+): Promise<{ staged: StagedAttachment[]; failed: SkippedFile[]; linked: StagedEmailFile[] }> {
   const staged: StagedAttachment[] = [];
   const failed: SkippedFile[] = [];
+  const linked: StagedEmailFile[] = [];
   for (const f of files) {
     try {
       const form = new FormData();
@@ -206,12 +276,13 @@ export async function stageFiles(
       const body = (await res.json()) as { attachment?: StagedAttachment; error?: string };
       if (!res.ok || !body.attachment) throw new Error(body.error || `upload failed (HTTP ${res.status})`);
       staged.push(body.attachment);
+      linked.push({ stagedId: body.attachment.stagedId, filename: f.filename, contentType: f.contentType, originalName: f.originalName, contentId: f.contentId });
     } catch (err) {
       ignore(err, 'email: staging attachment failed', { filename: f.filename });
       failed.push({ filename: f.filename, reason: 'error' });
     }
   }
-  return { staged, failed };
+  return { staged, failed, linked };
 }
 
 async function headSha(deps: RunnerBridgeDeps, runnerUrl: string): Promise<string | null> {

@@ -809,7 +809,7 @@ export class EmailService {
           if (text) voiceMemos.push({ filename: a.filename, text });
           else skipped.push({ filename: a.filename, reason: 'audio' });
         }
-        blocks.push(formatEmailBlock({ ...it, voiceMemos, standingInstructions: i === 0 ? s.standingInstructions : '' }));
+        blocks.push(formatEmailBlock({ ...it, voiceMemos, standingInstructions: i === 0 ? s.standingInstructions : '', staged: res.linked, droppedInline: prep.droppedInline }));
       }
       const text = blocks.join('\n\n');
       this.ctx.db.touchSessionActivity(session.id);

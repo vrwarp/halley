@@ -236,6 +236,8 @@ function decodeTransfer(body: string, encoding: string | null): Buffer {
 export function htmlToText(html: string): string {
   let s = html
     .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    // inline images keep their place as "[cid:…]" placeholders (linked to staged files later)
+    .replace(/<img\b[^>]*\bsrc\s*=\s*["']?cid:([^"'\s>]+)[^>]*>/gi, (_m, cid: string) => `[cid:${cid}]`)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)>/gi, '\n')
     .replace(/<li[^>]*>/gi, '- ')

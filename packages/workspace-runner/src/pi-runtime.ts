@@ -713,9 +713,9 @@ export class HalleyPiRuntime {
     const stageToPublicTool = defineTool({
       name: 'stage_to_public',
       description:
-        'Copy a staged non-image file (such as a downloaded Google Drive PDF, CSV, or document) into the repository under public/... so visitors can download or view it directly from the site.',
+        'Copy a staged non-image file (an [Uploaded File] such as an emailed PDF, or a downloaded Google Drive PDF, CSV, or document) into the repository under public/... so visitors can download or view it directly from the site.',
       parameters: obj({
-        stagedId: str({ description: 'The stagedId from [Google Resource Detail]' }),
+        stagedId: str({ description: 'The stagedId from [Uploaded File] or [Google Resource Detail]' }),
         destPath: str({
           description:
             'Repository-relative destination path inside public/ (e.g. public/documents/retreat-packet.pdf)',
@@ -1747,9 +1747,12 @@ export class HalleyPiRuntime {
       const limits = imageLimits(model);
 
       for (const att of input.attachments) {
+        const isImage = att.mimeType.toLowerCase().startsWith('image/');
         attachLines.push(
-          `[Uploaded Image] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`,
+          `[${isImage ? 'Uploaded Image' : 'Uploaded File'}] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`,
         );
+        // Only images can be shown to the model; other files are listed for tools like stage_to_public
+        if (!isImage) continue;
         const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
         if (resolved) {
           const fitted = await fitImage(resolved.bytes, att.mimeType, limits, this.images);
