@@ -66,16 +66,22 @@ BeforeAll {
     foreach ($p in $command.Parameters.Values) { if ($p.Aliases -contains $name) { return $p } }
     return $null
   }
-  function Get-FakeCommand([string]$Name) {
-    # The fakes are global functions defined by FakeM365.ps1, loaded into a throwaway scope
-    $fn = Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $fn) { throw "FakeM365.ps1 defines no function $Name" }
-    return $fn
-  }
+  # The Graph SDK's commands are functions too: importing it replaces the fakes in the global scope.
+  # Snapshot the fakes' definitions first, and reload the fake after the real-module tests.
   . (Join-Path $PSScriptRoot 'FakeM365.ps1')
+  $script:FakeMeta = @{}
+  foreach ($n in 'Connect-MgGraph', 'Get-MgContext', 'Get-MgApplication', 'New-MgApplication', 'Update-MgApplication', 'Get-MgApplicationOwner', 'Get-MgServicePrincipal', 'New-MgServicePrincipal', 'Get-MgServicePrincipalAppRoleAssignment', 'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-EXOMailbox', 'New-Mailbox', 'Get-MailboxPermission', 'Get-InboxRule', 'Get-OrganizationConfig', 'Set-OrganizationConfig', 'Get-ServicePrincipal', 'New-ServicePrincipal', 'Get-ManagementScope', 'New-ManagementScope', 'Set-ManagementScope', 'Get-ManagementRoleAssignment', 'New-ManagementRoleAssignment', 'Test-ServicePrincipalAuthorization') {
+    $script:FakeMeta[$n] = Get-Command -Name $n -CommandType Function -ErrorAction Stop
+  }
+  function Get-FakeCommand([string]$Name) {
+    if (-not $script:FakeMeta.ContainsKey($Name)) { throw "FakeM365.ps1 defines no function $Name" }
+    return $script:FakeMeta[$Name]
+  }
 }
 
 Describe 'Fake vs the installed modules' -Skip:(-not $script:HaveRealModules) {
+  AfterAll { . (Join-Path $PSScriptRoot 'FakeM365.ps1') }
+
   Context 'parameters setup-mail.ps1 passes exist on the real cmdlet' {
     It '<Command> accepts -<Parameters>' -ForEach ($script:UsageCases | Where-Object { $_.Module }) {
       $real = Get-RealCommand $Command $Module
@@ -140,6 +146,7 @@ Describe 'Fake vs the installed modules' -Skip:(-not $script:HaveRealModules) {
       foreach ($p in 'KeyId', 'DisplayName', 'Type', 'Usage') { $k.GetProperty($p) | Should -Not -BeNullOrEmpty }
 
       # The fake's key credentials carry the same property names and compatible values
+      . (Join-Path $PSScriptRoot 'FakeM365.ps1')
       $null = New-FakeTenant
       $cert = New-TestCertificate (Join-Path $TestDrive 'c.cer')
       $s = Add-FakeHalleySetup -CertBytes $cert.Bytes
@@ -163,8 +170,9 @@ Describe 'Fake vs the installed modules' -Skip:(-not $script:HaveRealModules) {
       $script:AuthContextType | Should -Not -BeNullOrEmpty
       foreach ($p in 'Account', 'TenantId', 'Scopes', 'Environment', 'AuthType') { $script:AuthContextType.GetProperty($p) | Should -Not -BeNullOrEmpty -Because "the script reads `$ctx.$p" }
       $script:ConnInfoType | Should -Not -BeNullOrEmpty
-      foreach ($p in 'UserPrincipalName', 'TenantID', 'ModuleVersion', 'ConnectionUri', 'State') { $script:ConnInfoType.GetProperty($p) | Should -Not -BeNullOrEmpty -Because "the script reads `$conn.$p" }
+      foreach ($p in 'UserPrincipalName', 'TenantID', 'ConnectionUri', 'State') { $script:ConnInfoType.GetProperty($p) | Should -Not -BeNullOrEmpty -Because "the script reads `$conn.$p" }
       # the fake's TenantID has the real type
+      . (Join-Path $PSScriptRoot 'FakeM365.ps1')
       $null = New-FakeTenant
       $global:FakeTenant.ExoConnected = $true
       $rt = $script:ConnInfoType.GetProperty('TenantID').PropertyType
@@ -189,6 +197,7 @@ Describe 'Fake vs the parameters setup-mail.ps1 uses (all commands)' {
 # Ref     = https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/<cmdlet>
 # ------------------------------------------------------------------------------------------------
 Describe 'Fake vs Microsoft documentation: Exchange Online' {
+  BeforeAll { . (Join-Path $PSScriptRoot 'FakeM365.ps1') }
   BeforeEach {
     $null = New-FakeTenant -Mailboxes @('office@church.org', 'halley@church.org')
     $script:App = New-MgApplication -DisplayName 'Halley Mail' -SignInAudience 'AzureADMyOrg'
@@ -270,7 +279,7 @@ Describe 'Fake vs Microsoft documentation: Exchange Online' {
 
   It 'Test-ServicePrincipalAuthorization excludes Entra grants (Ref: "This method excludes permissions that might be granted separately in Microsoft Entra ID")' {
     $null = New-ServicePrincipal -AppId $script:App.AppId -ObjectId $script:Sp.Id -DisplayName 'Halley Mail'
-    $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $script:Sp.Id; ResourceId = 'sp-graph'; AppRoleId = 'role-0002' })
+    $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $script:Sp.Id; ResourceId = 'sp-graph'; AppRoleId = 'e2a3a72e-5f79-4c64-b1b1-878b674786c9' })
     Test-ServicePrincipalAuthorization -Identity $script:App.AppId -Resource 'office@church.org' | Should -BeNullOrEmpty
   }
 
@@ -336,5 +345,116 @@ Describe 'Fake vs Microsoft documentation: Exchange Online' {
     $read = [regex]::Matches($text, '\$conn\.(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
     $documented = 'ConnectionId', 'State', 'Id', 'Name', 'UserPrincipalName', 'ConnectionUri', 'AzureAdAuthorizationEndpointUri', 'TokenExpiryTimeUTC', 'CertificateAuthentication', 'ModuleName', 'ModulePrefix', 'Organization', 'DelegatedOrganization', 'AppId', 'PageSize', 'TenantID', 'TokenStatus', 'ConnectionUsedForInbuiltCmdlets', 'IsEopSession'
     foreach ($p in $read) { $documented | Should -Contain $p }
+  }
+}
+
+# GraphApp  = https://learn.microsoft.com/en-us/graph/applications-how-to-add-certificate
+# KeyCred   = https://learn.microsoft.com/en-us/graph/api/resources/keycredential?view=graph-rest-1.0
+# AppGet    = https://learn.microsoft.com/en-us/graph/api/application-get?view=graph-rest-1.0
+# PermRef   = https://learn.microsoft.com/en-us/graph/permissions-reference
+# MgCmdlets = https://learn.microsoft.com/en-us/powershell/module/microsoft.graph.applications/<cmdlet>?view=graph-powershell-1.0
+Describe 'Fake vs Microsoft documentation: Microsoft Graph' {
+  BeforeAll {
+    . (Join-Path $PSScriptRoot 'FakeM365.ps1')
+    $script:C1 = New-TestCertificate (Join-Path $TestDrive 'g1.cer')
+    $script:C2 = New-TestCertificate (Join-Path $TestDrive 'g2.cer')
+    function Hex([byte[]]$b) { [System.BitConverter]::ToString($b) -replace '-', '' }
+    function NewKey([byte[]]$bytes) { @{ Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $bytes; DisplayName = 'CN=Halley Mail' } }
+  }
+  BeforeEach {
+    $null = New-FakeTenant
+    $script:App = New-MgApplication -DisplayName 'Halley Mail' -SignInAudience 'AzureADMyOrg'
+  }
+
+  It 'customKeyIdentifier defaults to the certificate thumbprint (KeyCred: "When not provided in the payload, defaults to the thumbprint of the certificate")' {
+    Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(NewKey $script:C1.Bytes)
+    Hex $script:App.KeyCredentials[0].CustomKeyIdentifier | Should -Be $script:C1.Thumbprint
+  }
+
+  It 'PATCH keyCredentials replaces the collection (GraphApp: "including only the new certificate replaces the existing certificates")' {
+    Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(NewKey $script:C1.Bytes)
+    Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(NewKey $script:C2.Bytes)
+    @($script:App.KeyCredentials).Count | Should -Be 1
+    Hex $script:App.KeyCredentials[0].CustomKeyIdentifier | Should -Be $script:C2.Thumbprint
+  }
+
+  It 'keeping a certificate means sending it again with its key (GraphApp example re-sends "key" and "customKeyIdentifier")' {
+    Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(NewKey $script:C1.Bytes)
+    $old = (Get-MgApplication -ApplicationId $script:App.Id -Property 'keyCredentials').KeyCredentials[0]
+    $keep = @{ Type = $old.Type; Usage = $old.Usage; Key = $old.Key; CustomKeyIdentifier = $old.CustomKeyIdentifier; DisplayName = $old.DisplayName }
+    Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @($keep, (NewKey $script:C2.Bytes))
+    @($script:App.KeyCredentials | ForEach-Object { Hex $_.CustomKeyIdentifier }) | Should -Be @($script:C1.Thumbprint, $script:C2.Thumbprint)
+  }
+
+  It 'an existing certificate sent back without key bytes is not relied on: the fake rejects it (undocumented on Learn; azurerator reports KeyCredentialsInvalidValue, Microsoft Q&A reports the opposite for service principals)' {
+    Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(NewKey $script:C1.Bytes)
+    $old = $script:App.KeyCredentials[0]
+    $e = $null
+    try { Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(@{ KeyId = $old.KeyId; Type = $old.Type; Usage = $old.Usage; Key = $null }, (NewKey $script:C2.Bytes)) -ErrorAction Stop } catch { $e = $_ }
+    $e.Exception.Message | Should -Match 'ErrorCode: KeyCredentialsInvalidValue'
+    @($script:App.KeyCredentials).Count | Should -Be 1 -Because 'a rejected PATCH changes nothing'
+  }
+
+  It 'type and usage must be AsymmetricX509Cert and Verify (GraphApp)' {
+    { Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(@{ Type = 'Symmetric'; Usage = 'Sign'; Key = $script:C1.Bytes }) -ErrorAction Stop } | Should -Throw
+  }
+
+  It 'key bytes are only returned with $select=keyCredentials on a single application (KeyCred: "Requires $select to retrieve ... otherwise, it''s always null")' {
+    Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(NewKey $script:C1.Bytes)
+    (Get-MgApplication -ApplicationId $script:App.Id).KeyCredentials[0].Key | Should -BeNullOrEmpty
+    (Get-MgApplication -Filter "displayName eq 'Halley Mail'" -All).KeyCredentials[0].Key | Should -BeNullOrEmpty
+    $sel = (Get-MgApplication -ApplicationId $script:App.Id -Property 'keyCredentials').KeyCredentials[0].Key
+    [System.Linq.Enumerable]::SequenceEqual([byte[]]$sel, [byte[]]$script:C1.Bytes) | Should -BeTrue
+  }
+
+  It 'setup-mail.ps1 reads existing keys with -Property keyCredentials before adding a certificate' {
+    $text = Get-Content (Join-Path $PSScriptRoot '..' 'setup-mail.ps1') -Raw
+    $text | Should -Match ([regex]::Escape("Get-MgApplication -ApplicationId `$app.Id -Property 'keyCredentials'"))
+    $text | Should -Not -Match 'KeyId = \$_\.KeyId' -Because 'existing entries are re-sent with their key, not by keyId'
+  }
+
+  It 'Get-MgApplication -ApplicationId takes the object id; an appId is a 404 Request_ResourceNotFound, non-terminating, in the SDK''s error layout (AppGet; msgraph-sdk-powershell #2848)' {
+    (Get-MgApplication -ApplicationId $script:App.Id).AppId | Should -Be $script:App.AppId
+    Get-MgApplication -ApplicationId $script:App.AppId -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+    $e = $null
+    try { Get-MgApplication -ApplicationId $script:App.AppId -ErrorAction Stop } catch { $e = $_ }
+    $e.Exception.Message | Should -Match "Resource '.+' does not exist or one of its queried reference-property objects are not present\."
+    $e.Exception.Message | Should -Match 'Status: 404 \(NotFound\)'
+    $e.Exception.Message | Should -Match 'ErrorCode: Request_ResourceNotFound'
+    $e.Exception.Message | Should -Match 'request-id\s+: [0-9a-f-]{36}'
+    $e.FullyQualifiedErrorId | Should -Match 'GetMgApplication_Get'
+  }
+
+  It 'Microsoft Graph''s service principal: appId 00000003-0000-0000-c000-000000000000 with the documented application permission ids (PermRef)' {
+    $g = Get-MgServicePrincipal -Filter "appId eq '00000003-0000-0000-c000-000000000000'"
+    $g.DisplayName | Should -Be 'Microsoft Graph'
+    ($g.AppRoles | Where-Object Value -eq 'Mail.Read').Id | Should -Be '810c84a8-4a9e-49e6-bf7d-12d183f40d01'
+    ($g.AppRoles | Where-Object Value -eq 'Mail.ReadWrite').Id | Should -Be 'e2a3a72e-5f79-4c64-b1b1-878b674786c9'
+    ($g.AppRoles | Where-Object Value -eq 'Mail.Send').Id | Should -Be 'b633e1c5-b582-4048-a93e-9f11b44c7e96'
+  }
+
+  It 'app role assignments expose AppRoleId, PrincipalId and ResourceId (MgCmdlets get-mgserviceprincipalapproleassignment example)' {
+    $sp = New-MgServicePrincipal -AppId $script:App.AppId
+    $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ Id = 'x'; PrincipalId = $sp.Id; PrincipalType = 'ServicePrincipal'; ResourceId = 'sp-graph'; ResourceDisplayName = 'Microsoft Graph'; AppRoleId = 'b633e1c5-b582-4048-a93e-9f11b44c7e96' })
+    $a = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id
+    foreach ($p in 'AppRoleId', 'PrincipalId', 'ResourceId') { $a.PSObject.Properties.Name | Should -Contain $p }
+  }
+
+  It 'New-MgServicePrincipal -AppId needs an existing application (MgCmdlets new-mgserviceprincipal: "its appId property")' {
+    { New-MgServicePrincipal -AppId '00000000-0000-0000-0000-000000000000' -ErrorAction Stop } | Should -Throw
+    (New-MgServicePrincipal -AppId $script:App.AppId).AppId | Should -Be $script:App.AppId
+  }
+
+  It 'Get-MgContext after a delegated sign-in: Account, TenantId, Scopes, AuthType Delegated (MgCmdlets get-mgcontext example)' {
+    Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'Directory.Read.All' -NoWelcome
+    $c = Get-MgContext
+    $c.Account | Should -Be 'admin@church.org'
+    $c.AuthType | Should -Be 'Delegated'
+    $c.Scopes | Should -Contain 'Application.ReadWrite.All'
+    $c.TenantId | Should -Not -BeNullOrEmpty
+  }
+
+  It 'setup-mail.ps1 creates the app with the documented single-tenant audience (MgCmdlets new-mgapplication: AzureADMyOrg)' {
+    Get-Content (Join-Path $PSScriptRoot '..' 'setup-mail.ps1') -Raw | Should -Match "-SignInAudience 'AzureADMyOrg'"
   }
 }

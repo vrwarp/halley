@@ -231,7 +231,13 @@ try {
       if ($existing | Where-Object { (Thumbprint $_.CustomKeyIdentifier) -eq $cert.Thumbprint }) {
         Step 'Certificate' 'OK' "Already uploaded (thumbprint $($cert.Thumbprint), expires $($cert.NotAfter.ToString('yyyy-MM-dd')))"
       } else {
-        $keys = @($existing | ForEach-Object { @{ Type = $_.Type; Usage = $_.Usage; Key = $_.Key; KeyId = $_.KeyId; DisplayName = $_.DisplayName } })
+        # PATCH replaces the whole collection, so existing certificates are sent back in full. GET only returns
+        # the key bytes with $select=keyCredentials on a single app (learn.microsoft.com/graph/applications-how-to-add-certificate,
+        # .../resources/keycredential), hence the second read. Sending existing entries without key bytes is undocumented.
+        $withKeys = @((Get-MgApplication -ApplicationId $app.Id -Property 'keyCredentials').KeyCredentials)
+        $missing = @($withKeys | Where-Object { -not $_.Key })
+        if ($missing.Count) { throw "Could not read the existing certificates' key data from Microsoft Graph ($($missing.Count) without a key), so adding a certificate would remove them. Add it in Entra -> App registrations -> $AppName -> Certificates & secrets instead." }
+        $keys = @($withKeys | ForEach-Object { @{ Type = $_.Type; Usage = $_.Usage; Key = $_.Key; CustomKeyIdentifier = $_.CustomKeyIdentifier; DisplayName = $_.DisplayName } })
         $keys += @{ Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $bytes; DisplayName = "Halley $($cert.NotAfter.ToString('yyyy-MM-dd'))" }
         Update-MgApplication -ApplicationId $app.Id -KeyCredentials $keys
         Step 'Certificate' 'CHANGED' "Uploaded thumbprint $($cert.Thumbprint) (expires $($cert.NotAfter.ToString('yyyy-MM-dd'))). Older certificates were kept."

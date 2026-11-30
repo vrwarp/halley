@@ -44,12 +44,13 @@ function New-FakeTenant {
       ExternalDirectoryObjectId = ('aaaaaaaa-0000-0000-0000-{0:D12}' -f $i)
     }
   }
+  # Application permission ids from learn.microsoft.com/graph/permissions-reference
   $graphRoles = @(
-    @{ Value = 'Mail.Read'; Id = 'role-0001' },
-    @{ Value = 'Mail.ReadWrite'; Id = 'role-0002' },
-    @{ Value = 'Mail.Send'; Id = 'role-0003' },
-    @{ Value = 'MailboxSettings.Read'; Id = 'role-0004' },
-    @{ Value = 'User.Read.All'; Id = 'role-0005' }
+    @{ Value = 'Mail.Read'; Id = '810c84a8-4a9e-49e6-bf7d-12d183f40d01' },
+    @{ Value = 'Mail.ReadWrite'; Id = 'e2a3a72e-5f79-4c64-b1b1-878b674786c9' },
+    @{ Value = 'Mail.Send'; Id = 'b633e1c5-b582-4048-a93e-9f11b44c7e96' },
+    @{ Value = 'MailboxSettings.Read'; Id = '40f97065-3a51-4d41-8e7b-fbd1c4d9fe42' },
+    @{ Value = 'Application.Read.All'; Id = '9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30' }
   ) | ForEach-Object { [pscustomobject]@{ Value = $_.Value; Id = $_.Id; DisplayName = $_.Value; AllowedMemberTypes = @('Application') } }
   $global:FakeTenant = [ordered]@{
     TenantId = $TenantId
@@ -69,6 +70,7 @@ function New-FakeTenant {
     InboxRules = @{}
     PropagationPending = [bool]$PropagationPending
     Fail = @{}
+    KeyBytes = @{}
     Calls = [System.Collections.Generic.List[string]]::new()
     Seq = 0
   }
@@ -90,11 +92,29 @@ function global:Fake-Error([string]$message, [string]$errorId, [string]$category
   return $rec
 }
 
+<#
+  An error as the Graph PowerShell SDK (v2) prints it: everything, including request-id, is in the
+  exception message; ErrorDetails is not relied on (not documented). Layout from
+  msgraph-sdk-powershell issues #2848 and #3328; Request_ResourceNotFound text from the Graph error docs.
+#>
+function global:Graph-Error([string]$cmdletId, [int]$status, [string]$statusText, [string]$code, [string]$message) {
+  $rid = [guid]::NewGuid().ToString()
+  $text = "$message`n`nStatus: $status ($statusText)`nErrorCode: $code`nDate: 2026-11-30T10:00:00`n`nHeaders:`nStrict-Transport-Security     : max-age=31536000`nrequest-id                    : $rid`nclient-request-id             : $([guid]::NewGuid())`nx-ms-ags-diagnostic           : {`"ServerInfo`":{`"DataCenter`":`"West US 2`"}}`nDate                          : Mon, 30 Nov 2026 10:00:00 GMT"
+  $cat = if ($status -eq 404) { 'ObjectNotFound' } elseif ($status -eq 403) { 'PermissionDenied' } else { 'InvalidOperation' }
+  return [System.Management.Automation.ErrorRecord]::new([System.Exception]::new($text), "$code,Microsoft.Graph.PowerShell.Cmdlets.$cmdletId", [System.Management.Automation.ErrorCategory]::$cat, $null)
+}
+
 <# Records the call; throws the injected failure for this command, if any. #>
 function global:Enter-Fake([System.Management.Automation.PSCmdlet]$cmdlet, [string]$name) {
   $global:FakeTenant.Calls.Add($name)
   $f = $global:FakeTenant.Fail[$name]
-  if ($f) {
+  if (-not $f) { return }
+  if ($name -eq 'Connect-MgGraph') {
+    # Sign-in failures come from MSAL: the AADSTS text in the message, no service response
+    $cmdlet.ThrowTerminatingError((Fake-Error $f.Message $f.ErrorId $f.Category))
+  } elseif ($name -like '*-Mg*') {
+    $cmdlet.ThrowTerminatingError((Graph-Error "$($name.Replace('-', ''))_Fake" 403 'Forbidden' $f.ErrorId $f.Message))
+  } else {
     $cmdlet.ThrowTerminatingError((Fake-Error $f.Message $f.ErrorId $f.Category $null @{ requestId = 'req-' + $name; clientRequestId = 'corr-' + $name }))
   }
 }
@@ -172,11 +192,16 @@ function global:Parse-Filter([string]$filter) {
   throw "Fake Graph: unsupported filter: $filter"
 }
 function global:Get-MgApplication {
-  [CmdletBinding()] param([string]$Filter, [switch]$All, [string]$ApplicationId)
+  [CmdletBinding()] param([string]$Filter, [switch]$All, [Alias('ObjectId')][string]$ApplicationId, [Alias('Select')][string[]]$Property)
   Enter-Fake $PSCmdlet 'Get-MgApplication'
   if ($ApplicationId) {
+    # -ApplicationId is the object id; an appId here is a 404 (application-get docs)
     $a = $global:FakeTenant.Applications | Where-Object { $_.Id -eq $ApplicationId }
-    if (-not $a) { $PSCmdlet.ThrowTerminatingError((Fake-Error "Resource '$ApplicationId' does not exist or one of its queried reference-property objects are not present." 'Request_ResourceNotFound' 'ObjectNotFound' $null @{ requestId = 'req-app'; clientRequestId = 'corr-app' })) }
+    if (-not $a) { $PSCmdlet.WriteError((Graph-Error 'Get-MgApplication_Get' 404 'NotFound' 'Request_ResourceNotFound' "Resource '$ApplicationId' does not exist or one of its queried reference-property objects are not present.")); return }
+    # key bytes only with $select=keyCredentials on a single object; otherwise null (keyCredential docs)
+    if ($Property -contains 'keyCredentials') {
+      return [pscustomobject]@{ Id = $a.Id; KeyCredentials = @($a.KeyCredentials | ForEach-Object { $c = $_.PSObject.Copy(); $c.Key = $global:FakeTenant.KeyBytes[$c.KeyId]; $c }) }
+    }
     return $a
   }
   $f = Parse-Filter $Filter
@@ -194,15 +219,23 @@ function global:Update-MgApplication {
   Enter-Fake $PSCmdlet 'Update-MgApplication'
   $a = $global:FakeTenant.Applications | Where-Object { $_.Id -eq $ApplicationId }
   if (-not $a) { $PSCmdlet.ThrowTerminatingError((Fake-Error "Resource '$ApplicationId' does not exist." 'Request_ResourceNotFound' 'ObjectNotFound')) }
+  # PATCH replaces the collection (applications-how-to-add-certificate). The documented way to keep a
+  # certificate is to send it again with its key; entries without key bytes are rejected here, which is
+  # what nais/azurerator reports (KeyCredentialsInvalidValue). Microsoft Q&A reports the opposite for
+  # service principals, so the script must not rely on either.
+  foreach ($k in $KeyCredentials) {
+    if (-not $k.Key) { $PSCmdlet.WriteError((Graph-Error 'Update-MgApplication_UpdateExpanded' 400 'BadRequest' 'KeyCredentialsInvalidValue' 'Key credential property is invalid. Key value is required.')); return }
+    if ($k.Type -ne 'AsymmetricX509Cert' -or $k.Usage -ne 'Verify') { $PSCmdlet.WriteError((Graph-Error 'Update-MgApplication_UpdateExpanded' 400 'BadRequest' 'KeyCredentialsInvalidValue' 'Key credential type and usage must be AsymmetricX509Cert and Verify.')); return }
+  }
+  $global:FakeTenant.KeyBytes.Clear()
   $new = foreach ($k in $KeyCredentials) {
-    if ($k.Key) {
-      $c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$k.Key)
-      [pscustomobject]@{ KeyId = [guid]::NewGuid().ToString(); CustomKeyIdentifier = $c.GetCertHash(); DisplayName = $k.DisplayName; Type = $k.Type; Usage = $k.Usage; Key = $null; StartDateTime = $c.NotBefore.ToUniversalTime(); EndDateTime = $c.NotAfter.ToUniversalTime() }
-    } else {
-      $old = $a.KeyCredentials | Where-Object { $_.KeyId -eq $k.KeyId }
-      if (-not $old) { $PSCmdlet.ThrowTerminatingError((Fake-Error 'Key credential key is invalid or missing.' 'KeyCredentialsInvalidKey' 'InvalidArgument' $null @{ requestId = 'req-upd'; clientRequestId = 'corr-upd' })) }
-      $old
-    }
+    $c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$k.Key)
+    $id = [guid]::NewGuid().ToString()
+    $global:FakeTenant.KeyBytes[$id] = [byte[]]$k.Key
+    # customKeyIdentifier defaults to the certificate thumbprint (keycredential docs). Start/end dates taken
+    # from the certificate: an assumption (the docs only say endDateTime defaults to start + 1 year).
+    $cki = if ($k.CustomKeyIdentifier) { [byte[]]$k.CustomKeyIdentifier } else { $c.GetCertHash() }
+    [pscustomobject]@{ KeyId = $id; CustomKeyIdentifier = $cki; DisplayName = $k.DisplayName; Type = $k.Type; Usage = $k.Usage; Key = $null; StartDateTime = $c.NotBefore.ToUniversalTime(); EndDateTime = $c.NotAfter.ToUniversalTime() }
   }
   $a.KeyCredentials = @($new)
 }

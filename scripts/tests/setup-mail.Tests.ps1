@@ -161,9 +161,21 @@ Describe 'setup-mail.ps1' {
     $thumbs | Should -Contain $script:Cert2.Thumbprint
   }
 
+  It 'refuses to add a certificate when the existing certificates'' key data cannot be read (nothing removed)' {
+    $null = Invoke-Setup
+    $global:FakeTenant.KeyBytes.Clear() # e.g. Graph returned keyCredentials without key bytes
+    $global:FakeTenant.Calls.Clear()
+    $r = Invoke-Setup @{ CertificatePath = $script:Cert2.Path }
+    $r.ExitCode | Should -Be 1
+    (Get-Step $r.Report 'Certificate').status | Should -Be 'FAIL'
+    (Get-Step $r.Report 'Certificate').detail | Should -Match 'would remove them'
+    @($global:FakeTenant.Applications[0].KeyCredentials).Count | Should -Be 1
+    $global:FakeTenant.Calls | Should -Not -Contain 'Update-MgApplication'
+  }
+
   It 'fails when the app has tenant-wide Mail permissions in Entra' {
     $existing = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
-    $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $existing.ServicePrincipal.Id; ResourceId = 'sp-graph'; AppRoleId = 'role-0002' })
+    $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $existing.ServicePrincipal.Id; ResourceId = 'sp-graph'; AppRoleId = 'e2a3a72e-5f79-4c64-b1b1-878b674786c9' })
     $r = Invoke-Setup
     $r.ExitCode | Should -Be 1
     $r.Report.outcome | Should -Be 'failed'
@@ -198,7 +210,6 @@ Describe 'setup-mail.ps1' {
     $r.ExitCode | Should -Be 1
     $r.Report.outcome | Should -Be 'aborted'
     $r.Report.error.message | Should -Match 'AADSTS50076'
-    $r.Report.error.response | Should -Match 'req-Connect-MgGraph'
     $r.Report.error.stack | Should -Not -BeNullOrEmpty
     (Get-Step $r.Report 'Sign in to Microsoft Graph').status | Should -Be 'FAIL'
     Get-Step $r.Report 'Shared mailbox' | Should -BeNullOrEmpty
