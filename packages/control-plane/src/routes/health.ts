@@ -49,15 +49,47 @@ export function register(app: App, ctx: ControlPlaneContext) {
     );
   });
 
+  /** Email section: handoff facts + live values. Email problems are warnings, never errors. */
+  const emailSection = async () => {
+    if (!ctx.email) return null;
+    const st = await ctx.email.status();
+    return {
+      handoff: {
+        tenantId: st.settings.tenantId || null,
+        appId: st.settings.clientId || null,
+        mailbox: st.settings.mailbox || null,
+        credential: st.cert.active ? `certificate ${st.cert.active.thumbprint} (expires ${st.cert.active.notAfter.slice(0, 10)})` : null,
+        renew: 'Admin → Email → Rotate certificate',
+        afterTenantChanges: 'Run setup-mail.ps1 again',
+        alertRecipients: st.alertRecipients.map((a) => a.email),
+        staffEditors: st.staffEditors.map((u) => u.email),
+      },
+      mode: st.mode,
+      connected: st.configured,
+      lastHealthyPoll: st.lastPollOkAt,
+      oldestUnprocessedMinutes: st.oldestUnprocessedMinutes,
+      held: st.heldCount,
+      pendingReview: st.pendingReviewCount,
+      junk: st.junkCount,
+      webhook: st.webhook,
+      warnings: st.warnings,
+    };
+  };
+
   app.get('/api/health/doctor', async (c) => {
+    const email = await emailSection();
     if (driver.runDoctorChecks) {
       const report = await driver.runDoctorChecks();
-      return c.json(report, report.ok ? 200 : 503);
+      const withEmail = email
+        ? { ...report, warnings: [...report.warnings, ...email.warnings.map((w) => `Email: ${w}`)], email }
+        : report;
+      return c.json(withEmail, report.ok ? 200 : 503);
     }
     return c.json({
       ok: true,
-      warnings: [],
+      warnings: email ? email.warnings.map((w) => `Email: ${w}`) : [],
       errors: [],
+      email,
       details: {
         workspaceHostUrl: config.workspaceHostUrl || '(local)',
         dataDir: config.dataDir,

@@ -6,13 +6,14 @@ import {
   type RevertedCommitSummaryDto,
 } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
-import { changedFilesPatch } from '../db.js';
+import { canPublishSession, canSteerSession, changedFilesPatch } from '../db.js';
 import { runGit } from '../drivers/workspace-driver.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
-import { buildContinuationHandoffSummary, buildUndoHandoffSummary } from '../handoff.js';
+import { buildUndoHandoffSummary } from '../handoff.js';
 import { hashWorkspaceToken } from '../proxy/llm-proxy.js';
 import { slugify, type App, type ControlPlaneContext, type PendingRevert } from '../control-plane-context.js';
+import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 
 /** Registers the session lifecycle routes (CRUD, wake/restart/duplicate, Undo drafts, history, delete). */
 export function register(app: App, ctx: ControlPlaneContext) {
@@ -47,47 +48,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Invalid session request' }, 400);
     }
     const title = (parsed.data.title || 'Website update').trim();
-    const warm = (await driver.reserveWarmWorkspace?.()) ?? null;
-    const id = warm ? warm.id : randomUUID();
-    const short = id.slice(0, 6);
-    const slug = slugify(title);
-    const workingBranch = `halley/${slug}-${short}`;
-    const rawToken = deriveWorkspaceToken(config.sessionSecret, id, 0);
-    const volumeName = warm ? warm.volumeName : `halley-ws-${id}`;
-
-    let session;
-    try {
-      session = db.createSession({
-        id,
-        title,
-        slug,
-        ownerUserId: user.id,
-        repo: config.repo,
-        baseBranch: config.baseBranch,
-        workingBranch,
-        volumeName,
-        workspaceTokenHash: hashWorkspaceToken(rawToken),
-      });
-    } catch (err) {
-      if (warm) {
-        await driver
-          .releaseWarmWorkspace?.(warm.id)
-          .catch((releaseErr) => ignore(releaseErr, 'releasing warm workspace after failed create failed', { warmId: warm.id }));
-      }
-      throw err;
-    }
-
-    driver.setRawWorkspaceToken?.(id, rawToken);
-
-    // Start booting (or claiming warm standby) workspace asynchronously so the UI opens immediately
-    void driver.ensureRunning(session).catch((err) => {
-      db.transitionSession(id, {
-        expectedEpoch: session.lease_epoch,
-        patch: { status: 'error', publish_error: String(err) },
-      });
-    });
-    screenshotService.prewarm();
-
+    const session = await createSessionForUser(ctx, user, title);
     return c.json({ session: enrichSessionDto(session, user) }, 201);
   });
 
@@ -95,7 +56,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const s = db.getSession(c.req.param('id')!);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (s.owner_user_id !== user.id && !user.isAdmin) {
+    if (!canSteerSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
     const rawBody = await readJsonObject(c);
@@ -145,8 +106,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const s = db.getSession(c.req.param('id')!);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (s.owner_user_id !== user.id && !user.isAdmin) {
-      return c.json({ error: 'Only the session owner or an admin can restart this workspace.' }, 403);
+    if (!canSteerSession(s, user)) {
+      return c.json({ error: 'Only the session owner or a staff editor can restart this workspace.' }, 403);
     }
 
     const isFrozen = s.status === 'published' || s.status === 'merged';
@@ -180,95 +141,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const src = db.getSession(c.req.param('id')!);
     if (!src) return c.json({ error: 'Not found' }, 404);
 
-    // Ensure source transcript is captured in session_archives for unified Hybrid carry-over (Q18, Q19)
-    let srcArchive = db.getSessionArchive(src.id);
-    if (!srcArchive && !src.volume_expired_at && (src.runner_url || src.status === 'sleeping')) {
-      const srcEp = await orDefault(
-        driver.ensureRunning(src),
-        null,
-        'duplicate: source workspace could not be started; continuing without archiving its transcript',
-        { sessionId: src.id },
-      );
-      if (srcEp?.runnerUrl) {
-        await publishService
-          .archiveSessionDeterministically(
-            src.id,
-            srcEp.runnerUrl,
-            src.base_branch,
-            src.merged_sha,
-            src.pr_url,
-          )
-          .catch((err) => ignore(err, 'duplicate: archiving source session failed', { sessionId: src.id }));
-        srcArchive = db.getSessionArchive(src.id);
-      }
-    }
-
-    const parentArchive = src.parent_session_id ? db.getSessionArchive(src.parent_session_id) : null;
-    let handoffSummary = srcArchive?.handoffSummary ?? null;
-    if (!handoffSummary) {
-      handoffSummary = buildContinuationHandoffSummary(src, srcArchive, parentArchive?.handoffSummary);
-      if (srcArchive) {
-        db.setArchiveHandoffSummary(src.id, handoffSummary);
-      }
-    }
-
-    const isFinished = src.status === 'published' || src.status === 'merged';
-    const mode = isFinished ? 'fresh-from-main' : 'branch-off';
-    const kind = isFinished ? 'continuation' : 'edit';
-    const id = randomUUID();
-    const short = id.slice(0, 6);
-    const title = isFinished ? `Continued: ${src.title}` : `${src.title} (Copy)`;
-    const slug = slugify(title);
-    const rawToken = deriveWorkspaceToken(config.sessionSecret, id, 0);
-
-    const copy = db.transaction(() => {
-      const created = db.createSession({
-        id,
-        title,
-        slug,
-        kind,
-        parentSessionId: src.id,
-        ownerUserId: user.id,
-        repo: src.repo,
-        baseBranch: src.base_branch,
-        workingBranch: `halley/${slug}-${short}`,
-        baseSha: mode === 'branch-off' ? src.base_sha : '',
-        volumeName: `halley-ws-${id}`,
-        workspaceTokenHash: hashWorkspaceToken(rawToken),
-      });
-      if (mode === 'branch-off' && src.changed_files_count > 0) {
-        db.updateSession(created.id, {
-          changed_files_count: src.changed_files_count,
-          changed_files_json: src.changed_files_json,
-        });
-        return db.getSession(created.id) ?? created;
-      }
-      return created;
-    });
-
-    driver.setRawWorkspaceToken?.(id, rawToken);
-
-    await driver.duplicateWorkspace(src, copy, mode);
-    void driver
-      .ensureRunning(copy)
-      .then(async (ep) => {
-        if (handoffSummary) {
-          await runnerFetch(`${ep.runnerUrl}/internal/context-note`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ note: handoffSummary, persist: true }),
-            signal: clock.timeoutSignal(15_000),
-          }).catch((err) => ignore(err, 'duplicate: sending handoff note failed', { sessionId: copy.id }));
-        }
-      })
-      .catch((err) => {
-        logger.warn('duplicate: starting the copied workspace failed', { sessionId: copy.id, err });
-        db.transitionSession(copy.id, {
-          expectedEpoch: copy.lease_epoch,
-          patch: { status: 'error', publish_error: String(err) },
-        });
-      });
-
+    const copy = await duplicateSessionForUser(ctx, src, user);
     return c.json({ session: enrichSessionDto(copy, user) }, 201);
   });
 
@@ -641,7 +514,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const s = db.getSession(c.req.param('id')!);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (s.owner_user_id !== user.id && !user.isAdmin) {
+    if (!canPublishSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
     if (s.status !== 'merged' || !s.merged_sha) {
@@ -653,11 +526,16 @@ export function register(app: App, ctx: ControlPlaneContext) {
     return c.json({ ok: true });
   });
 
-  app.post('/api/sessions/:id/takeover', auth.requireAdmin, async (c) => {
+  app.post('/api/sessions/:id/takeover', auth.requireStaffEditor, async (c) => {
     const user = c.get('user');
     const s = db.getSession(c.req.param('id')!);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    db.updateSession(s.id, { owner_user_id: user.id });
+    if (s.owner_user_id === user.id) return c.json({ session: enrichSessionDto(s, user) });
+    // The first owner keeps editing rights after a takeover (spend, persona and credit move)
+    db.updateSession(s.id, {
+      owner_user_id: user.id,
+      original_owner_user_id: s.original_owner_user_id ?? s.owner_user_id,
+    });
     const updated = db.getSession(s.id)!;
     if (updated.runner_url && updated.status === 'running') {
       void runnerFetch(`${updated.runner_url}/internal/owner`, {
@@ -679,7 +557,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const s = db.getSession(c.req.param('id')!);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (s.owner_user_id !== user.id && !user.isAdmin) {
+    if (!canPublishSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
     try {

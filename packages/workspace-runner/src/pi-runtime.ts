@@ -55,6 +55,7 @@ import { sanitizeProtectedPaths, withRepoGitLock } from './checkpoints-and-git.j
 import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
+import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
@@ -384,6 +385,8 @@ export class HalleyPiRuntime {
   private agentsMdText: string | null = null;
   private systemContextNotes: string[] = [];
   private activeGoogleKinds = new Set<GoogleResourceKind>();
+  /** Set once the conversation contains an [Email] block (from intake); loads the email skill. */
+  private emailSkillActive = false;
   private availableModelIds: Array<{ id: string }> = [];
   private trackedPageRequestIds = new Set<string>();
   /** W8: last mapped snapshot, keyed by watch-value identity (isBusy/debug/broadcast reuse it). */
@@ -1083,6 +1086,7 @@ export class HalleyPiRuntime {
       sections: [
         section('halley_role', () => this.buildHalleyRolePrompt()),
         section('google_workspace_skill', () => this.getActiveGoogleSkillPrompt()),
+        section('email_skill', () => this.getEmailSkillPrompt()),
         section('repo_agents_md', () =>
           this.agentsMdText ? `Repository AGENTS.md:\n\n${this.agentsMdText}` : undefined,
         ),
@@ -1184,6 +1188,24 @@ export class HalleyPiRuntime {
         }),
       ],
     });
+  }
+
+  /**
+   * The on-demand `email-requests` skill: loaded once the conversation contains an [Email] block
+   * (including after a runner restart restored the transcript); otherwise zero extra tokens.
+   */
+  private getEmailSkillPrompt(): string | undefined {
+    if (!this.emailSkillActive) {
+      const texts: string[] = [];
+      for (const entry of this.watchHandle?.value?.entries ?? []) {
+        if (!UserEntry.is(entry)) continue;
+        const content = entry.model?.[0]?.content;
+        if (typeof content === 'string') texts.push(content);
+        else if (Array.isArray(content)) for (const b of content) if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
+      }
+      if (hasEmailContent(texts)) this.emailSkillActive = true;
+    }
+    return this.emailSkillActive ? EMAIL_SKILL_PROMPT : undefined;
   }
 
   /**
@@ -1647,6 +1669,7 @@ export class HalleyPiRuntime {
     for (const k of detectActiveGoogleSkillKinds({ texts: [enrichedText] })) {
       this.activeGoogleKinds.add(k);
     }
+    if (!this.emailSkillActive && hasEmailContent([enrichedText])) this.emailSkillActive = true;
     if (input.editorContext) {
       const ctxLine = `[Current Preview] route=${input.editorContext.currentRoute} viewport=${input.editorContext.viewport ?? 'desktop'} mode=${input.editorContext.mode ?? 'edit'}`;
       enrichedText = `${ctxLine}\n\n${enrichedText}`;

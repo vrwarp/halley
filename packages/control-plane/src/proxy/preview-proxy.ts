@@ -4,7 +4,7 @@ import { Readable, type Duplex } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { Context } from 'hono';
 import type { AuthService } from '../auth/google.js';
-import type { ControlPlaneDb } from '../db.js';
+import { canSteerSession, type ControlPlaneDb } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
 
@@ -500,7 +500,7 @@ export function createPreviewProxy(
       c.req.method === 'POST' &&
       editorAction &&
       MUTATING_EDITOR_ENDPOINTS.has(editorAction) &&
-      ((session.owner_user_id !== user.id && !user.isAdmin) ||
+      (!canSteerSession(session, user) ||
         session.status === 'published' ||
         session.status === 'merged')
     ) {

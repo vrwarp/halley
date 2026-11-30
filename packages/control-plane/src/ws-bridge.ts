@@ -1,6 +1,7 @@
 import { type ChatServerMessage, type PublishProgressPayload } from '@halley/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { type TimerHandle } from './clock.js';
+import { canSteerSession } from './db.js';
 import { WorkspaceCrashLoopError } from './drivers/workspace-driver.js';
 import { ignore, logger } from './log.js';
 import { isAllowedWsOrigin } from './proxy/preview-proxy.js';
@@ -174,7 +175,7 @@ export function register(
       const onBrowserMessage = (data: import('ws').RawData) => {
         const curSession = db.getSession(sessionId) ?? latestSession;
         const canEdit =
-          (curSession.owner_user_id === user.id || user.isAdmin) &&
+          canSteerSession(curSession, user) &&
           curSession.status !== 'published' &&
           curSession.status !== 'merged';
         if (!canEdit) {
