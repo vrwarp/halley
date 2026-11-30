@@ -24,6 +24,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createFitImagesExtension, fitImage } from '@earendil-works/pi-durable/images/fit';
+import { MAX_PAGES_PER_CALL, pdfPreview, pdfToolsAvailable, viewPdfPages } from './pdf-pages.js';
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import {
@@ -710,6 +711,34 @@ export class HalleyPiRuntime {
       },
     });
 
+    const viewPdfPagesTool = defineTool({
+      name: 'view_pdf_pages',
+      description:
+        'Look at pages of a staged PDF ([Uploaded File] with mime=application/pdf, or a Google Drive PDF with a stagedId). ' +
+        'format "image" (default) returns the pages as images and says which of them have a text layer. ' +
+        'format "text" returns only the text layer of those pages: use it when you need exact spellings, times or phone numbers from a page that has one. ' +
+        `At most ${MAX_PAGES_PER_CALL} pages per call.`,
+      parameters: obj({
+        stagedId: str({ description: 'The stagedId of the PDF' }),
+        pages: opt(str({ description: `Pages to view, e.g. "4", "2-5" or "1,3" (default: the first ${MAX_PAGES_PER_CALL})` })),
+        format: opt(oneOf(['image', 'text'])),
+      }),
+      execute: async (args) => {
+        if (!(await pdfToolsAvailable())) {
+          return { output: [{ type: 'text', text: "PDF viewing isn't available in this workspace (poppler-utils is not installed). Don't guess the PDF's contents; ask the user." }], isError: true };
+        }
+        const resolved = await opts.uploadManager.resolveStagedPath(args.stagedId);
+        if (!resolved) return { output: [{ type: 'text', text: `Staged file not found: ${args.stagedId}` }], isError: true };
+        try {
+          const res = await viewPdfPages(resolved, `PDF ${args.stagedId}`, { pages: args.pages, format: args.format === 'text' ? 'text' : 'image' });
+          if (res.error) return { output: [{ type: 'text', text: res.error }], isError: true };
+          return { output: res.parts };
+        } catch (err) {
+          return { output: [{ type: 'text', text: `Could not read this PDF: ${err instanceof Error ? err.message : String(err)}` }], isError: true };
+        }
+      },
+    });
+
     const stageToPublicTool = defineTool({
       name: 'stage_to_public',
       description:
@@ -1081,7 +1110,7 @@ export class HalleyPiRuntime {
 
     return defineExtension({
       name: 'halley',
-      tools: [processImageTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool],
+      tools: [processImageTool, viewPdfPagesTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
         section('halley_role', () => this.buildHalleyRolePrompt()),
@@ -1748,11 +1777,13 @@ export class HalleyPiRuntime {
 
       for (const att of input.attachments) {
         const isImage = att.mimeType.toLowerCase().startsWith('image/');
-        attachLines.push(
-          `[${isImage ? 'Uploaded Image' : 'Uploaded File'}] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`,
-        );
-        // Only images can be shown to the model; other files are listed for tools like stage_to_public
-        if (!isImage) continue;
+        const label = `[${isImage ? 'Uploaded Image' : 'Uploaded File'}] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`;
+        if (!isImage) {
+          // PDFs: the first pages are shown as images; more pages, or the text layer, via view_pdf_pages
+          attachLines.push(att.mimeType === 'application/pdf' ? `${label} ${await this.pdfPreview(att.stagedId, att.filename, parts)}` : label);
+          continue;
+        }
+        attachLines.push(label);
         const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
         if (resolved) {
           const fitted = await fitImage(resolved.bytes, att.mimeType, limits, this.images);
@@ -1781,6 +1812,20 @@ export class HalleyPiRuntime {
     );
     if (submission?.id != null) {
       this.pendingSubmissions.set(String(submission.id), submission);
+    }
+  }
+
+  /** Shows a PDF's first pages as images (appended to `parts`) and returns the line describing them. */
+  private async pdfPreview(stagedId: string, filename: string, parts: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>): Promise<string> {
+    const file = await this.opts.uploadManager.resolveStagedPath(stagedId);
+    if (!file || !(await pdfToolsAvailable())) return "(PDF preview isn't available here: don't guess its contents; ask the user)";
+    try {
+      const preview = await pdfPreview(file, filename);
+      parts.push(...preview.images);
+      return preview.line;
+    } catch (err) {
+      ignore(err, 'pi: PDF preview failed', { stagedId });
+      return "(this PDF couldn't be read: don't guess its contents; ask the user)";
     }
   }
 

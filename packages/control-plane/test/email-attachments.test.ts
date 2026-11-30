@@ -64,7 +64,7 @@ describe('inline images are linked to their staged files', () => {
 });
 
 describe('the agent prompt for an email with inline images and a PDF', () => {
-  it('links placeholders to stagedIds and says the PDF cannot be read', async () => {
+  it('links placeholders to stagedIds and stages the PDF for the runner to show', async () => {
     const { runner, deliver, run } = await setup();
     const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2000, 32)]);
     const raw = [
@@ -113,7 +113,7 @@ describe('the agent prompt for an email with inline images and a PDF', () => {
     const text = runner.prompts[0]!.text;
     expect(text).toContain('Use this for the Easter banner:\n[image: image001.png, stagedId=st-1]');
     expect(text).toContain('[image: logo.png (small inline image, not attached)]');
-    expect(text).toContain('Attachment flyer.pdf (PDF, stagedId=st-2): its contents are not available to you.');
+    expect(text).not.toContain('flyer.pdf'); // the runner describes and previews staged PDFs
     expect(runner.prompts[0]!.attachments).toHaveLength(2);
   });
 });

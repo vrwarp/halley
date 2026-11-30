@@ -39,6 +39,9 @@ jobs:
       - name: Check silent catch blocks did not increase
         run: pnpm check:no-silent-catch
 
+      - name: Install poppler-utils (PDF page rendering in the workspace runner)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
+
       - name: Run unit & integration tests
         run: pnpm test
 

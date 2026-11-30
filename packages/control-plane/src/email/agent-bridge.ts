@@ -189,10 +189,6 @@ export function linkInlineImages(text: string, staged: StagedEmailFile[], droppe
     .replace(/<([^<>\s@/]+\.(?:jpe?g|png|gif|heic|heif|webp))>/gi, (m, name: string) => lookup(null, name) ?? m);
 }
 
-/** What the agent is told about a PDF it can see listed but not read. */
-export function pdfNote(f: StagedEmailFile): string {
-  return `Attachment ${f.filename} (PDF, stagedId=${f.stagedId}): its contents are not available to you. Don't guess what it says. If the request depends on it, ask the sender to paste the text; to offer it as a download, copy it into the site with stage_to_public.`;
-}
 
 /** Formats one email as the [Email] block the email skill describes. */
 export function formatEmailBlock(src: EmailBlockSource): string {
@@ -220,11 +216,6 @@ export function formatEmailBlock(src: EmailBlockSource): string {
     lines.push('');
     lines.push(`Forwarded (attached email from ${innerFrom}, subject "${inner.subject}"):`);
     lines.push(inner.text);
-  }
-  const pdfs = (src.staged ?? []).filter((f) => f.contentType === 'application/pdf');
-  if (pdfs.length) {
-    lines.push('');
-    for (const f of pdfs) lines.push(pdfNote(f));
   }
   lines.push('[/Email]');
   if (src.standingInstructions?.trim()) lines.unshift(`Standing instructions for email requests (from the church's Halley admin):\n${src.standingInstructions.trim()}\n`);

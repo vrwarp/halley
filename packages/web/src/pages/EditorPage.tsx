@@ -2067,7 +2067,7 @@ export function EditorPage({
                       onClick={() => setAttachments([])}
                       className="text-[11px] font-medium text-stone-500 underline decoration-stone-300 underline-offset-2 hover:text-red-700"
                     >
-                      Clear images
+                      Clear all
                     </button>
                   )}
                 </div>
@@ -2232,7 +2232,7 @@ export function EditorPage({
                       <input
                         ref={fileInputRef}
                         type="file"
-                        accept="image/*"
+                        accept="image/*,application/pdf"
                         multiple
                         className="hidden"
                         onChange={(e) => void handleFiles(e.target.files)}
@@ -2241,11 +2241,11 @@ export function EditorPage({
                         type="button"
                         disabled={uploading}
                         onClick={() => fileInputRef.current?.click()}
-                        title="Attach photo"
+                        title="Attach a photo or PDF"
                         className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
                       >
                         <ImagePlus className="h-3.5 w-3.5" />
-                        {uploading ? 'Uploading…' : 'Photo'}
+                        {uploading ? 'Uploading…' : 'Photo / PDF'}
                       </button>
                       {canCapturePreview && (
                         <button
