@@ -234,6 +234,15 @@ Describe 'setup-mail.ps1' {
     (Get-Step $r.Report 'Inbox rules').status | Should -Be 'OK'
   }
 
+  It 'explains a module library clash and says to start a fresh session' {
+    $global:FakeTenant.Fail['Get-Mailbox'] = @{ Message = "Could not load file or assembly 'Microsoft.OData.Core, Version=7.22.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"; ErrorId = 'System.IO.FileLoadException'; Category = 'NotSpecified' }
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match 'Start a fresh PowerShell session'
+    $r.Report.error.hint | Should -Match 'Azure Cloud Shell: Restart'
+    $r.Output | Should -Match 'run nothing else first'
+  }
+
   It 'stops when Exchange and Graph are signed in to different tenants' {
     $null = New-FakeTenant -ExchangeTenantId '99999999-9999-9999-9999-999999999999'
     $r = Invoke-Setup

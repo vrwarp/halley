@@ -29,7 +29,7 @@ BeforeDiscovery {
   $script:M365Commands = @(
     'Connect-MgGraph', 'Get-MgContext', 'Get-MgApplication', 'New-MgApplication', 'Update-MgApplication', 'Get-MgApplicationOwner',
     'Get-MgServicePrincipal', 'New-MgServicePrincipal', 'Get-MgServicePrincipalAppRoleAssignment',
-    'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-EXOMailbox',
+    'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-Mailbox',
     'New-Mailbox', 'Get-MailboxPermission', 'Get-InboxRule', 'Get-OrganizationConfig', 'Set-OrganizationConfig',
     'Get-ServicePrincipal', 'New-ServicePrincipal', 'Get-ManagementScope', 'New-ManagementScope', 'Set-ManagementScope',
     'Get-ManagementRoleAssignment', 'New-ManagementRoleAssignment', 'Test-ServicePrincipalAuthorization'
@@ -49,7 +49,7 @@ BeforeDiscovery {
     'Get-MgApplication' = 'Microsoft.Graph.Applications'; 'New-MgApplication' = 'Microsoft.Graph.Applications'; 'Update-MgApplication' = 'Microsoft.Graph.Applications'
     'Get-MgApplicationOwner' = 'Microsoft.Graph.Applications'; 'Get-MgServicePrincipal' = 'Microsoft.Graph.Applications'; 'New-MgServicePrincipal' = 'Microsoft.Graph.Applications'
     'Get-MgServicePrincipalAppRoleAssignment' = 'Microsoft.Graph.Applications'
-    'Connect-ExchangeOnline' = 'ExchangeOnlineManagement'; 'Get-ConnectionInformation' = 'ExchangeOnlineManagement'; 'Get-EXOMailbox' = 'ExchangeOnlineManagement'
+    'Connect-ExchangeOnline' = 'ExchangeOnlineManagement'; 'Get-ConnectionInformation' = 'ExchangeOnlineManagement'
   }
   $script:UsageCases = @($uses.Keys | Sort-Object | ForEach-Object { @{ Command = $_; Parameters = @($uses[$_]); Module = $script:OfflineModules[$_] } })
   $script:OfflineCases = @($script:OfflineModules.Keys | Sort-Object | ForEach-Object { @{ Command = $_; Module = $script:OfflineModules[$_] } })
@@ -70,7 +70,7 @@ BeforeAll {
   # Snapshot the fakes' definitions first, and reload the fake after the real-module tests.
   . (Join-Path $PSScriptRoot 'FakeM365.ps1')
   $script:FakeMeta = @{}
-  foreach ($n in 'Connect-MgGraph', 'Get-MgContext', 'Get-MgApplication', 'New-MgApplication', 'Update-MgApplication', 'Get-MgApplicationOwner', 'Get-MgServicePrincipal', 'New-MgServicePrincipal', 'Get-MgServicePrincipalAppRoleAssignment', 'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-EXOMailbox', 'New-Mailbox', 'Get-MailboxPermission', 'Get-InboxRule', 'Get-OrganizationConfig', 'Set-OrganizationConfig', 'Get-ServicePrincipal', 'New-ServicePrincipal', 'Get-ManagementScope', 'New-ManagementScope', 'Set-ManagementScope', 'Get-ManagementRoleAssignment', 'New-ManagementRoleAssignment', 'Test-ServicePrincipalAuthorization') {
+  foreach ($n in 'Connect-MgGraph', 'Get-MgContext', 'Get-MgApplication', 'New-MgApplication', 'Update-MgApplication', 'Get-MgApplicationOwner', 'Get-MgServicePrincipal', 'New-MgServicePrincipal', 'Get-MgServicePrincipalAppRoleAssignment', 'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-Mailbox', 'New-Mailbox', 'Get-MailboxPermission', 'Get-InboxRule', 'Get-OrganizationConfig', 'Set-OrganizationConfig', 'Get-ServicePrincipal', 'New-ServicePrincipal', 'Get-ManagementScope', 'New-ManagementScope', 'Set-ManagementScope', 'Get-ManagementRoleAssignment', 'New-ManagementRoleAssignment', 'Test-ServicePrincipalAuthorization') {
     $script:FakeMeta[$n] = Get-Command -Name $n -CommandType Function -ErrorAction Stop
   }
   function Get-FakeCommand([string]$Name) {
@@ -296,17 +296,21 @@ Describe 'Fake vs Microsoft documentation: Exchange Online' {
     $text | Should -Match ([regex]::Escape('$filter = "ExternalDirectoryObjectId -eq ''$mailboxObjectId''"'))
   }
 
-  It 'Get-EXOMailbox default (Minimum) property set includes the properties the script reads (cmdlet-property-sets)' {
-    $m = Get-EXOMailbox -Identity 'office@church.org'
+  It 'Get-Mailbox returns the properties the script reads (Ref get-mailbox; ExternalDirectoryObjectId is a mailbox property)' {
+    $m = Get-Mailbox -Identity 'office@church.org'
     foreach ($p in 'ExternalDirectoryObjectId', 'RecipientTypeDetails', 'PrimarySmtpAddress', 'DisplayName') { $m.PSObject.Properties.Name | Should -Contain $p }
   }
 
-  It 'Get-EXOMailbox for a missing mailbox: a non-terminating ManagementObjectNotFoundException REST error (Microsoft Q&A sample)' {
-    Get-EXOMailbox -Identity 'nobody@church.org' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+  It 'Get-Mailbox for a missing mailbox: a non-terminating ManagementObjectNotFoundException' {
+    Get-Mailbox -Identity 'nobody@church.org' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     $e = $null
-    try { Get-EXOMailbox -Identity 'nobody@church.org' -ErrorAction Stop } catch { $e = $_ }
-    $e.Exception.Message | Should -Match 'HttpStatusCode=404'
-    $e.Exception.Message | Should -Match "ManagementObjectNotFoundException\|The operation couldn't be performed because object 'nobody@church.org' couldn't be found"
+    try { Get-Mailbox -Identity 'nobody@church.org' -ErrorAction Stop } catch { $e = $_ }
+    $e.FullyQualifiedErrorId | Should -Match 'ManagementObjectNotFoundException'
+    $e.Exception.Message | Should -Match "The operation couldn't be performed because object 'nobody@church.org' couldn't be found"
+  }
+
+  It 'setup-mail.ps1 does not use the EXO REST cmdlets that load Microsoft.OData.Core (assembly clash seen in Azure Cloud Shell)' {
+    Get-Content (Join-Path $PSScriptRoot '..' 'setup-mail.ps1') -Raw | Should -Not -Match '\bGet-EXO\w+'
   }
 
   It 'New-Mailbox -Shared creates a SharedMailbox (Ref new-mailbox: the Shared switch "is required to create shared mailboxes")' {

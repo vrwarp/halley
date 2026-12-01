@@ -111,11 +111,15 @@ function Get-ErrorInfo($err) {
     stack = $err.ScriptStackTrace
     response = $null
     inner = $null
+    hint = $null
   }
   if ($err.InvocationInfo) { $info.position = $err.InvocationInfo.PositionMessage }
   # Graph and Exchange cmdlets put the service response (with request-id / correlation ids) here
   if ($err.ErrorDetails -and $err.ErrorDetails.Message) { $info.response = $err.ErrorDetails.Message }
   if ($err.Exception.InnerException) { $info.inner = $err.Exception.InnerException.Message }
+  if ($err.Exception -is [System.IO.FileLoadException] -or $info.message -match 'Could not load file or assembly') {
+    $info.hint = 'Two PowerShell modules need different versions of the same library. Start a fresh PowerShell session (in Azure Cloud Shell: Restart), run nothing else first, and rerun this script.'
+  }
   return $info
 }
 
@@ -129,7 +133,7 @@ function Step($name, $status, $detail, $errorInfo = $null) {
     if ($errorInfo.stack) { Write-Host ("        {0}" -f ($errorInfo.stack -replace "`n", "`n        ")) -ForegroundColor DarkGray }
   }
 }
-function Fail-Step($name, $err) { $info = Get-ErrorInfo $err; Step $name 'FAIL' $info.message $info }
+function Fail-Step($name, $err) { $info = Get-ErrorInfo $err; Step $name 'FAIL' $(if ($info.hint) { "$($info.message) $($info.hint)" } else { $info.message }) $info }
 function Confirm-Step($question) {
   if ($Yes) { return $true }
   return (Read-Host "$question [y/N]") -match '^(y|yes)$'
@@ -188,11 +192,13 @@ try {
 
   # --- 1. Shared mailbox ---------------------------------------------------------------------------
   try {
-    $mbx = Get-EXOMailbox -Identity $Mailbox -ErrorAction SilentlyContinue
+    # Get-Mailbox, not the Get-EXO* REST cmdlets: those load their own Microsoft.OData.Core, which
+    # clashes with a different version already loaded by other modules (seen in Azure Cloud Shell)
+    $mbx = Get-Mailbox -Identity $Mailbox -ErrorAction SilentlyContinue
     if (-not $mbx) {
       New-Mailbox -Shared -Name $DisplayName -DisplayName $DisplayName -PrimarySmtpAddress $Mailbox | Out-Null
       Start-Sleep -Seconds 10
-      $mbx = Get-EXOMailbox -Identity $Mailbox
+      $mbx = Get-Mailbox -Identity $Mailbox
       Step 'Shared mailbox' 'CHANGED' "Created $Mailbox"
     } else {
       Step 'Shared mailbox' 'OK' "$Mailbox exists ($($mbx.RecipientTypeDetails))"
@@ -384,6 +390,7 @@ try {
   $report.error = Get-ErrorInfo $_
   Write-Host ''
   Write-Host "Setup stopped: $($_.Exception.Message)" -ForegroundColor Red
+  if ($report.error.hint) { Write-Host $report.error.hint -ForegroundColor Yellow }
   if ($report.error.response) { Write-Host "Service response: $($report.error.response)" -ForegroundColor Red }
   Write-Host 'The steps after this one did not run. Fix the problem above and rerun; the script is safe to run again.' -ForegroundColor Red
 } finally {

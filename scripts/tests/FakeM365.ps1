@@ -144,13 +144,13 @@ function global:Get-ConnectionInformation {
 }
 
 # --- Exchange: mailboxes --------------------------------------------------------------------------
-function global:Get-EXOMailbox {
+function global:Get-Mailbox {
   [CmdletBinding()] param([Parameter(Position = 0)][string]$Identity)
-  Enter-Fake $PSCmdlet 'Get-EXOMailbox'
+  Enter-Fake $PSCmdlet 'Get-Mailbox'
   $m = $global:FakeTenant.Mailboxes[$Identity.ToLowerInvariant()]
   if (-not $m) {
-    # Shape of the REST error (Microsoft Q&A sample; the not-found text itself is not on Learn)
-    $PSCmdlet.WriteError((Fake-Error ('Error while querying REST service. HttpStatusCode=404 ErrorMessage={"error":{"code":"NotFound","message":"Ex6F9304|Microsoft.Exchange.Configuration.Tasks.ManagementObjectNotFoundException|The operation couldn''t be performed because object ''' + $Identity + ''' couldn''t be found on ''NAMPR00A000.PROD.OUTLOOK.COM''."}}') 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity))
+    # Not-found text as Exchange's ManagementObjectNotFoundException words it (the exact text is not on Learn)
+    $PSCmdlet.WriteError((Fake-Error ("The operation couldn't be performed because object '" + $Identity + "' couldn't be found on 'NAMPR00A000.PROD.OUTLOOK.COM'.") 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity))
     return
   }
   $m
