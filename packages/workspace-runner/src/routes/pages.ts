@@ -1,3 +1,4 @@
+import { PageVisibilitySchema, resolvePageVisibility } from '@halley/shared';
 import type { Hono } from 'hono';
 import { readJsonBodyOrEmpty } from '../log.js';
 import { PageValidationError } from '../pages.js';
@@ -120,12 +121,25 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
     cancelSpeculativeVerify();
     const body = (await c.req.json()) as {
       route: string;
-      unlisted: boolean;
+      /** Three-state visibility; takes precedence over the legacy `unlisted` flag. */
+      visibility?: unknown;
+      /** Legacy two-state flag from older clients: `true` is read as `hidden`. */
+      unlisted?: boolean;
       capped?: boolean;
       viewport?: 'desktop' | 'tablet' | 'mobile';
     };
     try {
-      const res = await pageService.setPageVisibility(body.route, Boolean(body.unlisted));
+      const parsedVisibility = PageVisibilitySchema.safeParse(body.visibility);
+      if (body.visibility !== undefined && !parsedVisibility.success) {
+        return c.json({ error: 'Visibility must be public, unlisted or hidden.' }, 400);
+      }
+      const res = await pageService.setPageVisibility(
+        body.route,
+        resolvePageVisibility({
+          visibility: parsedVisibility.success ? parsedVisibility.data : undefined,
+          unlisted: Boolean(body.unlisted),
+        }),
+      );
       if (res.followUpPrompt && !body.capped && ctx.piRuntime) {
         await ctx.piRuntime.submitUserInput({
           requestId: `visibility-${Date.now()}`,
@@ -139,6 +153,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
       return c.json({
         ok: true,
         route: res.route,
+        visibility: res.visibility,
         unlisted: res.unlisted,
         file: res.file,
         checkpoint: res.checkpoint,

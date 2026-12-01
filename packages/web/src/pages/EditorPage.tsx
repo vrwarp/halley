@@ -88,6 +88,7 @@ import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
 import { useBackDismiss } from '../lib/app-history.js';
 import { samePreviewPage } from '../lib/app-route.js';
+import { entryVisibility, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import {
   dismissCoEditorNotice,
   formatCoEditorNotice,
@@ -110,7 +111,7 @@ interface Props {
   onOpenSession: (id: string, opts?: { openPublish?: boolean }) => void;
 }
 
-const MUTATING_TOOLS = new Set(['edit', 'write', 'bash', 'process_image', 'create_page']);
+const MUTATING_TOOLS = new Set(['edit', 'write', 'bash', 'process_image', 'create_page', 'set_page_visibility']);
 
 export function EditorPage({
   sessionId,
@@ -1022,8 +1023,8 @@ export function EditorPage({
     [entries, persona],
   );
   const knownRoutes = useMemo(() => new Set(siteRoutes.map((r) => r.route)), [siteRoutes]);
-  const liveUnlistedByRoute = useMemo(
-    () => new Map(siteRoutes.map((r) => [r.route, Boolean(r.unlisted)])),
+  const liveVisibilityByRoute = useMemo(
+    () => new Map(siteRoutes.map((r) => [r.route, entryVisibility(r)])),
     [siteRoutes],
   );
   const navigatePreviewStable = useStableCallback(navigatePreview);
@@ -1865,7 +1866,7 @@ export function EditorPage({
               expandedTool={expandedTool}
               setExpandedTool={setExpandedTool}
               pageRequestsMap={pageRequestsMap}
-              liveUnlistedByRoute={liveUnlistedByRoute}
+              liveVisibilityByRoute={liveVisibilityByRoute}
               knownRoutes={knownRoutes}
               persona={persona}
               canEdit={session.canEdit}
@@ -1889,7 +1890,7 @@ export function EditorPage({
                 <NewPageCard
                   key={`standalone-${pr.pageRequestId}`}
                   pageRequest={pr}
-                  liveUnlisted={liveUnlistedByRoute.get(pr.route)}
+                  liveVisibility={liveVisibilityByRoute.get(pr.route)}
                   persona={persona}
                   canEdit={session.canEdit}
                   spendCapped={spend.capped}
@@ -2448,7 +2449,7 @@ export function EditorPage({
           }}
           onRetryPageRequest={handleRetryPageRequest}
           onDeletePageRequest={handleDeletePage}
-          liveUnlistedByRoute={liveUnlistedByRoute}
+          liveVisibilityByRoute={liveVisibilityByRoute}
           pageRequestsMap={pageRequestsMap}
           onShowHistory={() => {
             setMobileChatOpen(false);
@@ -2576,7 +2577,7 @@ export function EditorPage({
                       <NewPageCard
                         key={`m-${entry.id}`}
                         pageRequest={livePr}
-                        liveUnlisted={liveUnlistedByRoute.get(livePr.route)}
+                        liveVisibility={liveVisibilityByRoute.get(livePr.route)}
                         persona={persona}
                         canEdit={session.canEdit}
                         spendCapped={spend.capped}
@@ -2614,7 +2615,7 @@ export function EditorPage({
                       <NewPageCard
                         key={`m-${entry.id}`}
                         pageRequest={livePr}
-                        liveUnlisted={liveUnlistedByRoute.get(livePr.route)}
+                        liveVisibility={liveVisibilityByRoute.get(livePr.route)}
                         persona={persona}
                         canEdit={session.canEdit}
                         spendCapped={spend.capped}
@@ -2693,7 +2694,7 @@ export function EditorPage({
                 <NewPageCard
                   key={`review-${pr.pageRequestId}`}
                   pageRequest={pr}
-                  liveUnlisted={liveUnlistedByRoute.get(pr.route)}
+                  liveVisibility={liveVisibilityByRoute.get(pr.route)}
                   persona={persona}
                   canEdit={session.canEdit}
                   spendCapped={spend.capped}
@@ -2758,7 +2759,7 @@ export function EditorPage({
                     <span className="truncate font-mono text-xs">{r.route}</span>
                     {r.unlisted && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-500">
-                        <EyeOff className="h-2.5 w-2.5" /> Unlisted
+                        <EyeOff className="h-2.5 w-2.5" /> {VISIBILITY_LABEL[entryVisibility(r)]}
                       </span>
                     )}
                   </button>

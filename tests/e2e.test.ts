@@ -331,6 +331,7 @@ function startFakeAnthropicServer(): Promise<{ url: string; close: () => Promise
               input: {
                 path: 'src/pages/womens-gathering.astro',
                 content: `---
+// halley:visibility unlisted
 import { url } from '../lib/url';
 const indexable = false;
 ---
@@ -1011,7 +1012,10 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
   let browser: Browser;
 
   beforeAll(async () => {
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined,
+    });
   });
 
   afterAll(async () => {
@@ -1091,7 +1095,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await page.fill('#new-page-title', "Women's Gathering");
       await page.fill('#new-page-purpose', 'Monthly coffee, prayer, and encouragement for women.');
       await page.click('button:has-text("More options")');
-      await page.click('label:has-text("Keep unlisted")');
+      await page.selectOption('select[aria-label="Page visibility"]', 'unlisted');
       await page.click('button:has-text("Create page")');
 
       // Preview auto-navigates immediately to /womens-gathering and Pi fills real content
@@ -1105,10 +1109,10 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
 
       // 4b. Test toolbar visibility toggle (Unlisted -> Public -> Unlisted)
       await page.click('button[aria-label="Page visibility: Unlisted"]');
-      await page.click('button:has-text("Make public")');
+      await page.click('button[role="radio"][aria-label="Public"]');
       await page.waitForSelector('button[aria-label="Page visibility: Public"]', { timeout: 10_000 });
       await page.click('button[aria-label="Page visibility: Public"]');
-      await page.click('button:has-text("Make unlisted")');
+      await page.click('button[role="radio"][aria-label="Unlisted"]');
       await page.waitForSelector('button[aria-label="Page visibility: Unlisted"]', { timeout: 10_000 });
 
       // 4c. Test toolbar URL rename (/womens-gathering -> /womens-fellowship)

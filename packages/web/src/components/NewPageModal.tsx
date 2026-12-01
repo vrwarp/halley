@@ -21,6 +21,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
+import type { PageVisibility } from '@halley/shared';
+import { PAGE_VISIBILITIES, VISIBILITY_DESCRIPTION, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import { reportIgnored } from '../lib/retry.js';
 
 interface Props {
@@ -61,7 +63,9 @@ export function NewPageModal({
   const [styleLikeRoute, setStyleLikeRoute] = useState<string>('');
   const [navMode, setNavMode] = useState<'none' | 'group'>('none');
   const [navGroup, setNavGroup] = useState('');
-  const [unlisted, setUnlisted] = useState(false);
+  const [visibility, setVisibility] = useState<PageVisibility>('public');
+  const unlisted = visibility !== 'public';
+  const menuAllowed = visibility !== 'hidden';
   const [attachment, setAttachment] = useState<StagedAttachment | null>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -127,10 +131,10 @@ export function NewPageModal({
     setStyleLikeRoute(secMeta?.defaultStyleRoute || '__blank__');
   };
 
-  // Unlisted forces navMode = 'none'
-  const handleUnlistedChange = (next: boolean) => {
-    setUnlisted(next);
-    if (next) {
+  // Only a hidden page is barred from menus; an unlisted page keeps its menu placement.
+  const handleVisibilityChange = (next: PageVisibility) => {
+    setVisibility(next);
+    if (next === 'hidden') {
       setNavMode('none');
     }
   };
@@ -184,9 +188,10 @@ export function NewPageModal({
         purpose: purpose.trim() || undefined,
         styleLikeRoute: styleLikeRoute || undefined,
         nav:
-          !unlisted && navMode === 'group' && navGroup
+          menuAllowed && navMode === 'group' && navGroup
             ? { mode: 'group', group: navGroup }
             : { mode: 'none' },
+        visibility,
         unlisted,
         attachment: attachment ?? undefined,
         editorContext,
@@ -360,12 +365,12 @@ export function NewPageModal({
                 {showMore ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                 More options
                 <span className="font-normal text-stone-400">
-                  (style, menu, unlisted, hero photo)
+                  (style, menu, visibility, hero photo)
                 </span>
               </span>
               {unlisted && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/80 px-2 py-0.5 text-[10px] font-medium text-stone-700">
-                  <EyeOff className="h-2.5 w-2.5" /> Unlisted
+                  <EyeOff className="h-2.5 w-2.5" /> {VISIBILITY_LABEL[visibility]}
                 </span>
               )}
             </button>
@@ -405,29 +410,34 @@ export function NewPageModal({
                   </select>
                 </div>
 
-                {/* Unlisted toggle */}
-                <label className="flex items-start gap-2.5 text-xs text-stone-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={unlisted}
-                    onChange={(e) => handleUnlistedChange(e.target.checked)}
-                    className="mt-0.5 rounded border-stone-300"
-                  />
-                  <span>
-                    <span className="font-medium text-stone-900">Keep unlisted</span>
-                    <span className="block text-[11px] text-stone-500">
-                      Hidden from navigation menus, search engines, and sitemap. Only people with the link can visit it.
-                    </span>
-                  </span>
-                </label>
+                {/* Visibility */}
+                <div>
+                  <label htmlFor="new-page-visibility" className="block text-xs font-medium text-stone-700 mb-1">
+                    Who can find this page
+                  </label>
+                  <select
+                    id="new-page-visibility"
+                    aria-label="Page visibility"
+                    value={visibility}
+                    onChange={(e) => handleVisibilityChange(e.target.value as PageVisibility)}
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-800 outline-none focus:border-amber-600"
+                  >
+                    {PAGE_VISIBILITIES.map((option) => (
+                      <option key={option} value={option}>
+                        {VISIBILITY_LABEL[option]}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-[11px] text-stone-500">{VISIBILITY_DESCRIPTION[visibility]}</span>
+                </div>
 
                 {/* Menu placement */}
-                <div className={unlisted ? 'opacity-50' : ''}>
+                <div className={menuAllowed ? '' : 'opacity-50'}>
                   <span className="block text-xs font-medium text-stone-700 mb-1">Navigation menu</span>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       aria-label="Menu placement"
-                      disabled={unlisted}
+                      disabled={!menuAllowed}
                       value={navMode}
                       onChange={(e) => setNavMode(e.target.value as 'none' | 'group')}
                       className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-800 outline-none focus:border-amber-600 disabled:bg-stone-100"
@@ -437,7 +447,7 @@ export function NewPageModal({
                         <option value="group">Add to menu under…</option>
                       )}
                     </select>
-                    {!unlisted && navMode === 'group' && (options?.navGroups?.length ?? 0) > 0 && (
+                    {menuAllowed && navMode === 'group' && (options?.navGroups?.length ?? 0) > 0 && (
                       <select
                         aria-label="Navigation group"
                         value={navGroup}

@@ -2,49 +2,54 @@ import {
   slugifyPagePath,
   validateNewPageRoute,
   type PageCreationOptionsDto,
+  type PageVisibility,
   type SiteRouteEntryDto,
 } from '@halley/shared';
 import { Eye, EyeOff, Loader2, Pencil } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
+import { entryVisibility, PAGE_VISIBILITIES, VISIBILITY_DESCRIPTION, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import { reportIgnored } from '../lib/retry.js';
 
 interface VisibilityPopoverProps {
   sessionId: string;
   currentRoute: string;
-  isUnlisted: boolean;
+  visibility: PageVisibility;
   viewport?: 'desktop' | 'tablet' | 'mobile';
   inline?: boolean;
   className?: string;
   onClose: () => void;
-  onVisibilityChanged: (route: string, unlisted: boolean) => Promise<void>;
+  onVisibilityChanged: (route: string, visibility: PageVisibility) => Promise<void>;
 }
 
 export function PageVisibilityPopover({
   sessionId,
   currentRoute,
-  isUnlisted,
+  visibility,
   viewport,
   inline = false,
   className,
   onClose,
   onVisibilityChanged,
 }: VisibilityPopoverProps) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<PageVisibility | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleToggleVisibility = async () => {
-    setBusy(true);
+  const handleChoose = async (next: PageVisibility) => {
+    if (next === visibility) {
+      onClose();
+      return;
+    }
+    setBusy(next);
     setError(null);
     try {
-      const nextUnlisted = !isUnlisted;
-      await api.setPageVisibility(sessionId, currentRoute, nextUnlisted, viewport);
+      await api.setPageVisibility(sessionId, currentRoute, next, viewport);
       onClose();
-      await onVisibilityChanged(currentRoute, nextUnlisted);
+      await onVisibilityChanged(currentRoute, next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update page visibility');
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -54,37 +59,58 @@ export function PageVisibilityPopover({
         className ??
         (inline
           ? 'rounded-xl border border-stone-200 bg-white p-3 space-y-2.5'
-          : 'absolute left-0 top-9 z-40 w-72 rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5')
+          : 'absolute left-0 top-9 z-40 w-80 rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5')
       }
     >
-      <div>
-        <p className="text-xs font-semibold text-stone-900">
-          {isUnlisted ? 'This page is currently unlisted' : 'This page is currently public'}
-        </p>
-        <p className="mt-1 text-[11px] leading-relaxed text-stone-500">
-          {isUnlisted
-            ? 'Visitors can only reach it with the direct link, and search engines will not index it.'
-            : 'Hiding this page marks it noindex so search engines skip it and keeps it out of menus and the sitemap.'}
-        </p>
+      <p className="text-xs font-semibold text-stone-900">
+        This page is currently {VISIBILITY_LABEL[visibility].toLowerCase()}
+      </p>
+      <div role="radiogroup" aria-label="Page visibility" className="space-y-1.5">
+        {PAGE_VISIBILITIES.map((option) => {
+          const selected = option === visibility;
+          return (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              aria-label={VISIBILITY_LABEL[option]}
+              disabled={busy !== null}
+              onClick={() => void handleChoose(option)}
+              className={`flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left transition disabled:opacity-60 ${
+                selected
+                  ? 'border-stone-900 bg-stone-50'
+                  : 'border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50'
+              }`}
+            >
+              <span className="mt-0.5 text-stone-600">
+                {busy === option ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : option === 'public' ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+              </span>
+              <span>
+                <span className="block text-xs font-semibold text-stone-900">{VISIBILITY_LABEL[option]}</span>
+                <span className="block text-[11px] leading-relaxed text-stone-500">
+                  {VISIBILITY_DESCRIPTION[option]}
+                </span>
+              </span>
+            </button>
+          );
+        })}
       </div>
       {error && <p className="text-[11px] text-red-700">{error}</p>}
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex items-center justify-end">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy !== null}
           onClick={onClose}
           className="rounded-lg px-2.5 py-1.5 text-xs text-stone-500 hover:bg-stone-100"
         >
           Cancel
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void handleToggleVisibility()}
-          className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
-        >
-          {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-          {isUnlisted ? 'Make public' : 'Make unlisted'}
         </button>
       </div>
     </div>
@@ -273,7 +299,7 @@ interface Props {
   canEdit: boolean;
   viewport?: 'desktop' | 'tablet' | 'mobile';
   inlineMobile?: boolean;
-  onVisibilityChanged: (route: string, unlisted: boolean) => Promise<void>;
+  onVisibilityChanged: (route: string, visibility: PageVisibility) => Promise<void>;
   onRenamed: (newRoute: string) => Promise<void>;
 }
 
@@ -294,7 +320,8 @@ export function PageToolbarControls({
     setOpenPopover(null);
   }, [currentRoute]);
 
-  const isUnlisted = Boolean(currentRouteEntry?.unlisted);
+  const visibility = entryVisibility(currentRouteEntry);
+  const isUnlisted = visibility !== 'public';
 
   if (!canEdit || currentRoute === '/') {
     return null;
@@ -307,7 +334,7 @@ export function PageToolbarControls({
         <button
           type="button"
           onClick={() => setOpenPopover((v) => (v === 'visibility' ? null : 'visibility'))}
-          title={isUnlisted ? 'Page is unlisted — click to change visibility' : 'Page is public — click to hide/unlist'}
+          title={`Page is ${VISIBILITY_LABEL[visibility].toLowerCase()} — click to change visibility`}
           className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
             isUnlisted
               ? 'border-stone-300 bg-[#EFECE7] text-stone-800 hover:bg-stone-200/80'
@@ -316,7 +343,7 @@ export function PageToolbarControls({
         >
           {isUnlisted ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
           <span className={inlineMobile ? '' : 'hidden md:inline'}>
-            {isUnlisted ? 'Unlisted' : 'Public'}
+            {VISIBILITY_LABEL[visibility]}
           </span>
         </button>
 
@@ -341,7 +368,7 @@ export function PageToolbarControls({
         <PageVisibilityPopover
           sessionId={sessionId}
           currentRoute={currentRoute}
-          isUnlisted={isUnlisted}
+          visibility={visibility}
           viewport={viewport}
           inline={inlineMobile}
           onClose={() => setOpenPopover(null)}

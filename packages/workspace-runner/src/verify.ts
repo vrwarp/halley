@@ -474,6 +474,131 @@ export async function runUnfinishedPagesCheck(repoRoot: string): Promise<Verific
   };
 }
 
+const BUILT_LINK_MAX_ISSUES = 20;
+
+/**
+ * Checks every internal `<a href>` in the built site (dist/) against the files the build produced.
+ * The source-level hygiene guard cannot see a link whose base prefix was applied twice (a path
+ * wrapped in `url()` and then handed to a component that wraps it again) or one that points at a
+ * page that does not exist; the built HTML shows both.
+ */
+export async function runBuiltLinkCheck(
+  repoRoot: string,
+  originalBase: string,
+): Promise<VerificationCheckResult> {
+  const name = 'Built page links';
+  const command = 'halley-built-links';
+  const start = Date.now();
+  const distDir = path.join(repoRoot, 'dist');
+
+  if (!(await pathExists(distDir, 'verify: probe dist/ for link check'))) {
+    return { name, command, passed: true, durationMs: Date.now() - start, output: 'Skipped (dist/ not built yet).' };
+  }
+
+  const basePrefix = originalBase === '/' ? '' : `/${originalBase.replace(/^\/+|\/+$/g, '')}`;
+  const htmlFiles = await walkFiles(distDir, new Set(['.html']));
+  const existsCache = new Map<string, boolean>();
+  const isFile = async (rel: string): Promise<boolean> => {
+    const cached = existsCache.get(rel);
+    if (cached !== undefined) return cached;
+    let ok = false;
+    try {
+      ok = (await fs.stat(path.join(distDir, rel))).isFile();
+    } catch (err) {
+      ignoreCodes(err, ['ENOENT', 'ENOTDIR', 'ENAMETOOLONG'], 'verify: stat built link target', { rel });
+    }
+    existsCache.set(rel, ok);
+    return ok;
+  };
+
+  // target path -> { reason, pages that link to it }
+  const broken = new Map<string, { reason: string; pages: Set<string> }>();
+  let checked = 0;
+
+  for (const file of htmlFiles) {
+    let html: string;
+    try {
+      html = await fs.readFile(file, 'utf8');
+    } catch (err) {
+      ignoreCodes(err, ['ENOENT'], 'verify: read built HTML for link check', { file });
+      continue;
+    }
+    const relFile = path.relative(distDir, file).split(path.sep).join('/');
+    const pageRoute = `/${relFile}`.replace(/(?:^|\/)index\.html$/, '/').replace(/\.html$/, '');
+    const pageUrl = new URL(`${basePrefix}${pageRoute || '/'}`, 'http://halley.invalid');
+    // Markup inside scripts, templates and comments is not a rendered link.
+    const visible = html
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+      .replace(/<template\b[\s\S]*?<\/template>/gi, '');
+
+    for (const m of visible.matchAll(/<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+      const raw = (m[1] ?? m[2] ?? '').replace(/&amp;/g, '&').trim();
+      if (!raw || raw.startsWith('#') || raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) continue;
+      if (/[{}]/.test(raw)) continue;
+      let target: URL;
+      try {
+        target = new URL(raw, pageUrl);
+      } catch (err) {
+        ignoreExpected(err, 'verify: unparseable href in built HTML', { file: relFile, href: raw });
+        continue;
+      }
+      let pathname: string;
+      try {
+        pathname = decodeURIComponent(target.pathname);
+      } catch (err) {
+        ignoreExpected(err, 'verify: undecodable href in built HTML', { file: relFile, href: raw });
+        continue;
+      }
+      // A link outside the site's base path leaves this site; nothing in dist/ can confirm it.
+      if (basePrefix && pathname !== basePrefix && !pathname.startsWith(`${basePrefix}/`)) continue;
+      checked += 1;
+      const rel = pathname.slice(basePrefix.length).replace(/^\/+/, '');
+      const trimmed = rel.replace(/\/+$/, '');
+      const candidates = trimmed
+        ? [trimmed, `${trimmed}/index.html`, `${trimmed}.html`]
+        : ['index.html'];
+      let found = false;
+      for (const c of candidates) {
+        if (await isFile(c)) {
+          found = true;
+          break;
+        }
+      }
+      if (found) continue;
+      const baseSegment = basePrefix.slice(1);
+      const doubled = Boolean(baseSegment) && (trimmed === baseSegment || trimmed.startsWith(`${baseSegment}/`));
+      const entry = broken.get(pathname) ?? {
+        reason: doubled
+          ? `the site prefix "${basePrefix}" is applied twice — a path was wrapped in url() and then passed to a component that applies url() itself; pass the plain path`
+          : 'no built page or file at this address',
+        pages: new Set<string>(),
+      };
+      entry.pages.add(pageRoute || '/');
+      broken.set(pathname, entry);
+    }
+  }
+
+  const issues = [...broken.entries()].map(([target, info]) => {
+    const pages = [...info.pages].sort();
+    const shown = pages.slice(0, 3).join(', ');
+    const more = pages.length > 3 ? ` (+${pages.length - 3} more)` : '';
+    return `${target}: ${info.reason} — linked from ${shown}${more}`;
+  });
+  const extra = issues.length > BUILT_LINK_MAX_ISSUES ? [`…and ${issues.length - BUILT_LINK_MAX_ISSUES} more broken link target(s).`] : [];
+
+  return {
+    name,
+    command,
+    passed: issues.length === 0,
+    durationMs: Date.now() - start,
+    output:
+      issues.length === 0
+        ? `Checked ${checked} internal link(s) across ${htmlFiles.length} built page(s); all resolve.`
+        : [...issues.slice(0, BUILT_LINK_MAX_ISSUES), ...extra].join('\n'),
+  };
+}
+
 export async function runUnlistedIntegrityCheck(
   repoRoot: string,
   originalBase: string,
@@ -482,15 +607,17 @@ export async function runUnlistedIntegrityCheck(
   const issues: string[] = [];
 
   const routes = await discoverSiteRoutes(repoRoot);
+  // Both `unlisted` and `hidden` pages are noindex; only `hidden` ones are barred from menus.
   const unlisted = routes.filter((r) => r.unlisted);
+  const hiddenCount = unlisted.filter((r) => r.visibility !== 'unlisted').length;
 
   if (unlisted.length === 0) {
     return {
-      name: 'Unlisted page integrity',
+      name: 'Unlisted & hidden page integrity',
       command: 'halley-unlisted-integrity',
       passed: true,
       durationMs: Date.now() - start,
-      output: 'No unlisted pages to verify.',
+      output: 'No unlisted or hidden pages to verify.',
     };
   }
 
@@ -499,7 +626,7 @@ export async function runUnlistedIntegrityCheck(
 
   if (!distExists) {
     return {
-      name: 'Unlisted page integrity',
+      name: 'Unlisted & hidden page integrity',
       command: 'halley-unlisted-integrity',
       passed: true,
       durationMs: Date.now() - start,
@@ -570,29 +697,31 @@ export async function runUnlistedIntegrityCheck(
 
     for (const sm of sitemapContents) {
       if (routePattern.test(sm.text)) {
-        issues.push(`${page.route}: unlisted page still appears in dist/${sm.name}`);
+        issues.push(`${page.route}: ${page.visibility ?? 'hidden'} page still appears in dist/${sm.name}`);
       }
     }
 
-    if (chromeHtml) {
+    if (chromeHtml && page.visibility !== 'unlisted') {
       const hrefRe = new RegExp(
         `href=["'](?:https?:\\/\\/[^"']*)?${fullRoutePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/?["']`,
         'i',
       );
       if (hrefRe.test(chromeHtml)) {
-        issues.push(`${page.route}: unlisted page is linked from the site header/nav/footer`);
+        issues.push(
+          `${page.route}: hidden page is linked from the site header/nav/footer — remove the link, or call set_page_visibility with "unlisted" if the user wants it in a menu while staying out of search`,
+        );
       }
     }
   }
 
   return {
-    name: 'Unlisted page integrity',
+    name: 'Unlisted & hidden page integrity',
     command: 'halley-unlisted-integrity',
     passed: issues.length === 0,
     durationMs: Date.now() - start,
     output:
       issues.length === 0
-        ? `Verified ${unlisted.length} unlisted page(s): noindex present, excluded from sitemaps and navigation.`
+        ? `Verified ${unlisted.length} page(s) hidden from search: noindex present and excluded from sitemaps; ${hiddenCount} hidden page(s) also kept out of navigation.`
         : issues.join('\n'),
   };
 }
@@ -1378,6 +1507,9 @@ async function runAllVerificationChecksUnlocked(
     }
 
     if (!aborted && buildSucceeded) {
+      if (halleyConfig?.hygiene?.verifyBuiltLinks ?? true) {
+        results.push(await runBuiltLinkCheck(repoRoot, originalBase));
+      }
       results.push(await runUnlistedIntegrityCheck(repoRoot, originalBase));
     }
 

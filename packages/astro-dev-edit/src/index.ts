@@ -70,6 +70,8 @@ export {
 export {
   discoverSiteRoutes,
   discoverSiteStructure,
+  getPageSourceVisibility,
+  hasUnlistedMarker,
   isPageSourceUnlisted,
   type SiteRouteEntry,
   type SiteStructureDiscovery,
@@ -78,6 +80,8 @@ export {
   extractNavGroupsFromHtml,
   generatePageSkeleton,
   rewriteRelativeImportsInAstroSource,
+  setPageVisibilityInSource,
+  setUnlistedMarkerInSource,
   toggleMarkdownUnlistedInSource,
   togglePageUnlistedInSource,
   type GeneratePageSkeletonOptions,
