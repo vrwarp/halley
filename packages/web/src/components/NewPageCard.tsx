@@ -1,4 +1,5 @@
-import type { PageRequestMetadata } from '@halley/shared';
+import type { PageRequestMetadata, PageVisibility } from '@halley/shared';
+import { entryVisibility, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -16,7 +17,7 @@ import { useState } from 'react';
 
 interface Props {
   pageRequest: PageRequestMetadata;
-  liveUnlisted?: boolean;
+  liveVisibility?: PageVisibility;
   persona: 'non-technical' | 'developer';
   canEdit: boolean;
   spendCapped: boolean;
@@ -48,7 +49,7 @@ export function pageStatusText(status: PageRequestMetadata['status']): string {
 
 export function NewPageCard({
   pageRequest,
-  liveUnlisted,
+  liveVisibility,
   persona,
   canEdit,
   spendCapped,
@@ -59,7 +60,8 @@ export function NewPageCard({
   const [showInstructions, setShowInstructions] = useState(false);
   const [busyAction, setBusyAction] = useState<'retry' | 'delete' | null>(null);
 
-  const isUnlisted = liveUnlisted !== undefined ? liveUnlisted : pageRequest.unlisted;
+  const visibility = liveVisibility ?? entryVisibility(pageRequest);
+  const isUnlisted = visibility !== 'public';
   const isWorking =
     pageRequest.status === 'created' ||
     pageRequest.status === 'writing' ||
@@ -88,7 +90,7 @@ export function NewPageCard({
       <div className="flex flex-wrap items-center gap-1.5">
         {isUnlisted && (
           <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/80 px-2 py-0.5 text-[10px] font-medium text-stone-700">
-            <EyeOff className="h-2.5 w-2.5" /> Unlisted
+            <EyeOff className="h-2.5 w-2.5" /> {VISIBILITY_LABEL[visibility]}
           </span>
         )}
         {pageRequest.nav.mode === 'group' && (

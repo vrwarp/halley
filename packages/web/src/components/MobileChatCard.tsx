@@ -7,18 +7,22 @@ import type {
   TranscriptEntryDto,
 } from '@halley/shared';
 import { elementKey, friendlyElementKind } from '@halley/shared';
+import type { PageVisibility } from '@halley/shared';
 import {
+  AlertCircle,
   AlertTriangle,
+  ArrowUp,
   FilePlus,
+  FileText,
   History,
   ImagePlus,
   Link2,
   Loader2,
-  Send,
+  Plus,
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import {
@@ -79,7 +83,7 @@ interface Props {
   onNavigateRouteAndClose: (route: string) => void;
   onRetryPageRequest?: (pageRequestId: string) => Promise<void>;
   onDeletePageRequest?: (route: string) => Promise<void>;
-  liveUnlistedByRoute?: Map<string, boolean>;
+  liveVisibilityByRoute?: Map<string, PageVisibility>;
   pageRequestsMap?: Record<string, import('@halley/shared').PageRequestMetadata>;
   onShowHistory: () => void;
   onClose: () => void;
@@ -135,7 +139,7 @@ export function MobileChatCard({
   onNavigateRouteAndClose,
   onRetryPageRequest,
   onDeletePageRequest,
-  liveUnlistedByRoute,
+  liveVisibilityByRoute,
   pageRequestsMap,
   onShowHistory,
   onClose,
@@ -146,7 +150,11 @@ export function MobileChatCard({
   textareaRef,
 }: Props) {
   const [rendered, setRendered] = useState(open);
+  const [showAddMenu, setShowAddMenu] = useState(false);
   const [showAddGoogle, setShowAddGoogle] = useState(false);
+  const [hasAttachmentOverflow, setHasAttachmentOverflow] = useState(false);
+  const addMenuContainerRef = useRef<HTMLDivElement>(null);
+  const attachmentsScrollRef = useRef<HTMLDivElement>(null);
   const [pendingSend, setPendingSend] = useState<{
     text: string;
     baselineEntryCount: number;
@@ -158,9 +166,51 @@ export function MobileChatCard({
       setRendered(true);
       return;
     }
+    setShowAddMenu(false);
     const timer = setTimeout(() => setRendered(false), 170);
     return () => clearTimeout(timer);
   }, [open]);
+
+  // Dismiss + Add menu on Escape or outside click/tap
+  useEffect(() => {
+    if (!showAddMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowAddMenu(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        addMenuContainerRef.current &&
+        !addMenuContainerRef.current.contains(e.target as Node)
+      ) {
+        setShowAddMenu(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [showAddMenu]);
+
+  // Track horizontal overflow on the 1-row attachment strip so the right-edge fade only shows when scrollable
+  useEffect(() => {
+    const el = attachmentsScrollRef.current;
+    if (!el) {
+      setHasAttachmentOverflow(false);
+      return;
+    }
+    const update = () => {
+      setHasAttachmentOverflow(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      el.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [attachments.length, open, rendered]);
 
   // Clear optimistic pending state once the server starts the turn, fails, or already replied
   useEffect(() => {
@@ -173,13 +223,13 @@ export function MobileChatCard({
     }
   }, [pendingSend, live.busy, live.runFailure, entries]);
 
-  // Auto-grow composer textarea as the user types multiple lines
+  // Auto-grow composer textarea as the user types multiple lines (capped at ~4 lines / 100px)
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-    el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+    el.style.height = `${Math.min(el.scrollHeight, 100)}px`;
+    el.style.overflowY = el.scrollHeight > 100 ? 'auto' : 'hidden';
   }, [input, open, rendered, textareaRef]);
 
   if (!rendered) return null;
@@ -271,12 +321,12 @@ export function MobileChatCard({
           ? { top: '56px' }
           : { bottom: `${vvMetrics.offsetBottom + 12}px` }),
       }}
-      className={`fixed z-40 flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl ring-1 ring-black/5 ${
+      className={`fixed z-40 flex flex-col overflow-visible rounded-2xl border border-stone-200 bg-white shadow-2xl ring-1 ring-black/5 ${
         open ? 'halley-card-enter' : 'halley-card-exit pointer-events-none'
       }`}
     >
       {/* Slim Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-100 bg-[#FAF9F7] px-3 py-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-2xl border-b border-stone-100 bg-[#FAF9F7] px-3 py-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-stone-900 text-amber-400">
             <Sparkles className="h-3 w-3" />
@@ -375,7 +425,7 @@ export function MobileChatCard({
             {liveTurnPageRequest && onRetryPageRequest && onDeletePageRequest && (
               <NewPageCard
                 pageRequest={liveTurnPageRequest}
-                liveUnlisted={liveUnlistedByRoute?.get(liveTurnPageRequest.route)}
+                liveVisibility={liveVisibilityByRoute?.get(liveTurnPageRequest.route)}
                 persona={persona}
                 canEdit={canEdit}
                 spendCapped={spend.capped}
@@ -429,16 +479,12 @@ export function MobileChatCard({
 
       {/* Compact Composer */}
       {canEdit && (
-        <div className="shrink-0 border-t border-stone-100 bg-white px-2.5 py-2 space-y-1.5">
-          {spend.capped ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-800">
-              Daily AI budget reached. Ask an admin for extra allowance.
-            </div>
-          ) : spendPct >= 75 ? (
+        <div className="shrink-0 rounded-b-2xl border-t border-stone-100 bg-white px-2.5 py-2 space-y-1.5">
+          {!spend.capped && spendPct >= 75 && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
               {spendPct}% of today&apos;s AI editing budget used (${spend.spentTodayUsd.toFixed(2)} / ${totalBudget.toFixed(2)}).
             </div>
-          ) : null}
+          )}
 
           {chips.length > 0 && (
             <div className="space-y-1">
@@ -514,142 +560,266 @@ export function MobileChatCard({
             </div>
           )}
 
-          {attachments.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              {attachments.map((a) => (
-                <div key={a.stagedId} className="relative shrink-0">
-                  {a.thumbnailDataUrl ? (
-                    <img
-                      src={a.thumbnailDataUrl}
-                      alt={a.filename}
-                      className="h-9 w-9 rounded-lg border border-stone-200 object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-9 w-14 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 px-1 text-[10px] truncate">
-                      {a.filename}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    aria-label="Remove photo"
-                    onClick={() => onRemoveAttachment(a.stagedId)}
-                    className="absolute -right-1 -top-1 rounded-full bg-stone-900 p-0.5 text-white"
-                  >
-                    <X className="h-2.5 w-2.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {folderNotice && onDismissFolderNotice && (
-            <GoogleFolderNotice message={folderNotice} onDismiss={onDismissFolderNotice} />
-          )}
-
-          {googleChips.length > 0 && onSelectGoogleChip && onRemoveGoogleChip && (
-            <GoogleResourceChipStrip
-              chips={googleChips}
-              activeKey={activeGoogleKey}
-              onSelect={(k) => onSelectGoogleChip(activeGoogleKey === k ? null : k)}
-              onRemove={onRemoveGoogleChip}
-              variant="mobile"
-            />
-          )}
-
-          <div className="relative">
-            {showAddGoogle && onAttachGoogleUrl && (
-              <AddGoogleLinkPopover
-                onSubmitUrl={onAttachGoogleUrl}
-                onClose={() => setShowAddGoogle(false)}
-              />
-            )}
+          {spend.capped ? (
             <div
-              ref={composerRef}
-              className="flex items-end gap-1.5 rounded-xl border border-stone-300 bg-[#FAF9F7] px-2 py-1.5 focus-within:border-amber-600 focus-within:bg-white"
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5"
             >
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={onTriggerPhotoUpload}
-                aria-label="Attach photo"
-                title="Attach photo"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
-              >
-                {uploading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ImagePlus className="h-4 w-4" />
-                )}
-              </button>
-
-              {onAttachGoogleUrl && (
-                <button
-                  type="button"
-                  onClick={() => setShowAddGoogle((v) => !v)}
-                  aria-label="Attach Google link"
-                  title="Attach Google Doc, Sheet, Slide, Form, or Drive file"
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
-                    showAddGoogle
-                      ? 'bg-[#EFECE7] text-stone-900'
-                      : 'text-stone-500 hover:bg-stone-200/60 hover:text-stone-900'
-                  }`}
-                >
-                  <Link2 className="h-4 w-4" />
-                </button>
-              )}
-
-              <textarea
-                ref={textareaRef}
-                rows={1}
-                value={input}
-                onChange={(e) => onChangeInput(e.target.value)}
-                onPaste={(e) => {
-                  const text = e.clipboardData?.getData('text/plain');
-                  if (text && onPasteText?.(text)) {
-                    e.preventDefault();
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    submitPrompt(isWorking ? 'followUp' : undefined);
-                  }
-                }}
-                placeholder={
-                  isWorking
-                    ? 'Queue next message…'
-                    : chips.length > 0
-                      ? 'What should Halley change?'
-                      : readyGoogleChips.length > 0
-                        ? 'Tell Halley what to do with this…'
-                        : `Ask Halley about ${currentRoute}…`
-                }
-                className="max-h-[120px] flex-1 resize-none overflow-y-auto bg-transparent py-1 text-sm leading-5 text-stone-900 placeholder:text-stone-400 outline-none"
-              />
-
-              {isWorking ? (
-                <button
-                  type="button"
-                  disabled={spend.capped}
-                  onClick={() => submitPrompt('followUp')}
-                  aria-label="Queue next message"
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-stone-900 px-3 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  Queue
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={spend.capped}
-                  onClick={() => submitPrompt()}
-                  aria-label="Send message"
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-stone-900 px-2.5 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  <Send className="h-3 w-3" /> Send
-                </button>
-              )}
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-amber-950">Daily AI budget reached</p>
+                <p className="mt-0.5 text-[11.5px] leading-snug text-amber-900">
+                  Ask an admin for extra allowance to keep sending requests.
+                </p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <>
+              {folderNotice && onDismissFolderNotice && (
+                <GoogleFolderNotice message={folderNotice} onDismiss={onDismissFolderNotice} />
+              )}
+
+              {googleChips.length > 0 && onSelectGoogleChip && onRemoveGoogleChip && (
+                <GoogleResourceChipStrip
+                  chips={googleChips}
+                  activeKey={activeGoogleKey}
+                  onSelect={(k) => onSelectGoogleChip(activeGoogleKey === k ? null : k)}
+                  onRemove={onRemoveGoogleChip}
+                  variant="mobile"
+                />
+              )}
+
+              <div ref={addMenuContainerRef} className="relative">
+                {showAddGoogle && onAttachGoogleUrl && (
+                  <AddGoogleLinkPopover
+                    onSubmitUrl={onAttachGoogleUrl}
+                    onClose={() => setShowAddGoogle(false)}
+                  />
+                )}
+
+                {showAddMenu && onAttachGoogleUrl && (
+                  <div
+                    role="menu"
+                    aria-label="Add to message"
+                    className="absolute bottom-full left-0 right-0 z-30 mb-2 rounded-[14px] border border-stone-300 bg-white p-1.5 shadow-[0_14px_32px_rgba(28,25,23,0.18),0_2px_6px_rgba(28,25,23,0.06)]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={uploading}
+                      onClick={() => {
+                        setShowAddMenu(false);
+                        onTriggerPhotoUpload();
+                      }}
+                      className="flex min-h-[54px] w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition hover:bg-stone-100 active:bg-stone-100 disabled:opacity-50"
+                    >
+                      <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] border border-stone-200 bg-[#FAF9F7] text-stone-700">
+                        <ImagePlus className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13.5px] font-semibold leading-tight text-stone-900">
+                          Photo or PDF
+                        </span>
+                        <span className="mt-0.5 block text-[11.5px] leading-snug text-stone-500">
+                          From your photos or files
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowAddMenu(false);
+                        setShowAddGoogle(true);
+                      }}
+                      className="flex min-h-[54px] w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition hover:bg-stone-100 active:bg-stone-100"
+                    >
+                      <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] border border-stone-200 bg-[#FAF9F7] text-stone-700">
+                        <Link2 className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13.5px] font-semibold leading-tight text-stone-900">
+                          Google link
+                        </span>
+                        <span className="mt-0.5 block text-[11.5px] leading-snug text-stone-500">
+                          Docs, Sheets, Slides, or Drive
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {(() => {
+                  const hasContent =
+                    input.trim().length > 0 ||
+                    attachments.length > 0 ||
+                    chips.length > 0 ||
+                    readyGoogleChips.length > 0;
+                  return (
+                    <div
+                      ref={composerRef}
+                      className={`rounded-[14px] border border-stone-300 px-2.5 pt-2.5 pb-2 transition focus-within:border-amber-600/70 focus-within:bg-white focus-within:ring-[3px] focus-within:ring-amber-500/12 ${
+                        isWorking ? 'bg-white' : 'bg-[#FAF9F7]'
+                      }`}
+                    >
+                      {attachments.length > 0 && (
+                        <div className="relative mb-2 overflow-hidden">
+                          <div
+                            ref={attachmentsScrollRef}
+                            className="flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                          >
+                            {attachments.map((a) => (
+                              <span
+                                key={a.stagedId}
+                                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[9px] border border-[#E2DFDA] bg-[#FAF9F7] pl-1.5 text-xs font-medium text-stone-800"
+                              >
+                                {a.thumbnailDataUrl ? (
+                                  <img
+                                    src={a.thumbnailDataUrl}
+                                    alt={a.filename}
+                                    className="h-[22px] w-[22px] shrink-0 rounded-[5px] object-cover"
+                                  />
+                                ) : (
+                                  <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[5px] bg-red-50 text-red-600">
+                                    <FileText className="h-3.5 w-3.5" />
+                                  </span>
+                                )}
+                                <span className="max-w-[128px] truncate">{a.filename}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${a.filename}`}
+                                  onClick={() => onRemoveAttachment(a.stagedId)}
+                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-r-[8px] border-l border-[#ECEAE5] text-stone-600 transition hover:bg-stone-200/70 hover:text-stone-900 active:bg-stone-200"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                          {hasAttachmentOverflow && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-white to-transparent"
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      <textarea
+                        ref={textareaRef}
+                        rows={1}
+                        enterKeyHint="enter"
+                        value={input}
+                        onChange={(e) => onChangeInput(e.target.value)}
+                        onPaste={(e) => {
+                          const text = e.clipboardData?.getData('text/plain');
+                          if (text && onPasteText?.(text)) {
+                            e.preventDefault();
+                          }
+                        }}
+                        placeholder={
+                          isWorking
+                            ? 'Queue next message…'
+                            : chips.length > 0
+                              ? 'What should Halley change?'
+                              : readyGoogleChips.length > 0
+                                ? 'Tell Halley what to do with this…'
+                                : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}…`
+                        }
+                        className="max-h-[100px] w-full resize-none overflow-y-auto bg-transparent text-base leading-[1.38] text-stone-900 placeholder:text-stone-400 outline-none"
+                      />
+
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        {uploading ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-amber-200 bg-amber-50 px-3 text-[13px] font-medium text-amber-900"
+                          >
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Uploading…</span>
+                          </button>
+                        ) : !onAttachGoogleUrl ? (
+                          <button
+                            type="button"
+                            onClick={onTriggerPhotoUpload}
+                            aria-label="Attach photo or PDF"
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#E2DFDA] bg-white px-3 text-[13px] font-medium text-stone-700 transition active:bg-stone-100"
+                          >
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            <span>Photo / PDF</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-haspopup="menu"
+                            aria-expanded={showAddMenu}
+                            onClick={() => {
+                              if (!showAddMenu) {
+                                textareaRef.current?.blur();
+                                setShowAddGoogle(false);
+                              }
+                              setShowAddMenu((v) => !v);
+                            }}
+                            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] transition ${
+                              showAddMenu
+                                ? 'border-stone-300 bg-stone-200 font-semibold text-stone-900'
+                                : 'border-[#E2DFDA] bg-white font-medium text-stone-700 active:bg-stone-100'
+                            }`}
+                          >
+                            {showAddMenu ? (
+                              <>
+                                <X className="h-3.5 w-3.5" />
+                                <span>Close</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="h-3.5 w-3.5" />
+                                <span>Add</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        {isWorking ? (
+                          <button
+                            type="button"
+                            disabled={!hasContent}
+                            onClick={() => submitPrompt('followUp')}
+                            aria-label="Queue next message"
+                            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] px-3.5 text-[13px] font-semibold transition ${
+                              hasContent
+                                ? 'bg-stone-900 text-white active:bg-stone-800'
+                                : 'cursor-not-allowed bg-stone-200 text-stone-400'
+                            }`}
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                            <span>Queue</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!hasContent}
+                            onClick={() => submitPrompt()}
+                            aria-label="Send message"
+                            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] px-3.5 text-[13px] font-semibold transition ${
+                              hasContent
+                                ? 'bg-stone-900 text-white active:bg-stone-800'
+                                : 'cursor-not-allowed bg-stone-200 text-stone-400'
+                            }`}
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                            <span>Send</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            </>
+          )}
         </div>
       )}
 

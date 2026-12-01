@@ -97,11 +97,54 @@ describe('PageCreationService & verification checks', () => {
         }),
       ).rejects.toThrow(PageValidationError);
 
-      // 3. Toggle visibility to public
-      const vis = await svc.setPageVisibility('/events/spring-retreat', false);
+      // The legacy `unlisted: true` flag is read as today's `hidden` state
+      expect(created.pageRequest.visibility).toBe('hidden');
+
+      // 3. Move through the three states: hidden -> unlisted -> public
+      const toUnlisted = await svc.setPageVisibility('/events/spring-retreat', 'unlisted');
+      expect(toUnlisted.visibility).toBe('unlisted');
+      expect(toUnlisted.unlisted).toBe(true);
+      const asUnlisted = await fs.readFile(path.join(repoDir, created.file), 'utf8');
+      expect(asUnlisted).toContain('indexable={false}');
+      expect(asUnlisted).toContain('// halley:visibility unlisted');
+
+      const backToHidden = await svc.setPageVisibility('/events/spring-retreat', 'hidden');
+      expect(backToHidden.visibility).toBe('hidden');
+      expect(backToHidden.followUpPrompt).toContain('remove any navigation menu or footer links');
+      const asHidden = await fs.readFile(path.join(repoDir, created.file), 'utf8');
+      expect(asHidden).toContain('indexable={false}');
+      expect(asHidden).not.toContain('halley:visibility');
+
+      const vis = await svc.setPageVisibility('/events/spring-retreat', 'public');
+      expect(vis.visibility).toBe('public');
       expect(vis.unlisted).toBe(false);
       const afterUnhide = await fs.readFile(path.join(repoDir, created.file), 'utf8');
       expect(afterUnhide).not.toContain('indexable={false}');
+      expect(afterUnhide).not.toContain('halley:visibility');
+
+      // 3b. An unlisted page keeps its menu placement and is told so; a hidden one loses it
+      const unlistedInMenu = await svc.createPage({
+        title: "Pastor's Corner",
+        slug: 'pastors-corner',
+        section: '/',
+        visibility: 'unlisted',
+        nav: { mode: 'group', group: 'Resources' },
+      });
+      expect(unlistedInMenu.pageRequest.visibility).toBe('unlisted');
+      expect(unlistedInMenu.pageRequest.nav).toEqual({ mode: 'group', group: 'Resources' });
+      expect(unlistedInMenu.instructions).toContain('allowed in menus');
+      expect(unlistedInMenu.instructions).toContain('under the "Resources" navigation group');
+      const unlistedSrc = await fs.readFile(path.join(repoDir, unlistedInMenu.file), 'utf8');
+      expect(unlistedSrc).toContain('// halley:visibility unlisted');
+      const hiddenNoMenu = await svc.createPage({
+        title: 'Draft Page',
+        slug: 'draft-page',
+        section: '/',
+        visibility: 'hidden',
+        nav: { mode: 'group', group: 'Resources' },
+      });
+      expect(hiddenNoMenu.pageRequest.nav).toEqual({ mode: 'none' });
+      expect(hiddenNoMenu.instructions).toContain('Do NOT link this page in any navigation menu or footer');
 
       // 4. Rename URL from /events/mens-retreat -> /retreats/mens-camp (also updates url() reference in index.astro)
       const renamed = await svc.renamePage({
@@ -192,6 +235,28 @@ describe('PageCreationService & verification checks', () => {
       expect(failRes.output).toContain('dist/sitemap-0.xml');
       expect(failRes.output).toContain('linked from the site header/nav/footer');
 
+      // The same page marked unlisted may be linked from the menu, but must still be noindex and
+      // out of the sitemap
+      await fs.writeFile(
+        path.join(tmp, 'src/pages/secret-event.astro'),
+        `---\n// halley:visibility unlisted\nimport BaseLayout from '../layouts/BaseLayout.astro';\n---\n<BaseLayout title="Secret" indexable={false}><main><h1>Secret</h1></main></BaseLayout>\n`,
+      );
+      const unlistedFail = await runUnlistedIntegrityCheck(tmp, '/');
+      expect(unlistedFail.passed).toBe(false);
+      expect(unlistedFail.output).toContain('dist/sitemap-0.xml');
+      expect(unlistedFail.output).not.toContain('linked from the site header/nav/footer');
+      await fs.writeFile(
+        path.join(tmp, 'dist/secret-event/index.html'),
+        `<html><head><meta name="robots" content="noindex" /></head><body><h1>Secret</h1></body></html>`,
+      );
+      await fs.writeFile(
+        path.join(tmp, 'dist/sitemap-0.xml'),
+        `<urlset><url><loc>https://example.org/</loc></url></urlset>`,
+      );
+      const unlistedPass = await runUnlistedIntegrityCheck(tmp, '/');
+      expect(unlistedPass.output).toContain('0 hidden page(s) also kept out of navigation');
+      expect(unlistedPass.passed).toBe(true);
+
       // Also check placeholder detection in dist/
       await fs.writeFile(
         path.join(tmp, 'dist/secret-event/index.html'),
@@ -246,10 +311,16 @@ describe('PageCreationService & verification checks', () => {
         `---\ntitle: Notes\n---\n# Notes\n`,
         'utf8',
       );
-      const vis = await svc.setPageVisibility('/notes', true);
+      const vis = await svc.setPageVisibility('/notes', 'unlisted');
       expect(vis.unlisted).toBe(true);
       const mdContent = await fs.readFile(path.join(repoDir, 'src/pages/notes.md'), 'utf8');
       expect(mdContent).toContain('indexable: false');
+      expect(mdContent).toContain('# halley:visibility unlisted');
+      const mdHidden = await svc.setPageVisibility('/notes', 'hidden');
+      expect(mdHidden.visibility).toBe('hidden');
+      const mdHiddenContent = await fs.readFile(path.join(repoDir, 'src/pages/notes.md'), 'utf8');
+      expect(mdHiddenContent).toContain('indexable: false');
+      expect(mdHiddenContent).not.toContain('halley:visibility');
 
       // createCheckpoint refuses to commit while MERGE_HEAD exists
       await fs.writeFile(path.join(repoDir, 'src/pages/conflict.astro'), '<<<<<<< HEAD\n', 'utf8');

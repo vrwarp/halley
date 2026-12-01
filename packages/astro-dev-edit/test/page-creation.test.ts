@@ -14,10 +14,13 @@ import {
   discoverSiteStructure,
   extractNavGroupsFromHtml,
   generatePageSkeleton,
+  getPageSourceVisibility,
   inspectAstroElement,
   isPageSourceUnlisted,
   patchStaticSpan,
   rewriteRelativeImportsInAstroSource,
+  setPageVisibilityInSource,
+  setUnlistedMarkerInSource,
   toggleMarkdownUnlistedInSource,
   togglePageUnlistedInSource,
 } from '../src/index.js';
@@ -239,6 +242,34 @@ describe('AST unlisted detection, skeleton generation & helpers', () => {
       const mdUnhidden = toggleMarkdownUnlistedInSource(mdHidden, false);
       expect(mdUnhidden).not.toContain('indexable: false');
       expect(await isPageSourceUnlisted(mdUnhidden, '.md')).toBe(false);
+
+      // Three-state visibility: noindex without the marker is hidden, with it unlisted
+      expect(await getPageSourceVisibility(src, '.astro')).toBe('public');
+      expect(await getPageSourceVisibility(hidden, '.astro')).toBe('hidden');
+      const unlistedSrc = await setPageVisibilityInSource(src, pageAbs, '.astro', 'unlisted');
+      expect(unlistedSrc).toContain('// halley:visibility unlisted');
+      expect(await getPageSourceVisibility(unlistedSrc, '.astro')).toBe('unlisted');
+      // Setting the same state twice leaves one marker
+      const unlistedTwice = await setPageVisibilityInSource(unlistedSrc, pageAbs, '.astro', 'unlisted');
+      expect(unlistedTwice.match(/halley:visibility/g)).toHaveLength(1);
+      const hiddenAgain = await setPageVisibilityInSource(unlistedSrc, pageAbs, '.astro', 'hidden');
+      expect(hiddenAgain).not.toContain('halley:visibility');
+      expect(await getPageSourceVisibility(hiddenAgain, '.astro')).toBe('hidden');
+      const publicAgain = await setPageVisibilityInSource(unlistedSrc, pageAbs, '.astro', 'public');
+      expect(publicAgain).not.toContain('halley:visibility');
+      expect(await getPageSourceVisibility(publicAgain, '.astro')).toBe('public');
+      // The marker only counts inside frontmatter, and a page without frontmatter gains one
+      expect(await getPageSourceVisibility(`${hidden}\n<!-- halley:visibility unlisted -->\n`, '.astro')).toBe('hidden');
+      expect(setUnlistedMarkerInSource('<h1>Hi</h1>\n', '.astro', true)).toBe(
+        '---\n// halley:visibility unlisted\n---\n<h1>Hi</h1>\n',
+      );
+      expect(setUnlistedMarkerInSource('---\n---\n<h1>Hi</h1>\n', '.astro', true)).toBe(
+        '---\n// halley:visibility unlisted\n---\n<h1>Hi</h1>\n',
+      );
+      const mdUnlisted = await setPageVisibilityInSource('---\ntitle: Notes\n---\nHello\n', pageAbs, '.md', 'unlisted');
+      expect(mdUnlisted).toContain('# halley:visibility unlisted');
+      expect(await getPageSourceVisibility(mdUnlisted, '.md')).toBe('unlisted');
+      expect(await getPageSourceVisibility(mdHidden, '.md')).toBe('hidden');
 
       // patchStaticSpan line delta reporting on multi-line edit
       const patchFile = path.join(tmp, 'src/pages/delta.astro');

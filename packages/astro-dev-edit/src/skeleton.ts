@@ -2,9 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from '@astrojs/compiler';
 import { ignoreMissingPath, warnUnexpected } from './diagnostics.js';
-import { HALLEY_PLACEHOLDER_ATTR } from '@halley/shared';
+import { HALLEY_PLACEHOLDER_ATTR, type PageVisibility } from '@halley/shared';
 import * as parse5 from 'parse5';
-import { discoverSiteRoutes } from './routes.js';
+import { discoverSiteRoutes, LEADING_FRONTMATTER_RE } from './routes.js';
 
 interface AstAttr {
   type: string;
@@ -593,3 +593,44 @@ export function toggleMarkdownUnlistedInSource(source: string, unlisted: boolean
   return `---\nindexable: false\n---\n\n${source}`;
 }
 
+
+const UNLISTED_MARKER_LINE_RE = /^[ \t]*(?:\/\/|#)[ \t]*halley:visibility\b[^\n]*\r?\n?/gm;
+
+/**
+ * Adds or removes the `halley:visibility unlisted` frontmatter comment that marks a noindex page
+ * as allowed in menus. It is a comment in both Astro (`//`) and YAML (`#`) frontmatter, so it
+ * changes nothing about how the page builds.
+ */
+export function setUnlistedMarkerInSource(source: string, ext: string, marked: boolean): string {
+  const comment = `${ext === '.astro' ? '//' : '#'} halley:visibility unlisted`;
+  const fm = source.match(LEADING_FRONTMATTER_RE);
+  if (!fm) {
+    return marked ? `---\n${comment}\n---\n${source}` : source;
+  }
+  const bodyStart = fm.index! + fm[0].indexOf('\n') + 1;
+  const bodyEnd = bodyStart + fm[1]!.length;
+  const cleanedBody = fm[1]!.replace(UNLISTED_MARKER_LINE_RE, '');
+  const nextBody = marked ? `${comment}\n${cleanedBody}` : cleanedBody;
+  return source.slice(0, bodyStart) + nextBody + source.slice(bodyEnd);
+}
+
+/**
+ * Sets a page's three-state visibility in its source: noindex on or off (Astro layout prop, robots
+ * meta, or Markdown frontmatter), plus the `unlisted` marker.
+ */
+export async function setPageVisibilityInSource(
+  source: string,
+  fileAbs: string,
+  ext: string,
+  visibility: PageVisibility,
+): Promise<string> {
+  const noindex = visibility !== 'public';
+  const toggled =
+    ext === '.astro'
+      ? await togglePageUnlistedInSource(source, fileAbs, noindex)
+      : ext === '.md' || ext === '.mdx'
+        ? toggleMarkdownUnlistedInSource(source, noindex)
+        : source;
+  if (ext !== '.astro' && ext !== '.md' && ext !== '.mdx') return toggled;
+  return setUnlistedMarkerInSource(toggled, ext, visibility === 'unlisted');
+}

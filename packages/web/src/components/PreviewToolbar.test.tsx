@@ -21,7 +21,9 @@ const { PreviewToolbar } = await import('./PreviewToolbar.js');
 const ROUTES: SiteRouteEntryDto[] = [
   { route: '/', label: 'Home', unlisted: false },
   { route: '/get-connected/discipleship', label: 'Discipleship', unlisted: false },
-  { route: '/sermons/the-gospel-of-matthew', label: 'The Gospel of Matthew', unlisted: true },
+  { route: '/sermons/the-gospel-of-matthew', label: 'The Gospel of Matthew', visibility: 'unlisted', unlisted: true },
+  // A record from before the three-state model: `unlisted: true` alone meant today's "hidden".
+  { route: '/spring-retreat', label: 'Spring Retreat', unlisted: true },
 ];
 
 function Harness(
@@ -105,22 +107,43 @@ describe('PreviewToolbar', () => {
     expect(screen.getByText('Current Page')).toBeTruthy();
     expect(screen.getByText('Public')).toBeTruthy();
 
-    // 4. Clicking "Make unlisted" inside dropdown transitions cleanly into Visibility popover
-    fireEvent.click(screen.getByRole('button', { name: 'Make unlisted' }));
+    // 4. Clicking "Change visibility" inside dropdown transitions cleanly into Visibility popover
+    fireEvent.click(screen.getByRole('button', { name: 'Change visibility' }));
     expect(screen.queryByPlaceholderText('Filter pages…')).toBeNull();
     expect(screen.getByText('This page is currently public')).toBeTruthy();
   });
 
-  it('shows Unlisted status and Make public action for unlisted pages', () => {
+  it('shows Unlisted status and the change-visibility action for unlisted pages', () => {
     render(<Harness currentRoute="/sermons/the-gospel-of-matthew" />);
 
     expect(screen.getByRole('button', { name: 'Page visibility: Unlisted' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch page' }));
     const dialog = screen.getByRole('dialog', { name: 'Switch page' });
-    expect(within(dialog).getByRole('button', { name: 'Make public' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Change visibility' })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rename URL' }));
     expect(screen.getByText('Change page URL')).toBeTruthy();
+  });
+
+  it('offers public, unlisted and hidden, and sends the chosen state', async () => {
+    setPageVisibility.mockResolvedValue({ ok: true });
+    render(<Harness currentRoute="/get-connected/discipleship" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Page visibility: Public' }));
+    const group = screen.getByRole('radiogroup', { name: 'Page visibility' });
+    expect(within(group).getByRole('radio', { name: 'Public' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(group).getByRole('radio', { name: 'Hidden' })).toBeTruthy();
+    expect(within(group).getByText(/can still be linked from menus/)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(within(group).getByRole('radio', { name: 'Unlisted' }));
+    });
+    expect(setPageVisibility).toHaveBeenCalledWith('s1', '/get-connected/discipleship', 'unlisted', 'desktop');
+  });
+
+  it('shows a page stored with only the legacy unlisted flag as Hidden', () => {
+    render(<Harness currentRoute="/spring-retreat" />);
+    expect(screen.getByRole('button', { name: 'Page visibility: Hidden' })).toBeTruthy();
   });
 
   it('closes open dropdown on Escape and prevents default so Edit mode shortcut does not also fire', () => {

@@ -1,4 +1,5 @@
-import type { PreviewMode, SiteRouteEntryDto } from '@halley/shared';
+import type { PageVisibility, PreviewMode, SiteRouteEntryDto } from '@halley/shared';
+import { entryVisibility, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import {
   Check,
   Eye,
@@ -33,7 +34,7 @@ interface PreviewToolbarProps {
   onReloadPreview: () => void;
   onChangeMode: (mode: PreviewMode) => void;
   onChangeViewport: (viewport: PreviewViewport) => void;
-  onVisibilityChanged: (route: string, unlisted: boolean) => Promise<void>;
+  onVisibilityChanged: (route: string, visibility: PageVisibility) => Promise<void>;
   onRenamed: (newRoute: string) => Promise<void>;
 }
 
@@ -61,7 +62,8 @@ export function PreviewToolbar({
 
   const isHome = currentRoute === '/';
   const currentRouteEntry = siteRoutes.find((r) => r.route === currentRoute);
-  const isUnlisted = Boolean(currentRouteEntry?.unlisted);
+  const visibility = entryVisibility(currentRouteEntry);
+  const isUnlisted = visibility !== 'public';
   const hasInlinePageActions = canEdit && !isHome;
 
   // Close inline popovers when route changes
@@ -153,12 +155,8 @@ export function PreviewToolbar({
               <button
                 type="button"
                 onClick={() => toggleToolPopover('visibility')}
-                title={
-                  isUnlisted
-                    ? 'Visibility: Unlisted — click to make public'
-                    : 'Visibility: Public — click to unlist'
-                }
-                aria-label={isUnlisted ? 'Page visibility: Unlisted' : 'Page visibility: Public'}
+                title={`Visibility: ${VISIBILITY_LABEL[visibility]} — click to change`}
+                aria-label={`Page visibility: ${VISIBILITY_LABEL[visibility]}`}
                 aria-expanded={activeToolPopover === 'visibility'}
                 className={`inline-flex w-7 shrink-0 items-center justify-center border-r border-[#EFECE7] transition ${
                   isUnlisted
@@ -236,7 +234,7 @@ export function PreviewToolbar({
                           isUnlisted ? 'bg-stone-400' : 'bg-emerald-500'
                         }`}
                       />
-                      {isUnlisted ? 'Unlisted' : 'Public'}
+                      {VISIBILITY_LABEL[visibility]}
                     </span>
                   </div>
                   <p className="mb-2 truncate font-mono text-[11.5px] font-semibold text-stone-900">
@@ -251,8 +249,8 @@ export function PreviewToolbar({
                       }}
                       className="inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] border border-[#E2DFDA] bg-white px-2 text-[11px] font-medium text-stone-800 shadow-[0_1px_1px_rgba(0,0,0,0.02)] transition hover:border-stone-300 hover:bg-stone-50"
                     >
-                      {isUnlisted ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      <span>{isUnlisted ? 'Make public' : 'Make unlisted'}</span>
+                      {isUnlisted ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      <span>Change visibility</span>
                     </button>
                     <button
                       type="button"
@@ -306,7 +304,7 @@ export function PreviewToolbar({
                           )}
                           {r.unlisted && (
                             <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500">
-                              Unlisted
+                              {VISIBILITY_LABEL[entryVisibility(r)]}
                             </span>
                           )}
                           {isActive && <Check className="h-3.5 w-3.5 text-stone-800" />}
@@ -350,7 +348,7 @@ export function PreviewToolbar({
             <PageVisibilityPopover
               sessionId={sessionId}
               currentRoute={currentRoute}
-              isUnlisted={isUnlisted}
+              visibility={visibility}
               viewport={viewport}
               onClose={() => setActiveToolPopover(null)}
               onVisibilityChanged={onVisibilityChanged}
