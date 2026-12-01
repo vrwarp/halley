@@ -44,6 +44,12 @@ export interface UseComposerOptions {
   dispatch: (payload: Record<string, unknown>) => Promise<boolean>;
 }
 
+/** Photos, PDFs and Word .docx documents (Word files often arrive with an empty or generic type). */
+const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export function isAttachable(file: { name: string; type: string }): boolean {
+  return file.type.startsWith('image/') || file.type === 'application/pdf' || file.type === DOCX_TYPE || /\.(pdf|docx|docm|dotx)$/i.test(file.name);
+}
+
 /** The chat composer draft: text, attached element chips, staged image uploads, Google resources and sending. */
 export function useComposer({ sessionId, canEdit, editorContext, dispatch }: UseComposerOptions) {
   // The unsent prompt text survives leaving the editor (Back, reload, the PWA being killed).
@@ -308,7 +314,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     setUploading(true);
     try {
       for (const file of Array.from(files)) {
-        if (!file.type.startsWith('image/') && file.type !== 'application/pdf') continue;
+        if (!isAttachable(file)) continue;
         const att = await api.uploadImage(sessionId, file);
         setAttachments((prev) => [...prev, att]);
       }

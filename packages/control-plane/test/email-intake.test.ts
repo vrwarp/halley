@@ -52,7 +52,7 @@ describe('email intake (fixtures driver)', () => {
     expect(toOffice.text).toContain('Halley made the change. It is not live yet');
     expect(toOffice.html).toContain('Please put the details below on the Events page.'); // the request, quoted in the HTML version
     expect(toOffice.text.indexOf('Open in Halley: ')).toBeLessThan(toOffice.text.indexOf('What Halley said:'));
-    expect(toOffice.text).toContain("Couldn't use: notes.docx (only images and PDFs)");
+    expect(toOffice.text).toContain("Couldn't read: notes.docx — the file seems damaged; send it again, or as a PDF");
     expect(toOffice.text).toContain('— Halley AI');
     expect(toOffice.text).not.toContain('Take over:');
     expect(toPastor.text).toContain('Take over: https://halley.church.org/?session=');

@@ -15,7 +15,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(p.startsWith(`<standing_instructions from="the church's Halley admin">\nBulletins replace public/bulletin.pdf.\n</standing_instructions>`)).toBe(true);
     expect(p).not.toContain('memo.m4a');
     expect(runner.uploads).toEqual([]);
-    expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images and PDFs)");
+    expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images, PDFs and Word .docx files)");
   });
 
   it('over the daily limit: held for staff and the sender is told', async () => {
@@ -78,7 +78,8 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     }
     expect(cp.email.store.listInbound({ status: ['pending_review'], limit: 10 })).toHaveLength(3);
     await cp.email.housekeeping();
-    expect((await mail.sent()).map((m) => m.subject)).toEqual(['[Halley: Ready] Picnic']); // the one email for this session
+    // The one email for this session; the daily digest (sent if housekeeping runs after digestHourUtc) is not about it
+    expect((await mail.sent()).map((m) => m.subject).filter((s) => !s.startsWith('[Halley: Digest]'))).toEqual(['[Halley: Ready] Picnic']);
 
     // an unknown sender's held mail, 31 days old
     await deliver('inbox', eml({ From: 'old@yahoo.com', To: 'halley@church.org', Subject: 'old', 'Message-ID': '<o1@yahoo.com>', ...externalPass('yahoo.com') }, 'old request'));

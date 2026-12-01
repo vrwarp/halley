@@ -25,6 +25,7 @@ import {
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createFitImagesExtension, fitImage } from '@earendil-works/pi-durable/images/fit';
 import { MAX_PAGES_PER_CALL, pdfPreview, pdfToolsAvailable, viewPdfPages } from './pdf-pages.js';
+import { isDocx, prepareDocxForAgent } from './docx-html.js';
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import {
@@ -348,6 +349,7 @@ const TRANSCRIPT_BROADCAST_INTERVAL_MS = Number(process.env.HALLEY_TRANSCRIPT_IN
 const SCREENSHOT_TIMEOUT_MS = Number(process.env.HALLEY_SCREENSHOT_TIMEOUT_MS || 90_000);
 /** Screenshots larger than this are refused instead of buffered. */
 const SCREENSHOT_MAX_BYTES = 25 * 1024 * 1024;
+
 /**
  * Background optimization runs are aborted when the agent makes NO progress (no transcript change)
  * for this long, so a legitimately long but active run is never cut off...
@@ -762,7 +764,7 @@ export class HalleyPiRuntime {
     const stageToPublicTool = defineTool({
       name: 'stage_to_public',
       description:
-        'Copy a staged non-image file (an [Uploaded File] such as an emailed PDF, or a downloaded Google Drive PDF, CSV, or document) into the repository under public/... so visitors can download or view it directly from the site.',
+        'Copy a staged non-image file (an [Uploaded File] such as an emailed PDF or Word document, or a downloaded Google Drive PDF, CSV, or document) into the repository under public/... so visitors can download or view it directly from the site.',
       parameters: obj({
         stagedId: str({ description: 'The stagedId from [Uploaded File] or [Google Resource Detail]' }),
         destPath: str({
@@ -1809,6 +1811,9 @@ export class HalleyPiRuntime {
                   mimeType: fitted.image.mimeType,
                 });
               }
+            } else if (isDocx(att.filename, att.mimeType)) {
+              // A Word file from Drive: converted to HTML like an uploaded one
+              resourceLines.push(...(await this.docxPreview('[Google Resource Detail] Word document', att.stagedId, att.filename, parts, limits)));
             } else if (
               att.mimeType.startsWith('text/') ||
               att.mimeType === 'application/json' ||
@@ -1838,7 +1843,10 @@ export class HalleyPiRuntime {
         const label = `[${isImage ? 'Uploaded Image' : 'Uploaded File'}] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`;
         if (!isImage) {
           // PDFs: the first pages are shown as images; more pages, or the text layer, via view_pdf_pages
-          attachLines.push(att.mimeType === 'application/pdf' ? `${label} ${await this.pdfPreview(att.stagedId, att.filename, parts)}` : label);
+          if (att.mimeType === 'application/pdf') attachLines.push(`${label} ${await this.pdfPreview(att.stagedId, att.filename, parts)}`);
+          // Word documents: converted to semantic HTML, shown like a Google Doc (preview + file to read)
+          else if (isDocx(att.filename, att.mimeType)) attachLines.push(...(await this.docxPreview(label, att.stagedId, att.filename, parts, limits)));
+          else attachLines.push(label);
           continue;
         }
         attachLines.push(label);
@@ -1871,6 +1879,25 @@ export class HalleyPiRuntime {
     if (submission?.id != null) {
       this.pendingSubmissions.set(String(submission.id), submission);
     }
+  }
+
+  /**
+   * Converts a staged .docx to HTML, stages the HTML and the document's images, and returns the lines
+   * for the message: the file line, the HTML preview, and the images (the first few attached as images).
+   */
+  private async docxPreview(
+    label: string,
+    stagedId: string,
+    filename: string,
+    parts: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>,
+    limits: ReturnType<typeof imageLimits>,
+  ): Promise<string[]> {
+    const prepared = await prepareDocxForAgent(this.opts.uploadManager, label, stagedId, filename);
+    for (const img of prepared.showImages) {
+      const fitted = await fitImage(img.bytes, img.mimeType, limits, this.images);
+      if (fitted.kind === 'fitted') parts.push({ type: 'image', data: fitted.image.data, mimeType: fitted.image.mimeType });
+    }
+    return prepared.lines;
   }
 
   /** Shows a PDF's first pages as images (appended to `parts`) and returns the line describing them. */

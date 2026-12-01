@@ -57,6 +57,20 @@ describe('image parsing & attachment display', () => {
     ]);
   });
 
+  it('shows PDFs and Word documents as file tags, hiding the agent-only preview lines', () => {
+    const raw = [
+      '[Uploaded File] stagedId=11111111-1111-4111-8111-111111111111 filename="bulletin.docx" mime=application/vnd.openxmlformats-officedocument.wordprocessingml.document converted to HTML (structure and text only): stagedId=22222222-2222-4222-8222-222222222222 path="/x.html" sizeBytes=900',
+      '[Uploaded File Detail] contentPreview="<h1>Weekly Bulletin</h1>"',
+      '[Uploaded File Detail] image stagedId=33333333-3333-4333-8333-333333333333 filename="bulletin-img1.png"',
+      '[Uploaded File] stagedId=44444444-4444-4444-8444-444444444444 filename="flyer.pdf" mime=application/pdf (3 pages; pages 1-3 shown below)',
+      '',
+      'Please add this to the events page',
+    ].join('\n');
+    const parsed = parseUserMessageDisplay(raw);
+    expect(parsed.badges).toEqual(['File: bulletin.docx', 'File: flyer.pdf']);
+    expect(parsed.body).toBe('Please add this to the events page');
+  });
+
   it('renders clickable thumbnails and download links in UserMessageAttachments & ImageLightbox', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
