@@ -205,6 +205,12 @@ export function EditorPage({
   const prevBusyRef = useRef(false);
   const hadMutatingToolRef = useRef(false);
   const runStartEntryCountRef = useRef(0);
+  // Early reload when `run_checks` starts: the agent is usually done editing by then, so the user
+  // sees the result while checks run instead of after. Tracks which entries the last reload covered,
+  // whether the current run_checks call already triggered one, and whether nothing changed since.
+  const reloadedEntryCountRef = useRef(0);
+  const checksReloadDoneRef = useRef(false);
+  const earlyReloadCleanRef = useRef(false);
   const runStartRoutesRef = useRef<Set<string> | null>(null);
   const runStartedAtRef = useRef(0);
   const chipRowRef = useRef<HTMLDivElement>(null);
@@ -759,6 +765,10 @@ export function EditorPage({
       clearStaleFailedPublish();
       if (msg.origin === 'inline' || msg.checkpoint.summary.startsWith('Inline edit in ')) {
         // Inline text, style, image, link, structural, and undo/redo mutations already updated the DOM in-place.
+      } else if (msg.origin === 'ai' && earlyReloadCleanRef.current) {
+        // The preview was already reloaded when run_checks started and nothing changed since:
+        // this end-of-run checkpoint only commits what is already on screen.
+        earlyReloadCleanRef.current = false;
       } else if (msg.origin === 'ai' && (live.busy || prevBusyRef.current)) {
         // Defer reload to the single post-turn completion handler so the iframe never reloads twice.
         hadMutatingToolRef.current = true;
@@ -828,13 +838,35 @@ export function EditorPage({
         runStartEntryCountRef.current = entries.length;
         runStartRoutesRef.current = siteRoutes.length > 0 ? new Set(siteRoutes.map((r) => r.route)) : null;
         runStartedAtRef.current = Date.now();
+        reloadedEntryCountRef.current = entries.length;
+        checksReloadDoneRef.current = false;
+        earlyReloadCleanRef.current = false;
       }
-      if (live.activeTools.some((t) => MUTATING_TOOLS.has(t.name))) {
+      const mutatingActive = live.activeTools.some((t) => MUTATING_TOOLS.has(t.name));
+      if (mutatingActive) {
         hadMutatingToolRef.current = true;
+        earlyReloadCleanRef.current = false;
+      }
+      const checksActive = live.activeTools.some((t) => t.name === 'run_checks');
+      if (!checksActive) {
+        checksReloadDoneRef.current = false;
+      } else if (!checksReloadDoneRef.current && !mutatingActive && !isPreviewPaused) {
+        checksReloadDoneRef.current = true;
+        const mutatedSinceReload =
+          hadMutatingToolRef.current ||
+          entries
+            .slice(reloadedEntryCountRef.current)
+            .some((e) => e.role === 'tool' && e.toolName && MUTATING_TOOLS.has(e.toolName));
+        if (mutatedSinceReload) {
+          reloadPreview(true);
+          hadMutatingToolRef.current = false;
+          reloadedEntryCountRef.current = entries.length;
+          earlyReloadCleanRef.current = true;
+        }
       }
     } else if (prevBusyRef.current) {
       const completedMutatingTool = entries
-        .slice(runStartEntryCountRef.current)
+        .slice(reloadedEntryCountRef.current)
         .some((e) => e.role === 'tool' && e.toolName && MUTATING_TOOLS.has(e.toolName));
       const shouldReload = hadMutatingToolRef.current || completedMutatingTool || !wsConnected;
       const beforeRoutes = runStartRoutesRef.current;
@@ -877,7 +909,7 @@ export function EditorPage({
       }
     }
     prevBusyRef.current = live.busy;
-  }, [live.busy, live.activeTools, entries.length, wsConnected, isMobile, mobileChatOpen]);
+  }, [live.busy, live.activeTools, entries.length, wsConnected, isMobile, mobileChatOpen, isPreviewPaused]);
 
   useEffect(() => {
     return () => {
