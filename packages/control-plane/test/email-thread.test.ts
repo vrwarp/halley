@@ -193,7 +193,7 @@ describe('formatEmailThread', () => {
     expect(/<request from="([^"]*)"/.exec(out)![1]).not.toMatch(/[<>"]/);
   });
 
-  it('voice memos and attached emails', () => {
+  it('attached emails become forwarded messages', () => {
     const fwd = parseMail(
       [
         'From: Pastor Dan <pastor@church.org>',
@@ -216,9 +216,9 @@ describe('formatEmailThread', () => {
         '',
       ].join('\r\n'),
     );
-    const out = formatEmailThread([{ mail: fwd, role: 'staff editor', voiceMemos: [{ filename: 'memo.m4a', text: 'Also mention childcare.' }] }], { ref: 'r4', mailbox, timeZone: TZ });
+    const out = formatEmailThread([{ mail: fwd, role: 'staff editor' }], { ref: 'r4', mailbox, timeZone: TZ });
     expect(out).toContain('<message n="1" from="Counselor (c@care.org)" sent="Mon 23 Mar 2026, 10:00 AM" forwarded="yes" subject="Grief group">\nTuesdays at 7 in the library.');
-    expect(out).toContain('Please post the attached.\n\n(voice memo memo.m4a, transcript:)\nAlso mention childcare.\n</request>');
+    expect(out).toContain('Please post the attached.\n</request>');
   });
 
   it('standing instructions come first, outside the thread', () => {

@@ -154,7 +154,6 @@ export interface ThreadItem {
   unverified?: boolean;
   staged?: StagedEmailFile[];
   droppedInline?: Array<{ filename: string; contentId: string | null }>;
-  voiceMemos?: Array<{ filename: string; text: string }>;
 }
 
 export interface ThreadOptions {
@@ -204,8 +203,7 @@ export function formatEmailThread(items: ThreadItem[], opts: ThreadOptions): str
 
     const from = personLabel(m.from?.name || null, m.from?.address ?? null) ?? 'unknown sender';
     const role = it.unverified ? `${it.role}, sender not verified` : it.role;
-    let text = request || (it.voiceMemos?.length ? '' : '(no text of their own)');
-    for (const v of it.voiceMemos ?? []) text += `${text ? '\n\n' : ''}(voice memo ${v.filename}, transcript:)\n${v.text}`;
+    const text = request || '(no text of their own)';
     const count = items.length > 1 ? attr('n', `${i + 1} of ${items.length}`) : '';
     requests.push(`<request${count}${attr('from', from)}${attr('role', role)}${m.date ? attr('sent', formatLocalTime(m.date, opts.timeZone)) : ''}${attr('subject', cleanThreadSubject(m.subject))}>\n${escapeContent(text)}\n</request>`);
     seen.add(dedupeKey(request));

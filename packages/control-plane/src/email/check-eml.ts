@@ -66,7 +66,7 @@ export async function checkMessages(files: Array<{ name: string; raw: Buffer }>,
       request: split.request,
       earlier: [...split.earlier.map((e) => `${e.kind}: ${e.attribution.split('\n')[0]}`), ...quotedSenders(mail).map((s) => `quoted sender ${s}`)],
       attachments: att.files.map((f) => `${f.filename} (${f.contentType}, ${Math.round(f.data.length / 1024)} KB)`),
-      skipped: [...att.skipped.map((s) => `${s.filename}: ${s.reason}`), ...att.audio.map((a) => `${a.filename}: voice memo`)],
+      skipped: att.skipped.map((s) => `${s.filename}: ${s.reason}`),
     });
   }
   return rows;

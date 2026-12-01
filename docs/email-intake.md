@@ -36,11 +36,9 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
    `https://<your Halley>/api/email/notifications`. Needs `HALLEY_PUBLIC_URL` to be `https://` and
    reachable from the internet. Halley still checks the mailbox every 5 minutes (every minute without
    push), so nothing is lost if a notification is.
-6. **Heartbeat (optional)**: a healthchecks.io / Uptime Kuma URL Halley pings after every healthy
-   mailbox check, so you hear about failures even when the mailbox or the NAS is what broke.
-7. **Staff editors**: people (for example the pastor and the office manager) who can take over,
+6. **Staff editors**: people (for example the pastor and the office manager) who can take over,
    edit and publish any draft, and handle the held mail. Admins already are.
-8. **Dry run, then switch on**: in dry run Halley checks every email and records what it would do
+7. **Dry run, then switch on**: in dry run Halley checks every email and records what it would do
    (Email log → "Why?") without creating drafts or sending anything.
 
 ## How each email is handled
@@ -168,8 +166,6 @@ and correlation ids (sign-in) and the time from the Diagnostics entry.
 - **Now live** email to the requester when someone else publishes, with a link to undo.
 - **Scheduled follow-ups**: on a published draft, *Schedule follow-up* (for example "take the
   snow-day banner down on Thursday"). At that time Halley prepares the draft and emails you.
-- **Voice memos**: audio attachments are transcribed when an OpenAI-compatible transcription URL is
-  set (Settings; key in `HALLEY_TRANSCRIBE_API_KEY`, none needed for a local Whisper server).
 - **Standing instructions** (Settings): optional text added to every email request.
 - **Weekly "What went live"** email to chosen users, the **ledger CSV**, an optional **monthly
   budget** alert at 80%, a **daily test-mailbox check**, and a **round-trip self-test**.

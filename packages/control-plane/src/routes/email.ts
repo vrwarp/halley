@@ -18,7 +18,6 @@ const SettingsPatchSchema = z
     clientId: z.string().trim().max(64),
     internalDomains: z.array(z.string().trim().max(253)).max(20),
     canaryMailbox: z.string().trim().max(254),
-    heartbeatUrl: z.string().trim().max(2000).refine((v) => v === '' || /^https?:\/\//.test(v), 'Must be an http(s) URL'),
     webhookEnabled: z.boolean(),
     maxSessionsPerUserPerDay: z.number().int().min(1).max(100),
     weeklyRecipientUserIds: z.array(z.string()).max(50),
@@ -26,8 +25,6 @@ const SettingsPatchSchema = z
     digestHourUtc: z.number().int().min(0).max(23),
     standingInstructions: z.string().max(4000),
     timeZone: z.string().max(64).refine((tz) => tz === '' || isValidTimeZone(tz), 'Not a known time zone (use a name like America/Los_Angeles)'),
-    transcriptionUrl: z.string().trim().max(2000).refine((v) => v === '' || /^https?:\/\//.test(v), 'Must be an http(s) URL'),
-    transcriptionModel: z.string().trim().max(100),
   })
   .partial();
 

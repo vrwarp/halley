@@ -17,7 +17,6 @@ import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 import {
   prepareAttachments,
-  transcribeAudio,
   quotedSenders,
   stageFiles,
   submitAndWait,
@@ -43,7 +42,6 @@ export interface EmailSettings {
   clientId: string;
   internalDomains: string[];
   canaryMailbox: string;
-  heartbeatUrl: string;
   webhookEnabled: boolean;
   maxSessionsPerUserPerDay: number;
   /** Users who get the opt-in weekly "What went live" email. */
@@ -56,9 +54,6 @@ export interface EmailSettings {
   standingInstructions: string;
   /** IANA time zone for times shown to the agent (empty: the server's zone). */
   timeZone: string;
-  /** OpenAI-compatible transcription endpoint for voice memos (empty = off). Key: HALLEY_TRANSCRIBE_API_KEY. */
-  transcriptionUrl: string;
-  transcriptionModel: string;
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
@@ -68,7 +63,6 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   clientId: '',
   internalDomains: [],
   canaryMailbox: '',
-  heartbeatUrl: '',
   webhookEnabled: true,
   maxSessionsPerUserPerDay: 15,
   weeklyRecipientUserIds: [],
@@ -76,8 +70,6 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   digestHourUtc: 13,
   standingInstructions: '',
   timeZone: '',
-  transcriptionUrl: '',
-  transcriptionModel: 'whisper-1',
 };
 
 const SETTINGS_KEY = 'email_settings';
@@ -467,7 +459,6 @@ export class EmailService {
       if (this.pollFailing) this.recordEvent('poll', 'info', 'Mailbox check works again', detail);
       else if (detail.inbox > 0) this.recordEvent('poll', 'info', `Mailbox check: ${detail.inbox} new in Inbox, ${detail.junk} in Junk`, detail);
       this.pollFailing = false;
-      void this.heartbeat();
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
       // Record the first failure and then at most one an hour while it keeps failing
@@ -477,15 +468,6 @@ export class EmailService {
       }
       this.pollFailing = true;
     }
-  }
-
-  private async heartbeat(): Promise<void> {
-    const url = this.settings().heartbeatUrl;
-    if (!url) return;
-    await (this.ctx.deps.fetch ?? fetch)(url, { method: 'GET', signal: this.ctx.clock.timeoutSignal(10_000) }).then(
-      () => undefined,
-      (err) => ignore(err, 'email: heartbeat ping failed', {}, 'debug'),
-    );
   }
 
   // ------------------------------------------------------------------------------------------
@@ -821,18 +803,6 @@ export class EmailService {
         const res = await stageFiles({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, prep.files);
         staged.push(...res.staged);
         skipped.push(...res.failed);
-        const voiceMemos: Array<{ filename: string; text: string }> = [];
-        for (const a of prep.audio) {
-          const text = s.transcriptionUrl
-            ? await transcribeAudio(
-                { fetch: this.ctx.deps.fetch, clock: this.ctx.clock },
-                { url: s.transcriptionUrl, model: s.transcriptionModel, apiKey: process.env.HALLEY_TRANSCRIBE_API_KEY ?? '' },
-                a,
-              )
-            : null;
-          if (text) voiceMemos.push({ filename: a.filename, text });
-          else skipped.push({ filename: a.filename, reason: 'audio' });
-        }
         const approver = it.forwardedBy ? it.forwardedBy.replace(/\s*<[^>]*>\s*$/, '') : null;
         threadItems.push({
           mail: it.mail,
@@ -840,7 +810,6 @@ export class EmailService {
           unverified: it.unverified,
           staged: res.linked,
           droppedInline: prep.droppedInline,
-          voiceMemos,
         });
       }
       const text = formatEmailThread(threadItems, { ref: marker, mailbox: s.mailbox, timeZone: this.timeZone(), approvedBy: opts.approvedBy ?? null, standingInstructions: s.standingInstructions });
