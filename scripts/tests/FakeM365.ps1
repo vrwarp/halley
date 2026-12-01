@@ -31,7 +31,8 @@ function New-FakeTenant {
     [string]$Account = 'admin@church.org',
     [string]$ExchangeTenantId,
     [string[]]$Mailboxes = @('office@church.org', 'pastor@church.org'),
-    [switch]$PropagationPending
+    [switch]$PropagationPending,
+    [string[]]$AcceptedDomains = @('church.org', 'church.onmicrosoft.com')
   )
   $boxes = [ordered]@{}
   $i = 0
@@ -69,8 +70,10 @@ function New-FakeTenant {
     MailboxPermissions = @{}
     InboxRules = @{}
     PropagationPending = [bool]$PropagationPending
+    AcceptedDomains = @($AcceptedDomains)
     Fail = @{}
     KeyBytes = @{}
+    StaleScopeTests = 0
     Calls = [System.Collections.Generic.List[string]]::new()
     Seq = 0
   }
@@ -144,21 +147,29 @@ function global:Get-ConnectionInformation {
 }
 
 # --- Exchange: mailboxes --------------------------------------------------------------------------
-function global:Get-EXOMailbox {
+function global:Get-Mailbox {
   [CmdletBinding()] param([Parameter(Position = 0)][string]$Identity)
-  Enter-Fake $PSCmdlet 'Get-EXOMailbox'
+  Enter-Fake $PSCmdlet 'Get-Mailbox'
   $m = $global:FakeTenant.Mailboxes[$Identity.ToLowerInvariant()]
   if (-not $m) {
-    # Shape of the REST error (Microsoft Q&A sample; the not-found text itself is not on Learn)
-    $PSCmdlet.WriteError((Fake-Error ('Error while querying REST service. HttpStatusCode=404 ErrorMessage={"error":{"code":"NotFound","message":"Ex6F9304|Microsoft.Exchange.Configuration.Tasks.ManagementObjectNotFoundException|The operation couldn''t be performed because object ''' + $Identity + ''' couldn''t be found on ''NAMPR00A000.PROD.OUTLOOK.COM''."}}') 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity))
+    # Not-found text as Exchange's ManagementObjectNotFoundException words it (the exact text is not on Learn)
+    $PSCmdlet.WriteError((Fake-Error ("The operation couldn't be performed because object '" + $Identity + "' couldn't be found on 'NAMPR00A000.PROD.OUTLOOK.COM'.") 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity))
     return
   }
   $m
+}
+function global:Get-AcceptedDomain {
+  [CmdletBinding()] param()
+  Enter-Fake $PSCmdlet 'Get-AcceptedDomain'
+  # Property names per learn.microsoft.com/powershell/module/exchangepowershell/get-accepteddomain
+  foreach ($d in $global:FakeTenant.AcceptedDomains) { [pscustomobject]@{ Name = $d; DomainName = $d; DomainType = 'Authoritative'; Default = ($d -eq $global:FakeTenant.AcceptedDomains[0]) } }
 }
 function global:New-Mailbox {
   [CmdletBinding()] param([switch]$Shared, [string]$Name, [string]$DisplayName, [string]$PrimarySmtpAddress)
   Enter-Fake $PSCmdlet 'New-Mailbox'
   $addr = $PrimarySmtpAddress.ToLowerInvariant()
+  # Exchange refuses addresses outside the accepted domains (error text from a real run, with the module's "||" prefix)
+  if ($global:FakeTenant.AcceptedDomains -notcontains $addr.Split('@')[-1]) { $PSCmdlet.ThrowTerminatingError((Fake-Error "||You can't use the domain $($addr.Split('@')[-1]) because it's not an accepted domain for your organization." 'NotAcceptedDomainException' 'InvalidArgument')) }
   if ($global:FakeTenant.Mailboxes.Contains($addr)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The proxy address SMTP:$addr is already being used." 'ProxyAddressExistsException' 'InvalidOperation')) }
   $m = [pscustomobject]@{ PrimarySmtpAddress = $addr; DisplayName = $DisplayName; RecipientTypeDetails = $(if ($Shared) { 'SharedMailbox' } else { 'UserMailbox' }); ExternalDirectoryObjectId = (Next-Id 'bbbbbbbb') }
   $global:FakeTenant.Mailboxes[$addr] = $m
@@ -232,9 +243,10 @@ function global:Update-MgApplication {
     $c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$k.Key)
     $id = [guid]::NewGuid().ToString()
     $global:FakeTenant.KeyBytes[$id] = [byte[]]$k.Key
-    # customKeyIdentifier defaults to the certificate thumbprint (keycredential docs). Start/end dates taken
-    # from the certificate: an assumption (the docs only say endDateTime defaults to start + 1 year).
-    $cki = if ($k.CustomKeyIdentifier) { [byte[]]$k.CustomKeyIdentifier } else { $c.GetCertHash() }
+    # customKeyIdentifier defaults to the thumbprint (keycredential docs) - stored as the thumbprint's hex
+    # text, which the SDK returns base64-decoded (seen on a real tenant). Start/end dates taken from the
+    # certificate: an assumption (the docs only say endDateTime defaults to start + 1 year).
+    $cki = if ($k.CustomKeyIdentifier) { [byte[]]$k.CustomKeyIdentifier } else { [Convert]::FromBase64String($c.Thumbprint) }
     [pscustomobject]@{ KeyId = $id; CustomKeyIdentifier = $cki; DisplayName = $k.DisplayName; Type = $k.Type; Usage = $k.Usage; Key = $null; StartDateTime = $c.NotBefore.ToUniversalTime(); EndDateTime = $c.NotAfter.ToUniversalTime() }
   }
   $a.KeyCredentials = @($new)
@@ -325,11 +337,13 @@ function global:Test-ServicePrincipalAuthorization {
   $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $Identity -or $_.ObjectId -eq $Identity }
   if (-not $sp) { return }
   $mbx = $global:FakeTenant.Mailboxes[$Resource.ToLowerInvariant()]
+  if ($global:FakeTenant.StaleScopeTests -gt 0) { $global:FakeTenant.StaleScopeTests-- }
   foreach ($a in ($global:FakeTenant.RoleAssignments | Where-Object { $_.RoleAssignee -eq $sp.ObjectId })) {
     $inScope = $false
     if (-not $a.CustomResourceScope) { $inScope = [bool]$mbx }
     # The test command bypasses Exchange's permission cache (application-rbac docs, Limitations), so the
     # tenant's PropagationPending flag (real API calls still refused) does not affect it.
+    elseif ($global:FakeTenant.StaleScopeTests -gt 0) { $inScope = [bool]$mbx } # a just-changed scope not applied yet
     elseif ($mbx) {
       $filter = $global:FakeTenant.Scopes[$a.CustomResourceScope].RecipientFilter
       if ($filter -match "ExternalDirectoryObjectId -eq '([^']+)'") { $inScope = $Matches[1] -eq $mbx.ExternalDirectoryObjectId }

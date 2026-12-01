@@ -44,6 +44,9 @@ BeforeAll {
     if ("$Name" -in $global:MissingModules -and "$Name" -notin $global:Installed) { return }
     [pscustomobject]@{ Name = "$Name"; Version = [version]'2.25.0'; ModuleBase = "/fake/modules/$Name" }
   } -ParameterFilter { $ListAvailable }
+  # Modules loaded in the session (not -ListAvailable): Az only when a test says Cloud Shell's profile ran
+  $global:PreloadedAz = $false
+  Mock Get-Module { if ($global:PreloadedAz) { [pscustomobject]@{ Name = 'Az.Accounts'; Version = [version]'4.0.0' } } } -ParameterFilter { -not $ListAvailable }
   Mock Import-Module { } -ParameterFilter { "$Name" -match '^(ExchangeOnlineManagement|Microsoft\.Graph\.)' }
   Mock Install-Module { $global:Installed += "$Name" }
   Mock Install-PSResource { $global:Installed += "$Name" }
@@ -103,7 +106,7 @@ Describe 'setup-mail.ps1' {
     $t.Applications.Count | Should -Be 1
     $app = $t.Applications[0]
     $app.KeyCredentials.Count | Should -Be 1
-    ([System.BitConverter]::ToString($app.KeyCredentials[0].CustomKeyIdentifier) -replace '-', '') | Should -Be $script:Cert1.Thumbprint
+    [Convert]::ToBase64String($app.KeyCredentials[0].CustomKeyIdentifier) | Should -Be $script:Cert1.Thumbprint
     $t.Scopes['Halley mailbox only'].RecipientFilter | Should -Be "ExternalDirectoryObjectId -eq '$($mbx.ExternalDirectoryObjectId)'"
     @($t.RoleAssignments | Where-Object { $_.CustomResourceScope -eq 'Halley mailbox only' }).Count | Should -Be 2
     $t.RejectDirectSend | Should -BeTrue
@@ -173,6 +176,43 @@ Describe 'setup-mail.ps1' {
     $global:FakeTenant.Calls | Should -Not -Contain 'Update-MgApplication'
   }
 
+  It 'recognises an uploaded certificate by its real customKeyIdentifier encoding and removes duplicate entries' {
+    $null = Invoke-Setup
+    # an earlier version of the script uploaded the same certificate twice
+    $app = $global:FakeTenant.Applications[0]
+    $dup = $app.KeyCredentials[0].PSObject.Copy(); $dup.KeyId = [guid]::NewGuid().ToString()
+    $global:FakeTenant.KeyBytes[$dup.KeyId] = $global:FakeTenant.KeyBytes[$app.KeyCredentials[0].KeyId]
+    $app.KeyCredentials = @($app.KeyCredentials[0], $dup)
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Certificate').status | Should -Be 'CHANGED'
+    (Get-Step $r.Report 'Certificate').detail | Should -Match 'already uploaded. Removed 1 duplicate certificate entry'
+    @($app.KeyCredentials).Count | Should -Be 1
+    @($r.Report.appCertificates | ForEach-Object { $_.thumbprint }) | Should -Be @($script:Cert1.Thumbprint)
+    $global:FakeTenant.Calls.Clear()
+    (Get-Step (Invoke-Setup).Report 'Certificate').status | Should -Be 'OK'
+  }
+
+  It 'waits for a new mailbox directory id and stops (without an empty scope filter) if it never comes' {
+    $null = New-FakeTenant -Mailboxes @('office@church.org', 'halley@church.org')
+    $global:FakeTenant.Mailboxes['halley@church.org'].ExternalDirectoryObjectId = ''
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match 'no directory object id yet'
+    $global:FakeTenant.Calls | Should -Not -Contain 'New-ManagementScope'
+    Should -Invoke Start-Sleep -ParameterFilter { $Seconds -eq 5 } -Times 24 -Exactly
+  }
+
+  It 're-tests the scope while a change made in this run is still applying, then passes' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.Scopes['Halley mailbox only'].RecipientFilter = "ExternalDirectoryObjectId -eq ''"
+    $global:FakeTenant.StaleScopeTests = 6 # two Test-ServicePrincipalAuthorization calls per attempt: attempts 1-2 see the old scope
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Management scope').status | Should -Be 'CHANGED'
+    (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'OK'
+    $r.Report.scopeTests.attempts | Should -Be 3
+    $r.ExitCode | Should -Be 0
+  }
+
   It 'fails when the app has tenant-wide Mail permissions in Entra' {
     $existing = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
     $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $existing.ServicePrincipal.Id; ResourceId = 'sp-graph'; AppRoleId = 'e2a3a72e-5f79-4c64-b1b1-878b674786c9' })
@@ -232,6 +272,44 @@ Describe 'setup-mail.ps1' {
     $step.error.stack | Should -Not -BeNullOrEmpty
     (Get-Step $r.Report 'RejectDirectSend').status | Should -Be 'CHANGED'
     (Get-Step $r.Report 'Inbox rules').status | Should -Be 'OK'
+  }
+
+  It 'explains a module library clash and says to start a fresh session' {
+    $global:FakeTenant.Fail['Get-Mailbox'] = @{ Message = "Could not load file or assembly 'Microsoft.OData.Core, Version=7.22.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"; ErrorId = 'System.IO.FileLoadException'; Category = 'NotSpecified' }
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match 'Run the script in a clean process'
+    $r.Report.error.hint | Should -Match ([regex]::Escape('pwsh -NoProfile -File ./setup-mail.ps1'))
+    $r.Output | Should -Match 'NoProfile'
+  }
+
+  It 'warns up front when Az modules are already loaded (Azure Cloud Shell profile)' {
+    $global:PreloadedAz = $true
+    try { $r = Invoke-Setup } finally { $global:PreloadedAz = $false }
+    $step = Get-Step $r.Report 'Clean session'
+    $step.status | Should -Be 'WARN'
+    $step.detail | Should -Match 'Az.Accounts 4.0.0'
+    $step.detail | Should -Match 'pwsh -NoProfile -File'
+    @($r.Report.environment.preloadedModules) | Should -Contain 'Az.Accounts 4.0.0'
+    (Get-Step (Invoke-Setup).Report 'Clean session') | Should -BeNullOrEmpty
+  }
+
+  It 'stops before creating anything when the mailbox domain is not an accepted domain, and lists the accepted ones' {
+    $r = Invoke-Setup @{ Mailbox = 'halley.ai@ministries.church.org' }
+    $r.ExitCode | Should -Be 1
+    $r.Report.outcome | Should -Be 'aborted'
+    $step = Get-Step $r.Report 'Mailbox domain'
+    $step.status | Should -Be 'FAIL'
+    $step.detail | Should -Match 'ministries.church.org is not an accepted domain'
+    $step.detail | Should -Match 'Accepted domains: church.org, church.onmicrosoft.com'
+    @($r.Report.acceptedDomains) | Should -Contain 'church.org'
+    $global:FakeTenant.Calls | Should -Not -Contain 'New-Mailbox'
+  }
+
+  It "strips the Exchange module's '||' prefix from error messages" {
+    $global:FakeTenant.AcceptedDomains = @() # domain list unavailable: New-Mailbox raises its own error
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match "^You can't use the domain church.org"
   }
 
   It 'stops when Exchange and Graph are signed in to different tenants' {

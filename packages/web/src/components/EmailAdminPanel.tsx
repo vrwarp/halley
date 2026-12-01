@@ -183,7 +183,8 @@ function SetupWizard({ status, users, run, onUsersChanged }: { status: EmailStat
   const connected = Boolean(status.cert.active && status.configured);
   const staffCount = status.staffEditors.filter((u) => !u.isAdmin).length;
   const httpsPublic = status.webhook.url.startsWith('https://');
-  const command = `./setup-mail.ps1 -Mailbox ${s.mailbox || 'halley@church.org'} -CanaryMailbox ${s.canaryMailbox || 'office@church.org'} -CertificatePath ./halley-mail.cer`;
+  // A clean process (no profile): Azure Cloud Shell's profile loads the Az modules, whose libraries clash with Exchange's
+  const command = `pwsh -NoProfile -File ./setup-mail.ps1 -Mailbox ${s.mailbox || 'halley@church.org'} -CanaryMailbox ${s.canaryMailbox || 'office@church.org'} -CertificatePath ./halley-mail.cer`;
 
   return (
     <div className="space-y-4">

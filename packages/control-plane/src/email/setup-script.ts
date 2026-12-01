@@ -56,7 +56,9 @@ export function renderSetupScript(p: SetupScriptParams = {}): string {
   secrets (no keys, tokens or passwords).
 
 .EXAMPLE
-  ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
+  pwsh -NoProfile -File ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
+  (-NoProfile: a clean process. Azure Cloud Shell's profile loads the Az modules, whose libraries
+  clash with the Exchange Online module's.)
 #>
 [CmdletBinding()]
 param(
@@ -125,7 +127,8 @@ $report = [ordered]@{
 
 function Get-ErrorInfo($err) {
   $info = [ordered]@{
-    message = $err.Exception.Message
+    # The Exchange module prefixes some messages with "||"
+    message = ($err.Exception.Message -replace '^[|]+', '')
     type = $err.Exception.GetType().FullName
     category = $err.CategoryInfo.ToString()
     errorId = $err.FullyQualifiedErrorId
@@ -133,11 +136,15 @@ function Get-ErrorInfo($err) {
     stack = $err.ScriptStackTrace
     response = $null
     inner = $null
+    hint = $null
   }
   if ($err.InvocationInfo) { $info.position = $err.InvocationInfo.PositionMessage }
   # Graph and Exchange cmdlets put the service response (with request-id / correlation ids) here
   if ($err.ErrorDetails -and $err.ErrorDetails.Message) { $info.response = $err.ErrorDetails.Message }
   if ($err.Exception.InnerException) { $info.inner = $err.Exception.InnerException.Message }
+  if ($err.Exception -is [System.IO.FileLoadException] -or $info.message -match 'Could not load file or assembly') {
+    $info.hint = 'Two PowerShell modules need different versions of the same library (in Azure Cloud Shell, the Az modules its profile loads at startup). Run the script in a clean process: pwsh -NoProfile -File ./setup-mail.ps1 <same arguments>'
+  }
   return $info
 }
 
@@ -151,12 +158,20 @@ function Step($name, $status, $detail, $errorInfo = $null) {
     if ($errorInfo.stack) { Write-Host ("        {0}" -f ($errorInfo.stack -replace "\`n", "\`n        ")) -ForegroundColor DarkGray }
   }
 }
-function Fail-Step($name, $err) { $info = Get-ErrorInfo $err; Step $name 'FAIL' $info.message $info }
+function Fail-Step($name, $err) { $info = Get-ErrorInfo $err; Step $name 'FAIL' $(if ($info.hint) { "$($info.message) $($info.hint)" } else { $info.message }) $info }
 function Confirm-Step($question) {
   if ($Yes) { return $true }
   return (Read-Host "$question [y/N]") -match '^(y|yes)$'
 }
-function Thumbprint($bytes) { if ($bytes) { return ([System.BitConverter]::ToString($bytes) -replace '-', '') } else { return $null } }
+function Thumbprint($bytes) {
+  if (-not $bytes) { return $null }
+  # Graph stores customKeyIdentifier as the thumbprint's hex text; the SDK returns that text base64-decoded
+  # (seen on a real tenant: thumbprint 98F24DAC… came back as bytes F7 C1 76 …)
+  $b64 = [Convert]::ToBase64String([byte[]]$bytes)
+  if ($b64 -match '^[0-9A-Fa-f]{40}$') { return $b64.ToUpperInvariant() }
+  return ([System.BitConverter]::ToString([byte[]]$bytes) -replace '-', '')
+}
+function CertThumbprint([byte[]]$key) { return [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($key).Thumbprint }
 
 try {
   if (-not $Mailbox) { $Mailbox = Read-Host 'Halley mailbox address (e.g. halley@church.org)' }
@@ -165,6 +180,14 @@ try {
   $CanaryMailbox = $CanaryMailbox.Trim().ToLowerInvariant()
   $report.mailbox = $Mailbox
   $report.canaryMailbox = $CanaryMailbox
+
+  # Modules already loaded in this session (e.g. Az, which Azure Cloud Shell's profile loads) can hold
+  # library versions the Exchange module can't use. Warn before signing in.
+  $preloaded = @(Get-Module | Where-Object { $_.Name -like 'Az.*' -or $_.Name -eq 'Az' } | ForEach-Object { "$($_.Name) $($_.Version)" })
+  $report.environment.preloadedModules = $preloaded
+  if ($preloaded.Count) {
+    Step 'Clean session' 'WARN' ("Az modules are already loaded in this PowerShell session (" + ($preloaded -join ', ') + "); they can clash with Exchange Online. If a later step fails with 'Could not load file or assembly', run: pwsh -NoProfile -File ./setup-mail.ps1 <same arguments>")
+  }
 
   # --- Modules and sign-in (everything after this needs them) ------------------------------------
   try {
@@ -209,17 +232,34 @@ try {
   } catch { if (-not ($report.steps | Where-Object { $_.step -eq 'Sign in to Exchange Online' })) { Fail-Step 'Sign in to Exchange Online' $_ }; throw }
 
   # --- 1. Shared mailbox ---------------------------------------------------------------------------
+  # The address must be on one of the tenant's accepted domains (Exchange refuses others)
   try {
-    $mbx = Get-EXOMailbox -Identity $Mailbox -ErrorAction SilentlyContinue
+    $accepted = @(Get-AcceptedDomain | ForEach-Object { "$($_.DomainName)".ToLowerInvariant() })
+    $report.acceptedDomains = $accepted
+    $mailboxDomain = $Mailbox.Split('@')[-1]
+    if ($accepted.Count -and $accepted -notcontains $mailboxDomain) {
+      Step 'Mailbox domain' 'FAIL' ("$mailboxDomain is not an accepted domain in this Microsoft 365 organization, so no mailbox can use it. Accepted domains: " + ($accepted -join ', ') + ". Use one of these for the Halley mailbox (and in Halley's settings), or add $mailboxDomain in the Microsoft 365 admin center (Settings -> Domains) and rerun.")
+      throw "The mailbox domain $mailboxDomain is not an accepted domain."
+    }
+    Step 'Mailbox domain' 'OK' "$mailboxDomain is an accepted domain"
+  } catch { if (-not ($report.steps | Where-Object { $_.step -eq 'Mailbox domain' })) { Fail-Step 'Mailbox domain' $_ }; throw }
+  try {
+    # Get-Mailbox, not the Get-EXO* REST cmdlets: those load their own Microsoft.OData.Core, which
+    # clashes with a different version already loaded by other modules (seen in Azure Cloud Shell)
+    $mbx = Get-Mailbox -Identity $Mailbox -ErrorAction SilentlyContinue
     if (-not $mbx) {
       New-Mailbox -Shared -Name $DisplayName -DisplayName $DisplayName -PrimarySmtpAddress $Mailbox | Out-Null
-      Start-Sleep -Seconds 10
-      $mbx = Get-EXOMailbox -Identity $Mailbox
       Step 'Shared mailbox' 'CHANGED' "Created $Mailbox"
     } else {
       Step 'Shared mailbox' 'OK' "$Mailbox exists ($($mbx.RecipientTypeDetails))"
     }
-    $mailboxObjectId = $mbx.ExternalDirectoryObjectId
+    # A new mailbox gets its directory object id a little later; the scope filter needs it
+    for ($i = 0; $i -lt 24 -and -not "$($mbx.ExternalDirectoryObjectId)"; $i++) {
+      Start-Sleep -Seconds 5
+      $mbx = Get-Mailbox -Identity $Mailbox -ErrorAction SilentlyContinue
+    }
+    $mailboxObjectId = "$($mbx.ExternalDirectoryObjectId)"
+    if (-not $mailboxObjectId) { throw "$Mailbox has no directory object id yet (new mailboxes can take a few minutes). Rerun the script in 10 minutes." }
     $report.mailboxObjectId = $mailboxObjectId
     $report.mailboxType = "$($mbx.RecipientTypeDetails)"
     if ("$($mbx.RecipientTypeDetails)" -ne 'SharedMailbox') { Step 'Mailbox type' 'WARN' "$Mailbox is a $($mbx.RecipientTypeDetails), not a shared mailbox. It works, but needs a license." }
@@ -250,7 +290,10 @@ try {
       $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($bytes)
       $report.certificate = [ordered]@{ path = "$(Resolve-Path $CertificatePath)"; thumbprint = $cert.Thumbprint; subject = $cert.Subject; notBefore = $cert.NotBefore.ToUniversalTime().ToString('o'); notAfter = $cert.NotAfter.ToUniversalTime().ToString('o') }
       $existing = @($app.KeyCredentials)
-      if ($existing | Where-Object { (Thumbprint $_.CustomKeyIdentifier) -eq $cert.Thumbprint }) {
+      $existingThumbs = @($existing | ForEach-Object { Thumbprint $_.CustomKeyIdentifier })
+      $needUpload = $existingThumbs -notcontains $cert.Thumbprint
+      $hasDuplicates = @($existingThumbs | Group-Object | Where-Object { $_.Count -gt 1 }).Count -gt 0
+      if (-not $needUpload -and -not $hasDuplicates) {
         Step 'Certificate' 'OK' "Already uploaded (thumbprint $($cert.Thumbprint), expires $($cert.NotAfter.ToString('yyyy-MM-dd')))"
       } else {
         # PATCH replaces the whole collection, so existing certificates are sent back in full. GET only returns
@@ -259,10 +302,22 @@ try {
         $withKeys = @((Get-MgApplication -ApplicationId $app.Id -Property 'keyCredentials').KeyCredentials)
         $missing = @($withKeys | Where-Object { -not $_.Key })
         if ($missing.Count) { throw "Could not read the existing certificates' key data from Microsoft Graph ($($missing.Count) without a key), so adding a certificate would remove them. Add it in Entra -> App registrations -> $AppName -> Certificates & secrets instead." }
-        $keys = @($withKeys | ForEach-Object { @{ Type = $_.Type; Usage = $_.Usage; Key = $_.Key; CustomKeyIdentifier = $_.CustomKeyIdentifier; DisplayName = $_.DisplayName } })
-        $keys += @{ Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $bytes; DisplayName = "Halley $($cert.NotAfter.ToString('yyyy-MM-dd'))" }
+        # One entry per certificate (earlier versions of this script could add the same one twice)
+        $seen = @{}
+        $keys = @()
+        foreach ($k in $withKeys) {
+          $t = CertThumbprint $k.Key
+          if ($seen.ContainsKey($t)) { continue }
+          $seen[$t] = $true
+          $keys += @{ Type = $k.Type; Usage = $k.Usage; Key = $k.Key; CustomKeyIdentifier = $k.CustomKeyIdentifier; DisplayName = $k.DisplayName }
+        }
+        $removed = $withKeys.Count - $keys.Count
+        if ($needUpload) { $keys += @{ Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $bytes; DisplayName = "Halley $($cert.NotAfter.ToString('yyyy-MM-dd'))" } }
         Update-MgApplication -ApplicationId $app.Id -KeyCredentials $keys
-        Step 'Certificate' 'CHANGED' "Uploaded thumbprint $($cert.Thumbprint) (expires $($cert.NotAfter.ToString('yyyy-MM-dd'))). Older certificates were kept."
+        $what = @()
+        if ($needUpload) { $what += "Uploaded thumbprint $($cert.Thumbprint) (expires $($cert.NotAfter.ToString('yyyy-MM-dd'))). Older certificates were kept." } else { $what += "Thumbprint $($cert.Thumbprint) was already uploaded." }
+        if ($removed) { $what += "Removed $removed duplicate certificate entr$(if ($removed -eq 1) { 'y' } else { 'ies' })." }
+        Step 'Certificate' 'CHANGED' ($what -join ' ')
       }
     } else {
       Step 'Certificate' 'WARN' "No certificate at $CertificatePath. Download it from Halley (Admin -> Email -> Setup) and rerun."
@@ -339,9 +394,16 @@ try {
 
   # --- 6. Prove the scope --------------------------------------------------------------------------
   try {
-    Start-Sleep -Seconds 5
-    $ownRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $Mailbox)
-    $otherRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $CanaryMailbox)
+    # Scope or role changes made in this run take a few minutes to apply across Exchange: re-test then
+    $changedThisRun = @($report.steps | Where-Object { $_.status -eq 'CHANGED' -and ($_.step -eq 'Management scope' -or $_.step -like 'Application Mail.*') }).Count -gt 0
+    $attempt = 0
+    do {
+      Start-Sleep -Seconds $(if ($attempt) { 30 } else { 5 })
+      $attempt++
+      $ownRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $Mailbox)
+      $otherRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $CanaryMailbox)
+    } while ($changedThisRun -and $attempt -lt 8 -and (@($otherRows | Where-Object { $_.InScope }).Count -or -not @($ownRows | Where-Object { $_.InScope }).Count))
+    $report.scopeTests.attempts = $attempt
     $toRaw = { param($r) [ordered]@{ role = "$($r.RoleName)"; permissions = "$($r.GrantedPermissions)"; scope = "$($r.AllowedResourceScope)"; scopeType = "$($r.ScopeType)"; inScope = [bool]$r.InScope } }
     $report.scopeTests.ownRaw = @($ownRows | ForEach-Object { & $toRaw $_ })
     $report.scopeTests.canaryRaw = @($otherRows | ForEach-Object { & $toRaw $_ })
@@ -353,7 +415,7 @@ try {
     # real misconfiguration, not a delay. Real calls from Halley can still be refused for 30 minutes to
     # 2 hours while the cache catches up (learn.microsoft.com/exchange/permissions-exo/application-rbac).
     if ($own.Count) { Step 'Scope: Halley mailbox' 'OK' 'Allowed. Halley itself may be refused for up to 2 hours while Microsoft''s permission cache catches up; Test connection in Halley will show when it works.' } else { Step 'Scope: Halley mailbox' 'FAIL' ('Not allowed. Role assignments found: ' + ((@($ownRows) | ForEach-Object { "$($_.RoleName) scope=$($_.AllowedResourceScope)" }) -join '; ') + '. Check the management scope filter targets this mailbox, then rerun.') }
-    if ($other.Count) { Step "Scope: $CanaryMailbox" 'FAIL' ('Halley could reach another mailbox via: ' + (($other | ForEach-Object { "$($_.RoleName) ($($_.AllowedResourceScope))" }) -join ', ') + '. Do not turn email intake on until this is fixed.') } else { Step "Scope: $CanaryMailbox" 'OK' 'Denied, as it should be' }
+    if ($other.Count) { Step "Scope: $CanaryMailbox" 'FAIL' ('Halley could reach another mailbox via: ' + (($other | ForEach-Object { "$($_.RoleName) ($($_.AllowedResourceScope))" }) -join ', ') + '. Do not turn email intake on until this is fixed.' + $(if ($changedThisRun) { " The scope or roles were changed in this run and Exchange can be slow to apply that: rerun the script in 15 minutes before changing anything." } else { '' })) } else { Step "Scope: $CanaryMailbox" 'OK' 'Denied, as it should be' }
   } catch { Fail-Step 'Scope test' $_ }
 
   # --- 7. RejectDirectSend -------------------------------------------------------------------------
@@ -406,6 +468,7 @@ try {
   $report.error = Get-ErrorInfo $_
   Write-Host ''
   Write-Host "Setup stopped: $($_.Exception.Message)" -ForegroundColor Red
+  if ($report.error.hint) { Write-Host $report.error.hint -ForegroundColor Yellow }
   if ($report.error.response) { Write-Host "Service response: $($report.error.response)" -ForegroundColor Red }
   Write-Host 'The steps after this one did not run. Fix the problem above and rerun; the script is safe to run again.' -ForegroundColor Red
 } finally {

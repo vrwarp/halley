@@ -246,7 +246,9 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           vite: {
             server: {
               watch: {
-                ignored: ['**/dist/**', '**/.git/**', '**/.halley-tmp-*'],
+                // writeFileAtomic's temp files are "<file>.halley-tmp-<pid>-<rand>": unignored, Astro's route
+                // scan sees one appear and stats it after the rename (ENOENT, unhandled rejection, error overlay)
+                ignored: ['**/dist/**', '**/.git/**', '**/*.halley-tmp-*'],
               },
             },
           },
