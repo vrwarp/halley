@@ -14,10 +14,15 @@ export const MAX_ATTACHMENT_BYTES_PER_MESSAGE = 20 * 1024 * 1024;
 
 const ALLOWED_IMAGE = /^image\/(png|jpe?g|gif|webp|heic|heif|avif)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|avif)$/i;
+/** Word documents: converted to HTML for the agent in the workspace (workspace-runner docx-html.ts). */
+export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOCX_EXT = /\.(docx|docm|dotx|dotm)$/i;
+/** Word-processor formats that can't be read: the sender is asked for .docx or PDF. */
+const OLD_DOC_EXT = /\.(doc|dot|odt|rtf|pages|wpd)$/i;
 
 export interface SkippedFile {
   filename: string;
-  reason: 'type' | 'limit' | 'heic' | 'error';
+  reason: 'type' | 'limit' | 'heic' | 'error' | 'old_doc' | 'damaged';
 }
 
 export interface PreparedFile {
@@ -46,7 +51,7 @@ export interface StagedEmailFile {
 }
 
 
-/** Decides which attachments to stage: images and PDFs, at most 10 files / 20 MB per message. */
+/** Decides which attachments to stage: images, PDFs and Word documents, at most 10 files / 20 MB per message. */
 export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAttachments> {
   const files: PreparedAttachments['files'] = [];
   const skipped: SkippedFile[] = [];
@@ -60,8 +65,14 @@ export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAtta
     }
     const isImage = ALLOWED_IMAGE.test(att.contentType) || IMAGE_EXT.test(att.filename);
     const isPdf = att.contentType === 'application/pdf' || /\.pdf$/i.test(att.filename);
-    if (!isImage && !isPdf) {
-      skipped.push({ filename: att.filename, reason: 'type' });
+    const isDocx = att.contentType.toLowerCase() === DOCX_MIME || DOCX_EXT.test(att.filename);
+    if (!isImage && !isPdf && !isDocx) {
+      skipped.push({ filename: att.filename, reason: OLD_DOC_EXT.test(att.filename) || /msword|opendocument\.text|rtf/i.test(att.contentType) ? 'old_doc' : 'type' });
+      continue;
+    }
+    // A .docx is a zip archive
+    if (isDocx && !isPdf && !isImage && att.data.subarray(0, 4).toString('latin1') !== 'PK\u0003\u0004') {
+      skipped.push({ filename: att.filename, reason: 'damaged' });
       continue;
     }
     if (isImage && !magicLooksLikeImage(att.data)) {
@@ -76,7 +87,7 @@ export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAtta
       skipped.push({ filename: att.filename, reason: 'limit' });
       continue;
     }
-    let file: PreparedFile = { filename: att.filename, contentType: isPdf ? 'application/pdf' : att.contentType, data: att.data, originalName: att.filename, contentId: att.contentId };
+    let file: PreparedFile = { filename: att.filename, contentType: isPdf ? 'application/pdf' : isDocx ? DOCX_MIME : att.contentType, data: att.data, originalName: att.filename, contentId: att.contentId };
     if (isHeic(att)) {
       const converted = await convertHeic(att);
       if (!converted) {

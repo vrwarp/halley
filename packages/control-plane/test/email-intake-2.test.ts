@@ -15,7 +15,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(p.startsWith(`<standing_instructions from="the church's Halley admin">\nBulletins replace public/bulletin.pdf.\n</standing_instructions>`)).toBe(true);
     expect(p).not.toContain('memo.m4a');
     expect(runner.uploads).toEqual([]);
-    expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images and PDFs)");
+    expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images, PDFs and Word .docx files)");
   });
 
   it('over the daily limit: held for staff and the sender is told', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linkInlineImages, prepareAttachments, type StagedEmailFile } from '../src/email/agent-bridge.js';
+import { skippedLines } from '../src/email/mailer.js';
 import { htmlToText, parseMail } from '../src/email/mime.js';
 import { internal, PNG, setup } from './helpers/email-fixture.js';
 
@@ -115,5 +116,42 @@ describe('the agent prompt for an email with inline images and a PDF', () => {
     expect(text).toContain('[image: logo.png (small inline image, not attached)]');
     expect(text).not.toContain('flyer.pdf'); // the runner describes and previews staged PDFs
     expect(runner.prompts[0]!.attachments).toHaveLength(2);
+  });
+});
+
+describe('Word documents in email', () => {
+  const part = (name: string, type: string, data: Buffer) =>
+    [`--b`, `Content-Type: ${type}; name="${name}"`, `Content-Disposition: attachment; filename="${name}"`, 'Content-Transfer-Encoding: base64', '', data.toString('base64')].join('\r\n');
+  const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(200, 1)]);
+
+  it('stages .docx (by type or name) for the workspace to convert; old formats and damaged files get a clear note', async () => {
+    const mail = parseMail(
+      [
+        'From: a@church.org',
+        'Content-Type: multipart/mixed; boundary="b"',
+        '',
+        '--b',
+        'Content-Type: text/plain',
+        '',
+        'see attached',
+        part('bulletin.docx', 'application/octet-stream', zip),
+        part('notes.doc', 'application/msword', Buffer.from('\xd0\xcf\x11\xe0', 'latin1')),
+        part('flyer.odt', 'application/vnd.oasis.opendocument.text', zip),
+        part('broken.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', Buffer.from('not a zip')),
+        '--b--',
+        '',
+      ].join('\r\n'),
+    );
+    const prep = await prepareAttachments(mail);
+    expect(prep.files.map((f) => [f.filename, f.contentType])).toEqual([['bulletin.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']]);
+    expect(prep.skipped).toEqual([
+      { filename: 'notes.doc', reason: 'old_doc' },
+      { filename: 'flyer.odt', reason: 'old_doc' },
+      { filename: 'broken.docx', reason: 'damaged' },
+    ]);
+    expect(skippedLines(prep.skipped)).toEqual([
+      "Couldn't read: broken.docx — the file seems damaged; send it again, or as a PDF",
+      "Couldn't read: notes.doc, flyer.odt — save it as .docx or PDF and send it again",
+    ]);
   });
 });

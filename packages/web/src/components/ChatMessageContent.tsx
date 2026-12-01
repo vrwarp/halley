@@ -276,6 +276,7 @@ const UPLOADED_IMAGE_LINE_RE = new RegExp(
   `^\\[Uploaded Image\\](?:.*?stagedId=(${STAGED_UUID_RE}))?.*?filename=("(?:\\\\.|[^"\\\\])*")`,
   'i',
 );
+const UPLOADED_FILE_LINE_RE = /^\[Uploaded File\].*?filename=("(?:\\.|[^"\\])*")/i;
 const TOOL_STAGED_IMAGE_RE = new RegExp(
   `\\[stagedId=(${STAGED_UUID_RE})\\s+filename=("(?:\\\\.|[^"\\\\])*")\\]`,
   'gi',
@@ -352,7 +353,13 @@ export function parseUserMessageDisplay(raw: string): {
       images.push({ stagedId, filename: name });
       continue;
     }
-    if (line.startsWith('[Google Resource Detail] ')) {
+    if (line.startsWith('[Google Resource Detail] ') || line.startsWith('[Uploaded File Detail] ')) {
+      continue;
+    }
+    // A PDF or Word document: the agent's preview text is not for the editor; the file name is a tag
+    const fileMatch = line.match(UPLOADED_FILE_LINE_RE);
+    if (fileMatch) {
+      badges.push(`File: ${parseJsonStringOrRaw(fileMatch[1] ?? '"file"', 'file')}`.slice(0, 60));
       continue;
     }
     const gMatch = line.match(

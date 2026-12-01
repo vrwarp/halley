@@ -149,7 +149,7 @@ export function DesktopComposer({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,application/pdf"
+        accept="image/*,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         multiple
         className="hidden"
         onChange={(e) => onHandleFiles(e.target.files)}

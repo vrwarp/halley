@@ -140,7 +140,9 @@ export function markdownToPlain(md: string): string {
 export function skippedLines(skipped: SkippedFile[]): string[] {
   const out: string[] = [];
   const by = (r: SkippedFile['reason']) => skipped.filter((s) => s.reason === r).map((s) => s.filename);
-  if (by('type').length) out.push(`Couldn't use: ${by('type').join(', ')} (only images and PDFs)`);
+  if (by('type').length) out.push(`Couldn't use: ${by('type').join(', ')} (only images, PDFs and Word .docx files)`);
+  if (by('damaged').length) out.push(`Couldn't read: ${by('damaged').join(', ')} — the file seems damaged; send it again, or as a PDF`);
+  if (by('old_doc').length) out.push(`Couldn't read: ${by('old_doc').join(', ')} — save it as .docx or PDF and send it again`);
   if (by('limit').length) out.push(`Over the limit: ${by('limit').join(', ')} — reply in this thread with the rest`);
   if (by('heic').length) out.push(`Couldn't read: ${by('heic').join(', ')} — On iPhone: Settings › Camera › Formats › Most Compatible`);
   if (by('error').length) out.push(`Couldn't attach: ${by('error').join(', ')}`);
