@@ -50,6 +50,7 @@ import { flyToChip } from '../components/attachFlight.js';
 import { ArchiveChangesView } from '../components/ArchiveChangesView.js';
 import { BranchOffModal } from '../components/BranchOffModal.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
+import { UserMessageBadges } from '../components/UserMessageBadges.js';
 import { ConflictCards } from '../components/ConflictCards.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
 import { EmailReviewChip, EmailReviewModal } from '../components/EmailReview.js';
@@ -2697,18 +2698,7 @@ export function EditorPage({
                   const parsed = parseUserMessageDisplay(entry.text);
                   return (
                     <div key={`m-${entry.id}`} className="flex flex-col items-end gap-1">
-                      {parsed.badges.length > 0 && (
-                        <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
-                          {parsed.badges.map((b, idx) => (
-                            <span
-                              key={idx}
-                              className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-900"
-                            >
-                              {b}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                      <UserMessageBadges badges={parsed.badges} email={parsed.email} />
                       {parsed.images.length > 0 && (
                         <UserMessageAttachments
                           sessionId={session.id}

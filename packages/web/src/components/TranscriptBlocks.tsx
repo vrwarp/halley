@@ -2,6 +2,7 @@ import type { PageRequestMetadata, TranscriptEntryDto } from '@halley/shared';
 import { AlertCircle, Check, ChevronDown } from 'lucide-react';
 import { memo } from 'react';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
+import { UserMessageBadges } from './UserMessageBadges.js';
 import { NewPageCard } from './NewPageCard.js';
 import { UserMessageAttachments, type LightboxImageTarget } from './UserMessageAttachments.js';
 
@@ -321,18 +322,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
           const parsed = parseUserMessageDisplay(entry.text);
           return (
             <div key={entry.id} className="flex flex-col items-end gap-1">
-              {parsed.badges.length > 0 && (
-                <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
-                  {parsed.badges.map((b, idx) => (
-                    <span
-                      key={idx}
-                      className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-900"
-                    >
-                      {b}
-                    </span>
-                  ))}
-                </div>
-              )}
+              <UserMessageBadges badges={parsed.badges} email={parsed.email} />
               {parsed.images.length > 0 && (
                 <UserMessageAttachments
                   sessionId={sessionId}
