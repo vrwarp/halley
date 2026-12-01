@@ -1562,7 +1562,10 @@ export class EmailService {
       if (this.lastPollOkAt && this.ctx.clock.now() - this.lastPollOkAt > 60 * 60_000) warnings.push('No successful mailbox check in over an hour.');
       if (this.lastError) warnings.push(`Last mailbox error: ${this.lastError}`);
       if (oldestMin !== null && oldestMin > 30) warnings.push(`An email has been waiting ${oldestMin} minutes to be processed.`);
-      if (admins.length < 2) warnings.push('Fewer than 2 admins receive email alerts (bus factor).');
+      // Admins come from HALLEY_ADMIN_EMAILS (config.ts); a listed person becomes admin at their next sign-in
+      const addAdmin = "Add another person's email address to HALLEY_ADMIN_EMAILS in Halley's server settings; they become an admin the next time they sign in.";
+      if (admins.length === 0) warnings.push(`No one is a Halley admin, so no one gets alerts about problems such as an expiring email certificate or mailbox errors. ${addAdmin}`);
+      else if (admins.length === 1) warnings.push(`${admins[0]!.name || admins[0]!.email} is the only Halley admin, so only they get alerts about problems such as an expiring email certificate or mailbox errors. ${addAdmin}`);
       const canary = this.store.getJson<{ ok: boolean; detail: string; checkedAt: string } | null>('email_canary', null);
       if (canary && !canary.ok) warnings.push(`Mailbox scope check failed: ${canary.detail}`);
       if (s.orgMonthlyBudgetUsd > 0) {
