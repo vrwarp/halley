@@ -287,7 +287,8 @@ export class PageCreationService {
     }
 
     lines.push(
-      `Update the page's SEO \`description\` prop/meta tag (30–160 characters) based on the page content, and use the site's \`url()\` helper for all internal links and \`/images/...\` assets if the site uses a base subpath.`,
+      `Update the page's SEO \`description\` prop/meta tag (30–160 characters) based on the page content, and if the site uses a base subpath, use the site's \`url()\` helper for internal links and \`/images/...\` assets that you write directly in this page's own markup.`,
+      `Shared components (page headers, breadcrumbs, cards, buttons) often apply \`url()\` to the paths they receive: open the component, or copy how a sibling page passes the same prop, before wrapping a path you hand to one. Wrapping twice doubles the site prefix and breaks the link.`,
     );
 
     if (req.attachment) {

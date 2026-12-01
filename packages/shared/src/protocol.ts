@@ -455,6 +455,8 @@ export const HalleyRepoConfigSchema = z.object({
     .object({
       forbidRootRelativeLinks: z.boolean().optional(),
       verifyPublicAssets: z.boolean().optional(),
+      /** Check internal links in the built site against the built pages (default on). */
+      verifyBuiltLinks: z.boolean().optional(),
     })
     .optional(),
   editor: EditorStylePresetsSchema.optional(),

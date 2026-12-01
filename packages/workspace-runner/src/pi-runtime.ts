@@ -63,6 +63,26 @@ import type { PageCreationService } from './pages.js';
 import { formatCompactCheckSummary, runAllVerificationChecks } from './verify.js';
 import type { UploadManager } from './uploads.js';
 
+/**
+ * The preview reports routes with its own base prefix already removed. A route that still starts
+ * with that prefix means the address carried it twice: the user followed a link whose site prefix
+ * was applied twice and is looking at a missing page. Returns a ` note="..."` suffix for the
+ * `[Current Preview]` line saying so (empty for an ordinary route), because the model otherwise
+ * reads the odd address as a quirk of the preview and inspects the healthy page instead.
+ */
+export function doubledPreviewPrefixNote(route: string, previewBase: string): string {
+  const base = previewBase.replace(/\/+$/, '');
+  if (!base || base === '/') return '';
+  if (route !== base && !route.startsWith(`${base}/`)) return '';
+  const intended = route.slice(base.length) || '/';
+  return (
+    ` note="This address has the site prefix twice, so the user is on a missing page, not on ${intended}. ` +
+    `They got here by following a broken link that was meant to open ${intended}: its path had the prefix applied twice ` +
+    `(for example a path wrapped in url() and then passed to a component that applies url() itself). ` +
+    `Find that link in the page they came from (often one you just edited) and fix it; do not report that ${intended} loads fine."`
+  );
+}
+
 export interface PiRuntimeOptions {
   /** Clock for throttles, settle waits and outbound deadlines (defaults to the real clock). */
   clock?: Clock;
@@ -1700,7 +1720,9 @@ export class HalleyPiRuntime {
     }
     if (!this.emailSkillActive && hasEmailContent([enrichedText])) this.emailSkillActive = true;
     if (input.editorContext) {
-      const ctxLine = `[Current Preview] route=${input.editorContext.currentRoute} viewport=${input.editorContext.viewport ?? 'desktop'} mode=${input.editorContext.mode ?? 'edit'}`;
+      const ctxLine =
+        `[Current Preview] route=${input.editorContext.currentRoute} viewport=${input.editorContext.viewport ?? 'desktop'} mode=${input.editorContext.mode ?? 'edit'}` +
+        doubledPreviewPrefixNote(input.editorContext.currentRoute, this.opts.previewBase);
       enrichedText = `${ctxLine}\n\n${enrichedText}`;
     }
     if (input.contextChips && input.contextChips.length > 0) {
