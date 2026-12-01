@@ -313,10 +313,19 @@ export function parseUserMessageDisplay(raw: string): {
   badges: string[];
   images: ParsedStagedImage[];
   body: string;
+  /** Set for an email turn: what the email tags open. */
+  email?: EmailThreadDisplay;
 } {
   const badges: string[] = [];
   const images: ParsedStagedImage[] = [];
   const bodyLines: string[] = [];
+  const thread = summarizeEmailThread(raw);
+  if (thread) raw = thread.text;
+  const scheduled = SCHEDULED_RE.exec(raw);
+  if (scheduled) {
+    badges.push(`Scheduled by ${scheduled[1]}`.slice(0, 60));
+    raw = raw.slice(scheduled[0].length);
+  }
   for (const line of raw.split('\n')) {
     if (line.startsWith('[Current Preview] ')) {
       continue;
@@ -373,5 +382,79 @@ export function parseUserMessageDisplay(raw: string): {
     badges,
     images,
     body: bodyLines.join('\n').trim() || raw,
+    ...(thread ? { email: thread.email } : {}),
   };
+}
+
+/** A follow-up an editor scheduled from an email (control-plane email/service.ts). */
+const SCHEDULED_RE = /^\[Scheduled ref=[^\]]*\] Scheduled by (.+?) for [^\n]*? UTC on "[^\n]*":\n/;
+
+const EMAIL_THREAD_RE =
+  /(?:<standing_instructions\b[\s\S]*?<\/standing_instructions>\s*)?<email_thread\b[^>]*>([\s\S]*?)<\/email_thread>/;
+const EMAIL_REQUEST_RE = /<request\b([^>]*)>\n?([\s\S]*?)\n?<\/request>/g;
+const NO_TEXT = '(no text of their own)';
+
+function emailAttr(attrs: string, name: string): string | null {
+  const m = new RegExp(`\\b${name}="([^"]*)"`).exec(attrs);
+  return m ? m[1]! : null;
+}
+
+/**
+ * An email turn reaches the agent as an <email_thread> prompt (see control-plane thread-format.ts).
+ * Editors see the sender's own words, with who sent it and how many earlier messages came along as tags.
+ */
+export interface EmailThreadMessage {
+  from: string | null;
+  role: string | null;
+  sent: string | null;
+  subject: string | null;
+  forwarded: boolean;
+  /** One of Halley's own earlier replies, shown as a line (its text is already in the chat). */
+  halley: boolean;
+  text: string;
+}
+
+export interface EmailThreadDisplay {
+  /** Sender names, for the "Email from …" tag. */
+  senders: string[];
+  /** Earlier messages in the thread, oldest first. */
+  earlier: EmailThreadMessage[];
+  /** The emails that make up this turn, with the sender's own words. */
+  requests: EmailThreadMessage[];
+}
+
+const unescapeEmail = (text: string) => text.replace(/&lt;/g, '<');
+const EARLIER_RE = /<(message|halley_reply)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+
+function emailMessage(attrs: string, text: string, halley: boolean): EmailThreadMessage {
+  return {
+    from: emailAttr(attrs, 'from'),
+    role: emailAttr(attrs, 'role'),
+    sent: emailAttr(attrs, 'sent'),
+    subject: emailAttr(attrs, 'subject'),
+    forwarded: emailAttr(attrs, 'forwarded') === 'yes',
+    halley,
+    text: halley ? '' : unescapeEmail(text).trim(),
+  };
+}
+
+function summarizeEmailThread(raw: string): { email: EmailThreadDisplay; text: string } | null {
+  const thread = EMAIL_THREAD_RE.exec(raw);
+  if (!thread) return null;
+  const inner = thread[1] ?? '';
+  const parts: string[] = [];
+  const senders = new Set<string>();
+  const requests: EmailThreadMessage[] = [];
+  for (const m of inner.matchAll(EMAIL_REQUEST_RE)) {
+    const req = emailMessage(m[1] ?? '', m[2] ?? '', false);
+    if (req.text === NO_TEXT) req.text = '';
+    requests.push(req);
+    if (req.from) senders.add(req.from.replace(/\s*\([^)]*@[^)]*\)\s*$/, '').trim() || req.from);
+    parts.push(req.text || (req.subject ? `Forwarded an email: ${req.subject}` : 'Forwarded an email'));
+  }
+  if (parts.length === 0) return null;
+  const earlier = [...inner.matchAll(EARLIER_RE)].map((m) => emailMessage(m[2] ?? '', m[3] ?? '', m[1] === 'halley_reply'));
+  const before = raw.slice(0, thread.index).trim();
+  const after = raw.slice(thread.index + thread[0].length).trim();
+  return { email: { senders: [...senders], earlier, requests }, text: [before, parts.join('\n\n'), after].filter(Boolean).join('\n') };
 }
