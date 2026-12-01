@@ -36,3 +36,13 @@ describe('parseUserMessageDisplay with an email thread', () => {
     expect(parseUserMessageDisplay('Make the header blue').body).toBe('Make the header blue');
   });
 });
+
+describe('parseUserMessageDisplay with a scheduled follow-up', () => {
+  it('shows the instruction with who scheduled it, not the internal header', () => {
+    const parsed = parseUserMessageDisplay(
+      '[Scheduled ref=fab12cd34] Scheduled by Pastor Dan for 2026-12-07 15:00 UTC on "Advent banner":\nTake the banner down',
+    );
+    expect(parsed.body).toBe('Take the banner down');
+    expect(parsed.badges).toEqual(['Scheduled by Pastor Dan']);
+  });
+});

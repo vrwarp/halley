@@ -322,6 +322,11 @@ export function parseUserMessageDisplay(raw: string): {
     badges.push(...email.badges);
     raw = email.text;
   }
+  const scheduled = SCHEDULED_RE.exec(raw);
+  if (scheduled) {
+    badges.push(`Scheduled by ${scheduled[1]}`.slice(0, 60));
+    raw = raw.slice(scheduled[0].length);
+  }
   for (const line of raw.split('\n')) {
     if (line.startsWith('[Current Preview] ')) {
       continue;
@@ -380,6 +385,9 @@ export function parseUserMessageDisplay(raw: string): {
     body: bodyLines.join('\n').trim() || raw,
   };
 }
+
+/** A follow-up an editor scheduled from an email (control-plane email/service.ts). */
+const SCHEDULED_RE = /^\[Scheduled ref=[^\]]*\] Scheduled by (.+?) for [^\n]*? UTC on "[^\n]*":\n/;
 
 const EMAIL_THREAD_RE =
   /(?:<standing_instructions\b[\s\S]*?<\/standing_instructions>\s*)?<email_thread\b[^>]*>([\s\S]*?)<\/email_thread>/;
