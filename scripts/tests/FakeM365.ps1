@@ -73,6 +73,7 @@ function New-FakeTenant {
     AcceptedDomains = @($AcceptedDomains)
     Fail = @{}
     KeyBytes = @{}
+    StaleScopeTests = 0
     Calls = [System.Collections.Generic.List[string]]::new()
     Seq = 0
   }
@@ -242,9 +243,10 @@ function global:Update-MgApplication {
     $c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$k.Key)
     $id = [guid]::NewGuid().ToString()
     $global:FakeTenant.KeyBytes[$id] = [byte[]]$k.Key
-    # customKeyIdentifier defaults to the certificate thumbprint (keycredential docs). Start/end dates taken
-    # from the certificate: an assumption (the docs only say endDateTime defaults to start + 1 year).
-    $cki = if ($k.CustomKeyIdentifier) { [byte[]]$k.CustomKeyIdentifier } else { $c.GetCertHash() }
+    # customKeyIdentifier defaults to the thumbprint (keycredential docs) - stored as the thumbprint's hex
+    # text, which the SDK returns base64-decoded (seen on a real tenant). Start/end dates taken from the
+    # certificate: an assumption (the docs only say endDateTime defaults to start + 1 year).
+    $cki = if ($k.CustomKeyIdentifier) { [byte[]]$k.CustomKeyIdentifier } else { [Convert]::FromBase64String($c.Thumbprint) }
     [pscustomobject]@{ KeyId = $id; CustomKeyIdentifier = $cki; DisplayName = $k.DisplayName; Type = $k.Type; Usage = $k.Usage; Key = $null; StartDateTime = $c.NotBefore.ToUniversalTime(); EndDateTime = $c.NotAfter.ToUniversalTime() }
   }
   $a.KeyCredentials = @($new)
@@ -335,11 +337,13 @@ function global:Test-ServicePrincipalAuthorization {
   $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $Identity -or $_.ObjectId -eq $Identity }
   if (-not $sp) { return }
   $mbx = $global:FakeTenant.Mailboxes[$Resource.ToLowerInvariant()]
+  if ($global:FakeTenant.StaleScopeTests -gt 0) { $global:FakeTenant.StaleScopeTests-- }
   foreach ($a in ($global:FakeTenant.RoleAssignments | Where-Object { $_.RoleAssignee -eq $sp.ObjectId })) {
     $inScope = $false
     if (-not $a.CustomResourceScope) { $inScope = [bool]$mbx }
     # The test command bypasses Exchange's permission cache (application-rbac docs, Limitations), so the
     # tenant's PropagationPending flag (real API calls still refused) does not affect it.
+    elseif ($global:FakeTenant.StaleScopeTests -gt 0) { $inScope = [bool]$mbx } # a just-changed scope not applied yet
     elseif ($mbx) {
       $filter = $global:FakeTenant.Scopes[$a.CustomResourceScope].RecipientFilter
       if ($filter -match "ExternalDirectoryObjectId -eq '([^']+)'") { $inScope = $Matches[1] -eq $mbx.ExternalDirectoryObjectId }

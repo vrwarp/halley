@@ -362,7 +362,8 @@ Describe 'Fake vs Microsoft documentation: Microsoft Graph' {
     . (Join-Path $PSScriptRoot 'FakeM365.ps1')
     $script:C1 = New-TestCertificate (Join-Path $TestDrive 'g1.cer')
     $script:C2 = New-TestCertificate (Join-Path $TestDrive 'g2.cer')
-    function Hex([byte[]]$b) { [System.BitConverter]::ToString($b) -replace '-', '' }
+    # customKeyIdentifier comes back as the thumbprint's hex text, base64-decoded (observed on a real tenant)
+    function Hex([byte[]]$b) { [Convert]::ToBase64String($b) }
     function NewKey([byte[]]$bytes) { @{ Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $bytes; DisplayName = 'CN=Halley Mail' } }
   }
   BeforeEach {
@@ -370,7 +371,7 @@ Describe 'Fake vs Microsoft documentation: Microsoft Graph' {
     $script:App = New-MgApplication -DisplayName 'Halley Mail' -SignInAudience 'AzureADMyOrg'
   }
 
-  It 'customKeyIdentifier defaults to the certificate thumbprint (KeyCred: "When not provided in the payload, defaults to the thumbprint of the certificate")' {
+  It 'customKeyIdentifier defaults to the certificate thumbprint (KeyCred docs), returned as its hex text base64-decoded (real tenant run, Microsoft.Graph 2.41.2)' {
     Update-MgApplication -ApplicationId $script:App.Id -KeyCredentials @(NewKey $script:C1.Bytes)
     Hex $script:App.KeyCredentials[0].CustomKeyIdentifier | Should -Be $script:C1.Thumbprint
   }

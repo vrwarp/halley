@@ -106,7 +106,7 @@ Describe 'setup-mail.ps1' {
     $t.Applications.Count | Should -Be 1
     $app = $t.Applications[0]
     $app.KeyCredentials.Count | Should -Be 1
-    ([System.BitConverter]::ToString($app.KeyCredentials[0].CustomKeyIdentifier) -replace '-', '') | Should -Be $script:Cert1.Thumbprint
+    [Convert]::ToBase64String($app.KeyCredentials[0].CustomKeyIdentifier) | Should -Be $script:Cert1.Thumbprint
     $t.Scopes['Halley mailbox only'].RecipientFilter | Should -Be "ExternalDirectoryObjectId -eq '$($mbx.ExternalDirectoryObjectId)'"
     @($t.RoleAssignments | Where-Object { $_.CustomResourceScope -eq 'Halley mailbox only' }).Count | Should -Be 2
     $t.RejectDirectSend | Should -BeTrue
@@ -174,6 +174,43 @@ Describe 'setup-mail.ps1' {
     (Get-Step $r.Report 'Certificate').detail | Should -Match 'would remove them'
     @($global:FakeTenant.Applications[0].KeyCredentials).Count | Should -Be 1
     $global:FakeTenant.Calls | Should -Not -Contain 'Update-MgApplication'
+  }
+
+  It 'recognises an uploaded certificate by its real customKeyIdentifier encoding and removes duplicate entries' {
+    $null = Invoke-Setup
+    # an earlier version of the script uploaded the same certificate twice
+    $app = $global:FakeTenant.Applications[0]
+    $dup = $app.KeyCredentials[0].PSObject.Copy(); $dup.KeyId = [guid]::NewGuid().ToString()
+    $global:FakeTenant.KeyBytes[$dup.KeyId] = $global:FakeTenant.KeyBytes[$app.KeyCredentials[0].KeyId]
+    $app.KeyCredentials = @($app.KeyCredentials[0], $dup)
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Certificate').status | Should -Be 'CHANGED'
+    (Get-Step $r.Report 'Certificate').detail | Should -Match 'already uploaded. Removed 1 duplicate certificate entry'
+    @($app.KeyCredentials).Count | Should -Be 1
+    @($r.Report.appCertificates | ForEach-Object { $_.thumbprint }) | Should -Be @($script:Cert1.Thumbprint)
+    $global:FakeTenant.Calls.Clear()
+    (Get-Step (Invoke-Setup).Report 'Certificate').status | Should -Be 'OK'
+  }
+
+  It 'waits for a new mailbox directory id and stops (without an empty scope filter) if it never comes' {
+    $null = New-FakeTenant -Mailboxes @('office@church.org', 'halley@church.org')
+    $global:FakeTenant.Mailboxes['halley@church.org'].ExternalDirectoryObjectId = ''
+    $r = Invoke-Setup
+    $r.ExitCode | Should -Be 1
+    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match 'no directory object id yet'
+    $global:FakeTenant.Calls | Should -Not -Contain 'New-ManagementScope'
+    Should -Invoke Start-Sleep -ParameterFilter { $Seconds -eq 5 } -Times 24 -Exactly
+  }
+
+  It 're-tests the scope while a change made in this run is still applying, then passes' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.Scopes['Halley mailbox only'].RecipientFilter = "ExternalDirectoryObjectId -eq ''"
+    $global:FakeTenant.StaleScopeTests = 4 # the first two attempts (own + canary each) still see the old scope
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Management scope').status | Should -Be 'CHANGED'
+    (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'OK'
+    $r.Report.scopeTests.attempts | Should -Be 3
+    $r.ExitCode | Should -Be 0
   }
 
   It 'fails when the app has tenant-wide Mail permissions in Entra' {
