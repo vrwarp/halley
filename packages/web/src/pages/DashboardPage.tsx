@@ -294,9 +294,6 @@ export function DashboardPage({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
-        <div className="mb-6">
-          <EmailDashboardCard user={user} onOpenSession={(id) => onOpenSession(id)} />
-        </div>
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs sm:p-6">
           <h2 className="text-lg font-semibold text-stone-900">Start a new website edit</h2>
           <p className="mt-1 text-sm text-stone-500">
@@ -320,6 +317,9 @@ export function DashboardPage({
             </button>
           </form>
         </section>
+        <div className="mt-6">
+          <EmailDashboardCard user={user} onOpenSession={(id) => onOpenSession(id)} />
+        </div>
 
         {/* Q20: Split Dashboard into Active Drafts vs Published History */}
         <div className="mt-6 flex items-center gap-1 border-b border-stone-200 sm:mt-8 sm:gap-2">

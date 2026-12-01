@@ -233,7 +233,8 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
         status: a.status,
         proposedByAdmin: a.proposed_by !== user.id,
       })),
-      mailbox: email.settings().mode !== 'off' ? email.settings().mailbox : null,
+      // Only once email requests are switched on (off and dry run create no drafts)
+      mailbox: email.settings().mode === 'on' ? email.settings().mailbox : null,
     });
   });
 
