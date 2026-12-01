@@ -309,15 +309,42 @@ function SetupWizard({ status, users, run, onUsersChanged }: { status: EmailStat
 
       <StepCard n={5} title="Instant delivery (push notifications)" done={Boolean(status.webhook.subscriptionId)} optional>
         <p className="text-xs text-stone-500">
-          Microsoft tells Halley the moment mail arrives, so requests start within seconds. It needs this address to be reachable from the internet over HTTPS. Halley still checks the mailbox every few minutes, so nothing is missed if a notification is lost.
+          Microsoft tells Halley the moment mail arrives, so requests start within seconds instead of within a minute. Without it, Halley checks the mailbox every minute, so nothing is missed either way.
         </p>
-        <Copyable text={status.webhook.url} />
+        <div className="space-y-1 rounded-lg bg-stone-50 p-3 text-xs text-stone-700">
+          <p>
+            <span className="font-semibold">You don't paste this address anywhere.</span> When this is on, Halley registers it with Microsoft itself (it starts once email requests are switched on in step 8) and renews it every few days.
+          </p>
+          <p>
+            <span className="font-semibold">It must be reachable from the internet over HTTPS.</span> If Halley sits behind a reverse proxy or tunnel, it must pass <code className="font-mono">/api/email/notifications</code> through to Halley without a sign-in page in front of it.
+          </p>
+          <p>
+            <span className="font-semibold">To check:</span> open the address on a phone using mobile data (not the church Wi-Fi). It should say "Halley notification endpoint is reachable".
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <Copyable text={status.webhook.url} />
+          </div>
+          <a className={btn} href={status.webhook.url} target="_blank" rel="noreferrer">
+            Open
+          </a>
+        </div>
         {!httpsPublic && <Result ok={false} text="This Halley address is not https://, so Microsoft cannot reach it. Halley checks the mailbox every minute instead." />}
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={s.webhookEnabled} onChange={(e) => void run(() => api.updateEmailSettings({ webhookEnabled: e.target.checked }))} />
           Use push notifications
         </label>
-        {status.webhook.subscriptionId && <Result ok text={`Subscribed until ${new Date(status.webhook.expiresAt!).toLocaleString()} (renewed automatically).`} />}
+        {s.webhookEnabled && s.mode !== 'on' && !status.webhook.subscriptionId && (
+          <p className="text-xs text-stone-500">Waiting: Halley registers with Microsoft once email requests are switched on.</p>
+        )}
+        {status.webhook.subscriptionId && <Result ok text={`Registered with Microsoft until ${new Date(status.webhook.expiresAt!).toLocaleString()} (renewed automatically).`} />}
+        {s.webhookEnabled && (status.webhook.lastValidationAt || status.webhook.lastNotificationAt) && (
+          <p className="text-xs text-stone-500">
+            {status.webhook.lastValidationAt && <>Microsoft last reached this address {new Date(status.webhook.lastValidationAt).toLocaleString()}. </>}
+            {status.webhook.lastNotificationAt && <>Last new-mail notification {new Date(status.webhook.lastNotificationAt).toLocaleString()}.</>}
+          </p>
+        )}
         {status.webhook.error && <Result ok={false} text={status.webhook.error} />}
       </StepCard>
 

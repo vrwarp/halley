@@ -43,6 +43,7 @@ function New-FakeTenant {
       DisplayName = $m.Split('@')[0]
       RecipientTypeDetails = 'UserMailbox'
       ExternalDirectoryObjectId = ('aaaaaaaa-0000-0000-0000-{0:D12}' -f $i)
+      Guid = [guid]::NewGuid().ToString()
     }
   }
   # Application permission ids from learn.microsoft.com/graph/permissions-reference
@@ -74,6 +75,7 @@ function New-FakeTenant {
     Fail = @{}
     KeyBytes = @{}
     StaleScopeTests = 0
+    EmailResourceUnreliable = $false
     Calls = [System.Collections.Generic.List[string]]::new()
     Seq = 0
   }
@@ -164,6 +166,19 @@ function global:Get-AcceptedDomain {
   # Property names per learn.microsoft.com/powershell/module/exchangepowershell/get-accepteddomain
   foreach ($d in $global:FakeTenant.AcceptedDomains) { [pscustomobject]@{ Name = $d; DomainName = $d; DomainType = 'Authoritative'; Default = ($d -eq $global:FakeTenant.AcceptedDomains[0]) } }
 }
+function global:Get-Recipient {
+  [CmdletBinding()] param([Parameter(Position = 0)][string]$Identity, [string]$RecipientPreviewFilter, [object]$ResultSize)
+  Enter-Fake $PSCmdlet 'Get-Recipient'
+  $all = @($global:FakeTenant.Mailboxes.Values)
+  if ($RecipientPreviewFilter) {
+    # The only filter form the script writes: ExternalDirectoryObjectId -eq '<id>'
+    if ($RecipientPreviewFilter -match "^ExternalDirectoryObjectId -eq '([^']*)'$") { $id = $Matches[1]; return $all | Where-Object { $_.ExternalDirectoryObjectId -eq $id } }
+    $PSCmdlet.ThrowTerminatingError((Fake-Error "Fake: unsupported filter $RecipientPreviewFilter" 'NotImplemented' 'NotImplemented'))
+  }
+  $m = $global:FakeTenant.Mailboxes[$Identity.ToLowerInvariant()]
+  if (-not $m) { $PSCmdlet.WriteError((Fake-Error "The operation couldn't be performed because object '$Identity' couldn't be found on 'NAMPR00A000.PROD.OUTLOOK.COM'." 'ManagementObjectNotFoundException' 'ObjectNotFound' $Identity)); return }
+  $m
+}
 function global:New-Mailbox {
   [CmdletBinding()] param([switch]$Shared, [string]$Name, [string]$DisplayName, [string]$PrimarySmtpAddress)
   Enter-Fake $PSCmdlet 'New-Mailbox'
@@ -171,7 +186,7 @@ function global:New-Mailbox {
   # Exchange refuses addresses outside the accepted domains (error text from a real run, with the module's "||" prefix)
   if ($global:FakeTenant.AcceptedDomains -notcontains $addr.Split('@')[-1]) { $PSCmdlet.ThrowTerminatingError((Fake-Error "||You can't use the domain $($addr.Split('@')[-1]) because it's not an accepted domain for your organization." 'NotAcceptedDomainException' 'InvalidArgument')) }
   if ($global:FakeTenant.Mailboxes.Contains($addr)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The proxy address SMTP:$addr is already being used." 'ProxyAddressExistsException' 'InvalidOperation')) }
-  $m = [pscustomobject]@{ PrimarySmtpAddress = $addr; DisplayName = $DisplayName; RecipientTypeDetails = $(if ($Shared) { 'SharedMailbox' } else { 'UserMailbox' }); ExternalDirectoryObjectId = (Next-Id 'bbbbbbbb') }
+  $m = [pscustomobject]@{ PrimarySmtpAddress = $addr; DisplayName = $DisplayName; RecipientTypeDetails = $(if ($Shared) { 'SharedMailbox' } else { 'UserMailbox' }); ExternalDirectoryObjectId = (Next-Id 'bbbbbbbb'); Guid = [guid]::NewGuid().ToString() }
   $global:FakeTenant.Mailboxes[$addr] = $m
   $m
 }
@@ -336,7 +351,10 @@ function global:Test-ServicePrincipalAuthorization {
   Enter-Fake $PSCmdlet 'Test-ServicePrincipalAuthorization'
   $sp = $global:FakeTenant.ExchangeServicePrincipals | Where-Object { $_.AppId -eq $Identity -or $_.ObjectId -eq $Identity }
   if (-not $sp) { return }
+  # -Resource: the docs list Name, DN, Canonical DN, GUID; an email address also resolves
   $mbx = $global:FakeTenant.Mailboxes[$Resource.ToLowerInvariant()]
+  $byAddress = [bool]$mbx
+  if (-not $mbx) { $mbx = $global:FakeTenant.Mailboxes.Values | Where-Object { $_.Guid -eq $Resource } | Select-Object -First 1 }
   if ($global:FakeTenant.StaleScopeTests -gt 0) { $global:FakeTenant.StaleScopeTests-- }
   foreach ($a in ($global:FakeTenant.RoleAssignments | Where-Object { $_.RoleAssignee -eq $sp.ObjectId })) {
     $inScope = $false
@@ -344,6 +362,9 @@ function global:Test-ServicePrincipalAuthorization {
     # The test command bypasses Exchange's permission cache (application-rbac docs, Limitations), so the
     # tenant's PropagationPending flag (real API calls still refused) does not affect it.
     elseif ($global:FakeTenant.StaleScopeTests -gt 0) { $inScope = [bool]$mbx } # a just-changed scope not applied yet
+    # Confirmed on a real tenant: a mailbox outside a correct scope is reported in scope when given by
+    # email address, and correctly out of scope when given by GUID (the documented form the script uses)
+    elseif ($byAddress -and $global:FakeTenant.EmailResourceUnreliable) { $inScope = $true }
     elseif ($mbx) {
       $filter = $global:FakeTenant.Scopes[$a.CustomResourceScope].RecipientFilter
       if ($filter -match "ExternalDirectoryObjectId -eq '([^']+)'") { $inScope = $Matches[1] -eq $mbx.ExternalDirectoryObjectId }
