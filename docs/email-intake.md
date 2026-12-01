@@ -46,7 +46,7 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 | Email | What happens |
 |---|---|
 | Staff or editor, new email | A draft owned by the sender. Halley gets the whole email (quoted/forwarded text labelled as other people's content). Replies go to the sender and Halley users on To/Cc. |
-| Any reply in a Halley thread | Pending on the thread's newest draft: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. |
+| Any reply in a Halley thread | Pending on the thread's newest draft: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
 | Unknown sender, not in a thread | Held for staff editors (daily digest). Claim it (for yourself or someone else) or dismiss it. |
 | Claims to be staff but fails verification | Held and labelled; can only be claimed *as yourself*. |
 | Auto-replies, bounces, bulk mail | Dropped and logged. |

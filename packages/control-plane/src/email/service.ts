@@ -967,14 +967,12 @@ export class EmailService {
       items.push({ mail, ref: r.id.slice(-12), forwardedBy: fromUser ? null : `${reviewer.name} <${reviewer.email}>`, unverified: !r.authenticated || r.spoof === 1 });
     }
     this.store.touchThread(root);
-    const last = items[items.length - 1]?.mail ?? null;
     const marker = `${add[0]!.id.slice(-8)}r${add.length}`;
     const tagged = items.map((it, i) => (i === 0 ? { ...it, ref: marker } : it));
     this.track(
       (async () => {
-        const { outcome, skipped } = await this.runTurn(target, tagged, marker, { approvedBy: this.personWithRole(reviewer) });
-        const reviewerRecipient: Recipient = { address: reviewer.email, name: reviewer.name, userId: reviewer.id };
-        await this.sendStatus(target, outcome, skipped, [reviewerRecipient], last);
+        // No status email: the reviewer added these in the web app and sees the result in the chat
+        await this.runTurn(target, tagged, marker, { approvedBy: this.personWithRole(reviewer) });
       })(),
     );
     this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
@@ -1042,14 +1040,13 @@ export class EmailService {
     const marker = `${id.slice(-8)}c`;
     this.track(
       (async () => {
-        const { outcome, skipped } = await this.runTurn(
+        // No status email: the claimer started this from the web app and sees the result in the chat
+        await this.runTurn(
           fresh,
           [{ mail, ref: marker, forwardedBy: fromUser ? null : `${claimer.name} <${claimer.email}>`, unverified: row.spoof === 1 || row.authenticated === 0 }],
           marker,
           { approvedBy: this.personWithRole(claimer) },
         );
-        const recips: Recipient[] = [{ address: claimer.email, name: claimer.name, userId: claimer.id }];
-        await this.sendStatus(fresh, outcome, skipped, recips, null);
       })(),
     );
     return fresh;
