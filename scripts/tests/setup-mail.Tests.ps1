@@ -205,7 +205,7 @@ Describe 'setup-mail.ps1' {
   It 're-tests the scope while a change made in this run is still applying, then passes' {
     $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
     $global:FakeTenant.Scopes['Halley mailbox only'].RecipientFilter = "ExternalDirectoryObjectId -eq ''"
-    $global:FakeTenant.StaleScopeTests = 4 # the first two attempts (own + canary each) still see the old scope
+    $global:FakeTenant.StaleScopeTests = 6 # two Test-ServicePrincipalAuthorization calls per attempt: attempts 1-2 see the old scope
     $r = Invoke-Setup
     (Get-Step $r.Report 'Management scope').status | Should -Be 'CHANGED'
     (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'OK'
