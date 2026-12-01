@@ -5,7 +5,7 @@
  */
 
 /** Bump when the script's behaviour or report format changes (shown in the report). */
-export const SETUP_SCRIPT_VERSION = '2';
+export const SETUP_SCRIPT_VERSION = '3';
 
 export interface SetupScriptParams {
   mailbox?: string;
@@ -407,16 +407,28 @@ try {
     do {
       Start-Sleep -Seconds $(if ($attempt) { 30 } else { 5 })
       $attempt++
-      $ownRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $ownResource)
+      # Canary first: on a real tenant, the canary tested right after the Halley mailbox came back in scope,
+      # while the same canary tested on its own (or first) was correctly out of scope.
       $otherRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $canaryResource)
+      Start-Sleep -Seconds 3
+      $ownRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $ownResource)
     } while ($changedThisRun -and $attempt -lt 8 -and (@($otherRows | Where-Object { $_.InScope }).Count -or -not @($ownRows | Where-Object { $_.InScope }).Count))
     $report.scopeTests.attempts = $attempt
+    $report.scopeTests.firstCanaryRaw = $null
+    if (@($otherRows | Where-Object { $_.InScope }).Count) {
+      # Ask once more, on its own after a pause, before believing it
+      $report.scopeTests.firstCanaryRaw = @($otherRows | ForEach-Object { [ordered]@{ role = "$($_.RoleName)"; scope = "$($_.AllowedResourceScope)"; inScope = [bool]$_.InScope } })
+      Start-Sleep -Seconds 10
+      $otherRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $canaryResource)
+    }
     # Who the scope filter actually covers (independent of the test above)
+    $filterOk = $false
     try {
       $scopeFilter = "$((Get-ManagementScope -Identity $ScopeName).RecipientFilter)"
       $matched = @(Get-Recipient -RecipientPreviewFilter $scopeFilter -ResultSize 20 | ForEach-Object { "$($_.PrimarySmtpAddress)".ToLowerInvariant() })
       $report.scopeTests.filterMatches = $matched
-      if ($matched.Count -ne 1 -or $matched[0] -ne $Mailbox) {
+      $filterOk = ($matched.Count -eq 1 -and $matched[0] -eq $Mailbox)
+      if (-not $filterOk) {
         Step 'Scope filter' 'FAIL' ("The scope filter ($scopeFilter) covers: " + $(if ($matched.Count) { $matched -join ', ' } else { 'nobody' }) + ". It must cover only $Mailbox.")
       } else {
         Step 'Scope filter' 'OK' "Covers only $Mailbox"
@@ -433,7 +445,12 @@ try {
     # real misconfiguration, not a delay. Real calls from Halley can still be refused for 30 minutes to
     # 2 hours while the cache catches up (learn.microsoft.com/exchange/permissions-exo/application-rbac).
     if ($own.Count) { Step 'Scope: Halley mailbox' 'OK' 'Allowed. Halley itself may be refused for up to 2 hours while Microsoft''s permission cache catches up; Test connection in Halley will show when it works.' } else { Step 'Scope: Halley mailbox' 'FAIL' ('Not allowed. Role assignments found: ' + ((@($ownRows) | ForEach-Object { "$($_.RoleName) scope=$($_.AllowedResourceScope)" }) -join '; ') + '. Check the management scope filter targets this mailbox, then rerun.') }
-    if ($other.Count) { Step "Scope: $CanaryMailbox" 'FAIL' ('Halley could reach another mailbox via: ' + (($other | ForEach-Object { "$($_.RoleName) ($($_.AllowedResourceScope))" }) -join ', ') + '. Do not turn email intake on until this is fixed.' + $(if ($changedThisRun) { " The scope or roles were changed in this run and Exchange can be slow to apply that: rerun the script in 15 minutes before changing anything." } else { '' })) } else { Step "Scope: $CanaryMailbox" 'OK' 'Denied, as it should be' }
+    # Exchange contradicting itself: the only grants it reports are through Halley's own scope, and that
+    # scope's filter (previewed above) covers only the Halley mailbox. Halley's Test connection settles it.
+    $contradiction = $other.Count -and $filterOk -and -not @($other | Where-Object { "$($_.AllowedResourceScope)" -ne $ScopeName }).Count
+    $report.scopeTests.canaryContradicted = [bool]$contradiction
+    if ($contradiction) { Step "Scope: $CanaryMailbox" 'WARN' ("Exchange's test says Halley could reach this mailbox through '$ScopeName', but that scope's filter covers only $Mailbox, so the test is contradicting itself (seen on real tenants). Check it for real: in Halley, Email -> Test connection must show read and send on $CanaryMailbox denied (403) before you turn email on.") }
+    elseif ($other.Count) { Step "Scope: $CanaryMailbox" 'FAIL' ('Halley could reach another mailbox via: ' + (($other | ForEach-Object { "$($_.RoleName) ($($_.AllowedResourceScope))" }) -join ', ') + '. Do not turn email intake on until this is fixed.' + $(if ($changedThisRun) { " The scope or roles were changed in this run and Exchange can be slow to apply that: rerun the script in 15 minutes before changing anything." } else { '' })) } else { Step "Scope: $CanaryMailbox" 'OK' 'Denied, as it should be' }
   } catch { Fail-Step 'Scope test' $_ }
 
   # --- 7. RejectDirectSend -------------------------------------------------------------------------

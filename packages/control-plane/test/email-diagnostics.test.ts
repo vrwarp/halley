@@ -192,6 +192,13 @@ describe('setup report', () => {
     expect(checks.find((c) => c.label === 'Scope: Halley mailbox')!.level).toBe('warn');
   });
 
+  it('a contradictory canary scope test is a warning that points to Test connection', () => {
+    const checks = analyzeSetupReport({ ...base, scopeTests: { own: true, canary: true, canaryContradicted: true } }, { settings, cert: { active: { thumbprint: 'AAAA' }, pending: null }, now: Date.now() });
+    const c = checks.find((x) => x.label === 'Scope: canary mailbox')!;
+    expect(c.level).toBe('warn');
+    expect(c.detail).toContain('Test connection');
+  });
+
   it('an aborted run says the later steps did not run', () => {
     const checks = analyzeSetupReport({ ...base, outcome: 'aborted', error: { message: 'Connect-ExchangeOnline: user canceled' } }, { settings, cert: { active: { thumbprint: 'AAAA' }, pending: null }, now: Date.now() });
     expect(checks[0]).toMatchObject({ level: 'fail', label: 'Script run' });
