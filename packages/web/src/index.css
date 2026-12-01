@@ -7,6 +7,8 @@
 
 body {
   font-family: var(--font-sans);
+  /* Long links and words people paste or email wrap instead of running out of their box */
+  overflow-wrap: break-word;
 }
 
 /* Prevent iOS Safari auto-zoom when focusing inputs/textareas/selects on phones */
