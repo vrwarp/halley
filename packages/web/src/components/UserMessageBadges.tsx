@@ -49,31 +49,35 @@ function EmailMessage({ msg, label }: { msg: EmailThreadMessage; label?: string 
   );
 }
 
-/** The tags above a user's chat bubble. On an email turn, the email tags open the email itself. */
+type Panel = 'email' | 'earlier';
+
+/**
+ * The tags above a user's chat bubble. On an email turn, "Email from …" opens the email itself (the
+ * sender's own words) and "N earlier messages" opens the thread history that came along with it.
+ */
 export function UserMessageBadges({ badges, email }: { badges: string[]; email?: EmailThreadDisplay }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<Panel | null>(null);
   const panelId = useId();
   const earlier = email?.earlier.length ?? 0;
   if (badges.length === 0 && !email) return null;
-  const toggle = (label: string) => (
+  const toggle = (key: string, label: string, panel: Panel) => (
     <button
-      key={label}
+      key={key}
       type="button"
-      aria-expanded={open}
+      aria-expanded={open === panel}
       aria-controls={panelId}
-      onClick={() => setOpen((v) => !v)}
-      className={`${chip} inline-flex items-center gap-0.5 hover:border-amber-300 hover:bg-amber-100`}
+      onClick={() => setOpen((v) => (v === panel ? null : panel))}
+      className={`${chip} inline-flex items-center gap-0.5 hover:border-amber-300 hover:bg-amber-100 ${open === panel ? 'border-amber-400 bg-amber-100' : ''}`}
     >
       {label}
-      <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+      <ChevronDown className={`h-3 w-3 transition-transform ${open === panel ? 'rotate-180' : ''}`} />
     </button>
   );
   return (
     <>
       <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
-        {email?.senders.map((s) => toggle(`Email from ${s}`))}
-        {email && earlier > 0 && toggle(`${earlier} earlier message${earlier === 1 ? '' : 's'}`)}
-        {email && email.senders.length === 0 && earlier === 0 && toggle('Email')}
+        {email && (email.senders.length ? email.senders.map((s) => toggle(`from-${s}`, `Email from ${s}`, 'email')) : toggle('email', 'Email', 'email'))}
+        {email && earlier > 0 && toggle('earlier', `${earlier} earlier message${earlier === 1 ? '' : 's'}`, 'earlier')}
         {badges.map((b, idx) => (
           <span key={idx} className={chip}>
             {b}
@@ -82,13 +86,11 @@ export function UserMessageBadges({ badges, email }: { badges: string[]; email?:
       </div>
       {email && open && (
         <div id={panelId} className="w-full max-w-[85%] space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-left">
-          {email.earlier.map((m, i) => (
-            <EmailMessage key={`e${i}`} msg={m} />
-          ))}
-          {email.earlier.length > 0 && <div className="h-px bg-amber-200" />}
-          {email.requests.map((m, i) => (
-            <EmailMessage key={`r${i}`} msg={m} label={email.requests.length > 1 ? `Email ${i + 1} of ${email.requests.length} ·` : undefined} />
-          ))}
+          {open === 'earlier'
+            ? email.earlier.map((m, i) => <EmailMessage key={`e${i}`} msg={m} />)
+            : email.requests.map((m, i) => (
+                <EmailMessage key={`r${i}`} msg={m} label={email.requests.length > 1 ? `Email ${i + 1} of ${email.requests.length} ·` : undefined} />
+              ))}
         </div>
       )}
     </>
