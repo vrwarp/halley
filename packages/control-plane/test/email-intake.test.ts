@@ -206,7 +206,7 @@ describe('email intake (fixtures driver)', () => {
     // Admin status shows the handoff facts; non-admins cannot read it
     const st = await cp.app.request('/api/admin/email/status', { headers: { Cookie: users.it.cookie } });
     expect(st.status).toBe(200);
-    expect(((await st.json()) as { warnings: string[] }).warnings).toContain('Fewer than 2 admins receive email alerts (bus factor).');
+    expect(((await st.json()) as { warnings: string[] }).warnings).toContainEqual(expect.stringMatching(/^.+ is the only Halley admin, so only they get alerts about problems such as an expiring email certificate or mailbox errors\. Add another person's email address to HALLEY_ADMIN_EMAILS/));
     expect((await cp.app.request('/api/admin/email/status', { headers: { Cookie: users.office.cookie } })).status).toBe(403);
   });
 
