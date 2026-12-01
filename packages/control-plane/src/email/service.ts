@@ -28,7 +28,7 @@ import { classify, type Verdict } from './classify.js';
 import { FixturesMailDriver, GraphMailDriver, MailDriverError, type DriverCallEvent, type MailDriver, type MailFolder } from './drivers.js';
 import { COURTESY, Mailer, cleanSubject, statusEmail, type Recipient } from './mailer.js';
 import { parseMail, type ParsedMail } from './mime.js';
-import { splitEmailBody } from './split.js';
+import { splitEmailBody, tidyEmailText } from './split.js';
 import { formatEmailThread, isValidTimeZone, type ThreadItem } from './thread-format.js';
 import { analyzeSetupReport, parseSetupReport, type SetupCheck, type SetupReport } from './setup-report.js';
 import { EmailStore, type EmailEventKind, type EmailEventLevel, type EmailEventRow, type InboundEmailRow } from './store.js';
@@ -1674,7 +1674,7 @@ function stripEmpty<T extends object>(o: T): Partial<T> {
 function splitForDisplay(mail: ParsedMail): { request: string; quoted: string } {
   const split = splitEmailBody(mail.text, { subject: mail.subject });
   const quoted = split.earlier
-    .map((e) => `${e.kind === 'forwarded' ? 'Forwarded' : 'Quoted'}${e.attribution ? ` (${e.attribution})` : ''}:\n${e.text}`)
+    .map((e) => `${e.kind === 'forwarded' ? 'Forwarded' : 'Quoted'}${e.attribution ? ` (${e.attribution})` : ''}:\n${tidyEmailText(e.text)}`)
     .join('\n\n');
   return { request: split.request.slice(0, 20_000), quoted: quoted.slice(0, 20_000) };
 }

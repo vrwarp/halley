@@ -4,6 +4,10 @@
  * email skill can tell the agent which words are the request and which are other people's content.
  */
 
+import { allQuoted, tidyEmailText, unquote } from '@halley/shared';
+
+export { tidyEmailText };
+
 export interface EarlierMessage {
   kind: 'quoted' | 'forwarded';
   /** The attribution line or header block ("On Tue, Jen wrote:" / "From: Jen <...>"), if found. */
@@ -39,9 +43,9 @@ function trimBlock(s: string): string {
   return s.replace(/^\s*\n/, '').replace(/\s+$/, '');
 }
 
-/** Strips one level of `>` quoting. */
-function unquote(lines: string[]): string {
-  return lines.map((l) => l.replace(/^>\s?/, '')).join('\n');
+/** Gmail wraps a long "On … <address> wrote:" line inside the angle brackets. */
+function normalizeAttribution(a: string): string {
+  return a.replace(/<\s+/g, '<').replace(/\s+>/g, '>').replace(/\s{2,}/g, ' ').trim();
 }
 
 export function splitEmailBody(text: string, opts: { subject?: string } = {}): SplitBody {
@@ -66,7 +70,7 @@ export function splitEmailBody(text: string, opts: { subject?: string } = {}): S
       kind = isForwardSubject ? 'forwarded' : 'quoted';
       break;
     }
-    if (/^>/.test(lines[i]!) && lines.slice(i).filter((l) => l.trim()).every((l) => /^>/.test(l))) {
+    if (/^>/.test(lines[i]!) && allQuoted(lines, i)) {
       cut = i;
       kind = 'quoted';
       break;
@@ -91,7 +95,7 @@ export function splitEmailBody(text: string, opts: { subject?: string } = {}): S
       }
     }
   }
-  const request = trimBlock((sigStart >= 0 ? own.slice(0, sigStart) : own).join('\n'));
+  const request = tidyEmailText(trimBlock((sigStart >= 0 ? own.slice(0, sigStart) : own).join('\n')));
   const signature = sigStart >= 0 ? trimBlock(own.slice(sigStart).join('\n')) : '';
 
   const earlier: EarlierMessage[] = [];
@@ -105,10 +109,10 @@ export function splitEmailBody(text: string, opts: { subject?: string } = {}): S
       while (bodyLines.length && !bodyLines[0]!.trim()) bodyLines = bodyLines.slice(1);
     }
     if (ATTRIBUTION.test(bodyLines[0]?.trim() ?? '')) {
-      attribution = bodyLines[0]!.trim();
+      attribution = normalizeAttribution(bodyLines[0]!);
       bodyLines = bodyLines.slice(1);
     } else if (/^On\b/i.test(bodyLines[0]?.trim() ?? '') && ATTRIBUTION.test(`${bodyLines[0]!.trim()} ${bodyLines[1]?.trim() ?? ''}`)) {
-      attribution = `${bodyLines[0]!.trim()} ${bodyLines[1]!.trim()}`;
+      attribution = normalizeAttribution(`${bodyLines[0]!} ${bodyLines[1]!}`);
       bodyLines = bodyLines.slice(2);
     } else {
       const headerEnd = bodyLines.findIndex((l, idx) => idx > 0 && l.trim() === '');
@@ -118,7 +122,7 @@ export function splitEmailBody(text: string, opts: { subject?: string } = {}): S
         bodyLines = bodyLines.slice(end);
       }
     }
-    const quotedStyle = bodyLines.filter((l) => l.trim()).every((l) => /^>/.test(l));
+    const quotedStyle = allQuoted(bodyLines);
     const body = trimBlock(quotedStyle ? unquote(bodyLines) : bodyLines.join('\n'));
     if (body || attribution) earlier.push({ kind, attribution, text: body });
   }

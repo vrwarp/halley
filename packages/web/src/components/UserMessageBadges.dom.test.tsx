@@ -8,18 +8,28 @@ import { thread } from './emailThreadFixture.js';
 afterEach(cleanup);
 
 describe('UserMessageBadges', () => {
-  it('opens the forwarded email from either email tag', () => {
+  it('"Email from" opens the email itself; "earlier messages" opens the thread history', () => {
     const parsed = parseUserMessageDisplay(thread);
     render(<UserMessageBadges badges={parsed.badges} email={parsed.email} />);
     expect(screen.queryByText(/Footprints youth counselors/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /1 earlier message/ }));
+    const earlier = screen.getByRole('button', { name: /1 earlier message/ });
+    const from = screen.getByRole('button', { name: /Email from Benson Tsai/ });
+    fireEvent.click(earlier);
     expect(screen.getByText(/Footprints youth counselors/)).toBeTruthy();
     expect(screen.getByText('Sherri (s@x.org)')).toBeTruthy();
-    expect(screen.getByText(/No message of their own/)).toBeTruthy();
+    expect(screen.queryByText(/No message of their own/)).toBeNull(); // the email itself is not in this panel
+    expect(earlier.getAttribute('aria-expanded')).toBe('true');
+    expect(from.getAttribute('aria-expanded')).toBe('false');
 
-    fireEvent.click(screen.getByRole('button', { name: /Email from Benson Tsai/ }));
+    fireEvent.click(from); // switches to the email itself
     expect(screen.queryByText(/Footprints youth counselors/)).toBeNull();
+    expect(screen.getByText(/No message of their own/)).toBeTruthy();
+    expect(from.getAttribute('aria-expanded')).toBe('true');
+    expect(earlier.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(from); // and closes
+    expect(screen.queryByText(/No message of their own/)).toBeNull();
   });
 
   it('makes links in the email clickable', () => {

@@ -1,4 +1,4 @@
-import { friendlyElementKind } from '@halley/shared';
+import { cleanEmailForDisplay, friendlyElementKind } from '@halley/shared';
 import { ArrowUpRight, ExternalLink } from 'lucide-react';
 import React, { memo } from 'react';
 
@@ -434,7 +434,7 @@ function emailMessage(attrs: string, text: string, halley: boolean): EmailThread
     subject: emailAttr(attrs, 'subject'),
     forwarded: emailAttr(attrs, 'forwarded') === 'yes',
     halley,
-    text: halley ? '' : unescapeEmail(text).trim(),
+    text: halley ? '' : cleanEmailForDisplay(unescapeEmail(text).trim()),
   };
 }
 
