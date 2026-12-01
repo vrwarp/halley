@@ -317,6 +317,11 @@ export function parseUserMessageDisplay(raw: string): {
   const badges: string[] = [];
   const images: ParsedStagedImage[] = [];
   const bodyLines: string[] = [];
+  const email = summarizeEmailThread(raw);
+  if (email) {
+    badges.push(...email.badges);
+    raw = email.text;
+  }
   for (const line of raw.split('\n')) {
     if (line.startsWith('[Current Preview] ')) {
       continue;
@@ -374,4 +379,43 @@ export function parseUserMessageDisplay(raw: string): {
     images,
     body: bodyLines.join('\n').trim() || raw,
   };
+}
+
+const EMAIL_THREAD_RE =
+  /(?:<standing_instructions\b[\s\S]*?<\/standing_instructions>\s*)?<email_thread\b[^>]*>([\s\S]*?)<\/email_thread>/;
+const EMAIL_REQUEST_RE = /<request\b([^>]*)>\n?([\s\S]*?)\n?<\/request>/g;
+const NO_TEXT = '(no text of their own)';
+
+function emailAttr(attrs: string, name: string): string | null {
+  const m = new RegExp(`\\b${name}="([^"]*)"`).exec(attrs);
+  return m ? m[1]! : null;
+}
+
+/**
+ * An email turn reaches the agent as an <email_thread> prompt (see control-plane thread-format.ts).
+ * Editors see the sender's own words, with who sent it and how many earlier messages came along as tags.
+ */
+function summarizeEmailThread(raw: string): { badges: string[]; text: string } | null {
+  const thread = EMAIL_THREAD_RE.exec(raw);
+  if (!thread) return null;
+  const inner = thread[1] ?? '';
+  const badges: string[] = [];
+  const parts: string[] = [];
+  const senders = new Set<string>();
+  for (const m of inner.matchAll(EMAIL_REQUEST_RE)) {
+    const attrs = m[1] ?? '';
+    const from = emailAttr(attrs, 'from');
+    if (from) senders.add(from.replace(/\s*\([^)]*@[^)]*\)\s*$/, '').trim() || from);
+    const text = (m[2] ?? '').replace(/&lt;/g, '<').trim();
+    const subject = emailAttr(attrs, 'subject');
+    if (text && text !== NO_TEXT) parts.push(text);
+    else parts.push(subject ? `Forwarded an email: ${subject}` : 'Forwarded an email');
+  }
+  if (parts.length === 0) return null;
+  for (const s of senders) badges.push(`Email from ${s}`);
+  const earlier = (inner.match(/<(?:message|halley_reply)\b/g) ?? []).length;
+  if (earlier > 0) badges.push(`${earlier} earlier message${earlier === 1 ? '' : 's'}`);
+  const before = raw.slice(0, thread.index).trim();
+  const after = raw.slice(thread.index + thread[0].length).trim();
+  return { badges, text: [before, parts.join('\n\n'), after].filter(Boolean).join('\n') };
 }
