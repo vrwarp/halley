@@ -1770,7 +1770,7 @@ export function EditorPage({
                     const parsed = parseUserMessageDisplay(entry.text);
                     return (
                       <div key={`prior-${entry.id}`} className="flex flex-col items-end">
-                        <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-stone-700 px-3.5 py-2 text-xs text-white whitespace-pre-wrap">
+                        <div className="max-w-[85%] rounded-2xl rounded-tr-sm [overflow-wrap:anywhere] bg-stone-700 px-3.5 py-2 text-xs text-white whitespace-pre-wrap">
                           {parsed.body}
                         </div>
                       </div>
@@ -2584,7 +2584,7 @@ export function EditorPage({
                     const parsed = parseUserMessageDisplay(entry.text);
                     return (
                       <div key={`m-prior-${entry.id}`} className="flex flex-col items-end">
-                        <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-stone-700 px-3.5 py-2 text-xs text-white whitespace-pre-wrap">
+                        <div className="max-w-[85%] rounded-2xl rounded-tr-sm [overflow-wrap:anywhere] bg-stone-700 px-3.5 py-2 text-xs text-white whitespace-pre-wrap">
                           {parsed.body}
                         </div>
                       </div>
@@ -2717,7 +2717,7 @@ export function EditorPage({
                           onOpenImage={setLightboxImage}
                         />
                       )}
-                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-stone-900 px-3.5 py-2.5 text-sm text-white whitespace-pre-wrap">
+                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm [overflow-wrap:anywhere] bg-stone-900 px-3.5 py-2.5 text-sm text-white whitespace-pre-wrap">
                         {parsed.body}
                       </div>
                     </div>

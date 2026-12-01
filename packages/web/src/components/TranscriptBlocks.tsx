@@ -341,7 +341,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
                   onOpenImage={onOpenImage}
                 />
               )}
-              <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-stone-900 px-3.5 py-2 text-sm text-white">
+              <div className="max-w-[85%] rounded-2xl rounded-tr-sm [overflow-wrap:anywhere] bg-stone-900 px-3.5 py-2 text-sm text-white">
                 <p className="whitespace-pre-wrap">{parsed.body}</p>
               </div>
             </div>

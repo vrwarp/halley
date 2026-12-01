@@ -364,7 +364,7 @@ export function MobileChatCard({
           <>
             {displayedUserText && (
               <div className="flex justify-end">
-                <div className="max-w-[88%] rounded-2xl rounded-tr-sm bg-stone-900 px-3 py-1.5 text-xs leading-relaxed text-white">
+                <div className="max-w-[88%] rounded-2xl rounded-tr-sm [overflow-wrap:anywhere] bg-stone-900 px-3 py-1.5 text-xs leading-relaxed text-white">
                   <p className="line-clamp-3 whitespace-pre-wrap break-words">
                     {displayedUserText}
                   </p>
