@@ -1,4 +1,4 @@
-import type { PageRequestMetadata, TranscriptEntryDto } from '@halley/shared';
+import type { PageRequestMetadata, PageVisibility, TranscriptEntryDto } from '@halley/shared';
 import { AlertCircle, Check, ChevronDown } from 'lucide-react';
 import { memo } from 'react';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
@@ -56,7 +56,7 @@ export function formatStepTarget(
   }
 
   // Non-technical friendly names for Astro pages, images, and routes
-  if (toolName === 'screenshot_page' || toolName === 'create_page') {
+  if (toolName === 'screenshot_page' || toolName === 'create_page' || toolName === 'set_page_visibility') {
     const cleanRoute = target.replace(/^\/+|\/+$/g, '');
     return cleanRoute ? `${humanizeSlug(cleanRoute.split('/').pop() || cleanRoute)} page` : 'Homepage';
   }
@@ -96,6 +96,8 @@ export function formatStepVerb(toolName?: string): string {
       return 'Updated';
     case 'create_page':
       return 'Created';
+    case 'set_page_visibility':
+      return 'Updated';
     case 'bash':
       return 'Ran';
     case 'process_image':
@@ -197,7 +199,7 @@ interface DesktopTranscriptBlocksProps {
   expandedTool: string | null;
   setExpandedTool: (id: string | null) => void;
   pageRequestsMap: Record<string, PageRequestMetadata>;
-  liveUnlistedByRoute: Map<string, boolean>;
+  liveVisibilityByRoute: Map<string, PageVisibility>;
   knownRoutes: Set<string>;
   persona: 'non-technical' | 'developer';
   canEdit: boolean;
@@ -219,7 +221,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
   expandedTool,
   setExpandedTool,
   pageRequestsMap,
-  liveUnlistedByRoute,
+  liveVisibilityByRoute,
   knownRoutes,
   persona,
   canEdit,
@@ -309,7 +311,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
               <NewPageCard
                 key={entry.id}
                 pageRequest={livePr}
-                liveUnlisted={liveUnlistedByRoute.get(livePr.route)}
+                liveVisibility={liveVisibilityByRoute.get(livePr.route)}
                 persona={persona}
                 canEdit={canEdit}
                 spendCapped={spendCapped}
@@ -345,7 +347,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
               <NewPageCard
                 key={entry.id}
                 pageRequest={livePr}
-                liveUnlisted={liveUnlistedByRoute.get(livePr.route)}
+                liveVisibility={liveVisibilityByRoute.get(livePr.route)}
                 persona={persona}
                 canEdit={canEdit}
                 spendCapped={spendCapped}
@@ -419,6 +421,8 @@ export function friendlyToolLabel(name?: string): string {
       return 'Updated file';
     case 'create_page':
       return 'Created starter page';
+    case 'set_page_visibility':
+      return 'Changed page visibility';
     case 'bash':
       return 'Ran command';
     case 'process_image':

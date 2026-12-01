@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from '@astrojs/compiler';
 import { ignoreMissingPath } from './diagnostics.js';
-import type { PageSectionOptionDto, SiteRouteEntryDto } from '@halley/shared';
+import type { PageSectionOptionDto, PageVisibility, SiteRouteEntryDto } from '@halley/shared';
 
 export type SiteRouteEntry = SiteRouteEntryDto;
 
@@ -55,6 +55,7 @@ function hasNoindexInAst(node: AstNode): boolean {
   return false;
 }
 
+/** True when the page is hidden from search (noindex): `unlisted` and `hidden` pages alike. */
 export async function isPageSourceUnlisted(src: string, ext: string): Promise<boolean> {
   if (ext === '.astro') {
     // Fast-path: hasNoindexInAst only matches an `indexable` attribute or `noindex` meta content.
@@ -78,6 +79,28 @@ export async function isPageSourceUnlisted(src: string, ext: string): Promise<bo
     return /\bindexable\s*:\s*false\b|\bnoindex\s*:\s*true\b/i.test(fm[1]!);
   }
   return false;
+}
+
+/** Matches the leading `---` frontmatter fence of an Astro, Markdown or MDX page (body in group 1). */
+export const LEADING_FRONTMATTER_RE = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*$/m;
+
+const UNLISTED_MARKER_RE = /^[ \t]*(?:\/\/|#)[ \t]*halley:visibility[ \t]+unlisted\b/m;
+
+/**
+ * True when the page's frontmatter carries the `halley:visibility unlisted` comment, which is what
+ * separates an `unlisted` page (noindex, menu links allowed) from a `hidden` one (noindex, no menu
+ * links). A noindex page without the marker is `hidden`, so pages that predate the marker keep the
+ * stricter behaviour they were created with.
+ */
+export function hasUnlistedMarker(src: string): boolean {
+  const fm = src.match(LEADING_FRONTMATTER_RE);
+  return fm ? UNLISTED_MARKER_RE.test(fm[1]!) : false;
+}
+
+/** Reads a page's three-state visibility from its source. */
+export async function getPageSourceVisibility(src: string, ext: string): Promise<PageVisibility> {
+  if (!(await isPageSourceUnlisted(src, ext))) return 'public';
+  return hasUnlistedMarker(src) ? 'unlisted' : 'hidden';
 }
 
 function sectionFromRoute(route: string, isIndexFile: boolean): string {
@@ -194,12 +217,12 @@ async function walkPages(
       continue;
     }
 
-    let unlisted = false;
+    let visibility: PageVisibility = 'public';
     let mtimeMs: number | undefined;
     let pageTitle = humanizeRouteSlug(route);
     try {
       const [src, stat] = await Promise.all([fs.readFile(full, 'utf8'), fs.stat(full)]);
-      unlisted = await isPageSourceUnlisted(src, ext);
+      visibility = await getPageSourceVisibility(src, ext);
       mtimeMs = stat.mtimeMs;
       pageTitle = extractPageTitle(src, ext, route);
     } catch (err) {
@@ -212,7 +235,8 @@ async function walkPages(
       label: `${pageTitle} (${route})`,
       file: fileRel,
       section: sectionFromRoute(route, isIndexFile),
-      unlisted,
+      visibility,
+      unlisted: visibility !== 'public',
       mtimeMs,
     });
   }

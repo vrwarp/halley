@@ -5,11 +5,12 @@ import type {
   SiteRouteEntryDto,
   SpendStatusDto,
 } from '@halley/shared';
+import type { PageVisibility } from '@halley/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { backoffDelayMs, errorMessage, useStableCallback } from '../lib/retry.js';
 
-export type MetaRoutes = Array<{ route: string; label: string; unlisted?: boolean }> | null;
+export type MetaRoutes = Array<{ route: string; label: string; visibility?: PageVisibility; unlisted?: boolean }> | null;
 
 export interface UseSessionMetaOptions {
   sessionId: string;

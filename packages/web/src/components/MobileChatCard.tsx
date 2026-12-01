@@ -7,6 +7,7 @@ import type {
   TranscriptEntryDto,
 } from '@halley/shared';
 import { elementKey, friendlyElementKind } from '@halley/shared';
+import type { PageVisibility } from '@halley/shared';
 import {
   AlertCircle,
   AlertTriangle,
@@ -82,7 +83,7 @@ interface Props {
   onNavigateRouteAndClose: (route: string) => void;
   onRetryPageRequest?: (pageRequestId: string) => Promise<void>;
   onDeletePageRequest?: (route: string) => Promise<void>;
-  liveUnlistedByRoute?: Map<string, boolean>;
+  liveVisibilityByRoute?: Map<string, PageVisibility>;
   pageRequestsMap?: Record<string, import('@halley/shared').PageRequestMetadata>;
   onShowHistory: () => void;
   onClose: () => void;
@@ -138,7 +139,7 @@ export function MobileChatCard({
   onNavigateRouteAndClose,
   onRetryPageRequest,
   onDeletePageRequest,
-  liveUnlistedByRoute,
+  liveVisibilityByRoute,
   pageRequestsMap,
   onShowHistory,
   onClose,
@@ -424,7 +425,7 @@ export function MobileChatCard({
             {liveTurnPageRequest && onRetryPageRequest && onDeletePageRequest && (
               <NewPageCard
                 pageRequest={liveTurnPageRequest}
-                liveUnlisted={liveUnlistedByRoute?.get(liveTurnPageRequest.route)}
+                liveVisibility={liveVisibilityByRoute?.get(liveTurnPageRequest.route)}
                 persona={persona}
                 canEdit={canEdit}
                 spendCapped={spend.capped}

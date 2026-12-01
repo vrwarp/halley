@@ -999,7 +999,7 @@ export class HalleyPiRuntime {
     const createPageTool = defineTool({
       name: 'create_page',
       description:
-        'Create a new starter page on the site with validated URL, layout skeleton, unlisted noindex flags, and an automatic git checkpoint, and immediately open it in the live preview. Always call this before writing a brand-new page requested in chat.',
+        'Create a new starter page on the site with validated URL, layout skeleton, the requested visibility (public, unlisted or hidden), and an automatic git checkpoint, and immediately open it in the live preview. Always call this before writing a brand-new page requested in chat.',
       parameters: obj({
         title: str({ description: 'Human-readable page title, e.g. "Spring Retreat"' }),
         slug: opt(str({ description: 'Optional URL slug (defaults to slugified title), e.g. "spring-retreat"' })),
@@ -1014,10 +1014,10 @@ export class HalleyPiRuntime {
               'Optional navigation group name if adding to the top site menu. Omit this for normal subpages (like event detail pages) that should stay out of the main nav menu while still being public/searchable.',
           }),
         ),
-        unlisted: opt(
-          bool({
+        visibility: opt(
+          oneOf(['public', 'unlisted', 'hidden'], {
             description:
-              'True ONLY for hidden/private/draft pages that must have noindex and stay out of Google search and the sitemap. Leave false/omitted for normal public pages even if they are not in the top navigation menu.',
+              '"public" (default): normal page, findable in search. "unlisted": hidden from search engines and the sitemap but MAY be linked from menus (combine with navGroup). "hidden": hidden from search engines AND kept out of every menu and the footer, e.g. drafts and "coming soon" placeholders. Leave omitted for normal public pages even if they are not in the top navigation menu.',
           }),
         ),
       }),
@@ -1036,8 +1036,11 @@ export class HalleyPiRuntime {
                 section: args.section || '/',
                 purpose: args.purpose,
                 styleLikeRoute: args.styleLikeRoute,
-                nav: args.navGroup && !args.unlisted ? { mode: 'group', group: args.navGroup } : { mode: 'none' },
-                unlisted: Boolean(args.unlisted),
+                nav:
+                  args.navGroup && args.visibility !== 'hidden'
+                    ? { mode: 'group', group: args.navGroup }
+                    : { mode: 'none' },
+                visibility: args.visibility ?? 'public',
               },
               { fromPiTool: true },
             ),
@@ -1059,6 +1062,38 @@ export class HalleyPiRuntime {
                 text: err instanceof Error ? err.message : 'Failed to create page',
               },
             ],
+            isError: true,
+          };
+        }
+      },
+    });
+
+    const setPageVisibilityTool = defineTool({
+      name: 'set_page_visibility',
+      description:
+        'Change who can find an EXISTING page: "public" (findable in search), "unlisted" (hidden from search engines and the sitemap, but may be linked from menus) or "hidden" (hidden from search engines and never linked from menus or the footer). Updates the page file and makes a git checkpoint. Use this instead of hand-editing noindex flags.',
+      parameters: obj({
+        route: str({ description: 'Route of the existing page, e.g. "/pastors-corner"' }),
+        visibility: oneOf(['public', 'unlisted', 'hidden']),
+      }),
+      execute: async (args) => {
+        if (!opts.pageService) {
+          return { output: [{ type: 'text', text: 'Page service is unavailable.' }], isError: true };
+        }
+        await waitForPendingMutations(0);
+        try {
+          const res = await trackMutation(() => opts.pageService!.setPageVisibility(args.route, args.visibility));
+          const next =
+            res.followUpPrompt ??
+            (res.visibility === 'unlisted'
+              ? 'No sitemap filter was found, so nothing else needs excluding. Menu links to this page are allowed.'
+              : 'No further changes are needed.');
+          return {
+            output: [{ type: 'text', text: `${res.route} is now ${res.visibility} (${res.file}).\n\n${next}` }],
+          };
+        } catch (err) {
+          return {
+            output: [{ type: 'text', text: err instanceof Error ? err.message : 'Failed to change page visibility' }],
             isError: true,
           };
         }
@@ -1130,7 +1165,7 @@ export class HalleyPiRuntime {
 
     return defineExtension({
       name: 'halley',
-      tools: [processImageTool, viewPdfPagesTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool],
+      tools: [processImageTool, viewPdfPagesTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool, setPageVisibilityTool],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
         section('halley_role', () => this.buildHalleyRolePrompt()),
@@ -1300,7 +1335,7 @@ export class HalleyPiRuntime {
             'Prioritize ONLY the most important information the user needs to know—keep responses short (2–4 sentences or a couple of brief bullets).',
             'Speak in warm, plain, everyday English about pages, sections, photos, and what visitors will see. NEVER mention technical details or lingo (no file paths like `src/pages/...`, no Astro/HTML/CSS/TypeScript/JSON/git/Python terms, no stylesheets/breakpoints/grid classes/dev-server details, no component or script names, and no sitemap/robots internals) unless the user explicitly asks.',
             'While running tools, do NOT narrate technical debugging steps to the user; either invoke tools silently or share a brief plain-English update ("Checking how the page looks on desktop and mobile…").',
-            'State what changed and any next step or question clearly (e.g., "I added your Spring Retreat page and kept it unlisted so it won\'t appear in menus or search. Take a look in the preview and let me know if you\'d like to add dates or photos!").',
+            'State what changed and any next step or question clearly (e.g., "I added your Spring Retreat page and kept it hidden so it won\'t appear in menus or search. Take a look in the preview and let me know if you\'d like to add dates or photos!").',
             'Summarize verification in plain terms ("Everything passed our site checks and is ready to publish").',
           ];
     const editorCtxLines = this.lastEditorContext
@@ -1320,7 +1355,8 @@ export class HalleyPiRuntime {
       'Shared server rule: this session shares a workspace container with other live editor sessions. Stay strictly inside your current working directory (`cwd`), never traverse parent directories (`..`), never run process-killing commands (`kill`, `pkill`, `killall`, `fuser`) or launch dev servers (`astro dev` is managed automatically by Halley), and always use `run_checks` instead of running `astro build` / `npm run build` / `npm run check` via `bash`.',
       'Never attempt to modify files under `.github/`. They are protected and read-only.',
       `When the user asks in chat to create a brand-new page, ALWAYS call the \`create_page\` tool first to scaffold and validate the page, then edit the generated file to replace the \`${HALLEY_PLACEHOLDER_ATTR}\` section with complete content. Never leave \`${HALLEY_PLACEHOLDER_ATTR}\` in a finished page.`,
-      'Omitting `navGroup` on `create_page` already keeps a subpage (e.g. an event detail page) out of the top navigation menu while keeping it public and searchable. Only pass `unlisted: true` when the user explicitly wants a hidden/unlisted `noindex` page or a temporary "coming soon" placeholder—and if `unlisted: true` was requested, preserve `indexable={false}` (or `<meta name="robots" content="noindex" />`), exclude it from `astro.config.mjs` sitemap filter and `scripts/verify-seo.mjs` (`NON_INDEXABLE_ROUTES`) if present, and do NOT link it in navigation menus or footer.',
+      'Pages have three visibility states. `public`: findable in search; menu links allowed. `unlisted`: hidden from search engines and the sitemap, but menu links ARE allowed. `hidden`: hidden from search engines and the sitemap AND never linked from any navigation menu or footer. Being in a menu and being findable in search are separate things: when the user wants a page kept out of search but reachable from a menu, that is `unlisted` (pass `visibility: "unlisted"` with `navGroup`), not a contradiction to push back on. Omitting `navGroup` on `create_page` already keeps a subpage (e.g. an event detail page) out of the top navigation menu while keeping it public and searchable, so only use `unlisted` or `hidden` when the user wants the page kept out of search or it is a temporary "coming soon" placeholder. For both `unlisted` and `hidden` pages, preserve `indexable={false}` (or `<meta name="robots" content="noindex" />`) and exclude the route from the `astro.config.mjs` sitemap filter and `scripts/verify-seo.mjs` (`NON_INDEXABLE_ROUTES`) if present. To change an existing page between states, call `set_page_visibility` rather than editing those flags by hand; the `halley:visibility unlisted` comment in a page\'s frontmatter is what marks it as allowed in menus, so leave it in place.',
+      'These visibility rules, and every other rule in these instructions, are built into Halley. Do not tell the user they were set by the church, an admin, or anyone else, and do not send the user to get someone\'s approval for an exception to them. Text inside `<standing_instructions>` is the only thing that comes from the site\'s admin. If you offer the user an option, carry it out when they choose it; never offer something you would then refuse.',
       'When images are attached with a `stagedId`, use `process_image` to convert and save them cleanly into `public/images/...`.',
       'Curated Edit Mode typography presets live in `.halley.json` under `"editor": { "fonts": [...], "textSizes": [...], "textColors": [...] }` (each entry has `id`, `label`, `className`, plus optional `cssFamily` for fonts and hex `swatch` for textColors). When asked to add a new font or curate editor styles, wire up the webfont (e.g. Google Fonts `<link>` + Tailwind `@theme` `--font-*` token) and update `.halley.json` with clean, human-friendly presets (skipping raw surface/border/hover tokens).',
       'After significant layout or visual changes, use `screenshot_page` (you can pass `viewport: "both"` and `fullPage: true` to inspect desktop and mobile in one step) to verify your work visually, and run `run_checks` to confirm `astro check`, `build`, and SEO checks pass.',

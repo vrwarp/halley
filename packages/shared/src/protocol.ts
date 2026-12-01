@@ -832,6 +832,38 @@ export const PageRequestStatusSchema = z.enum([
 ]);
 export type PageRequestStatus = z.infer<typeof PageRequestStatusSchema>;
 
+/**
+ * Who can find a page:
+ * - `public`: indexed by search engines; may be linked from menus.
+ * - `unlisted`: hidden from search engines and the sitemap, but may still be linked from menus.
+ * - `hidden`: hidden from search engines and the sitemap, and never linked from menus or the footer
+ *   (reachable only by its direct link or a link written into another page's content).
+ */
+export const PageVisibilitySchema = z.enum(['public', 'unlisted', 'hidden']);
+export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
+
+/** True when search engines must not index the page (`unlisted` and `hidden`). */
+export function isHiddenFromSearch(visibility: PageVisibility): boolean {
+  return visibility !== 'public';
+}
+
+/** True when the page may be linked from navigation menus or the footer (`public` and `unlisted`). */
+export function allowsMenuLink(visibility: PageVisibility): boolean {
+  return visibility !== 'hidden';
+}
+
+/**
+ * Resolves the visibility of a record that may predate the three-state model. The legacy
+ * `unlisted: true` flag meant "noindex and out of every menu", which is today's `hidden`.
+ */
+export function resolvePageVisibility(input: {
+  visibility?: PageVisibility | null;
+  unlisted?: boolean | null;
+}): PageVisibility {
+  if (input.visibility) return input.visibility;
+  return input.unlisted ? 'hidden' : 'public';
+}
+
 export const CreatePageRequestSchema = z.object({
   title: z.string().trim().min(1, 'Page title is required').max(160),
   slug: z.string().trim().min(1, 'URL slug is required').max(160),
@@ -839,6 +871,9 @@ export const CreatePageRequestSchema = z.object({
   purpose: z.string().max(4000).optional(),
   styleLikeRoute: z.string().optional(),
   nav: PageNavPlacementSchema.default({ mode: 'none' }),
+  /** Takes precedence over the legacy `unlisted` flag when both are sent. */
+  visibility: PageVisibilitySchema.optional(),
+  /** Legacy two-state flag: `true` is read as `visibility: 'hidden'`. */
   unlisted: z.boolean().default(false),
   attachment: StagedAttachmentSchema.optional(),
   editorContext: EditorContextSchema.optional(),
@@ -854,6 +889,9 @@ export const PageRequestMetadataSchema = z.object({
   purpose: z.string().optional(),
   styleLikeRoute: z.string().optional(),
   nav: PageNavPlacementSchema,
+  /** Absent on records stored before the three-state model; see `resolvePageVisibility`. */
+  visibility: PageVisibilitySchema.optional(),
+  /** True whenever the page is hidden from search (`unlisted` or `hidden`). */
   unlisted: z.boolean(),
   attachment: StagedAttachmentSchema.optional(),
   status: PageRequestStatusSchema,
@@ -868,6 +906,8 @@ export interface SiteRouteEntryDto {
   label: string;
   file?: string;
   section?: string;
+  visibility?: PageVisibility;
+  /** True whenever the page is hidden from search (`unlisted` or `hidden`). */
   unlisted?: boolean;
   mtimeMs?: number;
 }

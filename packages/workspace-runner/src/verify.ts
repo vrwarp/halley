@@ -607,15 +607,17 @@ export async function runUnlistedIntegrityCheck(
   const issues: string[] = [];
 
   const routes = await discoverSiteRoutes(repoRoot);
+  // Both `unlisted` and `hidden` pages are noindex; only `hidden` ones are barred from menus.
   const unlisted = routes.filter((r) => r.unlisted);
+  const hiddenCount = unlisted.filter((r) => r.visibility !== 'unlisted').length;
 
   if (unlisted.length === 0) {
     return {
-      name: 'Unlisted page integrity',
+      name: 'Unlisted & hidden page integrity',
       command: 'halley-unlisted-integrity',
       passed: true,
       durationMs: Date.now() - start,
-      output: 'No unlisted pages to verify.',
+      output: 'No unlisted or hidden pages to verify.',
     };
   }
 
@@ -624,7 +626,7 @@ export async function runUnlistedIntegrityCheck(
 
   if (!distExists) {
     return {
-      name: 'Unlisted page integrity',
+      name: 'Unlisted & hidden page integrity',
       command: 'halley-unlisted-integrity',
       passed: true,
       durationMs: Date.now() - start,
@@ -695,29 +697,31 @@ export async function runUnlistedIntegrityCheck(
 
     for (const sm of sitemapContents) {
       if (routePattern.test(sm.text)) {
-        issues.push(`${page.route}: unlisted page still appears in dist/${sm.name}`);
+        issues.push(`${page.route}: ${page.visibility ?? 'hidden'} page still appears in dist/${sm.name}`);
       }
     }
 
-    if (chromeHtml) {
+    if (chromeHtml && page.visibility !== 'unlisted') {
       const hrefRe = new RegExp(
         `href=["'](?:https?:\\/\\/[^"']*)?${fullRoutePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/?["']`,
         'i',
       );
       if (hrefRe.test(chromeHtml)) {
-        issues.push(`${page.route}: unlisted page is linked from the site header/nav/footer`);
+        issues.push(
+          `${page.route}: hidden page is linked from the site header/nav/footer — remove the link, or call set_page_visibility with "unlisted" if the user wants it in a menu while staying out of search`,
+        );
       }
     }
   }
 
   return {
-    name: 'Unlisted page integrity',
+    name: 'Unlisted & hidden page integrity',
     command: 'halley-unlisted-integrity',
     passed: issues.length === 0,
     durationMs: Date.now() - start,
     output:
       issues.length === 0
-        ? `Verified ${unlisted.length} unlisted page(s): noindex present, excluded from sitemaps and navigation.`
+        ? `Verified ${unlisted.length} page(s) hidden from search: noindex present and excluded from sitemaps; ${hiddenCount} hidden page(s) also kept out of navigation.`
         : issues.join('\n'),
   };
 }

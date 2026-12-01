@@ -6,15 +6,16 @@ import {
   discoverSiteStructure,
   extractNavGroupsFromHtml,
   generatePageSkeleton,
-  isPageSourceUnlisted,
+  getPageSourceVisibility,
   rewriteRelativeImportsInAstroSource,
-  toggleMarkdownUnlistedInSource,
-  togglePageUnlistedInSource,
+  setPageVisibilityInSource,
+  setUnlistedMarkerInSource,
   type AsyncFileLock,
 } from '@halley/astro-dev-edit';
 import {
   CreatePageRequestSchema,
   HALLEY_PLACEHOLDER_ATTR,
+  resolvePageVisibility,
   validateNewPageRoute,
   type ChatServerMessage,
   type CheckpointInfo,
@@ -23,6 +24,7 @@ import {
   type PageCreationOptionsDto,
   type PageRequestMetadata,
   type PageRequestStatus,
+  type PageVisibility,
 } from '@halley/shared';
 import { detectAstroBase } from './astro-manager.js';
 import { pathExists, readdirEntriesOrEmpty, writeFileAtomic } from './fs-util.js';
@@ -126,7 +128,7 @@ export class PageCreationService {
   /**
    * Reconciles stored PageRequestMetadata against the actual files on disk:
    * - Removes entries whose page file was deleted (e.g. via Undo or Revert-file).
-   * - Re-computes `unlisted` from the actual file source so cards never disagree with the toolbar.
+   * - Re-computes the visibility from the actual file source so cards never disagree with the toolbar.
    * - When `reconcileInterrupted` is true (e.g. after runner restart/sleep), resolves any stuck
    *   in-progress spinner (`created`/`queued`/`writing`/`photo`/`menu`) to `done` or `failed`.
    */
@@ -157,9 +159,13 @@ export class PageCreationService {
       }
 
       const ext = path.extname(pr.file);
-      const actualUnlisted = await orDefault(isPageSourceUnlisted(src, ext), pr.unlisted, 'pages: parse unlisted flag', {
-        fields: { file: pr.file },
-      });
+      const storedVisibility = resolvePageVisibility(pr);
+      const actualVisibility = await orDefault(
+        getPageSourceVisibility(src, ext),
+        storedVisibility,
+        'pages: parse page visibility',
+        { fields: { file: pr.file } },
+      );
       let nextStatus = pr.status;
       let nextError = pr.error;
 
@@ -173,10 +179,11 @@ export class PageCreationService {
         }
       }
 
-      if (actualUnlisted !== pr.unlisted || nextStatus !== pr.status || nextError !== pr.error) {
+      if (actualVisibility !== pr.visibility || nextStatus !== pr.status || nextError !== pr.error) {
         this.pageRequests.set(id, {
           ...pr,
-          unlisted: actualUnlisted,
+          visibility: actualVisibility,
+          unlisted: actualVisibility !== 'public',
           status: nextStatus,
           error: nextError,
         });
@@ -203,11 +210,11 @@ export class PageCreationService {
   ): Promise<PageRequestMetadata | undefined> {
     const existing = this.pageRequests.get(pageRequestId);
     if (!existing) return undefined;
-    let nextUnlisted = existing.unlisted;
+    let nextVisibility = resolvePageVisibility(existing);
     if (status === 'done') {
       try {
         const src = await fs.readFile(path.join(this.opts.repoRoot, existing.file), 'utf8');
-        nextUnlisted = await isPageSourceUnlisted(src, path.extname(existing.file));
+        nextVisibility = await getPageSourceVisibility(src, path.extname(existing.file));
       } catch (err) {
         // keep existing visibility flag
         ignoreCodes(err, ['ENOENT'], 'pages: read finished page to detect visibility', { file: existing.file });
@@ -215,7 +222,8 @@ export class PageCreationService {
     }
     const updated: PageRequestMetadata = {
       ...existing,
-      unlisted: nextUnlisted,
+      visibility: nextVisibility,
+      unlisted: nextVisibility !== 'public',
       status,
       error: error ?? (status === 'failed' ? existing.error : undefined),
     };
@@ -303,11 +311,18 @@ export class PageCreationService {
       );
     }
 
-    if (req.unlisted) {
+    const visibility = resolvePageVisibility(req);
+    const noindexSteps = `keep \`indexable={false}\` (or \`<meta name="robots" content="noindex" />\`), exclude \`${route}\` from the sitemap filter in \`astro.config.mjs\` if \`@astrojs/sitemap\` uses a filter, and add it to \`scripts/verify-seo.mjs\` (\`NON_INDEXABLE_ROUTES\`) if that list exists`;
+    if (visibility === 'hidden') {
       lines.push(
-        `Unlisted page requirements: keep \`indexable={false}\` (or \`<meta name="robots" content="noindex" />\`), do NOT link this page in any navigation menu or footer, and exclude \`${route}\` from the sitemap filter in \`astro.config.mjs\` if \`@astrojs/sitemap\` uses a filter.`,
+        `Hidden page requirements (hidden from search AND from menus): ${noindexSteps}. Do NOT link this page in any navigation menu or footer; it is reached only by its direct link.`,
       );
-    } else if (req.nav.mode === 'group') {
+    } else if (visibility === 'unlisted') {
+      lines.push(
+        `Unlisted page requirements (hidden from search, but allowed in menus): ${noindexSteps}. Keep the \`halley:visibility unlisted\` comment in the page's frontmatter: it is what permits a menu link to this page.`,
+      );
+    }
+    if (visibility !== 'hidden' && req.nav.mode === 'group') {
       lines.push(
         `Navigation menu: add a link to \`${route}\` titled "${req.title}" under the "${req.nav.group}" navigation group (inspect the site's navigation data/header component to follow its exact structure).`,
       );
@@ -329,8 +344,15 @@ export class PageCreationService {
     } = {},
   ): Promise<CreatePageResultDto & { instructions: string }> {
     const req = CreatePageRequestSchema.parse(rawInput);
-    const effectiveNav = req.unlisted ? ({ mode: 'none' } as const) : req.nav;
-    const normalizedReq: CreatePageRequest = { ...req, nav: effectiveNav };
+    const visibility = resolvePageVisibility(req);
+    // Only a hidden page is barred from menus; an unlisted one keeps its requested placement.
+    const effectiveNav = visibility === 'hidden' ? ({ mode: 'none' } as const) : req.nav;
+    const normalizedReq: CreatePageRequest = {
+      ...req,
+      nav: effectiveNav,
+      visibility,
+      unlisted: visibility !== 'public',
+    };
 
     const structure = await discoverSiteStructure(this.opts.repoRoot);
     const validation = validateNewPageRoute({
@@ -370,7 +392,9 @@ export class PageCreationService {
     await this.opts.fileLock.withLock(targetFileRel, async () => {
       await fs.mkdir(path.dirname(targetFileAbs), { recursive: true });
       const tmp = `${targetFileAbs}.tmp-${Date.now()}`;
-      await fs.writeFile(tmp, skeleton.content, 'utf8');
+      const content =
+        visibility === 'unlisted' ? setUnlistedMarkerInSource(skeleton.content, '.astro', true) : skeleton.content;
+      await fs.writeFile(tmp, content, 'utf8');
       await fs.rename(tmp, targetFileAbs);
     });
 
@@ -419,6 +443,7 @@ export class PageCreationService {
       purpose: normalizedReq.purpose?.trim() || undefined,
       styleLikeRoute: normalizedReq.styleLikeRoute,
       nav: effectiveNav,
+      visibility,
       unlisted: normalizedReq.unlisted,
       attachment: normalizedReq.attachment,
       status: initialStatus,
@@ -558,10 +583,11 @@ export class PageCreationService {
 
   async setPageVisibility(
     route: string,
-    unlisted: boolean,
+    visibility: PageVisibility,
   ): Promise<{
     ok: true;
     route: string;
+    visibility: PageVisibility;
     unlisted: boolean;
     file: string;
     checkpoint: CheckpointInfo | null;
@@ -569,9 +595,10 @@ export class PageCreationService {
     changedFiles: string[];
     followUpPrompt?: string;
   }> {
+    const unlisted = visibility !== 'public';
     const clean = route.startsWith('/') ? route.replace(/\/+$/, '') : `/${route.replace(/\/+$/, '')}`;
     if (!clean || clean === '/') {
-      throw new PageValidationError('Cannot mark the homepage as unlisted.', 400);
+      throw new PageValidationError('The homepage must stay public.', 400);
     }
     const found = await this.resolvePageFile(clean);
     if (!found) {
@@ -580,12 +607,7 @@ export class PageCreationService {
 
     await this.opts.fileLock.withLock(found.fileRel, async () => {
       const src = await fs.readFile(found.fileAbs, 'utf8');
-      const updated =
-        found.ext === '.astro'
-          ? await togglePageUnlistedInSource(src, found.fileAbs, unlisted)
-          : found.ext === '.md' || found.ext === '.mdx'
-            ? toggleMarkdownUnlistedInSource(src, unlisted)
-            : src;
+      const updated = await setPageVisibilityInSource(src, found.fileAbs, found.ext, visibility);
       if (updated !== src) {
         const tmp = `${found.fileAbs}.tmp-${Date.now()}`;
         await fs.writeFile(tmp, updated, 'utf8');
@@ -597,13 +619,13 @@ export class PageCreationService {
     let prUpdated = false;
     for (const [id, pr] of this.pageRequests.entries()) {
       if (pr.route === clean) {
-        this.pageRequests.set(id, { ...pr, unlisted });
+        this.pageRequests.set(id, { ...pr, visibility, unlisted });
         prUpdated = true;
       }
     }
     await this.save();
 
-    const summary = unlisted ? `Marked ${clean} as unlisted` : `Made ${clean} public`;
+    const summary = visibility === 'public' ? `Made ${clean} public` : `Marked ${clean} as ${visibility}`;
     const checkpoint = await createCheckpoint(this.opts.repoRoot, summary, this.opts.gitIdentity);
     // The page operation already succeeded; a failed change listing only affects the count shown
     const changes = await orDefault(
@@ -640,15 +662,21 @@ export class PageCreationService {
       needsFollowUp = true;
     }
 
-    const followUpPrompt = needsFollowUp
-      ? unlisted
-        ? `The page \`${clean}\` (${found.fileRel}) was just marked as unlisted (noindex is already set on the page). Please check \`astro.config.mjs\` to exclude \`${clean}\` from the sitemap filter if applicable, update \`scripts/verify-seo.mjs\` (\`NON_INDEXABLE_ROUTES\`) if present, and remove any navigation menu or footer links pointing to \`${clean}\`.`
-        : `The page \`${clean}\` (${found.fileRel}) was just made public (noindex was removed from the page). If \`astro.config.mjs\` explicitly excludes \`${clean}\` from the sitemap filter or \`scripts/verify-seo.mjs\` lists it in \`NON_INDEXABLE_ROUTES\`, please remove that exclusion.`
-      : undefined;
+    // A hidden page must lose its menu links whether or not the site has a sitemap filter.
+    const seoLists = `\`astro.config.mjs\` (sitemap filter) and \`scripts/verify-seo.mjs\` (\`NON_INDEXABLE_ROUTES\`), where present`;
+    const followUpPrompt =
+      visibility === 'hidden'
+        ? `The page \`${clean}\` (${found.fileRel}) was just marked as hidden: hidden from search engines and from menus (noindex is already set on the page). Please make sure ${seoLists}, exclude \`${clean}\`, and remove any navigation menu or footer links pointing to \`${clean}\`.`
+        : !needsFollowUp
+          ? undefined
+          : visibility === 'unlisted'
+            ? `The page \`${clean}\` (${found.fileRel}) was just marked as unlisted: hidden from search engines but still allowed in menus (noindex is already set on the page). Please make sure ${seoLists}, exclude \`${clean}\`. Leave any existing menu links to it in place.`
+            : `The page \`${clean}\` (${found.fileRel}) was just made public (noindex was removed from the page). If \`astro.config.mjs\` explicitly excludes \`${clean}\` from the sitemap filter or \`scripts/verify-seo.mjs\` lists it in \`NON_INDEXABLE_ROUTES\`, please remove that exclusion.`;
 
     return {
       ok: true,
       route: clean,
+      visibility,
       unlisted,
       file: found.fileRel,
       checkpoint,

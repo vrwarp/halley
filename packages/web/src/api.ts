@@ -24,6 +24,7 @@ import type {
   VisualDiffPageDto,
   WorkflowBranchDto,
 } from '@halley/shared';
+import type { PageVisibility } from '@halley/shared';
 
 /** Error thrown by {@link apiFetch}; carries the HTTP status (0 for network failures). */
 export class ApiError extends Error {
@@ -189,15 +190,15 @@ export const api = {
   setPageVisibility: (
     id: string,
     route: string,
-    unlisted: boolean,
+    visibility: PageVisibility,
     viewport?: 'desktop' | 'tablet' | 'mobile',
   ) =>
-    apiFetch<{ ok: boolean; route: string; unlisted: boolean; file: string }>(
+    apiFetch<{ ok: boolean; route: string; visibility: PageVisibility; unlisted: boolean; file: string }>(
       `/api/sessions/${id}/pages/visibility`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ route, unlisted, viewport }),
+        body: JSON.stringify({ route, visibility, viewport }),
       },
     ),
   renamePage: (id: string, fromRoute: string, toSection: string, toSlug: string) =>
