@@ -31,7 +31,7 @@ export interface SetupReport {
   managementScope?: { name?: string; filter?: string } | null;
   roleAssignments?: Array<Record<string, unknown>>;
   entraMailPermissions?: string[];
-  scopeTests?: { own?: boolean | null; canary?: boolean | null };
+  scopeTests?: { own?: boolean | null; canary?: boolean | null; canaryContradicted?: boolean | null };
   rejectDirectSend?: boolean | null;
   steps?: SetupReportStep[];
   error?: SetupReportStep['error'];
@@ -110,7 +110,8 @@ export function analyzeSetupReport(
   if (r.entraMailPermissions?.length) add('fail', 'Entra permissions', `Tenant-wide permissions found: ${r.entraMailPermissions.join(', ')}. Remove them; they expose every mailbox.`);
   else if (r.entraMailPermissions) add('ok', 'Entra permissions', 'No tenant-wide Mail permissions');
   if (r.scopeTests?.own === false) add('warn', 'Scope: Halley mailbox', 'Not yet allowed when the script ran. Changes can take up to 2 hours; rerun the script later.');
-  if (r.scopeTests?.canary === true) add('fail', 'Scope: canary mailbox', 'Halley could reach the canary mailbox. Do not turn email on until this is fixed.');
+  if (r.scopeTests?.canary === true && r.scopeTests.canaryContradicted) add('warn', 'Scope: canary mailbox', "Exchange's scope test contradicted the scope filter. Run Test connection: read and send on the canary must be denied (403) before you turn email on.");
+  else if (r.scopeTests?.canary === true) add('fail', 'Scope: canary mailbox', 'Halley could reach the canary mailbox. Do not turn email on until this is fixed.');
   if (r.managementScope?.filter && r.mailboxObjectId && !r.managementScope.filter.includes(r.mailboxObjectId)) {
     add('fail', 'Management scope', `The scope filter (${r.managementScope.filter}) does not target the mailbox's object id ${r.mailboxObjectId}.`);
   }

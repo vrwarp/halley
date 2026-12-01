@@ -76,6 +76,12 @@ function New-FakeTenant {
     KeyBytes = @{}
     StaleScopeTests = 0
     EmailResourceUnreliable = $false
+    # Real tenant, 2026-12: the canary tested straight after the Halley mailbox came back in scope; tested
+    # first or on its own it was out of scope. Modelled as: the call right after an in-scope answer repeats it.
+    ScopeTestEchoesPrevious = $false
+    LastScopeTestInScope = $false
+    # Exchange's test keeps reporting the canary in scope through a correct scope (contradiction)
+    ScopeTestAlwaysInScope = $false
     Calls = [System.Collections.Generic.List[string]]::new()
     Seq = 0
   }
@@ -356,6 +362,8 @@ function global:Test-ServicePrincipalAuthorization {
   $byAddress = [bool]$mbx
   if (-not $mbx) { $mbx = $global:FakeTenant.Mailboxes.Values | Where-Object { $_.Guid -eq $Resource } | Select-Object -First 1 }
   if ($global:FakeTenant.StaleScopeTests -gt 0) { $global:FakeTenant.StaleScopeTests-- }
+  $echo = $global:FakeTenant.LastScopeTestInScope
+  $anyIn = $false
   foreach ($a in ($global:FakeTenant.RoleAssignments | Where-Object { $_.RoleAssignee -eq $sp.ObjectId })) {
     $inScope = $false
     if (-not $a.CustomResourceScope) { $inScope = [bool]$mbx }
@@ -369,8 +377,11 @@ function global:Test-ServicePrincipalAuthorization {
       $filter = $global:FakeTenant.Scopes[$a.CustomResourceScope].RecipientFilter
       if ($filter -match "ExternalDirectoryObjectId -eq '([^']+)'") { $inScope = $Matches[1] -eq $mbx.ExternalDirectoryObjectId }
     }
+    if ($a.CustomResourceScope -and $mbx -and ($global:FakeTenant.ScopeTestAlwaysInScope -or ($global:FakeTenant.ScopeTestEchoesPrevious -and $echo))) { $inScope = $true }
+    $anyIn = $anyIn -or $inScope
     [pscustomobject]@{ RoleName = $a.Role; GrantedPermissions = $a.Role.Replace('Application ', ''); AllowedResourceScope = $(if ($a.CustomResourceScope) { $a.CustomResourceScope } else { 'Organization' }); ScopeType = $a.RecipientWriteScope; InScope = $inScope }
   }
+  $global:FakeTenant.LastScopeTestInScope = $anyIn
 }
 
 # --- Test helpers -----------------------------------------------------------------------------------

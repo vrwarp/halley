@@ -205,7 +205,7 @@ Describe 'setup-mail.ps1' {
   It 're-tests the scope while a change made in this run is still applying, then passes' {
     $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
     $global:FakeTenant.Scopes['Halley mailbox only'].RecipientFilter = "ExternalDirectoryObjectId -eq ''"
-    $global:FakeTenant.StaleScopeTests = 6 # two Test-ServicePrincipalAuthorization calls per attempt: attempts 1-2 see the old scope
+    $global:FakeTenant.StaleScopeTests = 5 # two calls per attempt (canary, then Halley): attempts 1-2 see the old scope
     $r = Invoke-Setup
     (Get-Step $r.Report 'Management scope').status | Should -Be 'CHANGED'
     (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'OK'
@@ -222,6 +222,38 @@ Describe 'setup-mail.ps1' {
     @($r.Report.scopeTests.filterMatches) | Should -Be @('halley@church.org')
     $r.Report.scopeTests.resources.canary | Should -Be $global:FakeTenant.Mailboxes['office@church.org'].Guid
     $r.ExitCode | Should -Be 0
+  }
+
+  It 'tests the canary before the Halley mailbox, so a repeated in-scope answer cannot leak onto it' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.ScopeTestEchoesPrevious = $true
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'OK'
+    (Get-Step $r.Report 'Scope: Halley mailbox').status | Should -Be 'OK'
+    $r.ExitCode | Should -Be 0
+  }
+
+  It 'warns, not fails, when the scope test contradicts a scope filter that covers only the Halley mailbox' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.ScopeTestAlwaysInScope = $true
+    $r = Invoke-Setup
+    $s = Get-Step $r.Report 'Scope: office@church.org'
+    $s.status | Should -Be 'WARN'
+    $s.detail | Should -Match 'Test connection'
+    $r.Report.scopeTests.canaryContradicted | Should -BeTrue
+    @($r.Report.scopeTests.firstCanaryRaw).Count | Should -Be 2
+    Should -Invoke Start-Sleep -ParameterFilter { $Seconds -eq 10 } -Times 1 -Exactly
+    $r.ExitCode | Should -Be 0
+  }
+
+  It 'still fails when another role assignment reaches the canary' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.ScopeTestAlwaysInScope = $true
+    $sp = $global:FakeTenant.ExchangeServicePrincipals[0]
+    $null = New-ManagementRoleAssignment -App $sp.AppId -Role 'Application Mail.Read'
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'FAIL'
+    $r.Report.scopeTests.canaryContradicted | Should -BeFalse
   }
 
   It 'fails when the scope filter covers more than the Halley mailbox' {
