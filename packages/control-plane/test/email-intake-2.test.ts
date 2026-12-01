@@ -41,13 +41,17 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(live.map((m) => m.to[0]!.address)).toEqual(['office@church.org']);
     expect(live[0]!.text).toContain('published by Pastor Dan');
 
-    // The pastor can edit the published draft: the reply goes straight in, as a follow-up from the live site
     await deliver('inbox', eml({ From: 'pastor@church.org', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<e2@church.org>', 'In-Reply-To': '<e1@church.org>', References: '<e1@church.org>', ...internal }, 'actually 10:45'));
     await run();
+    expect(runner.prompts).toHaveLength(1);
+    const pending = (await (await cp.app.request(`/api/sessions/${s1.id}/emails/pending`, { headers: { Cookie: users.pastor.cookie } })).json()) as { emails: Array<{ id: string }> };
+    const res = await cp.app.request(`/api/sessions/${s1.id}/emails/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: users.pastor.cookie },
+      body: JSON.stringify({ addIds: [pending.emails[0]!.id], dismissIds: [] }),
+    });
+    const { sessionId } = (await res.json()) as { sessionId: string };
     await cp.email.idle();
-    expect(runner.prompts).toHaveLength(2);
-    const sessionId = cp.db.listSessions().find((x) => x.id !== s1.id)!.id;
-    expect((await mail.sent()).some((m) => m.to[0]!.address === 'pastor@church.org' && m.inReplyTo.includes('<e2@church.org>'))).toBe(true);
     expect(sessionId).not.toBe(s1.id);
     const s2 = cp.db.getSession(sessionId)!;
     expect(s2.kind).toBe('continuation');
@@ -64,7 +68,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(cp.db.listSessions()).toHaveLength(3); // started fresh
   });
 
-  it('waiting notices are leading-edge then hourly; retention dismisses unreviewed mail after 30 days', async () => {
+  it('replies wait for review without any email; retention dismisses unreviewed mail after 30 days', async () => {
     const { cp, mail, deliver, run } = await setup();
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Picnic', 'Message-ID': '<w1@church.org>', ...internal }, 'Picnic page'));
     await run();
@@ -72,9 +76,9 @@ describe('email intake: phase 2 and 3 behaviour', () => {
       await deliver('inbox', eml({ From: `p${n}@gmail.com`, To: 'halley@church.org', Subject: 'Re: Picnic', 'Message-ID': `<w${n}@gmail.com>`, References: '<w1@church.org>', ...externalPass('gmail.com') }, `idea ${n}`));
       await run();
     }
-    const waiting = (await mail.sent()).filter((m) => m.subject.startsWith('[Halley: Waiting]'));
-    expect(waiting).toHaveLength(1);
-    expect(waiting[0]!.subject).toBe('[Halley: Waiting] 1 new email in Picnic');
+    expect(cp.email.store.listInbound({ status: ['pending_review'], limit: 10 })).toHaveLength(3);
+    await cp.email.housekeeping();
+    expect((await mail.sent()).map((m) => m.subject)).toEqual(['[Halley: Ready] Picnic']); // the one email for this session
 
     // an unknown sender's held mail, 31 days old
     await deliver('inbox', eml({ From: 'old@yahoo.com', To: 'halley@church.org', Subject: 'old', 'Message-ID': '<o1@yahoo.com>', ...externalPass('yahoo.com') }, 'old request'));

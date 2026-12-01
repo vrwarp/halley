@@ -12,7 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
-import { canSteerSession, type SessionRecord } from '../db.js';
+import type { SessionRecord } from '../db.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 import {
@@ -76,7 +76,6 @@ const STAFF_RETENTION_MS = 90 * 86_400_000;
 const OUTSIDER_RETENTION_MS = 30 * 86_400_000;
 const POLL_FAST_MS = 60_000;
 const POLL_SLOW_MS = 5 * 60_000;
-const NOTIFY_WINDOW_MS = 60 * 60_000;
 const COURTESY_HOURLY_CAP = 20;
 const MAX_ATTEMPTS = 5;
 
@@ -628,14 +627,9 @@ export class EmailService {
         if (!dry) await this.purgeContent(id);
         return;
       }
-      // A reply from someone who can edit the thread's draft (owner, staff editor, admin) is a
-      // conversation with Halley: it goes straight to the agent and the answer comes back by email.
-      // Anyone else's reply waits for Review.
-      const newestId = this.store.newestSessionInThread(root);
-      const newest = newestId ? this.ctx.db.getSession(newestId) : null;
-      const sender = verdict.kind === 'user' ? this.ctx.db.getUserById(verdict.userId) : null;
-      const direct = Boolean(newest && sender && canSteerSession(newest, sender));
-      trace.push(direct ? `reply from an editor of thread ${root.slice(0, 8)}: straight to the agent` : `pending review on thread ${root.slice(0, 8)}`);
+      // One email per session: every later email in the thread, even from the owner, waits on the
+      // session's Review chip. No email goes out about it; the conversation continues in the web app.
+      trace.push(`pending review on thread ${root.slice(0, 8)}`);
       if (dry) {
         await finish({ ...base, status: 'dry_run', root_session_id: root }, { move: false });
         return;
@@ -643,15 +637,9 @@ export class EmailService {
       if (verdict.kind === 'user' && mail.messageId) this.store.addThreadMessage(mail.messageId, root, 'in');
       this.store.touchThread(root);
       await finish({ ...base, status: 'pending_review', root_session_id: root });
-      if (direct && newest && sender) {
-        const target = await this.addToSession(newest, root, sender, [this.store.getInbound(id)!], mail);
-        this.ctx.broadcastToSession(newest.id, { type: 'session_meta_updated' });
-        if (target.id !== newest.id) this.ctx.broadcastToSession(target.id, { type: 'session_meta_updated' });
-        return;
-      }
-      if (newest) this.ctx.broadcastToSession(newest.id, { type: 'session_meta_updated' });
+      const newest = this.store.newestSessionInThread(root);
+      if (newest) this.ctx.broadcastToSession(newest, { type: 'session_meta_updated' });
       await this.maybeCourtesyReply(id, mail, verdict);
-      this.track(this.notifyPending(root));
       return;
     }
 
@@ -875,16 +863,17 @@ export class EmailService {
     for (const r of all.values()) {
       const u = r.userId ? this.ctx.db.getUserById(r.userId) : null;
       const takeOver = u && u.id !== fresh.owner_user_id && (u.isStaffEditor || u.isAdmin) ? this.link(fresh.id, '&takeover=1') : null;
-      const { subject, body } = statusEmail({
+      const { subject, body, html } = statusEmail({
         outcome,
         title: fresh.title,
         link: this.link(fresh.id),
         skipped,
         takeOverLink: takeOver,
         alsoOpen,
+        request: replyTo ? { from: replyTo.from?.name || replyTo.from?.address || '', text: splitEmailBody(replyTo.text, { subject: replyTo.subject }).request } : null,
       });
       await this.mailer
-        .send('status', r, subject, body, {
+        .send('status', r, subject, { text: body, html }, {
           rootSessionId: fresh.email_thread_root ?? fresh.id,
           sessionId: fresh.id,
           inReplyTo: replyTo?.messageId ?? null,
@@ -958,17 +947,16 @@ export class EmailService {
       this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
       return { sessionId: session.id, added: 0, dismissed: dismiss.length };
     }
-    // No status email: the reviewer added these in the web app and sees the result in the chat
-    const target = await this.addToSession(session, root, reviewer, add, null);
+    const target = await this.addToSession(session, root, reviewer, add);
     this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
     return { sessionId: target.id, added: add.length, dismissed: dismiss.length };
   }
 
   /**
    * Runs the agent on pending emails of a thread (one turn). A published session gets a follow-up from
-   * the live site; the owner stays the same. With `replyTo`, the actor gets a status email in reply to it.
+   * the live site; the owner stays the same. No status email: the person is in the web app.
    */
-  private async addToSession(session: SessionRecord, root: string, actor: UserDto, add: InboundEmailRow[], replyTo: ParsedMail | null): Promise<SessionRecord> {
+  private async addToSession(session: SessionRecord, root: string, actor: UserDto, add: InboundEmailRow[]): Promise<SessionRecord> {
     const nowIso = new Date(this.ctx.clock.now()).toISOString();
     let target = session;
     if (session.status === 'published' || session.status === 'merged') {
@@ -995,8 +983,7 @@ export class EmailService {
     const runOn = target;
     this.track(
       (async () => {
-        const { outcome, skipped } = await this.runTurn(runOn, tagged, marker, { approvedBy: this.personWithRole(actor) });
-        if (replyTo) await this.sendStatus(runOn, outcome, skipped, [{ address: actor.email, name: actor.name, userId: actor.id }], replyTo);
+        await this.runTurn(runOn, tagged, marker, { approvedBy: this.personWithRole(actor) });
       })(),
     );
     return target;
@@ -1085,36 +1072,6 @@ export class EmailService {
   // ------------------------------------------------------------------------------------------
   // Notifications, digests, retention, subscriptions
   // ------------------------------------------------------------------------------------------
-
-  /** Leading-edge "waiting" notice: the first now, the rest at most hourly. */
-  private async notifyPending(root: string, force = false): Promise<void> {
-    const newestId = this.store.newestSessionInThread(root);
-    const session = newestId ? this.ctx.db.getSession(newestId) : null;
-    if (!session) return;
-    const pending = this.store.listPendingForThread(root);
-    if (pending.length === 0) return;
-    const people = new Set([session.owner_user_id, ...(session.original_owner_user_id ? [session.original_owner_user_id] : [])]);
-    for (const userId of people) {
-      const user = this.ctx.db.getUserById(userId);
-      if (!user) continue;
-      const kind = `waiting:${root}`;
-      const last = this.store.lastNotified(userId, kind);
-      const lastMs = last ? Date.parse(last) : 0;
-      const newer = pending.some((p) => Date.parse(p.created_at) > lastMs);
-      if (!newer) continue;
-      if (!force && this.ctx.clock.now() - lastMs < NOTIFY_WINDOW_MS) continue;
-      this.store.markNotified(userId, kind);
-      await this.mailer
-        .send(
-          'waiting',
-          { address: user.email, name: user.name, userId },
-          `[Halley: Waiting] ${pending.length} new email${pending.length === 1 ? '' : 's'} in ${session.title}`,
-          `${pending.length} new email${pending.length === 1 ? '' : 's'} arrived in the "${session.title}" thread. Nothing has changed yet: open the session and tap Review to add them.\n\nReview in Halley: ${this.link(session.id, '&review=1')}`,
-          { rootSessionId: null, sessionId: session.id },
-        )
-        .catch((err) => ignore(err, 'email: waiting notice failed'));
-    }
-  }
 
   // --- scheduled follow-ups (e.g. "take the snow-day banner down on Thursday") ---------------
   listFollowUps(sessionId: string): Array<{ id: string; runAt: string; instruction: string; status: string; resultSessionId: string | null; createdBy: string | null }> {
@@ -1206,9 +1163,6 @@ export class EmailService {
         this.webhookError = (err as Error).message;
         ignore(err, 'email: subscription maintenance failed');
       });
-      // Batched "waiting" notices for threads that collected more mail during the hour
-      const roots = new Set(this.store.listInbound({ status: ['pending_review'], limit: 500 }).map((r) => r.root_session_id).filter(Boolean) as string[]);
-      for (const root of roots) await this.notifyPending(root);
       await this.scanNowLive().catch((err) => ignore(err, 'email: now-live scan failed'));
       await this.dailyJobs(driver).catch((err) => ignore(err, 'email: daily jobs failed'));
     }
