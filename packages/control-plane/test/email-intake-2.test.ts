@@ -78,7 +78,8 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     }
     expect(cp.email.store.listInbound({ status: ['pending_review'], limit: 10 })).toHaveLength(3);
     await cp.email.housekeeping();
-    expect((await mail.sent()).map((m) => m.subject)).toEqual(['[Halley: Ready] Picnic']); // the one email for this session
+    // The one email for this session; the daily digest (sent if housekeeping runs after digestHourUtc) is not about it
+    expect((await mail.sent()).map((m) => m.subject).filter((s) => !s.startsWith('[Halley: Digest]'))).toEqual(['[Halley: Ready] Picnic']);
 
     // an unknown sender's held mail, 31 days old
     await deliver('inbox', eml({ From: 'old@yahoo.com', To: 'halley@church.org', Subject: 'old', 'Message-ID': '<o1@yahoo.com>', ...externalPass('yahoo.com') }, 'old request'));
