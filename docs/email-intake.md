@@ -118,7 +118,8 @@ pages as images; the agent can open more pages, or a page's text layer, with `vi
 Word documents (`.docx`, also `.docm` and `.dotx`, by email, chat upload or Google Drive) are
 converted to semantic HTML in the workspace with mammoth. Headings, lists, tables (merged cells
 kept), links, footnotes and text boxes survive; Word's layout and fonts don't (send a PDF when the
-design matters). The agent sees a 4,000-character preview plus the full `.html` file to read;
+design matters). "Fake headings" (a short paragraph, all bold, set larger by hand instead of with
+Word's heading styles) become `<h1>`-`<h3>`; bold text in tables and bold sentences are left as they are. The agent sees a 4,000-character preview plus the full `.html` file to read;
 images are staged (`<img data-staged-id>`, the first three attached) for `process_image`. Links are
 limited to http(s), mailto, tel and `#`. Files over 25 MB, zips that would unpack to more than
 150 MB, and conversions over 30 s are refused. Older formats (`.doc`, `.odt`, `.rtf`, `.pages`) are

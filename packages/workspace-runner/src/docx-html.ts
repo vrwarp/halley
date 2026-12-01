@@ -90,11 +90,74 @@ export function tidyDocxHtml(html: string): string {
       // A table cell holding a single paragraph doesn't need the <p>
       .replace(/<(td|th)((?:\s[^>]*)?)><p>((?:(?!<\/?p>).)*)<\/p><\/\1>/g, '<$1$2>$3</$1>')
       // One block per line
-      .replace(/<(ul|ol|table)>/g, '<$1>\n')
-      .replace(/(<\/(?:p|h[1-6]|li|tr|table|ul|ol|blockquote)>)/g, '$1\n')
+      .replace(/<(ul|ol|table|thead|tbody)>/g, '<$1>\n')
+      .replace(/(<\/(?:p|h[1-6]|li|tr|table|thead|tbody|ul|ol|blockquote)>)/g, '$1\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
   );
+}
+
+/** Mammoth's document model, as much of it as the heading rule reads (plain objects, see mammoth/lib/documents.js). */
+interface MammothElement {
+  type: string;
+  children?: MammothElement[];
+  value?: string;
+  styleId?: string | null;
+  styleName?: string | null;
+  numbering?: unknown;
+  alignment?: string | null;
+  isBold?: boolean;
+  fontSize?: number | null;
+}
+
+function textOf(el: MammothElement): string {
+  if (el.type === 'text') return el.value ?? '';
+  return (el.children ?? []).map(textOf).join('');
+}
+
+function runsOf(el: MammothElement): MammothElement[] {
+  if (el.type === 'run') return [el];
+  return (el.children ?? []).flatMap(runsOf);
+}
+
+function unbold(el: MammothElement): MammothElement {
+  const out: MammothElement = { ...el, ...(el.type === 'run' ? { isBold: false } : {}) };
+  if (el.children) out.children = el.children.map(unbold);
+  return out;
+}
+
+/**
+ * "Fake headings": a short paragraph on its own, all bold and set larger by hand instead of with
+ * Word's heading styles (very common in bulletins). Returns the heading level, or null.
+ *   centred and 20 pt or more -> 1; 14 pt or more -> 2; bold at body size, a few words -> 3.
+ * Paragraphs with a style other than Normal, list items and anything in a table are left alone.
+ */
+export function fakeHeadingLevel(p: MammothElement): 1 | 2 | 3 | null {
+  if (p.numbering) return null;
+  if (p.styleName && !/^(normal|default paragraph style|body text)$/i.test(p.styleName)) return null;
+  const text = textOf(p).replace(/\s+/g, ' ').trim();
+  if (!text || text.length > 80) return null;
+  const words = text.split(' ').length;
+  if (words > 12 || /[.,;!?]$/.test(text)) return null;
+  const runs = runsOf(p).filter((r) => textOf(r).trim());
+  if (!runs.length || !runs.every((r) => r.isBold)) return null;
+  const size = Math.max(0, ...runs.map((r) => r.fontSize ?? 0));
+  if (size >= 20 && p.alignment === 'center') return 1;
+  if (size >= 14) return 2;
+  if (words <= 6 && (size === 0 || size >= 11)) return 3;
+  return null;
+}
+
+/** Turns fake headings into real ones (outside tables), so the HTML has <h1>-<h3> for them. */
+export function promoteFakeHeadings(el: MammothElement, inTable = false): MammothElement {
+  if (el.type === 'paragraph' && !inTable) {
+    const level = fakeHeadingLevel(el);
+    if (level) return { ...unbold(el), styleId: `Heading${level}`, styleName: `Heading ${level}` };
+    return el;
+  }
+  if (!el.children) return el;
+  const nowInTable = inTable || el.type === 'table';
+  return { ...el, children: el.children.map((c) => promoteFakeHeadings(c, nowInTable)) };
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -119,6 +182,7 @@ export async function convertDocx(buf: Buffer): Promise<DocxConversion> {
       { buffer: buf },
       {
         externalFileAccess: false,
+        transformDocument: (doc: MammothElement) => promoteFakeHeadings(doc),
         convertImage: mammoth.images.imgElement(async (image) => {
           // altText exists at runtime (mammoth docs) but is missing from its typings
           const alt = ((image as { altText?: string }).altText ?? '').trim();

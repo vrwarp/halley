@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import os from 'node:os';
-import { convertDocx, inspectZip, isDocx, prepareDocxForAgent, tidyDocxHtml } from '../src/docx-html.js';
+import { convertDocx, fakeHeadingLevel, inspectZip, isDocx, prepareDocxForAgent, tidyDocxHtml } from '../src/docx-html.js';
 import { UploadManager } from '../src/uploads.js';
 
 const fixture = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'bulletin.docx'));
@@ -16,6 +16,31 @@ describe('Word documents as semantic HTML', () => {
     expect(html).toContain('<tr><td>11/22</td><td>Rev. Daniel Tai</td></tr>'); // no <p> inside single-paragraph cells
     expect(html).toContain('<td colspan="2">Advent</td>'); // merged cell kept
     expect(html).toContain('<p>Youth retreat Dec 12</p>'); // text box
+  });
+
+  it('turns "fake headings" (bold, set larger by hand) into real headings, but not sentences or table cells', async () => {
+    const { html } = await convertDocx(fixture);
+    expect(html).toContain('<h1>Weekly Bulletin</h1>\n<h2>Announcements</h2>\n<h3>Fellowship Schedule</h3>\n');
+    expect(html).toContain('<p><strong>Please sign up by Friday.</strong></p>'); // a sentence stays a paragraph
+    expect(html).toContain('<td><strong>Week 1</strong></td>'); // bold and large inside a table: still a cell
+  });
+
+  it('a marked header row becomes <thead>, each part on its own line', async () => {
+    const { html } = await convertDocx(fixture);
+    expect(html).toContain('<table>\n<thead>\n<tr><th>Date</th><th>Speaker</th></tr>\n</thead>\n<tbody>\n<tr><td>11/22</td><td>Rev. Daniel Tai</td></tr>\n</tbody>\n</table>');
+  });
+
+  it('fake-heading rule: levels and exclusions', () => {
+    const run = (text: string, isBold: boolean, fontSize: number | null = null) => ({ type: 'run', isBold, fontSize, children: [{ type: 'text', value: text }] });
+    const para = (runs: ReturnType<typeof run>[], extra: Record<string, unknown> = {}) => ({ type: 'paragraph', styleName: null, children: runs, ...extra });
+    expect(fakeHeadingLevel(para([run('Christmas Eve', true, 24)], { alignment: 'center' }))).toBe(1);
+    expect(fakeHeadingLevel(para([run('Christmas Eve', true, 24)]))).toBe(2);
+    expect(fakeHeadingLevel(para([run('Prayer ', true), run('Requests', true)]))).toBe(3);
+    expect(fakeHeadingLevel(para([run('Prayer ', true), run('requests', false)]))).toBeNull(); // not all bold
+    expect(fakeHeadingLevel(para([run('Bring a dish to share!', true, 16)]))).toBeNull(); // ends like a sentence
+    expect(fakeHeadingLevel(para([run('Youth', true, 16)], { numbering: { level: 0 } }))).toBeNull(); // a list item
+    expect(fakeHeadingLevel(para([run('Quote', true, 16)], { styleName: 'Quote' }))).toBeNull(); // has its own style
+    expect(fakeHeadingLevel(para([run('A long bold line of seven words here', true)]))).toBeNull(); // too long for h3
   });
 
   it('keeps safe links and strips unsafe ones (the HTML may be copied onto the site)', async () => {
