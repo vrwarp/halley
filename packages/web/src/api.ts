@@ -644,7 +644,6 @@ export interface EmailSettingsDto {
   clientId: string;
   internalDomains: string[];
   canaryMailbox: string;
-  heartbeatUrl: string;
   webhookEnabled: boolean;
   maxSessionsPerUserPerDay: number;
   weeklyRecipientUserIds: string[];
@@ -653,8 +652,6 @@ export interface EmailSettingsDto {
   standingInstructions: string;
   /** IANA time zone for times shown to the agent; empty uses the server's. */
   timeZone: string;
-  transcriptionUrl: string;
-  transcriptionModel: string;
 }
 
 export interface EmailCertInfoDto {

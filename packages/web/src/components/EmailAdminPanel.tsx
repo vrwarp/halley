@@ -174,7 +174,6 @@ function SetupWizard({ status, users, run, onUsersChanged }: { status: EmailStat
   const [canary, setCanary] = useState(s.canaryMailbox);
   const [tenantId, setTenantId] = useState(s.tenantId);
   const [clientId, setClientId] = useState(s.clientId);
-  const [heartbeat, setHeartbeat] = useState(s.heartbeatUrl);
   const [test, setTest] = useState<{ access: { ok: boolean; detail: string }; canary: { ok: boolean; detail: string } | null } | null>(null);
   const [activation, setActivation] = useState<{ ok: boolean; detail: string } | null>(null);
   const basicsDone = Boolean(s.mailbox && s.internalDomains.length && s.canaryMailbox);
@@ -313,7 +312,7 @@ function SetupWizard({ status, users, run, onUsersChanged }: { status: EmailStat
         </p>
         <div className="space-y-1 rounded-lg bg-stone-50 p-3 text-xs text-stone-700">
           <p>
-            <span className="font-semibold">You don't paste this address anywhere.</span> When this is on, Halley registers it with Microsoft itself (it starts once email requests are switched on in step 8) and renews it every few days.
+            <span className="font-semibold">You don't paste this address anywhere.</span> When this is on, Halley registers it with Microsoft itself (it starts once email requests are switched on in step 7) and renews it every few days.
           </p>
           <p>
             <span className="font-semibold">It must be reachable from the internet over HTTPS.</span> If Halley sits behind a reverse proxy or tunnel, it must pass <code className="font-mono">/api/email/notifications</code> through to Halley without a sign-in page in front of it.
@@ -348,24 +347,12 @@ function SetupWizard({ status, users, run, onUsersChanged }: { status: EmailStat
         {status.webhook.error && <Result ok={false} text={status.webhook.error} />}
       </StepCard>
 
-      <StepCard n={6} title="An alarm that works even when the mailbox doesn't" done={Boolean(s.heartbeatUrl)} optional>
-        <p className="text-xs text-stone-500">
-          Create a free check at healthchecks.io (or Uptime Kuma) expecting a ping every 10 minutes, and paste its URL. Halley pings it after every healthy mailbox check; if the pings stop, the monitor emails you, even if the NAS or the certificate is the thing that broke.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <input aria-label="Heartbeat URL" className={`${input} max-w-md`} value={heartbeat} onChange={(e) => setHeartbeat(e.target.value)} placeholder="https://hc-ping.com/…" />
-          <button type="button" className={btnDark} onClick={() => void run(() => api.updateEmailSettings({ heartbeatUrl: heartbeat }), 'Saved.')}>
-            Save
-          </button>
-        </div>
-      </StepCard>
-
-      <StepCard n={7} title="Choose staff editors" done={staffCount > 0}>
+      <StepCard n={6} title="Choose staff editors" done={staffCount > 0}>
         <p className="text-xs text-stone-500">Staff editors (for example the pastor and the office manager) can take over, edit and publish any draft, and handle the held mail. Admins already are.</p>
         <StaffToggles users={users} onChanged={onUsersChanged} run={run} />
       </StepCard>
 
-      <StepCard n={8} title="Dry run, then switch on" done={s.mode === 'on'}>
+      <StepCard n={7} title="Dry run, then switch on" done={s.mode === 'on'}>
         <p className="text-xs text-stone-500">
           In dry run Halley reads and checks every email and writes down what it would do, but creates no drafts and sends nothing. Leave it a few days, look at the Email log, then switch on.
         </p>
@@ -749,8 +736,6 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
               weeklyRecipientUserIds: form.weeklyRecipientUserIds,
               standingInstructions: form.standingInstructions,
               timeZone: form.timeZone.trim(),
-              transcriptionUrl: form.transcriptionUrl,
-              transcriptionModel: form.transcriptionModel,
             }),
           'Saved.',
         );
@@ -785,23 +770,6 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
           placeholder="e.g. The weekly bulletin PDF replaces public/bulletin.pdf."
         />
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-medium text-stone-600" htmlFor="em-transcribe">
-          Voice memo transcription URL (OpenAI-compatible, optional)
-          <input
-            id="em-transcribe"
-            className={input}
-            value={form.transcriptionUrl}
-            onChange={(e) => set('transcriptionUrl', e.target.value)}
-            placeholder="https://api.openai.com/v1/audio/transcriptions"
-          />
-        </label>
-        <label className="text-xs font-medium text-stone-600" htmlFor="em-transcribe-model">
-          Transcription model
-          <input id="em-transcribe-model" className={input} value={form.transcriptionModel} onChange={(e) => set('transcriptionModel', e.target.value)} />
-        </label>
-      </div>
-      <p className="text-[11px] text-stone-500">The transcription API key goes in the HALLEY_TRANSCRIBE_API_KEY environment variable, never in this form. A Whisper server on the NAS needs no key.</p>
       <fieldset>
         <legend className="text-xs font-medium text-stone-600">Weekly "What went live" email (titles and links only)</legend>
         <div className="mt-1 flex flex-wrap gap-3">

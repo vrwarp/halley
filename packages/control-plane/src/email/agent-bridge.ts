@@ -16,7 +16,7 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|avif)$/i;
 
 export interface SkippedFile {
   filename: string;
-  reason: 'type' | 'limit' | 'heic' | 'error' | 'audio';
+  reason: 'type' | 'limit' | 'heic' | 'error';
 }
 
 export interface PreparedFile {
@@ -31,8 +31,6 @@ export interface PreparedFile {
 export interface PreparedAttachments {
   files: PreparedFile[];
   skipped: SkippedFile[];
-  /** Voice memos (audio attachments) to transcribe. */
-  audio: Array<{ filename: string; contentType: string; data: Buffer }>;
   /** Small inline images left out as signature logos (so their placeholders can say so). */
   droppedInline: Array<{ filename: string; contentId: string | null }>;
 }
@@ -46,26 +44,17 @@ export interface StagedEmailFile {
   contentId: string | null;
 }
 
-const AUDIO = /^audio\//i;
-const AUDIO_EXT = /\.(m4a|mp3|wav|ogg|oga|opus|aac|caf|amr|webm)$/i;
-const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 /** Decides which attachments to stage: images and PDFs, at most 10 files / 20 MB per message. */
 export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAttachments> {
   const files: PreparedAttachments['files'] = [];
   const skipped: SkippedFile[] = [];
-  const audio: PreparedAttachments['audio'] = [];
   const droppedInline: PreparedAttachments['droppedInline'] = [];
   let total = 0;
   for (const att of mail.attachments) {
     // Inline images under 15 KB are signature logos and social icons
     if (att.inline && att.data.length < 15_000) {
       droppedInline.push({ filename: att.filename, contentId: att.contentId });
-      continue;
-    }
-    if (AUDIO.test(att.contentType) || AUDIO_EXT.test(att.filename)) {
-      if (att.data.length > MAX_AUDIO_BYTES || audio.length >= 3) skipped.push({ filename: att.filename, reason: 'limit' });
-      else audio.push({ filename: att.filename, contentType: att.contentType || 'audio/mp4', data: att.data });
       continue;
     }
     const isImage = ALLOWED_IMAGE.test(att.contentType) || IMAGE_EXT.test(att.filename);
@@ -98,7 +87,7 @@ export async function prepareAttachments(mail: ParsedMail): Promise<PreparedAtta
     total += att.data.length;
     files.push(file);
   }
-  return { files, skipped, audio, droppedInline };
+  return { files, skipped, droppedInline };
 }
 
 function isHeic(att: MailAttachment): boolean {
@@ -308,31 +297,4 @@ export async function submitAndWait(
 function findLastIndex<T>(arr: T[], pred: (v: T) => boolean): number {
   for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i]!)) return i;
   return -1;
-}
-
-/**
- * Transcribes a voice memo with an OpenAI-compatible endpoint (`/v1/audio/transcriptions`):
- * OpenAI, Groq, or a Whisper server running next to Halley. Returns null on failure.
- */
-export async function transcribeAudio(
-  deps: { fetch?: typeof fetch; clock: Clock },
-  cfg: { url: string; model: string; apiKey: string },
-  file: { filename: string; contentType: string; data: Buffer },
-): Promise<string | null> {
-  try {
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(file.data)], { type: file.contentType }), file.filename);
-    form.append('model', cfg.model || 'whisper-1');
-    form.append('response_format', 'json');
-    const headers: Record<string, string> = {};
-    if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-    const res = await (deps.fetch ?? fetch)(cfg.url, { method: 'POST', headers, body: form, signal: deps.clock.timeoutSignal(120_000) });
-    if (!res.ok) throw new Error(`transcription failed (HTTP ${res.status})`);
-    const body = (await res.json()) as { text?: string };
-    const text = (body.text ?? '').trim();
-    return text || null;
-  } catch (err) {
-    ignore(err, 'email: voice memo transcription failed', { filename: file.filename });
-    return null;
-  }
 }

@@ -123,7 +123,6 @@ export function skippedLines(skipped: SkippedFile[]): string[] {
   if (by('limit').length) out.push(`Over the limit: ${by('limit').join(', ')} — reply in this thread with the rest`);
   if (by('heic').length) out.push(`Couldn't read: ${by('heic').join(', ')} — On iPhone: Settings › Camera › Formats › Most Compatible`);
   if (by('error').length) out.push(`Couldn't attach: ${by('error').join(', ')}`);
-  if (by('audio').length) out.push(`Couldn't use voice memo: ${by('audio').join(', ')} (voice memos need transcription set up in Admin → Email → Settings)`);
   return out;
 }
 

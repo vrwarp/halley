@@ -6,30 +6,16 @@ import { eml, externalPass, internal, setup } from './helpers/email-fixture.js';
 const memo = { name: 'memo.m4a', type: 'audio/mp4', data: Buffer.from('fake-audio') };
 
 describe('email intake: phase 2 and 3 behaviour', () => {
-  it('transcribes voice memos when configured, adds standing instructions, and names unusable memos otherwise', async () => {
-    const transcribed: string[] = [];
-    const { cp, mail, runner, deliver, run } = await setup(async (url) => {
-      if (url === 'https://whisper.local/v1/audio/transcriptions') {
-        transcribed.push(url);
-        return Response.json({ text: 'Add the grief group, Tuesdays at 7 in the fellowship hall.' });
-      }
-      return null;
-    });
-    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'halley@church.org', Subject: 'grief group', 'Message-ID': '<v1@church.org>', ...internal }, '', [memo]));
+  it('adds standing instructions; audio attachments are not used and the sender is told', async () => {
+    const { cp, mail, runner, deliver, run } = await setup();
+    cp.email.updateSettings({ standingInstructions: 'Bulletins replace public/bulletin.pdf.' });
+    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'halley@church.org', Subject: 'grief group', 'Message-ID': '<v1@church.org>', ...internal }, 'Add the grief group, see memo', [memo]));
     await run();
-    let sent = await mail.sent();
-    expect(runner.prompts[0]!.text).not.toContain('voice memo memo.m4a (transcript)');
-    expect(sent.at(-1)!.text).toContain("Couldn't use voice memo: memo.m4a");
-
-    cp.email.updateSettings({ transcriptionUrl: 'https://whisper.local/v1/audio/transcriptions', standingInstructions: 'Bulletins replace public/bulletin.pdf.' });
-    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'halley@church.org', Subject: 'grief group again', 'Message-ID': '<v2@church.org>', ...internal }, '', [memo]));
-    await run();
-    expect(transcribed).toHaveLength(1);
-    const p = runner.prompts[1]!.text;
-    expect(p).toContain('(voice memo memo.m4a, transcript:)\nAdd the grief group, Tuesdays at 7');
+    const p = runner.prompts[0]!.text;
     expect(p.startsWith(`<standing_instructions from="the church's Halley admin">\nBulletins replace public/bulletin.pdf.\n</standing_instructions>`)).toBe(true);
-    sent = await mail.sent();
-    expect(sent.at(-1)!.text).not.toContain("Couldn't use voice memo");
+    expect(p).not.toContain('memo.m4a');
+    expect(runner.uploads).toEqual([]);
+    expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images and PDFs)");
   });
 
   it('over the daily limit: held for staff and the sender is told', async () => {
