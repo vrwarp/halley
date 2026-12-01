@@ -125,6 +125,10 @@ export function EditorPage({
 }: Props) {
   /** The page the app URL shows (or is about to show); updated synchronously to dedupe reports. */
   const urlPageRef = useRef(urlPage);
+  /** A new page the editor opened while it was still being written (see the page_request handler). */
+  const autoNavigatedRouteRef = useRef<string | null>(null);
+  /** A page the editor asked for whose URL change is still in flight (see onRouteReport). */
+  const pendingUrlPageRef = useRef<{ page: string; at: number } | null>(null);
   /** Page the preview iframe first loads (frozen so React never re-navigates the iframe itself). */
   const previewStartPageRef = useRef(urlPage);
   const [publishProgress, setPublishProgress] = useState<PublishProgressPayload | null>(null);
@@ -323,6 +327,12 @@ export function EditorPage({
     onRouteReport: (route, shellInitiated) => {
       // The preview never adds its own history entries (the bridge replaces in-frame navigations);
       // the editor URL carries the page instead, so Back/Forward and reload follow the preview.
+      // While the editor's own navigation is on its way (URL first, preview second), a report from
+      // the page being left (e.g. the old page reloading as Astro picks up a new file) is stale:
+      // following it would send the URL back and drop the navigation.
+      const pending = pendingUrlPageRef.current;
+      if (pending && Date.now() - pending.at < 5_000 && !samePreviewPage(route, pending.page)) return;
+      pendingUrlPageRef.current = null;
       if (samePreviewPage(route, urlPageRef.current)) return;
       urlPageRef.current = route;
       onUrlPageChange?.(route, shellInitiated);
@@ -332,6 +342,8 @@ export function EditorPage({
 
   const navigatePreview = (route: string) => {
     if (!session) return;
+    // Any other navigation (the person moved on) cancels the pending "show the new page when ready"
+    if (autoNavigatedRouteRef.current && !samePreviewPage(route, autoNavigatedRouteRef.current)) autoNavigatedRouteRef.current = null;
     setShowPageSwitcher(false);
     setMobileSheet(null);
     const clean = route.startsWith('/') ? route : `/${route}`;
@@ -339,6 +351,7 @@ export function EditorPage({
       // URL first, preview second (in the effect below): browsers store the iframe's URL per history
       // entry, so navigating the frame before the new entry exists would rewrite the previous one.
       urlPageRef.current = clean;
+      pendingUrlPageRef.current = { page: clean, at: Date.now() };
       onUrlPageChange(clean, false);
       return;
     }
@@ -348,6 +361,8 @@ export function EditorPage({
   // The URL's page changed (an app navigation, or Back/Forward): make the preview show it.
   useEffect(() => {
     urlPageRef.current = urlPage;
+    // The URL has caught up (or Back/Forward moved it): from here the bridge tracks the navigation
+    pendingUrlPageRef.current = null;
     if (samePreviewPage(urlPage, currentRouteRef.current)) return;
     navigateBridge(urlPage);
   }, [urlPage]);
@@ -778,12 +793,18 @@ export function EditorPage({
       });
       if (msg.autoNavigate) {
         navigatePreview(pr.route);
+        autoNavigatedRouteRef.current = pr.route;
         refreshRoutes();
       } else if (pr.status === 'done') {
         refreshRoutes();
         if (pr.route === currentRouteRef.current) {
           reloadPreview(true);
+        } else if (autoNavigatedRouteRef.current === pr.route) {
+          // We navigated here while the page was still being written: the preview can land back on
+          // the previous page (the new file didn't exist yet). Now that it does, show it.
+          navigatePreview(pr.route);
         }
+        if (autoNavigatedRouteRef.current === pr.route) autoNavigatedRouteRef.current = null;
       }
     } else if (msg.type === 'page_requests_sync') {
       replacePageRequests(msg.pageRequests);
