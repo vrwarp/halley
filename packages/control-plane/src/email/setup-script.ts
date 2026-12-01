@@ -397,7 +397,8 @@ try {
     # Scope or role changes made in this run take a few minutes to apply across Exchange: re-test then
     $changedThisRun = @($report.steps | Where-Object { $_.status -eq 'CHANGED' -and ($_.step -eq 'Management scope' -or $_.step -like 'Application Mail.*') }).Count -gt 0
     # -Resource by GUID, a form the docs list (Name, DN, Canonical DN, GUID). On a real tenant, the canary given
-    # by email address came back in scope although the scope filter only matched the Halley mailbox.
+    # by email address came back in scope although the scope filter only matched the Halley mailbox; by GUID it was
+    # correctly out of scope.
     $resourceOf = { param($addr) $r = Get-Recipient -Identity $addr -ErrorAction SilentlyContinue; if ($r -and "$($r.Guid)") { "$($r.Guid)" } else { $addr } }
     $ownResource = & $resourceOf $Mailbox
     $canaryResource = & $resourceOf $CanaryMailbox

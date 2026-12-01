@@ -362,8 +362,8 @@ function global:Test-ServicePrincipalAuthorization {
     # The test command bypasses Exchange's permission cache (application-rbac docs, Limitations), so the
     # tenant's PropagationPending flag (real API calls still refused) does not affect it.
     elseif ($global:FakeTenant.StaleScopeTests -gt 0) { $inScope = [bool]$mbx } # a just-changed scope not applied yet
-    # A real tenant reported a mailbox outside a correct scope as in scope when given by email address
-    # (cause unconfirmed); the documented GUID form is what the script uses
+    # Confirmed on a real tenant: a mailbox outside a correct scope is reported in scope when given by
+    # email address, and correctly out of scope when given by GUID (the documented form the script uses)
     elseif ($byAddress -and $global:FakeTenant.EmailResourceUnreliable) { $inScope = $true }
     elseif ($mbx) {
       $filter = $global:FakeTenant.Scopes[$a.CustomResourceScope].RecipientFilter
