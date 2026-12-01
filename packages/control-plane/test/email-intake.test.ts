@@ -49,7 +49,9 @@ describe('email intake (fixtures driver)', () => {
     const toPastor = sent.find((m) => m.to[0]!.address === 'pastor@church.org')!;
     expect(sent.some((m) => m.to[0]!.address === 'jen@gmail.com')).toBe(false); // never to non-users
     expect(toOffice.subject).toBe('[Halley: Ready] Easter brunch');
-    expect(toOffice.text).toContain('Ready for review — not live yet.');
+    expect(toOffice.text).toContain('Halley made the change. It is not live yet');
+    expect(toOffice.html).toContain('Please put the details below on the Events page.'); // the request, quoted in the HTML version
+    expect(toOffice.text.indexOf('Open in Halley: ')).toBeLessThan(toOffice.text.indexOf('What Halley said:'));
     expect(toOffice.text).toContain("Couldn't use: notes.docx (only images and PDFs)");
     expect(toOffice.text).toContain('— Halley AI');
     expect(toOffice.text).not.toContain('Take over:');
@@ -76,9 +78,9 @@ describe('email intake (fixtures driver)', () => {
     sent = await mail.sent();
     expect(sent.filter((m) => m.to[0]!.address === 'jen@gmail.com').map((m) => m.subject)).toEqual(['Your message to the church website']);
     expect(sent.some((m) => m.to[0]!.address === 'tom@yahoo.com')).toBe(false); // chatter: no courtesy reply
-    const waiting = sent.filter((m) => m.subject.startsWith('[Halley: Waiting]'));
-    expect(waiting).toHaveLength(1);
-    expect(waiting[0]!.to[0]!.address).toBe('office@church.org');
+    // One email per session: nothing goes out about replies, not even to the pastor who replied
+    expect(sent.some((m) => m.subject.startsWith('[Halley: Waiting]'))).toBe(false);
+    expect(sent.some((m) => m.to[0]!.address === 'pastor@church.org' && m.inReplyTo.includes('<p1@church.org>'))).toBe(false);
     const dto = (await (await cp.app.request(`/api/sessions/${s1.id}`, { headers: { Cookie: users.office.cookie } })).json()) as { session: { pendingEmailCount: number } };
     expect(dto.session.pendingEmailCount).toBe(3);
 
@@ -96,6 +98,7 @@ describe('email intake (fixtures driver)', () => {
     expect(runner.prompts[1]!.text).toContain('<note>These 2 emails are in the order they were sent.');
     expect(runner.prompts[1]!.text).toContain('Make it 10:45');
     expect(runner.prompts[1]!.text).not.toContain('thanks everyone');
+    expect((await mail.sent()).length).toBe(sent.length); // added in the web app: no status email
     expect(cp.email.store.getInbound(pending[2]!.id)!.content_purged_at).toBeTruthy();
 
     // 4. Unknown sender + spoof (not in a thread) -> held for staff; automated mail dropped

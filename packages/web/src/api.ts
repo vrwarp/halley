@@ -647,7 +647,6 @@ export interface EmailSettingsDto {
   canaryMailbox: string;
   webhookEnabled: boolean;
   maxSessionsPerUserPerDay: number;
-  weeklyRecipientUserIds: string[];
   orgMonthlyBudgetUsd: number;
   digestHourUtc: number;
   standingInstructions: string;

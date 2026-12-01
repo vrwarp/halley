@@ -4,6 +4,7 @@
  * Both mail drivers hand Halley the raw message (Graph's `/$value`, or an .eml file), so every
  * decision (sender checks, threading, the request/quoted split) is made from the same bytes.
  */
+import crypto from 'node:crypto';
 import { ignore } from '../log.js';
 
 export interface HeaderField {
@@ -375,6 +376,8 @@ export interface OutgoingMail {
   to: MailAddress[];
   subject: string;
   text: string;
+  /** Optional HTML version; the message is then multipart/alternative with the text first. */
+  html?: string | null;
   messageId: string;
   inReplyTo?: string | null;
   references?: string[];
@@ -383,7 +386,7 @@ export interface OutgoingMail {
   headers?: Record<string, string>;
 }
 
-/** Builds a plain-text, UTF-8, base64 message with the given threading headers. */
+/** Builds a UTF-8, base64 message (plain text, or text + HTML alternatives) with the given threading headers. */
 export function buildMail(m: OutgoingMail): string {
   const lines: string[] = [];
   lines.push(`From: ${formatAddress(m.from)}`);
@@ -395,9 +398,29 @@ export function buildMail(m: OutgoingMail): string {
   if (m.references && m.references.length > 0) lines.push(`References: ${m.references.slice(-50).join(' ')}`);
   for (const [k, v] of Object.entries(m.headers ?? {})) lines.push(`${k}: ${v}`);
   lines.push('MIME-Version: 1.0');
-  lines.push('Content-Type: text/plain; charset=UTF-8');
-  lines.push('Content-Transfer-Encoding: base64');
-  const b64 = Buffer.from(m.text.replace(/\r?\n/g, CRLF), 'utf8').toString('base64');
-  const wrapped = b64.match(/.{1,76}/g) ?? [];
-  return lines.join(CRLF) + CRLF + CRLF + wrapped.join(CRLF) + CRLF;
+  const part = (content: string) => (Buffer.from(content.replace(/\r?\n/g, CRLF), 'utf8').toString('base64').match(/.{1,76}/g) ?? []).join(CRLF);
+  if (!m.html) {
+    lines.push('Content-Type: text/plain; charset=UTF-8');
+    lines.push('Content-Transfer-Encoding: base64');
+    return lines.join(CRLF) + CRLF + CRLF + part(m.text) + CRLF;
+  }
+  const boundary = `=_halley_${crypto.createHash('sha256').update(m.messageId).digest('hex').slice(0, 24)}`;
+  lines.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  const out = [
+    lines.join(CRLF),
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    part(m.text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    part(m.html),
+    `--${boundary}--`,
+    '',
+  ];
+  return out.join(CRLF);
 }
