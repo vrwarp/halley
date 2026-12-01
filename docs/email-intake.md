@@ -17,8 +17,12 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
    `scripts/setup-mail.ps1`) and run it in PowerShell 7 as a Microsoft 365 admin:
 
    ```powershell
-   ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
+   pwsh -NoProfile -File ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
    ```
+
+   `-NoProfile` starts a clean PowerShell process. Azure Cloud Shell's profile loads the Az modules at
+   startup, and their libraries clash with the Exchange Online module (`Could not load file or
+   assembly 'Microsoft.OData.Core'`).
 
    It is safe to run again at any time. It creates the shared mailbox and the Entra app, uploads the
    certificate (keeping older ones), grants `Mail.ReadWrite` + `Mail.Send` **only on the Halley

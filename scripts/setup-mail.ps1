@@ -34,7 +34,9 @@
   secrets (no keys, tokens or passwords).
 
 .EXAMPLE
-  ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
+  pwsh -NoProfile -File ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
+  (-NoProfile: a clean process. Azure Cloud Shell's profile loads the Az modules, whose libraries
+  clash with the Exchange Online module's.)
 #>
 [CmdletBinding()]
 param(
@@ -118,7 +120,7 @@ function Get-ErrorInfo($err) {
   if ($err.ErrorDetails -and $err.ErrorDetails.Message) { $info.response = $err.ErrorDetails.Message }
   if ($err.Exception.InnerException) { $info.inner = $err.Exception.InnerException.Message }
   if ($err.Exception -is [System.IO.FileLoadException] -or $info.message -match 'Could not load file or assembly') {
-    $info.hint = 'Two PowerShell modules need different versions of the same library. Start a fresh PowerShell session (in Azure Cloud Shell: Restart), run nothing else first, and rerun this script.'
+    $info.hint = 'Two PowerShell modules need different versions of the same library (in Azure Cloud Shell, the Az modules its profile loads at startup). Run the script in a clean process: pwsh -NoProfile -File ./setup-mail.ps1 <same arguments>'
   }
   return $info
 }
@@ -147,6 +149,14 @@ try {
   $CanaryMailbox = $CanaryMailbox.Trim().ToLowerInvariant()
   $report.mailbox = $Mailbox
   $report.canaryMailbox = $CanaryMailbox
+
+  # Modules already loaded in this session (e.g. Az, which Azure Cloud Shell's profile loads) can hold
+  # library versions the Exchange module can't use. Warn before signing in.
+  $preloaded = @(Get-Module | Where-Object { $_.Name -like 'Az.*' -or $_.Name -eq 'Az' } | ForEach-Object { "$($_.Name) $($_.Version)" })
+  $report.environment.preloadedModules = $preloaded
+  if ($preloaded.Count) {
+    Step 'Clean session' 'WARN' ("Az modules are already loaded in this PowerShell session (" + ($preloaded -join ', ') + "); they can clash with Exchange Online. If a later step fails with 'Could not load file or assembly', run: pwsh -NoProfile -File ./setup-mail.ps1 <same arguments>")
+  }
 
   # --- Modules and sign-in (everything after this needs them) ------------------------------------
   try {

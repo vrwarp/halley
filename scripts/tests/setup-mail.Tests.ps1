@@ -44,6 +44,9 @@ BeforeAll {
     if ("$Name" -in $global:MissingModules -and "$Name" -notin $global:Installed) { return }
     [pscustomobject]@{ Name = "$Name"; Version = [version]'2.25.0'; ModuleBase = "/fake/modules/$Name" }
   } -ParameterFilter { $ListAvailable }
+  # Modules loaded in the session (not -ListAvailable): Az only when a test says Cloud Shell's profile ran
+  $global:PreloadedAz = $false
+  Mock Get-Module { if ($global:PreloadedAz) { [pscustomobject]@{ Name = 'Az.Accounts'; Version = [version]'4.0.0' } } } -ParameterFilter { -not $ListAvailable }
   Mock Import-Module { } -ParameterFilter { "$Name" -match '^(ExchangeOnlineManagement|Microsoft\.Graph\.)' }
   Mock Install-Module { $global:Installed += "$Name" }
   Mock Install-PSResource { $global:Installed += "$Name" }
@@ -238,9 +241,20 @@ Describe 'setup-mail.ps1' {
     $global:FakeTenant.Fail['Get-Mailbox'] = @{ Message = "Could not load file or assembly 'Microsoft.OData.Core, Version=7.22.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"; ErrorId = 'System.IO.FileLoadException'; Category = 'NotSpecified' }
     $r = Invoke-Setup
     $r.ExitCode | Should -Be 1
-    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match 'Start a fresh PowerShell session'
-    $r.Report.error.hint | Should -Match 'Azure Cloud Shell: Restart'
-    $r.Output | Should -Match 'run nothing else first'
+    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match 'Run the script in a clean process'
+    $r.Report.error.hint | Should -Match ([regex]::Escape('pwsh -NoProfile -File ./setup-mail.ps1'))
+    $r.Output | Should -Match 'NoProfile'
+  }
+
+  It 'warns up front when Az modules are already loaded (Azure Cloud Shell profile)' {
+    $global:PreloadedAz = $true
+    try { $r = Invoke-Setup } finally { $global:PreloadedAz = $false }
+    $step = Get-Step $r.Report 'Clean session'
+    $step.status | Should -Be 'WARN'
+    $step.detail | Should -Match 'Az.Accounts 4.0.0'
+    $step.detail | Should -Match 'pwsh -NoProfile -File'
+    @($r.Report.environment.preloadedModules) | Should -Contain 'Az.Accounts 4.0.0'
+    (Get-Step (Invoke-Setup).Report 'Clean session') | Should -BeNullOrEmpty
   }
 
   It 'stops when Exchange and Graph are signed in to different tenants' {
