@@ -396,14 +396,31 @@ try {
   try {
     # Scope or role changes made in this run take a few minutes to apply across Exchange: re-test then
     $changedThisRun = @($report.steps | Where-Object { $_.status -eq 'CHANGED' -and ($_.step -eq 'Management scope' -or $_.step -like 'Application Mail.*') }).Count -gt 0
+    # -Resource by GUID, a form the docs list (Name, DN, Canonical DN, GUID). On a real tenant, the canary given
+    # by email address came back in scope although the scope filter only matched the Halley mailbox.
+    $resourceOf = { param($addr) $r = Get-Recipient -Identity $addr -ErrorAction SilentlyContinue; if ($r -and "$($r.Guid)") { "$($r.Guid)" } else { $addr } }
+    $ownResource = & $resourceOf $Mailbox
+    $canaryResource = & $resourceOf $CanaryMailbox
+    $report.scopeTests.resources = [ordered]@{ own = $ownResource; canary = $canaryResource }
     $attempt = 0
     do {
       Start-Sleep -Seconds $(if ($attempt) { 30 } else { 5 })
       $attempt++
-      $ownRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $Mailbox)
-      $otherRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $CanaryMailbox)
+      $ownRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $ownResource)
+      $otherRows = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $canaryResource)
     } while ($changedThisRun -and $attempt -lt 8 -and (@($otherRows | Where-Object { $_.InScope }).Count -or -not @($ownRows | Where-Object { $_.InScope }).Count))
     $report.scopeTests.attempts = $attempt
+    # Who the scope filter actually covers (independent of the test above)
+    try {
+      $scopeFilter = "$((Get-ManagementScope -Identity $ScopeName).RecipientFilter)"
+      $matched = @(Get-Recipient -RecipientPreviewFilter $scopeFilter -ResultSize 20 | ForEach-Object { "$($_.PrimarySmtpAddress)".ToLowerInvariant() })
+      $report.scopeTests.filterMatches = $matched
+      if ($matched.Count -ne 1 -or $matched[0] -ne $Mailbox) {
+        Step 'Scope filter' 'FAIL' ("The scope filter ($scopeFilter) covers: " + $(if ($matched.Count) { $matched -join ', ' } else { 'nobody' }) + ". It must cover only $Mailbox.")
+      } else {
+        Step 'Scope filter' 'OK' "Covers only $Mailbox"
+      }
+    } catch { Fail-Step 'Scope filter' $_ }
     $toRaw = { param($r) [ordered]@{ role = "$($r.RoleName)"; permissions = "$($r.GrantedPermissions)"; scope = "$($r.AllowedResourceScope)"; scopeType = "$($r.ScopeType)"; inScope = [bool]$r.InScope } }
     $report.scopeTests.ownRaw = @($ownRows | ForEach-Object { & $toRaw $_ })
     $report.scopeTests.canaryRaw = @($otherRows | ForEach-Object { & $toRaw $_ })

@@ -213,6 +213,25 @@ Describe 'setup-mail.ps1' {
     $r.ExitCode | Should -Be 0
   }
 
+  It 'tests the scope by mailbox GUID (documented form), not by email address, and records who the filter covers' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.EmailResourceUnreliable = $true # as seen on a real tenant
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Scope: office@church.org').status | Should -Be 'OK'
+    (Get-Step $r.Report 'Scope filter').detail | Should -Be 'Covers only halley@church.org'
+    @($r.Report.scopeTests.filterMatches) | Should -Be @('halley@church.org')
+    $r.Report.scopeTests.resources.canary | Should -Be $global:FakeTenant.Mailboxes['office@church.org'].Guid
+    $r.ExitCode | Should -Be 0
+  }
+
+  It 'fails when the scope filter covers more than the Halley mailbox' {
+    $null = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
+    $global:FakeTenant.Mailboxes['office@church.org'].ExternalDirectoryObjectId = $global:FakeTenant.Mailboxes['halley@church.org'].ExternalDirectoryObjectId
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Scope filter').status | Should -Be 'FAIL'
+    (Get-Step $r.Report 'Scope filter').detail | Should -Match 'covers: (office@church.org, halley@church.org|halley@church.org, office@church.org)'
+  }
+
   It 'fails when the app has tenant-wide Mail permissions in Entra' {
     $existing = Add-FakeHalleySetup -CertBytes $script:Cert1.Bytes
     $global:FakeTenant.AppRoleAssignments.Add([pscustomobject]@{ PrincipalId = $existing.ServicePrincipal.Id; ResourceId = 'sp-graph'; AppRoleId = 'e2a3a72e-5f79-4c64-b1b1-878b674786c9' })
