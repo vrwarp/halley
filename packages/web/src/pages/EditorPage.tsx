@@ -21,14 +21,11 @@ import {
   FilePlus,
   GitBranch,
   History,
-  ImagePlus,
   LayoutGrid,
-  Link2,
   Loader2,
   MoreHorizontal,
   RefreshCw,
   RotateCcw,
-  Send,
   Undo2,
   X,
   Zap,
@@ -53,6 +50,7 @@ import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatM
 import { UserMessageBadges } from '../components/UserMessageBadges.js';
 import { ConflictCards } from '../components/ConflictCards.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
+import { DesktopComposer } from '../components/DesktopComposer.js';
 import { EmailReviewChip, EmailReviewModal } from '../components/EmailReview.js';
 import { ScheduleFollowUp } from '../components/ScheduleFollowUp.js';
 import {
@@ -1951,17 +1949,10 @@ export function EditorPage({
           {/* Composer */}
           {session.canEdit && (
             <div className="border-t border-stone-200 p-3 space-y-2 bg-white">
-              {(spendPct >= 75 || spend.capped) && (
-                <div
-                  className={`rounded-lg px-2.5 py-1.5 text-[11px] ${
-                    spend.capped
-                      ? 'bg-red-50 text-red-800 border border-red-200'
-                      : 'bg-amber-50 text-amber-900 border border-amber-200'
-                  }`}
-                >
-                  {spend.capped
-                    ? 'Daily AI budget reached. Ask an admin to grant extra allowance.'
-                    : `Daily AI budget ${Math.round(spendPct)}% used ($${spend.spentTodayUsd.toFixed(2)} / $${(spend.dailyCapUsd + spend.extraGrantedUsd).toFixed(2)})`}
+              {!spend.capped && spendPct >= 75 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                  Daily AI budget {Math.round(spendPct)}% used (${spend.spentTodayUsd.toFixed(2)} / $
+                  {(spend.dailyCapUsd + spend.extraGrantedUsd).toFixed(2)})
                 </div>
               )}
 
@@ -2071,7 +2062,7 @@ export function EditorPage({
               {attachments.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   {attachments.map((a) => (
-                    <div key={a.stagedId} className="relative group">
+                    <div key={a.stagedId} className="relative group max-w-full">
                       {a.thumbnailDataUrl ? (
                         <img
                           src={a.thumbnailDataUrl}
@@ -2079,8 +2070,11 @@ export function EditorPage({
                           className="h-12 w-12 rounded-lg object-cover border border-stone-200"
                         />
                       ) : (
-                        <div className="flex h-12 w-20 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-[10px] px-1 truncate">
-                          {a.filename}
+                        <div
+                          title={a.filename}
+                          className="flex h-9 max-w-[180px] items-center rounded-lg border border-stone-200 bg-[#FAF9F7] px-2.5 pr-3 text-[11px] font-medium text-stone-700"
+                        >
+                          <span className="truncate">{a.filename}</span>
                         </div>
                       )}
                       <button
@@ -2089,7 +2083,7 @@ export function EditorPage({
                         onClick={() =>
                           setAttachments((prev) => prev.filter((x) => x.stagedId !== a.stagedId))
                         }
-                        className="absolute -right-1.5 -top-1.5 rounded-full border-2 border-white bg-stone-900 p-0.5 text-white shadow"
+                        className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-stone-900 text-white shadow transition hover:bg-red-700"
                       >
                         <X className="h-2.5 w-2.5" />
                       </button>
@@ -2235,149 +2229,49 @@ export function EditorPage({
                   </div>
                 )}
 
-                <div
-                  ref={composerRef}
-                  className={`rounded-xl border border-stone-300 bg-[#FAF9F7] p-2 transition-opacity focus-within:border-amber-600 focus-within:bg-white ${
-                    markupFrame ? 'pointer-events-none opacity-50' : ''
-                  }`}
-                >
-                  <textarea
-                    ref={textareaRef}
-                    rows={2}
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onPaste={(e) => {
-                      const text = e.clipboardData?.getData('text/plain');
-                      if (text && handlePasteText(text)) {
-                        e.preventDefault();
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void sendPrompt(live.busy ? 'followUp' : undefined);
-                      }
-                    }}
-                    placeholder={
-                      live.busy
-                        ? 'Send a redirect or queue your next request…'
-                        : chips.length > 0
-                          ? `What should Halley change about ${chips.length === 1 ? 'this' : 'these'}?`
-                          : googleChips.length > 0
-                            ? 'What should Halley do with these Google links?'
-                            : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}, or paste a Google link…`
-                    }
-                    className="w-full resize-none bg-transparent text-sm text-stone-900 placeholder:text-stone-400 outline-none"
-                  />
-
-                  <div
-                    className={`mt-1.5 flex items-center justify-between transition-opacity ${
-                      showCapturePrimer ? 'opacity-55' : ''
-                    }`}
-                  >
-                    <div className="flex items-center gap-1">
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*,application/pdf"
-                        multiple
-                        className="hidden"
-                        onChange={(e) => void handleFiles(e.target.files)}
-                      />
-                      <button
-                        type="button"
-                        disabled={uploading}
-                        onClick={() => fileInputRef.current?.click()}
-                        title="Attach a photo or PDF"
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
-                      >
-                        <ImagePlus className="h-3.5 w-3.5" />
-                        {uploading ? 'Uploading…' : 'Photo / PDF'}
-                      </button>
-                      {canCapturePreview && (
-                        <button
-                          type="button"
-                          disabled={uploading || capturingScreenshot || isPreviewPaused}
-                          onClick={handleScreenshotClick}
-                          title="Take a preview screenshot"
-                          aria-expanded={showCapturePrimer}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs transition disabled:opacity-40 ${
-                            showCapturePrimer
-                              ? 'bg-[#EFECE7] font-semibold text-stone-900'
-                              : 'text-stone-500 hover:bg-stone-200/60 hover:text-stone-900'
-                          }`}
-                        >
-                          <Camera className="h-3.5 w-3.5" />
-                          <span>{capturingScreenshot ? 'Capturing…' : 'Screenshot'}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveGoogleKey(null);
-                          setShowCapturePrimer(false);
-                          setShowAddGooglePopover((v) => !v);
-                        }}
-                        title="Attach a Google Doc, Sheet, Slide, Form, or Drive file"
-                        aria-expanded={showAddGooglePopover}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs transition ${
-                          showAddGooglePopover
-                            ? 'bg-[#EFECE7] font-semibold text-stone-900'
-                            : 'text-stone-500 hover:bg-stone-200/60 hover:text-stone-900'
-                        }`}
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                        <span>Google</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const next = persona === 'non-technical' ? 'developer' : 'non-technical';
-                          setPersona(next);
-                          await api.updatePreferences(next).catch((err) => {
-                            setPersona(persona);
-                            reportIgnored(err, 'saving persona preference failed; reverted');
-                          });
-                        }}
-                        title="Switch Halley's communication style"
-                        className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-400 hover:bg-stone-200/60 hover:text-stone-700"
-                      >
-                        {persona === 'non-technical' ? 'Tone: Plain-English' : 'Tone: Technical'}
-                      </button>
-                    </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {live.busy ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void sendPrompt('steer')}
-                          className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                        >
-                          Steer
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void sendPrompt('followUp')}
-                          className="rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-stone-800"
-                        >
-                          Queue
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={spend.capped || sendingPrompt}
-                        onClick={() => void sendPrompt()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
-                      >
-                        {sendingPrompt ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}{' '}
-                        {sendingPrompt ? 'Sending…' : 'Send'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                </div>
+                <DesktopComposer
+                  composerRef={composerRef}
+                  textareaRef={textareaRef}
+                  fileInputRef={fileInputRef}
+                  input={input}
+                  onChangeInput={setInput}
+                  onPasteText={handlePasteText}
+                  onHandleFiles={(files) => void handleFiles(files)}
+                  currentRoute={currentRoute}
+                  chipsCount={chips.length}
+                  googleChipsCount={googleChips.length}
+                  attachmentsCount={attachments.length}
+                  liveBusy={live.busy}
+                  sendingPrompt={sendingPrompt}
+                  uploading={uploading}
+                  capturingScreenshot={capturingScreenshot}
+                  spendCapped={spend.capped}
+                  canCapturePreview={canCapturePreview}
+                  isPreviewPaused={isPreviewPaused}
+                  markupActive={Boolean(markupFrame)}
+                  showCapturePrimer={showCapturePrimer}
+                  onOpenAddGooglePopover={() => {
+                    setActiveGoogleKey(null);
+                    setShowCapturePrimer(false);
+                    setShowAddGooglePopover(true);
+                  }}
+                  onTriggerScreenshot={handleScreenshotClick}
+                  onCloseOtherPopovers={() => {
+                    setActiveGoogleKey(null);
+                    setShowAddGooglePopover(false);
+                    setShowCapturePrimer(false);
+                  }}
+                  persona={persona}
+                  onChangePersona={(next) => {
+                    const prev = persona;
+                    setPersona(next);
+                    void api.updatePreferences(next).catch((err) => {
+                      setPersona(prev);
+                      reportIgnored(err, 'saving persona preference failed; reverted');
+                    });
+                  }}
+                  onSend={(whenBusy) => void sendPrompt(whenBusy)}
+                />
               </div>
             </div>
           )}
