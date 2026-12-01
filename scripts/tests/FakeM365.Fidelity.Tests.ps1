@@ -29,7 +29,7 @@ BeforeDiscovery {
   $script:M365Commands = @(
     'Connect-MgGraph', 'Get-MgContext', 'Get-MgApplication', 'New-MgApplication', 'Update-MgApplication', 'Get-MgApplicationOwner',
     'Get-MgServicePrincipal', 'New-MgServicePrincipal', 'Get-MgServicePrincipalAppRoleAssignment',
-    'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-Mailbox',
+    'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-Mailbox', 'Get-AcceptedDomain',
     'New-Mailbox', 'Get-MailboxPermission', 'Get-InboxRule', 'Get-OrganizationConfig', 'Set-OrganizationConfig',
     'Get-ServicePrincipal', 'New-ServicePrincipal', 'Get-ManagementScope', 'New-ManagementScope', 'Set-ManagementScope',
     'Get-ManagementRoleAssignment', 'New-ManagementRoleAssignment', 'Test-ServicePrincipalAuthorization'
@@ -70,7 +70,7 @@ BeforeAll {
   # Snapshot the fakes' definitions first, and reload the fake after the real-module tests.
   . (Join-Path $PSScriptRoot 'FakeM365.ps1')
   $script:FakeMeta = @{}
-  foreach ($n in 'Connect-MgGraph', 'Get-MgContext', 'Get-MgApplication', 'New-MgApplication', 'Update-MgApplication', 'Get-MgApplicationOwner', 'Get-MgServicePrincipal', 'New-MgServicePrincipal', 'Get-MgServicePrincipalAppRoleAssignment', 'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-Mailbox', 'New-Mailbox', 'Get-MailboxPermission', 'Get-InboxRule', 'Get-OrganizationConfig', 'Set-OrganizationConfig', 'Get-ServicePrincipal', 'New-ServicePrincipal', 'Get-ManagementScope', 'New-ManagementScope', 'Set-ManagementScope', 'Get-ManagementRoleAssignment', 'New-ManagementRoleAssignment', 'Test-ServicePrincipalAuthorization') {
+  foreach ($n in 'Connect-MgGraph', 'Get-MgContext', 'Get-MgApplication', 'New-MgApplication', 'Update-MgApplication', 'Get-MgApplicationOwner', 'Get-MgServicePrincipal', 'New-MgServicePrincipal', 'Get-MgServicePrincipalAppRoleAssignment', 'Connect-ExchangeOnline', 'Get-ConnectionInformation', 'Get-Mailbox', 'Get-AcceptedDomain', 'New-Mailbox', 'Get-MailboxPermission', 'Get-InboxRule', 'Get-OrganizationConfig', 'Set-OrganizationConfig', 'Get-ServicePrincipal', 'New-ServicePrincipal', 'Get-ManagementScope', 'New-ManagementScope', 'Set-ManagementScope', 'Get-ManagementRoleAssignment', 'New-ManagementRoleAssignment', 'Test-ServicePrincipalAuthorization') {
     $script:FakeMeta[$n] = Get-Command -Name $n -CommandType Function -ErrorAction Stop
   }
   function Get-FakeCommand([string]$Name) {

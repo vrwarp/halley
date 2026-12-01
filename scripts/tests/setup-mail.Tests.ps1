@@ -257,6 +257,24 @@ Describe 'setup-mail.ps1' {
     (Get-Step (Invoke-Setup).Report 'Clean session') | Should -BeNullOrEmpty
   }
 
+  It 'stops before creating anything when the mailbox domain is not an accepted domain, and lists the accepted ones' {
+    $r = Invoke-Setup @{ Mailbox = 'halley.ai@ministries.church.org' }
+    $r.ExitCode | Should -Be 1
+    $r.Report.outcome | Should -Be 'aborted'
+    $step = Get-Step $r.Report 'Mailbox domain'
+    $step.status | Should -Be 'FAIL'
+    $step.detail | Should -Match 'ministries.church.org is not an accepted domain'
+    $step.detail | Should -Match 'Accepted domains: church.org, church.onmicrosoft.com'
+    @($r.Report.acceptedDomains) | Should -Contain 'church.org'
+    $global:FakeTenant.Calls | Should -Not -Contain 'New-Mailbox'
+  }
+
+  It "strips the Exchange module's '||' prefix from error messages" {
+    $global:FakeTenant.AcceptedDomains = @() # domain list unavailable: New-Mailbox raises its own error
+    $r = Invoke-Setup
+    (Get-Step $r.Report 'Shared mailbox').detail | Should -Match "^You can't use the domain church.org"
+  }
+
   It 'stops when Exchange and Graph are signed in to different tenants' {
     $null = New-FakeTenant -ExchangeTenantId '99999999-9999-9999-9999-999999999999'
     $r = Invoke-Setup

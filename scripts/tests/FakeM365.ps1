@@ -31,7 +31,8 @@ function New-FakeTenant {
     [string]$Account = 'admin@church.org',
     [string]$ExchangeTenantId,
     [string[]]$Mailboxes = @('office@church.org', 'pastor@church.org'),
-    [switch]$PropagationPending
+    [switch]$PropagationPending,
+    [string[]]$AcceptedDomains = @('church.org', 'church.onmicrosoft.com')
   )
   $boxes = [ordered]@{}
   $i = 0
@@ -69,6 +70,7 @@ function New-FakeTenant {
     MailboxPermissions = @{}
     InboxRules = @{}
     PropagationPending = [bool]$PropagationPending
+    AcceptedDomains = @($AcceptedDomains)
     Fail = @{}
     KeyBytes = @{}
     Calls = [System.Collections.Generic.List[string]]::new()
@@ -155,10 +157,18 @@ function global:Get-Mailbox {
   }
   $m
 }
+function global:Get-AcceptedDomain {
+  [CmdletBinding()] param()
+  Enter-Fake $PSCmdlet 'Get-AcceptedDomain'
+  # Property names per learn.microsoft.com/powershell/module/exchangepowershell/get-accepteddomain
+  foreach ($d in $global:FakeTenant.AcceptedDomains) { [pscustomobject]@{ Name = $d; DomainName = $d; DomainType = 'Authoritative'; Default = ($d -eq $global:FakeTenant.AcceptedDomains[0]) } }
+}
 function global:New-Mailbox {
   [CmdletBinding()] param([switch]$Shared, [string]$Name, [string]$DisplayName, [string]$PrimarySmtpAddress)
   Enter-Fake $PSCmdlet 'New-Mailbox'
   $addr = $PrimarySmtpAddress.ToLowerInvariant()
+  # Exchange refuses addresses outside the accepted domains (error text from a real run, with the module's "||" prefix)
+  if ($global:FakeTenant.AcceptedDomains -notcontains $addr.Split('@')[-1]) { $PSCmdlet.ThrowTerminatingError((Fake-Error "||You can't use the domain $($addr.Split('@')[-1]) because it's not an accepted domain for your organization." 'NotAcceptedDomainException' 'InvalidArgument')) }
   if ($global:FakeTenant.Mailboxes.Contains($addr)) { $PSCmdlet.ThrowTerminatingError((Fake-Error "The proxy address SMTP:$addr is already being used." 'ProxyAddressExistsException' 'InvalidOperation')) }
   $m = [pscustomobject]@{ PrimarySmtpAddress = $addr; DisplayName = $DisplayName; RecipientTypeDetails = $(if ($Shared) { 'SharedMailbox' } else { 'UserMailbox' }); ExternalDirectoryObjectId = (Next-Id 'bbbbbbbb') }
   $global:FakeTenant.Mailboxes[$addr] = $m

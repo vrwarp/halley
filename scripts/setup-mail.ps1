@@ -105,7 +105,8 @@ $report = [ordered]@{
 
 function Get-ErrorInfo($err) {
   $info = [ordered]@{
-    message = $err.Exception.Message
+    # The Exchange module prefixes some messages with "||"
+    message = ($err.Exception.Message -replace '^|+', '')
     type = $err.Exception.GetType().FullName
     category = $err.CategoryInfo.ToString()
     errorId = $err.FullyQualifiedErrorId
@@ -201,6 +202,17 @@ try {
   } catch { if (-not ($report.steps | Where-Object { $_.step -eq 'Sign in to Exchange Online' })) { Fail-Step 'Sign in to Exchange Online' $_ }; throw }
 
   # --- 1. Shared mailbox ---------------------------------------------------------------------------
+  # The address must be on one of the tenant's accepted domains (Exchange refuses others)
+  try {
+    $accepted = @(Get-AcceptedDomain | ForEach-Object { "$($_.DomainName)".ToLowerInvariant() })
+    $report.acceptedDomains = $accepted
+    $mailboxDomain = $Mailbox.Split('@')[-1]
+    if ($accepted.Count -and $accepted -notcontains $mailboxDomain) {
+      Step 'Mailbox domain' 'FAIL' ("$mailboxDomain is not an accepted domain in this Microsoft 365 organization, so no mailbox can use it. Accepted domains: " + ($accepted -join ', ') + ". Use one of these for the Halley mailbox (and in Halley's settings), or add $mailboxDomain in the Microsoft 365 admin center (Settings -> Domains) and rerun.")
+      throw "The mailbox domain $mailboxDomain is not an accepted domain."
+    }
+    Step 'Mailbox domain' 'OK' "$mailboxDomain is an accepted domain"
+  } catch { if (-not ($report.steps | Where-Object { $_.step -eq 'Mailbox domain' })) { Fail-Step 'Mailbox domain' $_ }; throw }
   try {
     # Get-Mailbox, not the Get-EXO* REST cmdlets: those load their own Microsoft.OData.Core, which
     # clashes with a different version already loaded by other modules (seen in Azure Cloud Shell)
