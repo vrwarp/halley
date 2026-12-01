@@ -67,8 +67,6 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-8 space-y-8">
-        <EmailAdminPanel users={users} onOpenSession={onOpenSession} onUsersChanged={() => void load()} />
-
         <OptimizeAstroPanel
           onOpenSession={onOpenSession}
           onSpendChanged={() => void load()}
@@ -212,6 +210,9 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
             </div>
           )}
         </section>
+
+        {/* Email requests (mostly one-time setup, so below the everyday controls) */}
+        <EmailAdminPanel users={users} onOpenSession={onOpenSession} onUsersChanged={() => void load()} />
 
         {/* All Sessions */}
         <AdminSessionsPanel
