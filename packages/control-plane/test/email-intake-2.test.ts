@@ -41,17 +41,13 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(live.map((m) => m.to[0]!.address)).toEqual(['office@church.org']);
     expect(live[0]!.text).toContain('published by Pastor Dan');
 
+    // The pastor can edit the published draft: the reply goes straight in, as a follow-up from the live site
     await deliver('inbox', eml({ From: 'pastor@church.org', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<e2@church.org>', 'In-Reply-To': '<e1@church.org>', References: '<e1@church.org>', ...internal }, 'actually 10:45'));
     await run();
-    expect(runner.prompts).toHaveLength(1);
-    const pending = (await (await cp.app.request(`/api/sessions/${s1.id}/emails/pending`, { headers: { Cookie: users.pastor.cookie } })).json()) as { emails: Array<{ id: string }> };
-    const res = await cp.app.request(`/api/sessions/${s1.id}/emails/review`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: users.pastor.cookie },
-      body: JSON.stringify({ addIds: [pending.emails[0]!.id], dismissIds: [] }),
-    });
-    const { sessionId } = (await res.json()) as { sessionId: string };
     await cp.email.idle();
+    expect(runner.prompts).toHaveLength(2);
+    const sessionId = cp.db.listSessions().find((x) => x.id !== s1.id)!.id;
+    expect((await mail.sent()).some((m) => m.to[0]!.address === 'pastor@church.org' && m.inReplyTo.includes('<e2@church.org>'))).toBe(true);
     expect(sessionId).not.toBe(s1.id);
     const s2 = cp.db.getSession(sessionId)!;
     expect(s2.kind).toBe('continuation');
@@ -140,5 +136,43 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     await run();
     expect((await cp.email.status()).selfTest?.ok).toBe(true);
     expect(cp.db.listSessions()).toHaveLength(0);
+  });
+
+  it('daily digest only when something is new: new held mail, a draft newly stale (to its owner, once)', async () => {
+    const { cp, mail, deliver, run, users } = await setup();
+    cp.email.updateSettings({ digestHourUtc: 0 });
+    const digests = async () => (await mail.sent()).filter((m) => m.subject.startsWith('[Halley: Digest]'));
+    const nextDay = () => cp.email.store.setSetting('email_digest_date', '2000-01-01');
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Picnic', 'Message-ID': '<d1@church.org>', ...internal }, 'Picnic page'));
+    await deliver('inbox', eml({ From: 'Preschool <director@preschool.org>', To: 'halley@church.org', Subject: 'Open enrollment', 'Message-ID': '<d2@preschool.org>', ...externalPass('preschool.org') }, 'Post our dates'));
+    await run();
+    await cp.email.idle();
+    const s1 = cp.db.listSessions()[0]!;
+    cp.db.prepared('UPDATE editor_sessions SET last_active_at = ? WHERE id = ?').run(new Date(Date.now() - 2 * 86_400_000).toISOString(), s1.id);
+    await cp.email.housekeeping();
+    let d = await digests();
+    const toOffice = d.filter((m) => m.to[0]!.address === 'office@church.org');
+    expect(toOffice).toHaveLength(1);
+    expect(toOffice[0]!.text).toContain('1 email waiting on the held list');
+    expect(toOffice[0]!.text).toContain('Your drafts started by email');
+    const toPastor = d.find((m) => m.to[0]!.address === 'pastor@church.org')!;
+    expect(toPastor.text).not.toContain('Your drafts'); // stale drafts go to their owner only
+    expect(d.some((m) => m.to[0]!.address === users.youth.email)).toBe(false);
+
+    // Next day, nothing new: no digest at all
+    const before = d.length;
+    nextDay();
+    await cp.email.housekeeping();
+    expect((await digests()).length).toBe(before);
+
+    // New held mail: staff hear about it again; the stale draft is not repeated
+    await deliver('inbox', eml({ From: 'Choir <choir@music.org>', To: 'halley@church.org', Subject: 'Concert', 'Message-ID': '<d3@music.org>', ...externalPass('music.org') }, 'Post our concert'));
+    await run();
+    nextDay();
+    await cp.email.housekeeping();
+    d = (await digests()).slice(before);
+    const again = d.find((m) => m.to[0]!.address === 'office@church.org')!;
+    expect(again.text).toContain('2 emails waiting on the held list');
+    expect(again.text).not.toContain('Your drafts');
   });
 });

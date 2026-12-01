@@ -59,17 +59,26 @@ describe('email intake (fixtures driver)', () => {
     // processed mail was moved
     expect((await fs.readdir(path.join(mail.root, 'inbox'))).length).toBe(0);
 
-    // 2. Jen (outsider) replies to Halley's own email; pastor replies in the thread
+    // 2. Jen (outsider) replies to Halley's own email; pastor (staff) and youth (an editor who can't
+    //    edit this draft) reply in the thread
     await deliver('inbox', eml({ From: 'Jen <jen@gmail.com>', To: 'halley@church.org', Subject: 'Re: [Halley: Ready] Easter brunch', 'Message-ID': '<j1@gmail.com>', 'In-Reply-To': toOffice.messageId!, References: `<m1@church.org> ${toOffice.messageId}`, ...externalPass('gmail.com') }, 'Actually it starts at 10:30'));
     await deliver('inbox', eml({ From: 'pastor@church.org', To: 'office@church.org, halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<p1@church.org>', 'In-Reply-To': '<m1@church.org>', References: '<m1@church.org>', ...internal }, 'Make it 10:45'));
+    await deliver('inbox', eml({ From: 'Youth Director <youth@church.org>', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<y1@church.org>', 'In-Reply-To': '<m1@church.org>', References: '<m1@church.org>', ...internal }, 'Bring napkins'));
     await deliver('inbox', eml({ From: 'Tom <tom@yahoo.com>', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<t1@yahoo.com>', References: '<m1@church.org> <p1@church.org>', ...externalPass('yahoo.com') }, 'thanks everyone!'));
     await run();
-    expect(runner.prompts).toHaveLength(1); // nothing reached the agent
+    await cp.email.idle();
+    // The pastor can edit the draft: their reply is a conversation with Halley and goes straight in,
+    // answered by email. Everyone else waits for Review.
+    expect(runner.prompts).toHaveLength(2);
+    expect(runner.prompts[1]!.text).toContain('Make it 10:45');
+    expect(runner.prompts[1]!.text).not.toContain('Actually it starts at 10:30');
+    const toPastorReply = (await mail.sent()).filter((m) => m.to[0]!.address === 'pastor@church.org' && m.inReplyTo.includes('<p1@church.org>'));
+    expect(toPastorReply).toHaveLength(1);
     const pendingRes = await cp.app.request(`/api/sessions/${s1.id}/emails/pending`, { headers: { Cookie: users.office.cookie } });
     const { emails: pending } = (await pendingRes.json()) as { emails: Array<{ id: string; from: string; badge: string; defaultChecked: boolean; text: string }> };
-    expect(pending.map((p) => p.from)).toEqual(['jen@gmail.com', 'pastor@church.org', 'tom@yahoo.com']);
-    expect(pending.map((p) => p.badge)).toEqual(['outsider', 'staff', 'outsider']);
-    expect(pending[1]!.text).toBe('Make it 10:45');
+    expect(pending.map((p) => p.from)).toEqual(['jen@gmail.com', 'youth@church.org', 'tom@yahoo.com']);
+    expect(pending.map((p) => p.badge)).toEqual(['outsider', 'editor', 'outsider']);
+    expect(pending[1]!.text).toBe('Bring napkins');
     // youth (not owner, not staff) may not review
     expect((await cp.app.request(`/api/sessions/${s1.id}/emails/pending`, { headers: { Cookie: users.youth.cookie } })).status).toBe(403);
 
@@ -90,12 +99,14 @@ describe('email intake (fixtures driver)', () => {
     });
     expect(review.status).toBe(200);
     await cp.email.idle();
-    expect(runner.prompts).toHaveLength(2);
-    expect(runner.prompts[1]!.text).toMatch(/^<email_thread ref="[^"]+" approved_by="Linda Office \(staff editor\)">/);
-    expect(runner.prompts[1]!.text).toMatch(/<request n="1 of 2" from="Jen \(jen@gmail\.com\)" role="outside sender, approved by Linda Office"/);
-    expect(runner.prompts[1]!.text).toContain('<note>These 2 emails are in the order they were sent.');
-    expect(runner.prompts[1]!.text).toContain('Make it 10:45');
-    expect(runner.prompts[1]!.text).not.toContain('thanks everyone');
+    expect(runner.prompts).toHaveLength(3);
+    expect(runner.prompts[2]!.text).toMatch(/^<email_thread ref="[^"]+" approved_by="Linda Office \(staff editor\)">/);
+    expect(runner.prompts[2]!.text).toMatch(/<request n="1 of 2" from="Jen \(jen@gmail\.com\)" role="outside sender, approved by Linda Office"/);
+    expect(runner.prompts[2]!.text).toContain('<note>These 2 emails are in the order they were sent.');
+    expect(runner.prompts[2]!.text).toContain('Bring napkins');
+    expect(runner.prompts[2]!.text).not.toContain('thanks everyone');
+    // Added in the web app: the result shows in the chat, so no status email
+    expect((await mail.sent()).length).toBe(sent.length);
     expect(cp.email.store.getInbound(pending[2]!.id)!.content_purged_at).toBeTruthy();
 
     // 4. Unknown sender + spoof (not in a thread) -> held for staff; automated mail dropped
@@ -111,7 +122,7 @@ describe('email intake (fixtures driver)', () => {
     ]);
     expect(held[0]!.canSuggestAlias).toBe(true);
     expect((await cp.app.request('/api/email/held', { headers: { Cookie: users.youth.cookie } })).status).toBe(403);
-    expect(runner.prompts).toHaveLength(2);
+    expect(runner.prompts).toHaveLength(3);
     const log = cp.email.store.listInbound({ limit: 50 });
     expect(log.find((r) => r.subject === 'Automatic reply: Away')!.status).toBe('dropped');
     expect(log.find((r) => r.internet_message_id === '<spoof@evil>')!.trace).toContain('spoof');
@@ -134,8 +145,8 @@ describe('email intake (fixtures driver)', () => {
     const claimed = cp.db.getSession(claimedId)!;
     expect(claimed.owner_user_id).toBe(users.youth.id);
     expect(claimed.requested_by_email).toBe('director@preschool.org');
-    expect(runner.prompts[2]!.text).toMatch(/approved_by="Linda Office \(staff editor\)"/);
-    expect(runner.prompts[2]!.text).toMatch(/<request from="Preschool \(director@preschool\.org\)" role="outside sender, approved by Linda Office"/);
+    expect(runner.prompts[3]!.text).toMatch(/approved_by="Linda Office \(staff editor\)"/);
+    expect(runner.prompts[3]!.text).toMatch(/<request from="Preschool \(director@preschool\.org\)" role="outside sender, approved by Linda Office"/);
 
     // Request history + provenance
     const hist = (await (await cp.app.request(`/api/sessions/${s1.id}/request-history`, { headers: { Cookie: users.youth.cookie } })).json()) as { provenance: string };

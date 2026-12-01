@@ -12,7 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
-import type { SessionRecord } from '../db.js';
+import { canSteerSession, type SessionRecord } from '../db.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 import {
@@ -44,8 +44,6 @@ export interface EmailSettings {
   canaryMailbox: string;
   webhookEnabled: boolean;
   maxSessionsPerUserPerDay: number;
-  /** Users who get the opt-in weekly "What went live" email. */
-  weeklyRecipientUserIds: string[];
   /** Org-wide monthly AI budget (0 = off); admins are alerted at 80%. */
   orgMonthlyBudgetUsd: number;
   /** UTC hour the daily digest goes out. */
@@ -65,7 +63,6 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   canaryMailbox: '',
   webhookEnabled: true,
   maxSessionsPerUserPerDay: 15,
-  weeklyRecipientUserIds: [],
   orgMonthlyBudgetUsd: 0,
   digestHourUtc: 13,
   standingInstructions: '',
@@ -220,7 +217,9 @@ export class EmailService {
     if (env.HALLEY_MAIL_INTERNAL_DOMAINS) fromEnv.internalDomains = env.HALLEY_MAIL_INTERNAL_DOMAINS.split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
     const stored = this.store.getJson<EmailSettings>(SETTINGS_KEY, DEFAULT_EMAIL_SETTINGS);
     // Stored (wizard) values win over env seeds once set
-    const merged = { ...DEFAULT_EMAIL_SETTINGS, ...fromEnv, ...stripEmpty(stored) };
+    // Only known keys: settings of removed features (heartbeat, transcription, weekly email) are dropped
+    const known = Object.fromEntries(Object.entries(stripEmpty(stored)).filter(([k]) => k in DEFAULT_EMAIL_SETTINGS)) as Partial<EmailSettings>;
+    const merged = { ...DEFAULT_EMAIL_SETTINGS, ...fromEnv, ...known };
     merged.mailbox = merged.mailbox.toLowerCase();
     return merged;
   }
@@ -629,7 +628,14 @@ export class EmailService {
         if (!dry) await this.purgeContent(id);
         return;
       }
-      trace.push(`pending review on thread ${root.slice(0, 8)}`);
+      // A reply from someone who can edit the thread's draft (owner, staff editor, admin) is a
+      // conversation with Halley: it goes straight to the agent and the answer comes back by email.
+      // Anyone else's reply waits for Review.
+      const newestId = this.store.newestSessionInThread(root);
+      const newest = newestId ? this.ctx.db.getSession(newestId) : null;
+      const sender = verdict.kind === 'user' ? this.ctx.db.getUserById(verdict.userId) : null;
+      const direct = Boolean(newest && sender && canSteerSession(newest, sender));
+      trace.push(direct ? `reply from an editor of thread ${root.slice(0, 8)}: straight to the agent` : `pending review on thread ${root.slice(0, 8)}`);
       if (dry) {
         await finish({ ...base, status: 'dry_run', root_session_id: root }, { move: false });
         return;
@@ -637,8 +643,13 @@ export class EmailService {
       if (verdict.kind === 'user' && mail.messageId) this.store.addThreadMessage(mail.messageId, root, 'in');
       this.store.touchThread(root);
       await finish({ ...base, status: 'pending_review', root_session_id: root });
-      const newest = this.store.newestSessionInThread(root);
-      if (newest) this.ctx.broadcastToSession(newest, { type: 'session_meta_updated' });
+      if (direct && newest && sender) {
+        const target = await this.addToSession(newest, root, sender, [this.store.getInbound(id)!], mail);
+        this.ctx.broadcastToSession(newest.id, { type: 'session_meta_updated' });
+        if (target.id !== newest.id) this.ctx.broadcastToSession(target.id, { type: 'session_meta_updated' });
+        return;
+      }
+      if (newest) this.ctx.broadcastToSession(newest.id, { type: 'session_meta_updated' });
       await this.maybeCourtesyReply(id, mail, verdict);
       this.track(this.notifyPending(root));
       return;
@@ -947,36 +958,48 @@ export class EmailService {
       this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
       return { sessionId: session.id, added: 0, dismissed: dismiss.length };
     }
+    // No status email: the reviewer added these in the web app and sees the result in the chat
+    const target = await this.addToSession(session, root, reviewer, add, null);
+    this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
+    return { sessionId: target.id, added: add.length, dismissed: dismiss.length };
+  }
+
+  /**
+   * Runs the agent on pending emails of a thread (one turn). A published session gets a follow-up from
+   * the live site; the owner stays the same. With `replyTo`, the actor gets a status email in reply to it.
+   */
+  private async addToSession(session: SessionRecord, root: string, actor: UserDto, add: InboundEmailRow[], replyTo: ParsedMail | null): Promise<SessionRecord> {
+    const nowIso = new Date(this.ctx.clock.now()).toISOString();
     let target = session;
     if (session.status === 'published' || session.status === 'merged') {
-      const owner = this.ctx.db.getUserById(session.owner_user_id) ?? reviewer;
+      const owner = this.ctx.db.getUserById(session.owner_user_id) ?? actor;
       target = await duplicateSessionForUser(this.ctx, session, owner, { title: `Follow-up: ${cleanSubject(session.title)}` });
       this.ctx.db.updateSession(target.id, {
         email_thread_root: root,
-        requested_by_email: reviewer.email,
+        requested_by_email: actor.email,
         original_owner_user_id: session.original_owner_user_id ?? null,
       });
       target = this.ctx.db.getSession(target.id)!;
     }
     const items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean }> = [];
     for (const r of add) {
-      this.store.updateInbound(r.id, { status: 'added', session_id: target.id, reviewed_by: reviewer.id, reviewed_at: nowIso });
+      this.store.updateInbound(r.id, { status: 'added', session_id: target.id, reviewed_by: actor.id, reviewed_at: nowIso });
       const mail = await this.readRaw(r);
       if (!mail) continue;
       const fromUser = r.verdict === 'user';
-      items.push({ mail, ref: r.id.slice(-12), forwardedBy: fromUser ? null : `${reviewer.name} <${reviewer.email}>`, unverified: !r.authenticated || r.spoof === 1 });
+      items.push({ mail, ref: r.id.slice(-12), forwardedBy: fromUser ? null : `${actor.name} <${actor.email}>`, unverified: !r.authenticated || r.spoof === 1 });
     }
     this.store.touchThread(root);
     const marker = `${add[0]!.id.slice(-8)}r${add.length}`;
     const tagged = items.map((it, i) => (i === 0 ? { ...it, ref: marker } : it));
+    const runOn = target;
     this.track(
       (async () => {
-        // No status email: the reviewer added these in the web app and sees the result in the chat
-        await this.runTurn(target, tagged, marker, { approvedBy: this.personWithRole(reviewer) });
+        const { outcome, skipped } = await this.runTurn(runOn, tagged, marker, { approvedBy: this.personWithRole(actor) });
+        if (replyTo) await this.sendStatus(runOn, outcome, skipped, [{ address: actor.email, name: actor.name, userId: actor.id }], replyTo);
       })(),
     );
-    this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
-    return { sessionId: target.id, added: add.length, dismissed: dismiss.length };
+    return target;
   }
 
   // ------------------------------------------------------------------------------------------
@@ -1255,32 +1278,47 @@ export class EmailService {
       this.recordEvent('check', res.ok ? 'info' : 'error', `Daily scope check: ${res.detail}`, { canaryMailbox: s.canaryMailbox });
     }
 
+    // Daily digest, only when something is new: held mail that arrived since the person's last digest,
+    // email-started drafts that went stale (each listed once, to its owner), and changed admin warnings.
     const status = await this.status();
     const staff = this.ctx.db.listUsers().filter((u) => u.isStaffEditor || u.isAdmin);
     const held = this.store.listHeld(null);
-    const stale = (this.ctx.db
+    const stale = this.ctx.db
       .prepared(
-        "SELECT id, title, last_active_at FROM editor_sessions WHERE requested_by_email IS NOT NULL AND status NOT IN ('published','merged') AND archived_at IS NULL AND last_active_at < ?",
+        "SELECT id, title, owner_user_id FROM editor_sessions WHERE requested_by_email IS NOT NULL AND status NOT IN ('published','merged') AND archived_at IS NULL AND last_active_at < ?",
       )
-      .all(new Date(now.getTime() - 86_400_000).toISOString()) as Array<{ id: string; title: string }>).slice(0, 20);
-    for (const u of staff) {
+      .all(new Date(now.getTime() - 86_400_000).toISOString()) as Array<{ id: string; title: string; owner_user_id: string }>;
+    const warningsKey = status.warnings.join('\n');
+    const recipients = new Map(staff.map((u) => [u.id, u]));
+    for (const st of stale) {
+      const owner = this.ctx.db.getUserById(st.owner_user_id);
+      if (owner) recipients.set(owner.id, owner);
+    }
+    for (const u of recipients.values()) {
       const lines: string[] = [];
-      if (held.length) {
+      const staffish = u.isStaffEditor || u.isAdmin;
+      const lastDigest = this.store.lastNotified(u.id, 'digest') ?? '';
+      if (staffish && held.some((h) => h.created_at > lastDigest)) {
         lines.push(`${held.length} email${held.length === 1 ? '' : 's'} waiting on the held list:`);
         for (const h of held.slice(0, 15)) lines.push(`- ${h.from_name || h.from_address}: "${h.subject}" (${h.held_reason ?? 'held'})`);
         lines.push(`Review: ${this.ctx.config.publicUrl}/?view=admin&tab=email`, '');
       }
-      if (stale.length) {
-        lines.push('Drafts started by email and not published for more than a day:');
-        for (const st of stale) lines.push(`- ${st.title}: ${this.link(st.id)}`);
+      const mineStale = stale.filter((st) => st.owner_user_id === u.id && !this.store.lastNotified(u.id, `stale:${st.id}`)).slice(0, 20);
+      if (mineStale.length) {
+        lines.push('Your drafts started by email and not published for more than a day:');
+        for (const st of mineStale) lines.push(`- ${st.title}: ${this.link(st.id)}`);
         lines.push('');
       }
-      if (u.isAdmin && status.warnings.length) {
+      const warningsChanged = u.isAdmin && status.warnings.length > 0 && this.store.getSetting(`email_digest_warnings_${u.id}`) !== warningsKey;
+      if (warningsChanged) {
         lines.push('For admins:');
         for (const w of status.warnings) lines.push(`- ${w}`);
         lines.push('');
       }
       if (!lines.length) continue;
+      this.store.markNotified(u.id, 'digest');
+      for (const st of mineStale) this.store.markNotified(u.id, `stale:${st.id}`);
+      if (warningsChanged) this.store.setSetting(`email_digest_warnings_${u.id}`, warningsKey);
       await this.mailer
         .send('digest', { address: u.email, name: u.name, userId: u.id }, `[Halley: Digest] ${today}`, lines.join('\n'), { rootSessionId: null, sessionId: null })
         .catch((err) => ignore(err, 'email: digest failed'));
@@ -1315,24 +1353,6 @@ export class EmailService {
             .send('alert', { address: a.email, name: a.name, userId: a.id }, `[Halley: Budget] ${Math.round((100 * spent) / s.orgMonthlyBudgetUsd)}% of this month's AI budget used`,
               `Halley has used $${spent.toFixed(2)} of the $${s.orgMonthlyBudgetUsd.toFixed(2)} monthly budget for ${month}.`, { rootSessionId: null, sessionId: null })
             .catch((err) => ignore(err, 'email: budget alert failed'));
-        }
-      }
-    }
-
-    // Weekly "What went live" (Mondays, opt-in users only, titles and links only)
-    if (now.getUTCDay() === 1 && s.weeklyRecipientUserIds.length) {
-      const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
-      const live = this.ctx.db
-        .prepared("SELECT id, title, merged_at FROM editor_sessions WHERE status IN ('merged','published') AND merged_at > ? ORDER BY merged_at")
-        .all(since) as Array<{ id: string; title: string; merged_at: string }>;
-      if (live.length) {
-        const body = ['Published on the website this week:', '', ...live.map((l) => `- ${l.merged_at.slice(0, 10)} ${l.title}: ${this.link(l.id)}`)].join('\n');
-        for (const uid of s.weeklyRecipientUserIds) {
-          const u = this.ctx.db.getUserById(uid);
-          if (!u) continue;
-          await this.mailer
-            .send('weekly', { address: u.email, name: u.name, userId: u.id }, `[Halley: Weekly] What went live`, body, { rootSessionId: null, sessionId: null })
-            .catch((err) => ignore(err, 'email: weekly summary failed'));
         }
       }
     }

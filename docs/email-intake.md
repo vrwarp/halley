@@ -1,8 +1,10 @@
 # Email requests
 
 Staff email a shared Microsoft 365 mailbox (for example `halley@church.org`). The first email in
-a thread starts a draft and Halley replies when it is ready to review. Every later email in that
-thread waits behind a **Review** chip in the draft until someone who can edit it adds it. Email can
+a thread starts a draft and Halley replies when it is ready to review. A reply in that thread from
+someone who can edit the draft (its owner, a staff editor or an admin) goes straight to Halley, which
+answers by email. Anyone else's reply waits behind a **Review** chip in the draft until someone who
+can edit it adds it. Email can
 never publish: a person always publishes on the website after Google sign-in.
 
 ## Setting it up
@@ -46,8 +48,9 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 | Email | What happens |
 |---|---|
 | Staff or editor, new email | A draft owned by the sender. Halley gets the whole email (quoted/forwarded text labelled as other people's content). Replies go to the sender and Halley users on To/Cc. |
-| Any reply in a Halley thread | Pending on the thread's newest draft: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
-| Unknown sender, not in a thread | Held for staff editors (daily digest). Claim it (for yourself or someone else) or dismiss it. |
+| Reply in a Halley thread from someone who can edit the draft (owner, staff editor, admin; verified) | Straight to the agent on the thread's newest draft, answered by email. A published draft gets a follow-up from the live site; the owner stays the same. |
+| Any other reply in a Halley thread | Pending on the thread's newest draft: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
+| Unknown sender, not in a thread | Held for staff editors (in the next daily digest). Claim it (for yourself or someone else) or dismiss it. |
 | Claims to be staff but fails verification | Held and labelled; can only be claimed *as yourself*. |
 | Auto-replies, bounces, bulk mail | Dropped and logged. |
 | Landed in Junk | Acted on only if it is verified staff mail or a reply in a Halley thread. |
@@ -167,5 +170,8 @@ and correlation ids (sign-in) and the time from the Diagnostics entry.
 - **Scheduled follow-ups**: on a published draft, *Schedule follow-up* (for example "take the
   snow-day banner down on Thursday"). At that time Halley prepares the draft and emails you.
 - **Standing instructions** (Settings): optional text added to every email request.
-- **Weekly "What went live"** email to chosen users, the **ledger CSV**, an optional **monthly
-  budget** alert at 80%, a **daily test-mailbox check**, and a **round-trip self-test**.
+- **Daily digest**, sent only when something is new: held mail that arrived since your last
+  digest (staff editors and admins), your own email-started drafts that have sat unpublished for a
+  day (listed once), and changed admin warnings.
+- The **ledger CSV**, an optional **monthly budget** alert at 80%, a **daily test-mailbox check**,
+  and a **round-trip self-test**.

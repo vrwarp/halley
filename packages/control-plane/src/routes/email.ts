@@ -20,7 +20,6 @@ const SettingsPatchSchema = z
     canaryMailbox: z.string().trim().max(254),
     webhookEnabled: z.boolean(),
     maxSessionsPerUserPerDay: z.number().int().min(1).max(100),
-    weeklyRecipientUserIds: z.array(z.string()).max(50),
     orgMonthlyBudgetUsd: z.number().min(0).max(100_000),
     digestHourUtc: z.number().int().min(0).max(23),
     standingInstructions: z.string().max(4000),

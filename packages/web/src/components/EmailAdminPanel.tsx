@@ -733,7 +733,6 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
               maxSessionsPerUserPerDay: form.maxSessionsPerUserPerDay,
               orgMonthlyBudgetUsd: form.orgMonthlyBudgetUsd,
               digestHourUtc: form.digestHourUtc,
-              weeklyRecipientUserIds: form.weeklyRecipientUserIds,
               standingInstructions: form.standingInstructions,
               timeZone: form.timeZone.trim(),
             }),
@@ -770,21 +769,6 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
           placeholder="e.g. The weekly bulletin PDF replaces public/bulletin.pdf."
         />
       </label>
-      <fieldset>
-        <legend className="text-xs font-medium text-stone-600">Weekly "What went live" email (titles and links only)</legend>
-        <div className="mt-1 flex flex-wrap gap-3">
-          {users.map((u) => (
-            <label key={u.id} className="flex items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={form.weeklyRecipientUserIds.includes(u.id)}
-                onChange={(e) => set('weeklyRecipientUserIds', e.target.checked ? [...form.weeklyRecipientUserIds, u.id] : form.weeklyRecipientUserIds.filter((x) => x !== u.id))}
-              />
-              {u.name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
       <button type="submit" className={btnDark}>
         Save settings
       </button>

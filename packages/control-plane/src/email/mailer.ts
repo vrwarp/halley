@@ -17,7 +17,6 @@ export type OutboundKind =
   | 'digest'
   | 'cert'
   | 'alias'
-  | 'weekly'
   | 'selftest'
   | 'alert';
 
