@@ -104,7 +104,7 @@ export interface EmailStatus {
   heldCount: number;
   pendingReviewCount: number;
   junkCount: number | null;
-  webhook: { enabled: boolean; subscriptionId: string | null; expiresAt: string | null; lastNotificationAt: string | null; url: string; error: string | null };
+  webhook: { enabled: boolean; subscriptionId: string | null; expiresAt: string | null; lastNotificationAt: string | null; lastValidationAt: string | null; url: string; error: string | null };
   canary: { ok: boolean; detail: string; checkedAt: string } | null;
   selfTest: { ok: boolean; detail: string; at: string } | null;
   alertRecipients: Array<{ id: string; email: string; name: string }>;
@@ -1648,6 +1648,7 @@ export class EmailService {
         subscriptionId: sub.id || null,
         expiresAt: sub.expiresAt || null,
         lastNotificationAt: this.store.getSetting('email_last_notification_at'),
+        lastValidationAt: this.store.getSetting('email_last_validation_at'),
         url: this.webhookUrl(),
         error: this.webhookError,
       },

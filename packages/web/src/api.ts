@@ -676,7 +676,7 @@ export interface EmailStatusDto {
   heldCount: number;
   pendingReviewCount: number;
   junkCount: number | null;
-  webhook: { enabled: boolean; subscriptionId: string | null; expiresAt: string | null; lastNotificationAt: string | null; url: string; error: string | null };
+  webhook: { enabled: boolean; subscriptionId: string | null; expiresAt: string | null; lastNotificationAt: string | null; lastValidationAt: string | null; url: string; error: string | null };
   canary: { ok: boolean; detail: string; checkedAt: string } | null;
   selfTest: { ok: boolean; detail: string; at: string } | null;
   alertRecipients: Array<{ id: string; email: string; name: string }>;
