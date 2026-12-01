@@ -11,7 +11,7 @@ import type { StagedEmailFile } from './agent-bridge.js';
 import { linkInlineImages } from './agent-bridge.js';
 import type { ParsedMail } from './mime.js';
 import { ignore } from '../log.js';
-import { splitEmailBody } from './split.js';
+import { splitEmailBody, tidyEmailText } from './split.js';
 
 const MAX_THREAD_CHARS = 100_000;
 const MAX_DEPTH = 30;
@@ -39,7 +39,8 @@ export interface Attribution {
 /** Reads sender, time and subject from a Gmail "On … wrote:" line or an Outlook/Apple header block. */
 export function parseAttribution(attr: string): Attribution {
   const out: Attribution = { fromName: null, fromAddress: null, sent: null, subject: null };
-  const a = attr.trim();
+  // Gmail wraps a long attribution inside "<address>"
+  const a = attr.replace(/<\s+/g, '<').replace(/\s+>/g, '>').replace(/\s+/g, ' ').trim();
   if (!a) return out;
   // Gmail "On Tue, Mar 24, 2026 at 9:20 AM Jen <j@x.org> wrote:", Apple "On Mar 24, 2026, at 9:20 AM, Jen <j@x.org> wrote:"
   const gmail =
@@ -86,7 +87,7 @@ export function splitThread(text: string, opts: { subject?: string; mailbox: str
   for (let depth = 0; pending && depth < MAX_DEPTH; depth++) {
     const meta = parseAttribution(pending.attribution);
     const inner = splitEmailBody(pending.text, { subject: meta.subject ?? '' });
-    const body = inner.request || (inner.earlier.length ? '' : pending.text.trim());
+    const body = inner.request || (inner.earlier.length ? '' : tidyEmailText(pending.text.trim()));
     // A level with no text and no attribution is only a wrapper (e.g. "> " around a forward)
     if (body || pending.attribution) messages.push({ kind: pending.kind, ...meta, text: body, isHalley: isHalleyMessage(meta, body, opts.mailbox) });
     pending = inner.earlier[0];

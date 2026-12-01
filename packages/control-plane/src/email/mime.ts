@@ -306,7 +306,28 @@ function walkPart(raw: string, collector: PartCollector, depth: number): void {
   }
   const text = decodeCharset(decodeTransfer(body, cte), ct.params.charset);
   if (ct.value === 'text/html') collector.html.push(text);
-  else collector.text.push(text);
+  else collector.text.push(ct.params.format?.toLowerCase() === 'flowed' ? unflow(text, ct.params.delsp?.toLowerCase() === 'yes') : text);
+}
+
+/**
+ * RFC 3676 format=flowed (Apple Mail, Thunderbird): a line ending in a space continues on the next
+ * line at the same quote depth; a leading space is stuffing. "-- " (signature separator) is not flowed.
+ */
+export function unflow(text: string, delsp = false): string {
+  const out: Array<{ depth: number; text: string; open: boolean }> = [];
+  for (const raw of text.replace(/\r\n/g, '\n').split('\n')) {
+    const depth = /^>+/.exec(raw)?.[0].length ?? 0;
+    let line = raw.slice(depth);
+    if (line.startsWith(' ')) line = line.slice(1);
+    const flowed = line.endsWith(' ') && line !== '-- ';
+    const content = flowed && delsp ? line.slice(0, -1) : line;
+    const prev = out[out.length - 1];
+    if (prev && prev.open && prev.depth === depth) {
+      prev.text += content;
+      prev.open = flowed;
+    } else out.push({ depth, text: content, open: flowed });
+  }
+  return out.map((l) => (l.depth ? `${'>'.repeat(l.depth)} ${l.text.trimEnd()}` : l.text.trimEnd())).join('\n');
 }
 
 function escapeRegExp(s: string): string {

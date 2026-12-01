@@ -7,6 +7,7 @@ import type { Clock } from '../clock.js';
 import { ignore } from '../log.js';
 import type { MailAttachment, ParsedMail } from './mime.js';
 import { splitEmailBody } from './split.js';
+import { parseAttribution } from './thread-format.js';
 
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 export const MAX_ATTACHMENT_BYTES_PER_MESSAGE = 20 * 1024 * 1024;
@@ -165,8 +166,10 @@ export function quotedSenders(mail: ParsedMail): string[] {
   const split = splitEmailBody(mail.text, { subject: mail.subject });
   const names = new Set<string>();
   for (const e of split.earlier) {
-    const m = /From:\s*\*?\s*([^·<\n]+?)\s*(?:<|·|$)/i.exec(e.attribution) ?? /^On\b.*?,\s*([^,<]+?)\s*<[^>]+>\s*wrote:/i.exec(e.attribution);
-    if (m?.[1]) names.add(m[1].trim());
+    // The same parser as the agent's thread view, so a wrapped "On … wrote:" line reads the same
+    const a = parseAttribution(e.attribution);
+    const name = a.fromName || a.fromAddress;
+    if (name) names.add(name);
   }
   for (const inner of mail.attachedMessages) if (inner.from) names.add(inner.from.name || inner.from.address);
   return [...names];
