@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(path.resolve('packages/control-plane/package.json'));
 const { chromium } = require('playwright') as typeof import('playwright');
@@ -21,6 +21,7 @@ type Page = import('playwright').Page;
 type Frame = import('playwright').Frame;
 
 const DEV_EDIT_PKG = path.resolve('packages/astro-dev-edit');
+const REPO_ROOT = path.resolve('.');
 
 const INDEX_ASTRO = `---
 const title = 'Undo fixture';
@@ -107,9 +108,17 @@ describe('inline undo/redo in the preview (real browser)', () => {
   let browser: Browser;
   const tabs: Tab[] = [];
 
+  // Atomic (temp file + rename), like the editor's own writes: a plain writeFile truncates first, and a
+  // dev server that reads the file mid-write compiles an empty page and shows Vite's error overlay
+  const writeAtomic = async (file: string, contents: string) => {
+    // Temp file outside the site (same filesystem): one inside src/pages would be picked up as a route
+    const tmp = path.join(path.dirname(siteDir), `.inline-undo-fixture-${process.pid}-${Date.now()}`);
+    await fs.writeFile(tmp, contents);
+    await fs.rename(tmp, file);
+  };
   const writeFixture = async () => {
-    await fs.writeFile(path.join(siteDir, 'src/pages/index.astro'), INDEX_ASTRO);
-    await fs.writeFile(path.join(siteDir, 'src/pages/about.astro'), ABOUT_ASTRO);
+    await writeAtomic(path.join(siteDir, 'src/pages/index.astro'), INDEX_ASTRO);
+    await writeAtomic(path.join(siteDir, 'src/pages/about.astro'), ABOUT_ASTRO);
   };
   const diskText = async (id: string) => {
     const src = await fs.readFile(path.join(siteDir, 'src/pages/index.astro'), 'utf8');
@@ -178,6 +187,12 @@ describe('inline undo/redo in the preview (real browser)', () => {
     await waitFor('edit closed', async () => !(await isEditing(tab, sel)));
   }
   const undoCount = (tab: Tab) => tab.net.filter((n) => n.name === 'undo').length;
+  /** The text of Vite's error overlay in the preview, or '' when there is none. */
+  const overlayText = (tab: Tab) =>
+    tab.frame().evaluate(() => {
+      const o = document.querySelector('vite-error-overlay');
+      return o ? (o.shadowRoot?.textContent ?? 'vite-error-overlay (no text)').replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
+    });
 
   beforeAll(async () => {
     siteDir = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-inline-undo-'));
@@ -195,7 +210,9 @@ describe('inline undo/redo in the preview (real browser)', () => {
 export default {
   integrations: [halleyDevEdit({ repoRoot: ${JSON.stringify(siteDir)}, previewBase: '/', originalBase: '/' })],
   server: { host: '127.0.0.1', port: ${port} },
-  vite: { server: { strictPort: true, hmr: false } },
+  // The fixture's node_modules is a symlink into the repo: allow Vite to serve files from there too
+  // (otherwise it refuses the dev toolbar's script, whose source annotations the editor relies on)
+  vite: { server: { strictPort: true, hmr: false, fs: { allow: [${JSON.stringify(siteDir)}, ${JSON.stringify(REPO_ROOT)}] } } },
 };
 `,
     );
@@ -218,6 +235,31 @@ export default {
     // optional override for machines whose preinstalled Chromium differs from the pinned Playwright build
     const executablePath = process.env.HALLEY_E2E_CHROMIUM_PATH || undefined;
     browser = await chromium.launch({ headless: true, executablePath });
+    // Warm-up: the first page load makes Vite optimize dependencies and reload, which can leave its
+    // error overlay up for a moment on a cold machine. Load the preview until it is clean once.
+    const warm = await openTab();
+    await waitFor(
+      'preview without an error overlay',
+      async () => {
+        if (!(await overlayText(warm))) return true;
+        await warm.page.reload();
+        await previewReady(warm, 1);
+        return false;
+      },
+      40_000,
+    );
+    await warm.ctx.close();
+    tabs.splice(tabs.indexOf(warm), 1);
+  });
+
+  afterEach(async (ctx) => {
+    if (ctx.task.result?.state !== 'fail') return;
+    // Say why the preview was unusable (Vite overlay text, dev server errors) instead of only "click timed out"
+    for (const t of tabs) {
+      const overlay = await overlayText(t).catch(() => '');
+      if (overlay) console.error(`[inline-undo] Vite error overlay in the preview:\n${overlay}`);
+    }
+    console.error(`[inline-undo] astro dev log (last 3000 chars):\n${astroLog.slice(-3000)}`);
   });
 
   afterAll(async () => {
@@ -239,7 +281,11 @@ export default {
       if (res.status !== 200) break;
     }
     await writeFixture();
-    await sleep(300); // let the dev server's file watcher pick the rewrite up
+    // wait until the dev server serves the pristine page (not a stale or half-compiled one)
+    await waitFor('dev server serves the fixture', async () => {
+      const html = await fetch(`${origin}/`).then((r) => (r.ok ? r.text() : ''), () => '');
+      return html.includes('>First paragraph of text.</p>') && !html.includes('vite-error-overlay');
+    });
   });
 
   it('undoes and redoes an edit in place, and offers Redo on the toast', async () => {

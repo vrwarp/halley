@@ -207,6 +207,24 @@ export async function compileFreshViteStyles(
 export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
   const fileLock = options.fileLock ?? new PerFileMutex();
   const undoStack = new EditUndoStack();
+  /** When the dev server's file watcher last reported each file (absolute path). */
+  const lastFsEventAt = new Map<string, number>();
+  /**
+   * Undo/redo rewrite a file and the preview then reloads (no in-place DOM step on that load). If
+   * the reload reaches Astro before its watcher has seen the write, Astro renders the old page; so
+   * reply only once the watcher has reported the file (or after a short cap), plus a beat for the
+   * hot-update handlers that run on that event.
+   */
+  const waitForWatcher = async (absFile: string, since: number, capMs = 1500): Promise<void> => {
+    const deadline = Date.now() + capMs;
+    while (Date.now() < deadline) {
+      if ((lastFsEventAt.get(absFile) ?? 0) >= since) {
+        await new Promise((r) => setTimeout(r, 50));
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
   const enableLocalEndpoints = options.enableLocalEndpoints ?? true;
   const normalizedPreviewBase =
     options.previewBase === '/' ? '' : options.previewBase.replace(/\/$/, '');
@@ -242,6 +260,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
       },
       'astro:server:setup': ({ server }) => {
         const onFsEvent = (changedFile: string) => {
+          lastFsEventAt.set(path.resolve(changedFile), Date.now());
           invalidateCssModulesForFile(server as unknown as ViteServerLike, options.repoRoot, changedFile);
         };
         server.watcher.on('add', onFsEvent);
@@ -487,11 +506,13 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               sendJson(res, 403, { error: 'Session is read-only' });
               return;
             }
+            const startedAt = Date.now();
             const result = await undoStack.undo(options.repoRoot, fileLock);
             if (!result.ok) {
               sendJson(res, result.code, { error: result.error, canUndo: result.canUndo, canRedo: result.canRedo });
               return;
             }
+            await waitForWatcher(path.resolve(options.repoRoot, result.relFile), startedAt);
             sendJson(res, 200, result);
             return;
           }
@@ -501,11 +522,13 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               sendJson(res, 403, { error: 'Session is read-only' });
               return;
             }
+            const startedAt = Date.now();
             const result = await undoStack.redo(options.repoRoot, fileLock);
             if (!result.ok) {
               sendJson(res, result.code, { error: result.error, canUndo: result.canUndo, canRedo: result.canRedo });
               return;
             }
+            await waitForWatcher(path.resolve(options.repoRoot, result.relFile), startedAt);
             sendJson(res, 200, result);
             return;
           }
