@@ -1,3 +1,4 @@
+import { AgentRenameSessionRequestSchema, type SessionTitleSource } from '@halley/shared';
 import { deriveInternalHostToken, extractBearerToken, safeEqualToken } from '@halley/shared/auth';
 import { createInternalGitHttpHandler } from '../git-http.js';
 import { z } from 'zod';
@@ -7,6 +8,14 @@ import { ignore, logger } from '../log.js';
 import { createLlmProxyHandler } from '../proxy/llm-proxy.js';
 import { ScreenshotBusyError, type ScreenshotViewport } from '../screenshot-service.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
+
+/**
+ * Whether the agent may replace the current title. A title the user typed is theirs: the agent
+ * only replaces it when the user asked for the rename in the conversation.
+ */
+export function agentMayRenameSession(current: SessionTitleSource | null | undefined, userRequested: boolean): boolean {
+  return (current ?? 'auto') !== 'user' || userRequested;
+}
 
 /** Registers the internal workspace-facing routes (git smart-HTTP, LLM proxy, screenshots, runner hooks). */
 export function register(app: App, ctx: ControlPlaneContext) {
@@ -199,6 +208,46 @@ export function register(app: App, ctx: ControlPlaneContext) {
     });
     broadcastToSession(session.id, { type: 'session_meta_updated' });
     return c.json({ ok: true });
+  });
+
+  const sessionFromWorkspaceToken = (authHeader: string | undefined) => {
+    const header = authHeader || '';
+    const rawToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    return rawToken ? db.resolveSessionByWorkspaceToken(rawToken) : null;
+  };
+
+  // Current thread title, read by the runner at the start of each turn so the agent knows it.
+  app.get('/internal/session/title', (c) => {
+    const session = sessionFromWorkspaceToken(c.req.header('authorization'));
+    if (!session) return c.json({ error: 'Invalid workspace token' }, 401);
+    return c.json({ title: session.title, titleSource: session.title_source ?? 'auto' });
+  });
+
+  // Agent rename (`rename_session` tool).
+  app.post('/internal/session/title', async (c) => {
+    const session = sessionFromWorkspaceToken(c.req.header('authorization'));
+    if (!session) return c.json({ error: 'Invalid workspace token' }, 401);
+    const parsed = AgentRenameSessionRequestSchema.safeParse(await readJsonObject(c));
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid title' }, 400);
+    }
+    const { title, userRequested = false } = parsed.data;
+    const previousTitle = session.title;
+    if (!agentMayRenameSession(session.title_source, userRequested)) {
+      return c.json(
+        {
+          error:
+            'The user named this thread themselves. Only rename it if they ask you to, and then pass userRequested: true.',
+          currentTitle: previousTitle,
+        },
+        409,
+      );
+    }
+    if (title !== previousTitle || session.title_source !== 'agent') {
+      db.updateSession(session.id, { title, title_source: 'agent' });
+      broadcastToSession(session.id, { type: 'session_meta_updated' });
+    }
+    return c.json({ ok: true, title, previousTitle });
   });
   return { llmProxy };
 }

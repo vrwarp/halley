@@ -1097,8 +1097,9 @@ export class PublishService {
 
       const prTitle = (input.title || session.title || 'Website update').trim();
       if (prTitle && prTitle !== session.title) {
-        this.db.updateSession(session.id, { title: prTitle });
-        session = { ...session, title: prTitle };
+        // The publish dialog's title field is typed by the publisher: a deliberate user rename.
+        this.db.updateSession(session.id, { title: prTitle, title_source: 'user' });
+        session = { ...session, title: prTitle, title_source: 'user' };
       }
       const prBody = [
         input.summary?.trim() || `Updates from Halley editing session **${session.title}**.`,

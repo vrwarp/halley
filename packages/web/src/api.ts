@@ -133,6 +133,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title }),
     }),
+  renameSession: (id: string, title: string) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    }),
   getSession: (id: string, signal?: AbortSignal) =>
     apiFetch<{ session: EditorSessionDto; spend: SpendStatusDto }>(`/api/sessions/${id}`, undefined, signal),
   wakeSession: (id: string) =>

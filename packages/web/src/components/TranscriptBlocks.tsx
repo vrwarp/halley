@@ -61,6 +61,10 @@ export function formatStepTarget(
     return cleanRoute ? `${humanizeSlug(cleanRoute.split('/').pop() || cleanRoute)} page` : 'Homepage';
   }
 
+  if (toolName === 'rename_session') {
+    return `“${target}”`;
+  }
+
   if (toolName === 'process_image') {
     const base = target.split('/').pop() || target;
     const stem = base.replace(/\.[^.]+$/, '');
@@ -98,6 +102,8 @@ export function formatStepVerb(toolName?: string): string {
       return 'Created';
     case 'set_page_visibility':
       return 'Updated';
+    case 'rename_session':
+      return 'Renamed thread';
     case 'bash':
       return 'Ran';
     case 'process_image':
@@ -423,6 +429,8 @@ export function friendlyToolLabel(name?: string): string {
       return 'Created starter page';
     case 'set_page_visibility':
       return 'Changed page visibility';
+    case 'rename_session':
+      return 'Renamed thread';
     case 'bash':
       return 'Ran command';
     case 'process_image':

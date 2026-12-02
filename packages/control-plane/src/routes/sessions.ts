@@ -65,7 +65,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Invalid title' }, 400);
     }
-    db.updateSession(s.id, { title: parsed.data.title });
+    db.updateSession(s.id, { title: parsed.data.title, title_source: 'user' });
     broadcastToSession(s.id, { type: 'session_meta_updated' });
     return c.json({ session: enrichSessionDto(db.getSession(s.id)!, user) });
   });
