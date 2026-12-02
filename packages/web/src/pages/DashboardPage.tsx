@@ -9,6 +9,7 @@ import {
   Loader2,
   Plus,
   RotateCcw,
+  Search,
   Settings,
   Trash2,
 } from 'lucide-react';
@@ -23,6 +24,17 @@ import { SessionLink } from '../components/SessionLink.js';
 import { useBackDismiss } from '../lib/app-history.js';
 import type { DashboardTab } from '../lib/app-route.js';
 import { reportIgnored } from '../lib/retry.js';
+import type { SessionSearchMatch } from '../api.js';
+
+/** Where a filter word matched, when it wasn't in the title. */
+const MATCH_LABEL: Record<SessionSearchMatch['field'], string> = {
+  title: 'Title',
+  who: 'Asked by',
+  date: 'Published',
+  pages: 'Pages',
+  summary: 'Summary',
+  request: 'Request',
+};
 
 interface Props {
   user: UserDto;
@@ -145,8 +157,52 @@ export function DashboardPage({
   });
 
   const isFinished = (s: EditorSessionDto) => s.status === 'published' || s.status === 'merged';
-  const myDrafts = sessions.filter((s) => s.isOwner && !isFinished(s));
-  const teamDrafts = sessions.filter((s) => !s.isOwner && !isFinished(s));
+  const allMyDrafts = sessions.filter((s) => s.isOwner && !isFinished(s));
+  const allTeamDrafts = sessions.filter((s) => !s.isOwner && !isFinished(s));
+
+  // Filter: the server matches sessions by title, who asked, publish date, pages changed, Halley's
+  // summary and the original request; history entries without a Halley session (GitHub commits)
+  // match on their title and author here.
+  const [filter, setFilter] = useState('');
+  const [matches, setMatches] = useState<Map<string, SessionSearchMatch | null> | null>(null);
+  useEffect(() => {
+    const q = filter.trim();
+    if (!q) {
+      setMatches(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api
+        .searchSessions(q)
+        .then((r) => {
+          if (!cancelled) setMatches(new Map(r.results.map((x) => [x.sessionId, x.match])));
+        })
+        .catch((err) => reportIgnored(err, 'session search failed; showing everything'));
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [filter]);
+  const filterWords = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const myDrafts = matches ? allMyDrafts.filter((s) => matches.has(s.id)) : allMyDrafts;
+  const teamDrafts = matches ? allTeamDrafts.filter((s) => matches.has(s.id)) : allTeamDrafts;
+  const shownHistory = matches
+    ? history.filter((e) =>
+        e.sessionId ? matches.has(e.sessionId) : filterWords.every((w) => `${e.title} ${e.authorName}`.toLowerCase().includes(w)),
+      )
+    : history;
+  const countOf = (shown: number, total: number) => (matches ? `${shown} of ${total}` : String(total));
+  const matchNote = (id: string | null | undefined) => {
+    const m = id && matches ? matches.get(id) : null;
+    if (!m) return null;
+    return (
+      <p className="mt-1 truncate text-[11px] text-stone-500">
+        <span className="font-medium text-stone-600">{MATCH_LABEL[m.field]}:</span> {m.snippet}
+      </p>
+    );
+  };
 
   const loadHistory = async () => {
     setLoadingHistory(true);
@@ -321,8 +377,22 @@ export function DashboardPage({
           <EmailDashboardCard user={user} onOpenSession={(id, opts) => onOpenSession(id, opts)} />
         </div>
 
+        <div className="mt-6 sm:mt-8">
+          <label className="relative block">
+            <span className="sr-only">Filter edits</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+            <input
+              type="search"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter by title, person, date, page or what was asked"
+              className="w-full rounded-xl border border-[#E7E5E4] bg-white py-2.5 pl-9 pr-3 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-400 focus:outline-none"
+            />
+          </label>
+        </div>
+
         {/* Q20: Split Dashboard into Active Drafts vs Published History */}
-        <div className="mt-6 flex items-center gap-1 border-b border-stone-200 sm:mt-8 sm:gap-2">
+        <div className="mt-3 flex items-center gap-1 border-b border-stone-200 sm:gap-2">
           <button
             type="button"
             onClick={() => onTabChange('drafts')}
@@ -332,7 +402,7 @@ export function DashboardPage({
                 : 'border-transparent text-stone-500 hover:text-stone-800'
             }`}
           >
-            Active Drafts ({myDrafts.length + teamDrafts.length})
+            Active Drafts ({countOf(myDrafts.length + teamDrafts.length, allMyDrafts.length + allTeamDrafts.length)})
           </button>
           <button
             type="button"
@@ -347,7 +417,7 @@ export function DashboardPage({
             }`}
           >
             <History className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            Published History ({history.length})
+            Published History ({countOf(shownHistory.length, history.length)})
           </button>
         </div>
 
@@ -359,7 +429,7 @@ export function DashboardPage({
               </h2>
               {myDrafts.length === 0 ? (
                 <p className="mt-3 text-sm text-stone-500">
-                  No active drafts — start a new edit above or continue from Published History.
+                  {matches ? 'No drafts of yours match.' : 'No active drafts — start a new edit above or continue from Published History.'}
                 </p>
               ) : (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -389,6 +459,7 @@ export function DashboardPage({
                               </span>
                             )}
                           </div>
+                          {matchNote(s.id)}
                           <p className="mt-1 text-xs text-stone-500">
                             {s.changedFilesCount > 0
                               ? `${s.changedFilesCount} page/file change${s.changedFilesCount === 1 ? '' : 's'}`
@@ -449,6 +520,7 @@ export function DashboardPage({
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <h3 className="font-semibold text-stone-900">{s.title}</h3>
+                          {matchNote(s.id)}
                           <p className="mt-1 text-xs text-stone-500">
                             By {s.ownerName} · {new Date(s.lastActiveAt).toLocaleDateString()}
                           </p>
@@ -486,11 +558,11 @@ export function DashboardPage({
             </h2>
             {loadingHistory && history.length === 0 ? (
               <p className="mt-3 text-sm text-stone-500">Loading published history…</p>
-            ) : history.length === 0 ? (
-              <p className="mt-3 text-sm text-stone-500">No published edits yet.</p>
+            ) : shownHistory.length === 0 ? (
+              <p className="mt-3 text-sm text-stone-500">{matches ? 'No published edits match.' : 'No published edits yet.'}</p>
             ) : (
               <div className="mt-3 divide-y divide-stone-200 rounded-xl border border-[#E7E5E4] bg-white">
-                {history.map((entry) => (
+                {shownHistory.map((entry) => (
                   <div
                     key={entry.id}
                     className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
@@ -525,6 +597,7 @@ export function DashboardPage({
                         <span className="font-mono">{entry.shortSha}</span>
                         {entry.revertReason ? ` · Reason: ${entry.revertReason}` : ''}
                       </p>
+                      {matchNote(entry.sessionId)}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
