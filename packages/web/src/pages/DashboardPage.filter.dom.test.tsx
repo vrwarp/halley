@@ -62,8 +62,8 @@ describe('dashboard filter', () => {
         onOpenSession={() => {}}
         onOpenAdmin={() => {}}
         onOpenOptimize={() => {}}
-        onRefresh={() => {}}
-        onLogout={() => {}}
+        onRefresh={async () => {}}
+        onLogout={async () => {}}
       />,
     );
     await flush();
