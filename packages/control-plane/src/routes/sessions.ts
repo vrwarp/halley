@@ -1,3 +1,4 @@
+import { searchSessions } from '../session-search.js';
 import {
   CreateSessionRequestSchema,
   RevertSessionCreateSchema,
@@ -39,6 +40,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const sessions = db.listSessions().map((s) => enrichSessionDto(s, user));
     return c.json({ sessions, spend: db.getSpendStatus(user.id) });
+  });
+
+  // Search edits by title, who asked, publish date, pages changed, Halley's summary and the original
+  // request (session-search.ts). Same visibility as the dashboard list above.
+  app.get('/api/sessions/search', auth.requireAuth, (c) => {
+    const q = (c.req.query('q') ?? '').slice(0, 200);
+    const publishedOnly = c.req.query('published') === '1';
+    return c.json({ results: searchSessions(db, q, { publishedOnly }) });
   });
 
   app.post('/api/sessions', auth.requireAuth, async (c) => {

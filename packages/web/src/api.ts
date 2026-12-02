@@ -127,6 +127,9 @@ export const api = {
   listSessions: (signal?: AbortSignal) =>
     apiFetch<{ sessions: EditorSessionDto[]; spend: SpendStatusDto }>('/api/sessions', undefined, signal),
   listHistory: () => apiFetch<{ entries: LiveHistoryEntryDto[] }>('/api/history'),
+  /** Edits matching every word of `q` (title, who asked, publish date, pages, summary, original request), newest first. */
+  searchSessions: (q: string, opts: { publishedOnly?: boolean } = {}) =>
+    apiFetch<{ results: SessionSearchResult[] }>(`/api/sessions/search?q=${encodeURIComponent(q)}${opts.publishedOnly ? '&published=1' : ''}`),
   createSession: (title: string) =>
     apiFetch<{ session: EditorSessionDto }>('/api/sessions', {
       method: 'POST',
@@ -731,4 +734,19 @@ export interface SetupReportSummaryDto {
   outcome?: string;
   signedInAs?: string | null;
   steps?: Array<{ step: string; status: string; detail: string }>;
+}
+
+export interface SessionSearchMatch {
+  field: 'title' | 'who' | 'date' | 'pages' | 'summary' | 'request';
+  snippet: string;
+}
+
+export interface SessionSearchResult {
+  sessionId: string;
+  title: string;
+  ownerName: string | null;
+  status: string;
+  publishedAt: string | null;
+  pages: string[];
+  match: SessionSearchMatch | null;
 }
