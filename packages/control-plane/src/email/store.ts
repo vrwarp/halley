@@ -226,7 +226,11 @@ export class EmailStore {
   }
 
   // --- threads --------------------------------------------------------------------------------
-  addThreadMessage(messageId: string, rootSessionId: string, direction: 'in' | 'out'): void {
+  /**
+   * direction: 'in' an email to Halley, 'out' an email Halley sent, 'ref' a message an incoming email
+   * pointed to (In-Reply-To/References), such as the original of a forwarded conversation.
+   */
+  addThreadMessage(messageId: string, rootSessionId: string, direction: 'in' | 'out' | 'ref'): void {
     // First writer wins: a message id can never be re-pointed at another thread
     this.db
       .prepared('INSERT INTO thread_messages (message_id, root_session_id, direction, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(message_id) DO NOTHING')

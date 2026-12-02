@@ -634,7 +634,7 @@ export class EmailService {
         await finish({ ...base, status: 'dry_run', root_session_id: root }, { move: false });
         return;
       }
-      if (verdict.kind === 'user' && mail.messageId) this.store.addThreadMessage(mail.messageId, root, 'in');
+      if (verdict.kind === 'user') this.recordThreadIds(mail, root);
       this.store.touchThread(root);
       await finish({ ...base, status: 'pending_review', root_session_id: root });
       const newest = this.store.newestSessionInThread(root);
@@ -680,7 +680,7 @@ export class EmailService {
           email_thread_root: session.id,
         });
       }
-      if (mail.messageId) this.store.addThreadMessage(mail.messageId, session.id, 'in');
+      this.recordThreadIds(mail, session.id);
       this.store.touchThread(session.id);
       trace.push(`session ${session.id.slice(0, 8)}`);
       await finish({ ...base, status: 'session_created', session_id: session.id, root_session_id: session.id });
@@ -697,6 +697,19 @@ export class EmailService {
     }, { move: !dry });
   }
 
+  /**
+   * Remembers a verified email's own Message-ID, and the messages it points to (In-Reply-To and
+   * References), for its thread. A forward points at the original conversation (for example a
+   * Google Groups thread), not at anything Halley sent; recording those ids means a later forward
+   * from the same conversation joins this session instead of starting another. First writer wins.
+   */
+  private recordThreadIds(mail: ParsedMail, root: string): void {
+    if (mail.messageId) this.store.addThreadMessage(mail.messageId, root, 'in');
+    for (const ref of new Set([...mail.inReplyTo, ...mail.references.slice(-50)])) {
+      if (ref && ref !== mail.messageId) this.store.addThreadMessage(ref, root, 'ref');
+    }
+  }
+
   /** Finds the thread a message belongs to via the verified-only message-id map. */
   private findThread(mail: ParsedMail, trace: string[]): string | null | 'ambiguous' {
     const ids = [...mail.inReplyTo, ...mail.references.slice(-50)];
@@ -710,6 +723,10 @@ export class EmailService {
       }
       if (!this.ctx.db.getSession(h.root_session_id)) continue;
       roots.add(h.root_session_id);
+    }
+    if (roots.size === 1) {
+      const via = hits.filter((h) => roots.has(h.root_session_id));
+      if (via.every((h) => h.direction === 'ref')) trace.push('linked through the conversation it was forwarded or replied from');
     }
     if (roots.size > 1) return 'ambiguous';
     return roots.size === 1 ? [...roots][0]! : null;

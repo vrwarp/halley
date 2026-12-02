@@ -18,6 +18,30 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images, PDFs and Word .docx files)");
   });
 
+  it('forwards of messages from the same outside conversation join the first session and wait for review, with no email', async () => {
+    const { cp, mail, runner, deliver, run } = await setup();
+    const root = '<group-root@mail.gmail.com>';
+    // A Gmail forward carries the forwarded message's References/In-Reply-To (here a Google Groups thread)
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Fwd: Weekly Updates', 'Message-ID': '<f1@church.org>', 'In-Reply-To': root, References: root, ...internal }, 'Please post these updates'));
+    await run();
+    await cp.email.idle();
+    expect(cp.db.listSessions()).toHaveLength(1);
+    const s1 = cp.db.listSessions()[0]!;
+    const sentAfterFirst = (await mail.sent()).length;
+
+    // Later forwards of replies in that group thread: same root in References, nothing Halley sent
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Fwd: Re: Weekly Updates', 'Message-ID': '<f2@church.org>', 'In-Reply-To': '<reply-1@mail.gmail.com>', References: `${root} <reply-1@mail.gmail.com>`, ...internal }, 'And this reply'));
+    await run();
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Fwd: Re: Weekly Updates', 'Message-ID': '<f3@church.org>', 'In-Reply-To': '<reply-2@mail.gmail.com>', References: `${root} <reply-1@mail.gmail.com> <reply-2@mail.gmail.com>`, ...internal }, 'And this one'));
+    await run();
+    expect(cp.db.listSessions()).toHaveLength(1); // no new sessions
+    const pending = cp.email.store.listPendingForThread(s1.id);
+    expect(pending.map((p) => p.internet_message_id)).toEqual(['<f2@church.org>', '<f3@church.org>']);
+    expect(pending[0]!.trace).toContain('linked through the conversation it was forwarded or replied from');
+    expect(runner.prompts).toHaveLength(1); // only the first reached the agent
+    expect((await mail.sent()).length).toBe(sentAfterFirst); // one email per session
+  });
+
   it('over the daily limit: held for staff and the sender is told', async () => {
     const { cp, mail, runner, deliver, run } = await setup();
     cp.email.updateSettings({ maxSessionsPerUserPerDay: 1 });

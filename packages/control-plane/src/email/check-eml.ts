@@ -40,8 +40,14 @@ export interface CheckRow {
 export async function checkMessages(files: Array<{ name: string; raw: Buffer }>, opts: CheckOptions): Promise<CheckRow[]> {
   const users = new Set(opts.users.map((u) => u.toLowerCase()));
   const parsed = files.map((f) => ({ name: f.name, mail: parseMail(f.raw) }));
+  // Like the service: a message's own id and the ids it points to (a forward points at the original
+  // conversation) belong to its thread; first (earliest) writer wins
+  const ordered = [...parsed].sort((a, b) => (a.mail.date?.getTime() ?? 0) - (b.mail.date?.getTime() ?? 0));
   const byId = new Map<string, string>();
-  for (const p of parsed) if (p.mail.messageId) byId.set(p.mail.messageId.toLowerCase(), p.name);
+  for (const p of ordered) {
+    const ids = [p.mail.messageId, ...p.mail.inReplyTo, ...p.mail.references].filter((x): x is string => Boolean(x));
+    for (const id of ids) if (!byId.has(id.toLowerCase())) byId.set(id.toLowerCase(), p.name);
+  }
   const rows: CheckRow[] = [];
   for (const { name, mail } of parsed) {
     const verdict = classify(
