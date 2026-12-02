@@ -52,7 +52,9 @@ const DEFAULT_DEPLOY_POLL_OPTIONS: Required<DeployPollOptions> = {
   initialDelayMs: 1000,
   pollIntervalMs: 2000,
   timeoutMs: 6 * 60_000,
-  runRegistrationGraceMs: 45_000,
+  // GitHub Actions event dispatch / head_sha indexing can lag >45s during busy periods;
+  // repos without an active deploy workflow short-circuit on the first poll regardless.
+  runRegistrationGraceMs: 180_000,
   maxConsecutiveErrors: 5,
   ciPollIntervalMs: 1500,
   ciFastPollWindowMs: 60_000,
@@ -1611,6 +1613,11 @@ export class PublishService {
       const startedAt = this.clock.now();
       const deadline = startedAt + opts.timeoutMs;
       const registrationDeadline = startedAt + opts.runRegistrationGraceMs;
+      const waitBackoffAfterMs = Math.min(30_000, Math.floor(opts.runRegistrationGraceMs / 2));
+      const waitingPollMs = Math.max(
+        opts.pollIntervalMs,
+        Math.min(5_000, Math.round(opts.pollIntervalMs * 2.5)),
+      );
       let consecutiveErrors = 0;
       let checkedWorkflowPresence = false;
       let hasDeployWorkflow: boolean | null = null;
@@ -1687,7 +1694,14 @@ export class PublishService {
           }
         }
 
-        await this.clock.sleep(opts.pollIntervalMs, this.stopping.signal);
+        const remaining = deadline - this.clock.now();
+        if (remaining <= 0) break;
+        const elapsed = this.clock.now() - startedAt;
+        const sleepMs =
+          result.state === 'waiting_for_run' && elapsed >= waitBackoffAfterMs
+            ? waitingPollMs
+            : opts.pollIntervalMs;
+        await this.clock.sleep(Math.min(sleepMs, remaining), this.stopping.signal);
       }
       if (this.stopping.signal.aborted) return;
 
