@@ -12,7 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
-import type { SessionRecord } from '../db.js';
+import { canSteerSession, type SessionRecord } from '../db.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 import {
@@ -619,6 +619,16 @@ export class EmailService {
       return;
     }
 
+    // How Halley was addressed. Only mail with Halley in To can start work; Cc means "for your
+    // information", and list (distribution group) or Bcc copies don't name Halley at all.
+    const mailbox = s.mailbox.toLowerCase();
+    const addressed: 'to' | 'cc' | 'none' = mail.to.some((a) => a.address.toLowerCase() === mailbox)
+      ? 'to'
+      : mail.cc.some((a) => a.address.toLowerCase() === mailbox)
+        ? 'cc'
+        : 'none';
+    if (addressed !== 'to') trace.push(addressed === 'cc' ? 'Halley was only copied (Cc)' : 'not addressed to Halley directly (distribution list or Bcc)');
+
     if (root) {
       const thread = this.store.getThread(root);
       if (thread?.muted && verdict.kind !== 'user') {
@@ -626,6 +636,18 @@ export class EmailService {
         await finish({ ...base, status: dry ? 'dry_run' : 'dismissed', root_session_id: root });
         if (!dry) await this.purgeContent(id);
         return;
+      }
+      // A published (finished) session: a verified editor writing to Halley starts new work, a
+      // follow-up from the live site owned by them, with its own one email. Anything else waits.
+      const newestId = this.store.newestSessionInThread(root);
+      const newest = newestId ? this.ctx.db.getSession(newestId) : null;
+      if (newest && (newest.status === 'published' || newest.status === 'merged') && verdict.kind === 'user' && addressed === 'to') {
+        const sender = this.ctx.db.getUserById(verdict.userId);
+        if (sender) {
+          trace.push(`thread ${root.slice(0, 8)} is published: follow-up session for ${sender.email}`);
+          await this.startSessionFromEmail(id, mail, sender, s, base, finish, trace, dry, { followUpOf: newest, root });
+          return;
+        }
       }
       // One email per session: every later email in the thread, even from the owner, waits on the
       // session's Review chip. No email goes out about it; the conversation continues in the web app.
@@ -637,54 +659,29 @@ export class EmailService {
       if (verdict.kind === 'user') this.recordThreadIds(mail, root);
       this.store.touchThread(root);
       await finish({ ...base, status: 'pending_review', root_session_id: root });
-      const newest = this.store.newestSessionInThread(root);
-      if (newest) this.ctx.broadcastToSession(newest, { type: 'session_meta_updated' });
+      if (newestId) this.ctx.broadcastToSession(newestId, { type: 'session_meta_updated' });
       await this.maybeCourtesyReply(id, mail, verdict);
+      return;
+    }
+
+    // Not in a thread: only mail addressed To Halley starts a session; copies go to the held list
+    if (verdict.kind === 'user' && addressed !== 'to') {
+      await finish({
+        ...base,
+        status: dry ? 'dry_run' : 'held',
+        held_reason: addressed === 'cc' ? 'Halley was only copied (Cc)' : 'Not addressed to Halley directly (distribution list or Bcc)',
+      }, { move: !dry });
       return;
     }
 
     if (verdict.kind === 'user') {
       const user = this.ctx.db.getUserById(verdict.userId);
-      const today = new Date(this.ctx.clock.now()).toISOString().slice(0, 10);
-      if (user && this.store.countSessionsCreatedToday(user.id, today) >= s.maxSessionsPerUserPerDay) {
-        trace.push(`held: over the daily limit of ${s.maxSessionsPerUserPerDay} new sessions`);
-        await finish({ ...base, status: dry ? 'dry_run' : 'held', held_reason: 'Over the daily limit' });
-        if (!dry) {
-          await this.mailer
-            .send('status', { address: mail.from!.address, userId: user.id, name: user.name }, `[Halley: Couldn't run] ${cleanSubject(mail.subject)}`,
-              `Couldn't run this request: you've started ${s.maxSessionsPerUserPerDay} sessions by email today. A staff editor can start it from the held list.`,
-              { rootSessionId: null, sessionId: null, inReplyTo: mail.messageId, references: mail.references })
-            .catch((err) => ignore(err, 'email: over-limit reply failed'));
-        }
-        return;
-      }
       if (!user) {
         trace.push('held: verified user record missing');
         await finish({ ...base, status: dry ? 'dry_run' : 'held', held_reason: 'Sender account not found' });
         return;
       }
-      trace.push(`new session for ${user.email}`);
-      if (dry) {
-        await finish({ ...base, status: 'dry_run' }, { move: false });
-        return;
-      }
-      const existing = this.ctx.db.prepared('SELECT id FROM editor_sessions WHERE inbound_email_id = ?').get(id) as { id: string } | undefined;
-      let session: SessionRecord;
-      if (existing) {
-        session = this.ctx.db.getSession(existing.id)!;
-      } else {
-        session = await createSessionForUser(this.ctx, user, cleanSubject(mail.subject));
-        this.ctx.db.updateSession(session.id, {
-          requested_by_email: mail.from!.address,
-          inbound_email_id: id,
-          email_thread_root: session.id,
-        });
-      }
-      this.recordThreadIds(mail, session.id);
-      this.store.touchThread(session.id);
-      trace.push(`session ${session.id.slice(0, 8)}`);
-      await finish({ ...base, status: 'session_created', session_id: session.id, root_session_id: session.id });
-      this.track(this.deliverFirstEmail(id));
+      await this.startSessionFromEmail(id, mail, user, s, base, finish, trace, dry, null);
       return;
     }
 
@@ -695,6 +692,66 @@ export class EmailService {
       status: dry ? 'dry_run' : 'held',
       held_reason: verdict.kind === 'spoof' ? `Claimed to be ${verdict.claimedAddress}, failed verification` : 'Unknown sender',
     }, { move: !dry });
+  }
+
+  /**
+   * Starts a session from a verified editor's email (subject to the daily limit) and runs the first
+   * turn, which sends the session's one email. With `followUpOf`, the session is a follow-up of a
+   * published session in the same thread, started from the live site and owned by the sender.
+   */
+  private async startSessionFromEmail(
+    id: string,
+    mail: ParsedMail,
+    user: UserDto,
+    s: EmailSettings,
+    base: Partial<InboundEmailRow>,
+    finish: (patch: Partial<InboundEmailRow>, opts?: { move?: boolean }) => Promise<void>,
+    trace: string[],
+    dry: boolean,
+    followUp: { followUpOf: SessionRecord; root: string } | null,
+  ): Promise<void> {
+    const today = new Date(this.ctx.clock.now()).toISOString().slice(0, 10);
+    if (this.store.countSessionsCreatedToday(user.id, today) >= s.maxSessionsPerUserPerDay) {
+      trace.push(`held: over the daily limit of ${s.maxSessionsPerUserPerDay} new sessions`);
+      await finish({ ...base, status: dry ? 'dry_run' : 'held', held_reason: 'Over the daily limit' });
+      if (!dry) {
+        await this.mailer
+          .send('status', { address: mail.from!.address, userId: user.id, name: user.name }, `[Halley: Couldn't run] ${cleanSubject(mail.subject)}`,
+            `Couldn't run this request: you've started ${s.maxSessionsPerUserPerDay} sessions by email today. A staff editor can start it from the held list.`,
+            { rootSessionId: null, sessionId: null, inReplyTo: mail.messageId, references: mail.references })
+          .catch((err) => ignore(err, 'email: over-limit reply failed'));
+      }
+      return;
+    }
+    trace.push(followUp ? `follow-up session for ${user.email}` : `new session for ${user.email}`);
+    if (dry) {
+      await finish({ ...base, status: 'dry_run' }, { move: false });
+      return;
+    }
+    const root = followUp?.root ?? null;
+    const existing = this.ctx.db.prepared('SELECT id FROM editor_sessions WHERE inbound_email_id = ?').get(id) as { id: string } | undefined;
+    let session: SessionRecord;
+    if (existing) {
+      session = this.ctx.db.getSession(existing.id)!;
+    } else {
+      session = followUp
+        ? await duplicateSessionForUser(this.ctx, followUp.followUpOf, user, { title: `Follow-up: ${cleanSubject(followUp.followUpOf.title)}` })
+        : await createSessionForUser(this.ctx, user, cleanSubject(mail.subject));
+      this.ctx.db.updateSession(session.id, {
+        requested_by_email: mail.from!.address,
+        inbound_email_id: id,
+        email_thread_root: root ?? session.id,
+      });
+      session = this.ctx.db.getSession(session.id)!;
+    }
+    const threadRoot = root ?? session.id;
+    this.recordThreadIds(mail, threadRoot);
+    this.store.touchThread(threadRoot);
+    trace.push(`session ${session.id.slice(0, 8)}`);
+    await finish({ ...base, status: 'session_created', session_id: session.id, root_session_id: threadRoot });
+    // Emails still waiting on the published session now show on this one (the thread's newest)
+    if (followUp) this.ctx.broadcastToSession(followUp.followUpOf.id, { type: 'session_meta_updated' });
+    this.track(this.deliverFirstEmail(id));
   }
 
   /**
@@ -905,6 +962,26 @@ export class EmailService {
   // ------------------------------------------------------------------------------------------
 
   /** Pending emails shown on the Review screen for a session (newest session of its thread only). */
+  /**
+   * Sessions with emails waiting for review that this person can review (owner, original owner,
+   * staff editor, admin), published ones included: the dashboard lists them so nothing waits unseen.
+   */
+  listWaiting(viewer: UserDto): Array<{ sessionId: string; title: string; status: string; count: number; outsiders: number; latestAt: string }> {
+    const rows = this.ctx.db
+      .prepared(
+        "SELECT root_session_id AS root, COUNT(*) AS n, SUM(CASE WHEN verdict = 'user' THEN 0 ELSE 1 END) AS outsiders, MAX(received_at) AS latest FROM inbound_emails WHERE status = 'pending_review' AND root_session_id IS NOT NULL GROUP BY root_session_id ORDER BY latest DESC",
+      )
+      .all() as Array<{ root: string; n: number; outsiders: number; latest: string }>;
+    const out = [];
+    for (const r of rows) {
+      const newestId = this.store.newestSessionInThread(r.root);
+      const session = newestId ? this.ctx.db.getSession(newestId) : null;
+      if (!session || session.archived_at || !canSteerSession(session, viewer)) continue;
+      out.push({ sessionId: session.id, title: session.title, status: session.status, count: r.n, outsiders: r.outsiders, latestAt: r.latest });
+    }
+    return out;
+  }
+
   async listPending(session: SessionRecord): Promise<Array<Record<string, unknown>>> {
     const root = session.email_thread_root;
     if (!root || this.store.newestSessionInThread(root) !== session.id) return [];

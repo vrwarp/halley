@@ -53,7 +53,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect((await mail.sent()).some((m) => m.subject === "[Halley: Couldn't run] two")).toBe(true);
   });
 
-  it('reviewing after publish starts a follow-up from the live site with the same owner; Now-live email; thread expiry', async () => {
+  it('published thread: an outsider waits for review (adding starts a follow-up, same owner); an editor writing To Halley starts their own follow-up; thread expiry', async () => {
     const { cp, mail, runner, deliver, run, users } = await setup();
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Easter brunch', 'Message-ID': '<e1@church.org>', ...internal }, 'Brunch at 10'));
     await run();
@@ -65,31 +65,71 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(live.map((m) => m.to[0]!.address)).toEqual(['office@church.org']);
     expect(live[0]!.text).toContain('published by Pastor Dan');
 
-    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<e2@church.org>', 'In-Reply-To': '<e1@church.org>', References: '<e1@church.org>', ...internal }, 'actually 10:45'));
+    // An outsider's reply waits on the published session and shows on the dashboard list
+    await deliver('inbox', eml({ From: 'Jen <jen@gmail.com>', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<j1@gmail.com>', 'In-Reply-To': '<e1@church.org>', References: '<e1@church.org>', ...externalPass('gmail.com') }, 'can we bring kids?'));
     await run();
     expect(runner.prompts).toHaveLength(1);
-    const pending = (await (await cp.app.request(`/api/sessions/${s1.id}/emails/pending`, { headers: { Cookie: users.pastor.cookie } })).json()) as { emails: Array<{ id: string }> };
+    const waiting = (await (await cp.app.request('/api/email/waiting', { headers: { Cookie: users.office.cookie } })).json()) as { waiting: Array<{ sessionId: string; status: string; count: number; outsiders: number }> };
+    expect(waiting.waiting).toEqual([expect.objectContaining({ sessionId: s1.id, status: 'merged', count: 1, outsiders: 1 })]);
+    expect(((await (await cp.app.request('/api/email/waiting', { headers: { Cookie: users.youth.cookie } })).json()) as { waiting: unknown[] }).waiting).toEqual([]); // not theirs to review
+    const pending = (await (await cp.app.request(`/api/sessions/${s1.id}/emails/pending`, { headers: { Cookie: users.office.cookie } })).json()) as { emails: Array<{ id: string }> };
     const res = await cp.app.request(`/api/sessions/${s1.id}/emails/review`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: users.pastor.cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: users.office.cookie },
       body: JSON.stringify({ addIds: [pending.emails[0]!.id], dismissIds: [] }),
     });
     const { sessionId } = (await res.json()) as { sessionId: string };
     await cp.email.idle();
-    expect(sessionId).not.toBe(s1.id);
     const s2 = cp.db.getSession(sessionId)!;
     expect(s2.kind).toBe('continuation');
     expect(s2.parent_session_id).toBe(s1.id);
     expect(s2.owner_user_id).toBe(users.office.id);
-    expect(s2.requested_by_email).toBe('pastor@church.org');
     expect(s2.email_thread_root).toBe(s1.id);
-    expect(runner.prompts[1]!.text).toContain('actually 10:45');
+    expect(runner.prompts[1]!.text).toContain('can we bring kids?');
 
-    // a later reply attaches to the newest session (s2); after 30 days idle the link expires
+    // s2 is published too; now the pastor (an editor) replies To Halley: a follow-up of their own,
+    // with its one email
+    cp.db.updateSession(s2.id, { status: 'merged', merged_at: new Date().toISOString(), merged_sha: 'def' });
+    const sentBefore = (await mail.sent()).length;
+    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<e2@church.org>', 'In-Reply-To': '<e1@church.org>', References: '<e1@church.org>', ...internal }, 'actually 10:45'));
+    await run();
+    await cp.email.idle();
+    const s3 = cp.db.listSessions().find((x) => x.id !== s1.id && x.id !== s2.id)!;
+    expect(s3.kind).toBe('continuation');
+    expect(s3.parent_session_id).toBe(s2.id);
+    expect(s3.owner_user_id).toBe(users.pastor.id);
+    expect(s3.requested_by_email).toBe('pastor@church.org');
+    expect(s3.email_thread_root).toBe(s1.id);
+    expect(runner.prompts[2]!.text).toContain('actually 10:45');
+    const sent = (await mail.sent()).slice(sentBefore);
+    expect(sent.map((m) => m.to[0]!.address)).toEqual(['pastor@church.org']); // its one email
+    expect(cp.email.store.listInbound({ limit: 50 }).find((r) => r.internet_message_id === '<e2@church.org>')!.trace).toContain('is published: follow-up session for pastor@church.org');
+
+    // a later reply attaches to the newest session (s3); after 30 days idle the link expires
     cp.db.prepared('UPDATE email_threads SET last_activity_at = ? WHERE root_session_id = ?').run(new Date(Date.now() - 31 * 86_400_000).toISOString(), s1.id);
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<e3@church.org>', References: '<e1@church.org> <e2@church.org>', ...internal }, 'new idea'));
     await run();
-    expect(cp.db.listSessions()).toHaveLength(3); // started fresh
+    expect(cp.db.listSessions()).toHaveLength(4); // started fresh
+  });
+
+  it('only mail with Halley in To starts work: Cc and list or Bcc copies go to the held list, or wait in a thread', async () => {
+    const { cp, runner, deliver, run, mail } = await setup();
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'pastor@church.org', Cc: 'halley@church.org', Subject: 'Lunch', 'Message-ID': '<c1@church.org>', ...internal }, 'Lunch is at noon'));
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'staff@church.org', Subject: 'Staff meeting', 'Message-ID': '<l1@church.org>', ...internal }, 'Meeting moved'));
+    await run();
+    expect(cp.db.listSessions()).toHaveLength(0);
+    expect(runner.prompts).toHaveLength(0);
+    expect(cp.email.store.listHeld(null).map((h) => h.held_reason)).toEqual(['Halley was only copied (Cc)', 'Not addressed to Halley directly (distribution list or Bcc)']);
+    expect(await mail.sent()).toEqual([]); // quiet: the held list shows it
+
+    // In a Halley thread, a Cc'd editor's reply waits for review like any other
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Picnic', 'Message-ID': '<p1@church.org>', ...internal }, 'Picnic page'));
+    await run();
+    await cp.email.idle();
+    const s1 = cp.db.listSessions()[0]!;
+    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'office@church.org', Cc: 'halley@church.org', Subject: 'Re: Picnic', 'Message-ID': '<p2@church.org>', 'In-Reply-To': '<p1@church.org>', References: '<p1@church.org>', ...internal }, 'Also add parking'));
+    await run();
+    expect(cp.email.store.listPendingForThread(s1.id).map((p) => p.internet_message_id)).toEqual(['<p2@church.org>']);
   });
 
   it('replies wait for review without any email; retention dismisses unreviewed mail after 30 days', async () => {

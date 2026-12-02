@@ -12,9 +12,12 @@ type Alias = {
   proposedByAdmin: boolean;
 };
 
+type Waiting = { sessionId: string; title: string; status: string; count: number; outsiders: number; latestAt: string };
+
 /**
- * Dashboard card for email requests: the address to write to, your other addresses (with the
- * confirmation an admin-added address needs), and for staff editors the held mail.
+ * Dashboard card for email requests: the address to write to, emails waiting for review in the
+ * sessions you can review (published ones too, which the draft lists don't show), your other
+ * addresses (with the confirmation an admin-added address needs), and for staff editors the held mail.
  */
 export function EmailDashboardCard({
   user,
@@ -31,6 +34,7 @@ export function EmailDashboardCard({
   const [people, setPeople] = useState<UserDto[]>([]);
   const [heldOpen, setHeldOpen] = useState(false);
   const [heldCount, setHeldCount] = useState(0);
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
   const [expanded, setExpanded] = useState(false);
   const staff = user.isAdmin || user.isStaffEditor;
 
@@ -42,6 +46,10 @@ export function EmailDashboardCard({
         setMailbox(r.mailbox);
       })
       .catch((err) => console.warn("email aliases unavailable", err));
+    api
+      .waitingEmails()
+      .then((r) => setWaiting(r.waiting))
+      .catch((err) => console.warn("waiting emails unavailable", err));
     if (staff) {
       api
         .heldEmails()
@@ -86,6 +94,7 @@ export function EmailDashboardCard({
   const needsAttention =
     pendingFromAdmin.length > 0 ||
     heldCount > 0 ||
+    waiting.length > 0 ||
     Boolean(notice) ||
     Boolean(error);
   useEffect(() => {
@@ -108,6 +117,11 @@ export function EmailDashboardCard({
           <span className="font-semibold text-stone-900">Email requests</span>
           <span className="text-stone-500"> · {mailbox}</span>
         </span>
+        {waiting.length > 0 && (
+          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+            {waiting.reduce((n, w) => n + w.count, 0)} waiting
+          </span>
+        )}
         {staff && heldCount > 0 && (
           <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
             {heldCount} held
@@ -125,10 +139,37 @@ export function EmailDashboardCard({
       {expanded && (
         <div className="border-t border-stone-100 px-4 pb-4 pt-3 sm:px-5">
           <p className="text-xs text-stone-600">
-            Email <strong className="select-all">{mailbox}</strong> to start a
-            draft. You'll get a reply when it's ready to review; nothing goes
-            live until someone publishes it here.
+            Email <strong className="select-all">{mailbox}</strong> (in To,
+            not Cc) to start a draft. You'll get one reply when it's ready to
+            review; later emails in the thread wait here for you to add them.
+            Nothing goes live until someone publishes it here.
           </p>
+          {waiting.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-semibold text-stone-800">Emails waiting for review</p>
+              <ul className="mt-1 divide-y divide-stone-100">
+                {waiting.map((w) => (
+                  <li key={w.sessionId} className="flex items-center gap-2 py-1.5 text-xs">
+                    <span className="min-w-0 flex-1 truncate text-stone-700">
+                      <span className="font-medium text-stone-900">{w.title}</span>
+                      {(w.status === "published" || w.status === "merged") && <span className="text-stone-500"> · published</span>}
+                      <span className="text-stone-500">
+                        {" "}· {w.count} email{w.count === 1 ? "" : "s"}
+                        {w.outsiders > 0 ? ` (${w.outsiders} from outside)` : ""}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSession(w.sessionId)}
+                      className="shrink-0 rounded-md border border-stone-200 px-2 py-0.5 font-medium text-stone-700 hover:bg-stone-50"
+                    >
+                      Open
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {notice && (
             <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
               {notice}

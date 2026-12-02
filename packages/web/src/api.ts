@@ -533,6 +533,9 @@ export const api = {
   headsUps: (sessionId: string) =>
     apiFetch<{ headsUps: Array<{ kind: string; message: string; file: string }> }>(`/api/sessions/${encodeURIComponent(sessionId)}/heads-ups`),
   heldEmails: () => apiFetch<{ held: HeldEmailDto[] }>('/api/email/held'),
+  /** Sessions with emails waiting for review that the signed-in person can review (published ones too). */
+  waitingEmails: () =>
+    apiFetch<{ waiting: Array<{ sessionId: string; title: string; status: string; count: number; outsiders: number; latestAt: string }> }>('/api/email/waiting'),
   emailPeople: () => apiFetch<{ users: UserDto[] }>('/api/email/people'),
   claimHeld: (id: string, body: { forUserId?: string | null; suggestAlias?: boolean }) =>
     apiFetch<{ sessionId: string }>(`/api/email/held/${encodeURIComponent(id)}/claim`, {
