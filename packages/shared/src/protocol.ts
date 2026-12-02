@@ -526,6 +526,8 @@ export interface EditorSessionDto {
   astroBase: string;
   changedFilesCount: number;
   activeModelLabel?: string | null;
+  /** Who last set the title: `auto` (generated), `user` (renamed by a person) or `agent`. */
+  titleSource?: SessionTitleSource;
   lastActiveAt: string;
   createdAt: string;
 }
@@ -1194,8 +1196,23 @@ export const CreateSessionRequestSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
 });
 
+export const SESSION_TITLE_SOURCES = ['auto', 'user', 'agent'] as const;
+export type SessionTitleSource = (typeof SESSION_TITLE_SOURCES)[number];
+export function isSessionTitleSource(value: unknown): value is SessionTitleSource {
+  return typeof value === 'string' && (SESSION_TITLE_SOURCES as readonly string[]).includes(value);
+}
+
+export const SESSION_TITLE_MAX_LENGTH = 200;
+
 export const UpdateSessionRequestSchema = z.object({
-  title: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1).max(SESSION_TITLE_MAX_LENGTH),
+});
+
+/** Agent rename (`rename_session` tool → control plane `/internal/session/title`). */
+export const AgentRenameSessionRequestSchema = z.object({
+  title: z.string().trim().min(1).max(SESSION_TITLE_MAX_LENGTH),
+  /** The user asked for this rename in the conversation (lets the agent replace a user-chosen title). */
+  userRequested: z.boolean().optional(),
 });
 
 export const PublishRequestSchema = z.object({

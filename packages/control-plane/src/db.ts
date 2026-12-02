@@ -11,6 +11,7 @@ import type {
   SessionArchiveDto,
   SessionKind,
   SessionStatus,
+  SessionTitleSource,
   SpendStatusDto,
   UserDto,
 } from '@halley/shared';
@@ -75,6 +76,8 @@ export interface SessionRecord {
   changed_files_json: string | null;
   optimize_escalation_allowed: number;
   active_model_label: string | null;
+  /** Who last set the title: generated automatically, typed by a user, or chosen by the agent. */
+  title_source?: SessionTitleSource;
   state_version: number;
   lease_epoch: number;
   token_epoch: number;
@@ -575,6 +578,16 @@ const MIGRATIONS: Migration[] = [
         );
         CREATE INDEX IF NOT EXISTS idx_email_events_at ON email_events(at);
       `);
+    },
+  },
+  {
+    version: 8,
+    name: 'session title source',
+    up: (d) => {
+      const cols = d.tableColumns('editor_sessions');
+      if (!cols.has('title_source')) {
+        d.db.exec("ALTER TABLE editor_sessions ADD COLUMN title_source TEXT NOT NULL DEFAULT 'auto'");
+      }
     },
   },
 ];
@@ -1555,6 +1568,7 @@ export class ControlPlaneDb {
       astroBase: row.astro_base,
       changedFilesCount: row.changed_files_count,
       activeModelLabel: row.active_model_label ?? null,
+      titleSource: row.title_source ?? 'auto',
       lastActiveAt: row.last_active_at,
       createdAt: row.created_at,
     };

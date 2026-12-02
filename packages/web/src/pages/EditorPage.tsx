@@ -51,6 +51,7 @@ import { UserMessageBadges } from '../components/UserMessageBadges.js';
 import { ConflictCards } from '../components/ConflictCards.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
 import { DesktopComposer } from '../components/DesktopComposer.js';
+import { EditableSessionTitle } from '../components/EditableSessionTitle.js';
 import { EmailReviewChip, EmailReviewModal } from '../components/EmailReview.js';
 import { ScheduleFollowUp } from '../components/ScheduleFollowUp.js';
 import {
@@ -270,6 +271,11 @@ export function EditorPage({
     onReadOnly: () => setMode('browse'),
     onLoadStart: () => setPreviewPaused({ paused: false }),
   });
+  /** Renames the thread (header title / mobile menu); rejects so the title can roll back. */
+  const renameSession = async (title: string) => {
+    const res = await api.renameSession(sessionId, title);
+    setSession((prev) => (prev && prev.id === res.session.id ? { ...prev, title: res.session.title, titleSource: res.session.titleSource } : prev));
+  };
   const sessionKindRef = useRef<string | null>(null);
   sessionKindRef.current = session?.kind ?? null;
   const sessionStatusRef = useRef<string | null>(null);
@@ -1407,7 +1413,12 @@ export function EditorPage({
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
-          <span className="truncate text-sm font-semibold text-stone-900">{session.title}</span>
+          <EditableSessionTitle
+            title={session.title}
+            editable={session.canEdit}
+            onRename={renameSession}
+            onError={(err) => showErrorNotice(`Couldn't rename this thread: ${errorMessage(err)}`)}
+          />
           {session.activeModelLabel && (
             <span
               title="Initial optimization refactor model — automatically steps back to default model once complete"
@@ -2811,6 +2822,21 @@ export function EditorPage({
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
+            {session.canEdit && (
+              <div className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                  Thread title
+                </p>
+                <EditableSessionTitle
+                  title={session.title}
+                  editable
+                  onRename={renameSession}
+                  onError={(err) => showErrorNotice(`Couldn't rename this thread: ${errorMessage(err)}`)}
+                  className="block truncate text-sm font-semibold text-stone-900"
+                  inputClassName="min-h-[40px] w-full rounded-lg border border-stone-300 bg-white px-3 text-base font-semibold text-stone-900 outline-none focus:border-stone-500 focus:ring-2 focus:ring-stone-200"
+                />
+              </div>
+            )}
             {session.canEdit && currentRoute !== '/' && (
               <div className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
