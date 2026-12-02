@@ -68,7 +68,12 @@ export async function duplicateSessionForUser(
   ctx: ControlPlaneContext,
   src: SessionRecord,
   user: Pick<UserDto, 'id'>,
-  opts: { title?: string } = {},
+  /**
+   * waitForHandoff: resolve only once the new workspace is running and has the earlier session's
+   * summary. Callers that send a prompt straight away (email follow-ups) need this, or the prompt
+   * can reach the agent before the summary does.
+   */
+  opts: { title?: string; waitForHandoff?: boolean } = {},
 ): Promise<SessionRecord> {
   const { config, db, driver, randomUUID, publishService, runnerFetch, clock } = ctx;
   // Ensure source transcript is captured in session_archives for unified Hybrid carry-over (Q18, Q19)
@@ -134,7 +139,7 @@ export async function duplicateSessionForUser(
   driver.setRawWorkspaceToken?.(id, rawToken);
 
   await driver.duplicateWorkspace(src, copy, mode);
-  void driver
+  const started = driver
     .ensureRunning(copy)
     .then(async (ep) => {
       if (handoffSummary) {
@@ -153,5 +158,6 @@ export async function duplicateSessionForUser(
         patch: { status: 'error', publish_error: String(err) },
       });
     });
+  if (opts.waitForHandoff) await started;
   return copy;
 }
