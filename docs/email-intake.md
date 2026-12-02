@@ -1,10 +1,13 @@
 # Email requests
 
-Staff email a shared Microsoft 365 mailbox (for example `halley@church.org`). The first email in
+Staff email a shared Microsoft 365 mailbox (for example `halley@church.org`), with Halley in **To**
+(Cc'd, distribution-list and Bcc copies never start anything). The first email in
 a thread starts a draft and Halley sends **one email** about it: what it did or asks, with a button to
 open the session. Everything after that happens in Halley: every later email in the thread, even your
 own reply, waits behind a **Review** chip in the draft until someone who can edit it adds it, and no
-further email goes out about it. Email can
+further email goes out about it. The dashboard's Email requests card lists every session with emails
+waiting, published ones included. Once a draft is published, an editor writing to Halley in that
+thread starts a new follow-up draft instead. Email can
 never publish: a person always publishes on the website after Google sign-in.
 
 ## Setting it up
@@ -47,8 +50,10 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 
 | Email | What happens |
 |---|---|
-| Staff or editor, new email | A draft owned by the sender. Halley gets the whole email (quoted/forwarded text labelled as other people's content). Replies go to the sender and Halley users on To/Cc. |
-| Any reply in a Halley thread | Pending on the thread's newest draft: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
+| Staff or editor, new email with Halley in **To** | A draft owned by the sender. Halley gets the whole email (quoted/forwarded text labelled as other people's content). Replies go to the sender and Halley users on To/Cc. |
+| Staff or editor, with Halley only in **Cc**, or not named at all (a distribution list or Bcc), not in a Halley thread | Held for staff editors: "Halley was only copied (Cc)" or "Not addressed to Halley directly". No email goes out. |
+| Staff or editor writing to Halley (in **To**) in a thread whose newest draft is **published** | A follow-up draft from the live site, owned by the sender, in the same thread, with its one email. Emails still waiting on the published draft show on the new draft's Review chip. |
+| Any other reply in a Halley thread, or a later forward from the same outside conversation (it shares a message in `References`, for example the same Google Groups thread) | Pending on the thread's newest draft, listed on the dashboard's Email requests card: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
 | Unknown sender, not in a thread | Held for staff editors (in the next daily digest). Claim it (for yourself or someone else) or dismiss it. |
 | Claims to be staff but fails verification | Held and labelled; can only be claimed *as yourself*. |
 | Auto-replies, bounces, bulk mail | Dropped and logged. |

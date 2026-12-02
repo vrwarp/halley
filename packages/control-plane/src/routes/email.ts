@@ -176,6 +176,9 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     return c.json({ ok: email.cancelFollowUp(c.req.param('id')!) });
   });
 
+  // --- Emails waiting for review, for the dashboard (sessions this person can review) -------
+  app.get('/api/email/waiting', auth.requireAuth, (c) => c.json({ waiting: email.listWaiting(c.get('user')) }));
+
   // --- Held list (staff editors) ----------------------------------------------------------
   app.get('/api/email/held', auth.requireStaffEditor, async (c) => c.json({ held: await email.listHeld() }));
 

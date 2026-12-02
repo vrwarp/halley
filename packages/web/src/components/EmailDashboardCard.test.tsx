@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const api = {
   myAliases: vi.fn(),
   heldEmails: vi.fn(),
+  waitingEmails: vi.fn(),
   emailPeople: vi.fn(),
   confirmMyAlias: vi.fn(),
   removeMyAlias: vi.fn(),
@@ -41,6 +42,7 @@ const flush = () =>
 describe("EmailDashboardCard", () => {
   beforeEach(() => {
     api.heldEmails.mockResolvedValue({ held: [] });
+    api.waitingEmails.mockResolvedValue({ waiting: [] });
     api.emailPeople.mockResolvedValue({ users: [] });
   });
   afterEach(() => {
@@ -116,5 +118,24 @@ describe("EmailDashboardCard", () => {
         .getAttribute("aria-expanded"),
     ).toBe("true");
     expect(screen.getByText(/Is it yours\?/)).toBeTruthy();
+  });
+
+  it("lists emails waiting for review, published sessions included, and opens one", async () => {
+    api.myAliases.mockResolvedValue({ aliases: [], mailbox: "halley@church.org" });
+    api.waitingEmails.mockResolvedValue({
+      waiting: [
+        { sessionId: "s1", title: "Weekly Updates 11/23", status: "published", count: 2, outsiders: 1, latestAt: "2026-12-01T10:00:00Z" },
+        { sessionId: "s2", title: "Picnic", status: "active", count: 1, outsiders: 0, latestAt: "2026-12-01T09:00:00Z" },
+      ],
+    });
+    const opened: string[] = [];
+    render(<EmailDashboardCard user={user()} onOpenSession={(id) => opened.push(id)} />);
+    await flush();
+    expect(screen.getByRole("button", { name: /Email requests/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("3 waiting")).toBeTruthy();
+    expect(screen.getByText(/· published/)).toBeTruthy();
+    expect(screen.getByText(/2 emails \(1 from outside\)/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Open" })[0]!);
+    expect(opened).toEqual(["s1"]);
   });
 });

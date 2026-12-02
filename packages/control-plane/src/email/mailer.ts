@@ -273,5 +273,5 @@ function statusEmailHtml(opts: Parameters<typeof statusEmail>[0], skipped: strin
 
 export const COURTESY = {
   subject: 'Your message to the church website',
-  body: 'Thanks for your message. A person from the church will read it. Halley can only make changes for church staff, so nothing has been changed yet.',
+  body: "Thanks for your message. Halley, the church's website assistant, only makes changes for church staff, so nothing has changed. Your message has been passed to the person who handled this request.",
 };
