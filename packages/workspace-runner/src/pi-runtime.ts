@@ -1965,7 +1965,17 @@ export class HalleyPiRuntime {
           if (att.mimeType === 'application/pdf') attachLines.push(`${label} ${await this.pdfPreview(att.stagedId, att.filename, parts)}`);
           // Word documents: converted to semantic HTML, shown like a Google Doc (preview + file to read)
           else if (isDocx(att.filename, att.mimeType)) attachLines.push(...(await this.docxPreview(label, att.stagedId, att.filename, parts, limits)));
-          else attachLines.push(label);
+          else if (att.mimeType.toLowerCase().startsWith('text/')) {
+            // Text files (an attached earlier edit, a CSV): the contents inline, like a Google Doc
+            const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
+            attachLines.push(label);
+            if (resolved) {
+              const text = resolved.bytes.toString('utf8');
+              const MAX_PREVIEW = 8000;
+              const preview = text.length > MAX_PREVIEW ? `${text.slice(0, MAX_PREVIEW)}\n... [truncated; read the full file at ${resolved.path}]` : text;
+              attachLines.push(`[Uploaded File Detail] contentPreview=${JSON.stringify(preview)}`);
+            }
+          } else attachLines.push(label);
           continue;
         }
         attachLines.push(label);

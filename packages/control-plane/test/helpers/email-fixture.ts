@@ -25,6 +25,8 @@ function mockDriver(): WorkspaceDriver {
 export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<Response | null>) {
   const prompts: Array<{ text: string; attachments: unknown[] }> = [];
   const uploads: string[] = [];
+  /** Contents of text uploads (Markdown/plain), in order. */
+  const uploadTexts: string[] = [];
   /** Runner endpoints in the order they were called (to check what reached the agent before a prompt). */
   const calls: string[] = [];
   const entries: Array<{ id: string; kind: string; role: string; text: string }> = [];
@@ -38,6 +40,7 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
       const form = init?.body as FormData;
       const file = form.get('file') as File;
       uploads.push(file.name);
+      if (file.type.startsWith('text/')) uploadTexts.push(await file.text());
       return Response.json({ attachment: { stagedId: `st-${uploads.length}`, filename: file.name, mimeType: file.type, sizeBytes: file.size } });
     }
     if (p === '/internal/prompt') {
@@ -56,7 +59,7 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
     }
     return Response.json({ ok: true });
   };
-  return { fetchImpl, prompts, uploads, calls };
+  return { fetchImpl, prompts, uploads, uploadTexts, calls };
 }
 
 export function eml(h: Record<string, string>, body: string, attachments: Array<{ name: string; type: string; data: Buffer }> = []): string {

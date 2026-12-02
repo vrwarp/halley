@@ -72,6 +72,8 @@ interface Props {
   onChangeGoogleIntent?: (key: string, intent: GoogleResourceIntent) => void;
   onRecheckGoogleChip?: (key: string) => void;
   onAttachGoogleUrl?: (url: string) => string | null;
+  /** Attach a published edit for context (the "Earlier edit" picker). */
+  onOpenEarlierEdit?: () => void;
   onDismissFolderNotice?: () => void;
   onPasteText?: (text: string) => boolean;
   uploading: boolean;
@@ -131,6 +133,7 @@ export function MobileChatCard({
   onChangeGoogleIntent,
   onRecheckGoogleChip,
   onAttachGoogleUrl,
+  onOpenEarlierEdit,
   onDismissFolderNotice,
   onPasteText,
   uploading,
@@ -669,6 +672,26 @@ export function MobileChatCard({
                         </span>
                       </span>
                     </button>
+
+                    {onOpenEarlierEdit && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowAddMenu(false);
+                          onOpenEarlierEdit();
+                        }}
+                        className="flex min-h-[54px] w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition hover:bg-stone-100 active:bg-stone-100"
+                      >
+                        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] border border-stone-200 bg-[#FAF9F7] text-stone-700">
+                          <History className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13.5px] font-semibold leading-tight text-stone-900">Earlier edit</span>
+                          <span className="mt-0.5 block text-[11.5px] leading-snug text-stone-500">A published edit, for context</span>
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
 
