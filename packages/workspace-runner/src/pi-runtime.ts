@@ -39,6 +39,8 @@ import { bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { AsyncFileLock } from '@halley/astro-dev-edit';
 import {
   HALLEY_PLACEHOLDER_ATTR,
+  SESSION_TITLE_MAX_LENGTH,
+  isSessionTitleSource,
   slugifyPagePath,
   type DebugTraceDto,
   type DebugTraceEntryDto,
@@ -46,6 +48,7 @@ import {
   type ElementContext,
   type LiveRunStateDto,
   type PageRequestMetadata,
+  type SessionTitleSource,
   type GoogleResourceAttachment,
   type GoogleResourceKind,
   type StagedAttachment,
@@ -147,6 +150,8 @@ function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefin
     }
     case 'create_page':
       return str('route') ?? str('title');
+    case 'rename_session':
+      return str('title');
     case 'screenshot_page':
       return str('route') ?? str('path');
     case 'process_image':
@@ -407,6 +412,8 @@ export class HalleyPiRuntime {
   private lastEditorContext: EditorContext | null = null;
   private agentsMdText: string | null = null;
   private systemContextNotes: string[] = [];
+  /** Thread title shown in the editor; refreshed from the control plane at the start of each turn. */
+  private sessionTitle: { title: string; titleSource: SessionTitleSource } | null = null;
   private activeGoogleKinds = new Set<GoogleResourceKind>();
   /** Set once the conversation contains an [Email] block (from intake); loads the email skill. */
   private emailSkillActive = false;
@@ -447,6 +454,88 @@ export class HalleyPiRuntime {
     // optional file: missing is normal, other read errors are logged
     const text = await readFileOr(path.join(this.opts.repoRoot, 'AGENTS.md'), '', 'pi: read AGENTS.md');
     this.agentsMdText = text || null;
+  }
+
+  private controlPlaneTitleEndpoint(): string {
+    return `${this.opts.controlPlaneInternalUrl.replace(/\/$/, '')}/internal/session/title`;
+  }
+
+  private workspaceTokenForControlPlane(): string {
+    return this.opts.getWorkspaceToken?.() ?? this.opts.workspaceToken;
+  }
+
+  /**
+   * Re-reads the thread title (the user may have renamed it since the last turn). Best effort with
+   * a short deadline: on failure the agent keeps the last known title.
+   */
+  async refreshSessionTitle(): Promise<void> {
+    const token = this.workspaceTokenForControlPlane();
+    if (!this.opts.controlPlaneInternalUrl || !token) return;
+    const clock = this.opts.clock ?? realClock;
+    try {
+      const res = await fetch(this.controlPlaneTitleEndpoint(), {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: clock.timeoutSignal(1500),
+      });
+      if (!res.ok) return;
+      const body = (await res.json()) as { title?: unknown; titleSource?: unknown };
+      if (typeof body.title === 'string' && body.title.trim()) {
+        this.sessionTitle = {
+          title: body.title,
+          titleSource: isSessionTitleSource(body.titleSource) ? body.titleSource : 'auto',
+        };
+      }
+    } catch (err) {
+      ignoreExpected(err, 'pi: refresh session title');
+    }
+  }
+
+  /** Backs the `rename_session` tool: asks the control plane to rename this thread. */
+  async renameSession(rawTitle: string, userRequested: boolean): Promise<{ ok: boolean; message: string }> {
+    const title = rawTitle.trim().replace(/\s+/g, ' ');
+    if (!title) return { ok: false, message: 'Title must not be empty.' };
+    if (title.length > SESSION_TITLE_MAX_LENGTH) {
+      return { ok: false, message: `Title is too long (max ${SESSION_TITLE_MAX_LENGTH} characters).` };
+    }
+    const token = this.workspaceTokenForControlPlane();
+    if (!this.opts.controlPlaneInternalUrl || !token) {
+      return { ok: false, message: 'Renaming is unavailable in this workspace.' };
+    }
+    try {
+      const res = await fetch(this.controlPlaneTitleEndpoint(), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, userRequested }),
+        signal: (this.opts.clock ?? realClock).timeoutSignal(5000),
+      });
+      const body = (await res.json().catch((err: unknown) => {
+        ignoreExpected(err, 'pi: rename_session response body');
+        return {};
+      })) as { error?: string; currentTitle?: string; previousTitle?: string };
+      if (!res.ok) {
+        if (res.status === 409 && body.currentTitle) {
+          this.sessionTitle = { title: body.currentTitle, titleSource: 'user' };
+        }
+        const current = body.currentTitle ? ` Current title: ${JSON.stringify(body.currentTitle)}.` : '';
+        return { ok: false, message: `${body.error || `Rename failed (HTTP ${res.status}).`}${current}` };
+      }
+      this.sessionTitle = { title, titleSource: 'agent' };
+      const prev = body.previousTitle ? ` (was ${JSON.stringify(body.previousTitle)})` : '';
+      return { ok: true, message: `Thread renamed to ${JSON.stringify(title)}${prev}.` };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? `Rename failed: ${err.message}` : 'Rename failed' };
+    }
+  }
+
+  /** Prompt section telling the agent the current thread title and whether it may rename it. */
+  buildSessionTitlePrompt(): string | undefined {
+    if (!this.sessionTitle) return undefined;
+    const { title, titleSource } = this.sessionTitle;
+    const rule =
+      titleSource === 'user'
+        ? 'The user named this thread themselves: keep it unless they ask you to rename it (then call rename_session with userRequested: true).'
+        : 'If this title is generic or no longer describes the work, you may call rename_session once the real purpose is clear. Do not rename repeatedly.';
+    return `Current thread title: ${JSON.stringify(title)}\n${rule}`;
   }
 
   addSystemContextNote(note: string): void {
@@ -1102,6 +1191,25 @@ export class HalleyPiRuntime {
       },
     });
 
+    const renameSessionTool = defineTool({
+      name: 'rename_session',
+      description:
+        'Rename this editing thread: the title shown at the top of the editor, in the dashboard list, in status emails and as the default publish title. ' +
+        'Use a short, specific title (under ~80 characters) that describes the change, e.g. "Sunday Worship 12/6 livestream placeholder". ' +
+        'Call it when the user asks you to rename the thread, or once the real purpose of the work is clear and the current title is generic or wrong. ' +
+        'Do not rename repeatedly. If the user named the thread themselves, only rename it when they ask, and then pass userRequested: true.',
+      parameters: obj({
+        title: str({ description: 'New thread title' }),
+        userRequested: opt(
+          bool({ description: 'True only if the user asked for this rename in this conversation' }),
+        ),
+      }),
+      execute: async (args) => {
+        const res = await this.renameSession(args.title, args.userRequested === true);
+        return { output: [{ type: 'text', text: res.message }], isError: !res.ok };
+      },
+    });
+
     const editToolDef = createEditTool();
     const writeToolDef = createWriteTool();
     const bashToolDef = createBashTool();
@@ -1167,10 +1275,20 @@ export class HalleyPiRuntime {
 
     return defineExtension({
       name: 'halley',
-      tools: [processImageTool, viewPdfPagesTool, stageToPublicTool, screenshotPageTool, runChecksTool, createPageTool, setPageVisibilityTool],
+      tools: [
+        processImageTool,
+        viewPdfPagesTool,
+        stageToPublicTool,
+        screenshotPageTool,
+        runChecksTool,
+        createPageTool,
+        setPageVisibilityTool,
+        renameSessionTool,
+      ],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
         section('halley_role', () => this.buildHalleyRolePrompt()),
+        section('session_title', () => this.buildSessionTitlePrompt()),
         section('google_workspace_skill', () => this.getActiveGoogleSkillPrompt()),
         section('email_skill', () => this.getEmailSkillPrompt()),
         section('repo_agents_md', () =>
@@ -1750,6 +1868,7 @@ export class HalleyPiRuntime {
     if (input.editorContext) {
       this.lastEditorContext = input.editorContext;
     }
+    await this.refreshSessionTitle();
     const parts: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> = [];
 
     let enrichedText = input.text.trim();
@@ -1921,6 +2040,7 @@ export class HalleyPiRuntime {
     viewport?: 'desktop' | 'tablet' | 'mobile',
   ): Promise<void> {
     this.trackedPageRequestIds.add(pageRequest.pageRequestId);
+    await this.refreshSessionTitle();
     const effectiveViewport = viewport ?? this.lastEditorContext?.viewport ?? 'desktop';
     const header = `[Halley Page Request] ${JSON.stringify({ pageRequestId: pageRequest.pageRequestId })}`;
     const ctxLine = `[Current Preview] route=${pageRequest.route} viewport=${effectiveViewport} mode=browse`;
