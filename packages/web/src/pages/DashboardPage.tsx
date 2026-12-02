@@ -31,7 +31,7 @@ interface Props {
   spend: SpendStatusDto;
   tab: DashboardTab;
   onTabChange: (tab: DashboardTab) => void;
-  onOpenSession: (id: string, opts?: { openPublish?: boolean }) => void;
+  onOpenSession: (id: string, opts?: { openPublish?: boolean; openEmailReview?: boolean }) => void;
   onOpenAdmin: () => void;
   onOpenOptimize?: () => void;
   onRefresh: () => Promise<void>;
@@ -318,7 +318,7 @@ export function DashboardPage({
           </form>
         </section>
         <div className="mt-6">
-          <EmailDashboardCard user={user} onOpenSession={(id) => onOpenSession(id)} />
+          <EmailDashboardCard user={user} onOpenSession={(id, opts) => onOpenSession(id, opts)} />
         </div>
 
         {/* Q20: Split Dashboard into Active Drafts vs Published History */}
