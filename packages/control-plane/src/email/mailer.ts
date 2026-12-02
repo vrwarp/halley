@@ -54,13 +54,15 @@ export class Mailer {
     },
   ) {}
 
-  async send(kind: OutboundKind, to: Recipient, subject: string, body: string | { text: string; html: string }, thread: ThreadRef = { rootSessionId: null, sessionId: null }, extraHeaders: Record<string, string> = {}): Promise<string | null> {
+  async send(kind: OutboundKind, to: Recipient, subject: string, body: string | { text: string; html: string; quotedText?: string | null }, thread: ThreadRef = { rootSessionId: null, sessionId: null }, extraHeaders: Record<string, string> = {}): Promise<string | null> {
     const driver = this.deps.driver();
     if (!driver) return null;
     const mailbox = this.deps.mailbox();
     const domain = mailbox.split('@')[1] || 'halley.local';
     const messageId = `<halley.${this.deps.randomUUID()}@${domain}>`.toLowerCase();
     const text = typeof body === 'string' ? body : body.text;
+    // The email being answered, quoted below the signature as mail clients do
+    const quoted = typeof body === 'string' ? null : (body.quotedText ?? null);
     const html = typeof body === 'string' ? null : body.html;
     const references = [...(thread.references ?? [])];
     if (thread.inReplyTo && !references.includes(thread.inReplyTo)) references.push(thread.inReplyTo);
@@ -68,7 +70,7 @@ export class Mailer {
       from: { name: 'Halley AI', address: mailbox },
       to: [{ name: to.name ?? '', address: to.address }],
       subject,
-      text: `${text.trim()}\n\n${SIGNATURE}\n`,
+      text: `${text.trim()}\n\n${SIGNATURE}\n${quoted ? `\n${quoted}\n` : ''}`,
       html,
       messageId,
       inReplyTo: thread.inReplyTo ?? null,
@@ -158,7 +160,9 @@ export function statusEmail(opts: {
   alsoOpen?: string[];
   /** The request this answers (the sender's own words), quoted in the HTML version. */
   request?: { from: string; text: string } | null;
-}): { subject: string; body: string; html: string } {
+  /** The whole email this answers, quoted at the end the way mail clients do, so replies carry it. */
+  quote?: QuotedEmail | null;
+}): { subject: string; body: string; html: string; quotedText: string | null } {
   const lines: string[] = [STATUS_LINE[opts.outcome.status], '', `Open in Halley: ${opts.link}`];
   if (opts.takeOverLink) lines.push(`Take over: ${opts.takeOverLink}`);
   lines.push('');
@@ -170,7 +174,40 @@ export function statusEmail(opts: {
   }
   if (opts.outcome.summary?.trim()) lines.push('What Halley said:', '', markdownToPlain(opts.outcome.summary), '');
   lines.push('---', REPLY_NOTE);
-  return { subject: `[Halley: ${STATUS_TAG[opts.outcome.status]}] ${opts.title}`, body: lines.join('\n'), html: statusEmailHtml(opts, skipped) };
+  return {
+    subject: `[Halley: ${STATUS_TAG[opts.outcome.status]}] ${opts.title}`,
+    body: lines.join('\n'),
+    html: statusEmailHtml(opts, skipped),
+    quotedText: opts.quote ? quotePlain(opts.quote) : null,
+  };
+}
+
+export interface QuotedEmail {
+  /** "Tue, Dec 1, 2026 at 10:41 AM" in the church's time zone (Gmail's attribution style). */
+  sent: string | null;
+  fromName: string | null;
+  fromAddress: string | null;
+  text: string;
+}
+
+/** Gmail-style attribution line; thread-format's parseAttribution reads it back. */
+export function quoteAttribution(q: QuotedEmail): string {
+  const who = q.fromAddress ? `${q.fromName ? `${q.fromName} ` : ''}<${q.fromAddress}>` : (q.fromName ?? 'Someone');
+  return `On ${q.sent ? `${q.sent}, ` : ''}${who} wrote:`;
+}
+
+/** Plain-text quote: attribution, then every line prefixed with "> ". */
+export function quotePlain(q: QuotedEmail): string {
+  const body = q.text.replace(/\r\n/g, '\n').trim().split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
+  return `${quoteAttribution(q)}\n\n${body}`;
+}
+
+/** Gmail-like date for the attribution line, in the given time zone. */
+export function quoteDate(d: Date, timeZone: string): string {
+  const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone, ...o }).format(d);
+  // Intl puts a narrow no-break space before AM/PM; mail clients write a plain space
+  const time = part({ hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
+  return `${part({ weekday: 'short' })}, ${part({ month: 'short' })} ${part({ day: 'numeric' })}, ${part({ year: 'numeric' })} at ${time}`;
 }
 
 const REPLY_NOTE = 'Reply in Halley, not by email: Halley does not read replies to this email (they wait in the session until someone adds them). To hand this to someone, reply-all and add them.';
@@ -265,6 +302,7 @@ function statusEmailHtml(opts: Parameters<typeof statusEmail>[0], skipped: strin
 <tr><td style="padding:0 0 20px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="border:1px solid #dadce0;border-radius:18px;padding:7px 14px"><a href="${escapeHtml(opts.link)}" target="_blank" style="${font};font-size:14px;line-height:20px;color:#202124;text-decoration:none">${escapeHtml(opts.title)}</a></td></tr></table></td></tr>
 <tr><td style="border:1px solid #dadce0;border-radius:12px;padding:20px 24px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows.join('')}</table></td></tr>
 <tr><td style="padding:16px 4px 0 4px;${muted}">${escapeHtml(REPLY_NOTE)}<br><br>Halley AI &middot; church website assistant &middot; automated reply</td></tr>
+${opts.quote ? `<tr><td style="padding:24px 4px 0 4px;${font};font-size:13px;line-height:19px;color:#5f6368">${escapeHtml(quoteAttribution(opts.quote))}<blockquote style="margin:8px 0 0 0;padding:0 0 0 12px;border-left:2px solid #dadce0;color:#5f6368">${escapeHtml(opts.quote.text.trim()).replace(/\r?\n/g, '<br>')}</blockquote></td></tr>` : ''}
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>

@@ -112,6 +112,41 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(cp.db.listSessions()).toHaveLength(4); // started fresh
   });
 
+  it("Halley's email quotes the original, so a reply that starts a follow-up still carries it; the follow-up sees Halley's earlier reply", async () => {
+    const { cp, mail, runner, deliver, run, users } = await setup();
+    await deliver('inbox', eml({ From: 'Linda Office <office@church.org>', To: 'halley@church.org', Subject: 'Fwd: Sunday Worship Thread 12/06', 'Message-ID': '<sw1@church.org>', Date: 'Tue, 01 Dec 2026 18:41:00 +0000', ...internal },
+      'Please add this to the sermon page\n\n---------- Forwarded message ---------\nFrom: Admin <admin@gmail.com>\nDate: Tue, Dec 1, 2026 at 10:37 AM\nSubject: Sunday Worship Thread 12/06\nTo: <list@gmail.com>\n\nDetails for Thanksgiving Service:\nSpeaker: Rev. Daniel Tai\nPassage: Matt. 24:1-14'));
+    await run();
+    await cp.email.idle();
+    const s1 = cp.db.listSessions()[0]!;
+    const status = (await mail.sent()).find((m) => m.subject.startsWith('[Halley:'))!;
+    // Quoted the way mail clients do, below the signature, in both versions
+    expect(status.text).toMatch(/— Halley AI[\s\S]*\nOn (Mon|Tue), (Nov 30|Dec 1), 2026 at \d{1,2}:41 [AP]M, Linda Office <office@church\.org> wrote:\n/);
+    expect(status.text).toContain('> Speaker: Rev. Daniel Tai');
+    expect(status.html).toContain('<blockquote');
+    expect(status.html).toContain('Passage: Matt. 24:1-14');
+
+    // Published; then the editor replies to Halley's email (Gmail quotes it, original included)
+    cp.db.updateSession(s1.id, { status: 'merged', merged_at: new Date().toISOString(), merged_sha: 'abc' });
+    const callsBefore = runner.calls.length;
+    const quotedHalley = status.text.trim().split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: `Re: ${status.subject}`, 'Message-ID': '<sw2@church.org>', 'In-Reply-To': status.messageId!, References: `<sw1@church.org> ${status.messageId}`, ...internal },
+      `It is the service for this Sunday. The thanksgiving part is a copy and paste error.\n\nOn Tue, Dec 1, 2026 at 10:42 AM Halley AI <halley@church.org> wrote:\n\n${quotedHalley}`));
+    await run();
+    await cp.email.idle();
+    expect(cp.db.listSessions()).toHaveLength(2); // a follow-up of the published session
+    // The earlier session's summary reached the agent before the follow-up's first prompt
+    const later = runner.calls.slice(callsBefore);
+    expect(later).toContain('/internal/context-note');
+    expect(later.indexOf('/internal/context-note')).toBeLessThan(later.lastIndexOf('/internal/prompt'));
+    const prompt = runner.prompts.at(-1)!.text;
+    expect(prompt).toContain('It is the service for this Sunday.');
+    expect(prompt).toContain('Speaker: Rev. Daniel Tai'); // the original travelled with the reply
+    expect(prompt).toMatch(/<halley_reply n="\d+"[^>]*note="From an earlier session; not in this conversation">/);
+    expect(prompt).not.toContain('it is already in this conversation');
+    expect(users.office).toBeTruthy();
+  });
+
   it('only mail with Halley in To starts work: Cc and list or Bcc copies go to the held list, or wait in a thread', async () => {
     const { cp, runner, deliver, run, mail } = await setup();
     await deliver('inbox', eml({ From: 'office@church.org', To: 'pastor@church.org', Cc: 'halley@church.org', Subject: 'Lunch', 'Message-ID': '<c1@church.org>', ...internal }, 'Lunch is at noon'));

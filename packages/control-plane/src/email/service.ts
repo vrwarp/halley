@@ -26,7 +26,7 @@ import {
 import { generateSelfSignedCertificate, inspectCertificate } from './cert.js';
 import { classify, type Verdict } from './classify.js';
 import { FixturesMailDriver, GraphMailDriver, MailDriverError, type DriverCallEvent, type MailDriver, type MailFolder } from './drivers.js';
-import { COURTESY, Mailer, cleanSubject, statusEmail, type Recipient } from './mailer.js';
+import { COURTESY, Mailer, cleanSubject, quoteDate, statusEmail, type Recipient } from './mailer.js';
 import { parseMail, type ParsedMail } from './mime.js';
 import { splitEmailBody, tidyEmailText } from './split.js';
 import { formatEmailThread, isValidTimeZone, type ThreadItem } from './thread-format.js';
@@ -735,7 +735,7 @@ export class EmailService {
       session = this.ctx.db.getSession(existing.id)!;
     } else {
       session = followUp
-        ? await duplicateSessionForUser(this.ctx, followUp.followUpOf, user, { title: `Follow-up: ${cleanSubject(followUp.followUpOf.title)}` })
+        ? await duplicateSessionForUser(this.ctx, followUp.followUpOf, user, { title: `Follow-up: ${cleanSubject(followUp.followUpOf.title)}`, waitForHandoff: true })
         : await createSessionForUser(this.ctx, user, cleanSubject(mail.subject));
       this.ctx.db.updateSession(session.id, {
         requested_by_email: mail.from!.address,
@@ -885,7 +885,19 @@ export class EmailService {
           droppedInline: prep.droppedInline,
         });
       }
-      const text = formatEmailThread(threadItems, { ref: marker, mailbox: s.mailbox, timeZone: this.timeZone(), approvedBy: opts.approvedBy ?? null, standingInstructions: s.standingInstructions });
+      // Has this session run an email turn before this one? If not, Halley's earlier replies quoted in
+      // these emails came from another session and are not in this conversation.
+      const earlierTurns = (this.ctx.db
+        .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE session_id = ? AND status IN ('delivered', 'added')")
+        .get(session.id) as { n: number }).n - items.length;
+      const text = formatEmailThread(threadItems, {
+        ref: marker,
+        mailbox: s.mailbox,
+        timeZone: this.timeZone(),
+        approvedBy: opts.approvedBy ?? null,
+        standingInstructions: s.standingInstructions,
+        halleyRepliesInConversation: earlierTurns > 0,
+      });
       this.ctx.db.touchSessionActivity(session.id);
       const outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
         text,
@@ -937,7 +949,7 @@ export class EmailService {
     for (const r of all.values()) {
       const u = r.userId ? this.ctx.db.getUserById(r.userId) : null;
       const takeOver = u && u.id !== fresh.owner_user_id && (u.isStaffEditor || u.isAdmin) ? this.link(fresh.id, '&takeover=1') : null;
-      const { subject, body, html } = statusEmail({
+      const { subject, body, html, quotedText } = statusEmail({
         outcome,
         title: fresh.title,
         link: this.link(fresh.id),
@@ -945,9 +957,17 @@ export class EmailService {
         takeOverLink: takeOver,
         alsoOpen,
         request: replyTo ? { from: replyTo.from?.name || replyTo.from?.address || '', text: splitEmailBody(replyTo.text, { subject: replyTo.subject }).request } : null,
+        quote: replyTo
+          ? {
+              sent: replyTo.date ? quoteDate(replyTo.date, this.timeZone()) : null,
+              fromName: replyTo.from?.name || null,
+              fromAddress: replyTo.from?.address ?? null,
+              text: replyTo.text,
+            }
+          : null,
       });
       await this.mailer
-        .send('status', r, subject, { text: body, html }, {
+        .send('status', r, subject, { text: body, html, quotedText }, {
           rootSessionId: fresh.email_thread_root ?? fresh.id,
           sessionId: fresh.id,
           inReplyTo: replyTo?.messageId ?? null,
@@ -1055,7 +1075,7 @@ export class EmailService {
     let target = session;
     if (session.status === 'published' || session.status === 'merged') {
       const owner = this.ctx.db.getUserById(session.owner_user_id) ?? actor;
-      target = await duplicateSessionForUser(this.ctx, session, owner, { title: `Follow-up: ${cleanSubject(session.title)}` });
+      target = await duplicateSessionForUser(this.ctx, session, owner, { title: `Follow-up: ${cleanSubject(session.title)}`, waitForHandoff: true });
       this.ctx.db.updateSession(target.id, {
         email_thread_root: root,
         requested_by_email: actor.email,
@@ -1213,7 +1233,7 @@ export class EmailService {
         let target = src;
         if (src.status === 'published' || src.status === 'merged') {
           const owner = this.ctx.db.getUserById(src.owner_user_id) ?? by;
-          target = await duplicateSessionForUser(this.ctx, src, owner, { title: `Follow-up: ${cleanSubject(src.title)}` });
+          target = await duplicateSessionForUser(this.ctx, src, owner, { title: `Follow-up: ${cleanSubject(src.title)}`, waitForHandoff: true });
           this.ctx.db.updateSession(target.id, { requested_by_email: by.email, email_thread_root: src.email_thread_root ?? null });
           target = this.ctx.db.getSession(target.id)!;
         }

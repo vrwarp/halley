@@ -165,6 +165,18 @@ export interface ThreadOptions {
   approvedBy?: string | null;
   /** Admin-written standing instructions for email requests (empty by default). */
   standingInstructions?: string;
+  /**
+   * Whether Halley's earlier replies quoted in these emails are already in this session's
+   * conversation (default true). False on a session's first email turn, for example a follow-up of
+   * a published session: then the reply's text is included, since the agent has never seen it.
+   */
+  halleyRepliesInConversation?: boolean;
+}
+
+/** Halley's quoted status email without its footer (reply note, signature). */
+function halleyReplyText(text: string): string {
+  const cut = text.search(/\n-{3,}\s*\n|\n— Halley AI/);
+  return (cut >= 0 ? text.slice(0, cut) : text).trim();
 }
 
 /** Formats one turn's emails (a first email, or the follow-ups approved together) as one thread. */
@@ -195,7 +207,14 @@ export function formatEmailThread(items: ThreadItem[], opts: ThreadOptions): str
       if (key) seen.add(key);
       n++;
       if (msg.isHalley) {
-        history.push({ n, xml: `  <halley_reply n="${n}"${attr('sent', msg.sent)}>(Halley's earlier reply; it is already in this conversation)</halley_reply>` });
+        const inConversation = opts.halleyRepliesInConversation !== false;
+        const reply = inConversation ? '' : halleyReplyText(msg.text);
+        history.push({
+          n,
+          xml: inConversation || !reply
+            ? `  <halley_reply n="${n}"${attr('sent', msg.sent)}>(Halley's earlier reply; it is already in this conversation)</halley_reply>`
+            : `  <halley_reply n="${n}"${attr('sent', msg.sent)} note="From an earlier session; not in this conversation">\n${escapeContent(reply)}\n  </halley_reply>`,
+        });
         continue;
       }
       const tagAttrs = `${attr('from', personLabel(msg.fromName, msg.fromAddress))}${attr('sent', msg.sent)}${msg.kind === 'forwarded' ? attr('forwarded', 'yes') : ''}${msg.kind === 'forwarded' && msg.subject ? attr('subject', msg.subject) : ''}`;
