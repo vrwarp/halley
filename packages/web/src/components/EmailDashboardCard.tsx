@@ -24,7 +24,7 @@ export function EmailDashboardCard({
   onOpenSession,
 }: {
   user: UserDto;
-  onOpenSession: (id: string) => void;
+  onOpenSession: (id: string, opts?: { openEmailReview?: boolean }) => void;
 }) {
   const [mailbox, setMailbox] = useState<string | null>(null);
   const [aliases, setAliases] = useState<Alias[]>([]);
@@ -160,7 +160,7 @@ export function EmailDashboardCard({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onOpenSession(w.sessionId)}
+                      onClick={() => onOpenSession(w.sessionId, { openEmailReview: true })}
                       className="shrink-0 rounded-md border border-stone-200 px-2 py-0.5 font-medium text-stone-700 hover:bg-stone-50"
                     >
                       Open

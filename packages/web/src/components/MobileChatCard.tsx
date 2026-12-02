@@ -18,6 +18,7 @@ import {
   ImagePlus,
   Link2,
   Loader2,
+  Mail,
   Plus,
   Sparkles,
   X,
@@ -86,6 +87,8 @@ interface Props {
   liveVisibilityByRoute?: Map<string, PageVisibility>;
   pageRequestsMap?: Record<string, import('@halley/shared').PageRequestMetadata>;
   onShowHistory: () => void;
+  /** Emails waiting to be added to this session (the desktop chat shows the same as a Review chip). */
+  emailReview?: { count: number; onOpen: () => void };
   onClose: () => void;
   notice: MobileNotice | null;
   friendlyToolLabel: (name?: string) => string;
@@ -142,6 +145,7 @@ export function MobileChatCard({
   liveVisibilityByRoute,
   pageRequestsMap,
   onShowHistory,
+  emailReview,
   onClose,
   notice,
   friendlyToolLabel,
@@ -375,6 +379,24 @@ export function MobileChatCard({
             className="shrink-0 rounded-md bg-stone-900 px-2 py-0.5 text-[11px] font-semibold text-white"
           >
             {notice.actionLabel}
+          </button>
+        </div>
+      )}
+
+      {emailReview && emailReview.count > 0 && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-950">
+          <span className="flex items-center gap-1.5 truncate">
+            <Mail className="h-3 w-3 shrink-0 text-amber-700" />
+            <span className="truncate">
+              {emailReview.count} email{emailReview.count === 1 ? '' : 's'} waiting to add
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={emailReview.onOpen}
+            className="shrink-0 rounded-md bg-stone-900 px-2 py-0.5 text-[11px] font-semibold text-white"
+          >
+            Review
           </button>
         </div>
       )}

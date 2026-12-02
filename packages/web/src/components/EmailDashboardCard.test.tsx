@@ -128,14 +128,14 @@ describe("EmailDashboardCard", () => {
         { sessionId: "s2", title: "Picnic", status: "active", count: 1, outsiders: 0, latestAt: "2026-12-01T09:00:00Z" },
       ],
     });
-    const opened: string[] = [];
-    render(<EmailDashboardCard user={user()} onOpenSession={(id) => opened.push(id)} />);
+    const opened: Array<[string, unknown]> = [];
+    render(<EmailDashboardCard user={user()} onOpenSession={(id, opts) => opened.push([id, opts])} />);
     await flush();
     expect(screen.getByRole("button", { name: /Email requests/ }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("3 waiting")).toBeTruthy();
     expect(screen.getByText(/· published/)).toBeTruthy();
     expect(screen.getByText(/2 emails \(1 from outside\)/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open" })[0]!);
-    expect(opened).toEqual(["s1"]);
+    expect(opened).toEqual([["s1", { openEmailReview: true }]]); // straight to the Review window
   });
 });

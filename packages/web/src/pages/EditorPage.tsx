@@ -103,6 +103,8 @@ interface Props {
   user: UserDto;
   initialSpend: SpendStatusDto;
   initialOpenPublish?: boolean;
+  /** Open the email Review window on load (the dashboard's waiting-emails Open). */
+  initialOpenEmailReview?: boolean;
   /** Preview page from the app URL (`&page=`); changes on Back/Forward. */
   urlPage?: string;
   /** Mirror the preview page into the app URL: push for a new step, replace for a redirect/correction. */
@@ -118,6 +120,7 @@ export function EditorPage({
   user,
   initialSpend,
   initialOpenPublish = false,
+  initialOpenEmailReview = false,
   urlPage = '/',
   onUrlPageChange,
   onBack,
@@ -138,7 +141,7 @@ export function EditorPage({
   const prevPreviewPausedRef = useRef(false);
   const [syncing, setSyncing] = useState(false);
   // Links in Halley's emails: `&review=1` opens the Review screen, `&takeover=1` highlights Take over
-  const [showEmailReview, setShowEmailReview] = useState(() => new URLSearchParams(window.location.search).get('review') === '1');
+  const [showEmailReview, setShowEmailReview] = useState(() => initialOpenEmailReview || new URLSearchParams(window.location.search).get('review') === '1');
   const [takeoverPrompt, setTakeoverPrompt] = useState(() => new URLSearchParams(window.location.search).get('takeover') === '1');
   const [syncToast, setSyncToast] = useState<string | null>(null);
   const [syncReview, setSyncReview] = useState<MergeReviewStateDto | null>(null);
@@ -2429,6 +2432,7 @@ export function EditorPage({
 
           <MobileChatCard
             open={mobileChatOpen}
+            emailReview={session.canReviewEmails ? { count: session.pendingEmailCount ?? 0, onOpen: () => setShowEmailReview(true) } : undefined}
             bubblePos={mobileBubblePos}
           canEdit={session.canEdit}
           currentRoute={currentRoute}

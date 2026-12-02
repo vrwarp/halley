@@ -127,4 +127,14 @@ describe('MobileChatCard composer (DOM)', () => {
     expect(screen.getByRole('status').textContent).toContain('Daily AI budget reached');
     expect(screen.queryByRole('textbox')).toBeNull();
   });
+
+  it('shows emails waiting to add, with a Review button (the desktop chat has this as a chip)', () => {
+    const onOpen = vi.fn();
+    const { rerender } = render(<MobileChatCard {...makeProps()} emailReview={{ count: 2, onOpen }} />);
+    expect(screen.getByText('2 emails waiting to add')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    rerender(<MobileChatCard {...makeProps()} emailReview={{ count: 0, onOpen }} />);
+    expect(screen.queryByText(/waiting to add/)).toBeNull();
+  });
 });

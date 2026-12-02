@@ -25,12 +25,14 @@ export function App() {
   const route = parseAppRoute(href);
   const activeSessionId = route.sessionId;
   const [openPublishOnLoad, setOpenPublishOnLoad] = useState(false);
+  const [openEmailReviewOnLoad, setOpenEmailReviewOnLoad] = useState(false);
 
   const isDashboardHref = (h: string) => parseAppRoute(h).screen === 'dashboard';
   const goToDashboard = () => getAppHistory().up(dashboardUrl(), isDashboardHref);
 
-  const openSession = (id: string, opts?: { openPublish?: boolean }) => {
+  const openSession = (id: string, opts?: { openPublish?: boolean; openEmailReview?: boolean }) => {
     setOpenPublishOnLoad(Boolean(opts?.openPublish));
+    setOpenEmailReviewOnLoad(Boolean(opts?.openEmailReview));
     getAppHistory().navigate(editorUrl(id), { fromRoot: route.screen === 'dashboard' });
     void api
       .listSessions()
@@ -183,6 +185,7 @@ export function App() {
         user={auth.user}
         initialSpend={spend}
         initialOpenPublish={openPublishOnLoad}
+        initialOpenEmailReview={openEmailReviewOnLoad}
         urlPage={route.page}
         onUrlPageChange={(page, replace) =>
           getAppHistory().navigate(editorUrl(activeSessionId, page), { replace })
