@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   ChevronDown,
+  History,
   ImagePlus,
   Link2,
   Loader2,
@@ -34,6 +35,8 @@ export interface DesktopComposerProps {
   markupActive: boolean;
   showCapturePrimer: boolean;
   onOpenAddGooglePopover: () => void;
+  /** Attach a published edit for context (the "Earlier edit" picker). */
+  onOpenEarlierEdit?: () => void;
   onTriggerScreenshot: () => void;
   onCloseOtherPopovers: () => void;
   persona: 'non-technical' | 'developer';
@@ -63,6 +66,7 @@ export function DesktopComposer({
   markupActive,
   showCapturePrimer,
   onOpenAddGooglePopover,
+  onOpenEarlierEdit,
   onTriggerScreenshot,
   onCloseOtherPopovers,
   persona,
@@ -233,6 +237,26 @@ export function DesktopComposer({
               </span>
             </span>
           </button>
+
+          {onOpenEarlierEdit && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setShowAddMenu(false);
+                onOpenEarlierEdit();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-stone-100"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-stone-200 bg-[#FAF9F7] text-stone-700">
+                <History className="h-3.5 w-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-semibold leading-tight text-stone-900">Earlier edit</span>
+                <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-stone-500">A published edit, for context</span>
+              </span>
+            </button>
+          )}
         </div>
       )}
 

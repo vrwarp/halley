@@ -359,7 +359,9 @@ export function parseUserMessageDisplay(raw: string): {
     // A PDF or Word document: the agent's preview text is not for the editor; the file name is a tag
     const fileMatch = line.match(UPLOADED_FILE_LINE_RE);
     if (fileMatch) {
-      badges.push(`File: ${parseJsonStringOrRaw(fileMatch[1] ?? '"file"', 'file')}`.slice(0, 60));
+      const name = parseJsonStringOrRaw(fileMatch[1] ?? '"file"', 'file');
+      const earlier = /^Earlier edit - (.+)\.md$/.exec(name);
+      badges.push((earlier ? `Earlier edit: ${earlier[1]}` : `File: ${name}`).slice(0, 60));
       continue;
     }
     const gMatch = line.match(
