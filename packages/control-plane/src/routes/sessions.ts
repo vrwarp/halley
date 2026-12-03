@@ -2,13 +2,24 @@ import { searchSessions } from '../session-search.js';
 import {
   CreateSessionRequestSchema,
   PromoteSessionRequestSchema,
+  ProposalRequestChangesSchema,
+  ProposalSubmitRequestSchema,
   RevertSessionCreateSchema,
   UpdateSessionRequestSchema,
   type LiveHistoryEntryDto,
   type RevertedCommitSummaryDto,
 } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
-import { canPublishSession, canSteerSession, canViewSession, changedFilesPatch } from '../db.js';
+import {
+  canDeleteSession,
+  canPublishSession,
+  canSteerSession,
+  canViewSession,
+  changedFilesPatch,
+  isContributorUser,
+  isProposalLockedForUser,
+} from '../db.js';
+import { isPublishInFlight } from '../session-state.js';
 import { runGit } from '../drivers/workspace-driver.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
@@ -147,6 +158,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
+    if (isProposalLockedForUser(s, user)) {
+      return c.json({ error: 'Withdraw your proposal to make more edits.' }, 409);
+    }
     if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canSteerSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
@@ -388,7 +402,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ error: 'Please enter a short reason for undoing this publication.' }, 400);
     }
 
-    const srcSession = body.sessionId ? db.getSession(body.sessionId) : null;
+    const srcSession = body.sessionId ? db.getVisibleSession(body.sessionId, user) : null;
+    if (body.sessionId && !srcSession) {
+      return c.json({ error: 'Not found' }, 404);
+    }
     const targetShas =
       body.shas && body.shas.length > 0
         ? body.shas
@@ -407,10 +424,18 @@ export function register(app: App, ctx: ControlPlaneContext) {
     for (const sha of targetShas) {
       const inFlight = db.hasInFlightRevertForSha(sha);
       if (inFlight) {
+        if (canViewSession(inFlight, user)) {
+          return c.json(
+            {
+              error: `${inFlight.owner_name || 'A teammate'} is already publishing an undo for this change.`,
+              inFlightSessionId: inFlight.id,
+            },
+            409,
+          );
+        }
         return c.json(
           {
-            error: `${inFlight.owner_name || 'A teammate'} is already publishing an undo for this change.`,
-            inFlightSessionId: inFlight.id,
+            error: 'An undo for this change is already in progress.',
           },
           409,
         );
@@ -539,13 +564,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   // Published History timeline: Halley publications + direct developer commits + PR reconciliation (Q20, P6)
   app.get('/api/history', auth.requireAuth, async (c) => {
+    const user = c.get('user');
     const allSessions = db.listSessions();
     // Start the (30s-cached) commit list now so it overlaps the local work below
     const ghCommitsPromise = github.listMainCommits(config.baseBranch, 25);
 
     // PRs merged manually on GitHub are reconciled by the maintenance pass (PublishService.reconcileManualMerges)
     const publishedSessions = allSessions.filter(
-      (s) => s.status === 'published' || s.status === 'merged',
+      (s) => (s.status === 'published' || s.status === 'merged') && canViewSession(s, user),
     );
     const revertedBySha = new Map<
       string,
@@ -576,6 +602,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         shortSha: sha.slice(0, 7),
         title: s.title,
         authorName: s.owner_name ?? 'Editor',
+        publishedByName: s.published_by_name ?? null,
         timestamp: s.merged_at ?? s.archived_at ?? s.last_active_at,
         prNumber: s.pr_number,
         prUrl: s.pr_url,
@@ -637,6 +664,145 @@ export function register(app: App, ctx: ControlPlaneContext) {
     return c.json({ ok: true });
   });
 
+  app.post('/api/sessions/:id/proposal/submit', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.kind === 'browse') {
+      return c.json({ error: 'Browse & Ask chats cannot be submitted. Start a proposal first.' }, 400);
+    }
+    if (s.owner_user_id !== user.id) {
+      return c.json({ error: 'Only the proposal author can submit it for review.' }, 403);
+    }
+    if (s.status === 'published' || s.status === 'merged') {
+      return c.json({ error: 'This proposal has already been published.' }, 409);
+    }
+    if (isPublishInFlight(s.publish_state)) {
+      return c.json({ error: 'Publishing is already in progress.' }, 409);
+    }
+    if (s.changed_files_count <= 0) {
+      return c.json({ error: 'Make at least one change before submitting for review.' }, 400);
+    }
+    // Server-side verification gate: when a live workspace runner is attached and reports a git
+    // headSha, require that /api/sessions/:id/verify passed on that exact HEAD before accepting.
+    if (s.status === 'running' && s.runner_url) {
+      try {
+        const changesRes = await runnerFetch(`${s.runner_url}/internal/changes`, {
+          signal: clock.timeoutSignal(8_000),
+        });
+        if (changesRes.ok) {
+          const changesData = (await changesRes.json()) as { headSha?: string };
+          if (
+            typeof changesData?.headSha === 'string' &&
+            changesData.headSha &&
+            s.proposal_verified_sha !== changesData.headSha
+          ) {
+            return c.json(
+              { error: 'Please run verification checks before sending for review.' },
+              409,
+            );
+          }
+        }
+      } catch {
+        // Runner unreachable (e.g., mock/offline driver); proceed without live HEAD check.
+      }
+    }
+    const rawBody = await readJsonObject(c);
+    const parsed = ProposalSubmitRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid submission' }, 400);
+    }
+    const now = new Date(clock.now()).toISOString();
+    const patch: Partial<import('../db.js').SessionRecord> = {
+      proposal_status: 'submitted',
+      proposal_note: parsed.data.note?.trim() || null,
+      proposal_submitted_at: now,
+      proposal_feedback: null,
+      proposal_reviewed_by_user_id: null,
+      proposal_reviewed_at: null,
+      last_active_at: now,
+    };
+    if (parsed.data.title && parsed.data.title.trim()) {
+      patch.title = parsed.data.title.trim();
+      patch.title_source = 'user';
+    }
+    db.updateSession(s.id, patch);
+    const updated = db.getSession(s.id)!;
+    broadcastToSession(s.id, { type: 'session_meta_updated' });
+    return c.json({ session: enrichSessionDto(updated, user) });
+  });
+
+  app.post('/api/sessions/:id/proposal/withdraw', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.owner_user_id !== user.id && !user.isAdmin && !user.isStaffEditor) {
+      return c.json({ error: 'Only the proposal author or a staff editor can withdraw this proposal.' }, 403);
+    }
+    if (s.status === 'published' || s.status === 'merged' || isPublishInFlight(s.publish_state)) {
+      return c.json({ error: 'Cannot withdraw while publishing is in progress.' }, 409);
+    }
+    // Protect against withdrawing while a Reviewer's AI turn is actively mutating the workspace.
+    if (s.status === 'running' && s.runner_url) {
+      try {
+        const statusRes = await runnerFetch(`${s.runner_url}/internal/status`, {
+          signal: clock.timeoutSignal(4_000),
+        });
+        if (statusRes.ok) {
+          const statusData = (await statusRes.json()) as { busy?: boolean; agentBusy?: boolean };
+          if (statusData?.busy || statusData?.agentBusy) {
+            return c.json(
+              { error: 'A reviewer is currently making an update — try withdrawing again in a moment.' },
+              409,
+            );
+          }
+        }
+      } catch {
+        // Runner unreachable or status endpoint absent; allow withdraw.
+      }
+    }
+    db.updateSession(s.id, {
+      proposal_status: 'none',
+      proposal_verified_sha: null,
+      last_active_at: new Date(clock.now()).toISOString(),
+    });
+    const updated = db.getSession(s.id)!;
+    broadcastToSession(s.id, { type: 'session_meta_updated' });
+    return c.json({ session: enrichSessionDto(updated, user) });
+  });
+
+  app.post('/api/sessions/:id/proposal/request-changes', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (isContributorUser(user)) {
+      return c.json({ error: 'Only editors can review proposals and request changes.' }, 403);
+    }
+    if (s.status === 'published' || s.status === 'merged' || isPublishInFlight(s.publish_state)) {
+      return c.json({ error: 'Cannot request changes while publishing is in progress or already published.' }, 409);
+    }
+    if ((s.proposal_status ?? 'none') !== 'submitted') {
+      return c.json({ error: 'This proposal is not currently submitted for review.' }, 409);
+    }
+    const rawBody = await readJsonObject(c);
+    const parsed = ProposalRequestChangesSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message || 'Please include feedback for the contributor.' }, 400);
+    }
+    const now = new Date(clock.now()).toISOString();
+    db.updateSession(s.id, {
+      proposal_status: 'changes_requested',
+      proposal_feedback: parsed.data.feedback.trim(),
+      proposal_reviewed_by_user_id: user.id,
+      proposal_reviewed_at: now,
+      proposal_verified_sha: null,
+      last_active_at: now,
+    });
+    const updated = db.getSession(s.id)!;
+    broadcastToSession(s.id, { type: 'session_meta_updated' });
+    return c.json({ session: enrichSessionDto(updated, user) });
+  });
+
   app.post('/api/sessions/:id/takeover', auth.requireStaffEditor, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
@@ -669,8 +835,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canPublishSession(s, user)) {
+    if (!canDeleteSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
+    }
+    if (isPublishInFlight(s.publish_state)) {
+      return c.json({ error: 'Cannot delete a draft while publishing is in progress.' }, 409);
     }
     try {
       await driver.destroy(s);

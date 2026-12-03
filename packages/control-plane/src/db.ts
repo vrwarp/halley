@@ -7,6 +7,7 @@ import type {
   AstroAuditReportDto,
   EditorSessionDto,
   OptimizationFindingDto,
+  ProposalStatus,
   PublishState,
   SessionArchiveDto,
   SessionKind,
@@ -14,6 +15,7 @@ import type {
   SessionTitleSource,
   SpendStatusDto,
   UserDto,
+  UserRole,
 } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
@@ -51,9 +53,19 @@ export interface SessionRecord {
   email_thread_root?: string | null;
   /** Who started the latest publish (kept after the publish run row is deleted). */
   published_by_user_id?: string | null;
+  published_by_name?: string | null;
+  proposal_status?: ProposalStatus;
+  proposal_note?: string | null;
+  proposal_submitted_at?: string | null;
+  proposal_feedback?: string | null;
+  proposal_reviewed_by_user_id?: string | null;
+  proposal_reviewed_by_name?: string | null;
+  proposal_reviewed_at?: string | null;
+  proposal_verified_sha?: string | null;
   owner_name?: string;
   owner_email?: string;
   owner_picture?: string | null;
+  owner_role?: UserRole;
   repo: string;
   base_branch: string;
   working_branch: string;
@@ -188,11 +200,39 @@ export function changedFilesPatch(data: {
   return {};
 }
 
-/** Owner, the original owner after a takeover, or any staff editor (admins included). */
-export function canSteerSession(
-  s: Pick<SessionRecord, 'owner_user_id' | 'original_owner_user_id'>,
-  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean },
+/** Limited-access contributor: can propose changes, cannot publish, cannot see others' unpublished drafts. */
+export function isContributorUser(
+  user: Partial<Pick<UserDto, 'isAdmin' | 'isStaffEditor' | 'role'>>,
 ): boolean {
+  return !user.isAdmin && user.isStaffEditor !== true && user.role === 'contributor';
+}
+
+/** True when a contributor's edits are paused because their proposal is submitted for review. */
+export function isProposalLockedForUser(
+  s: Pick<SessionRecord, 'proposal_status'>,
+  user: Partial<Pick<UserDto, 'isAdmin' | 'isStaffEditor' | 'role'>>,
+): boolean {
+  return isContributorUser(user) && (s.proposal_status ?? 'none') === 'submitted';
+}
+
+/**
+ * Owner, the original owner after a takeover (when not locked for review), any staff editor/admin,
+ * or any regular Editor reviewing a Contributor's `submitted` proposal (Browse & edit — safe
+ * because the Contributor is locked while `submitted`, and reverts to read-only once withdrawn
+ * or sent back for changes).
+ */
+export function canSteerSession(
+  s: Pick<SessionRecord, 'owner_user_id' | 'original_owner_user_id' | 'proposal_status' | 'owner_role'>,
+  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean; role?: UserRole },
+): boolean {
+  if (isProposalLockedForUser(s, user)) return false;
+  if (
+    !isContributorUser(user) &&
+    (s.proposal_status ?? 'none') === 'submitted' &&
+    s.owner_role === 'contributor'
+  ) {
+    return true;
+  }
   return (
     s.owner_user_id === user.id ||
     (Boolean(s.original_owner_user_id) && s.original_owner_user_id === user.id) ||
@@ -201,30 +241,63 @@ export function canSteerSession(
   );
 }
 
-/** Owner or any staff editor (admins included). The original owner can edit but not publish. */
+/**
+ * Owner (if editor), reviewer on a submitted proposal (any editor/staff/admin), or any staff editor/admin.
+ * Contributors can NEVER publish, even their own drafts.
+ */
 export function canPublishSession(
-  s: Pick<SessionRecord, 'owner_user_id'>,
+  s: Pick<SessionRecord, 'owner_user_id' | 'proposal_status'>,
+  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean; role?: UserRole },
+): boolean {
+  if (isContributorUser(user)) return false;
+  if (user.isAdmin || user.isStaffEditor === true) return true;
+  if (s.owner_user_id === user.id) return true;
+  if ((s.proposal_status ?? 'none') === 'submitted') return true;
+  return false;
+}
+
+/**
+ * Owner can delete/discard their own drafts (including Contributors on their own proposals).
+ * Regular Editors cannot delete a Contributor's proposal (must Request Changes instead).
+ * Staff Editors and Admins can delete any non-browse draft.
+ */
+export function canDeleteSession(
+  s: Pick<SessionRecord, 'kind' | 'owner_user_id'>,
   user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean },
 ): boolean {
+  if (s.kind === 'browse') return s.owner_user_id === user.id;
   return s.owner_user_id === user.id || user.isAdmin || user.isStaffEditor === true;
 }
 
 /**
  * Browse & Ask sessions are strictly private to their owner (even admins/staff cannot view them).
- * All other session kinds are visible to the team.
+ * For limited-access Contributors, only their own sessions (including after staff takeover) and
+ * publicly published (`status === 'published'`) sessions are visible — never other users'
+ * unpublished or pending-deploy (`merged`) sessions.
+ * For Editors, Staff Editors, and Admins, all non-browse sessions are visible.
  */
 export function canViewSession(
-  s: Pick<SessionRecord, 'kind' | 'owner_user_id'>,
-  user: Pick<UserDto, 'id'>,
+  s: Pick<SessionRecord, 'kind' | 'owner_user_id' | 'original_owner_user_id' | 'status'>,
+  user: Pick<UserDto, 'id'> & Partial<Pick<UserDto, 'isAdmin' | 'isStaffEditor' | 'role'>>,
 ): boolean {
   if (s.kind === 'browse') return s.owner_user_id === user.id;
+  if (isContributorUser(user)) {
+    return (
+      s.owner_user_id === user.id ||
+      (Boolean(s.original_owner_user_id) && s.original_owner_user_id === user.id) ||
+      s.status === 'published'
+    );
+  }
   return true;
 }
 
 /** Owner of a browse session, or anyone who can steer a non-frozen edit/draft session. */
 export function canChatSession(
-  s: Pick<SessionRecord, 'kind' | 'status' | 'owner_user_id' | 'original_owner_user_id'>,
-  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean },
+  s: Pick<
+    SessionRecord,
+    'kind' | 'status' | 'owner_user_id' | 'original_owner_user_id' | 'proposal_status' | 'owner_role'
+  >,
+  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean; role?: UserRole },
 ): boolean {
   if (s.status === 'published' || s.status === 'merged') return false;
   if (s.kind === 'browse') return s.owner_user_id === user.id;
@@ -630,6 +703,52 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 10,
+    name: 'contributor roles and proposal workflow',
+    up: (d) => {
+      const userCols = d.tableColumns('users');
+      if (!userCols.has('role')) {
+        d.db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'editor'");
+      }
+      const allowCols = d.tableColumns('allowlist');
+      if (!allowCols.has('role')) {
+        d.db.exec("ALTER TABLE allowlist ADD COLUMN role TEXT NOT NULL DEFAULT 'editor'");
+      }
+      const sessCols = d.tableColumns('editor_sessions');
+      if (!sessCols.has('proposal_status')) {
+        d.db.exec("ALTER TABLE editor_sessions ADD COLUMN proposal_status TEXT NOT NULL DEFAULT 'none'");
+      }
+      if (!sessCols.has('proposal_note')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_note TEXT');
+      }
+      if (!sessCols.has('proposal_submitted_at')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_submitted_at TEXT');
+      }
+      if (!sessCols.has('proposal_feedback')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_feedback TEXT');
+      }
+      if (!sessCols.has('proposal_reviewed_by_user_id')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_reviewed_by_user_id TEXT');
+      }
+      if (!sessCols.has('proposal_reviewed_at')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_reviewed_at TEXT');
+      }
+      if (!sessCols.has('proposal_verified_sha')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_verified_sha TEXT');
+      }
+    },
+  },
+  {
+    version: 11,
+    name: 'proposal verified head sha',
+    up: (d) => {
+      const sessCols = d.tableColumns('editor_sessions');
+      if (!sessCols.has('proposal_verified_sha')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_verified_sha TEXT');
+      }
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
@@ -860,6 +979,46 @@ export class ControlPlaneDb {
     return Boolean(row);
   }
 
+  resolveAllowlistRole(email: string): UserRole {
+    const norm = email.trim().toLowerCase();
+    if (this.config.adminEmails.includes(norm)) return 'editor';
+    const exact = this.prepared("SELECT role FROM allowlist WHERE kind = 'email' AND value = ? LIMIT 1")
+      .get(norm) as { role?: string } | undefined;
+    if (exact) return exact.role === 'contributor' ? 'contributor' : 'editor';
+    const domain = norm.split('@')[1] ?? '';
+    if (domain) {
+      const dom = this.prepared("SELECT role FROM allowlist WHERE kind = 'domain' AND value = ? LIMIT 1")
+        .get(domain) as { role?: string } | undefined;
+      if (dom) return dom.role === 'contributor' ? 'contributor' : 'editor';
+    }
+    return 'editor';
+  }
+
+  private normalizeUserRow(row: {
+    id: string;
+    email: string;
+    name: string;
+    picture: string | null;
+    is_admin: number;
+    is_staff_editor?: number;
+    role?: string;
+    persona?: string;
+  }): UserDto {
+    const isAdmin = row.is_admin === 1;
+    const isStaffEditor = isAdmin || row.is_staff_editor === 1;
+    const role: UserRole = isAdmin || isStaffEditor ? 'editor' : row.role === 'contributor' ? 'contributor' : 'editor';
+    return {
+      id: row.id,
+      email: row.email,
+      name: row.name,
+      picture: row.picture,
+      isAdmin,
+      isStaffEditor,
+      role,
+      persona: row.persona === 'developer' ? 'developer' : 'non-technical',
+    };
+  }
+
   upsertUser(input: { email: string; name: string; picture: string | null }): UserDto {
     const email = input.email.trim().toLowerCase();
     const now = this.nowIso();
@@ -867,31 +1026,34 @@ export class ControlPlaneDb {
 
     const existing = this.prepared('SELECT * FROM users WHERE email = ?')
       .get(email) as
-      | { id: string; email: string; name: string; picture: string | null; is_admin: number; is_staff_editor?: number; persona?: string }
+      | { id: string; email: string; name: string; picture: string | null; is_admin: number; is_staff_editor?: number; role?: string; persona?: string }
       | undefined;
 
     if (existing) {
       const nextAdmin = isAdminEnv ? 1 : existing.is_admin;
-      const persona = existing.persona === 'developer' ? 'developer' : 'non-technical';
-      this.prepared('UPDATE users SET name = ?, picture = ?, is_admin = ?, last_login_at = ? WHERE id = ?')
-        .run(input.name, input.picture, nextAdmin, now, existing.id);
-      return {
-        id: existing.id,
-        email: existing.email,
+      const nextRole: UserRole = nextAdmin === 1 || existing.is_staff_editor === 1
+        ? 'editor'
+        : existing.role === 'contributor'
+          ? 'contributor'
+          : 'editor';
+      this.prepared('UPDATE users SET name = ?, picture = ?, is_admin = ?, role = ?, last_login_at = ? WHERE id = ?')
+        .run(input.name, input.picture, nextAdmin, nextRole, now, existing.id);
+      return this.normalizeUserRow({
+        ...existing,
         name: input.name,
         picture: input.picture,
-        isAdmin: nextAdmin === 1,
-        isStaffEditor: nextAdmin === 1 || existing.is_staff_editor === 1,
-        persona,
-      };
+        is_admin: nextAdmin,
+        role: nextRole,
+      });
     }
 
     const id = this.randomUUID();
     const isAdmin = isAdminEnv ? 1 : 0;
+    const role: UserRole = isAdmin === 1 ? 'editor' : this.resolveAllowlistRole(email);
     this.prepared(
-        'INSERT INTO users (id, email, name, picture, is_admin, persona, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO users (id, email, name, picture, is_admin, role, persona, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(id, email, input.name, input.picture, isAdmin, 'non-technical', now, now);
+      .run(id, email, input.name, input.picture, isAdmin, role, 'non-technical', now, now);
 
     return {
       id,
@@ -900,24 +1062,17 @@ export class ControlPlaneDb {
       picture: input.picture,
       isAdmin: isAdmin === 1,
       isStaffEditor: isAdmin === 1,
+      role,
       persona: 'non-technical',
     };
   }
 
   getUserById(id: string): UserDto | null {
     const row = this.prepared('SELECT * FROM users WHERE id = ?').get(id) as
-      | { id: string; email: string; name: string; picture: string | null; is_admin: number; is_staff_editor?: number; persona?: string }
+      | { id: string; email: string; name: string; picture: string | null; is_admin: number; is_staff_editor?: number; role?: string; persona?: string }
       | undefined;
     if (!row) return null;
-    return {
-      id: row.id,
-      email: row.email,
-      name: row.name,
-      picture: row.picture,
-      isAdmin: row.is_admin === 1,
-      isStaffEditor: row.is_admin === 1 || row.is_staff_editor === 1,
-      persona: row.persona === 'developer' ? 'developer' : 'non-technical',
-    };
+    return this.normalizeUserRow(row);
   }
 
   listUsers(): UserDto[] {
@@ -928,17 +1083,10 @@ export class ControlPlaneDb {
       picture: string | null;
       is_admin: number;
       is_staff_editor?: number;
+      role?: string;
       persona?: string;
     }>;
-    return rows.map((r) => ({
-      id: r.id,
-      email: r.email,
-      name: r.name,
-      picture: r.picture,
-      isAdmin: r.is_admin === 1,
-      isStaffEditor: r.is_admin === 1 || r.is_staff_editor === 1,
-      persona: r.persona === 'developer' ? 'developer' : 'non-technical',
-    }));
+    return rows.map((r) => this.normalizeUserRow(r));
   }
 
   setUserPersona(userId: string, persona: 'non-technical' | 'developer'): void {
@@ -946,7 +1094,25 @@ export class ControlPlaneDb {
   }
 
   setUserStaffEditor(userId: string, isStaffEditor: boolean): void {
-    this.prepared('UPDATE users SET is_staff_editor = ? WHERE id = ?').run(isStaffEditor ? 1 : 0, userId);
+    if (isStaffEditor) {
+      this.prepared("UPDATE users SET is_staff_editor = 1, role = 'editor' WHERE id = ?").run(userId);
+    } else {
+      this.prepared('UPDATE users SET is_staff_editor = 0 WHERE id = ?').run(userId);
+    }
+  }
+
+  setUserRole(userId: string, role: UserRole): { ok: true; user: UserDto } | { ok: false; error: string } {
+    const existing = this.getUserById(userId);
+    if (!existing) return { ok: false, error: 'User not found' };
+    if (existing.isAdmin && role === 'contributor') {
+      return { ok: false, error: 'Admins always have full access and cannot be set to Contributor.' };
+    }
+    if (role === 'contributor') {
+      this.prepared("UPDATE users SET role = 'contributor', is_staff_editor = 0 WHERE id = ?").run(userId);
+    } else {
+      this.prepared("UPDATE users SET role = 'editor' WHERE id = ?").run(userId);
+    }
+    return { ok: true, user: this.getUserById(userId)! };
   }
 
   getUserByEmail(email: string): UserDto | null {
@@ -955,7 +1121,11 @@ export class ControlPlaneDb {
   }
 
   setUserAdmin(userId: string, isAdmin: boolean): void {
-    this.prepared('UPDATE users SET is_admin = ? WHERE id = ?').run(isAdmin ? 1 : 0, userId);
+    if (isAdmin) {
+      this.prepared("UPDATE users SET is_admin = 1, role = 'editor' WHERE id = ?").run(userId);
+    } else {
+      this.prepared('UPDATE users SET is_admin = 0 WHERE id = ?').run(userId);
+    }
   }
 
   listAllowlist(): AllowlistEntryDto[] {
@@ -964,6 +1134,7 @@ export class ControlPlaneDb {
       id: string;
       kind: 'email' | 'domain';
       value: string;
+      role?: string;
       added_by: string | null;
       created_at: string;
     }>;
@@ -971,18 +1142,37 @@ export class ControlPlaneDb {
       id: r.id,
       kind: r.kind,
       value: r.value,
+      role: r.role === 'contributor' ? 'contributor' : 'editor',
       addedBy: r.added_by,
       createdAt: r.created_at,
     }));
   }
 
-  addAllowlist(kind: 'email' | 'domain', value: string, addedBy: string): AllowlistEntryDto {
+  addAllowlist(kind: 'email' | 'domain', value: string, addedBy: string, role: UserRole = 'editor'): AllowlistEntryDto {
     const clean = value.trim().toLowerCase().replace(/^@/, '');
     const id = this.randomUUID();
     const now = this.nowIso();
-    this.prepared('INSERT OR IGNORE INTO allowlist (id, kind, value, added_by, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(id, kind, clean, addedBy, now);
-    return { id, kind, value: clean, addedBy, createdAt: now };
+    this.prepared(
+      `INSERT INTO allowlist (id, kind, value, role, added_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(kind, value) DO UPDATE SET role = excluded.role`,
+    ).run(id, kind, clean, role, addedBy, now);
+    const saved = this.prepared('SELECT * FROM allowlist WHERE kind = ? AND value = ?').get(kind, clean) as {
+      id: string;
+      kind: 'email' | 'domain';
+      value: string;
+      role?: string;
+      added_by: string | null;
+      created_at: string;
+    };
+    return {
+      id: saved.id,
+      kind: saved.kind,
+      value: saved.value,
+      role: saved.role === 'contributor' ? 'contributor' : 'editor',
+      addedBy: saved.added_by,
+      createdAt: saved.created_at,
+    };
   }
 
   removeAllowlist(id: string): void {
@@ -1148,19 +1338,26 @@ export class ControlPlaneDb {
 
   getSession(id: string): SessionRecord | null {
     const row = this.prepared(
-        `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture,
-                ou.name as original_owner_name
+        `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture, u.role as owner_role,
+                ou.name as original_owner_name,
+                ru.name as proposal_reviewed_by_name,
+                pu.name as published_by_name
          FROM editor_sessions s
          JOIN users u ON u.id = s.owner_user_id
          LEFT JOIN users ou ON ou.id = s.original_owner_user_id
+         LEFT JOIN users ru ON ru.id = s.proposal_reviewed_by_user_id
+         LEFT JOIN users pu ON pu.id = s.published_by_user_id
          WHERE s.id = ?`,
       )
       .get(id) as SessionRecord | undefined;
     return row ?? null;
   }
 
-  /** Returns the session only if `viewer` is allowed to see it (enforces private Browse & Ask chats). */
-  getVisibleSession(id: string, viewer: Pick<UserDto, 'id'>): SessionRecord | null {
+  /** Returns the session only if `viewer` is allowed to see it (enforces Browse & Ask and Contributor isolation). */
+  getVisibleSession(
+    id: string,
+    viewer: Pick<UserDto, 'id'> & Partial<Pick<UserDto, 'isAdmin' | 'isStaffEditor' | 'role'>>,
+  ): SessionRecord | null {
     const row = this.getSession(id);
     if (!row || !canViewSession(row, viewer)) return null;
     return row;
@@ -1230,9 +1427,15 @@ export class ControlPlaneDb {
 
   listSessions(): SessionRecord[] {
     return this.prepared(
-        `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture
+        `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture, u.role as owner_role,
+                ou.name as original_owner_name,
+                ru.name as proposal_reviewed_by_name,
+                pu.name as published_by_name
          FROM editor_sessions s
          JOIN users u ON u.id = s.owner_user_id
+         LEFT JOIN users ou ON ou.id = s.original_owner_user_id
+         LEFT JOIN users ru ON ru.id = s.proposal_reviewed_by_user_id
+         LEFT JOIN users pu ON pu.id = s.published_by_user_id
          ORDER BY s.last_active_at DESC`,
       )
       .all() as unknown as SessionRecord[];
@@ -1259,9 +1462,15 @@ export class ControlPlaneDb {
 
   listSessionsByOwner(userId: string): SessionRecord[] {
     return this.prepared(
-      `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture
+      `SELECT s.*, u.name as owner_name, u.email as owner_email, u.picture as owner_picture, u.role as owner_role,
+              ou.name as original_owner_name,
+              ru.name as proposal_reviewed_by_name,
+              pu.name as published_by_name
        FROM editor_sessions s
        JOIN users u ON u.id = s.owner_user_id
+       LEFT JOIN users ou ON ou.id = s.original_owner_user_id
+       LEFT JOIN users ru ON ru.id = s.proposal_reviewed_by_user_id
+       LEFT JOIN users pu ON pu.id = s.published_by_user_id
        WHERE s.owner_user_id = ?
        ORDER BY s.last_active_at DESC`,
     ).all(userId) as unknown as SessionRecord[];
@@ -1592,6 +1801,20 @@ export class ControlPlaneDb {
     const isBrowse = row.kind === 'browse';
     const isFrozen = row.status === 'published' || row.status === 'merged';
     const staff = viewer.isAdmin || viewer.isStaffEditor === true;
+    const viewerIsContributor = isContributorUser(viewer);
+    const proposalStatus: ProposalStatus =
+      row.proposal_status === 'submitted' || row.proposal_status === 'changes_requested'
+        ? row.proposal_status
+        : 'none';
+    const publishInFlight = [
+      'verifying',
+      'rebasing',
+      'resolving_conflicts',
+      'pushing_pr',
+      'waiting_ci',
+      'deploying_pages',
+    ].includes(row.publish_state);
+    const lockedForReview = !isBrowse && !isFrozen && isProposalLockedForUser(row, viewer);
     let expiresAt: string | null = null;
     let expiringInDays: number | null = null;
     if (isBrowse) {
@@ -1624,8 +1847,23 @@ export class ControlPlaneDb {
       canEdit: !isBrowse && canSteerSession(row, viewer) && !isFrozen,
       canChat: isBrowse ? isOwner && !isFrozen : canSteerSession(row, viewer) && !isFrozen,
       canPublish: !isBrowse && canPublishSession(row, viewer) && !isFrozen,
+      canDelete: canDeleteSession(row, viewer) && !publishInFlight,
       canTakeOver: !isBrowse && staff && !isOwner && !isFrozen,
       canReviewEmails: !isBrowse && canSteerSession(row, viewer),
+      publishedByName: row.published_by_name ?? null,
+      proposalStatus,
+      proposalNote: row.proposal_note ?? null,
+      proposalSubmittedAt: row.proposal_submitted_at ?? null,
+      proposalFeedback: row.proposal_feedback ?? null,
+      proposalReviewedByName: row.proposal_reviewed_by_name ?? null,
+      proposalReviewedAt: row.proposal_reviewed_at ?? null,
+      canSubmitProposal:
+        !isBrowse && !isFrozen && !publishInFlight && isOwner && viewerIsContributor && proposalStatus !== 'submitted',
+      canWithdrawProposal:
+        !isBrowse && !isFrozen && !publishInFlight && isOwner && viewerIsContributor && proposalStatus === 'submitted',
+      canReviewProposal:
+        !isBrowse && !isFrozen && !publishInFlight && !viewerIsContributor && proposalStatus === 'submitted',
+      lockedForReview,
       hasMessages: isBrowse ? Boolean(row.has_messages) : true,
       lastSummary: row.last_summary ?? null,
       expiresAt,

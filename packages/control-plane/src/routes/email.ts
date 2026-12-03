@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isValidTimeZone } from '../email/thread-format.js';
-import { canSteerSession } from '../db.js';
+import { canSteerSession, canViewSession } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore } from '../log.js';
 import { computeHeadsUps } from '../heads-ups.js';
@@ -85,7 +85,8 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   // --- Request history + provenance --------------------------------------------------------
   app.get('/api/sessions/:id/request-history', auth.requireAuth, async (c) => {
-    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
     const name = (id: string | null | undefined) => (id ? (db.getUserById(id)?.name ?? null) : null);
     const inbound = db
@@ -93,8 +94,10 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
       .all(s.id) as Array<{ id: string; from_address: string; from_name: string; subject: string; received_at: string; status: string; quoted_from: string | null; reviewed_by: string | null; verdict: string | null }>;
     const reverts = s.merged_sha
       ? (db
-          .prepared("SELECT id, owner_user_id, published_by_user_id, merged_at, status FROM editor_sessions WHERE reverts_sha = ? AND status IN ('merged','published')")
-          .all(s.merged_sha) as Array<{ id: string; owner_user_id: string; published_by_user_id: string | null; merged_at: string | null }>)
+          .prepared("SELECT id, kind, owner_user_id, original_owner_user_id, published_by_user_id, merged_at, status FROM editor_sessions WHERE reverts_sha = ? AND status IN ('merged','published')")
+          .all(s.merged_sha) as Array<{ id: string; kind: import('@halley/shared').SessionKind; owner_user_id: string; original_owner_user_id: string | null; published_by_user_id: string | null; merged_at: string | null; status: import('@halley/shared').SessionStatus }>).filter(
+            (r) => canViewSession(r, user),
+          )
       : [];
     const first = inbound.find((i) => ['session_created', 'delivered', 'claimed'].includes(i.status));
     const quoted = new Set<string>();
@@ -170,7 +173,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   app.delete('/api/follow-ups/:id', auth.requireAuth, (c) => {
     const user = c.get('user');
     const sid = email.followUpSessionId(c.req.param('id')!);
-    const s = sid ? db.getSession(sid) : null;
+    const s = sid ? db.getVisibleSession(sid, user) : null;
     if (!s) return c.json({ error: 'Not found' }, 404);
     if (!canSteerSession(s, user)) return c.json({ error: 'Forbidden' }, 403);
     return c.json({ ok: email.cancelFollowUp(c.req.param('id')!) });

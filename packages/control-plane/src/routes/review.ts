@@ -1,5 +1,5 @@
 import { resolveLiveSiteUrl } from '../config.js';
-import { parseChangedFilesJson } from '../db.js';
+import { canViewSession, parseChangedFilesJson } from '../db.js';
 import { ignore, orDefault } from '../log.js';
 import { ScreenshotBusyError, type ScreenshotViewport } from '../screenshot-service.js';
 import { externalizeDataUrls, ScreenshotStore } from '../screenshot-store.js';
@@ -24,11 +24,16 @@ export function register(app: App, ctx: ControlPlaneContext) {
   // (`?screenshotFormat=dataurl` keeps the legacy embedded form).
   const screenshotStore = new ScreenshotStore({ clock, randomUUID });
   const screenshotUrl = (id: string) => `/api/screenshots/${id}`;
-  const shapeScreenshots = <T,>(c: import('hono').Context<Env>, value: T): T =>
-    c.req.query('screenshotFormat') === 'dataurl' ? value : externalizeDataUrls(value, screenshotStore, screenshotUrl);
+  const shapeScreenshots = <T,>(c: import('hono').Context<Env>, value: T, sessionId?: string): T =>
+    c.req.query('screenshotFormat') === 'dataurl'
+      ? value
+      : externalizeDataUrls(value, screenshotStore, screenshotUrl, sessionId);
   app.get('/api/screenshots/:id', auth.requireAuth, (c) => {
     const img = screenshotStore.get(c.req.param('id')!);
     if (!img) return c.json({ error: 'Not found' }, 404);
+    if (img.sessionId && !db.getVisibleSession(img.sessionId, c.get('user'))) {
+      return c.json({ error: 'Not found' }, 404);
+    }
     return new Response(new Uint8Array(img.bytes), {
       headers: {
         'Content-Type': img.contentType,
@@ -48,7 +53,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
   app.get('/api/sessions/:id/publish-snapshot/files/:name', auth.requireAuth, async (c) => {
     const id = c.req.param('id')!;
-    if (!db.getSession(id)) return c.json({ error: 'Not found' }, 404);
+    if (!db.getVisibleSession(id, c.get('user'))) return c.json({ error: 'Not found' }, 404);
     const file = await publishSnapshots.readFile(id, c.req.param('name')!);
     if (!file) return c.json({ error: 'Not found' }, 404);
     return new Response(new Uint8Array(file.bytes), {
@@ -191,7 +196,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       // A fresh full review also refreshes the metadata the per-route screenshot calls use
       reviewMetaCache.set(s.id, { key: `${ep.runnerUrl}|${s.base_branch}`, at: clock.now(), value: Promise.resolve(data) });
     }
-    return c.json(shapeScreenshots(c, data), res.ok ? 200 : 502);
+    return c.json(shapeScreenshots(c, data, s.id), res.ok ? 200 : 502);
   });
 
   app.get('/api/sessions/:id/review/screenshot', auth.requireAuth, async (c) => {
@@ -236,7 +241,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         signal: c.req.raw.signal,
       });
 
-      return c.json(shapeScreenshots(c, { page }));
+      return c.json(shapeScreenshots(c, { page }, s.id));
     } catch (err) {
       if (c.req.raw.signal?.aborted || (err instanceof Error && /aborted/i.test(err.message))) {
         return new Response(null, { status: 204 });
@@ -249,7 +254,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/upstream-status', auth.requireAuth, async (c) => {
-    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
     const ghCommits = await github.listMainCommits(s.base_branch, 10);
     const latestMainSha = ghCommits[0]?.sha ?? '';
@@ -266,7 +272,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         )
       : [];
 
-    // Warn only when teammates have other active drafts that touch the same files
+    // Warn only when teammates have other active drafts that touch the same files AND are visible to this user
     const myFiles = new Set(parseChangedFilesJson(s.changed_files_json));
     const coEditors =
       myFiles.size === 0
@@ -279,7 +285,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
                 other.status === 'published' ||
                 other.status === 'merged' ||
                 other.volume_expired_at ||
-                other.changed_files_count <= 0
+                other.changed_files_count <= 0 ||
+                !canViewSession(other, user)
               ) {
                 return [];
               }

@@ -11,8 +11,10 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
+  Lock,
   MessageSquare,
   RefreshCw,
+  Send,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -32,6 +34,7 @@ import { reportIgnored } from '../lib/retry.js';
 
 interface Props {
   session: EditorSessionDto;
+  mode?: 'publish' | 'propose';
   persona?: 'non-technical' | 'developer';
   currentRoute?: string;
   publishProgress: PublishProgressPayload | null;
@@ -39,6 +42,7 @@ interface Props {
   onAskHalleyToFix: (summary: string, logs?: string) => Promise<void>;
   onStartNewEdit: () => void;
   onChangedFilesUpdated: () => Promise<void>;
+  onSubmittedProposal?: (session: EditorSessionDto) => void;
 }
 
 const STEPS: Array<{ key: string; label: string; detail: string }> = [
@@ -69,8 +73,27 @@ const STEPS: Array<{ key: string; label: string; detail: string }> = [
   },
 ];
 
+const PROPOSE_STEPS: Array<{ key: string; label: string; detail: string }> = [
+  {
+    key: 'syncing',
+    label: 'Syncing with current live website',
+    detail: 'Making sure your proposal stays in sync with any recent live updates.',
+  },
+  {
+    key: 'verifying',
+    label: 'Checking links, SEO & pages',
+    detail: "Checking every page's links, images, and search details.",
+  },
+  {
+    key: 'sending',
+    label: 'Sending proposal for review',
+    detail: 'Locking your preview so editors see a stable version to review.',
+  },
+];
+
 export function PublishModal({
   session,
+  mode = 'publish',
   persona = 'non-technical',
   currentRoute,
   publishProgress,
@@ -78,10 +101,19 @@ export function PublishModal({
   onAskHalleyToFix,
   onStartNewEdit,
   onChangedFilesUpdated,
+  onSubmittedProposal,
 }: Props) {
+  const isProposeMode = mode === 'propose';
+  const isResubmit = isProposeMode && session.proposalStatus === 'changes_requested';
   const isPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
   const [title, setTitle] = useState(session.title);
   const [titleDirty, setTitleDirty] = useState(false);
+  const [proposalNote, setProposalNote] = useState(session.proposalNote ?? '');
+  const [proposePhase, setProposePhase] = useState<
+    'idle' | 'syncing' | 'verifying' | 'sending' | 'failed' | 'sent'
+  >('idle');
+  const [proposeError, setProposeError] = useState<string | null>(null);
+  const [proposeChecks, setProposeChecks] = useState<VerificationCheckResult[]>([]);
   const [cards, setCards] = useState<ChangeCardDto[]>([]);
   const [targetRoutes, setTargetRoutes] = useState<string[]>([]);
   const [activeViewport, setActiveViewport] = useState<'mobile' | 'desktop'>(
@@ -344,7 +376,73 @@ export function PublishModal({
     }
   }, [state]);
 
+  const handleSubmitProposal = async () => {
+    abortRef.current?.abort();
+    setProposeError(null);
+    setProposeChecks([]);
+    setProposePhase('syncing');
+    try {
+      // 1. Sync with live site (same virtual $0 preflight as Publish)
+      if (session.kind !== 'revert') {
+        try {
+          const syncRes = await api.syncSession(session.id, {
+            kind: 'publish',
+            autoApplyCleanOnly: true,
+          });
+          if (syncRes.review) {
+            setMergeReview(syncRes.review);
+            if (!syncRes.review.alreadyUpToDate) {
+              void onChangedFilesUpdated();
+            }
+            if (syncRes.review.status === 'needs_choices') {
+              setProposePhase('idle');
+              return;
+            }
+          }
+        } catch (err) {
+          reportIgnored(err, 'propose pre-sync review unavailable');
+        }
+      }
+
+      // 2. Run the exact same verification checks as Publish (Astro check, build, SEO/links)
+      setProposePhase('verifying');
+      const verifyRes = await api.runVerify(session.id);
+      if (!verifyRes.allPassed) {
+        setProposeChecks(verifyRes.results ?? []);
+        const firstFailed = (verifyRes.results ?? []).find((r) => !r.passed);
+        setProposeError(
+          firstFailed
+            ? `${firstFailed.name} found an issue. Fix it first so editors receive a clean, ready-to-publish proposal.`
+            : 'A page check found an issue. Fix it first so editors receive a clean, ready-to-publish proposal.',
+        );
+        setProposePhase('failed');
+        return;
+      }
+
+      // 3. Submit proposal for review (locks draft for Contributor)
+      setProposePhase('sending');
+      const { session: updated } = await api.submitProposal(session.id, {
+        title: title.trim() || session.title,
+        note: proposalNote.trim() || undefined,
+      });
+      setProposePhase('sent');
+      onSubmittedProposal?.(updated);
+      onClose();
+    } catch (err) {
+      setProposeError(
+        err instanceof Error
+          ? err.message
+          : 'Could not send proposal for review. Please try again.',
+      );
+      setProposePhase('failed');
+    }
+  };
+
   const handlePublish = async () => {
+    if (isProposeMode) {
+      await handleSubmitProposal();
+      return;
+    }
     abortRef.current?.abort();
     setSubmitting(true);
     try {
@@ -399,19 +497,25 @@ export function PublishModal({
     }
   };
 
-  const isDeployingPages = state === 'deploying_pages';
-  const isInFlight =
-    submitting ||
-    retryingDeploy ||
-    ['verifying', 'rebasing', 'resolving_conflicts', 'pushing_pr', 'waiting_ci', 'deploying_pages'].includes(
-      state,
-    );
+  const isDeployingPages = !isProposeMode && state === 'deploying_pages';
+  const isInFlight = isProposeMode
+    ? proposePhase === 'syncing' || proposePhase === 'verifying' || proposePhase === 'sending'
+    : submitting ||
+      retryingDeploy ||
+      ['verifying', 'rebasing', 'resolving_conflicts', 'pushing_pr', 'waiting_ci', 'deploying_pages'].includes(
+        state,
+      );
   const isDeployFailed =
-    state === 'failed_deploy' ||
-    (state === 'failed_ci' && (session.status === 'merged' || Boolean(session.mergedSha)));
-  const isFailed =
-    !isDeployFailed && ['failed_checks', 'failed_conflict', 'failed_ci'].includes(state);
-  const isPublished = state === 'published';
+    !isProposeMode &&
+    (state === 'failed_deploy' ||
+      (state === 'failed_ci' && (session.status === 'merged' || Boolean(session.mergedSha))));
+  const isFailed = isProposeMode
+    ? proposePhase === 'failed'
+    : !isDeployFailed && ['failed_checks', 'failed_conflict', 'failed_ci'].includes(state);
+  const isPublished = !isProposeMode && state === 'published';
+  const activeChecks = isProposeMode ? proposeChecks : checks;
+  const activeErrorMsg = isProposeMode ? proposeError : errorMsg;
+  const activeSteps = isProposeMode ? PROPOSE_STEPS : STEPS;
 
   useEffect(() => {
     if (!isInFlight) {
@@ -426,6 +530,12 @@ export function PublishModal({
   }, [isInFlight]);
 
   const activeStepIdx = (() => {
+    if (isProposeMode) {
+      if (proposePhase === 'syncing') return 0;
+      if (proposePhase === 'verifying') return 1;
+      if (proposePhase === 'sending') return 2;
+      return -1;
+    }
     if (state === 'rebasing' || state === 'resolving_conflicts') return 0;
     if (state === 'verifying') return 1;
     if (state === 'pushing_pr' || state === 'waiting_ci') return 2;
@@ -441,7 +551,7 @@ export function PublishModal({
     liveSiteUrl,
     changedCardRoutes.length > 0 ? changedCardRoutes : targetRoutes,
   );
-  const isTransientFailure = isTransientPublishError(publishProgress?.retryable, errorMsg);
+  const isTransientFailure = !isProposeMode && isTransientPublishError(publishProgress?.retryable, errorMsg);
   const activePagesMap = pagesByViewport[activeViewport];
   const activeLoadingRoutes = loadingRoutesByViewport[activeViewport];
   const activeFullPagesMap = fullPagesByViewport[activeViewport];
@@ -452,7 +562,7 @@ export function PublishModal({
   const vv = useVisualViewport();
   const progressPct = isPublished
     ? 100
-    : Math.min(95, Math.max(12, Math.round(((Math.max(0, activeStepIdx) + 0.5) / STEPS.length) * 100)));
+    : Math.min(95, Math.max(12, Math.round(((Math.max(0, activeStepIdx) + 0.5) / activeSteps.length) * 100)));
 
   return (
     <div
@@ -464,20 +574,33 @@ export function PublishModal({
           className="flex shrink-0 items-center justify-between border-b border-stone-100 px-4 py-3 sm:px-6 sm:py-4"
           style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
         >
-          <h2 className="text-base font-semibold text-stone-900">
-            {isPublished
-              ? 'Published to Live Site'
-              : isDeployFailed
-                ? 'Deploy Verification Needed'
-                : isUndoMode
-                  ? 'Review & Undo Publication'
-                  : 'Review & Publish Changes'}
-          </h2>
+          <div className="min-w-0 pr-3">
+            <h2 className="text-base font-semibold text-stone-900">
+              {isProposeMode
+                ? isUndoMode
+                  ? 'Review & Send Undo Proposal'
+                  : isResubmit
+                    ? 'Review & Resubmit Proposal'
+                    : 'Review & Send Proposal'
+                : isPublished
+                  ? 'Published to Live Site'
+                  : isDeployFailed
+                    ? 'Deploy Verification Needed'
+                    : isUndoMode
+                      ? 'Review & Undo Publication'
+                      : 'Review & Publish Changes'}
+            </h2>
+            {isProposeMode && !isInFlight && (
+              <p className="mt-0.5 text-xs text-stone-500">
+                Checks your pages just like publishing, then sends your preview to an editor.
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close publish modal"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+            aria-label={isProposeMode ? 'Close proposal modal' : 'Close publish modal'}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-stone-700"
           >
             <X className="h-4 w-4" />
           </button>
@@ -488,10 +611,14 @@ export function PublishModal({
           {!isInFlight && !isPublished && !isDeployFailed && (
             <>
               <div>
-                <label className="block text-xs font-medium text-stone-500 mb-1.5">
-                  Update title
+                <label
+                  htmlFor="publish-modal-title"
+                  className="block text-xs font-medium text-stone-700 mb-1.5"
+                >
+                  {isProposeMode ? 'Proposal title' : 'Update title'}
                 </label>
                 <input
+                  id="publish-modal-title"
                   type="text"
                   value={title}
                   onChange={(e) => {
@@ -542,7 +669,7 @@ export function PublishModal({
                 )}
 
               {loadingChanges ? (
-                <p className="flex items-center gap-2 text-xs text-stone-400">
+                <p className="flex items-center gap-2 text-xs text-stone-500">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />{' '}
                   {waitingForRevert
                     ? 'Preparing the undo (starting a workspace can take a minute)…'
@@ -556,11 +683,14 @@ export function PublishModal({
                   loadingRoutes={activeLoadingRoutes}
                   fullPagesByRoute={activeFullPagesMap}
                   onRequestFullDiff={handleRequestFullDiff}
-                  isUndoMode={isUndoMode}
+                  isUndoMode={isProposeMode ? false : isUndoMode}
                   defaultShowTechnical={persona === 'developer'}
-                  excludedPaths={excludedPaths}
-                  onToggleInclude={(filePath, inc) =>
-                    setExcludedPaths((prev) => ({ ...prev, [filePath]: !inc }))
+                  excludedPaths={isProposeMode ? {} : excludedPaths}
+                  onToggleInclude={
+                    isProposeMode
+                      ? undefined
+                      : (filePath, inc) =>
+                          setExcludedPaths((prev) => ({ ...prev, [filePath]: !inc }))
                   }
                   onRevertFile={(filePath) => void handleRevertFile(filePath)}
                   onRequestScreenshots={() => fetchRoutesForViewport(activeViewport, targetRoutes)}
@@ -569,6 +699,34 @@ export function PublishModal({
                   onSelectScreenshotViewport={handleSelectViewport}
                   screenshotsEnabled={true}
                 />
+              )}
+
+              {isProposeMode && (
+                <>
+                  <div>
+                    <label
+                      htmlFor="proposal-reviewer-note"
+                      className="block text-xs font-medium text-stone-700 mb-1.5"
+                    >
+                      Note for reviewers <span className="font-normal text-stone-500">(optional)</span>
+                    </label>
+                    <textarea
+                      id="proposal-reviewer-note"
+                      rows={2}
+                      value={proposalNote}
+                      onChange={(e) => setProposalNote(e.target.value)}
+                      placeholder="Add context for the editor reviewing your changes…"
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 outline-none focus:border-amber-600"
+                    />
+                  </div>
+                  <div className="flex items-start gap-2.5 rounded-xl border border-stone-200 bg-[#FAF9F7] px-3.5 py-2.5 text-xs text-stone-600">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-500" />
+                    <span>
+                      Your changes won&apos;t go live until an editor approves and publishes them. While
+                      pending review, your draft is paused — you can withdraw anytime to keep editing.
+                    </span>
+                  </div>
+                </>
               )}
             </>
           )}
@@ -587,12 +745,18 @@ export function PublishModal({
                     </div>
                     {!isPublished && (
                       <span className="shrink-0 rounded-full border border-stone-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-medium text-stone-600">
-                        Step {Math.max(1, activeStepIdx + 1)}/{STEPS.length} · {publishElapsedSec}s
+                        Step {Math.max(1, activeStepIdx + 1)}/{activeSteps.length} · {publishElapsedSec}s
                       </span>
                     )}
                   </div>
 
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
+                  <div
+                    role="progressbar"
+                    aria-valuenow={progressPct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200"
+                  >
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
                         isPublished ? 'bg-emerald-600' : 'bg-amber-600'
@@ -602,9 +766,9 @@ export function PublishModal({
                   </div>
                 </div>
 
-                {/* Full 5-step checklist (always shown on both mobile & desktop) */}
+                {/* Full step checklist (always shown on both mobile & desktop) */}
                 <div className="space-y-3 border-t border-stone-200/80 pt-3.5">
-                  {STEPS.map((step, idx) => {
+                  {activeSteps.map((step, idx) => {
                     const done = isPublished || idx < activeStepIdx;
                     const active = !isPublished && idx === activeStepIdx;
                     return (
@@ -619,14 +783,14 @@ export function PublishModal({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <span className={done || active ? 'font-medium text-stone-900' : 'text-stone-400'}>
+                          <span className={done || active ? 'font-medium text-stone-900' : 'text-stone-500'}>
                             {step.label}
                           </span>
                           {active && (
                             <p className="mt-0.5 text-xs text-stone-500">
-                              {step.key === 'verifying' && publishProgress?.queueMessage
+                              {!isProposeMode && step.key === 'verifying' && publishProgress?.queueMessage
                                 ? publishProgress.queueMessage
-                                : publishProgress?.stepNote || step.detail}
+                                : (!isProposeMode && publishProgress?.stepNote) || step.detail}
                             </p>
                           )}
                         </div>
@@ -718,27 +882,31 @@ export function PublishModal({
           )}
 
           {isFailed && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+            <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
               <div className="flex items-start gap-2.5 text-sm text-amber-950">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
                 <div>
                   <p className="font-semibold">
-                    {isTransientFailure
-                      ? 'GitHub had a temporary hiccup'
-                      : "Couldn't publish just yet"}
+                    {isProposeMode
+                      ? "Couldn't send for review just yet"
+                      : isTransientFailure
+                        ? 'GitHub had a temporary hiccup'
+                        : "Couldn't publish just yet"}
                   </p>
                   <p className="mt-1 text-xs text-amber-900">
-                    {errorMsg ||
-                      (isTransientFailure
-                        ? 'Your edits are safe — please try publishing again in a moment.'
-                        : 'Something went wrong while publishing your changes.')}
+                    {activeErrorMsg ||
+                      (isProposeMode
+                        ? 'A page check found an issue. Fix it first so editors receive a clean, ready-to-publish proposal.'
+                        : isTransientFailure
+                          ? 'Your edits are safe — please try publishing again in a moment.'
+                          : 'Something went wrong while publishing your changes.')}
                   </p>
                 </div>
               </div>
 
-              {checks.filter((c) => !c.passed).length > 0 && (
+              {activeChecks.filter((c) => !c.passed).length > 0 && (
                 <div className="space-y-2">
-                  {checks
+                  {activeChecks
                     .filter((c) => !c.passed)
                     .map((c) => (
                       <div key={c.name} className="rounded-lg border border-amber-200 bg-white p-2.5 text-xs">
@@ -752,7 +920,7 @@ export function PublishModal({
               )}
 
               <div className="flex flex-wrap items-center gap-2">
-                {state === 'failed_conflict' ? (
+                {!isProposeMode && state === 'failed_conflict' ? (
                   hasPendingChoices ? (
                     <p className="text-xs font-medium text-amber-950">
                       Resolve the overlapping changes above, then click Publish to Live Site.
@@ -784,11 +952,11 @@ export function PublishModal({
                       onClick={async () => {
                         const logs =
                           publishProgress?.ciLogs ||
-                          checks
+                          activeChecks
                             .filter((c) => !c.passed)
                             .map((c) => `${c.name}:\n${c.output}`)
                             .join('\n\n');
-                        await onAskHalleyToFix(errorMsg || 'Publish checks failed', logs);
+                        await onAskHalleyToFix(activeErrorMsg || 'Publish checks failed', logs);
                         onClose();
                       }}
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100/60"
@@ -803,12 +971,16 @@ export function PublishModal({
                       type="button"
                       onClick={async () => {
                         const logs =
-                          publishProgress?.ciLogs ||
-                          checks
+                          (!isProposeMode && publishProgress?.ciLogs) ||
+                          activeChecks
                             .filter((c) => !c.passed)
                             .map((c) => `${c.name}:\n${c.output}`)
                             .join('\n\n');
-                        await onAskHalleyToFix(errorMsg || 'Publish checks failed', logs);
+                        await onAskHalleyToFix(
+                          activeErrorMsg ||
+                            (isProposeMode ? 'Proposal checks failed' : 'Publish checks failed'),
+                          logs,
+                        );
                         onClose();
                       }}
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800"
@@ -820,10 +992,14 @@ export function PublishModal({
                       type="button"
                       disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                       onClick={() => void handlePublish()}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100/60 disabled:opacity-40"
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold disabled:opacity-40 ${
+                        isProposeMode
+                          ? 'border border-[#E7E5E4] text-stone-700 hover:bg-stone-50'
+                          : 'border border-amber-300 text-amber-950 hover:bg-amber-100/60'
+                      }`}
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${isInFlight ? 'animate-spin' : ''}`} />
-                      Try publishing again
+                      {isProposeMode ? 'Try again' : 'Try publishing again'}
                     </button>
                   </>
                 )}
@@ -831,7 +1007,7 @@ export function PublishModal({
             </div>
           )}
 
-          {prUrl && (
+          {prUrl && !isProposeMode && (
             <div className="text-xs text-stone-500">
               <button
                 type="button"
@@ -907,6 +1083,14 @@ export function PublishModal({
                 {retryingDeploy ? 'Checking…' : session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
               </button>
             </>
+          ) : isProposeMode && isFailed ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
+            >
+              Close
+            </button>
           ) : (
             <>
               {isInFlight ? (
@@ -915,7 +1099,7 @@ export function PublishModal({
                   onClick={onClose}
                   className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
                 >
-                  Continue in background
+                  {isProposeMode ? 'Cancel' : 'Continue in background'}
                 </button>
               ) : isUndoMode ? (
                 <button
@@ -939,15 +1123,22 @@ export function PublishModal({
                 type="button"
                 disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                 onClick={handlePublish}
-                className="min-h-[42px] rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >
-                {isInFlight
-                  ? 'Publishing…'
-                  : isUndoMode && !hasExcludedFiles
-                    ? 'Publish Undo to Live Site'
-                    : isUndoMode && hasExcludedFiles
-                      ? 'Publish Selected Changes'
-                      : 'Publish to Live Site'}
+                {isProposeMode && !isInFlight && <Send className="h-3.5 w-3.5" />}
+                {isProposeMode
+                  ? isInFlight
+                    ? 'Checking…'
+                    : isResubmit
+                      ? 'Resubmit for review'
+                      : 'Send for review'
+                  : isInFlight
+                    ? 'Publishing…'
+                    : isUndoMode && !hasExcludedFiles
+                      ? 'Publish Undo to Live Site'
+                      : isUndoMode && hasExcludedFiles
+                        ? 'Publish Selected Changes'
+                        : 'Publish to Live Site'}
               </button>
             </>
           )}

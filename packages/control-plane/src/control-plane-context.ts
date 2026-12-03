@@ -69,6 +69,10 @@ export interface ControlPlaneContext {
   driver: WorkspaceDriver;
   /** Open chat sockets per session (entries are removed with their last socket). */
   browserWsBySession: Map<string, Set<WebSocket>>;
+  /** Maps each open chat socket to its authenticated userId (for mid-session role-demotion eviction). */
+  browserWsUserBySocket: WeakMap<WebSocket, string>;
+  /** Immediately closes open chat sockets belonging to `userId` for sessions they can no longer view. */
+  evictUserInaccessibleSockets: (userId: string) => void;
   broadcastToSession: (sessionId: string, msg: ChatServerMessage) => void;
   enrichSessionDto: (
     s: SessionRecord,
@@ -82,10 +86,12 @@ export interface ControlPlaneContext {
   googleResources: GoogleResourceService;
   /** Email intake (set right after the context is built). */
   email?: EmailService;
-  /** Owner/admin check for routes that change a draft. */
+  /** Owner/admin check for routes that change a draft (409 if contributor proposal is locked for review). */
   requireSessionEdit: (c: Context<Env>) => Promise<SessionEditCheck>;
-  /** Owner/staff-editor check for publishing (the original owner can edit but not publish). */
+  /** Decoupled publish check: owner (if editor), reviewer on submitted proposal, or staff editor/admin. */
   requireSessionPublish: (c: Context<Env>) => Promise<SessionEditCheck>;
+  /** Allows either edit OR publish rights (used for publish-preflight sync routes). */
+  requireSessionPublishOrEdit: (c: Context<Env>) => Promise<SessionEditCheck>;
   /** Bounded sessionId -> dismissed newBaseSha map so sync/dismiss works even against older workspace runners. */
   dismissedMergeReviews: Map<string, string>;
   recordDismissedMergeReview: (sessionId: string, newBaseSha: string) => void;

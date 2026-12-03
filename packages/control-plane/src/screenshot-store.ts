@@ -3,6 +3,7 @@ import { realClock, type Clock, type IdGenerator } from './clock.js';
 interface StoredImage {
   bytes: Buffer;
   contentType: string;
+  sessionId?: string;
   expiresAt: number;
 }
 
@@ -26,11 +27,11 @@ export class ScreenshotStore {
     this.ttlMs = opts.ttlMs ?? 15 * 60_000;
   }
 
-  put(bytes: Buffer, contentType: string): string {
+  put(bytes: Buffer, contentType: string, sessionId?: string): string {
     const now = this.clock.now();
     this.evict(now, bytes.byteLength);
     const id = this.randomUUID();
-    this.images.set(id, { bytes, contentType, expiresAt: now + this.ttlMs });
+    this.images.set(id, { bytes, contentType, sessionId, expiresAt: now + this.ttlMs });
     this.totalBytes += bytes.byteLength;
     return id;
   }
@@ -70,7 +71,12 @@ const DATA_URL_RE = /^data:(image\/[a-z0-9.+-]+);base64,/i;
  * served from `store`. Field names stay the same, so clients that use them as <img src> or fetch()
  * them keep working.
  */
-export function externalizeDataUrls<T>(value: T, store: ScreenshotStore, urlFor: (id: string) => string): T {
+export function externalizeDataUrls<T>(
+  value: T,
+  store: ScreenshotStore,
+  urlFor: (id: string) => string,
+  sessionId?: string,
+): T {
   const walk = (v: unknown): void => {
     if (Array.isArray(v)) {
       for (const item of v) walk(item);
@@ -85,7 +91,7 @@ export function externalizeDataUrls<T>(value: T, store: ScreenshotStore, urlFor:
         const m = DATA_URL_RE.exec(field);
         if (!m) continue;
         const bytes = Buffer.from(field.slice(m[0].length), 'base64');
-        obj[key] = urlFor(store.put(bytes, m[1]!.toLowerCase()));
+        obj[key] = urlFor(store.put(bytes, m[1]!.toLowerCase(), sessionId));
       } else if (field && typeof field === 'object') {
         walk(field);
       }

@@ -11,7 +11,14 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { AuthService } from './auth/google.js';
 import { loadConfig, resolveLiveSiteUrl, type HalleyConfig } from './config.js';
 import { realClock, type Clock, type ControlPlaneDeps } from './clock.js';
-import { canPublishSession, canSteerSession, ControlPlaneDb } from './db.js';
+import {
+  canPublishSession,
+  canSteerSession,
+  canViewSession,
+  ControlPlaneDb,
+  isContributorUser,
+  isProposalLockedForUser,
+} from './db.js';
 import { type WorkspaceDriver } from './drivers/workspace-driver.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
@@ -216,6 +223,29 @@ export function createControlPlane(
     );
   });
 
+  const browserWsUserBySocket = new WeakMap<WebSocket, string>();
+  const evictUserInaccessibleSockets = (userId: string) => {
+    const freshUser = db.getUserById(userId);
+    for (const [sessionId, sockets] of browserWsBySession.entries()) {
+      const s = db.getSession(sessionId);
+      const canStillView = Boolean(freshUser && s && canViewSession(s, freshUser));
+      for (const ws of Array.from(sockets)) {
+        if (browserWsUserBySocket.get(ws) !== userId) continue;
+        if (!canStillView) {
+          try {
+            ws.close(4403, 'Access changed');
+          } catch (err) {
+            ignore(err, 'evictUserInaccessibleSockets: closing ws failed', { sessionId, userId }, 'debug');
+          }
+          sockets.delete(ws);
+        } else if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'session_meta_updated' }));
+        }
+      }
+      if (sockets.size === 0) browserWsBySession.delete(sessionId);
+    }
+  };
+
   const requireSessionEdit = async (c: import('hono').Context<Env>) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
@@ -223,22 +253,51 @@ export function createControlPlane(
     if (s.kind === 'browse') {
       return { error: 'Browse & Ask session is read-only. Start an edit first.', status: 403 as const };
     }
-    if (!canSteerSession(s, user)) {
-      return { error: 'Read-only: only the owner or a staff editor can edit this session', status: 403 as const };
-    }
     if (s.status === 'published' || s.status === 'merged') {
       return { error: 'This edit has already been merged or published', status: 409 as const };
+    }
+    if (isProposalLockedForUser(s, user)) {
+      return { error: 'Withdraw your proposal to make more edits.', status: 409 as const };
+    }
+    if (!canSteerSession(s, user)) {
+      return { error: 'Read-only: only the owner or a staff editor can edit this session', status: 403 as const };
     }
     return { session: s, user };
   };
 
   const requireSessionPublish = async (c: import('hono').Context<Env>) => {
-    const check = await requireSessionEdit(c);
-    if (check.error !== undefined) return check;
-    if (!canPublishSession(check.session, check.user)) {
-      return { error: 'Only the owner or a staff editor can publish this session', status: 403 as const };
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return { error: 'Not found', status: 404 as const };
+    if (s.kind === 'browse') {
+      return { error: 'Browse & Ask session is read-only. Start an edit first.', status: 403 as const };
     }
-    return check;
+    if (s.status === 'published' || s.status === 'merged') {
+      return { error: 'This edit has already been merged or published', status: 409 as const };
+    }
+    if (isContributorUser(user)) {
+      return { error: 'Contributors cannot publish directly. Submit your proposal for review.', status: 403 as const };
+    }
+    if (!canPublishSession(s, user)) {
+      // Regular editor racing against a contributor who just withdrew their submitted proposal
+      if (
+        s.owner_user_id !== user.id &&
+        s.owner_role === 'contributor' &&
+        Boolean(s.proposal_submitted_at) &&
+        (s.proposal_status ?? 'none') !== 'submitted'
+      ) {
+        return { error: 'This proposal is not currently submitted for review.', status: 409 as const };
+      }
+      return { error: 'Only an editor or staff editor can publish this session', status: 403 as const };
+    }
+    return { session: s, user };
+  };
+
+  const requireSessionPublishOrEdit = async (c: import('hono').Context<Env>) => {
+    const editCheck = await requireSessionEdit(c);
+    if (editCheck.error === undefined) return editCheck;
+    if (editCheck.status === 404 || editCheck.status === 409) return editCheck;
+    return requireSessionPublish(c);
   };
 
   const dismissedMergeReviews = new Map<string, string>();
@@ -270,6 +329,8 @@ export function createControlPlane(
     hostDriver,
     driver,
     browserWsBySession,
+    browserWsUserBySocket,
+    evictUserInaccessibleSockets,
     broadcastToSession,
     enrichSessionDto,
     convertAndBroadcastIfRevert,
@@ -280,6 +341,7 @@ export function createControlPlane(
     googleResources,
     requireSessionEdit,
     requireSessionPublish,
+    requireSessionPublishOrEdit,
     dismissedMergeReviews,
     recordDismissedMergeReview,
   };
