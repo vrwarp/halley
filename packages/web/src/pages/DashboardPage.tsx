@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EmailDashboardCard } from '../components/EmailDashboardCard.js';
+import { PendingDeploysCard } from '../components/PendingDeploysCard.js';
 import { api } from '../api.js';
 import { AccountMenu } from '../components/AccountMenu.js';
 import { BranchOffModal } from '../components/BranchOffModal.js';
@@ -373,6 +374,11 @@ export function DashboardPage({
             </button>
           </form>
         </section>
+        <PendingDeploysCard
+          sessions={sessions}
+          onOpenSession={(id) => onOpenSession(id)}
+          onRefresh={onRefresh}
+        />
         <div className="mt-6">
           <EmailDashboardCard user={user} onOpenSession={(id, opts) => onOpenSession(id, opts)} />
         </div>

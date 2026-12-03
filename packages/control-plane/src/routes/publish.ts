@@ -46,13 +46,20 @@ export interface DeployPollOptions {
   ciRegistrationGraceMs?: number;
   /** How long to wait for PR checks before giving up (default 15 min). */
   ciTimeoutMs?: number;
+  /**
+   * Automatic background retry backoff delays after a deploy check fails (default: 2m, 5m, 10m, 15m).
+   * Pass `[]` to disable automatic retries (e.g. in tests asserting immediate `failed_deploy`).
+   */
+  autoRetryDelaysMs?: number[];
 }
 
 const DEFAULT_DEPLOY_POLL_OPTIONS: Required<DeployPollOptions> = {
   initialDelayMs: 1000,
   pollIntervalMs: 2000,
   timeoutMs: 6 * 60_000,
-  runRegistrationGraceMs: 45_000,
+  // GitHub Actions event dispatch / head_sha indexing can lag >45s during busy periods;
+  // repos without an active deploy workflow short-circuit on the first poll regardless.
+  runRegistrationGraceMs: 180_000,
   maxConsecutiveErrors: 5,
   ciPollIntervalMs: 1500,
   ciFastPollWindowMs: 60_000,
@@ -60,6 +67,7 @@ const DEFAULT_DEPLOY_POLL_OPTIONS: Required<DeployPollOptions> = {
   ciPollMaxIntervalMs: 15_000,
   ciRegistrationGraceMs: 15_000,
   ciTimeoutMs: 15 * 60_000,
+  autoRetryDelaysMs: [2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000],
 };
 
 const CI_POLL_BACKOFF_FACTOR = 1.5;
@@ -119,6 +127,7 @@ export class UnverifiedHeadError extends Error {
 export class PublishService {
   private activePublishes = new Set<string>();
   private activeDeployChecks = new Set<string>();
+  private autoDeployRetries = new Map<string, AbortController>();
   private deployPollOptions: Required<DeployPollOptions>;
   private readonly clock: Clock;
   private readonly randomUUID: IdGenerator;
@@ -157,12 +166,24 @@ export class PublishService {
   /** Aborted by shutdown(): CI/deploy poll loops exit at their next step without changing state. */
   private readonly stopping = new AbortController();
 
+  private cancelAutoDeployRetry(sessionId: string): void {
+    const existing = this.autoDeployRetries.get(sessionId);
+    if (existing) {
+      this.autoDeployRetries.delete(sessionId);
+      existing.abort();
+    }
+  }
+
   /**
    * Graceful shutdown: CI-wait and deploy-check loops stop polling (their publish_runs rows stay,
    * so resumeIncompletePublishes continues them after restart) and no new reconcile work starts.
    */
   shutdown(): void {
     this.stopping.abort();
+    for (const ac of this.autoDeployRetries.values()) {
+      ac.abort();
+    }
+    this.autoDeployRetries.clear();
   }
 
   isPublishActive(sessionId: string): boolean {
@@ -247,6 +268,21 @@ export class PublishService {
         void this.waitForPagesDeploy(s.id, s.merged_sha, s.pr_number, s.pr_url, {
           initialDelayMs: 0,
         });
+      } else if (
+        s.status === 'merged' &&
+        s.publish_state === 'failed_deploy' &&
+        s.merged_sha &&
+        s.pr_number &&
+        s.pr_url &&
+        this.deployPollOptions.autoRetryDelaysMs.length > 0
+      ) {
+        this.scheduleAutoDeployRetry(
+          s.id,
+          s.merged_sha,
+          s.pr_number,
+          s.pr_url,
+          this.deployPollOptions.autoRetryDelaysMs,
+        );
       } else if (
         PRE_PR_STEPS.has(s.publish_state) &&
         s.status !== 'merged' &&
@@ -1362,6 +1398,7 @@ export class PublishService {
     if (this.activeDeployChecks.has(session.id)) {
       return;
     }
+    this.cancelAutoDeployRetry(session.id);
     this.db.upsertPublishRun({
       sessionId: session.id,
       runId: this.randomUUID(),
@@ -1536,6 +1573,7 @@ export class PublishService {
     prUrl: string,
     deployUrl?: string,
   ): Promise<void> {
+    this.cancelAutoDeployRetry(sessionId);
     const session = this.db.getSession(sessionId);
     this.db.transaction(() => {
       this.db.deletePublishRun(sessionId);
@@ -1575,6 +1613,7 @@ export class PublishService {
     prUrl: string,
     error: string,
     deployUrl?: string,
+    autoRetry?: { mergeSha: string; delaysMs: number[] },
   ): void {
     this.db.transaction(() => {
       this.db.deletePublishRun(sessionId);
@@ -1588,6 +1627,115 @@ export class PublishService {
       ...(deployUrl ? { deployUrl } : {}),
     });
     this.onSessionMetaUpdated?.(sessionId);
+    if (autoRetry && autoRetry.delaysMs.length > 0 && !this.stopping.signal.aborted) {
+      this.scheduleAutoDeployRetry(sessionId, autoRetry.mergeSha, prNumber, prUrl, autoRetry.delaysMs);
+    }
+  }
+
+  /**
+   * Background automatic deploy verification after a deploy check fails (e.g. GitHub Actions
+   * dispatch outage). Re-checks once per backoff step (default 2m -> 5m -> 10m -> 15m):
+   * - `deployed` marks the session published immediately;
+   * - `pending` hands off to `waitForPagesDeploy` so the in-progress run is watched to completion;
+   * - cancelled automatically on manual retry, successful publish, or service shutdown.
+   */
+  private scheduleAutoDeployRetry(
+    sessionId: string,
+    mergeSha: string,
+    prNumber: number,
+    prUrl: string,
+    delaysMs: number[],
+  ): void {
+    if (delaysMs.length === 0 || this.stopping.signal.aborted) return;
+    this.cancelAutoDeployRetry(sessionId);
+    const ac = new AbortController();
+    const onStop = () => ac.abort();
+    this.stopping.signal.addEventListener('abort', onStop, { once: true });
+    this.autoDeployRetries.set(sessionId, ac);
+
+    void (async () => {
+      try {
+        for (let i = 0; i < delaysMs.length; i++) {
+          const delayMs = delaysMs[i]!;
+          await this.clock.sleep(delayMs, ac.signal);
+          if (ac.signal.aborted || this.stopping.signal.aborted) return;
+          if (this.activeDeployChecks.has(sessionId)) return;
+
+          const current = this.db.getSession(sessionId);
+          if (!current || current.status !== 'merged' || !current.merged_sha) return;
+
+          let result;
+          try {
+            result = await this.github.checkMainDeployStatus(mergeSha);
+          } catch (err) {
+            if (err instanceof GitHubApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+              logger.warn('publish: auto deploy retry stopped due to GitHub permission/not-found error', {
+                sessionId,
+                prNumber,
+                status: err.status,
+              });
+              return;
+            }
+            logger.warn('publish: auto deploy retry transient error; will try next backoff step', {
+              sessionId,
+              prNumber,
+              attempt: i + 1,
+              err,
+            });
+            continue;
+          }
+
+          if (ac.signal.aborted || this.stopping.signal.aborted) return;
+
+          if (result.state === 'deployed') {
+            logger.info('publish: auto deploy retry confirmed live deploy', {
+              sessionId,
+              prNumber,
+              attempt: i + 1,
+            });
+            await this.markPublished(sessionId, prNumber, prUrl, result.runUrl);
+            return;
+          }
+
+          if (result.state === 'pending') {
+            logger.info('publish: auto deploy retry detected in-progress deploy run; resuming watch', {
+              sessionId,
+              prNumber,
+              attempt: i + 1,
+            });
+            const remainingDelays = delaysMs.slice(i + 1);
+            this.db.upsertPublishRun({
+              sessionId,
+              runId: this.randomUUID(),
+              actorUserId: current.owner_user_id,
+              step: 'deploying_pages',
+              prNumber,
+              prUrl,
+              mergedSha: mergeSha,
+            });
+            this.setState(sessionId, 'deploying_pages', { prNumber, prUrl });
+            this.onSessionMetaUpdated?.(sessionId);
+            // Clear our map entry before handing off so waitForPagesDeploy can schedule remaining
+            // backoff steps if the run later times out or fails.
+            if (this.autoDeployRetries.get(sessionId) === ac) {
+              this.autoDeployRetries.delete(sessionId);
+            }
+            await this.waitForPagesDeploy(sessionId, mergeSha, prNumber, prUrl, {
+              initialDelayMs: 0,
+              autoRetryDelaysMs: remainingDelays,
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        logger.warn('publish: auto deploy retry loop failed unexpectedly', { sessionId, prNumber, err });
+      } finally {
+        this.stopping.signal.removeEventListener('abort', onStop);
+        if (this.autoDeployRetries.get(sessionId) === ac) {
+          this.autoDeployRetries.delete(sessionId);
+        }
+      }
+    })();
   }
 
   private async waitForPagesDeploy(
@@ -1603,6 +1751,7 @@ export class PublishService {
     this.activeDeployChecks.add(sessionId);
 
     const opts = { ...this.deployPollOptions, ...overrides };
+    const autoRetry = { mergeSha, delaysMs: opts.autoRetryDelaysMs };
     try {
       if (opts.initialDelayMs > 0) {
         await this.clock.sleep(opts.initialDelayMs, this.stopping.signal);
@@ -1611,6 +1760,11 @@ export class PublishService {
       const startedAt = this.clock.now();
       const deadline = startedAt + opts.timeoutMs;
       const registrationDeadline = startedAt + opts.runRegistrationGraceMs;
+      const waitBackoffAfterMs = Math.min(30_000, Math.floor(opts.runRegistrationGraceMs / 2));
+      const waitingPollMs = Math.max(
+        opts.pollIntervalMs,
+        Math.min(5_000, Math.round(opts.pollIntervalMs * 2.5)),
+      );
       let consecutiveErrors = 0;
       let checkedWorkflowPresence = false;
       let hasDeployWorkflow: boolean | null = null;
@@ -1639,6 +1793,8 @@ export class PublishService {
               prNumber,
               prUrl,
               `Changes merged to GitHub, but checking the live site deploy failed repeatedly (${detail}). Click Retry deploy check in a moment.`,
+              undefined,
+              autoRetry,
             );
             return;
           }
@@ -1660,6 +1816,7 @@ export class PublishService {
             prUrl,
             `Changes merged to GitHub, but the live site deploy workflow${wf} did not succeed${conc}. Editing is locked; you can retry checking deploy status once fixed.`,
             result.runUrl,
+            autoRetry,
           );
           return;
         }
@@ -1681,13 +1838,22 @@ export class PublishService {
               sessionId,
               prNumber,
               prUrl,
-              'Changes merged to GitHub, but no live site deploy workflow run appeared for this commit. Click Retry deploy check or inspect GitHub Actions.',
+              'Changes merged to GitHub, but no live site deploy workflow run appeared for this commit. Halley will keep checking automatically, or you can click Retry deploy check.',
+              undefined,
+              autoRetry,
             );
             return;
           }
         }
 
-        await this.clock.sleep(opts.pollIntervalMs, this.stopping.signal);
+        const remaining = deadline - this.clock.now();
+        if (remaining <= 0) break;
+        const elapsed = this.clock.now() - startedAt;
+        const sleepMs =
+          result.state === 'waiting_for_run' && elapsed >= waitBackoffAfterMs
+            ? waitingPollMs
+            : opts.pollIntervalMs;
+        await this.clock.sleep(Math.min(sleepMs, remaining), this.stopping.signal);
       }
       if (this.stopping.signal.aborted) return;
 
@@ -1696,7 +1862,9 @@ export class PublishService {
         sessionId,
         prNumber,
         prUrl,
-        'Changes merged to GitHub, but the live site deploy is still taking longer than expected. Click Retry deploy check in a moment.',
+        'Changes merged to GitHub, but the live site deploy is still taking longer than expected. Halley will keep checking automatically, or you can click Retry deploy check.',
+        undefined,
+        autoRetry,
       );
     } catch (err) {
       // Never allow post-merge polling errors to escape into failed_checks (or reject: callers void us)
@@ -1708,6 +1876,8 @@ export class PublishService {
           prNumber,
           prUrl,
           `Changes merged to GitHub, but verifying the live site deploy encountered an error (${detail}). Click Retry deploy check in a moment.`,
+          undefined,
+          autoRetry,
         );
       } catch (failErr) {
         logger.error('publish: recording deploy failure failed', { sessionId, prNumber, err: failErr });
