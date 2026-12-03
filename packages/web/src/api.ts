@@ -139,12 +139,23 @@ export const api = {
   /** Edits matching every word of `q` (title, who asked, publish date, pages, summary, original request), newest first. */
   searchSessions: (q: string, opts: { publishedOnly?: boolean } = {}) =>
     apiFetch<{ results: SessionSearchResult[] }>(`/api/sessions/search?q=${encodeURIComponent(q)}${opts.publishedOnly ? '&published=1' : ''}`),
-  createSession: (title: string) =>
+  createSession: (title?: string, kind: 'edit' | 'browse' = 'edit') =>
     apiFetch<{ session: EditorSessionDto }>('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ ...(title ? { title } : {}), kind }),
     }),
+  promoteSession: (id: string, body: { title: string; applyPrompt?: string }) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${encodeURIComponent(id)}/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  refreshBrowseSession: (id: string) =>
+    apiFetch<{ ok?: boolean; alreadyUpToDate?: boolean; baseSha?: string; prevBaseSha?: string }>(
+      `/api/sessions/${encodeURIComponent(id)}/sync/refresh-browse`,
+      { method: 'POST' },
+    ),
   renameSession: (id: string, title: string) =>
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}`, {
       method: 'PATCH',

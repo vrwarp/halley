@@ -1,7 +1,7 @@
 import { type ChatServerMessage, type PublishProgressPayload } from '@halley/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { type TimerHandle } from './clock.js';
-import { canSteerSession } from './db.js';
+import { canChatSession, canViewSession } from './db.js';
 import { WorkspaceCrashLoopError } from './drivers/workspace-driver.js';
 import { ignore, logger } from './log.js';
 import { isAllowedWsOrigin } from './proxy/preview-proxy.js';
@@ -64,7 +64,8 @@ export function register(
     }
     const sessionId = decodeURIComponent(chatMatch[1]);
     const session = db.getSession(sessionId);
-    if (!session) {
+    if (!session || !canViewSession(session, user)) {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
@@ -174,16 +175,13 @@ export function register(
       });
       const onBrowserMessage = (data: import('ws').RawData) => {
         const curSession = db.getSession(sessionId) ?? latestSession;
-        const canEdit =
-          canSteerSession(curSession, user) &&
-          curSession.status !== 'published' &&
-          curSession.status !== 'merged';
-        if (!canEdit) {
+        const canChat = canChatSession(curSession, user);
+        if (!canChat) {
           if (browserWs.readyState === WebSocket.OPEN) {
             browserWs.send(
               JSON.stringify({
                 type: 'error',
-                message: 'This session is read-only. You do not have permission to send edits.',
+                message: 'This session is read-only. You do not have permission to send messages.',
               }),
             );
           }
@@ -192,6 +190,16 @@ export function register(
         db.touchSessionActivity(sessionId);
         driver.touchSession?.(sessionId);
         const str = data.toString();
+        if (curSession.kind === 'browse' && !curSession.has_messages) {
+          try {
+            const parsed = JSON.parse(str) as { type?: string };
+            if (parsed?.type === 'submit_input') {
+              db.markSessionHasMessages(sessionId);
+            }
+          } catch (err) {
+            ignore(err, 'non-JSON browser WS frame; runner will validate');
+          }
+        }
         if (runnerWs && runnerWs.readyState === WebSocket.OPEN) {
           runnerWs.send(str);
         } else if (pendingMessages.length < MAX_PENDING_WS_MESSAGES) {

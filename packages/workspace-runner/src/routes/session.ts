@@ -77,6 +77,7 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
       editorEmail?: string;
       persona?: 'non-technical' | 'developer';
       readOnly?: boolean;
+      browseOnly?: boolean;
       syncFromMirror?: boolean;
       mirrorPath?: string;
       workspaceToken?: string;
@@ -174,6 +175,9 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
     if (typeof body.readOnly === 'boolean') {
       ctx.readOnly = body.readOnly;
     }
+    if (typeof body.browseOnly === 'boolean') {
+      ctx.browseOnly = body.browseOnly;
+    }
     await savePersistedSessionMeta();
 
     const astroStatus = astroManager.getStatus();
@@ -183,6 +187,49 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
       originalBase: astroStatus.originalBase || ctx.originalBase,
       previewBase: astroStatus.previewBase || ctx.previewBase,
     });
+  });
+
+  app.post('/internal/promote', async (c) => {
+    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    const body = (await readJsonBodyOrEmpty(c)) as { workingBranch?: string };
+    const workingBranch = body.workingBranch?.trim();
+    if (!workingBranch) return c.json({ error: 'Missing workingBranch' }, 400);
+
+    // Rename the current branch cleanly without touching the working tree
+    const curBranchRes = await runLockedGit(REPO_ROOT, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    const curBranch = curBranchRes.stdout.trim();
+    if (curBranch && curBranch !== 'HEAD' && curBranch !== workingBranch) {
+      const renameRes = await runLockedGit(REPO_ROOT, ['branch', '-m', curBranch, workingBranch]);
+      if (renameRes.code !== 0) {
+        const headSha = (await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD'])).stdout.trim();
+        await runLockedGit(REPO_ROOT, ['update-ref', `refs/heads/${workingBranch}`, headSha]);
+        await runLockedGit(REPO_ROOT, ['symbolic-ref', 'HEAD', `refs/heads/${workingBranch}`]);
+      }
+    } else if (!curBranch || curBranch === 'HEAD') {
+      const headSha = (await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD'])).stdout.trim();
+      await runLockedGit(REPO_ROOT, ['update-ref', `refs/heads/${workingBranch}`, headSha]);
+      await runLockedGit(REPO_ROOT, ['symbolic-ref', 'HEAD', `refs/heads/${workingBranch}`]);
+    }
+
+    ctx.browseOnly = false;
+    await savePersistedSessionMeta();
+    return c.json({ ok: true, workingBranch, browseOnly: false });
+  });
+
+  app.post('/internal/promote/apply', async (c) => {
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Session is not editable' }, 403);
+    const body = (await readJsonBodyOrEmpty(c)) as { applyPrompt?: string };
+    const applyPrompt = body.applyPrompt?.trim();
+    if (!applyPrompt) return c.json({ error: 'Missing applyPrompt' }, 400);
+    if (!ctx.piRuntime) return c.json({ error: 'AI runtime not ready' }, 503);
+    await ctx.piRuntime.submitUserInput({
+      requestId: ctx.randomUUID(),
+      text: applyPrompt,
+      contextChips: [],
+      attachments: [],
+      googleResources: [],
+    });
+    return c.json({ ok: true });
   });
 
   app.post('/internal/read-only', async (c) => {

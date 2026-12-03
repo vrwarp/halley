@@ -26,6 +26,7 @@ import {
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
+import { EditProposalCard } from './EditProposalCard.js';
 import {
   AddGoogleLinkPopover,
   GoogleFolderNotice,
@@ -88,6 +89,8 @@ interface Props {
   onDeletePageRequest?: (route: string) => Promise<void>;
   liveVisibilityByRoute?: Map<string, PageVisibility>;
   pageRequestsMap?: Record<string, import('@halley/shared').PageRequestMetadata>;
+  isBrowseOnly?: boolean;
+  onStartEditingFromProposal?: (proposal: import('@halley/shared').EditProposalMetadata) => void;
   onShowHistory: () => void;
   /** Emails waiting to be added to this session (the desktop chat shows the same as a Review chip). */
   emailReview?: { count: number; onOpen: () => void };
@@ -147,6 +150,8 @@ export function MobileChatCard({
   onDeletePageRequest,
   liveVisibilityByRoute,
   pageRequestsMap,
+  isBrowseOnly = false,
+  onStartEditingFromProposal,
   onShowHistory,
   emailReview,
   onClose,
@@ -280,10 +285,14 @@ export function MobileChatCard({
   const turnEntries = lastUserIdx >= 0 ? entries.slice(lastUserIdx + 1) : entries;
   let lastAssistant: TranscriptEntryDto | null = null;
   let turnPageRequest = lastUser?.pageRequest ?? null;
+  let turnEditProposal: import('@halley/shared').EditProposalMetadata | null = null;
   for (let i = 0; i < turnEntries.length; i++) {
     const e = turnEntries[i]!;
     if (e.role === 'tool' && e.pageRequest) {
       turnPageRequest = e.pageRequest;
+    }
+    if (e.role === 'tool' && e.editProposal) {
+      turnEditProposal = e.editProposal;
     }
     if (e.role === 'assistant' && !e.isIntermediate && e.text.trim()) {
       lastAssistant = e;
@@ -445,6 +454,21 @@ export function MobileChatCard({
                   </p>
                 </div>
               </div>
+            )}
+
+            {turnEditProposal && (
+              <EditProposalCard
+                proposal={turnEditProposal}
+                isBrowseOnly={isBrowseOnly}
+                onStartEditing={
+                  onStartEditingFromProposal
+                    ? (proposal) => {
+                        onClose();
+                        onStartEditingFromProposal(proposal);
+                      }
+                    : undefined
+                }
+              />
             )}
 
             {liveTurnPageRequest && onRetryPageRequest && onDeletePageRequest && (
@@ -767,10 +791,16 @@ export function MobileChatCard({
                           isWorking
                             ? 'Queue next message…'
                             : chips.length > 0
-                              ? 'What should Halley change?'
+                              ? isBrowseOnly
+                                ? 'Ask Halley about this…'
+                                : 'What should Halley change?'
                               : readyGoogleChips.length > 0
-                                ? 'Tell Halley what to do with this…'
-                                : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}…`
+                                ? isBrowseOnly
+                                  ? 'Ask Halley to inspect this…'
+                                  : 'Tell Halley what to do with this…'
+                                : isBrowseOnly
+                                  ? 'Ask a question about the site…'
+                                  : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}…`
                         }
                         className="max-h-[100px] w-full resize-none overflow-y-auto bg-transparent text-base leading-[1.38] text-stone-900 placeholder:text-stone-400 outline-none"
                       />

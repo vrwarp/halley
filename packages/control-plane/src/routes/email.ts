@@ -62,7 +62,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   // --- Review chip -------------------------------------------------------------------------
   app.get('/api/sessions/:id/emails/pending', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can review these emails' }, 403);
     return c.json({ emails: await email.listPending(s) });
@@ -70,7 +70,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.post('/api/sessions/:id/emails/review', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can review these emails' }, 403);
     const parsed = ReviewSchema.safeParse(await readJsonObject(c));
@@ -85,7 +85,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   // --- Request history + provenance --------------------------------------------------------
   app.get('/api/sessions/:id/request-history', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     const name = (id: string | null | undefined) => (id ? (db.getUserById(id)?.name ?? null) : null);
     const inbound = db
@@ -124,7 +124,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   });
 
   app.get('/api/sessions/:id/heads-ups', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     try {
       const ep = await driver.ensureRunning(s);
@@ -145,14 +145,14 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   // --- Scheduled follow-ups (e.g. take a temporary banner down) ---------------------------
   app.get('/api/sessions/:id/follow-ups', auth.requireAuth, (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     return c.json({ followUps: email.listFollowUps(s.id) });
   });
 
   app.post('/api/sessions/:id/follow-ups', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can schedule follow-ups' }, 403);
     const body = (await readJsonObject(c)) as { runAt?: unknown; instruction?: unknown };

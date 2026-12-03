@@ -52,7 +52,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/git/revert-file', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
     ctx.editUndoStack.clear();
@@ -88,7 +88,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
    * `preExcludeSha` so `PublishService` can restore the unticked files if checks fail.
    */
   app.post('/internal/git/exclude-paths', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
     const body = (await c.req.json()) as { paths?: string[]; baseRef?: string };
@@ -124,7 +124,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/git/restore-sha', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     const body = (await c.req.json()) as { targetSha?: string };
     if (!body.targetSha) return c.json({ error: 'Missing targetSha' }, 400);
     cancelSpeculativeVerify();
@@ -144,7 +144,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/git/undo', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
     ctx.editUndoStack.clear();
@@ -197,7 +197,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/git/checkpoint', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelInlineEditTimer();
     const body = (await readJsonBodyOrEmpty(c)) as { summary?: string };
     const ckpt = await createCheckpoint(REPO_ROOT, body.summary || 'Manual checkpoint', gitIdentity);

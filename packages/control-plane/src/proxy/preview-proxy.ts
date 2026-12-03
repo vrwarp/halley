@@ -4,7 +4,7 @@ import { Readable, type Duplex } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { Context } from 'hono';
 import type { AuthService } from '../auth/google.js';
-import { canSteerSession, type ControlPlaneDb } from '../db.js';
+import { canSteerSession, canViewSession, type ControlPlaneDb } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
 
@@ -503,16 +503,17 @@ export function createPreviewProxy(
     }
 
     const session = db.getSession(sessionId);
-    if (!session) return c.text('Session not found', 404);
+    if (!session || !canViewSession(session, user)) return c.text('Session not found', 404);
 
     const editorAction = isEditorRunnerEndpoint(effectivePathname);
 
-    // Block mutating inline edit endpoints if viewer is not owner/admin or session is published/merged
+    // Block mutating inline edit endpoints if viewer is not owner/admin, session is browse-only, or published/merged
     if (
       c.req.method === 'POST' &&
       editorAction &&
       MUTATING_EDITOR_ENDPOINTS.has(editorAction) &&
-      (!canSteerSession(session, user) ||
+      (session.kind === 'browse' ||
+        !canSteerSession(session, user) ||
         session.status === 'published' ||
         session.status === 'merged')
     ) {
@@ -743,7 +744,7 @@ export function createPreviewProxy(
       return;
     }
     const session = db.getSession(sessionId);
-    if (!session || !session.astro_url) {
+    if (!session || !canViewSession(session, user) || !session.astro_url) {
       socket.destroy();
       return;
     }

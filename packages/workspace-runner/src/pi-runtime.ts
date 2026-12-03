@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
@@ -35,15 +36,17 @@ import {
   createWriteTool,
   imageLimits,
 } from '@earendil-works/pi-durable/tools';
-import { bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import { arr, bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { AsyncFileLock } from '@halley/astro-dev-edit';
 import {
+  EditProposalMetadataSchema,
   HALLEY_PLACEHOLDER_ATTR,
   SESSION_TITLE_MAX_LENGTH,
   isSessionTitleSource,
   slugifyPagePath,
   type DebugTraceDto,
   type DebugTraceEntryDto,
+  type EditProposalMetadata,
   type EditorContext,
   type ElementContext,
   type LiveRunStateDto,
@@ -87,6 +90,48 @@ export function doubledPreviewPrefixNote(route: string, previewBase: string): st
   );
 }
 
+/**
+ * Strict pipeline-aware allowlist for shell inspection commands in Browse & Ask (read-only) mode.
+ * Rejects newlines, command substitution, redirections, subshells, compound lists, and write flags.
+ */
+export function isStrictReadOnlyBash(cmd: string): boolean {
+  const trimmed = cmd.trim();
+  if (!trimmed) return true;
+  if (/[\r\n]|&&|\|\||;|[<>]|`|\$\(|\(|\)/.test(trimmed)) return false;
+  // Split on unquoted `|`
+  const stages: string[] = [];
+  let cur = '';
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]!;
+    if (quote) {
+      cur += ch;
+      if (ch === quote && trimmed[i - 1] !== '\\') quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+    } else if (ch === '|') {
+      stages.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (quote) return false;
+  stages.push(cur.trim());
+  if (stages.some((s) => !s)) return false;
+
+  const READ_ONLY_STAGE =
+    /^(?:rg|grep|ls|cat|head|tail|find|jq|wc|stat|file|pwd|sort|uniq|cut|git\s+(?:status|diff|log|show|rev-parse|branch(?:\s+--list|\s+-a|\s+-r|\s*$)))\b/;
+  for (const stage of stages) {
+    if (!READ_ONLY_STAGE.test(stage)) return false;
+    if (/\s-(?:i|o)\b|--in-place\b|--output\b/.test(stage)) return false;
+    if (/^find\b/.test(stage) && /\s-(?:delete|exec|execdir|ok|fls|fprint)\b/.test(stage)) return false;
+    if (/^git\s+branch\b/.test(stage) && /\s-[dDmMfFcC]\b/.test(stage)) return false;
+  }
+  return true;
+}
+
 export interface PiRuntimeOptions {
   /** Clock for throttles, settle waits and outbound deadlines (defaults to the real clock). */
   clock?: Clock;
@@ -103,6 +148,7 @@ export interface PiRuntimeOptions {
   modelId: string;
   thinkingLevel: 'off' | 'low' | 'medium' | 'high';
   getPersona?: () => 'non-technical' | 'developer';
+  isBrowseOnly?: () => boolean;
   fileLock: AsyncFileLock;
   uploadManager: UploadManager;
   pageService?: PageCreationService;
@@ -1273,6 +1319,47 @@ export class HalleyPiRuntime {
       },
     }));
 
+    const proposeEditTool = defineTool({
+      name: 'propose_edit',
+      description:
+        'In Browse & Ask (read-only) mode, call this whenever the user asks to make a change to the website. ' +
+        'Provide a concise suggested edit title, a plain-English summary of what you will change, the affected pages/areas ' +
+        '(human-friendly names like "I\'m New page (/im-new)" or "Site Footer"), and a self-contained applyPrompt that you will execute once the user confirms starting an edit.',
+      parameters: obj({
+        suggestedTitle: str({
+          description: 'Short edit title (under ~60 chars), e.g. "Update Sunday service times to 10:00 AM"',
+        }),
+        summary: str({ description: 'Plain-English summary of the exact changes to make' }),
+        files: opt(arr(str({ description: 'Human-friendly page/section names or routes affected' }))),
+        applyPrompt: str({ description: 'Clear, self-contained instruction to execute immediately after promotion' }),
+      }),
+      execute: async (args) => {
+        if (!opts.isBrowseOnly?.()) {
+          return { output: [{ type: 'text', text: 'Already in edit mode — make the changes directly.' }] };
+        }
+        const payload: EditProposalMetadata = {
+          proposalId: crypto.randomUUID(),
+          suggestedTitle: args.suggestedTitle.trim().slice(0, SESSION_TITLE_MAX_LENGTH),
+          summary: args.summary.trim().slice(0, 2000),
+          files: Array.isArray(args.files) ? args.files.map((f) => String(f).trim()).filter(Boolean).slice(0, 20) : [],
+          applyPrompt: args.applyPrompt.trim().slice(0, 4000),
+        };
+        return {
+          output: [{ type: 'text', text: `[Halley Edit Proposal] ${JSON.stringify(payload)}` }],
+        };
+      },
+    });
+
+    const BROWSE_BLOCKED_TOOLS = new Set([
+      'edit',
+      'write',
+      'process_image',
+      'stage_to_public',
+      'create_page',
+      'set_page_visibility',
+      'run_checks',
+    ]);
+
     return defineExtension({
       name: 'halley',
       tools: [
@@ -1284,6 +1371,7 @@ export class HalleyPiRuntime {
         createPageTool,
         setPageVisibilityTool,
         renameSessionTool,
+        proposeEditTool,
       ],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
@@ -1303,6 +1391,24 @@ export class HalleyPiRuntime {
       hooks: [
         hook(ToolTask, {
           beforeTool: (call) => {
+            if (opts.isBrowseOnly?.()) {
+              if (BROWSE_BLOCKED_TOOLS.has(call.name)) {
+                return {
+                  block:
+                    'This session is in Browse & Ask (read-only) mode. Do not modify files or run mutating tools. Call `propose_edit` so the user can start an edit.',
+                };
+              }
+              if (call.name === 'bash') {
+                const args = call.arguments as Record<string, unknown>;
+                const cmd = String(args.command ?? '');
+                if (!isStrictReadOnlyBash(cmd)) {
+                  return {
+                    block:
+                      'This session is in Browse & Ask (read-only) mode. Only read-only inspection commands (rg, grep, ls, cat, head, tail, find, git log/status/diff/show) are allowed. Call `propose_edit` to propose changes.',
+                  };
+                }
+              }
+            }
             if (call.name === 'bash') {
               const args = call.arguments as Record<string, unknown>;
               const cmd = String(args.command ?? '');
@@ -1466,8 +1572,18 @@ export class HalleyPiRuntime {
       : [
           'Each user message may begin with `[Current Preview] route=... viewport=... mode=...` telling you the exact page currently open on the user\'s screen. Use it whenever the user asks what page they are looking at or refers to "this page".',
         ];
+    const browseModeLines = this.opts.isBrowseOnly?.()
+      ? [
+          'MODE: Browse & Ask (Read-Only Exploration).',
+          'You are helping the user browse the live site, audit content, check history, compare attached Google Docs/files, or plan future changes WITHOUT modifying any files.',
+          'You MUST NOT edit, write, or create files in this mode. Inspect files and git history freely using read-only tools (`read`, `grep`, `find`, `ls`, `view_pdf_pages`, `screenshot_page`, read-only `bash`).',
+          'After answering the user\'s first question, call `rename_session` once with a concise, descriptive title for this chat (e.g. "Sunday service times audit").',
+          'Whenever the user asks you to make a change, fix something, or add content, DO NOT say you edited anything — instead call `propose_edit` with a clear suggested title, plain-English summary, human-friendly affected page names, and a self-contained `applyPrompt`. Then briefly let the user know they can click **Start editing & apply** below to begin.',
+        ]
+      : [];
     return [
       'You are Halley, a friendly, careful AI website editor helping maintain an Astro website.',
+      ...browseModeLines,
       ...personaGuidance,
       ...editorCtxLines,
       'Whenever you mention a page on the site or the user asks for a link to a page (including pages you just created or edited), ALWAYS format it as an internal markdown link using the page\'s route, like `[Our Staff](/im-new/our-staff)` or `[Events](/events)`. NEVER give a full live-site URL (like `https://...github.io/...`) — the editor automatically turns internal `[Page Name](/route)` links into clickable buttons that open the page directly in the live preview pane.',
@@ -1710,6 +1826,17 @@ export class HalleyPiRuntime {
         const routeMatch = textOut.match(/\(route\s+(\/[^)\s]+)\)/);
         if (routeMatch?.[1]) pageRoute = routeMatch[1];
       }
+      let editProposal: EditProposalMetadata | undefined;
+      if (msg.toolName === 'propose_edit' && !msg.isError && textOut.startsWith('[Halley Edit Proposal] ')) {
+        try {
+          const parsed = EditProposalMetadataSchema.safeParse(
+            JSON.parse(textOut.slice('[Halley Edit Proposal] '.length)),
+          );
+          if (parsed.success) editProposal = parsed.data;
+        } catch (err) {
+          ignoreExpected(err, 'pi: malformed edit-proposal marker in transcript entry');
+        }
+      }
       return {
         dto: {
           id: String(entry.id),
@@ -1719,6 +1846,7 @@ export class HalleyPiRuntime {
           toolName: msg.toolName,
           toolStatus: msg.isError ? 'error' : 'done',
           toolOutput: textOut.slice(0, 1200),
+          ...(editProposal ? { editProposal } : {}),
         },
         toolCallId: msg.toolCallId,
         ...(pageRoute ? { pageRoute } : {}),

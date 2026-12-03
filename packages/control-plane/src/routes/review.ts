@@ -41,7 +41,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   // Durable before/after screenshots recorded when the session was published (archive view)
   app.get('/api/sessions/:id/publish-snapshot', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     const snapshot = await publishSnapshots.load(s.id);
     return c.json({ snapshot, capturing: publishSnapshots.isCapturing(s.id) });
@@ -103,7 +103,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   };
 
   app.get('/api/sessions/:id/review', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     const ep = await driver.ensureRunning(s);
     const includeScreenshots = c.req.query('screenshots') === '1';
@@ -195,7 +195,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/review/screenshot', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     const ep = await driver.ensureRunning(s);
     const rawRoute = (c.req.query('route') || '/').trim();
@@ -249,7 +249,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/upstream-status', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     const ghCommits = await github.listMainCommits(s.base_branch, 10);
     const latestMainSha = ghCommits[0]?.sha ?? '';

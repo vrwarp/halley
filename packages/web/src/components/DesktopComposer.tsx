@@ -26,6 +26,7 @@ export interface DesktopComposerProps {
   googleChipsCount: number;
   attachmentsCount: number;
   liveBusy: boolean;
+  isBrowseOnly?: boolean;
   sendingPrompt: boolean;
   uploading: boolean;
   capturingScreenshot: boolean;
@@ -57,6 +58,7 @@ export function DesktopComposer({
   googleChipsCount,
   attachmentsCount,
   liveBusy,
+  isBrowseOnly = false,
   sendingPrompt,
   uploading,
   capturingScreenshot,
@@ -290,10 +292,16 @@ export function DesktopComposer({
             liveBusy
               ? 'Send a redirect or queue your next request…'
               : chipsCount > 0
-                ? `What should Halley change about ${chipsCount === 1 ? 'this' : 'these'}?`
+                ? isBrowseOnly
+                  ? `Ask Halley about ${chipsCount === 1 ? 'this' : 'these'}…`
+                  : `What should Halley change about ${chipsCount === 1 ? 'this' : 'these'}?`
                 : googleChipsCount > 0
-                  ? 'What should Halley do with these Google links?'
-                  : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}, or paste a Google link…`
+                  ? isBrowseOnly
+                    ? 'Ask Halley to compare or inspect these Google links…'
+                    : 'What should Halley do with these Google links?'
+                  : isBrowseOnly
+                    ? 'Ask a question about the site, or describe a change you\'d like to plan…'
+                    : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}, or paste a Google link…`
           }
           className="w-full resize-none bg-transparent text-sm leading-snug text-stone-900 placeholder:text-stone-400 outline-none"
         />

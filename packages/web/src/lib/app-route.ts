@@ -5,7 +5,7 @@
  *   /?view=admin               admin   (/?view=optimize: admin focused on the optimizer)
  *   /?session=ID[&page=/about] editor, with the preview page
  */
-export type DashboardTab = 'drafts' | 'history';
+export type DashboardTab = 'drafts' | 'chats' | 'history';
 
 export interface AppRoute {
   screen: 'dashboard' | 'admin' | 'editor';
@@ -22,11 +22,13 @@ export function parseAppRoute(href: string): AppRoute {
   const view = params.get('view');
   const rawPage = params.get('page') || '/';
   const page = rawPage.startsWith('/') ? rawPage : `/${rawPage}`;
+  const rawTab = params.get('tab');
+  const tab: DashboardTab = rawTab === 'history' ? 'history' : rawTab === 'chats' ? 'chats' : 'drafts';
   return {
     screen: sessionId ? 'editor' : view === 'admin' || view === 'optimize' ? 'admin' : 'dashboard',
     sessionId,
     page,
-    tab: params.get('tab') === 'history' ? 'history' : 'drafts',
+    tab,
     focusOptimize: view === 'optimize',
   };
 }
@@ -34,7 +36,9 @@ export function parseAppRoute(href: string): AppRoute {
 const enc = (v: string) => encodeURIComponent(v).replace(/%2F/gi, '/');
 
 export function dashboardUrl(tab: DashboardTab = 'drafts'): string {
-  return tab === 'history' ? '/?tab=history' : '/';
+  if (tab === 'history') return '/?tab=history';
+  if (tab === 'chats') return '/?tab=chats';
+  return '/';
 }
 
 export function adminUrl(focusOptimize = false): string {

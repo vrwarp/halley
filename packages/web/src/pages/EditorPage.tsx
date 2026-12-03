@@ -1,5 +1,6 @@
 import type {
   ChatServerMessage,
+  EditProposalMetadata,
   EditorSessionDto,
   ElementContext,
   MergeReviewStateDto,
@@ -17,6 +18,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
+  Eye,
   EyeOff,
   FilePlus,
   GitBranch,
@@ -73,6 +75,7 @@ import { NewPageCard, pageStatusText } from '../components/NewPageCard.js';
 import { NewPageModal } from '../components/NewPageModal.js';
 import { PageToolbarControls } from '../components/PageToolbarControls.js';
 import { PreviewToolbar } from '../components/PreviewToolbar.js';
+import { PromoteToEditModal } from '../components/PromoteToEditModal.js';
 import { PublishModal } from '../components/PublishModal.js';
 import { PreviewMarkupOverlay } from '../components/PreviewMarkupOverlay.js';
 import { PreviewVerifyingOverlay } from '../components/PreviewVerifyingOverlay.js';
@@ -533,9 +536,11 @@ export function EditorPage({
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [markupFrame, setMarkupFrame] = useState<CapturedFrame | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
+  const isBrowseOnly = session?.kind === 'browse';
+  const canChat = Boolean(session?.canChat ?? session?.canEdit);
   const canCapturePreview = useMemo(
-    () => !isMobile && Boolean(session?.canEdit) && supportsDesktopTabCapture(),
-    [isMobile, session?.canEdit],
+    () => !isMobile && canChat && supportsDesktopTabCapture(),
+    [isMobile, canChat],
   );
 
   useEffect(() => {
@@ -630,6 +635,81 @@ export function EditorPage({
     reconnect();
   };
 
+  const [promoteModal, setPromoteModal] = useState<{
+    initialTitle: string;
+    contextMessage?: string;
+    applyPrompt?: string;
+    isApply?: boolean;
+    afterPromote?: 'edit-mode' | 'new-page';
+  } | null>(null);
+  const [promoting, setPromoting] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
+  const [refreshingBrowse, setRefreshingBrowse] = useState(false);
+
+  const openPromoteModal = (opts?: {
+    initialTitle?: string;
+    contextMessage?: string;
+    applyPrompt?: string;
+    isApply?: boolean;
+    afterPromote?: 'edit-mode' | 'new-page';
+  }) => {
+    setPromoteError(null);
+    const fallbackTitle =
+      session && session.title && session.title !== 'Browse & Ask' ? session.title : '';
+    setPromoteModal({
+      initialTitle: opts?.initialTitle ?? fallbackTitle,
+      contextMessage: opts?.contextMessage,
+      applyPrompt: opts?.applyPrompt,
+      isApply: opts?.isApply,
+      afterPromote: opts?.afterPromote,
+    });
+  };
+
+  const handleConfirmPromote = async (newTitle: string) => {
+    if (!session || !promoteModal || promoting) return;
+    setPromoting(true);
+    setPromoteError(null);
+    try {
+      const { applyPrompt, afterPromote } = promoteModal;
+      await api.promoteSession(session.id, {
+        title: newTitle,
+        ...(applyPrompt ? { applyPrompt } : {}),
+      });
+      setPromoteModal(null);
+      await loadSessionMeta();
+      if (afterPromote === 'edit-mode') {
+        setMode('edit');
+      } else if (afterPromote === 'new-page') {
+        openNewPageWizard();
+      }
+    } catch (err) {
+      setPromoteError(err instanceof Error ? err.message : 'Could not start editing');
+    } finally {
+      setPromoting(false);
+    }
+  };
+
+  const handleRefreshBrowse = async () => {
+    if (!session || !isBrowseOnly || refreshingBrowse || live.busy) return;
+    setRefreshingBrowse(true);
+    setSyncToast(null);
+    try {
+      const res = await api.refreshBrowseSession(session.id);
+      setUpstreamNotice((prev) => (prev ? { ...prev, behind: false, newerCount: 0 } : prev));
+      await loadSessionMeta();
+      if (!res.alreadyUpToDate) {
+        reloadPreview(true);
+        setSyncToast('Preview and agent context refreshed to the latest live site.');
+      } else {
+        setSyncToast('Already up to date with the live site.');
+      }
+    } catch (err) {
+      setSyncToast(err instanceof Error ? err.message : 'Refresh failed');
+    } finally {
+      setRefreshingBrowse(false);
+    }
+  };
+
   // Q8 / Q12: Safe-moment auto-sync & proactive upstream/co-editor banner
   const handleManualSync = async () => {
     if (!session?.canEdit || syncing || live.busy) return;
@@ -658,7 +738,7 @@ export function EditorPage({
   };
 
   useEffect(() => {
-    if (!session || !session.canEdit || session.status !== 'running') return;
+    if (!session || !canChat || session.status !== 'running') return;
     let cancelled = false;
     const checkAndAutoSync = async () => {
       if (cancelled || live.busy || showPublish || syncing) return;
@@ -668,15 +748,17 @@ export function EditorPage({
         setUpstreamNotice({
           behind: up.behind,
           newerCount: up.newerCommits.length,
-          coEditors: up.coEditors.map((c) => ({
-            sessionId: c.sessionId,
-            ownerName: c.ownerName,
-            title: c.title,
-            overlappingFiles: c.overlappingFiles ?? [],
-          })),
+          coEditors: isBrowseOnly
+            ? []
+            : up.coEditors.map((c) => ({
+                sessionId: c.sessionId,
+                ownerName: c.ownerName,
+                title: c.title,
+                overlappingFiles: c.overlappingFiles ?? [],
+              })),
         });
-        // Auto-sync silently when behind and safe (never spends AI without user click)
-        if (up.behind && !live.busy && !showPublish) {
+        // Auto-sync silently only for edit drafts — Browse & Ask waits for explicit user Refresh click
+        if (up.behind && session.canEdit && !isBrowseOnly && !live.busy && !showPublish) {
           const res = await api.syncSession(session.id, { kind: 'sync', autoSyncOnly: true });
           if (cancelled) return;
           if (res.heldForUser) {
@@ -711,7 +793,7 @@ export function EditorPage({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [session?.id, session?.status, session?.canEdit, live.busy, showPublish]);
+  }, [session?.id, session?.status, session?.canEdit, canChat, isBrowseOnly, live.busy, showPublish]);
 
   /**
    * Full resync after lost/out-of-order WS frames (gap, runner restart, reconnect): reloads session
@@ -1332,7 +1414,20 @@ export function EditorPage({
           </div>
         )}
 
-        {(session.canPublish ?? session.canEdit) ? (
+        {isBrowseOnly ? (
+          <button
+            type="button"
+            disabled={live.busy}
+            title={live.busy ? 'Wait for Halley to finish' : 'Start a website edit'}
+            onClick={() => {
+              setMobileChatOpen(false);
+              openPromoteModal();
+            }}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-45"
+          >
+            Start editing
+          </button>
+        ) : (session.canPublish ?? session.canEdit) ? (
           <button
             type="button"
             onClick={() => {
@@ -1420,10 +1515,16 @@ export function EditorPage({
           </button>
           <EditableSessionTitle
             title={session.title}
-            editable={session.canEdit}
+            editable={canChat}
             onRename={renameSession}
             onError={(err) => showErrorNotice(`Couldn't rename this thread: ${errorMessage(err)}`)}
           />
+          {isBrowseOnly && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+              <Eye className="h-3.5 w-3.5 text-stone-500" />
+              Browse &amp; Ask · Read-only
+            </span>
+          )}
           {session.activeModelLabel && (
             <span
               title="Initial optimization refactor model — automatically steps back to default model once complete"
@@ -1433,7 +1534,7 @@ export function EditorPage({
               Optimizing ({session.activeModelLabel})
             </span>
           )}
-          {!session.canEdit && (
+          {!session.canEdit && !isBrowseOnly && (
             <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600">
               {session.status === 'published'
                 ? 'Published archive'
@@ -1445,6 +1546,17 @@ export function EditorPage({
         </div>
 
         <div className="flex items-center gap-2">
+          {isBrowseOnly && (
+            <button
+              type="button"
+              disabled={live.busy}
+              title={live.busy ? 'Wait for Halley to finish' : 'Start a website edit'}
+              onClick={() => openPromoteModal()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-45"
+            >
+              Start editing
+            </button>
+          )}
           {(session.status === 'published' || session.status === 'merged') && (
             <>
               <button
@@ -1507,7 +1619,7 @@ export function EditorPage({
             </>
           )}
 
-          {!session.canEdit && session.status !== 'published' && session.status !== 'merged' && (
+          {!session.canEdit && !isBrowseOnly && session.status !== 'published' && session.status !== 'merged' && (
             <>
               <button
                 type="button"
@@ -1688,6 +1800,24 @@ export function EditorPage({
       </header>
       )}
 
+      {/* Full-width explicit Live-Site Freshness Strip for Browse & Ask */}
+      {!isWorkspaceBooting && isBrowseOnly && upstreamNotice?.behind && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-xs text-amber-950">
+          <span>
+            <strong>Live site was updated</strong> — {upstreamNotice.newerCount} newer update
+            {upstreamNotice.newerCount === 1 ? '' : 's'} published since this chat started.
+          </span>
+          <button
+            type="button"
+            disabled={refreshingBrowse || live.busy}
+            onClick={() => void handleRefreshBrowse()}
+            className="shrink-0 rounded-lg bg-stone-900 px-3 py-1 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
+          >
+            {refreshingBrowse ? 'Refreshing…' : 'Refresh preview'}
+          </button>
+        </div>
+      )}
+
       {/* Workspace Loading or Split Workspace */}
       {isWorkspaceBooting ? (
         <WorkspaceLoadingScreen
@@ -1702,7 +1832,7 @@ export function EditorPage({
         <aside
           onDragOver={(e) => {
             e.preventDefault();
-            if (session.canEdit) setDragOver(true);
+            if (canChat) setDragOver(true);
           }}
           onDragLeave={() => setDragOver(false)}
           onDrop={(e) => {
@@ -1722,7 +1852,7 @@ export function EditorPage({
               </div>
             )}
 
-            {upstreamNotice && (upstreamNotice.heldOverlap || upstreamNotice.behind || visibleCoEditors.length > 0) && (
+            {!isBrowseOnly && upstreamNotice && (upstreamNotice.heldOverlap || upstreamNotice.behind || visibleCoEditors.length > 0) && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 space-y-1.5">
                 {upstreamNotice.heldOverlap ? (
                   <div className="flex items-center justify-between gap-2">
@@ -1742,16 +1872,21 @@ export function EditorPage({
                 ) : upstreamNotice.behind ? (
                   <div className="flex items-center justify-between gap-2">
                     <span>
-                      The live site has {upstreamNotice.newerCount} newer update
-                      {upstreamNotice.newerCount === 1 ? '' : 's'}.
+                      {isBrowseOnly
+                        ? `Live site was updated — ${upstreamNotice.newerCount} newer update${upstreamNotice.newerCount === 1 ? '' : 's'} published.`
+                        : `The live site has ${upstreamNotice.newerCount} newer update${upstreamNotice.newerCount === 1 ? '' : 's'}.`}
                     </span>
                     <button
                       type="button"
-                      disabled={syncing}
-                      onClick={() => void handleManualSync()}
-                      className="shrink-0 rounded-lg bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-stone-800"
+                      disabled={isBrowseOnly ? refreshingBrowse || live.busy : syncing}
+                      onClick={() => void (isBrowseOnly ? handleRefreshBrowse() : handleManualSync())}
+                      className="shrink-0 rounded-lg bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
                     >
-                      Get latest
+                      {isBrowseOnly
+                        ? refreshingBrowse
+                          ? 'Refreshing…'
+                          : 'Refresh preview'
+                        : 'Get latest'}
                     </button>
                   </div>
                 ) : null}
@@ -1918,6 +2053,7 @@ export function EditorPage({
               knownRoutes={knownRoutes}
               persona={persona}
               canEdit={session.canEdit}
+              isBrowseOnly={isBrowseOnly}
               spendCapped={spend.capped}
               astroBase={session.astroBase}
               sessionId={session.id}
@@ -1925,6 +2061,14 @@ export function EditorPage({
               onNavigateRoute={navigatePreviewStable}
               onRetry={handleRetryPageRequestStable}
               onDelete={handleDeletePageStable}
+              onStartEditingFromProposal={(proposal: EditProposalMetadata) =>
+                openPromoteModal({
+                  initialTitle: proposal.suggestedTitle,
+                  contextMessage: proposal.summary,
+                  applyPrompt: proposal.applyPrompt,
+                  isApply: true,
+                })
+              }
             />
 
             {(() => {
@@ -1955,7 +2099,7 @@ export function EditorPage({
               sending={sendingPrompt}
               hideWhileStreaming
               onStop={
-                session.canEdit
+                canChat
                   ? () => void dispatchClientMessage({ type: 'abort' })
                   : undefined
               }
@@ -1986,7 +2130,7 @@ export function EditorPage({
             <EmailReviewChip count={session.pendingEmailCount ?? 0} onOpen={() => setShowEmailReview(true)} />
           )}
 
-          {session.canEdit && (
+          {canChat && (
             <QueuedMessagesShelf
               queuedMessages={live.queuedMessages ?? []}
               onRemove={(submissionId) =>
@@ -1996,7 +2140,7 @@ export function EditorPage({
           )}
 
           {/* Composer */}
-          {session.canEdit && (
+          {canChat && (
             <div className="border-t border-stone-200 p-3 space-y-2 bg-white">
               {!spend.capped && spendPct >= 75 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
@@ -2279,6 +2423,7 @@ export function EditorPage({
                 )}
 
                 <DesktopComposer
+                  isBrowseOnly={isBrowseOnly}
                   composerRef={composerRef}
                   textareaRef={textareaRef}
                   fileInputRef={fileInputRef}
@@ -2335,6 +2480,10 @@ export function EditorPage({
               currentRoute={currentRoute}
               siteRoutes={siteRoutes}
               canEdit={session.canEdit}
+              isBrowseOnly={isBrowseOnly}
+              onRequireEdit={(contextHint, afterPromote) =>
+                openPromoteModal({ contextMessage: contextHint, afterPromote })
+              }
               mode={mode}
               viewport={viewport}
               showPageSwitcher={showPageSwitcher}
@@ -2449,7 +2598,16 @@ export function EditorPage({
             onOpenEarlierEdit={() => setShowEarlierEdit(true)}
             emailReview={session.canReviewEmails ? { count: session.pendingEmailCount ?? 0, onOpen: () => setShowEmailReview(true) } : undefined}
             bubblePos={mobileBubblePos}
-          canEdit={session.canEdit}
+            canEdit={canChat}
+            isBrowseOnly={isBrowseOnly}
+            onStartEditingFromProposal={(proposal) =>
+              openPromoteModal({
+                initialTitle: proposal.suggestedTitle,
+                contextMessage: proposal.summary,
+                applyPrompt: proposal.applyPrompt,
+                isApply: true,
+              })
+            }
           currentRoute={currentRoute}
           astroBase={session.astroBase}
           knownRoutes={knownRoutes}
@@ -2989,7 +3147,7 @@ export function EditorPage({
                 </button>
               )}
 
-              {!session.canEdit && session.status !== 'published' && session.status !== 'merged' && (
+              {!session.canEdit && !isBrowseOnly && session.status !== 'published' && session.status !== 'merged' && (
                 <>
                   <button
                     type="button"
@@ -3254,6 +3412,22 @@ export function EditorPage({
           onClose={() => setLightboxImage(null)}
         />
       )}
+
+      <PromoteToEditModal
+        open={Boolean(promoteModal)}
+        initialTitle={promoteModal?.initialTitle ?? ''}
+        contextMessage={promoteModal?.contextMessage}
+        isApply={promoteModal?.isApply}
+        busy={promoting}
+        error={promoteError}
+        onCancel={() => {
+          if (!promoting) {
+            setPromoteModal(null);
+            setPromoteError(null);
+          }
+        }}
+        onConfirm={handleConfirmPromote}
+      />
     </div>
   );
 }

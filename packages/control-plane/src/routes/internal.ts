@@ -249,5 +249,24 @@ export function register(app: App, ctx: ControlPlaneContext) {
     }
     return c.json({ ok: true, title, previousTitle });
   });
+
+  // Agent latest answer snippet (used to display a 1-line memory preview on saved Browse & Ask cards).
+  app.post('/internal/session/summary', async (c) => {
+    const session = sessionFromWorkspaceToken(c.req.header('authorization'));
+    if (!session) return c.json({ error: 'Invalid workspace token' }, 401);
+    const body = (await readJsonObject(c)) as { summary?: unknown };
+    const raw = typeof body.summary === 'string' ? body.summary : '';
+    const cleaned = raw
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`#>~]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 220);
+    if (!cleaned) return c.json({ ok: true, ignored: true });
+    if (cleaned !== session.last_summary) {
+      db.updateSession(session.id, { last_summary: cleaned });
+    }
+    return c.json({ ok: true });
+  });
   return { llmProxy };
 }

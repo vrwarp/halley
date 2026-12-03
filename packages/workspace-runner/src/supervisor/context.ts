@@ -65,6 +65,6 @@ export interface SupervisorContext {
   readonly recycleStaleWarmSlots: (latestBaseSha: string) => Promise<void>;
   readonly stopSessionProcess: (sessionId: string) => Promise<void>;
   readonly admitSession: (sessionId: string, protectedIds: Set<string>) => Promise<void>;
-  readonly spawnRunnerForSession: (params: { sessionId: string; workspaceDir: string; stateDir: string; baseBranch: string; baseSha: string; workspaceToken: string; persona: 'non-technical' | 'developer'; editorName: string; editorEmail: string; readOnly: boolean; isWarmStandby: boolean; phasesMs?: Record<string, number>; }) => Promise<ManagedSession>;
+  readonly spawnRunnerForSession: (params: { sessionId: string; workspaceDir: string; stateDir: string; baseBranch: string; baseSha: string; workspaceToken: string; persona: 'non-technical' | 'developer'; editorName: string; editorEmail: string; readOnly: boolean; browseOnly?: boolean; isWarmStandby: boolean; phasesMs?: Record<string, number>; }) => Promise<ManagedSession>;
   readonly replenishWarmPool: () => void;
 }

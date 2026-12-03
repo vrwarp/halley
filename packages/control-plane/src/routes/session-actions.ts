@@ -47,7 +47,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/transcript', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     const parentSession = s.parent_session_id ? db.getSession(s.parent_session_id) : null;
     const parentArchive = s.parent_session_id ? db.getSessionArchive(s.parent_session_id) : null;
@@ -145,7 +145,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/debug-trace', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     const recentLogs =
       (await driver.getSessionLogs?.(s.id).catch((err) => {

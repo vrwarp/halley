@@ -64,6 +64,7 @@ interface PersistedSessionMeta {
   baseSha?: string;
   prevBaseSha?: string;
   readOnly?: boolean;
+  browseOnly?: boolean;
 }
 
 interface PersistedMergeReviewDiskState {
@@ -92,6 +93,7 @@ export interface RunnerConfig {
   explicitEditorName?: string;
   explicitEditorEmail?: string;
   explicitReadOnly?: string;
+  explicitBrowseOnly?: string;
   modelId: string;
   thinkingLevel: ThinkingLevel;
   gitBotName: string;
@@ -134,6 +136,7 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
     explicitEditorName: env.HALLEY_EDITOR_NAME,
     explicitEditorEmail: env.HALLEY_EDITOR_EMAIL,
     explicitReadOnly: env.HALLEY_READ_ONLY,
+    explicitBrowseOnly: env.HALLEY_BROWSE_ONLY,
     modelId: env.HALLEY_MODEL_ID || 'haiku-latest',
     thinkingLevel: (env.HALLEY_THINKING_LEVEL || 'high') as ThinkingLevel,
     gitBotName: env.HALLEY_GIT_BOT_NAME || 'Halley Bot',
@@ -255,11 +258,13 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   const explicitEnvEditorName = config.explicitEditorName;
   const explicitEnvEditorEmail = config.explicitEditorEmail;
   const explicitEnvReadOnly = config.explicitReadOnly;
+  const explicitEnvBrowseOnly = config.explicitBrowseOnly;
   const MODEL_ID = config.modelId;
   const THINKING_LEVEL = config.thinkingLevel;
   let persona: 'non-technical' | 'developer' =
     explicitEnvPersona === 'developer' ? 'developer' : 'non-technical';
   let readOnly = explicitEnvReadOnly === 'true';
+  let browseOnly = explicitEnvBrowseOnly === 'true';
   let prevBaseSha = '';
 
   const gitIdentity: GitIdentity = {
@@ -299,6 +304,9 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     if (explicitEnvReadOnly === undefined && typeof meta.readOnly === 'boolean') {
       readOnly = meta.readOnly;
     }
+    if (explicitEnvBrowseOnly === undefined && typeof meta.browseOnly === 'boolean') {
+      browseOnly = meta.browseOnly;
+    }
   }
 
   async function savePersistedSessionMeta(): Promise<void> {
@@ -310,6 +318,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       baseSha,
       ...(prevBaseSha ? { prevBaseSha } : {}),
       readOnly,
+      browseOnly,
     };
     await writeFileAtomic(SESSION_META_PATH, JSON.stringify(meta, null, 2), { durable: true });
   }
@@ -479,6 +488,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   }
 
   let lastTranscriptPayload = '';
+  let lastReportedSummary = '';
 
   function notifySessionDiverged(changedFilesCount?: number, changedFiles?: string[]): void {
     if (!CONTROL_PLANE_INTERNAL_URL || !workspaceToken) return;
@@ -528,7 +538,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       clock.clearTimeout(idleSpeculativeTimer);
       idleSpeculativeTimer = null;
     }
-    if (shuttingDown || readOnly || piRuntime?.isBusy() || inlineEditTimer) return;
+    if (shuttingDown || readOnly || browseOnly || piRuntime?.isBusy() || inlineEditTimer) return;
     void runSpeculativeVerification(REPO_ROOT, {
       supervisorUrl: SUPERVISOR_URL || undefined,
       hostSecret: activeHostSecret || undefined,
@@ -538,10 +548,10 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
 
   function scheduleIdleSpeculativeVerify(delayMs = IDLE_SPECULATIVE_DELAY_MS): void {
     cancelSpeculativeVerify();
-    if (shuttingDown || readOnly || delayMs <= 0) return;
+    if (shuttingDown || readOnly || browseOnly || delayMs <= 0) return;
     idleSpeculativeTimer = clock.setTimeout(async () => {
       idleSpeculativeTimer = null;
-      if (shuttingDown || readOnly || piRuntime?.isBusy() || inlineEditTimer) return;
+      if (shuttingDown || readOnly || browseOnly || piRuntime?.isBusy() || inlineEditTimer) return;
       try {
         const changes = await getGitChanges(REPO_ROOT, `origin/${BASE_BRANCH}`);
         if (changes.length === 0) return;
@@ -570,6 +580,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     }
   }
   function scheduleInlineCheckpoint(summary: string): void {
+    if (readOnly || browseOnly) return;
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
     inlineEditTimer = clock.setTimeout(() => {
@@ -612,7 +623,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     sessionId: SESSION_ID,
     astroPort: ASTRO_PORT,
     runnerPort: RUNNER_PORT,
-    isReadOnly: () => readOnly,
+    isReadOnly: () => readOnly || browseOnly,
     onPatched: ({ file }) => {
       scheduleInlineCheckpoint(`Inline edit in ${file}`);
     },
@@ -757,6 +768,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     modelId: MODEL_ID,
     thinkingLevel: THINKING_LEVEL,
     getPersona: () => persona,
+    isBrowseOnly: () => browseOnly,
     fileLock,
     uploadManager,
     pageService,
@@ -769,6 +781,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       broadcast({ type: 'workspace_lock', locked, file });
     },
     onRunFinishedWithEdits: async (summary) => {
+      if (readOnly || browseOnly) return;
       editUndoStack.clear();
       const preHead = await resolveHeadSha();
       let ckpt: Awaited<ReturnType<typeof createCheckpoint>> = null;
@@ -818,6 +831,25 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       if (payload === lastTranscriptPayload) return;
       lastTranscriptPayload = payload;
       broadcastTranscript(payload);
+
+      if (!snapshot.live.busy && snapshot.entries.length > 0 && workspaceToken) {
+        const lastAssistant = [...snapshot.entries]
+          .reverse()
+          .find((e) => e.role === 'assistant' && !e.isIntermediate && e.text.trim().length > 0);
+        const candidate = lastAssistant?.text.trim().slice(0, 260) ?? '';
+        if (candidate && candidate !== lastReportedSummary) {
+          lastReportedSummary = candidate;
+          void fetch(`${CONTROL_PLANE_INTERNAL_URL}/internal/session/summary`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${workspaceToken}`,
+            },
+            body: JSON.stringify({ summary: candidate }),
+            signal: clock.timeoutSignal(5_000),
+          }).catch((e) => ignore(e, 'runner: report session summary'));
+        }
+      }
     },
   });
 
@@ -1137,6 +1169,8 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     '/internal/sync/dismiss',
     '/internal/sync/escalate',
     '/internal/sync/apply-advanced',
+    '/internal/sync/refresh-browse',
+    '/internal/promote',
   ]);
   const PI_BUSY_EXEMPT_ROUTES = new Set(['/internal/git/restore-sha']);
   const PI_BUSY_MESSAGE = 'Pi is currently editing; try again once it finishes.';
@@ -1186,6 +1220,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       originalBase,
       previewBase,
       readOnly,
+      browseOnly,
       baseSha,
       wsClients: wsClients.size,
     });
@@ -1243,6 +1278,12 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     },
     set readOnly(v) {
       readOnly = v;
+    },
+    get browseOnly() {
+      return browseOnly;
+    },
+    set browseOnly(v) {
+      browseOnly = v;
     },
     get prevBaseSha() {
       return prevBaseSha;

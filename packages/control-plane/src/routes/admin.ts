@@ -59,7 +59,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/admin/sessions/:id/sleep', auth.requireAdmin, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     await driver.stop(s);
     return c.json({ ok: true });

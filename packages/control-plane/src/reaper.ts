@@ -16,12 +16,15 @@ export async function runReaperPass(
   db: ControlPlaneDb,
   driver: WorkspaceDriver,
   now = realClock.now(),
+  opts?: { hasActiveConnections?: (sessionId: string) => boolean },
 ): Promise<void> {
   await driver.reconcileSessions?.().catch((err) => ignore(err, 'reaper: reconcileSessions failed'));
   const sessions = db.listSessions();
   const activeRunSessionIds = new Set(db.listActivePublishRuns().map((r) => r.session_id));
   const pruneMs = config.nodeModulesPruneDays * 24 * 60 * 60 * 1000;
   const retentionMs = config.archiveRetentionDays * 24 * 60 * 60 * 1000;
+  const browseRetentionMs = config.browseRetentionDays * 24 * 60 * 60 * 1000;
+  const browseEmptyMs = config.browseEmptyCleanupMinutes * 60 * 1000;
 
   const isPublishProtected = (s: { id: string; publish_state: string }) =>
     activeRunSessionIds.has(s.id) ||
@@ -33,6 +36,37 @@ export async function runReaperPass(
   const reapOne = async (snapshot: { id: string }): Promise<void> => {
     let s = db.getSession(snapshot.id);
     if (!s) return;
+
+    // 0. Browse & Ask lifecycle: auto-discard empty chats (>30m idle) and auto-expire inactive chats (>30d)
+    if (s.kind === 'browse' && !opts?.hasActiveConnections?.(s.id)) {
+      const lastActive = new Date(s.last_active_at).getTime();
+      const isEmptyStale = !s.has_messages && Number.isFinite(lastActive) && now - lastActive > browseEmptyMs;
+      const isExpired = Number.isFinite(lastActive) && now - lastActive > browseRetentionMs;
+      if (isEmptyStale || isExpired) {
+        const fresh = db.getSession(s.id);
+        if (
+          fresh &&
+          fresh.kind === 'browse' &&
+          !opts?.hasActiveConnections?.(fresh.id) &&
+          ((isEmptyStale && !fresh.has_messages && now - new Date(fresh.last_active_at).getTime() > browseEmptyMs) ||
+            (isExpired && now - new Date(fresh.last_active_at).getTime() > browseRetentionMs))
+        ) {
+          console.log(
+            `[reaper] ${isEmptyStale ? 'Discarding empty' : 'Expiring inactive'} Browse & Ask session ${fresh.id}`,
+          );
+          try {
+            await driver.destroy(fresh);
+            db.deleteSession(fresh.id);
+          } catch (err) {
+            logger.warn('reaper: destroying Browse & Ask session failed; will retry', {
+              sessionId: fresh.id,
+              err,
+            });
+          }
+          return;
+        }
+      }
+    }
 
     // 1. Stop idle running containers (and published/merged containers woken for read-only viewing)
     if (
@@ -205,6 +239,7 @@ export async function runMaintenancePass(
 export interface ReaperDeps {
   clock?: Clock;
   intervalMs?: number;
+  hasActiveConnections?: (sessionId: string) => boolean;
   /** Extra maintenance run after each pass (e.g. manual-merge reconciliation); failures are logged. */
   extraPasses?: Array<{ name: string; run: () => Promise<unknown> }>;
 }
@@ -225,7 +260,9 @@ export function startSessionReaper(
     if (stopped) return;
     if (!inFlight) {
       inFlight = true;
-      void runReaperPass(config, db, driver, clock.now())
+      void runReaperPass(config, db, driver, clock.now(), {
+        hasActiveConnections: deps.hasActiveConnections,
+      })
         .catch((err) => logger.error('reaper pass failed', { err }))
         .then(() => runMaintenancePass(config, db, maintenance, clock.now()))
         .then(async () => {

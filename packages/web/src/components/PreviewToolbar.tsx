@@ -24,6 +24,8 @@ interface PreviewToolbarProps {
   currentRoute: string;
   siteRoutes: SiteRouteEntryDto[];
   canEdit: boolean;
+  isBrowseOnly?: boolean;
+  onRequireEdit?: (contextHint: string, afterPromote?: 'edit-mode' | 'new-page') => void;
   mode: PreviewMode;
   viewport: PreviewViewport;
   showPageSwitcher: boolean;
@@ -43,6 +45,8 @@ export function PreviewToolbar({
   currentRoute,
   siteRoutes,
   canEdit,
+  isBrowseOnly = false,
+  onRequireEdit,
   mode,
   viewport,
   showPageSwitcher,
@@ -64,7 +68,8 @@ export function PreviewToolbar({
   const currentRouteEntry = siteRoutes.find((r) => r.route === currentRoute);
   const visibility = entryVisibility(currentRouteEntry);
   const isUnlisted = visibility !== 'public';
-  const hasInlinePageActions = canEdit && !isHome;
+  const showWriteControls = canEdit || isBrowseOnly;
+  const hasInlinePageActions = showWriteControls && !isHome;
 
   // Close inline popovers when route changes
   useEffect(() => {
@@ -108,6 +113,15 @@ export function PreviewToolbar({
   };
 
   const toggleToolPopover = (which: 'visibility' | 'rename') => {
+    if (isBrowseOnly && onRequireEdit) {
+      onShowPageSwitcherChange(false);
+      onRequireEdit(
+        which === 'visibility'
+          ? 'Start an edit to change page visibility.'
+          : 'Start an edit to rename this page URL.',
+      );
+      return;
+    }
     onShowPageSwitcherChange(false);
     setActiveToolPopover((cur) => (cur === which ? null : which));
   };
@@ -124,16 +138,20 @@ export function PreviewToolbar({
     <div className="hidden h-11 shrink-0 items-center justify-between gap-3 border-b border-[#E7E5E4] bg-[#FAF9F7] px-3.5 sm:flex">
       {/* Left: Far-left locked + Page | Unified 3-zone URL bar + standalone Reload */}
       <div className="flex min-w-0 items-center gap-1.5">
-        {canEdit && (
+        {showWriteControls && (
           <>
             <button
               type="button"
               onClick={() => {
                 onShowPageSwitcherChange(false);
                 setActiveToolPopover(null);
-                onOpenNewPage();
+                if (isBrowseOnly && onRequireEdit) {
+                  onRequireEdit('Start an edit to create a new page on the site.', 'new-page');
+                } else {
+                  onOpenNewPage();
+                }
               }}
-              title="Create a new page"
+              title={isBrowseOnly ? 'Start an edit to create a new page' : 'Create a new page'}
               className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[7px] px-2 text-xs font-medium text-stone-700 transition hover:bg-stone-200/60 hover:text-stone-900"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -369,7 +387,7 @@ export function PreviewToolbar({
 
       {/* Right: Quiet recessed [ Browse | Edit ] tray | Bare quiet viewport icon strip */}
       <div className="flex shrink-0 items-center gap-2">
-        {canEdit && (
+        {showWriteControls && (
           <>
             <div
               role="group"
@@ -394,9 +412,15 @@ export function PreviewToolbar({
               </button>
               <button
                 type="button"
-                onClick={() => onChangeMode('edit')}
+                onClick={() => {
+                  if (isBrowseOnly && onRequireEdit) {
+                    onRequireEdit('Start an edit to edit text directly on the page.', 'edit-mode');
+                  } else {
+                    onChangeMode('edit');
+                  }
+                }}
                 aria-pressed={mode === 'edit'}
-                title="Edit page directly (E)"
+                title={isBrowseOnly ? 'Start an edit to switch to Edit mode' : 'Edit page directly (E)'}
                 className={`inline-flex h-[25px] items-center justify-center gap-[5px] rounded-md px-2.5 text-[11.5px] whitespace-nowrap transition ${
                   mode === 'edit'
                     ? 'bg-white font-semibold text-amber-800 shadow-[0_1px_2px_rgba(180,83,9,0.12)] ring-1 ring-amber-600/50'

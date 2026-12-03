@@ -65,7 +65,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   };
 
   app.post('/internal/sync/start', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     // Pi-busy refusal + serialization with the other tree mutations: see TREE_MUTATING_ROUTES in index.ts
     cancelInlineEditTimer();
     ctx.activeSyncOps += 1;
@@ -323,7 +323,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/sync/choose', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     if (!ctx.activeMergeState) return c.json({ error: 'No active merge review' }, 404);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
@@ -448,7 +448,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/sync/undo', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
     const body = (await readJsonBodyOrEmpty(c)) as { targetSha?: string };
@@ -489,7 +489,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/sync/dismiss', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     if (ctx.activeMergeState?.status === 'needs_choices') {
       return c.json({ error: 'Resolve pending conflict choices before dismissing' }, 409);
     }
@@ -532,7 +532,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/sync/escalate', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     if (!ctx.activeMergeState) return c.json({ error: 'No active merge review to improve' }, 404);
     ctx.activeSyncOps += 1;
     try {
@@ -609,7 +609,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/sync/apply-advanced', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     if (!ctx.activeMergeState?.advancedAttempt) {
       return c.json({ error: 'No advanced attempt available' }, 404);
     }
@@ -667,7 +667,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/git/revert-start', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     cancelInlineEditTimer();
     ctx.editUndoStack.clear();
@@ -842,5 +842,59 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       baseSha: ctx.baseSha,
       prevBaseSha: ctx.prevBaseSha || null,
     });
+  });
+
+  /**
+   * Explicit fast-forward refresh for a Browse & Ask (read-only) workspace.
+   * Only runs when `ctx.browseOnly && !ctx.readOnly` and the working tree is clean.
+   */
+  app.post('/internal/sync/refresh-browse', async (c) => {
+    if (ctx.readOnly || !ctx.browseOnly) {
+      return c.json({ error: 'Only Browse & Ask sessions support refresh-browse' }, 403);
+    }
+    const baseBranch = BASE_BRANCH;
+    const baseRef = `origin/${baseBranch}`;
+    const authToken = ctx.activeHostSecret || ctx.workspaceToken || undefined;
+    const fetchArgs = authToken
+      ? ['-c', `http.extraHeader=Authorization: Bearer ${authToken}`, 'fetch', 'origin', baseBranch]
+      : ['fetch', 'origin', baseBranch];
+
+    const fetchRes = await runLockedGit(REPO_ROOT, fetchArgs, undefined, 30_000);
+    if (fetchRes.code !== 0) {
+      return c.json({ error: fetchRes.stderr.trim() || 'Failed to fetch latest live site' }, 502);
+    }
+
+    const prevSha = (await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD'])).stdout.trim();
+    const newSha = (await runLockedGit(REPO_ROOT, ['rev-parse', baseRef])).stdout.trim();
+    if (!newSha) {
+      return c.json({ error: `Could not resolve ${baseRef}` }, 502);
+    }
+    if (prevSha === newSha) {
+      if (ctx.baseSha !== newSha) {
+        ctx.baseSha = newSha;
+        await saveMetaLogged('refresh-browse up to date');
+      }
+      return c.json({ ok: true, alreadyUpToDate: true, baseSha: newSha });
+    }
+
+    const statusRes = await runLockedGit(REPO_ROOT, ['status', '--porcelain']);
+    if (statusRes.stdout.trim()) {
+      return c.json({ error: 'Workspace has unexpected local modifications' }, 409);
+    }
+
+    const resetRes = await runLockedGit(REPO_ROOT, ['reset', '--hard', baseRef]);
+    if (resetRes.code !== 0) {
+      return c.json({ error: resetRes.stderr.trim() || 'Failed to fast-forward workspace' }, 500);
+    }
+
+    ctx.prevBaseSha = prevSha;
+    ctx.baseSha = newSha;
+    await saveMetaLogged('refresh-browse');
+    await ctx.piRuntime?.reloadAgentsMd().catch((e) => ignore(e, 'runner: reload AGENTS.md after refresh-browse'));
+    ctx.piRuntime?.addSystemContextNote(
+      `User refreshed the Browse & Ask preview to the latest live site (${newSha.slice(0, 7)}).`,
+    );
+    await reconcileAstroAfterTreeChange(prevSha, newSha);
+    return c.json({ ok: true, alreadyUpToDate: false, baseSha: newSha, prevBaseSha: prevSha });
   });
 }

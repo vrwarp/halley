@@ -54,6 +54,9 @@ export interface HalleyConfig {
   browserIdleTimeoutMs: number;
   archiveRetentionDays: number;
   nodeModulesPruneDays: number;
+  browseRetentionDays: number;
+  browseExpiringWarningDays: number;
+  browseEmptyCleanupMinutes: number;
   warmPoolSize: number;
   /** spend_events rows older than this are rolled up and deleted by the reaper. */
   spendEventRetentionDays: number;
@@ -209,6 +212,9 @@ export function loadConfig(): HalleyConfig {
     browserIdleTimeoutMs: envNumber('HALLEY_BROWSER_IDLE_TIMEOUT_MS', 60 * 60_000, { min: 1000 }),
     archiveRetentionDays: envNumber('ARCHIVE_RETENTION_DAYS', 420, { min: 1 }),
     nodeModulesPruneDays: envNumber('NODE_MODULES_PRUNE_DAYS', 7, { min: 1 }),
+    browseRetentionDays: envNumber('HALLEY_BROWSE_RETENTION_DAYS', 30, { min: 1 }),
+    browseExpiringWarningDays: envNumber('HALLEY_BROWSE_WARNING_DAYS', 10, { min: 1 }),
+    browseEmptyCleanupMinutes: envNumber('HALLEY_BROWSE_EMPTY_CLEANUP_MINUTES', 30, { min: 1 }),
     warmPoolSize,
     spendEventRetentionDays: envNumber('HALLEY_SPEND_EVENT_RETENTION_DAYS', 90, { min: 1, integer: true }),
     dbBackupIntervalMs: envNumber('HALLEY_DB_BACKUP_INTERVAL_MS', 24 * 60 * 60_000, { min: 0 }),

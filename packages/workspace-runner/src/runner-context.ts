@@ -35,6 +35,7 @@ export interface RunnerContext {
   readonly THINKING_LEVEL: ThinkingLevel;
   persona: 'non-technical' | 'developer';
   readOnly: boolean;
+  browseOnly: boolean;
   prevBaseSha: string;
   readonly gitIdentity: GitIdentity;
   readonly savePersistedSessionMeta: () => Promise<void>;
