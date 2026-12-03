@@ -63,6 +63,8 @@ interface FakeGitHub {
   hangGraphql: boolean;
   graphqlReceived: Promise<void>;
   checkConclusion: 'in_progress' | 'failure';
+  /** Check-run reads that still show the run in progress before a 'failure' conclusion shows. */
+  inProgressReads: number;
   disableAutoMergeCalls: number;
 }
 
@@ -82,6 +84,7 @@ async function startFakeGitHub(clock?: FakeClock) {
     hangGraphql: false,
     graphqlReceived: new Promise<void>((r) => (resolveGraphql = r)),
     checkConclusion: 'in_progress',
+    inProgressReads: 0,
     disableAutoMergeCalls: 0,
   };
   const srv = await startServer((req, res, url, body) => {
@@ -167,10 +170,10 @@ async function startFakeGitHub(clock?: FakeClock) {
       return pr ? json(200, prJson(pr)) : json(404, {});
     }
     if (url.pathname.includes('/check-runs')) {
-      const run =
-        state.checkConclusion === 'failure'
-          ? { status: 'completed', conclusion: 'failure', name: 'ci' }
-          : { status: 'in_progress', conclusion: null, name: 'ci' };
+      const failed = state.checkConclusion === 'failure' && state.inProgressReads-- <= 0;
+      const run = failed
+        ? { id: 2, status: 'completed', conclusion: 'failure', name: 'ci' }
+        : { id: 1, status: 'in_progress', conclusion: null, name: 'ci' };
       return json(200, { total_count: 1, check_runs: [run] });
     }
     if (url.pathname.includes('/status')) return json(200, { state: 'pending', statuses: [], total_count: 0 });
@@ -424,6 +427,7 @@ describe('control-plane reliability regressions', () => {
   it('R3b: CI failure disarms native auto-merge so the failed PR cannot self-merge', async () => {
     const gh = await startFakeGitHub();
     gh.state.checkConclusion = 'failure';
+    gh.state.inProgressReads = 1; // a fresh commit: CI fails after Halley starts waiting
     const runner = await startFakeRunner({ syncStatus: 200, syncBody: { review: { status: 'clean' } } });
     cleanups.push(gh.close, runner.close);
     const t = await setup(runner.url, gh.url);
@@ -487,7 +491,7 @@ describe('control-plane reliability regressions', () => {
     const gh = await startFakeGitHub(clock);
     const runner = await startFakeRunner({ syncStatus: 200, syncBody: { review: { status: 'clean' } } });
     cleanups.push(gh.close, runner.close);
-    const t = await setup(runner.url, gh.url, { ciPollIntervalMs: 1500 }, clock);
+    const t = await setup(runner.url, gh.url, { ciPollIntervalMs: 1500, ciTimeoutMs: 15 * 60_000 }, clock);
     const wallStart = Date.now();
     await t.mk(t.db).publish(t.session, t.actor, {});
     const wallMs = Date.now() - wallStart;

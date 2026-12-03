@@ -76,20 +76,46 @@ export function register(app: App, ctx: ControlPlaneContext) {
     };
   };
 
+  /**
+   * The optional narrow Actions token behind Retry deploy / Try publishing again. Checked without
+   * starting anything, at most every 10 minutes. Unset is fine (Halley then reopens its PR to
+   * restart CI, and failed deploys are re-run from GitHub's Actions tab).
+   */
+  let actionsTokenCache: { at: number; value: { configured: boolean; ok: boolean; detail: string } } | null = null;
+  const githubActionsSection = async () => {
+    if (!config.actionsGithubToken) {
+      return { configured: false, ok: true, detail: 'HALLEY_ACTIONS_GITHUB_TOKEN is not set: Retry deploy only re-checks; failed deploys are re-run from GitHub.' };
+    }
+    if (actionsTokenCache && Date.now() - actionsTokenCache.at < 10 * 60_000) return actionsTokenCache.value;
+    const t = await ctx.github.testActionsToken();
+    const value = { configured: true, ok: t.ok, detail: t.detail };
+    actionsTokenCache = { at: Date.now(), value };
+    return value;
+  };
+
   app.get('/api/health/doctor', async (c) => {
     const email = await emailSection();
+    const githubActions = await githubActionsSection().catch((err) => {
+      ignore(err, 'doctor: checking the Actions token failed');
+      return { configured: true, ok: false, detail: 'Could not check HALLEY_ACTIONS_GITHUB_TOKEN.' };
+    });
+    const actionsWarnings = githubActions.ok ? [] : [`GitHub Actions token: ${githubActions.detail}`];
     if (driver.runDoctorChecks) {
       const report = await driver.runDoctorChecks();
-      const withEmail = email
-        ? { ...report, warnings: [...report.warnings, ...email.warnings.map((w) => `Email: ${w}`)], email }
-        : report;
+      const withEmail = {
+        ...report,
+        warnings: [...report.warnings, ...(email ? email.warnings.map((w) => `Email: ${w}`) : []), ...actionsWarnings],
+        ...(email ? { email } : {}),
+        githubActions,
+      };
       return c.json(withEmail, report.ok ? 200 : 503);
     }
     return c.json({
       ok: true,
-      warnings: email ? email.warnings.map((w) => `Email: ${w}`) : [],
+      warnings: [...(email ? email.warnings.map((w) => `Email: ${w}`) : []), ...actionsWarnings],
       errors: [],
       email,
+      githubActions,
       details: {
         workspaceHostUrl: config.workspaceHostUrl || '(local)',
         dataDir: config.dataDir,

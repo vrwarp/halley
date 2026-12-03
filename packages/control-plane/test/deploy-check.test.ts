@@ -188,6 +188,10 @@ describe('deploy workflow matching & deploy check reliability', () => {
         );
         return;
       }
+      if (url.pathname.endsWith('/actions/runs') && url.searchParams.has('branch')) {
+        res.end(JSON.stringify({ workflow_runs: [] })); // later deploys that include the merge: none
+        return;
+      }
       if (url.pathname.endsWith('/actions/runs')) {
         runPolls += 1;
         res.writeHead(200);
@@ -471,6 +475,10 @@ describe('deploy workflow matching & deploy check reliability', () => {
     let clockRef: FakeClock | null = null;
 
     const delayedMock = await startMockGitHub((_req, res, url) => {
+      if (url.pathname.endsWith('/actions/runs') && url.searchParams.has('branch')) {
+        res.end(JSON.stringify({ workflow_runs: [] })); // later deploys that include the merge: none
+        return;
+      }
       if (url.pathname.endsWith('/actions/runs')) {
         runPolls += 1;
         const elapsed = (clockRef?.now() ?? 0) - startTime;
@@ -534,6 +542,10 @@ describe('deploy workflow matching & deploy check reliability', () => {
     const retryElapsedMs: number[] = [];
 
     const delayedMock = await startMockGitHub((_req, res, url) => {
+      if (url.pathname.endsWith('/actions/runs') && url.searchParams.has('branch')) {
+        res.end(JSON.stringify({ workflow_runs: [] })); // later deploys that include the merge: none
+        return;
+      }
       if (url.pathname.endsWith('/actions/runs')) {
         if (failedAt > 0 && clockRef) {
           const sinceFail = clockRef.now() - failedAt;
@@ -579,7 +591,7 @@ describe('deploy workflow matching & deploy check reliability', () => {
     });
     cleanups.push(() => delayedMock.close());
 
-    // Use default autoRetryDelaysMs ([2m, 5m, 10m, 15m]) with a short initial registration grace
+    // Use default autoRetryDelaysMs ([2m, 5m, 10m, 15m, then hourly]) with a short initial registration grace
     const ctx = await setupSession(
       delayedMock.url,
       { useDefaultPollOptions: true },

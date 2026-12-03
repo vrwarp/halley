@@ -26,6 +26,20 @@ pnpm test:e2e   # Self-contained Playwright + Astro E2E suite using local fakes 
 
 Staff can email a shared Microsoft 365 mailbox to start a draft; Halley replies when it is ready for review, later emails in the thread wait for an editor to add them, and email can never publish. Set it up in **Admin → Email requests → Setup wizard** (it generates a certificate and serves a prefilled [`scripts/setup-mail.ps1`](scripts/setup-mail.ps1)). See [`docs/email-intake.md`](docs/email-intake.md).
 
+## When GitHub has problems
+
+GitHub sometimes starts checks or deploys late, loses the event that should start them, or fails a run on its own machines. Incidents last from minutes to several hours. What Halley does about it:
+
+| What happens | What Halley does |
+|---|---|
+| CI on the publish pull request starts late or sits queued | Keeps waiting (up to an hour), with a note in the Publish window |
+| CI never starts (lost event) | After 5 minutes, closes and reopens its own pull request once, so GitHub runs CI again. If nothing starts within 10 more minutes, merges on its own checks (the same commands) and adds "GitHub ran no checks for this change" to the commit message. If the repository requires checks before merging, it says so and the person tries again later |
+| CI fails because a GitHub machine or the network failed (cancelled or timed-out runs, failed setup steps such as `npm ci`) | Re-runs it once automatically. If it fails the same way again, Publish offers Try publishing again instead of Ask Halley to fix |
+| Try publishing again on an unchanged draft | Pushing the same commit doesn't make GitHub run CI again, so Halley asks GitHub to re-run the failed checks (with `HALLEY_ACTIONS_GITHUB_TOKEN`) or reopens the pull request |
+| The deploy starts late | Waits, then keeps re-checking at 2, 5, 10 and 15 minutes and hourly for a day |
+| Two publishes close together (GitHub cancels the older queued deploy) or a later deploy includes the change | Counts the later successful deploy, since it published the whole site |
+| The deploy fails or never starts | Retry deploy asks GitHub to re-run it or start it (with `HALLEY_ACTIONS_GITHUB_TOKEN`). Without the token, re-run it from the Actions tab on GitHub; Halley notices |
+
 ## Docker Setup & Deployment
 
 Halley runs as a static **two-container** Compose stack with **no `/var/run/docker.sock` mount**:
@@ -47,6 +61,7 @@ Halley runs as a static **two-container** Compose stack with **no `/var/run/dock
    - `HALLEY_REPO` (e.g. `owner/site-repo`) & `HALLEY_BASE_BRANCH` (`main`)
    - `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY` + `GITHUB_APP_INSTALLATION_ID` (or `GITHUB_TOKEN`)
    - Optional: `HALLEY_WORKFLOW_GITHUB_TOKEN`, a separate fine-grained token (Contents + Workflows read & write on the site repo) used only when an admin applies an optimizer workflow suggestion. Halley creates a `halley-infra/*` branch and returns a prefilled "open pull request" link; it never opens or merges that pull request. Do not grant Workflows to the main credential: without it GitHub itself rejects any editing-session push that touches a workflow file.
+   - Optional: `HALLEY_ACTIONS_GITHUB_TOKEN`, a separate fine-grained token with only Actions read & write on the site repo. Used only when a person clicks Retry deploy or Try publishing again, to have GitHub re-run a failed deploy or CI run, or start the deploy workflow. Without it, Retry deploy only re-checks and failed deploys are re-run from GitHub's Actions tab. See [When GitHub has problems](#when-github-has-problems).
    - Optional: `HALLEY_PUBLISH_SKIP_CI=true` merges the publish PR as soon as it is opened instead of waiting for its CI run. Halley first inspects the site's pull-request workflows and only skips the wait when every step is setup, `check`, `build` or a `verify:*` script (checks it already ran on that exact commit); otherwise, or if branch protection refuses the merge, it waits for CI as usual. The optimizer reports any CI-only steps to move into `verify:*` scripts.
 2. Start with [`docker-compose.prod.yml`](docker-compose.prod.yml):
    ```bash

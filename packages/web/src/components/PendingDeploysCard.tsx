@@ -119,7 +119,7 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
                 className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? 'animate-spin' : ''}`} />
-                {isChecking ? 'Checking…' : 'Retry deploy check'}
+                {isChecking ? 'Checking…' : s.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
               </button>
             )}
             <SessionLink
@@ -204,7 +204,7 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
                     className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3 w-3 ${isChecking ? 'animate-spin' : ''}`} />
-                    {isChecking ? 'Checking…' : 'Retry deploy check'}
+                    {isChecking ? 'Checking…' : s.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
                   </button>
                 )}
                 <SessionLink

@@ -78,6 +78,7 @@ export function createControlPlane(
   const enrichSessionDto = (s: import('./db.js').SessionRecord, user: UserDto) => ({
     ...db.toSessionDto(s, user),
     liveSiteUrl: resolveLiveSiteUrl(config),
+    deployRerunAvailable: Boolean(config.actionsGithubToken),
     astroReady: driver.isSessionAstroReady
       ? driver.isSessionAstroReady(s.id)
       : Boolean(s.astro_url && s.status === 'running'),

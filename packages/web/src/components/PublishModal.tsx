@@ -626,7 +626,7 @@ export function PublishModal({
                             <p className="mt-0.5 text-xs text-stone-500">
                               {step.key === 'verifying' && publishProgress?.queueMessage
                                 ? publishProgress.queueMessage
-                                : step.detail}
+                                : publishProgress?.stepNote || step.detail}
                             </p>
                           )}
                         </div>
@@ -700,7 +700,7 @@ export function PublishModal({
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${retryingDeploy ? 'animate-spin' : ''}`} />
-                  {retryingDeploy ? 'Checking…' : 'Retry deploy check'}
+                  {retryingDeploy ? 'Checking…' : session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
                 </button>
                 {(deployUrl || prUrl) && (
                   <a
@@ -904,7 +904,7 @@ export function PublishModal({
                 onClick={() => void handleRetryDeploy()}
                 className="min-h-[42px] rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >
-                {retryingDeploy ? 'Checking…' : 'Retry deploy check'}
+                {retryingDeploy ? 'Checking…' : session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
               </button>
             </>
           ) : (
