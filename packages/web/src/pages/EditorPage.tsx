@@ -1994,8 +1994,8 @@ export function EditorPage({
               </>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {isMobile && (
+          {isMobile && (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowRequestChanges(true)}
@@ -2003,15 +2003,8 @@ export function EditorPage({
               >
                 Request changes
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setBrowsingProposalEditor(false)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-800 hover:bg-stone-100"
-            >
-              View diffs ({changedCount})
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       )}
 
