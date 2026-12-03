@@ -1,5 +1,5 @@
 import { SyncStartRequestSchema } from '@halley/shared';
-import { changedFilesPatch, extractChangedFilePaths } from '../db.js';
+import { canChatSession, changedFilesPatch, extractChangedFilePaths } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
@@ -16,14 +16,26 @@ export function register(app: App, ctx: ControlPlaneContext) {
     github,
     driver,
     googleResources,
+    broadcastToSession,
     convertAndBroadcastIfRevert,
     requireSessionEdit,
     dismissedMergeReviews,
     recordDismissedMergeReview,
   } = ctx;
+
+  const requireSessionChat = (c: Parameters<typeof requireSessionEdit>[0]) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return { error: 'Not found', status: 404 as const };
+    if (!canChatSession(s, user)) {
+      return { error: 'Read-only: you do not have permission to chat in this session', status: 403 as const };
+    }
+    return { session: s, user };
+  };
+
   // Workspace git, undo, verify, uploads, publish
   app.get('/api/sessions/:id/routes', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     if ((s.status === 'published' || s.status === 'merged') && !s.runner_url) {
       return c.json({ routes: [] });
@@ -37,7 +49,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.get('/api/sessions/:id/page-options', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
     const spend = db.getSpendStatus(user.id);
     const ep = await driver.ensureRunning(s);
@@ -148,7 +160,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/changes', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     if ((s.status === 'published' || s.status === 'merged') && !s.runner_url) {
       return c.json({ changes: [], checkpoints: [] });
@@ -208,8 +220,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/verify', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.kind === 'browse') return c.json({ error: 'Browse & Ask session is read-only' }, 403);
     const ep = await driver.ensureRunning(s);
     const res = await runnerFetch(`${ep.runnerUrl}/internal/verify`, {
       method: 'POST',
@@ -219,7 +232,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/uploads', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = requireSessionChat(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const ep = await driver.ensureRunning(check.session);
     const formData = await c.req.formData();
@@ -232,7 +245,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/uploads/:stagedId', auth.requireAuth, async (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
     if (!s) return c.json({ error: 'Not found' }, 404);
     if ((s.status === 'published' || s.status === 'merged') && !s.runner_url) {
       return c.json({ error: 'Image not available for archived session' }, 404);
@@ -261,7 +274,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/google/inspect', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = requireSessionChat(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const body = (await readJsonObject(c)) as { url?: unknown };
     const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
@@ -608,5 +621,44 @@ export function register(app: App, ctx: ControlPlaneContext) {
       }, 'debug'),
       res.status as 200,
     );
+  });
+
+  app.post('/api/sessions/:id/sync/refresh-browse', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.kind !== 'browse' || s.owner_user_id !== user.id) {
+      return c.json({ error: 'Only the owner of a Browse & Ask chat can refresh it.' }, 403);
+    }
+    const ep = await driver.ensureRunning(s);
+    const ghToken = await github.getAccessToken().catch((err) => {
+      ignore(err, 'refresh-browse: no GitHub access token', { sessionId: s.id }, 'debug');
+      return '';
+    });
+    if (ghToken || config.devLocalRepo) {
+      await driver
+        .fetchIntoSession(s, ghToken)
+        .catch((err) => ignore(err, 'refresh-browse: driver fetch failed; runner will fetch', { sessionId: s.id }));
+    }
+    const res = await runnerFetch(`${ep.runnerUrl}/internal/sync/refresh-browse`, {
+      method: 'POST',
+      signal: clock.timeoutSignal(45_000),
+    });
+    const data = (await orDefault(res.json(), { error: 'Refresh failed' }, 'refresh-browse: runner response not JSON')) as {
+      ok?: boolean;
+      alreadyUpToDate?: boolean;
+      baseSha?: string;
+      prevBaseSha?: string;
+      error?: string;
+    };
+    if (res.ok && data.baseSha) {
+      db.updateSession(s.id, {
+        ...(data.prevBaseSha ? { prev_base_sha: data.prevBaseSha } : {}),
+        base_sha: data.baseSha,
+        last_active_at: nowIso(),
+      });
+      broadcastToSession(s.id, { type: 'session_meta_updated' });
+    }
+    return c.json(data, res.status as 200);
   });
 }

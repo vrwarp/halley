@@ -951,6 +951,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
               editorName: currentRow.owner_name || 'Editor',
               editorEmail: currentRow.owner_email || 'editor@example.com',
               readOnly: isFrozenNow,
+              browseOnly: currentRow.kind === 'browse',
               protectedSessionIds,
             }),
             signal: this.clock.timeoutSignal(120_000),

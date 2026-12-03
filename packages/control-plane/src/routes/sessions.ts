@@ -1,12 +1,13 @@
 import {
   CreateSessionRequestSchema,
+  PromoteSessionRequestSchema,
   RevertSessionCreateSchema,
   UpdateSessionRequestSchema,
   type LiveHistoryEntryDto,
   type RevertedCommitSummaryDto,
 } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
-import { canPublishSession, canSteerSession, changedFilesPatch } from '../db.js';
+import { canPublishSession, canSteerSession, canViewSession, changedFilesPatch } from '../db.js';
 import { runGit } from '../drivers/workspace-driver.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
@@ -33,11 +34,16 @@ export function register(app: App, ctx: ControlPlaneContext) {
     screenshotService,
     publishSnapshots,
   } = ctx;
+  const promotingSessions = new Set<string>();
+
   // Sessions
   app.get('/api/sessions', auth.requireAuth, async (c) => {
     await driver.ensureReconciledOnce?.();
     const user = c.get('user');
-    const sessions = db.listSessions().map((s) => enrichSessionDto(s, user));
+    const sessions = db
+      .listSessions()
+      .filter((s) => canViewSession(s, user))
+      .map((s) => enrichSessionDto(s, user));
     return c.json({ sessions, spend: db.getSpendStatus(user.id) });
   });
 
@@ -48,16 +54,86 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Invalid session request' }, 400);
     }
-    const title = (parsed.data.title || 'Website update').trim();
-    const session = await createSessionForUser(ctx, user, title);
+    const kind = parsed.data.kind ?? 'edit';
+    const title = (parsed.data.title || (kind === 'browse' ? 'Browse & Ask' : 'Website update')).trim();
+    const session = await createSessionForUser(ctx, user, title, { kind });
     return c.json({ session: enrichSessionDto(session, user) }, 201);
+  });
+
+  app.post('/api/sessions/:id/promote', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id')!;
+    const s = db.getVisibleSession(id, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.owner_user_id !== user.id) {
+      return c.json({ error: 'Only the owner can promote a Browse & Ask chat.' }, 403);
+    }
+    if (s.kind !== 'browse') {
+      return c.json({ session: enrichSessionDto(s, user) });
+    }
+    if (promotingSessions.has(id)) {
+      return c.json({ error: 'Promotion is already in progress' }, 409);
+    }
+    const rawBody = await readJsonObject(c);
+    const parsed = PromoteSessionRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid title' }, 400);
+    }
+    promotingSessions.add(id);
+    try {
+      const ep = await driver.ensureRunning(s);
+      const title = parsed.data.title.trim();
+      const slug = slugify(title);
+      const workingBranch = `halley/${slug}-${s.id.slice(0, 6)}`;
+
+      const promoteRes = await runnerFetch(`${ep.runnerUrl}/internal/promote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workingBranch }),
+        signal: clock.timeoutSignal(20_000),
+      });
+      if (!promoteRes.ok) {
+        const errBody = (await orDefault(promoteRes.json(), {}, 'promote: runner error not JSON')) as {
+          error?: string;
+        };
+        return c.json(
+          { error: errBody.error || 'Could not start editing right now. Try again once the agent finishes.' },
+          promoteRes.status === 409 ? 409 : 502,
+        );
+      }
+
+      db.updateSession(s.id, {
+        kind: 'edit',
+        title,
+        title_source: 'user',
+        slug,
+        working_branch: workingBranch,
+        has_messages: 1,
+        last_active_at: new Date(clock.now()).toISOString(),
+      });
+      const updated = db.getSession(s.id)!;
+      broadcastToSession(s.id, { type: 'session_meta_updated' });
+
+      if (parsed.data.applyPrompt) {
+        void runnerFetch(`${ep.runnerUrl}/internal/promote/apply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ applyPrompt: parsed.data.applyPrompt }),
+          signal: clock.timeoutSignal(15_000),
+        }).catch((err) => ignore(err, 'promote: dispatching applyPrompt failed', { sessionId: s.id }));
+      }
+
+      return c.json({ session: enrichSessionDto(updated, user) });
+    } finally {
+      promotingSessions.delete(id);
+    }
   });
 
   app.patch('/api/sessions/:id', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (!canSteerSession(s, user)) {
+    if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canSteerSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
     const rawBody = await readJsonObject(c);
@@ -73,17 +149,21 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.get('/api/sessions/:id', auth.requireAuth, async (c) => {
     await driver.ensureReconciledOnce?.();
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.kind === 'browse' && s.owner_user_id === user.id) {
+      db.touchSessionActivity(s.id, clock.now(), 0);
+    }
     if (s.status === 'running' || s.status === 'starting') {
       screenshotService.prewarm();
     }
-    return c.json({ session: enrichSessionDto(s, user), spend: db.getSpendStatus(user.id) });
+    const latest = db.getSession(s.id) ?? s;
+    return c.json({ session: enrichSessionDto(latest, user), spend: db.getSpendStatus(user.id) });
   });
 
   app.post('/api/sessions/:id/wake', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
 
     if (s.status === 'sleeping' || s.status === 'error') {
@@ -105,9 +185,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/sessions/:id/restart', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (!canSteerSession(s, user)) {
+    if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canSteerSession(s, user)) {
       return c.json({ error: 'Only the session owner or a staff editor can restart this workspace.' }, 403);
     }
 
@@ -139,8 +219,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/sessions/:id/duplicate', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const src = db.getSession(c.req.param('id')!);
+    const src = db.getVisibleSession(c.req.param('id')!, user);
     if (!src) return c.json({ error: 'Not found' }, 404);
+    if (src.kind === 'browse') {
+      return c.json({ error: 'Use Start editing to promote a Browse & Ask chat.' }, 400);
+    }
 
     const copy = await duplicateSessionForUser(ctx, src, user);
     return c.json({ session: enrichSessionDto(copy, user) }, 201);
@@ -517,7 +600,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.get('/api/sessions/:id/archive', auth.requireAuth, (c) => {
-    const s = db.getSession(c.req.param('id')!);
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
     const archive = db.getSessionArchive(s.id);
     return c.json({ archive });
@@ -525,7 +609,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/sessions/:id/retry-deploy', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
     if (!canPublishSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
@@ -541,8 +625,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/sessions/:id/takeover', auth.requireStaffEditor, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.kind === 'browse') return c.json({ error: 'Browse & Ask chats are private.' }, 403);
     if (s.owner_user_id === user.id) return c.json({ session: enrichSessionDto(s, user) });
     // The first owner keeps editing rights after a takeover (spend, persona and credit move)
     db.updateSession(s.id, {
@@ -568,9 +653,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.delete('/api/sessions/:id', auth.requireAuth, async (c) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found' }, 404);
-    if (!canPublishSession(s, user)) {
+    if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canPublishSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
     try {

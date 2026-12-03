@@ -16,7 +16,7 @@ export function registerVerifyRoutes(app: Hono, ctx: RunnerContext): void {
     astroManager,
   } = ctx;
   app.post('/internal/verify/speculative', (c) => {
-    if (ctx.readOnly) return c.json({ ok: false, reason: 'read-only' });
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ ok: false, reason: 'read-only' });
     triggerImmediateSpeculativeVerify();
     return c.json({ ok: true });
   });

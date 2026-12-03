@@ -205,7 +205,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
       }
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/upload-image')) {
-      if (ctx.readOnly) {
+      if (ctx.readOnly || ctx.browseOnly) {
         return c.json({ error: 'Session is read-only' }, 403);
       }
       let handled: Response | undefined;
@@ -258,7 +258,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
       }
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/patch')) {
-      if (ctx.readOnly) {
+      if (ctx.readOnly || ctx.browseOnly) {
         return c.json({ error: 'Session is read-only' }, 403);
       }
       try {
@@ -319,7 +319,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
       }
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/mutate')) {
-      if (ctx.readOnly) {
+      if (ctx.readOnly || ctx.browseOnly) {
         return c.json({ error: 'Session is read-only' }, 403);
       }
       try {
@@ -399,7 +399,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
       }
     }
     if (c.req.method === 'POST' && (pathname.endsWith('/__editor/undo') || pathname.endsWith('/__editor/redo'))) {
-      if (ctx.readOnly) {
+      if (ctx.readOnly || ctx.browseOnly) {
         return c.json({ error: 'Session is read-only' }, 403);
       }
       const isUndo = pathname.endsWith('/__editor/undo');

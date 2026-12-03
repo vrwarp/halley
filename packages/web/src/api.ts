@@ -127,12 +127,23 @@ export const api = {
   listSessions: (signal?: AbortSignal) =>
     apiFetch<{ sessions: EditorSessionDto[]; spend: SpendStatusDto }>('/api/sessions', undefined, signal),
   listHistory: () => apiFetch<{ entries: LiveHistoryEntryDto[] }>('/api/history'),
-  createSession: (title: string) =>
+  createSession: (title?: string, kind: 'edit' | 'browse' = 'edit') =>
     apiFetch<{ session: EditorSessionDto }>('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ ...(title ? { title } : {}), kind }),
     }),
+  promoteSession: (id: string, body: { title: string; applyPrompt?: string }) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${encodeURIComponent(id)}/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  refreshBrowseSession: (id: string) =>
+    apiFetch<{ ok?: boolean; alreadyUpToDate?: boolean; baseSha?: string; prevBaseSha?: string }>(
+      `/api/sessions/${encodeURIComponent(id)}/sync/refresh-browse`,
+      { method: 'POST' },
+    ),
   renameSession: (id: string, title: string) =>
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}`, {
       method: 'PATCH',

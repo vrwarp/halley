@@ -14,13 +14,15 @@ export async function createSessionForUser(
   ctx: ControlPlaneContext,
   user: Pick<UserDto, 'id'>,
   titleInput: string,
+  opts: { kind?: 'edit' | 'browse' } = {},
 ): Promise<SessionRecord> {
   const { config, db, driver, randomUUID, screenshotService } = ctx;
-  const title = titleInput.trim() || 'Website update';
+  const kind = opts.kind ?? 'edit';
+  const title = titleInput.trim() || (kind === 'browse' ? 'Browse & Ask' : 'Website update');
   const warm = (await driver.reserveWarmWorkspace?.()) ?? null;
   const id = warm ? warm.id : randomUUID();
   const short = id.slice(0, 6);
-  const slug = slugify(title);
+  const slug = kind === 'browse' ? 'browse' : slugify(title);
   const workingBranch = `halley/${slug}-${short}`;
   const rawToken = deriveWorkspaceToken(config.sessionSecret, id, 0);
   const volumeName = warm ? warm.volumeName : `halley-ws-${id}`;
@@ -31,6 +33,7 @@ export async function createSessionForUser(
       id,
       title,
       slug,
+      kind,
       ownerUserId: user.id,
       repo: config.repo,
       baseBranch: config.baseBranch,

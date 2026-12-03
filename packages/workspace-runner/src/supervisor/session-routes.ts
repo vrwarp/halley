@@ -125,6 +125,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
       editorName?: string;
       editorEmail?: string;
       readOnly?: boolean;
+      browseOnly?: boolean;
       protectedSessionIds?: string[];
     };
 
@@ -242,6 +243,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
                     editorEmail: body.editorEmail || 'editor@example.com',
                     persona: body.persona || 'non-technical',
                     readOnly: Boolean(body.readOnly),
+                    browseOnly: Boolean(body.browseOnly),
                     syncFromMirror: needsSync,
                     mirrorPath: mirrorDir,
                     workspaceToken: body.workspaceToken || undefined,
@@ -349,6 +351,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
           editorName: body.editorName || 'Editor',
           editorEmail: body.editorEmail || 'editor@example.com',
           readOnly: Boolean(body.readOnly),
+          browseOnly: Boolean(body.browseOnly),
           isWarmStandby: false,
           phasesMs,
         });

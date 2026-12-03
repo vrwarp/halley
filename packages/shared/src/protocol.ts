@@ -130,7 +130,7 @@ export interface BootProgressDto {
   retryAfterSec?: number;
 }
 
-export const SessionKindSchema = z.enum(['edit', 'continuation', 'revert']);
+export const SessionKindSchema = z.enum(['edit', 'continuation', 'revert', 'browse']);
 export type SessionKind = z.infer<typeof SessionKindSchema>;
 
 export const PublishStateSchema = z.enum([
@@ -299,6 +299,15 @@ export interface QueuedMessageDto {
   mode: 'steer' | 'followUp';
 }
 
+export const EditProposalMetadataSchema = z.object({
+  proposalId: z.string(),
+  suggestedTitle: z.string().max(200),
+  summary: z.string().max(2000),
+  files: z.array(z.string()).default([]),
+  applyPrompt: z.string().max(4000),
+});
+export type EditProposalMetadata = z.infer<typeof EditProposalMetadataSchema>;
+
 export interface TranscriptEntryDto {
   id: string;
   kind: string;
@@ -313,6 +322,7 @@ export interface TranscriptEntryDto {
   contextChips?: ElementContext[];
   attachments?: StagedAttachment[];
   pageRequest?: PageRequestMetadata;
+  editProposal?: EditProposalMetadata;
   createdAt?: number;
 }
 
@@ -493,6 +503,8 @@ export interface EditorSessionDto {
   ownerPicture: string | null;
   isOwner: boolean;
   canEdit: boolean;
+  /** True if the viewer can send chat messages / attach context (true for browse owner and editable drafts). */
+  canChat?: boolean;
   /** Owner or staff editor (the original owner can edit after a takeover but not publish). */
   canPublish?: boolean;
   /** Viewer is a staff editor who is not the owner. */
@@ -506,6 +518,14 @@ export interface EditorSessionDto {
   canReviewEmails?: boolean;
   /** Follow-up emails waiting behind the Review chip. */
   pendingEmailCount?: number;
+  /** True once at least one user message has been sent (used to hide/auto-discard empty browse chats). */
+  hasMessages?: boolean;
+  /** Short 1-line snippet of the agent's latest answer (shown on saved Browse & Ask cards). */
+  lastSummary?: string | null;
+  /** ISO timestamp when an inactive browse chat will auto-expire (null for non-browse sessions). */
+  expiresAt?: string | null;
+  /** Whole days remaining until expiry when within the warning window (null otherwise). */
+  expiringInDays?: number | null;
   repo: string;
   baseBranch: string;
   workingBranch: string;
@@ -1194,6 +1214,7 @@ export interface OptimizeAiEstimateDto {
 
 export const CreateSessionRequestSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
+  kind: z.enum(['edit', 'browse']).default('edit'),
 });
 
 export const SESSION_TITLE_SOURCES = ['auto', 'user', 'agent'] as const;
@@ -1207,6 +1228,13 @@ export const SESSION_TITLE_MAX_LENGTH = 200;
 export const UpdateSessionRequestSchema = z.object({
   title: z.string().trim().min(1).max(SESSION_TITLE_MAX_LENGTH),
 });
+
+export const PromoteSessionRequestSchema = z.object({
+  title: z.string().trim().min(1).max(SESSION_TITLE_MAX_LENGTH),
+  /** Optional follow-up instruction to dispatch to Pi immediately after promoting. */
+  applyPrompt: z.string().trim().min(1).max(4000).optional(),
+});
+export type PromoteSessionRequest = z.infer<typeof PromoteSessionRequestSchema>;
 
 /** Agent rename (`rename_session` tool → control plane `/internal/session/title`). */
 export const AgentRenameSessionRequestSchema = z.object({

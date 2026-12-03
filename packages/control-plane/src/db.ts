@@ -78,6 +78,10 @@ export interface SessionRecord {
   active_model_label: string | null;
   /** Who last set the title: generated automatically, typed by a user, or chosen by the agent. */
   title_source?: SessionTitleSource;
+  /** 1 once at least one user message has been sent (used to hide/discard empty browse chats). */
+  has_messages?: number;
+  /** Short 1-line snippet of the agent's latest answer (shown on Dashboard Browse & Ask cards). */
+  last_summary?: string | null;
   state_version: number;
   lease_epoch: number;
   token_epoch: number;
@@ -203,6 +207,28 @@ export function canPublishSession(
   user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean },
 ): boolean {
   return s.owner_user_id === user.id || user.isAdmin || user.isStaffEditor === true;
+}
+
+/**
+ * Browse & Ask sessions are strictly private to their owner (even admins/staff cannot view them).
+ * All other session kinds are visible to the team.
+ */
+export function canViewSession(
+  s: Pick<SessionRecord, 'kind' | 'owner_user_id'>,
+  user: Pick<UserDto, 'id'>,
+): boolean {
+  if (s.kind === 'browse') return s.owner_user_id === user.id;
+  return true;
+}
+
+/** Owner of a browse session, or anyone who can steer a non-frozen edit/draft session. */
+export function canChatSession(
+  s: Pick<SessionRecord, 'kind' | 'status' | 'owner_user_id' | 'original_owner_user_id'>,
+  user: Pick<UserDto, 'id' | 'isAdmin'> & { isStaffEditor?: boolean },
+): boolean {
+  if (s.status === 'published' || s.status === 'merged') return false;
+  if (s.kind === 'browse') return s.owner_user_id === user.id;
+  return canSteerSession(s, user);
 }
 
 export class InvalidSessionStateError extends Error {
@@ -587,6 +613,20 @@ const MIGRATIONS: Migration[] = [
       const cols = d.tableColumns('editor_sessions');
       if (!cols.has('title_source')) {
         d.db.exec("ALTER TABLE editor_sessions ADD COLUMN title_source TEXT NOT NULL DEFAULT 'auto'");
+      }
+    },
+  },
+  {
+    version: 9,
+    name: 'session has_messages and last_summary',
+    up: (d) => {
+      const cols = d.tableColumns('editor_sessions');
+      if (!cols.has('has_messages')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN has_messages INTEGER NOT NULL DEFAULT 0');
+        d.db.exec("UPDATE editor_sessions SET has_messages = 1 WHERE kind != 'browse'");
+      }
+      if (!cols.has('last_summary')) {
+        d.db.exec('ALTER TABLE editor_sessions ADD COLUMN last_summary TEXT');
       }
     },
   },
@@ -1075,18 +1115,20 @@ export class ControlPlaneDb {
   }): SessionRecord {
     const now = this.nowIso();
     this.tokenMisses.clear();
+    const kind = input.kind ?? 'edit';
+    const hasMessages = kind === 'browse' ? 0 : 1;
     this.prepared(
         `INSERT INTO editor_sessions (
            id, title, slug, kind, parent_session_id, reverts_sha, revert_reason,
            owner_user_id, repo, base_branch, working_branch, base_sha,
-           status, publish_state, volume_name, workspace_token_hash, last_active_at, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?)`,
+           status, publish_state, volume_name, workspace_token_hash, has_messages, last_active_at, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
         input.title,
         input.slug,
-        input.kind ?? 'edit',
+        kind,
         input.parentSessionId ?? null,
         input.revertsSha ?? null,
         input.revertReason ?? null,
@@ -1097,6 +1139,7 @@ export class ControlPlaneDb {
         input.baseSha ?? '',
         input.volumeName,
         input.workspaceTokenHash,
+        hasMessages,
         now,
         now,
       );
@@ -1114,6 +1157,21 @@ export class ControlPlaneDb {
       )
       .get(id) as SessionRecord | undefined;
     return row ?? null;
+  }
+
+  /** Returns the session only if `viewer` is allowed to see it (enforces private Browse & Ask chats). */
+  getVisibleSession(id: string, viewer: Pick<UserDto, 'id'>): SessionRecord | null {
+    const row = this.getSession(id);
+    if (!row || !canViewSession(row, viewer)) return null;
+    return row;
+  }
+
+  /** Synchronously records that a Browse & Ask chat has received at least one user message. */
+  markSessionHasMessages(sessionId: string): void {
+    const now = this.nowIso();
+    this.prepared(
+      'UPDATE editor_sessions SET has_messages = 1, last_active_at = ? WHERE id = ? AND has_messages = 0',
+    ).run(now, sessionId);
   }
 
   getSessionByTokenHash(hash: string): SessionRecord | null {
@@ -1525,10 +1583,30 @@ export class ControlPlaneDb {
     return this.getSession(sessionId);
   }
 
-  toSessionDto(row: SessionRecord, viewer: UserDto): EditorSessionDto {
+  toSessionDto(
+    row: SessionRecord,
+    viewer: UserDto,
+    opts?: { browseRetentionDays?: number; browseExpiringWarningDays?: number },
+  ): EditorSessionDto {
     const isOwner = row.owner_user_id === viewer.id;
+    const isBrowse = row.kind === 'browse';
     const isFrozen = row.status === 'published' || row.status === 'merged';
     const staff = viewer.isAdmin || viewer.isStaffEditor === true;
+    let expiresAt: string | null = null;
+    let expiringInDays: number | null = null;
+    if (isBrowse) {
+      const retentionDays = opts?.browseRetentionDays ?? 30;
+      const warningDays = opts?.browseExpiringWarningDays ?? 10;
+      const lastActiveMs = new Date(row.last_active_at).getTime();
+      if (Number.isFinite(lastActiveMs)) {
+        const expiresMs = lastActiveMs + retentionDays * 86_400_000;
+        expiresAt = new Date(expiresMs).toISOString();
+        const remainingDays = Math.ceil((expiresMs - this.clock.now()) / 86_400_000);
+        if (remainingDays <= warningDays) {
+          expiringInDays = Math.max(1, remainingDays);
+        }
+      }
+    }
     return {
       id: row.id,
       title: row.title,
@@ -1543,10 +1621,15 @@ export class ControlPlaneDb {
       ownerEmail: row.owner_email ?? '',
       ownerPicture: row.owner_picture ?? null,
       isOwner,
-      canEdit: canSteerSession(row, viewer) && !isFrozen,
-      canPublish: canPublishSession(row, viewer) && !isFrozen,
-      canTakeOver: staff && !isOwner && !isFrozen,
-      canReviewEmails: canSteerSession(row, viewer),
+      canEdit: !isBrowse && canSteerSession(row, viewer) && !isFrozen,
+      canChat: isBrowse ? isOwner && !isFrozen : canSteerSession(row, viewer) && !isFrozen,
+      canPublish: !isBrowse && canPublishSession(row, viewer) && !isFrozen,
+      canTakeOver: !isBrowse && staff && !isOwner && !isFrozen,
+      canReviewEmails: !isBrowse && canSteerSession(row, viewer),
+      hasMessages: isBrowse ? Boolean(row.has_messages) : true,
+      lastSummary: row.last_summary ?? null,
+      expiresAt,
+      expiringInDays,
       originalOwnerUserId: row.original_owner_user_id ?? null,
       originalOwnerName: row.original_owner_name ?? null,
       requestedByEmail: row.requested_by_email ?? null,

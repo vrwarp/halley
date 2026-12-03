@@ -275,6 +275,7 @@ export function createProcessManager(ctx: SupervisorContext) {
     editorName: string;
     editorEmail: string;
     readOnly: boolean;
+    browseOnly?: boolean;
     isWarmStandby: boolean;
     /** Filled with runnerSpawn / runnerHttp / astroReady / piReady (ms). */
     phasesMs?: Record<string, number>;
@@ -325,6 +326,7 @@ export function createProcessManager(ctx: SupervisorContext) {
         HALLEY_EDITOR_NAME: params.editorName,
         HALLEY_EDITOR_EMAIL: params.editorEmail,
         HALLEY_READ_ONLY: params.readOnly ? 'true' : 'false',
+        HALLEY_BROWSE_ONLY: params.browseOnly ? 'true' : 'false',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

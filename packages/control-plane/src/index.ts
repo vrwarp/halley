@@ -76,7 +76,10 @@ export function createControlPlane(
   });
 
   const enrichSessionDto = (s: import('./db.js').SessionRecord, user: UserDto) => ({
-    ...db.toSessionDto(s, user),
+    ...db.toSessionDto(s, user, {
+      browseRetentionDays: config.browseRetentionDays,
+      browseExpiringWarningDays: config.browseExpiringWarningDays,
+    }),
     liveSiteUrl: resolveLiveSiteUrl(config),
     astroReady: driver.isSessionAstroReady
       ? driver.isSessionAstroReady(s.id)
@@ -214,8 +217,11 @@ export function createControlPlane(
 
   const requireSessionEdit = async (c: import('hono').Context<Env>) => {
     const user = c.get('user');
-    const s = db.getSession(c.req.param('id')!);
+    const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return { error: 'Not found', status: 404 as const };
+    if (s.kind === 'browse') {
+      return { error: 'Browse & Ask session is read-only. Start an edit first.', status: 403 as const };
+    }
     if (!canSteerSession(s, user)) {
       return { error: 'Read-only: only the owner or a staff editor can edit this session', status: 403 as const };
     }
@@ -321,6 +327,7 @@ export function createControlPlane(
     screenshotService,
     email,
     handleWsUpgrade,
+    hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
     drainInFlight,
   };
@@ -366,6 +373,7 @@ if (isMain) {
   fatalDb = cp.db;
   const stopReaper = startSessionReaper(config, cp.db, cp.driver, {
     clock,
+    hasActiveConnections: cp.hasActiveConnections,
     extraPasses: [{ name: 'manual-merge reconcile', run: () => cp.publishService.reconcileManualMerges() }],
   });
   void fs

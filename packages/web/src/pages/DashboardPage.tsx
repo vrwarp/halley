@@ -1,5 +1,6 @@
 import type { EditorSessionDto, LiveHistoryEntryDto, SpendStatusDto, UserDto } from '@halley/shared';
 import {
+  ArrowRight,
   CheckCircle2,
   Copy,
   Eye,
@@ -19,6 +20,7 @@ import { AccountMenu } from '../components/AccountMenu.js';
 import { BranchOffModal } from '../components/BranchOffModal.js';
 import { HalleyLogo } from '../components/HalleyLogo.js';
 import { InstallAppBanner } from '../components/InstallAppBanner.js';
+import { PromoteToEditModal } from '../components/PromoteToEditModal.js';
 import { SessionLink } from '../components/SessionLink.js';
 import { useBackDismiss } from '../lib/app-history.js';
 import type { DashboardTab } from '../lib/app-route.js';
@@ -121,6 +123,10 @@ export function DashboardPage({
 }: Props) {
   const [title, setTitle] = useState('');
   const [creating, setCreating] = useState(false);
+  const [startingBrowse, setStartingBrowse] = useState(false);
+  const [promoteTarget, setPromoteTarget] = useState<EditorSessionDto | null>(null);
+  const [promoting, setPromoting] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
   const [history, setHistory] = useState<LiveHistoryEntryDto[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [undoTarget, setUndoTarget] = useState<LiveHistoryEntryDto | null>(null);
@@ -145,8 +151,9 @@ export function DashboardPage({
   });
 
   const isFinished = (s: EditorSessionDto) => s.status === 'published' || s.status === 'merged';
-  const myDrafts = sessions.filter((s) => s.isOwner && !isFinished(s));
-  const teamDrafts = sessions.filter((s) => !s.isOwner && !isFinished(s));
+  const myDrafts = sessions.filter((s) => s.kind !== 'browse' && s.isOwner && !isFinished(s));
+  const teamDrafts = sessions.filter((s) => s.kind !== 'browse' && !s.isOwner && !isFinished(s));
+  const myBrowseChats = sessions.filter((s) => s.kind === 'browse' && s.isOwner && s.hasMessages !== false);
 
   const loadHistory = async () => {
     setLoadingHistory(true);
@@ -169,11 +176,38 @@ export function DashboardPage({
     if (!title.trim() || creating) return;
     setCreating(true);
     try {
-      const { session } = await api.createSession(title.trim());
+      const { session } = await api.createSession(title.trim(), 'edit');
       setTitle('');
       onOpenSession(session.id);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleStartBrowse = async () => {
+    if (startingBrowse) return;
+    setStartingBrowse(true);
+    try {
+      const { session } = await api.createSession(undefined, 'browse');
+      onOpenSession(session.id);
+    } finally {
+      setStartingBrowse(false);
+    }
+  };
+
+  const handleConfirmPromote = async (newTitle: string) => {
+    if (!promoteTarget || promoting) return;
+    setPromoting(true);
+    setPromoteError(null);
+    try {
+      const { session } = await api.promoteSession(promoteTarget.id, { title: newTitle });
+      setPromoteTarget(null);
+      await onRefresh();
+      onOpenSession(session.id);
+    } catch (err) {
+      setPromoteError(err instanceof Error ? err.message : 'Could not start editing');
+    } finally {
+      setPromoting(false);
     }
   };
 
@@ -294,35 +328,64 @@ export function DashboardPage({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
-        <section className="rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs sm:p-6">
-          <h2 className="text-lg font-semibold text-stone-900">Start a new website edit</h2>
-          <p className="mt-1 text-sm text-stone-500">
-            Every edit gets its own private live preview. Publish whenever you&apos;re ready.
-          </p>
-          <form onSubmit={handleCreate} className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder='e.g. "Update Easter service times" or "Add Fall Retreat page"'
-              className="flex-1 rounded-xl border border-stone-300 bg-[#FAF9F7] px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-600 focus:bg-white focus:outline-none"
-            />
+        <section className="grid overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white shadow-xs divide-y divide-[#E7E5E4] md:grid-cols-12 md:divide-x md:divide-y-0">
+          <div className="flex flex-col justify-between gap-4 bg-[#FDFCFA] p-4 sm:p-6 md:col-span-5">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-stone-100 text-stone-700">
+                  <Eye className="h-3.5 w-3.5" />
+                </span>
+                <h2 className="text-base font-semibold text-stone-900">Browse &amp; Ask</h2>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-stone-600 sm:text-sm">
+                Explore the live site and ask Halley questions — check service times, audit pages, or plan changes
+                without starting a draft.
+              </p>
+            </div>
             <button
-              type="submit"
-              disabled={!title.trim() || creating}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
+              type="button"
+              disabled={startingBrowse}
+              onClick={() => void handleStartBrowse()}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-stone-400 hover:bg-stone-50 disabled:opacity-50"
             >
-              <Plus className="h-4 w-4" />
-              {creating ? 'Starting…' : 'New edit'}
+              {startingBrowse ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              <span>{startingBrowse ? 'Opening…' : 'Browse & Ask'}</span>
+              {!startingBrowse && <ArrowRight className="h-4 w-4 text-stone-400" />}
             </button>
-          </form>
+          </div>
+
+          <div className="flex flex-col justify-between gap-4 p-4 sm:p-6 md:col-span-7">
+            <div>
+              <h2 className="text-base font-semibold text-stone-900">Start a new website edit</h2>
+              <p className="mt-2 text-xs leading-relaxed text-stone-500 sm:text-sm">
+                Every edit gets its own private live preview. Publish whenever you&apos;re ready.
+              </p>
+            </div>
+            <form onSubmit={handleCreate} className="flex flex-col gap-2.5 sm:flex-row">
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder='e.g. "Update Easter service times" or "Add Fall Retreat page"'
+                className="flex-1 rounded-xl border border-stone-300 bg-[#FAF9F7] px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-600 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!title.trim() || creating}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
+              >
+                <Plus className="h-4 w-4" />
+                {creating ? 'Starting…' : 'New edit'}
+              </button>
+            </form>
+          </div>
         </section>
         <div className="mt-6">
           <EmailDashboardCard user={user} onOpenSession={(id, opts) => onOpenSession(id, opts)} />
         </div>
 
-        {/* Q20: Split Dashboard into Active Drafts vs Published History */}
-        <div className="mt-6 flex items-center gap-1 border-b border-stone-200 sm:mt-8 sm:gap-2">
+        {/* Split Dashboard into Active Drafts, Private Browse & Ask Chats, and Published History */}
+        <div className="mt-6 flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-stone-200 sm:mt-8 sm:gap-2">
           <button
             type="button"
             onClick={() => onTabChange('drafts')}
@@ -333,6 +396,18 @@ export function DashboardPage({
             }`}
           >
             Active Drafts ({myDrafts.length + teamDrafts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange('chats')}
+            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
+              tab === 'chats'
+                ? 'border-stone-900 text-stone-900'
+                : 'border-transparent text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            Browse &amp; Ask ({myBrowseChats.length})
           </button>
           <button
             type="button"
@@ -351,7 +426,108 @@ export function DashboardPage({
           </button>
         </div>
 
-        {tab === 'drafts' ? (
+        {tab === 'chats' ? (
+          <section className="mt-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                Your Private Chats ({myBrowseChats.length})
+              </h2>
+              <span className="text-xs text-stone-500">
+                Only visible to you · Auto-expires after 30 days of inactivity
+              </span>
+            </div>
+            {myBrowseChats.length === 0 ? (
+              <p className="mt-3 text-sm text-stone-500">
+                No saved Browse &amp; Ask chats yet — click <strong>Browse &amp; Ask</strong> above to explore the
+                site and ask questions without starting an edit.
+              </p>
+            ) : (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {myBrowseChats.map((s) => {
+                  const expiringSoon = typeof s.expiringInDays === 'number';
+                  const urgent = expiringSoon && (s.expiringInDays ?? 99) <= 3;
+                  return (
+                    <div
+                      key={s.id}
+                      className={`group flex flex-col justify-between gap-3 rounded-xl border bg-white p-4 transition hover:shadow-xs ${
+                        urgent
+                          ? 'border-red-200 hover:border-red-300'
+                          : expiringSoon
+                            ? 'border-amber-200 hover:border-amber-300'
+                            : 'border-[#E7E5E4] hover:border-stone-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <SessionLink
+                            sessionId={s.id}
+                            onOpen={() => onOpenSession(s.id)}
+                            className="block flex-1 text-left"
+                          >
+                            <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">{s.title}</h3>
+                          </SessionLink>
+                          {expiringSoon ? (
+                            <span
+                              className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                                urgent
+                                  ? 'border-red-200 bg-red-50 text-red-700'
+                                  : 'border-amber-200 bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              Expiring soon · {s.expiringInDays}d left
+                            </span>
+                          ) : (
+                            <span className="shrink-0 text-xs text-stone-400">
+                              {new Date(s.lastActiveAt).toLocaleDateString()}
+                            </span>
+                          )}
+                        </div>
+                        {s.lastSummary && (
+                          <p className="mt-1 line-clamp-1 text-xs text-stone-600">{s.lastSummary}</p>
+                        )}
+                        <p className="mt-1 text-xs text-stone-400">
+                          {expiringSoon
+                            ? `Last active ${new Date(s.lastActiveAt).toLocaleDateString()} · Open to reset 30-day timer`
+                            : `Private chat · Last active ${new Date(s.lastActiveAt).toLocaleString()}`}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onOpenSession(s.id)}
+                            className="rounded-lg bg-stone-100 px-2.5 py-1 font-medium text-stone-800 transition hover:bg-stone-200"
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPromoteError(null);
+                              setPromoteTarget(s);
+                            }}
+                            className="rounded-lg border border-stone-300 px-2.5 py-1 font-medium text-stone-800 transition hover:bg-stone-50"
+                          >
+                            Start editing
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(s)}
+                          title="Delete chat"
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-stone-400 transition hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : tab === 'drafts' ? (
           <>
             <section className="mt-6">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
@@ -682,6 +858,22 @@ export function DashboardPage({
           onConfirm={() => void handleConfirmBranchOff()}
         />
       )}
+
+      <PromoteToEditModal
+        open={Boolean(promoteTarget)}
+        initialTitle={
+          promoteTarget && promoteTarget.title !== 'Browse & Ask' ? promoteTarget.title : ''
+        }
+        busy={promoting}
+        error={promoteError}
+        onCancel={() => {
+          if (!promoting) {
+            setPromoteTarget(null);
+            setPromoteError(null);
+          }
+        }}
+        onConfirm={handleConfirmPromote}
+      />
     </div>
   );
 }

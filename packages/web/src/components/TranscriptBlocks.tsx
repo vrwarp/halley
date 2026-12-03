@@ -1,7 +1,8 @@
-import type { PageRequestMetadata, PageVisibility, TranscriptEntryDto } from '@halley/shared';
+import type { EditProposalMetadata, PageRequestMetadata, PageVisibility, TranscriptEntryDto } from '@halley/shared';
 import { AlertCircle, Check, ChevronDown } from 'lucide-react';
 import { memo } from 'react';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
+import { EditProposalCard } from './EditProposalCard.js';
 import { UserMessageBadges } from './UserMessageBadges.js';
 import { NewPageCard } from './NewPageCard.js';
 import { UserMessageAttachments, type LightboxImageTarget } from './UserMessageAttachments.js';
@@ -20,7 +21,7 @@ export function groupTranscriptEntries(
   const blocks: TranscriptDisplayBlock[] = [];
   for (const entry of entries) {
     const isStep =
-      (entry.role === 'tool' && !entry.pageRequest) ||
+      (entry.role === 'tool' && !entry.pageRequest && !entry.editProposal) ||
       (entry.role === 'assistant' && Boolean(entry.isIntermediate));
     if (isStep) {
       const prev = blocks[blocks.length - 1];
@@ -209,6 +210,7 @@ interface DesktopTranscriptBlocksProps {
   knownRoutes: Set<string>;
   persona: 'non-technical' | 'developer';
   canEdit: boolean;
+  isBrowseOnly?: boolean;
   spendCapped: boolean;
   astroBase: string;
   onNavigateRoute: (route: string) => void;
@@ -216,6 +218,7 @@ interface DesktopTranscriptBlocksProps {
   onOpenImage: (target: LightboxImageTarget) => void;
   onRetry: (pageRequestId: string) => Promise<void>;
   onDelete: (route: string) => Promise<void>;
+  onStartEditingFromProposal?: (proposal: EditProposalMetadata) => void;
 }
 
 /**
@@ -231,6 +234,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
   knownRoutes,
   persona,
   canEdit,
+  isBrowseOnly = false,
   spendCapped,
   astroBase,
   sessionId,
@@ -238,6 +242,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
   onNavigateRoute,
   onRetry,
   onDelete,
+  onStartEditingFromProposal,
 }: DesktopTranscriptBlocksProps) {
   return (
     <>
@@ -347,6 +352,16 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
         }
 
         if (entry.role === 'tool') {
+          if (entry.editProposal) {
+            return (
+              <EditProposalCard
+                key={entry.id}
+                proposal={entry.editProposal}
+                isBrowseOnly={isBrowseOnly}
+                onStartEditing={onStartEditingFromProposal}
+              />
+            );
+          }
           if (entry.pageRequest) {
             const livePr = pageRequestsMap[entry.pageRequest.pageRequestId] ?? entry.pageRequest;
             return (
@@ -439,6 +454,8 @@ export function friendlyToolLabel(name?: string): string {
       return 'Inspected page layout';
     case 'run_checks':
       return 'Checked site health';
+    case 'propose_edit':
+      return 'Prepared edit plan';
     default:
       return name || 'Step';
   }

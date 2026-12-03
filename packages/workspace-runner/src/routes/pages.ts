@@ -22,7 +22,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/pages', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     try {
       const body = (await c.req.json()) as Record<string, unknown>;
@@ -71,7 +71,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/pages/:pageRequestId/retry', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     const id = c.req.param('pageRequestId')!;
     const body = (await readJsonBodyOrEmpty(c)) as {
@@ -98,7 +98,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.delete('/internal/pages', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     const route =
       c.req.query('route') ||
@@ -117,7 +117,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/pages/visibility', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     const body = (await c.req.json()) as {
       route: string;
@@ -172,7 +172,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/pages/rename', async (c) => {
-    if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelSpeculativeVerify();
     const body = (await c.req.json()) as {
       fromRoute: string;
