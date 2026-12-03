@@ -16,8 +16,18 @@ export interface PromoteToEditModalProps {
   onConfirm: (title: string) => void | Promise<void>;
 }
 
-export function PromoteToEditModal({
-  open,
+export function PromoteToEditModal(props: PromoteToEditModalProps) {
+  const { open, busy = false, onCancel } = props;
+
+  useBackDismiss(open && 'promote-to-edit', () => {
+    if (!busy) onCancel();
+  });
+
+  if (!open) return null;
+  return <PromoteToEditModalDialog key={props.initialTitle} {...props} />;
+}
+
+function PromoteToEditModalDialog({
   initialTitle,
   contextMessage,
   isApply = false,
@@ -29,22 +39,15 @@ export function PromoteToEditModal({
   const [title, setTitle] = useState(initialTitle);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useBackDismiss(open && 'promote-to-edit', () => {
-    if (!busy) onCancel();
-  });
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   useEffect(() => {
-    if (open) {
-      setTitle(initialTitle);
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      });
-    }
-  }, [open, initialTitle]);
-
-  useEffect(() => {
-    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) {
         e.preventDefault();
@@ -53,9 +56,7 @@ export function PromoteToEditModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, onCancel]);
-
-  if (!open) return null;
+  }, [busy, onCancel]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
