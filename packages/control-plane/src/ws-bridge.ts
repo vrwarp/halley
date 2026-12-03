@@ -196,8 +196,8 @@ export function register(
             if (parsed?.type === 'submit_input') {
               db.markSessionHasMessages(sessionId);
             }
-          } catch {
-            // Non-JSON frame will be rejected by runner
+          } catch (err) {
+            ignore(err, 'non-JSON browser WS frame; runner will validate');
           }
         }
         if (runnerWs && runnerWs.readyState === WebSocket.OPEN) {
