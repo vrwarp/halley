@@ -540,7 +540,7 @@ describe('history: links, sign-in and bad deep links', () => {
     const { page, close } = await open();
     try {
       await page.goto(`${APP}/?session=nope`);
-      await page.getByText("Couldn't load this workspace").waitFor();
+      await page.getByText("This draft isn't available").waitFor();
       expect(await page.getByText(/Retrying automatically/).count()).toBe(0);
       await button(page, 'Back to dashboard').click();
       expect(await where(page)).toBe('dashboard');
