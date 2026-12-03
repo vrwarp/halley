@@ -1787,6 +1787,7 @@ export class PublishService {
       this.db.deletePublishRun(sessionId);
       this.db.setSessionStatus(sessionId, 'published', {
         publish_state: 'published',
+        proposal_status: 'none',
         archived_at: new Date(this.clock.now()).toISOString(),
       });
     });

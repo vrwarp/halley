@@ -189,6 +189,20 @@ export const api = {
     apiFetch<{ ok: boolean }>(`/api/sessions/${id}/retry-deploy`, { method: 'POST' }),
   takeoverSession: (id: string) =>
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/takeover`, { method: 'POST' }),
+  submitProposal: (id: string, body: { title?: string; note?: string }) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/proposal/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  withdrawProposal: (id: string) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/proposal/withdraw`, { method: 'POST' }),
+  requestProposalChanges: (id: string, feedback: string) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/proposal/request-changes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ feedback }),
+    }),
   deleteSession: (id: string) =>
     apiFetch<{ ok: boolean }>(`/api/sessions/${id}`, { method: 'DELETE' }),
 
@@ -466,11 +480,11 @@ export const api = {
       }>;
       sessions: EditorSessionDto[];
     }>('/api/admin/overview'),
-  addAllowlist: (kind: 'email' | 'domain', value: string) =>
+  addAllowlist: (kind: 'email' | 'domain', value: string, role: 'contributor' | 'editor' = 'editor') =>
     apiFetch<{ entry: AllowlistEntryDto }>('/api/admin/allowlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, value }),
+      body: JSON.stringify({ kind, value, role }),
     }),
   removeAllowlist: (id: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/allowlist/${id}`, { method: 'DELETE' }),
@@ -617,6 +631,12 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isStaffEditor }),
+    }),
+  setUserRole: (userId: string, role: 'contributor' | 'editor') =>
+    apiFetch<{ ok: boolean; user: UserDto }>(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role }),
     }),
   adminAliases: () => apiFetch<{ aliases: Array<{ id: string; address: string; status: string; userId: string; userName: string }> }>('/api/admin/email/aliases'),
   adminAddAlias: (userId: string, address: string) =>

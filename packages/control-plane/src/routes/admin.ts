@@ -1,10 +1,10 @@
-import { AdminAllowlistCreateSchema, AdminGrantExtraSchema, AdminSpendCapSchema } from '@halley/shared';
+import { AdminAllowlistCreateSchema, AdminGrantExtraSchema, AdminSpendCapSchema, AdminUserRoleSchema } from '@halley/shared';
 import { readJsonObject } from '../http-body.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 
 /** Registers the admin (users, allowlist, spend caps, optimize advisor). */
 export function register(app: App, ctx: ControlPlaneContext) {
-  const { config, db, auth, driver, optimizeService } = ctx;
+  const { config, db, auth, driver, optimizeService, evictUserInaccessibleSockets } = ctx;
   // Admin routes
   app.get('/api/admin/overview', auth.requireAdmin, (c) => {
     return c.json({
@@ -23,7 +23,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Invalid allowlist entry' }, 400);
     }
-    const entry = db.addAllowlist(parsed.data.kind, parsed.data.value, c.get('user').email);
+    const entry = db.addAllowlist(parsed.data.kind, parsed.data.value, c.get('user').email, parsed.data.role ?? 'editor');
     return c.json({ entry }, 201);
   });
 
@@ -56,6 +56,21 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const body = (await c.req.json()) as { isAdmin: boolean };
     db.setUserAdmin(c.req.param('id')!, Boolean(body.isAdmin));
     return c.json({ ok: true });
+  });
+
+  app.post('/api/admin/users/:id/role', auth.requireAdmin, async (c) => {
+    const rawBody = await readJsonObject(c);
+    const parsed = AdminUserRoleSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid role' }, 400);
+    }
+    const targetId = c.req.param('id')!;
+    const result = db.setUserRole(targetId, parsed.data.role);
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.error === 'User not found' ? 404 : 400);
+    }
+    evictUserInaccessibleSockets(targetId);
+    return c.json({ ok: true, user: result.user });
   });
 
   app.post('/api/admin/sessions/:id/sleep', auth.requireAdmin, async (c) => {

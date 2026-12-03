@@ -478,6 +478,12 @@ export type HalleyRepoConfig = z.infer<typeof HalleyRepoConfigSchema>;
 export const AgentPersonaSchema = z.enum(['non-technical', 'developer']);
 export type AgentPersona = z.infer<typeof AgentPersonaSchema>;
 
+export const UserRoleSchema = z.enum(['contributor', 'editor']);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const ProposalStatusSchema = z.enum(['none', 'submitted', 'changes_requested']);
+export type ProposalStatus = z.infer<typeof ProposalStatusSchema>;
+
 export interface UserDto {
   id: string;
   email: string;
@@ -486,6 +492,8 @@ export interface UserDto {
   isAdmin: boolean;
   /** Staff editors (and every admin) can edit, publish or take over any session. */
   isStaffEditor: boolean;
+  /** Access level: 'contributor' can only propose changes and see own/published sessions; 'editor' can publish. */
+  role?: UserRole;
   persona: AgentPersona;
 }
 
@@ -507,13 +515,37 @@ export interface EditorSessionDto {
   canEdit: boolean;
   /** True if the viewer can send chat messages / attach context (true for browse owner and editable drafts). */
   canChat?: boolean;
-  /** Owner or staff editor (the original owner can edit after a takeover but not publish). */
+  /** Owner (if editor), reviewer on a submitted proposal, or staff editor/admin. Never true for contributors. */
   canPublish?: boolean;
+  /** Viewer can delete/discard this draft (own draft, or staff editor/admin). */
+  canDelete?: boolean;
   /** Viewer is a staff editor who is not the owner. */
   canTakeOver?: boolean;
   /** Who owned the session before a staff editor took it over. */
   originalOwnerUserId?: string | null;
   originalOwnerName?: string | null;
+  /** Who published this session (shown for attribution when a reviewer publishes a contributor's proposal). */
+  publishedByName?: string | null;
+  /** Proposal workflow status for contributor drafts. */
+  proposalStatus?: ProposalStatus;
+  /** Optional note written by the contributor when submitting for review. */
+  proposalNote?: string | null;
+  /** ISO timestamp when the proposal was last submitted for review. */
+  proposalSubmittedAt?: string | null;
+  /** Reviewer feedback note when changes were requested. */
+  proposalFeedback?: string | null;
+  /** Name of the reviewer who requested changes. */
+  proposalReviewedByName?: string | null;
+  /** ISO timestamp when changes were requested. */
+  proposalReviewedAt?: string | null;
+  /** True when the viewer can submit (or resubmit) this draft for review. */
+  canSubmitProposal?: boolean;
+  /** True when the viewer can withdraw this submitted proposal back to draft. */
+  canWithdrawProposal?: boolean;
+  /** True when the viewer (editor/staff/admin) can approve or request changes on this submitted proposal. */
+  canReviewProposal?: boolean;
+  /** True when the contributor's edits are paused while their proposal is pending review. */
+  lockedForReview?: boolean;
   /** Set when the session was started by an email request. */
   requestedByEmail?: string | null;
   /** Owner, original owner or staff editor (also on published sessions: adding starts a follow-up). */
@@ -578,6 +610,7 @@ export interface AllowlistEntryDto {
   id: string;
   kind: 'email' | 'domain';
   value: string;
+  role?: UserRole;
   addedBy: string | null;
   createdAt: string;
 }
@@ -824,6 +857,7 @@ export interface LiveHistoryEntryDto {
   shortSha: string;
   title: string;
   authorName: string;
+  publishedByName?: string | null;
   timestamp: string;
   prNumber?: number | null;
   prUrl?: string | null;
@@ -1280,6 +1314,20 @@ export const RevertSessionCreateSchema = z
 export const AdminAllowlistCreateSchema = z.object({
   kind: z.enum(['email', 'domain']),
   value: z.string().trim().min(2).max(320),
+  role: UserRoleSchema.optional(),
+});
+
+export const AdminUserRoleSchema = z.object({
+  role: UserRoleSchema,
+});
+
+export const ProposalSubmitRequestSchema = z.object({
+  title: z.string().trim().min(1).max(SESSION_TITLE_MAX_LENGTH).optional(),
+  note: z.string().trim().max(2000).optional(),
+});
+
+export const ProposalRequestChangesSchema = z.object({
+  feedback: z.string().trim().min(1, 'Please include a short note explaining what to update.').max(2000),
 });
 
 export const AdminSpendCapSchema = z.object({

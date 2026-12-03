@@ -197,8 +197,13 @@ const MAX_REQUEST_CHARS = 6_000;
 const MAX_SUMMARY_CHARS = 4_000;
 
 /** What the "Earlier edit" attachment carries: a published session's request, summary and pages. */
-export function earlierEdit(db: ControlPlaneDb, sessionId: string): EarlierEdit | null {
-  const s = db.getSession(sessionId);
+export function earlierEdit(
+  db: ControlPlaneDb,
+  sessionId: string,
+  viewer?: Pick<import('@halley/shared').UserDto, 'id'> &
+    Partial<Pick<import('@halley/shared').UserDto, 'isAdmin' | 'isStaffEditor' | 'role'>>,
+): EarlierEdit | null {
+  const s = viewer ? db.getVisibleSession(sessionId, viewer) : db.getSession(sessionId);
   if (!s || !isPublished(s)) return null;
   const doc = docFor(db, s);
   return {

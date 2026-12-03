@@ -4,7 +4,7 @@ import { Readable, type Duplex } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { Context } from 'hono';
 import type { AuthService } from '../auth/google.js';
-import { canSteerSession, canViewSession, type ControlPlaneDb } from '../db.js';
+import { canSteerSession, canViewSession, isProposalLockedForUser, type ControlPlaneDb } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
 
@@ -507,17 +507,19 @@ export function createPreviewProxy(
 
     const editorAction = isEditorRunnerEndpoint(effectivePathname);
 
-    // Block mutating inline edit endpoints if viewer is not owner/admin, session is browse-only, or published/merged
-    if (
-      c.req.method === 'POST' &&
-      editorAction &&
-      MUTATING_EDITOR_ENDPOINTS.has(editorAction) &&
-      (session.kind === 'browse' ||
+    // Block mutating inline edit endpoints if viewer is not owner/admin, session is browse-only, locked for review, or published/merged
+    if (c.req.method === 'POST' && editorAction && MUTATING_EDITOR_ENDPOINTS.has(editorAction)) {
+      if (isProposalLockedForUser(session, user)) {
+        return c.json({ error: 'Withdraw your proposal to make more edits.' }, 409);
+      }
+      if (
+        session.kind === 'browse' ||
         !canSteerSession(session, user) ||
         session.status === 'published' ||
-        session.status === 'merged')
-    ) {
-      return c.json({ error: 'Read-only preview' }, 403);
+        session.status === 'merged'
+      ) {
+        return c.json({ error: 'Read-only preview' }, 403);
+      }
     }
 
     // A cold workspace (e.g. a published/merged archive whose container was reaped, or an

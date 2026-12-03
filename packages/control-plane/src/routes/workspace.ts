@@ -1,6 +1,6 @@
 import { earlierEdit, earlierEditMarkdown } from '../session-search.js';
 import { SyncStartRequestSchema } from '@halley/shared';
-import { canChatSession, changedFilesPatch, extractChangedFilePaths } from '../db.js';
+import { canChatSession, changedFilesPatch, extractChangedFilePaths, isProposalLockedForUser } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
@@ -20,6 +20,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     broadcastToSession,
     convertAndBroadcastIfRevert,
     requireSessionEdit,
+    requireSessionPublishOrEdit,
     dismissedMergeReviews,
     recordDismissedMergeReview,
   } = ctx;
@@ -28,6 +29,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return { error: 'Not found', status: 404 as const };
+    if (isProposalLockedForUser(s, user)) {
+      return { error: 'Withdraw your proposal to make more edits.', status: 409 as const };
+    }
     if (!canChatSession(s, user)) {
       return { error: 'Read-only: you do not have permission to chat in this session', status: 403 as const };
     }
@@ -221,15 +225,18 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/verify', auth.requireAuth, async (c) => {
-    const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
-    if (s.kind === 'browse') return c.json({ error: 'Browse & Ask session is read-only' }, 403);
-    const ep = await driver.ensureRunning(s);
+    const check = await requireSessionPublishOrEdit(c);
+    if ('error' in check) return c.json({ error: check.error }, check.status);
+    const ep = await driver.ensureRunning(check.session);
     const res = await runnerFetch(`${ep.runnerUrl}/internal/verify`, {
       method: 'POST',
       signal: clock.timeoutSignal(180_000),
     });
-    return c.json(await res.json(), res.status as 200);
+    const data = (await res.json()) as { allPassed?: boolean; headSha?: string };
+    if (res.ok && data?.allPassed === true && typeof data?.headSha === 'string' && data.headSha) {
+      db.updateSession(check.session.id, { proposal_verified_sha: data.headSha });
+    }
+    return c.json(data, res.status as 200);
   });
 
   app.post('/api/sessions/:id/uploads', auth.requireAuth, async (c) => {
@@ -248,7 +255,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   // --- "Earlier edit": a published session attached to a message for context ---------------
   // Preview for the picker (any signed-in editor sees every session on the dashboard)
   app.get('/api/sessions/:id/earlier-edit', auth.requireAuth, (c) => {
-    const e = earlierEdit(db, c.req.param('id')!);
+    const e = earlierEdit(db, c.req.param('id')!, c.get('user'));
     if (!e) return c.json({ error: 'Only published edits can be attached' }, 404);
     return c.json({ earlierEdit: e });
   });
@@ -260,7 +267,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const body = (await readJsonObject(c)) as { sourceSessionId?: unknown };
     const sourceId = typeof body.sourceSessionId === 'string' ? body.sourceSessionId : '';
-    const e = earlierEdit(db, sourceId);
+    const e = earlierEdit(db, sourceId, check.user);
     if (!e) return c.json({ error: 'Only published edits can be attached' }, 404);
     const ep = await driver.ensureRunning(check.session);
     const form = new FormData();
@@ -364,14 +371,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/sync', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
-    if ('error' in check) return c.json({ error: check.error }, check.status);
     const rawBody = await readJsonObject(c);
     const parsed = SyncStartRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Invalid sync request' }, 400);
     }
     const body = parsed.data;
+    const check = body.kind === 'publish' ? await requireSessionPublishOrEdit(c) : await requireSessionEdit(c);
+    if ('error' in check) return c.json({ error: check.error }, check.status);
     const ep = await driver.ensureRunning(check.session);
     const ghToken = await github.getAccessToken().catch((err) => {
       ignore(err, 'sync: no GitHub access token', { sessionId: check.session.id }, 'debug');
@@ -463,7 +470,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/sync/choose', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = await requireSessionPublishOrEdit(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const body = await c.req.json();
     const ep = await driver.ensureRunning(check.session);
@@ -534,7 +541,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/sync/dismiss', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = await requireSessionPublishOrEdit(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const ep = await driver.ensureRunning(check.session);
     const res = await runnerFetch(`${ep.runnerUrl}/internal/sync/dismiss`, {
@@ -570,7 +577,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/sync/estimate-escalation', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = await requireSessionPublishOrEdit(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const body = (await readJsonObject(c)) as {
       recordIds?: string[];
@@ -604,7 +611,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/sync/escalate', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = await requireSessionPublishOrEdit(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const body = (await readJsonObject(c)) as {
       recordIds?: string[];
@@ -634,7 +641,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/sync/apply-advanced', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = await requireSessionPublishOrEdit(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const body = await c.req.json();
     const ep = await driver.ensureRunning(check.session);

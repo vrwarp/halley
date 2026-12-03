@@ -1,7 +1,7 @@
 import { type ChatServerMessage, type PublishProgressPayload } from '@halley/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { type TimerHandle } from './clock.js';
-import { canChatSession, canViewSession } from './db.js';
+import { canChatSession, canViewSession, isProposalLockedForUser } from './db.js';
 import { WorkspaceCrashLoopError } from './drivers/workspace-driver.js';
 import { ignore, logger } from './log.js';
 import { isAllowedWsOrigin } from './proxy/preview-proxy.js';
@@ -21,7 +21,7 @@ export function register(
   ctx: ControlPlaneContext,
   extra: Pick<ControlPlaneExtras, 'previewProxy' | 'resumePendingRevert'>,
 ) {
-  const { config, clock, nowIso, db, auth, driver, browserWsBySession } = ctx;
+  const { config, clock, nowIso, db, auth, driver, browserWsBySession, browserWsUserBySocket } = ctx;
   const { previewProxy, resumePendingRevert } = extra;
   const MAX_PENDING_WS_MESSAGES = 50;
   const WS_PING_INTERVAL_MS = 20_000;
@@ -84,6 +84,7 @@ export function register(
         browserWsBySession.set(sessionId, set);
       }
       set.add(browserWs);
+      browserWsUserBySocket.set(browserWs, user.id);
 
       let runnerWs: WebSocket | null = null;
       let browserClosed = false;
@@ -143,9 +144,10 @@ export function register(
         error: s.publish_error,
       });
 
-      // Push current spend, publish status, state sync, and boot progress immediately
+      // Push current spend, publish status, state sync, and boot progress immediately.
+      // Check spend against the acting user so a Contributor's spend cap never blocks a Reviewer in Browse & edit.
       const latestSession = db.getSession(sessionId) ?? session;
-      const spend = db.getSpendStatus(latestSession.owner_user_id);
+      const spend = db.getSpendStatus(user.id);
       const initialPublishPayload = buildPublishPayload(latestSession);
       const initialAstroReady = driver.isSessionAstroReady
         ? driver.isSessionAstroReady(sessionId)
@@ -175,7 +177,23 @@ export function register(
       });
       const onBrowserMessage = (data: import('ws').RawData) => {
         const curSession = db.getSession(sessionId) ?? latestSession;
-        const canChat = canChatSession(curSession, user);
+        const freshUser = db.getUserById(user.id) ?? user;
+        if (!canViewSession(curSession, freshUser)) {
+          browserWs.close(4403, 'Access changed');
+          return;
+        }
+        if (isProposalLockedForUser(curSession, freshUser)) {
+          if (browserWs.readyState === WebSocket.OPEN) {
+            browserWs.send(
+              JSON.stringify({
+                type: 'error',
+                message: 'Withdraw your proposal to make more edits.',
+              }),
+            );
+          }
+          return;
+        }
+        const canChat = canChatSession(curSession, freshUser);
         if (!canChat) {
           if (browserWs.readyState === WebSocket.OPEN) {
             browserWs.send(

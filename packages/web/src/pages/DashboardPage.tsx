@@ -1,7 +1,9 @@
 import type { EditorSessionDto, LiveHistoryEntryDto, SpendStatusDto, UserDto } from '@halley/shared';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Copy,
   Eye,
   GitBranch,
@@ -53,7 +55,7 @@ interface Props {
   onLogout: () => Promise<void>;
 }
 
-function statusBadge(s: EditorSessionDto) {
+function statusBadge(s: EditorSessionDto, isContributor = false) {
   if (s.status === 'published' || s.publishState === 'published') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200/70">
@@ -75,8 +77,8 @@ function statusBadge(s: EditorSessionDto) {
     s.publishState === 'failed_deploy'
   ) {
     return (
-      <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 border border-amber-200">
-        Needs attention
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 border border-amber-200">
+        <AlertTriangle className="h-3 w-3" /> Needs attention
       </span>
     );
   }
@@ -90,6 +92,20 @@ function statusBadge(s: EditorSessionDto) {
     return (
       <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 border border-amber-200">
         Publishing…
+      </span>
+    );
+  }
+  if (s.proposalStatus === 'submitted') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-800">
+        <Clock className="h-3 w-3" /> Pending review
+      </span>
+    );
+  }
+  if (s.proposalStatus === 'changes_requested') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+        <AlertTriangle className="h-3 w-3" /> Changes requested
       </span>
     );
   }
@@ -115,8 +131,8 @@ function statusBadge(s: EditorSessionDto) {
     );
   }
   return (
-    <span className="inline-flex items-center rounded-full bg-stone-900 px-2.5 py-0.5 text-xs font-medium text-white">
-      Editing
+    <span className="inline-flex items-center rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+      {isContributor ? 'Draft' : 'Editing'}
     </span>
   );
 }
@@ -163,9 +179,17 @@ export function DashboardPage({
     if (!branchingOff) setBranchTarget(null);
   });
 
+  const isContributor = !user.isAdmin && !user.isStaffEditor && user.role === 'contributor';
   const isFinished = (s: EditorSessionDto) => s.status === 'published' || s.status === 'merged';
+  const allSubmittedProposals = !isContributor
+    ? sessions.filter((s) => s.kind !== 'browse' && !isFinished(s) && s.proposalStatus === 'submitted')
+    : [];
   const allMyDrafts = sessions.filter((s) => s.kind !== 'browse' && s.isOwner && !isFinished(s));
-  const allTeamDrafts = sessions.filter((s) => s.kind !== 'browse' && !s.isOwner && !isFinished(s));
+  const allTeamDrafts = !isContributor
+    ? sessions.filter(
+        (s) => s.kind !== 'browse' && !s.isOwner && !isFinished(s) && s.proposalStatus !== 'submitted',
+      )
+    : [];
   const allMyBrowseChats = sessions.filter((s) => s.kind === 'browse' && s.isOwner && s.hasMessages !== false);
 
   // Filter: the server matches sessions by title, who asked, publish date, pages changed, Halley's
@@ -173,6 +197,7 @@ export function DashboardPage({
   // match on their title and author here.
   const [filter, setFilter] = useState('');
   const [matches, setMatches] = useState<Map<string, SessionSearchMatch | null> | null>(null);
+  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   useEffect(() => {
     const q = filter.trim();
     if (!q) {
@@ -194,6 +219,9 @@ export function DashboardPage({
     };
   }, [filter]);
   const filterWords = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const submittedProposals = matches
+    ? allSubmittedProposals.filter((s) => matches.has(s.id))
+    : allSubmittedProposals;
   const myDrafts = matches ? allMyDrafts.filter((s) => matches.has(s.id)) : allMyDrafts;
   const teamDrafts = matches ? allTeamDrafts.filter((s) => matches.has(s.id)) : allTeamDrafts;
   const myBrowseChats = matches
@@ -357,6 +385,11 @@ export function DashboardPage({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
+            {isContributor && (
+              <span className="hidden rounded-md bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700 sm:inline-flex">
+                Contributor · Propose only
+              </span>
+            )}
             <div className="hidden items-center gap-3 md:flex">
               <span className="text-xs text-stone-500 tabular-nums">
                 Daily AI budget{' '}
@@ -420,9 +453,13 @@ export function DashboardPage({
 
           <div className="flex flex-col justify-between gap-4 p-4 sm:p-6 md:col-span-7">
             <div>
-              <h2 className="text-base font-semibold text-stone-900">Start a new website edit</h2>
-              <p className="mt-2 text-xs leading-relaxed text-stone-500 sm:text-sm">
-                Every edit gets its own private live preview. Publish whenever you&apos;re ready.
+              <h2 className="text-base font-semibold text-stone-900">
+                {isContributor ? 'Propose a website change' : 'Start a new website edit'}
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-stone-600 sm:text-sm">
+                {isContributor
+                  ? "Every proposal gets its own private live preview. Submit it for an editor to review and publish when you're ready."
+                  : "Every edit gets its own private live preview. Publish whenever you're ready."}
               </p>
             </div>
             <form onSubmit={handleCreate} className="flex flex-col gap-2.5 sm:flex-row">
@@ -430,7 +467,11 @@ export function DashboardPage({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder='e.g. "Update Easter service times" or "Add Fall Retreat page"'
+                placeholder={
+                  isContributor
+                    ? 'e.g. "Update Youth Summer Camp dates"'
+                    : 'e.g. "Update Easter service times" or "Add Fall Retreat page"'
+                }
                 className="flex-1 rounded-xl border border-stone-300 bg-[#FAF9F7] px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-600 focus:bg-white focus:outline-none"
               />
               <button
@@ -439,7 +480,7 @@ export function DashboardPage({
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >
                 <Plus className="h-4 w-4" />
-                {creating ? 'Starting…' : 'New edit'}
+                {creating ? 'Starting…' : isContributor ? 'New proposal' : 'New edit'}
               </button>
             </form>
           </div>
@@ -455,30 +496,46 @@ export function DashboardPage({
 
         <div className="mt-6 sm:mt-8">
           <label className="relative block">
-            <span className="sr-only">Filter edits</span>
+            <span className="sr-only">{isContributor ? 'Filter proposals' : 'Filter edits'}</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
             <input
               type="search"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter by title, person, date, page or what was asked"
+              placeholder={
+                isContributor
+                  ? 'Filter your proposals or published history'
+                  : 'Filter by title, person, date, page or what was asked'
+              }
               className="w-full rounded-xl border border-[#E7E5E4] bg-white py-2.5 pl-9 pr-3 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-400 focus:outline-none"
             />
           </label>
         </div>
 
-        {/* Split Dashboard into Active Drafts, Private Browse & Ask Chats, and Published History */}
+        {/* Split Dashboard into Active Drafts / Your Proposals, Private Browse & Ask Chats, and Published History */}
         <div className="mt-3 flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-stone-200 sm:gap-2">
           <button
             type="button"
             onClick={() => onTabChange('drafts')}
-            className={`border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
+            className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
               tab === 'drafts'
                 ? 'border-stone-900 text-stone-900'
-                : 'border-transparent text-stone-500 hover:text-stone-800'
+                : 'border-transparent text-stone-600 hover:text-stone-900'
             }`}
           >
-            Active Drafts ({countOf(myDrafts.length + teamDrafts.length, allMyDrafts.length + allTeamDrafts.length)})
+            <span>
+              {isContributor ? 'Your Proposals' : 'Active Drafts'} (
+              {countOf(
+                submittedProposals.length + myDrafts.length + teamDrafts.length,
+                allSubmittedProposals.length + allMyDrafts.length + allTeamDrafts.length,
+              )}
+              )
+            </span>
+            {!isContributor && submittedProposals.length > 0 && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                {submittedProposals.length} to review
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -612,14 +669,93 @@ export function DashboardPage({
           </section>
         ) : tab === 'drafts' ? (
           <>
-            <section className="mt-6">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-                Your Active Drafts ({myDrafts.length})
-              </h2>
+            {!isContributor && submittedProposals.length > 0 && (
+              <section className="mt-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-900">
+                    Proposals to Review ({submittedProposals.length})
+                  </h2>
+                  <span className="text-xs text-stone-600">
+                    Submitted by contributors for review &amp; publishing
+                  </span>
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {submittedProposals.map((s) => (
+                    <div
+                      key={s.id}
+                      className="group flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-white p-4 transition hover:border-stone-300 hover:shadow-xs"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <SessionLink
+                            sessionId={s.id}
+                            onOpen={() => onOpenSession(s.id)}
+                            className="block flex-1 text-left"
+                          >
+                            <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">
+                              {s.title}
+                            </h3>
+                          </SessionLink>
+                          {statusBadge(s)}
+                        </div>
+                        {matchNote(s.id)}
+                        <p className="mt-1 text-xs text-stone-600">
+                          Proposed by <strong className="text-stone-800">{s.ownerName}</strong>
+                          {' · '}
+                          {s.changedFilesCount > 0
+                            ? `${s.changedFilesCount} page change${s.changedFilesCount === 1 ? '' : 's'}`
+                            : 'No changes yet'}
+                          {' · '}
+                          {new Date(s.proposalSubmittedAt ?? s.lastActiveAt).toLocaleDateString()}
+                        </p>
+                        {s.proposalNote && (
+                          <p className="mt-3 border-l-2 border-stone-300 pl-3 text-xs text-stone-700">
+                            &ldquo;{s.proposalNote}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                      <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
+                        <SessionLink
+                          sessionId={s.id}
+                          onOpen={() => onOpenSession(s.id)}
+                          className="text-xs font-semibold text-stone-900 hover:text-amber-800"
+                        >
+                          Review proposal →
+                        </SessionLink>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className={submittedProposals.length > 0 ? 'mt-8' : 'mt-6'}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-600">
+                  {isContributor ? `Your Active Proposals (${myDrafts.length})` : `Your Active Drafts (${myDrafts.length})`}
+                </h2>
+                {isContributor && (
+                  <span className="text-xs text-stone-600">Drafts are private until submitted for review</span>
+                )}
+              </div>
               {myDrafts.length === 0 ? (
-                <p className="mt-3 text-sm text-stone-500">
-                  {matches ? 'No drafts of yours match.' : 'No active drafts — start a new edit above or continue from Published History.'}
-                </p>
+                isContributor && !matches ? (
+                  <div className="mt-4 rounded-xl border border-dashed border-stone-300 bg-stone-50/60 px-6 py-8 text-center">
+                    <p className="text-sm font-medium text-stone-800">No proposals yet</p>
+                    <p className="mt-1 text-xs text-stone-600">
+                      Describe a change above to start a private preview, or explore the site first with{' '}
+                      <strong>Browse &amp; Ask</strong>.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-stone-600">
+                    {matches
+                      ? isContributor
+                        ? 'No proposals of yours match.'
+                        : 'No drafts of yours match.'
+                      : 'No active drafts — start a new edit above or continue from Published History.'}
+                  </p>
+                )
               ) : (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {myDrafts.map((s) => (
@@ -627,66 +763,112 @@ export function DashboardPage({
                       key={s.id}
                       className="group flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-white p-4 transition hover:border-stone-300 hover:shadow-xs"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <SessionLink
-                          sessionId={s.id}
-                          onOpen={() => onOpenSession(s.id)}
-                          className="block text-left flex-1"
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">
-                              {s.title}
-                            </h3>
-                            {s.kind === 'continuation' && (
-                              <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-600">
-                                Continued
-                              </span>
-                            )}
-                            {s.kind === 'revert' && (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                                Undo draft
-                              </span>
-                            )}
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <SessionLink
+                            sessionId={s.id}
+                            onOpen={() => onOpenSession(s.id)}
+                            className="block text-left flex-1"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">
+                                {s.title}
+                              </h3>
+                              {s.kind === 'continuation' && (
+                                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-600">
+                                  Continued
+                                </span>
+                              )}
+                              {s.kind === 'revert' && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                  Undo draft
+                                </span>
+                              )}
+                            </div>
+                            {matchNote(s.id)}
+                            <p className="mt-1 text-xs text-stone-600">
+                              {s.changedFilesCount > 0
+                                ? `${s.changedFilesCount} page change${s.changedFilesCount === 1 ? '' : 's'}`
+                                : 'No changes yet'}
+                              {' · '}
+                              {s.proposalStatus === 'submitted' && s.proposalSubmittedAt
+                                ? `Submitted ${new Date(s.proposalSubmittedAt).toLocaleDateString()}`
+                                : new Date(s.lastActiveAt).toLocaleDateString()}
+                            </p>
+                          </SessionLink>
+                          {statusBadge(s, isContributor)}
+                        </div>
+                        {s.proposalStatus === 'changes_requested' && s.proposalFeedback && (
+                          <div className="mt-3 border-l-2 border-amber-400 pl-3 text-xs leading-relaxed text-stone-700">
+                            <span className="font-semibold text-stone-900">
+                              {s.proposalReviewedByName || 'Reviewer'}:
+                            </span>{' '}
+                            &ldquo;{s.proposalFeedback}&rdquo;
                           </div>
-                          {matchNote(s.id)}
-                          <p className="mt-1 text-xs text-stone-500">
-                            {s.changedFilesCount > 0
-                              ? `${s.changedFilesCount} page/file change${s.changedFilesCount === 1 ? '' : 's'}`
-                              : 'No changes yet'}
-                            {' · '}
-                            {new Date(s.lastActiveAt).toLocaleDateString()}
+                        )}
+                        {s.proposalStatus === 'submitted' && s.proposalNote && (
+                          <p className="mt-3 border-l-2 border-stone-300 pl-3 text-xs text-stone-600 italic">
+                            &ldquo;{s.proposalNote}&rdquo;
                           </p>
-                        </SessionLink>
-                        {statusBadge(s)}
+                        )}
                       </div>
 
                       <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
                         <SessionLink
                           sessionId={s.id}
                           onOpen={() => onOpenSession(s.id)}
-                          className="text-xs font-semibold text-stone-700 hover:text-amber-700"
+                          className={`text-xs font-semibold ${
+                            s.proposalStatus === 'changes_requested'
+                              ? 'text-amber-800 hover:text-amber-900'
+                              : 'text-stone-800 hover:text-amber-800'
+                          }`}
                         >
-                          Open editor →
+                          {s.proposalStatus === 'changes_requested'
+                            ? 'Revise & resubmit →'
+                            : s.proposalStatus === 'submitted'
+                              ? 'View proposal →'
+                              : 'Open editor →'}
                         </SessionLink>
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleBranchOff(s)}
-                            title="Branch off a copy of this draft"
-                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-1 text-[11px] font-medium text-stone-600 hover:bg-stone-50"
-                          >
-                            <GitBranch className="h-3 w-3" />
-                            Branch off
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(s)}
-                            title="Discard draft"
-                            aria-label="Discard draft"
-                            className="flex h-8 w-8 items-center justify-center rounded text-stone-400 hover:bg-stone-100 hover:text-red-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {s.canWithdrawProposal ? (
+                            <button
+                              type="button"
+                              disabled={withdrawingId === s.id}
+                              onClick={async () => {
+                                setWithdrawingId(s.id);
+                                try {
+                                  await api.withdrawProposal(s.id);
+                                  await onRefresh();
+                                } finally {
+                                  setWithdrawingId(null);
+                                }
+                              }}
+                              className="text-xs font-medium text-stone-600 hover:text-stone-900 disabled:opacity-40"
+                            >
+                              {withdrawingId === s.id ? 'Withdrawing…' : 'Withdraw to edit'}
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleBranchOff(s)}
+                                title="Branch off a copy of this draft"
+                                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-1 text-[11px] font-medium text-stone-600 hover:bg-stone-50"
+                              >
+                                <GitBranch className="h-3 w-3" />
+                                Branch off
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(s)}
+                                title={isContributor ? 'Discard proposal' : 'Discard draft'}
+                                aria-label={isContributor ? 'Discard proposal' : 'Discard draft'}
+                                className="flex h-8 w-8 items-center justify-center rounded text-stone-400 hover:bg-stone-100 hover:text-red-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -697,21 +879,28 @@ export function DashboardPage({
 
             {teamDrafts.length > 0 && (
               <section className="mt-8">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-600">
                   Team Drafts (Read-only)
                 </h2>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {teamDrafts.map((s) => (
                     <div
                       key={s.id}
-                      className="flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-white/70 p-4"
+                      className="flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-white/80 p-4"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <h3 className="font-semibold text-stone-900">{s.title}</h3>
                           {matchNote(s.id)}
-                          <p className="mt-1 text-xs text-stone-500">
-                            By {s.ownerName} · {new Date(s.lastActiveAt).toLocaleDateString()}
+                          <p className="mt-1 text-xs text-stone-600">
+                            {s.proposalStatus === 'changes_requested'
+                              ? `Waiting on ${s.ownerName} to revise`
+                              : `By ${s.ownerName}`}
+                            {s.changedFilesCount > 0
+                              ? ` · ${s.changedFilesCount} page change${s.changedFilesCount === 1 ? '' : 's'}`
+                              : ''}
+                            {' · '}
+                            {new Date(s.lastActiveAt).toLocaleDateString()}
                           </p>
                         </div>
                         {statusBadge(s)}
@@ -781,8 +970,13 @@ export function DashboardPage({
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-xs text-stone-500">
-                        {entry.authorName} · {new Date(entry.timestamp).toLocaleString()} ·{' '}
+                      <p className="mt-1 text-xs text-stone-600">
+                        {entry.authorName}
+                        {entry.publishedByName && entry.publishedByName !== entry.authorName
+                          ? ` · Published by ${entry.publishedByName}`
+                          : ''}
+                        {' · '}
+                        {new Date(entry.timestamp).toLocaleString()} ·{' '}
                         <span className="font-mono">{entry.shortSha}</span>
                         {entry.revertReason ? ` · Reason: ${entry.revertReason}` : ''}
                       </p>

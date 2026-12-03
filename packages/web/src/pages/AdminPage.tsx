@@ -34,6 +34,9 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
   const [users, setUsers] = useState<UserDto[]>([]);
   const [kind, setKind] = useState<'email' | 'domain'>('email');
   const [val, setVal] = useState('');
+  const [allowlistRole, setAllowlistRole] = useState<'editor' | 'contributor'>('editor');
+  const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
 
   const load = async () => {
     const data = await api.adminOverview();
@@ -48,6 +51,33 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
   useEffect(() => {
     void load();
   }, []);
+
+  const handleChangeAccessLevel = async (u: UserDto, next: 'contributor' | 'editor' | 'staff_editor') => {
+    setRoleBusyId(u.id);
+    setRoleError(null);
+    try {
+      if (next === 'contributor') {
+        await api.setUserRole(u.id, 'contributor');
+      } else if (next === 'editor') {
+        await api.setUserRole(u.id, 'editor');
+        if (u.isStaffEditor) await api.setStaffEditor(u.id, false);
+      } else {
+        await api.setUserRole(u.id, 'editor');
+        await api.setStaffEditor(u.id, true);
+      }
+      await load();
+    } catch (err) {
+      setRoleError(err instanceof Error ? err.message : 'Could not update access level');
+    } finally {
+      setRoleBusyId(null);
+    }
+  };
+
+  const userInitials = (name: string) => {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase();
+    return name.slice(0, 2).toUpperCase() || 'ED';
+  };
 
   return (
     <div className="min-h-screen bg-[#FAF9F7]">
@@ -75,16 +105,16 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
 
         {/* Allowlist */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
-          <h2 className="text-base font-semibold text-stone-900">Allowed Editors</h2>
-          <p className="mt-1 text-xs text-stone-500">
-            Anyone signing in with Google must match an allowed email or workspace domain.
+          <h2 className="text-base font-semibold text-stone-900">Allowed People &amp; Domains</h2>
+          <p className="mt-1 text-xs text-stone-600">
+            Anyone signing in with Google must match an allowed email or domain. Choose whether new sign-ins can publish or only propose changes.
           </p>
 
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               if (!val.trim()) return;
-              await api.addAllowlist(kind, val.trim());
+              await api.addAllowlist(kind, val.trim(), allowlistRole);
               setVal('');
               await load();
             }}
@@ -93,7 +123,8 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
             <select
               value={kind}
               onChange={(e) => setKind(e.target.value as 'email' | 'domain')}
-              className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm"
+              aria-label="Allowlist entry type"
+              className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800"
             >
               <option value="email">Email</option>
               <option value="domain">Google Domain</option>
@@ -103,8 +134,17 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
               value={val}
               onChange={(e) => setVal(e.target.value)}
               placeholder={kind === 'email' ? 'editor@thecrossing.website' : 'thecrossing.website'}
-              className="flex-1 min-w-[220px] rounded-xl border border-stone-300 bg-[#FAF9F7] px-3.5 py-2 text-sm outline-none focus:border-amber-600 focus:bg-white"
+              className="flex-1 min-w-[200px] rounded-xl border border-stone-300 bg-[#FAF9F7] px-3.5 py-2 text-sm outline-none focus:border-amber-600 focus:bg-white"
             />
+            <select
+              value={allowlistRole}
+              onChange={(e) => setAllowlistRole(e.target.value as 'editor' | 'contributor')}
+              aria-label="Default access level"
+              className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800"
+            >
+              <option value="editor">Editor · Can publish</option>
+              <option value="contributor">Contributor · Propose only</option>
+            </select>
             <button
               type="submit"
               className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800"
@@ -115,12 +155,21 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
 
           <div className="mt-4 divide-y divide-stone-100 rounded-xl border border-stone-200">
             {allowlist.map((entry) => (
-              <div key={entry.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
-                <div className="flex items-center gap-2.5">
+              <div key={entry.id} className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <span className="rounded bg-stone-100 px-2 py-0.5 text-[11px] font-medium uppercase text-stone-600">
                     {entry.kind}
                   </span>
                   <span className="font-medium text-stone-800">{entry.value}</span>
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      entry.role === 'contributor'
+                        ? 'border border-stone-200 bg-stone-50 text-stone-700'
+                        : 'bg-stone-100 text-stone-700'
+                    }`}
+                  >
+                    {entry.role === 'contributor' ? 'Contributor · Propose only' : 'Editor · Can publish'}
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -128,12 +177,89 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
                     await api.removeAllowlist(entry.id);
                     await load();
                   }}
+                  aria-label={`Remove ${entry.value}`}
                   className="rounded p-1 text-stone-400 hover:bg-stone-100 hover:text-red-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* Team Access Levels */}
+        <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
+          <h2 className="text-base font-semibold text-stone-900">Team Access Levels</h2>
+          <p className="mt-1 text-xs leading-relaxed text-stone-600">
+            <strong>Contributors</strong> can only see their own drafts and submit proposals for review.{' '}
+            <strong>Editors</strong> can publish their own edits and review submitted proposals.{' '}
+            <strong>Staff Editors</strong> can also edit or take over any team draft.{' '}
+            <strong>Admins</strong> have full access and manage team settings.
+          </p>
+          {roleError && (
+            <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
+              {roleError}
+            </p>
+          )}
+          <div className="mt-4 divide-y divide-stone-100 rounded-xl border border-stone-200">
+            {users.map((u) => {
+              const currentLevel: 'contributor' | 'editor' | 'staff_editor' = u.isStaffEditor
+                ? 'staff_editor'
+                : u.role === 'contributor'
+                  ? 'contributor'
+                  : 'editor';
+              const subtitle = u.isAdmin
+                ? 'Full access · Manages site & team settings'
+                : currentLevel === 'staff_editor'
+                  ? 'Can edit, take over, and publish any team draft'
+                  : currentLevel === 'contributor'
+                    ? "Proposes changes · Cannot publish or view others' unpublished drafts"
+                    : 'Can publish edits & review contributor proposals';
+              const avatarStyle = u.isAdmin
+                ? 'bg-stone-900 text-white'
+                : currentLevel === 'contributor'
+                  ? 'bg-stone-200 text-stone-700'
+                  : 'bg-amber-100 text-amber-900';
+              return (
+                <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarStyle}`}
+                    >
+                      {userInitials(u.name)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-medium text-stone-900 break-words">
+                        {u.name} <span className="text-xs font-normal text-stone-600">{u.email}</span>
+                      </p>
+                      <p className="text-[11px] text-stone-600">{subtitle}</p>
+                    </div>
+                  </div>
+                  {u.isAdmin ? (
+                    <span className="inline-flex shrink-0 items-center rounded-lg bg-stone-100 px-3 py-1.5 text-xs font-medium text-stone-700">
+                      Admin · Full access
+                    </span>
+                  ) : (
+                    <select
+                      aria-label={`Access level for ${u.name}`}
+                      value={currentLevel}
+                      disabled={roleBusyId === u.id}
+                      onChange={(e) =>
+                        void handleChangeAccessLevel(
+                          u,
+                          e.target.value as 'contributor' | 'editor' | 'staff_editor',
+                        )
+                      }
+                      className="shrink-0 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 disabled:opacity-50"
+                    >
+                      <option value="contributor">Contributor · Propose only</option>
+                      <option value="editor">Editor · Can publish</option>
+                      <option value="staff_editor">Staff Editor · All drafts</option>
+                    </select>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
 
