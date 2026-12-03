@@ -703,8 +703,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
             );
           }
         }
-      } catch {
-        // Runner unreachable (e.g., mock/offline driver); proceed without live HEAD check.
+      } catch (err) {
+        logger.debug('proposal/submit: runner unreachable for live HEAD verify check', {
+          sessionId: s.id,
+          err,
+        });
       }
     }
     const rawBody = await readJsonObject(c);
@@ -757,8 +760,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
             );
           }
         }
-      } catch {
-        // Runner unreachable or status endpoint absent; allow withdraw.
+      } catch (err) {
+        logger.debug('proposal/withdraw: runner status unreachable; allowing withdraw', {
+          sessionId: s.id,
+          err,
+        });
       }
     }
     db.updateSession(s.id, {
