@@ -177,6 +177,12 @@ and correlation ids (sign-in) and the time from the Diagnostics entry.
 
 ## Extras
 
+- **The one email per session quotes the email it answers** below the signature, the way mail
+  clients do ("On Tue, Dec 1, 2026 at 10:41 AM, Name <address> wrote:"), so a reply carries the
+  original with it, even when that reply starts a follow-up session after publishing. On a session's
+  first email turn, Halley's own earlier reply quoted in the email is given to the agent in full
+  (it was written in another session); a follow-up waits for the earlier session's summary to reach
+  the agent before its first prompt.
 - **The one email per session** has a plain-text and an HTML version. The HTML is built for Gmail
   and Outlook (classic, new and web): tables for layout, inline styles only, no `<style>` block, a
   fixed-width fallback for classic Outlook, buttons as table cells. Classic Outlook shows square

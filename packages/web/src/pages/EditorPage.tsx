@@ -54,6 +54,7 @@ import { ConflictCards } from '../components/ConflictCards.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
 import { DesktopComposer } from '../components/DesktopComposer.js';
 import { EditableSessionTitle } from '../components/EditableSessionTitle.js';
+import { EarlierEditPicker } from '../components/EarlierEditPicker.js';
 import { EmailReviewChip, EmailReviewModal } from '../components/EmailReview.js';
 import { ScheduleFollowUp } from '../components/ScheduleFollowUp.js';
 import {
@@ -145,6 +146,7 @@ export function EditorPage({
   const prevPreviewPausedRef = useRef(false);
   const [syncing, setSyncing] = useState(false);
   // Links in Halley's emails: `&review=1` opens the Review screen, `&takeover=1` highlights Take over
+  const [showEarlierEdit, setShowEarlierEdit] = useState(false);
   const [showEmailReview, setShowEmailReview] = useState(() => initialOpenEmailReview || new URLSearchParams(window.location.search).get('review') === '1');
   const [takeoverPrompt, setTakeoverPrompt] = useState(() => new URLSearchParams(window.location.search).get('takeover') === '1');
   const [syncToast, setSyncToast] = useState<string | null>(null);
@@ -1610,7 +1612,7 @@ export function EditorPage({
                     className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Retry deploy check
+                    {session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
                   </button>
                 )
               )}
@@ -2442,6 +2444,7 @@ export function EditorPage({
                   isPreviewPaused={isPreviewPaused}
                   markupActive={Boolean(markupFrame)}
                   showCapturePrimer={showCapturePrimer}
+                  onOpenEarlierEdit={() => setShowEarlierEdit(true)}
                   onOpenAddGooglePopover={() => {
                     setActiveGoogleKey(null);
                     setShowCapturePrimer(false);
@@ -2592,6 +2595,7 @@ export function EditorPage({
 
           <MobileChatCard
             open={mobileChatOpen}
+            onOpenEarlierEdit={() => setShowEarlierEdit(true)}
             emailReview={session.canReviewEmails ? { count: session.pendingEmailCount ?? 0, onOpen: () => setShowEmailReview(true) } : undefined}
             bubblePos={mobileBubblePos}
             canEdit={canChat}
@@ -3139,7 +3143,7 @@ export function EditorPage({
                   className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-amber-900"
                 >
                   <RefreshCw className="h-4 w-4" />
-                  Retry deploy check
+                  {session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
                 </button>
               )}
 
@@ -3335,6 +3339,13 @@ export function EditorPage({
         />
       )}
 
+      {showEarlierEdit && session && (
+        <EarlierEditPicker
+          sessionId={session.id}
+          onAttach={(att) => setAttachments((prev) => [...prev, att])}
+          onClose={() => setShowEarlierEdit(false)}
+        />
+      )}
       {showEmailReview && session && (
         <EmailReviewModal
           session={session}

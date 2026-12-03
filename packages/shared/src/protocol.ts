@@ -194,6 +194,8 @@ export const PublishProgressPayloadSchema = z.object({
   ciLogs: z.string().nullable().optional(),
   queuePosition: z.number().nullable().optional(),
   queueMessage: z.string().nullable().optional(),
+  /** What Halley is doing about a slow or stuck GitHub step (shown under the active step). */
+  stepNote: z.string().nullable().optional(),
 });
 export type PublishProgressPayload = z.infer<typeof PublishProgressPayloadSchema>;
 
@@ -539,6 +541,8 @@ export interface EditorSessionDto {
   prNumber: number | null;
   prUrl: string | null;
   liveSiteUrl?: string | null;
+  /** Retry deploy can ask GitHub to run the deploy again (HALLEY_ACTIONS_GITHUB_TOKEN is set). */
+  deployRerunAvailable?: boolean;
   mergedSha: string | null;
   mergedAt: string | null;
   archivedAt: string | null;

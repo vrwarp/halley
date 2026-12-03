@@ -65,13 +65,18 @@ describe('deploy workflow matching & deploy check reliability', () => {
 
   async function setupSession(
     githubApiBaseUrl: string,
-    opts?: { deployWorkflow?: string; poll?: Parameters<typeof PublishService['prototype']['retryDeployCheck']> },
+    opts?: {
+      deployWorkflow?: string;
+      poll?: Parameters<typeof PublishService['prototype']['retryDeployCheck']>;
+      useDefaultPollOptions?: boolean;
+    },
     pollOverrides?: {
       initialDelayMs?: number;
       pollIntervalMs?: number;
       timeoutMs?: number;
       runRegistrationGraceMs?: number;
       maxConsecutiveErrors?: number;
+      autoRetryDelaysMs?: number[];
     },
   ) {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-deploy-test-'));
@@ -130,18 +135,25 @@ describe('deploy workflow matching & deploy check reliability', () => {
       github,
       (_id, payload) => broadcasts.push(payload),
       undefined,
-      {
-        initialDelayMs: 0,
-        pollIntervalMs: 10,
-        timeoutMs: 3000,
-        runRegistrationGraceMs: 1000,
-        maxConsecutiveErrors: 3,
-        ...pollOverrides,
-      },
+      opts?.useDefaultPollOptions
+        ? pollOverrides
+        : {
+            initialDelayMs: 0,
+            pollIntervalMs: 10,
+            timeoutMs: 3000,
+            runRegistrationGraceMs: 1000,
+            maxConsecutiveErrors: 3,
+            autoRetryDelaysMs: [],
+            ...pollOverrides,
+          },
       { clock },
     );
+    // Cleanups run LIFO, so pushing shutdown after db cleanup aborts background timers before db.close()
+    cleanups.push(async () => {
+      publish.shutdown();
+    });
 
-    return { db, github, publish, session: db.getSession(session.id)!, broadcasts, stopped };
+    return { db, github, publish, session: db.getSession(session.id)!, broadcasts, stopped, clock };
   }
 
   it('matches deploy/pages workflows by default and honors explicit HALLEY_DEPLOY_WORKFLOW overrides', () => {
@@ -174,6 +186,10 @@ describe('deploy workflow matching & deploy check reliability', () => {
             ],
           }),
         );
+        return;
+      }
+      if (url.pathname.endsWith('/actions/runs') && url.searchParams.has('branch')) {
+        res.end(JSON.stringify({ workflow_runs: [] })); // later deploys that include the merge: none
         return;
       }
       if (url.pathname.endsWith('/actions/runs')) {
@@ -450,6 +466,156 @@ describe('deploy workflow matching & deploy check reliability', () => {
     expect(second.db.getSession(second.session.id)?.status).toBe('merged');
     expect(second.db.getSession(second.session.id)?.publish_state).toBe('failed_deploy');
     expect(second.db.getSession(second.session.id)?.publish_error).toContain('no live site deploy workflow run appeared');
+  });
+
+  it('waits past 45s for delayed GitHub Actions deploy registration and backs off polling while waiting', async () => {
+    let runPolls = 0;
+    let pollTimes: number[] = [];
+    let startTime = 0;
+    let clockRef: FakeClock | null = null;
+
+    const delayedMock = await startMockGitHub((_req, res, url) => {
+      if (url.pathname.endsWith('/actions/runs') && url.searchParams.has('branch')) {
+        res.end(JSON.stringify({ workflow_runs: [] })); // later deploys that include the merge: none
+        return;
+      }
+      if (url.pathname.endsWith('/actions/runs')) {
+        runPolls += 1;
+        const elapsed = (clockRef?.now() ?? 0) - startTime;
+        pollTimes.push(elapsed);
+        // Simulate a 90s GitHub Actions dispatch/indexing delay (well beyond the old 45s grace window)
+        if (elapsed < 90_000) {
+          res.writeHead(200);
+          res.end(JSON.stringify({ workflow_runs: [] }));
+          return;
+        }
+        res.writeHead(200);
+        res.end(
+          JSON.stringify({
+            workflow_runs: [
+              {
+                id: 9001,
+                name: 'Deploy to GitHub Pages',
+                path: '.github/workflows/deploy.yml',
+                event: 'push',
+                status: 'completed',
+                conclusion: 'success',
+                html_url: 'https://github.com/vrwarp/thecrossing.website/actions/runs/9001',
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (url.pathname.endsWith('/actions/workflows')) {
+        res.writeHead(200);
+        res.end(
+          JSON.stringify({
+            workflows: [
+              { id: 2, name: 'Deploy to GitHub Pages', path: '.github/workflows/deploy.yml', state: 'active' },
+            ],
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end(JSON.stringify({ message: 'Not found' }));
+    });
+    cleanups.push(() => delayedMock.close());
+
+    const ctx = await setupSession(delayedMock.url, { useDefaultPollOptions: true });
+    clockRef = ctx.clock;
+    startTime = ctx.clock.now();
+    await ctx.publish.retryDeployCheck(ctx.session);
+
+    expect(ctx.db.getSession(ctx.session.id)?.status).toBe('published');
+    expect(ctx.db.getSession(ctx.session.id)?.publish_state).toBe('published');
+    // Fast 2s polling for the first 30s (16 polls), then 5s backoff for the next 60s (12 polls) = ~28 polls
+    // instead of 46 polls without backoff.
+    expect(runPolls).toBeLessThan(35);
+    expect(pollTimes[pollTimes.length - 1]! - pollTimes[pollTimes.length - 2]!).toBe(5_000);
+  });
+
+  it('automatically retries failed deploy checks with 2m, 5m, 10m, 15m backoff and publishes once confirmed', async () => {
+    let clockRef: FakeClock | null = null;
+    let failedAt = 0;
+    const retryElapsedMs: number[] = [];
+
+    const delayedMock = await startMockGitHub((_req, res, url) => {
+      if (url.pathname.endsWith('/actions/runs') && url.searchParams.has('branch')) {
+        res.end(JSON.stringify({ workflow_runs: [] })); // later deploys that include the merge: none
+        return;
+      }
+      if (url.pathname.endsWith('/actions/runs')) {
+        if (failedAt > 0 && clockRef) {
+          const sinceFail = clockRef.now() - failedAt;
+          retryElapsedMs.push(sinceFail);
+          // Succeed on the 4th auto-retry (2m + 5m + 10m + 15m = 32m after initial failure)
+          if (retryElapsedMs.length >= 4) {
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                workflow_runs: [
+                  {
+                    id: 9002,
+                    name: 'Deploy to GitHub Pages',
+                    path: '.github/workflows/deploy.yml',
+                    event: 'push',
+                    status: 'completed',
+                    conclusion: 'success',
+                    html_url: 'https://github.com/vrwarp/thecrossing.website/actions/runs/9002',
+                  },
+                ],
+              }),
+            );
+            return;
+          }
+        }
+        res.writeHead(200);
+        res.end(JSON.stringify({ workflow_runs: [] }));
+        return;
+      }
+      if (url.pathname.endsWith('/actions/workflows')) {
+        res.writeHead(200);
+        res.end(
+          JSON.stringify({
+            workflows: [
+              { id: 2, name: 'Deploy to GitHub Pages', path: '.github/workflows/deploy.yml', state: 'active' },
+            ],
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end(JSON.stringify({ message: 'Not found' }));
+    });
+    cleanups.push(() => delayedMock.close());
+
+    // Use default autoRetryDelaysMs ([2m, 5m, 10m, 15m, then hourly]) with a short initial registration grace
+    const ctx = await setupSession(
+      delayedMock.url,
+      { useDefaultPollOptions: true },
+      { initialDelayMs: 0, pollIntervalMs: 10, runRegistrationGraceMs: 20, timeoutMs: 200 },
+    );
+    clockRef = ctx.clock;
+    await ctx.publish.retryDeployCheck(ctx.session);
+    failedAt = ctx.clock.now();
+    expect(ctx.db.getSession(ctx.session.id)?.publish_state).toBe('failed_deploy');
+
+    // Wait for background auto-retry loop (driven by FakeClock autoAdvance) to reach 'published'
+    const deadline = Date.now() + 5_000;
+    while (ctx.db.getSession(ctx.session.id)?.status !== 'published' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+
+    expect(ctx.db.getSession(ctx.session.id)?.status).toBe('published');
+    expect(ctx.db.getSession(ctx.session.id)?.publish_state).toBe('published');
+    expect(retryElapsedMs).toEqual([
+      2 * 60_000,
+      (2 + 5) * 60_000,
+      (2 + 5 + 10) * 60_000,
+      (2 + 5 + 10 + 15) * 60_000,
+    ]);
   });
 
   it('syncs main before running /internal/verify once and waits for PR check-runs to register before merging', async () => {

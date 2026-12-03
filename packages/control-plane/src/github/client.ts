@@ -145,6 +145,8 @@ export interface CheckStatusSummary {
   totalCount: number;
   failedSummary?: string;
   failedLogs?: string;
+  /** Highest check run id seen: runs GitHub creates after a re-run have higher ids. */
+  maxCheckRunId?: number;
 }
 
 export interface MainDeployStatusResult {
@@ -152,6 +154,39 @@ export interface MainDeployStatusResult {
   workflowName?: string;
   runUrl?: string;
   conclusion?: string | null;
+  /** The deploy run for this exact commit, when there is one. */
+  runId?: number;
+  /** Set when a later deploy of a commit that contains this one is what made (or is making) it live. */
+  coveredBySha?: string;
+}
+
+/** A pull-request workflow run (CI) for one commit. */
+export interface CiRunInfo {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  htmlUrl?: string;
+}
+
+/** Thrown when a re-run is requested but `HALLEY_ACTIONS_GITHUB_TOKEN` is not set. */
+export class ActionsTokenMissingError extends Error {
+  constructor() {
+    super('Re-running GitHub workflows is not enabled: set HALLEY_ACTIONS_GITHUB_TOKEN (a fine-grained token with only Actions read & write on this repository).');
+    this.name = 'ActionsTokenMissingError';
+  }
+}
+
+/** Run conclusions that mean GitHub (not the change) stopped the run. */
+const INFRA_CONCLUSIONS = new Set(['cancelled', 'timed_out', 'startup_failure', 'stale']);
+/** Steps that only set up the machine: a failure there is not about the change. */
+const SETUP_STEP_RE = /^(set up job|complete job|post |run actions\/checkout|checkout|run actions\/setup-node|set ?up node|setup node|use node|install dependencies|run npm ci|npm ci|run npm install|npm install|cache|run actions\/cache)/i;
+/** Log text GitHub or npm prints when the machine or network failed. */
+const INFRA_TEXT_RE = /runner has received a shutdown signal|lost communication with the server|the operation was canceled|no space left on device|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|npm (ERR!|error) (network|code E(CONNRESET|TIMEDOUT|AI_AGAIN|NOTFOUND))|50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)|internal server error/i;
+
+/** Text from failed checks that points at GitHub's machines or network rather than the change. */
+export function looksLikeInfraFailureText(text: string | undefined | null): boolean {
+  return Boolean(text && INFRA_TEXT_RE.test(text));
 }
 
 export class GitHubApiError extends Error {
@@ -577,7 +612,12 @@ export class GitHubService {
     };
   }
 
-  async checkCommitStatus(headSha: string): Promise<CheckStatusSummary> {
+  /**
+   * Combined CI result for a commit. `afterId` ignores check runs GitHub created before that id
+   * (ids only grow, unlike clocks that can disagree): after Halley asks GitHub to run CI again, the
+   * old failed runs must not decide the new attempt.
+   */
+  async checkCommitStatus(headSha: string, opts: { afterId?: number } = {}): Promise<CheckStatusSummary> {
     const { owner, repo } = this.ownerRepo;
     type CheckRunItem = {
       id: number;
@@ -626,11 +666,29 @@ export class GitHubService {
       latestByContext = new Map();
     }
 
+    // A re-run adds a new check run with the same name: only the newest per name counts
+    const newestByName = new Map<string, CheckRunItem>();
+    for (const r of allCheckRuns) {
+      const prev = newestByName.get(r.name);
+      if (!prev || r.id > prev.id) newestByName.set(r.name, r);
+    }
+    const maxCheckRunId = allCheckRuns.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0);
+    let checkRuns = [...newestByName.values()];
+    if (opts.afterId !== undefined) {
+      const afterId = opts.afterId;
+      checkRuns = checkRuns.filter((r) => r.id > afterId);
+      // Old statuses would decide the new attempt too; Actions-based CI reports check runs
+      latestByContext = new Map();
+    }
+    const deduped = checkRuns.length !== allCheckRuns.length;
+    allCheckRuns.length = 0;
+    allCheckRuns.push(...checkRuns);
+
     const statusEntries = [...latestByContext.entries()];
-    const totalCount = Math.max(reportedTotalRuns, allCheckRuns.length) + statusEntries.length;
+    const totalCount = (deduped ? allCheckRuns.length : Math.max(reportedTotalRuns, allCheckRuns.length)) + statusEntries.length;
 
     if (totalCount === 0) {
-      return { state: 'passed', totalCount: 0 };
+      return { state: 'passed', totalCount: 0, maxCheckRunId };
     }
 
     const failedRuns = allCheckRuns.filter(
@@ -659,12 +717,13 @@ export class GitHubService {
         totalCount,
         failedSummary: `GitHub checks failed: ${names}`,
         failedLogs: details || names,
+        maxCheckRunId,
       };
     }
 
     const pendingRuns = allCheckRuns.some((r) => r.status !== 'completed');
     const pendingStatuses = statusEntries.some(([, st]) => st.state === 'pending');
-    return { state: pendingRuns || pendingStatuses ? 'pending' : 'passed', totalCount };
+    return { state: pendingRuns || pendingStatuses ? 'pending' : 'passed', totalCount, maxCheckRunId };
   }
 
   /**
@@ -890,7 +949,228 @@ export class GitHubService {
     );
   }
 
+  /** Pull-request workflow runs (CI, not the deploy) for a commit: the newest run per workflow. */
+  async listCiRuns(headSha: string): Promise<CiRunInfo[]> {
+    const { owner, repo } = this.ownerRepo;
+    const data = await this.api<{
+      workflow_runs?: Array<{ id: number; name: string; path?: string; event?: string; status: string; conclusion: string | null; html_url?: string }>;
+    }>(`/repos/${owner}/${repo}/actions/runs?head_sha=${encodeURIComponent(headSha)}&per_page=30`);
+    const newest = new Map<string, CiRunInfo>();
+    for (const r of data.workflow_runs ?? []) {
+      if (r.event !== 'pull_request' && r.event !== 'pull_request_target') continue;
+      if (matchesDeployWorkflow(r, this.config.deployWorkflow)) continue;
+      const key = (r.path || r.name || String(r.id)).toLowerCase();
+      const prev = newest.get(key);
+      if (!prev || r.id > prev.id) {
+        newest.set(key, { id: r.id, name: r.name, status: r.status, conclusion: r.conclusion, ...(r.html_url ? { htmlUrl: r.html_url } : {}) });
+      }
+    }
+    return [...newest.values()];
+  }
+
+  /**
+   * Whether failed CI on this commit looks like GitHub's machines or network failed rather than the
+   * change: the run was cancelled, timed out or never started, a job died without a failing step,
+   * only setup steps (checkout, Node, npm ci) failed, or the check output has a known network or
+   * runner error. Conservative: anything it can't read counts as a real failure.
+   */
+  async isInfraCiFailure(headSha: string, failedText?: string): Promise<boolean> {
+    if (looksLikeInfraFailureText(failedText)) return true;
+    const { owner, repo } = this.ownerRepo;
+    const failed = (await this.listCiRuns(headSha)).filter(
+      (r) => r.status === 'completed' && r.conclusion && !['success', 'neutral', 'skipped'].includes(r.conclusion),
+    );
+    if (failed.length === 0) return false;
+    for (const run of failed) {
+      if (INFRA_CONCLUSIONS.has(run.conclusion ?? '')) continue;
+      const jobs = await this.api<{
+        jobs?: Array<{ name: string; conclusion: string | null; steps?: Array<{ name: string; conclusion: string | null }> }>;
+      }>(`/repos/${owner}/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
+      const failedJobs = (jobs.jobs ?? []).filter((j) => j.conclusion && !['success', 'neutral', 'skipped'].includes(j.conclusion));
+      if (failedJobs.length === 0) return false;
+      for (const job of failedJobs) {
+        if (INFRA_CONCLUSIONS.has(job.conclusion ?? '')) continue;
+        const failedSteps = (job.steps ?? []).filter((st) => st.conclusion === 'failure' || st.conclusion === 'timed_out' || st.conclusion === 'cancelled');
+        if (failedSteps.length === 0) continue; // the machine went away mid-job
+        if (failedSteps.every((st) => SETUP_STEP_RE.test(st.name.trim()))) continue;
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Closes and reopens a pull request. GitHub sends a fresh `pull_request` (reopened) event, so CI
+   * runs again on the same commit: the way to recover a run GitHub never started or lost. It needs
+   * only the Pull requests permission Halley already has. Closing also turns off GitHub auto-merge.
+   */
+  async reopenPr(prNumber: number): Promise<void> {
+    const { owner, repo } = this.ownerRepo;
+    const patch = (state: 'open' | 'closed') =>
+      this.api(`/repos/${owner}/${repo}/pulls/${prNumber}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state }),
+        retryable: true,
+      });
+    await patch('closed');
+    try {
+      await patch('open');
+    } catch (err) {
+      // Never leave the PR closed: one more attempt after the retry loop gave up
+      await this.sleepImpl(2_000);
+      await patch('open').catch(() => {
+        throw err;
+      });
+    }
+  }
+
+  private actionsToken(): string {
+    const token = this.config.actionsGithubToken;
+    if (!token) throw new ActionsTokenMissingError();
+    return token;
+  }
+
+  /**
+   * Re-runs the failed jobs of a workflow run with the narrow `HALLEY_ACTIONS_GITHUB_TOKEN`. Only
+   * called from an explicit person's action (Retry deploy, Try publishing again). The re-run keeps
+   * the run's event and commit, so a CI re-run still counts for the pull request.
+   */
+  async rerunFailedJobs(runId: number): Promise<void> {
+    const { owner, repo } = this.ownerRepo;
+    await this.api(`/repos/${owner}/${repo}/actions/runs/${runId}/rerun-failed-jobs`, { method: 'POST', token: this.actionsToken() });
+  }
+
+  /** Starts the deploy workflow on `ref` (narrow token; explicit action only). */
+  async dispatchDeployWorkflow(ref: string): Promise<void> {
+    const { owner, repo } = this.ownerRepo;
+    const token = this.actionsToken();
+    const data = await this.api<{ workflows?: Array<{ id: number; name: string; path: string; state: string }> }>(
+      `/repos/${owner}/${repo}/actions/workflows?per_page=50`,
+    );
+    const wf = (data.workflows ?? []).find((w) => w.state === 'active' && matchesDeployWorkflow(w, this.config.deployWorkflow));
+    if (!wf) throw new Error('No active deploy workflow was found to start.');
+    await this.api(`/repos/${owner}/${repo}/actions/workflows/${wf.id}/dispatches`, {
+      method: 'POST',
+      token,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref }),
+    });
+  }
+
+  /**
+   * Checks `HALLEY_ACTIONS_GITHUB_TOKEN` without starting anything: it must read this repository's
+   * workflow runs, and asking to re-run a run that doesn't exist must be refused as "not found"
+   * (allowed to re-run) rather than "forbidden" (no Actions write).
+   */
+  async testActionsToken(): Promise<{ ok: boolean; detail: string }> {
+    const { owner, repo } = this.ownerRepo;
+    let token: string;
+    try {
+      token = this.actionsToken();
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+    }
+    try {
+      await this.api(`/repos/${owner}/${repo}/actions/runs?per_page=1`, { token });
+    } catch (err) {
+      const status = err instanceof GitHubApiError ? err.status : 0;
+      return {
+        ok: false,
+        detail: status === 401 ? 'GitHub rejected the token (expired or revoked).' : `The token can't read this repository's GitHub Actions runs (${status || 'network error'}).`,
+      };
+    }
+    try {
+      await this.api(`/repos/${owner}/${repo}/actions/runs/1/rerun-failed-jobs`, { method: 'POST', token });
+      return { ok: true, detail: 'The token can re-run workflows.' };
+    } catch (err) {
+      const status = err instanceof GitHubApiError ? err.status : 0;
+      if (status === 404 || status === 422) return { ok: true, detail: 'The token can read and re-run this repository\'s workflows.' };
+      if (status === 403) return { ok: false, detail: 'The token can read workflow runs but not re-run them: give it Actions "Read and write".' };
+      return { ok: false, detail: `Could not confirm the token can re-run workflows (${status || 'network error'}).` };
+    }
+  }
+
+  private coveringLookAt = new Map<string, number>();
+
+  /** Immutable facts: whether `head` contains `base` (cached per pair). */
+  private containsCache = new Map<string, boolean>();
+
+  private async commitContains(head: string, base: string): Promise<boolean> {
+    if (head === base) return true;
+    const key = `${base}..${head}`;
+    const hit = this.containsCache.get(key);
+    if (hit !== undefined) return hit;
+    const { owner, repo } = this.ownerRepo;
+    const data = await this.api<{ status?: string }>(
+      `/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
+    );
+    const contains = data.status === 'ahead' || data.status === 'identical';
+    if (this.containsCache.size > 500) this.containsCache.clear();
+    this.containsCache.set(key, contains);
+    return contains;
+  }
+
+  /**
+   * A later deploy run of a commit that contains `mergeSha`. The deploy publishes the whole branch,
+   * so a later successful deploy also published this change: two publishes close together (GitHub
+   * cancels the older queued deploy), a deploy started by hand on the newest commit, or a lost run
+   * followed by the next edit's deploy.
+   */
+  private async findCoveringDeploy(mergeSha: string): Promise<MainDeployStatusResult | null> {
+    const { owner, repo } = this.ownerRepo;
+    const data = await this.api<{
+      workflow_runs?: Array<{ id: number; name: string; path?: string; event?: string; status: string; conclusion: string | null; html_url?: string; head_sha?: string }>;
+    }>(`/repos/${owner}/${repo}/actions/runs?branch=${encodeURIComponent(this.config.baseBranch)}&per_page=30`);
+    const runs = (data.workflow_runs ?? [])
+      .filter((r) => r.head_sha && r.head_sha !== mergeSha)
+      .filter((r) => !r.event || ['push', 'workflow_dispatch', 'dynamic'].includes(r.event))
+      .filter((r) => matchesDeployWorkflow(r, this.config.deployWorkflow))
+      .sort((a, b) => b.id - a.id);
+    let pending: MainDeployStatusResult | null = null;
+    const checked = new Set<string>();
+    for (const r of runs) {
+      if (checked.size >= 6 && !checked.has(r.head_sha!)) continue;
+      checked.add(r.head_sha!);
+      const ok = r.status === 'completed' && r.conclusion === 'success';
+      if (!ok && r.status === 'completed') continue;
+      let contains = false;
+      try {
+        contains = await this.commitContains(r.head_sha!, mergeSha);
+      } catch (err) {
+        ignore(err, 'github: compare for covering deploy failed', { mergeSha, head: r.head_sha }, 'debug');
+        continue;
+      }
+      if (!contains) continue;
+      const result: MainDeployStatusResult = {
+        state: ok ? 'deployed' : 'pending',
+        workflowName: r.name,
+        ...(r.html_url ? { runUrl: r.html_url } : {}),
+        ...(ok ? { conclusion: 'success' } : {}),
+        coveredBySha: r.head_sha!,
+      };
+      if (ok) return result;
+      pending ??= result;
+    }
+    return pending;
+  }
+
   async checkMainDeployStatus(mergeSha: string): Promise<MainDeployStatusResult> {
+    const exact = await this.checkExactDeployStatus(mergeSha);
+    if (exact.state !== 'waiting_for_run' && exact.state !== 'failed') return exact;
+    // At most every 20s per merge: the deploy wait polls every few seconds
+    const lastLook = this.coveringLookAt.get(mergeSha);
+    if (lastLook !== undefined && this.clock.now() - lastLook < 20_000) return exact;
+    this.coveringLookAt.set(mergeSha, this.clock.now());
+    if (this.coveringLookAt.size > 200) this.coveringLookAt.delete(this.coveringLookAt.keys().next().value!);
+    const covering = await this.findCoveringDeploy(mergeSha).catch((err) => {
+      ignore(err, 'github: looking for a later deploy failed', { mergeSha });
+      return null;
+    });
+    return covering ? { ...covering, ...(exact.runId ? { runId: exact.runId } : {}) } : exact;
+  }
+
+  private async checkExactDeployStatus(mergeSha: string): Promise<MainDeployStatusResult> {
     const { owner, repo } = this.ownerRepo;
     const runs = await this.api<{
       workflow_runs: Array<{
@@ -932,6 +1212,7 @@ export class GitHubService {
         state: 'pending',
         workflowName: pendingRun.name,
         runUrl: pendingRun.html_url,
+        runId: pendingRun.id,
       };
     }
 
@@ -941,6 +1222,7 @@ export class GitHubService {
         state: 'failed',
         workflowName: failedRun.name,
         runUrl: failedRun.html_url,
+        runId: failedRun.id,
         conclusion: failedRun.conclusion,
       };
     }
@@ -950,6 +1232,7 @@ export class GitHubService {
       state: 'deployed',
       workflowName: primary?.name,
       runUrl: primary?.html_url,
+      ...(primary ? { runId: primary.id } : {}),
       conclusion: 'success',
     };
   }

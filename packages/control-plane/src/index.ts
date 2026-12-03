@@ -81,6 +81,7 @@ export function createControlPlane(
       browseExpiringWarningDays: config.browseExpiringWarningDays,
     }),
     liveSiteUrl: resolveLiveSiteUrl(config),
+    deployRerunAvailable: Boolean(config.actionsGithubToken),
     astroReady: driver.isSessionAstroReady
       ? driver.isSessionAstroReady(s.id)
       : Boolean(s.astro_url && s.status === 'running'),

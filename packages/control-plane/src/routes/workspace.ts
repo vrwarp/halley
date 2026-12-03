@@ -1,3 +1,4 @@
+import { earlierEdit, earlierEditMarkdown } from '../session-search.js';
 import { SyncStartRequestSchema } from '@halley/shared';
 import { canChatSession, changedFilesPatch, extractChangedFilePaths } from '../db.js';
 import { readJsonObject } from '../http-body.js';
@@ -239,6 +240,35 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const res = await runnerFetch(`${ep.runnerUrl}/internal/uploads`, {
       method: 'POST',
       body: formData,
+      signal: clock.timeoutSignal(30_000),
+    });
+    return c.json(await res.json(), res.status as 200);
+  });
+
+  // --- "Earlier edit": a published session attached to a message for context ---------------
+  // Preview for the picker (any signed-in editor sees every session on the dashboard)
+  app.get('/api/sessions/:id/earlier-edit', auth.requireAuth, (c) => {
+    const e = earlierEdit(db, c.req.param('id')!);
+    if (!e) return c.json({ error: 'Only published edits can be attached' }, 404);
+    return c.json({ earlierEdit: e });
+  });
+
+  // Attach: the published session's request, summary and pages, staged in this session's workspace
+  // as a small Markdown file, so it travels with the message like any other attachment
+  app.post('/api/sessions/:id/earlier-edits', auth.requireAuth, async (c) => {
+    const check = await requireSessionEdit(c);
+    if ('error' in check) return c.json({ error: check.error }, check.status);
+    const body = (await readJsonObject(c)) as { sourceSessionId?: unknown };
+    const sourceId = typeof body.sourceSessionId === 'string' ? body.sourceSessionId : '';
+    const e = earlierEdit(db, sourceId);
+    if (!e) return c.json({ error: 'Only published edits can be attached' }, 404);
+    const ep = await driver.ensureRunning(check.session);
+    const form = new FormData();
+    const name = `Earlier edit - ${e.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'untitled'}.md`;
+    form.append('file', new Blob([earlierEditMarkdown(e)], { type: 'text/markdown' }), name);
+    const res = await runnerFetch(`${ep.runnerUrl}/internal/uploads/file`, {
+      method: 'POST',
+      body: form,
       signal: clock.timeoutSignal(30_000),
     });
     return c.json(await res.json(), res.status as 200);

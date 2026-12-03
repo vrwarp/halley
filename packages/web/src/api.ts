@@ -127,6 +127,18 @@ export const api = {
   listSessions: (signal?: AbortSignal) =>
     apiFetch<{ sessions: EditorSessionDto[]; spend: SpendStatusDto }>('/api/sessions', undefined, signal),
   listHistory: () => apiFetch<{ entries: LiveHistoryEntryDto[] }>('/api/history'),
+  /** A published edit's request, summary and pages, for the "Earlier edit" picker's preview. */
+  earlierEditPreview: (id: string) => apiFetch<{ earlierEdit: EarlierEditDto }>(`/api/sessions/${id}/earlier-edit`),
+  /** Attach a published edit to this session's next message (staged as a small Markdown file). */
+  attachEarlierEdit: (sessionId: string, sourceSessionId: string) =>
+    apiFetch<{ attachment: StagedAttachment }>(`/api/sessions/${sessionId}/earlier-edits`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceSessionId }),
+    }),
+  /** Edits matching every word of `q` (title, who asked, publish date, pages, summary, original request), newest first. */
+  searchSessions: (q: string, opts: { publishedOnly?: boolean } = {}) =>
+    apiFetch<{ results: SessionSearchResult[] }>(`/api/sessions/search?q=${encodeURIComponent(q)}${opts.publishedOnly ? '&published=1' : ''}`),
   createSession: (title?: string, kind: 'edit' | 'browse' = 'edit') =>
     apiFetch<{ session: EditorSessionDto }>('/api/sessions', {
       method: 'POST',
@@ -742,4 +754,29 @@ export interface SetupReportSummaryDto {
   outcome?: string;
   signedInAs?: string | null;
   steps?: Array<{ step: string; status: string; detail: string }>;
+}
+
+export interface SessionSearchMatch {
+  field: 'title' | 'who' | 'date' | 'pages' | 'summary' | 'request';
+  snippet: string;
+}
+
+export interface SessionSearchResult {
+  sessionId: string;
+  title: string;
+  ownerName: string | null;
+  status: string;
+  publishedAt: string | null;
+  pages: string[];
+  match: SessionSearchMatch | null;
+}
+
+export interface EarlierEditDto {
+  sessionId: string;
+  title: string;
+  ownerName: string | null;
+  publishedAt: string | null;
+  pages: string[];
+  request: string;
+  summary: string;
 }

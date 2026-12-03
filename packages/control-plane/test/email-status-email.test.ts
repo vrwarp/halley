@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { markdownToPlain, statusEmail } from '../src/email/mailer.js';
+import { markdownToPlain, quoteDate, quotePlain, statusEmail } from '../src/email/mailer.js';
+import { parseAttribution } from '../src/email/thread-format.js';
 
 describe('the one status email per session', () => {
   it('leads with what happened and the link, then what Halley said in plain text, then where to reply', () => {
@@ -42,5 +43,13 @@ describe('the one status email per session', () => {
     expect(html).toContain('Added &lt;b&gt;x&lt;/b&gt; &amp; <strong>bold</strong> <a href="https://x.org/?a=1&amp;b=2"');
     expect(html).toContain('>Open in Halley</a>');
     expect(html).toContain('>Take over</a>');
+  });
+
+  it('quotes the answered email Gmail-style; the attribution parses back to sender and time', () => {
+    const sent = quoteDate(new Date('2026-12-01T18:41:00Z'), 'America/Los_Angeles');
+    expect(sent).toBe('Tue, Dec 1, 2026 at 10:41 AM');
+    const q = quotePlain({ sent, fromName: 'Linda Office', fromAddress: 'office@church.org', text: 'Speaker: Rev. Tai\n\nPassage: Matt. 24' });
+    expect(q).toBe('On Tue, Dec 1, 2026 at 10:41 AM, Linda Office <office@church.org> wrote:\n\n> Speaker: Rev. Tai\n>\n> Passage: Matt. 24');
+    expect(parseAttribution(q.split('\n')[0]!)).toEqual({ fromName: 'Linda Office', fromAddress: 'office@church.org', sent: 'Tue, Dec 1, 2026, 10:41 AM', subject: null });
   });
 });
