@@ -43,8 +43,23 @@ export interface DeployPollOptions {
   ciFastPollMaxIntervalMs?: number;
   /** Cap for the CI poll backoff (default: min(15s, 10 × ciPollIntervalMs)). */
   ciPollMaxIntervalMs?: number;
+  /**
+   * How long to wait for GitHub to start CI on the PR before asking again (closing and reopening
+   * the PR). Normal registration takes seconds; delays of minutes happen in GitHub incidents.
+   */
   ciRegistrationGraceMs?: number;
-  /** How long to wait for PR checks before giving up (default 15 min). */
+  /**
+   * After asking GitHub to run CI again, how long to wait for it to start. If CI was never
+   * started, Halley then merges on its own checks (they are the same commands) and records that
+   * GitHub ran none; after a failed run, it stops and says so.
+   */
+  ciRetriggerWaitMs?: number;
+  /** Before re-running CI that failed for a GitHub-side reason (runner lost, npm outage). */
+  ciAutoRerunDelayMs?: number;
+  /**
+   * How long to wait for PR checks before giving up (default 60 min: GitHub incidents delay
+   * runs by about 8-25 minutes; past an hour it's an outage and the person should try later).
+   */
   ciTimeoutMs?: number;
   /**
    * Automatic background retry backoff delays after a deploy check fails (default: 2m, 5m, 10m, 15m).
@@ -65,12 +80,28 @@ const DEFAULT_DEPLOY_POLL_OPTIONS: Required<DeployPollOptions> = {
   ciFastPollWindowMs: 60_000,
   ciFastPollMaxIntervalMs: 3000,
   ciPollMaxIntervalMs: 15_000,
-  ciRegistrationGraceMs: 15_000,
-  ciTimeoutMs: 15 * 60_000,
-  autoRetryDelaysMs: [2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000],
+  ciRegistrationGraceMs: 5 * 60_000,
+  ciRetriggerWaitMs: 10 * 60_000,
+  ciAutoRerunDelayMs: 60_000,
+  ciTimeoutMs: 60 * 60_000,
+  // Quick re-checks for short GitHub hiccups, then hourly for a day (incidents can last 8-10 h;
+  // a later deploy that includes the change also counts, so the next publish settles it too)
+  autoRetryDelaysMs: [2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000, ...Array.from({ length: 23 }, () => 60 * 60_000)],
 };
 
+/** Past this, a merged-but-not-live session stays in "deploy check needed" until a person acts. */
+const AUTO_DEPLOY_RECHECK_WINDOW_MS = 24 * 60 * 60_000;
+
 const CI_POLL_BACKOFF_FACTOR = 1.5;
+
+export const NO_CHECKS_NOTE = "GitHub ran no checks for this change; Halley's own checks passed on this commit.";
+
+/** Adds the no-checks note to a squash commit message, above any trailers (Co-authored-by). */
+export function withNoChecksNote(message: string): string {
+  const m = /\n\n((?:[A-Za-z-]+: [^\n]*\n?)+)$/.exec(message);
+  if (!m) return `${message}\n\n${NO_CHECKS_NOTE}`;
+  return `${message.slice(0, m.index)}\n\n${NO_CHECKS_NOTE}\n\n${m[1]}`;
+}
 
 const PRE_PR_STEPS = new Set<PublishState>([
   'rebasing',
@@ -274,7 +305,8 @@ export class PublishService {
         s.merged_sha &&
         s.pr_number &&
         s.pr_url &&
-        this.deployPollOptions.autoRetryDelaysMs.length > 0
+        this.deployPollOptions.autoRetryDelaysMs.length > 0 &&
+        (!s.merged_at || this.clock.now() - Date.parse(s.merged_at) < AUTO_DEPLOY_RECHECK_WINDOW_MS)
       ) {
         this.scheduleAutoDeployRetry(
           s.id,
@@ -1216,6 +1248,14 @@ export class PublishService {
         });
       }
 
+      // GitHub's verdict on this exact commit from an earlier attempt, if any. Pushing the same
+      // commit again doesn't make GitHub run CI again, so an old failure would come straight back.
+      // (A commit pushed just now can't have finished CI yet: any failure here is from before.)
+      const priorCi = await this.github.checkCommitStatus(verifiedSha).catch((err) => {
+        ignore(err, 'publish: no earlier GitHub checks for this commit', { sessionId: session.id, runId }, 'debug');
+        return null;
+      });
+
       // 5. Watch CI & auto-merge (squash) when checks pass
       const result = await this.waitForCiAndMerge({
         session,
@@ -1226,6 +1266,8 @@ export class PublishService {
         commitTitle: prTitle,
         commitMessage: commitMsg,
         nativeAutoMerge,
+        byPerson: true,
+        priorFailedMaxCheckRunId: priorCi?.state === 'failed' ? (priorCi.maxCheckRunId ?? 0) : undefined,
       });
       if (result.kind === 'stopped') return;
       if (result.kind === 'failed') {
@@ -1412,9 +1454,42 @@ export class PublishService {
       prNumber: session.pr_number,
       prUrl: session.pr_url,
     });
+    const stepNote = await this.rerunDeployOnGitHub(session);
+    if (stepNote) {
+      this.broadcastPublish(session.id, { state: 'deploying_pages', prNumber: session.pr_number, prUrl: session.pr_url, stepNote });
+    }
     await this.waitForPagesDeploy(session.id, session.merged_sha, session.pr_number, session.pr_url, {
       initialDelayMs: 0,
     });
+  }
+
+  /**
+   * A person clicked Retry deploy: with the narrow `HALLEY_ACTIONS_GITHUB_TOKEN`, ask GitHub to run
+   * the deploy again when it failed or never started. Re-runs the failed jobs only when the merge
+   * is still the newest commit (an older run would publish an older site); otherwise starts the
+   * deploy workflow on the branch, whose newest commit contains the merge. Returns a note for the
+   * person, or null when nothing was asked of GitHub.
+   */
+  private async rerunDeployOnGitHub(session: SessionRecord): Promise<string | null> {
+    if (!this.config.actionsGithubToken || !session.merged_sha) return null;
+    const ctx = { sessionId: session.id, mergedSha: session.merged_sha };
+    try {
+      const status = await this.github.checkMainDeployStatus(session.merged_sha);
+      if (status.state !== 'failed' && status.state !== 'waiting_for_run') return null;
+      const head = (await this.github.listMainCommits(session.base_branch, 1))[0]?.sha;
+      if (status.state === 'failed' && status.runId && head === session.merged_sha) {
+        await this.github.rerunFailedJobs(status.runId);
+        logger.info('publish: re-ran the failed deploy on GitHub', { ...ctx, deployRunId: status.runId });
+        return 'Asked GitHub to run the deploy again…';
+      }
+      await this.github.dispatchDeployWorkflow(session.base_branch);
+      logger.info('publish: started the deploy workflow on GitHub', { ...ctx, head });
+      return 'Asked GitHub to start the deploy…';
+    } catch (err) {
+      logger.warn('publish: asking GitHub to re-run the deploy failed', { ...ctx, err });
+      const detail = err instanceof GitHubApiError && err.status === 403 ? 'the Actions token lacks permission' : err instanceof Error ? err.message : String(err);
+      return `Couldn't ask GitHub to re-run the deploy (${detail}). Checking its status instead…`;
+    }
   }
 
   /**
@@ -1432,21 +1507,31 @@ export class PublishService {
     commitTitle: string;
     commitMessage: string;
     nativeAutoMerge: boolean;
+    /** A person clicked Publish (not a resume): Halley may use the narrow Actions token. */
+    byPerson?: boolean;
+    /**
+     * Set when GitHub's checks had already failed on this exact commit before this publish pushed
+     * it (the highest check run id then). Until newer check runs appear, that failure is stale.
+     */
+    priorFailedMaxCheckRunId?: number;
   }): Promise<CiWaitResult> {
+    const o = this.deployPollOptions;
     const startedAt = this.clock.now();
-    const deadline = startedAt + this.deployPollOptions.ciTimeoutMs;
-    const ciRegDeadline = startedAt + this.deployPollOptions.ciRegistrationGraceMs;
-    const maxInterval = this.deployPollOptions.ciPollMaxIntervalMs;
-    const fastUntil = startedAt + this.deployPollOptions.ciFastPollWindowMs;
-    const fastMaxInterval = Math.min(
-      maxInterval,
-      Math.max(this.deployPollOptions.ciPollIntervalMs, this.deployPollOptions.ciFastPollMaxIntervalMs),
-    );
-    let interval = this.deployPollOptions.ciPollIntervalMs;
+    const deadline = startedAt + o.ciTimeoutMs;
+    const maxInterval = o.ciPollMaxIntervalMs;
+    const fastUntil = startedAt + o.ciFastPollWindowMs;
+    const fastMaxInterval = Math.min(maxInterval, Math.max(o.ciPollIntervalMs, o.ciFastPollMaxIntervalMs));
+    let interval = o.ciPollIntervalMs;
     let checkedCiPresence = false;
     let hasCiWorkflow = false;
     let consecutiveErrors = 0;
     let prNodeId: string | null = null;
+    let nativeAutoMerge = opts.nativeAutoMerge;
+    /** Set once Halley asked GitHub to run CI again: older check runs no longer count. */
+    type Retrigger = { reason: 'missing' | 'infra' | 'stale'; afterId: number; at: number };
+    let retrigger = null as Retrigger | null;
+    let failureRetried = false;
+    let note: string | null = null;
     const ctx = { sessionId: opts.session.id, runId: opts.runId, prNumber: opts.prNumber };
     const fail = (
       reason: Extract<CiWaitResult, { kind: 'failed' }>['reason'],
@@ -1454,6 +1539,49 @@ export class PublishService {
       ciLogs?: string,
       retryable?: boolean,
     ): CiWaitResult => ({ kind: 'failed', reason, error, ciLogs, prNodeId, ...(retryable ? { retryable } : {}) });
+    const setNote = (text: string | null) => {
+      if (text === note) return;
+      note = text;
+      this.broadcastPublish(opts.session.id, { state: 'waiting_ci', prNumber: opts.prNumber, prUrl: opts.prUrl, stepNote: text });
+    };
+
+    /**
+     * Asks GitHub to run CI on the same commit again. A person's publish uses the narrow Actions
+     * token when it is set (re-running keeps the pull_request run, which also satisfies required
+     * checks); otherwise, and for runs that never started, Halley closes and reopens its own PR.
+     */
+    const retriggerCi = async (reason: 'missing' | 'infra' | 'stale', afterId: number, targetSha: string): Promise<void> => {
+      retrigger = { reason, afterId, at: this.clock.now() };
+      if (reason !== 'missing' && opts.byPerson && this.config.actionsGithubToken) {
+        try {
+          const failed = (await this.github.listCiRuns(targetSha)).filter(
+            (r) => r.status === 'completed' && r.conclusion && !['success', 'neutral', 'skipped'].includes(r.conclusion),
+          );
+          for (const run of failed) await this.github.rerunFailedJobs(run.id);
+          if (failed.length > 0) {
+            logger.info('publish: re-ran failed GitHub checks', { ...ctx, reason, runs: failed.map((r) => r.id) });
+            return;
+          }
+        } catch (err) {
+          logger.warn('publish: re-running GitHub checks failed; reopening the PR instead', { ...ctx, reason, err });
+        }
+      }
+      try {
+        await this.github.reopenPr(opts.prNumber);
+        logger.warn('publish: reopened the PR so GitHub runs its checks again', { ...ctx, reason });
+        if (nativeAutoMerge) {
+          // Closing turned GitHub auto-merge off: arm it again, or merge here when checks pass
+          nativeAutoMerge = prNodeId
+            ? await this.github.tryEnableNativeAutoMerge(prNodeId, opts.commitTitle, opts.commitMessage).catch((err) => {
+                ignore(err, 'publish: re-arming GitHub auto-merge after reopening failed; Halley merges itself', ctx);
+                return false;
+              })
+            : false;
+        }
+      } catch (err) {
+        logger.warn('publish: reopening the PR to restart GitHub checks failed', { ...ctx, reason, err });
+      }
+    };
 
     while (this.clock.now() < deadline) {
       if (this.stopping.signal.aborted) return { kind: 'stopped' };
@@ -1464,7 +1592,9 @@ export class PublishService {
           return { kind: 'merged', mergedSha: prState.mergeCommitSha };
         }
         if (prState.state === 'closed') {
-          return fail('closed', 'Pull Request was closed before merging.');
+          // Halley's own close-and-reopen: GitHub can briefly report the PR closed
+          const ownReopen = retrigger && this.clock.now() - retrigger.at < 60_000;
+          if (!ownReopen) return fail('closed', 'Pull Request was closed before merging.');
         }
 
         if (opts.headSha && prState.headSha && prState.headSha !== opts.headSha) {
@@ -1485,14 +1615,46 @@ export class PublishService {
         }
 
         const targetSha = opts.headSha || prState.headSha;
-        const ci = await this.github.checkCommitStatus(targetSha);
+        const ci = await this.github.checkCommitStatus(targetSha, retrigger ? { afterId: retrigger.afterId } : {});
         consecutiveErrors = 0;
         if (ci.state === 'failed') {
+          const failedText = `${ci.failedSummary ?? ''}\n${ci.failedLogs ?? ''}`;
+          const infra = await this.github.isInfraCiFailure(targetSha, failedText).catch((err) => {
+            ignore(err, 'publish: could not tell why GitHub checks failed', ctx);
+            return false;
+          });
+          if (!failureRetried) {
+            // Already failed on the first look at a commit a person is publishing again: that result
+            // is from an earlier attempt (pushing the same commit doesn't make GitHub run CI again)
+            const stale =
+              opts.priorFailedMaxCheckRunId !== undefined && !retrigger && (ci.maxCheckRunId ?? 0) <= opts.priorFailedMaxCheckRunId;
+            if (stale || infra) {
+              failureRetried = true;
+              if (infra && !stale) {
+                setNote("GitHub's checks failed for a reason unrelated to your edit. Halley is asking GitHub to run them again…");
+                await this.clock.sleep(o.ciAutoRerunDelayMs, this.stopping.signal);
+                if (this.stopping.signal.aborted) return { kind: 'stopped' };
+              } else {
+                setNote('Asking GitHub to run its checks again…');
+              }
+              await retriggerCi(stale ? 'stale' : 'infra', ci.maxCheckRunId ?? 0, targetSha);
+              continue;
+            }
+          }
+          if (infra) {
+            return fail(
+              'error',
+              "GitHub's checks failed again for a reason unrelated to your edit (a GitHub machine or network problem). Halley's own checks passed and your edit is safe. Please try publishing again in a few minutes.",
+              ci.failedLogs,
+              true,
+            );
+          }
           return fail('ci_failed', ci.failedSummary || 'GitHub CI checks failed', ci.failedLogs);
         }
 
         let effectiveState = ci.state;
-        if (ci.state === 'passed' && ci.totalCount === 0 && this.clock.now() < ciRegDeadline) {
+        let noChecks = false;
+        if (ci.state === 'passed' && ci.totalCount === 0) {
           if (!checkedCiPresence) {
             checkedCiPresence = true;
             hasCiWorkflow = await this.github.hasActiveCiWorkflow().catch((err) => {
@@ -1501,18 +1663,51 @@ export class PublishService {
             });
           }
           if (hasCiWorkflow) {
-            effectiveState = 'pending';
+            // A run can be queued before its check runs exist (GitHub busy)
+            const runs = await this.github.listCiRuns(targetSha).catch((err) => {
+              ignore(err, 'publish: could not list CI runs', ctx);
+              return [];
+            });
+            const queued = runs.some((r) => r.status !== 'completed');
+            const now = this.clock.now();
+            const r = retrigger;
+            if (queued) {
+              effectiveState = 'pending';
+              if (now - startedAt > 2 * 60_000) setNote('GitHub has queued its checks but is slow to start them. Halley is waiting…');
+            } else if (!r && now - startedAt < o.ciRegistrationGraceMs) {
+              effectiveState = 'pending';
+              if (now - startedAt > 60_000) setNote('Waiting for GitHub to start its checks…');
+            } else if (!r) {
+              setNote("GitHub didn't start its checks. Halley is asking it again…");
+              await retriggerCi('missing', ci.maxCheckRunId ?? 0, targetSha);
+              effectiveState = 'pending';
+            } else if (now - r.at < o.ciRetriggerWaitMs) {
+              effectiveState = 'pending';
+            } else if (r.reason === 'missing') {
+              // Option 2a: Halley's checks are the same commands and passed on this exact commit
+              noChecks = true;
+              logger.warn('publish: GitHub ran no checks for this change; merging on Halley\'s checks', ctx);
+            } else {
+              return fail(
+                'timeout',
+                "GitHub didn't run its checks again. Your edit is safe: please try publishing again in a few minutes (GitHub may be having problems: githubstatus.com).",
+                undefined,
+                true,
+              );
+            }
           }
+        } else if (ci.state === 'pending' && this.clock.now() - startedAt > 10 * 60_000) {
+          setNote('GitHub is slower than usual today. Halley is still waiting for its checks…');
         }
 
-        if (effectiveState === 'passed' && !opts.nativeAutoMerge) {
+        if (effectiveState === 'passed' && (!nativeAutoMerge || noChecks)) {
           try {
             return {
               kind: 'merged',
               mergedSha: await this.github.squashMergePr({
                 prNumber: opts.prNumber,
                 commitTitle: opts.commitTitle,
-                commitMessage: opts.commitMessage,
+                commitMessage: noChecks ? withNoChecksNote(opts.commitMessage) : opts.commitMessage,
                 headSha: targetSha || undefined,
               }),
             };
@@ -1532,6 +1727,14 @@ export class PublishService {
                 );
               }
             }
+            if (noChecks && err instanceof GitHubApiError && (err.status === 405 || err.status === 409) && /status check|required|protected branch/i.test(err.message)) {
+              return fail(
+                'timeout',
+                "GitHub hasn't run its checks for this change, and this website requires them before publishing. Your edit is safe: please try publishing again in a few minutes (GitHub may be having problems: githubstatus.com).",
+                undefined,
+                true,
+              );
+            }
             // GitHub may still be settling branch protection; retry next poll
             logger.warn('publish: squash merge attempt failed; retrying next poll', { ...ctx, err });
           }
@@ -1542,7 +1745,7 @@ export class PublishService {
         }
         consecutiveErrors += 1;
         logger.warn('publish: transient error while waiting for CI', { ...ctx, consecutiveErrors, err });
-        if (consecutiveErrors >= this.deployPollOptions.maxConsecutiveErrors) {
+        if (consecutiveErrors >= o.maxConsecutiveErrors) {
           if (isTransientGitHubError(err)) {
             // GitHub outage / rate limiting outlasted the poll tolerance: nothing is wrong with the edit
             return fail('error', TRANSIENT_GITHUB_ERROR_MESSAGE, undefined, true);
@@ -1564,7 +1767,12 @@ export class PublishService {
     }
 
     if (this.stopping.signal.aborted) return { kind: 'stopped' };
-    return fail('timeout', 'Timed out waiting for GitHub checks to finish.');
+    return fail(
+      'timeout',
+      `Timed out waiting for GitHub's checks (${Math.round(o.ciTimeoutMs / 60_000)} min), which usually means GitHub is having an outage (githubstatus.com). Your edit is safe: please try publishing again later.`,
+      undefined,
+      true,
+    );
   }
 
   private async markPublished(
@@ -1814,7 +2022,11 @@ export class PublishService {
             sessionId,
             prNumber,
             prUrl,
-            `Changes merged to GitHub, but the live site deploy workflow${wf} did not succeed${conc}. Editing is locked; you can retry checking deploy status once fixed.`,
+            `Changes merged to GitHub, but the live site deploy${wf} did not succeed${conc}. ${
+              this.config.actionsGithubToken
+                ? 'Click Retry deploy to have GitHub run it again.'
+                : 'To run it again, open the deploy run on GitHub and click "Re-run jobs".'
+            } Halley keeps checking automatically, and the next published edit's deploy also includes this change.`,
             result.runUrl,
             autoRetry,
           );
