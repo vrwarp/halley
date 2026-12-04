@@ -263,7 +263,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   // Attach: the published session's request, summary and pages, staged in this session's workspace
   // as a small Markdown file, so it travels with the message like any other attachment
   app.post('/api/sessions/:id/earlier-edits', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
+    const check = requireSessionChat(c);
     if ('error' in check) return c.json({ error: check.error }, check.status);
     const body = (await readJsonObject(c)) as { sourceSessionId?: unknown };
     const sourceId = typeof body.sourceSessionId === 'string' ? body.sourceSessionId : '';

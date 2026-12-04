@@ -145,6 +145,7 @@ interface TestEnv {
     created: Array<{ title?: string; kind?: string }>;
     refreshed: string[];
     promoted: Array<{ id: string; title: string; applyPrompt?: string }>;
+    prompts: Array<{ id: string; text: string }>;
   };
 }
 
@@ -168,7 +169,7 @@ async function openEnv(): Promise<TestEnv> {
   ]);
 
   let behindCount = 2;
-  const calls: TestEnv['calls'] = { created: [], refreshed: [], promoted: [] };
+  const calls: TestEnv['calls'] = { created: [], refreshed: [], promoted: [], prompts: [] };
 
   const bridgeScript = buildClientBridgeScript('/p/b1/');
   const previewHtml = (sid: string, route: string) =>
@@ -271,6 +272,15 @@ async function openEnv(): Promise<TestEnv> {
       return json({ session: updated, spend: SPEND });
     }
 
+    const promptMatch = p.match(/^\/api\/sessions\/([^/]+)\/prompt$/);
+    if (promptMatch && method === 'POST') {
+      const body = JSON.parse(r.request().postData() || '{}') as { type?: string; text?: string };
+      if (body.type === 'submit_input' && typeof body.text === 'string') {
+        calls.prompts.push({ id: promptMatch[1]!, text: body.text });
+      }
+      return json({ ok: true });
+    }
+
     if (p.endsWith('/changes')) return json({ changes: [], checkpoints: [] });
     if (p.endsWith('/routes')) return json({ routes: ROUTES });
     if (p.endsWith('/transcript')) {
@@ -333,7 +343,7 @@ describe('Browse & Ask E2E', () => {
     }
   });
 
-  it('refreshes stale preview, intercepts write controls, and promotes in-place from EditProposalCard', async () => {
+  it('refreshes stale preview, sends chat via Enter and Send, intercepts write controls, and promotes in-place from EditProposalCard', async () => {
     const { page, calls, close } = await openEnv();
     try {
       await page.goto(`${APP}/?session=b1`);
@@ -343,6 +353,20 @@ describe('Browse & Ask E2E', () => {
       await page.getByText('Browse & Ask · Read-only').waitFor();
       await page.getByRole('button', { name: 'Start editing', exact: true }).waitFor();
       expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
+
+      // Chatting works in Browse & Ask via both Enter key and Send button
+      const composer = page.locator('textarea').first();
+      await composer.fill('Where are service times listed?');
+      await composer.press('Enter');
+      await page.waitForFunction(() => (document.querySelector('textarea') as HTMLTextAreaElement | null)?.value === '');
+
+      await composer.fill('What about the footer?');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await page.waitForFunction(() => (document.querySelector('textarea') as HTMLTextAreaElement | null)?.value === '');
+      expect(calls.prompts).toEqual([
+        { id: 'b1', text: 'Where are service times listed?' },
+        { id: 'b1', text: 'What about the footer?' },
+      ]);
 
       // Full-width freshness strip is visible when main is ahead; clicking Refresh preview syncs & dismisses
       await page.getByText(/Live site was updated/).waitFor();

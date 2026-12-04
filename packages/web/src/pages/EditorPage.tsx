@@ -497,6 +497,8 @@ export function EditorPage({
     crashLoop: Boolean(bootProgress?.crashLoop),
   });
 
+  const isBrowseOnly = session?.kind === 'browse';
+  const canChat = Boolean(session?.canChat ?? session?.canEdit);
   const {
     input,
     setInput,
@@ -525,7 +527,7 @@ export function EditorPage({
     addImageFile,
   } = useComposer({
     sessionId,
-    canEdit: Boolean(session?.canEdit),
+    canEdit: canChat,
     editorContext: { currentRoute, viewport, mode },
     dispatch: dispatchClientMessage,
   });
@@ -546,8 +548,6 @@ export function EditorPage({
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [markupFrame, setMarkupFrame] = useState<CapturedFrame | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
-  const isBrowseOnly = session?.kind === 'browse';
-  const canChat = Boolean(session?.canChat ?? session?.canEdit);
   const canCapturePreview = useMemo(
     () => !isMobile && canChat && supportsDesktopTabCapture(),
     [isMobile, canChat],

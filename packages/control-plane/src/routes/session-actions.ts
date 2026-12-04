@@ -1,4 +1,5 @@
 import { PublishRequestSchema } from '@halley/shared';
+import { canChatSession } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, orDefault } from '../log.js';
 import { isPublishInFlight } from '../session-state.js';
@@ -28,11 +29,25 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/prompt', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
-    if ('error' in check) return c.json({ error: check.error }, check.status);
-    const body = await c.req.json();
-    const ep = await driver.ensureRunning(check.session);
-    db.touchSessionActivity(check.session.id);
+    const user = c.get('user');
+    const visible = db.getVisibleSession(c.req.param('id')!, user);
+    if (!visible) return c.json({ error: 'Not found' }, 404);
+    let session = visible;
+    if (visible.kind === 'browse') {
+      if (!canChatSession(visible, user)) {
+        return c.json({ error: 'This session is read-only. You do not have permission to send messages.' }, 403);
+      }
+    } else {
+      const check = await requireSessionEdit(c);
+      if ('error' in check) return c.json({ error: check.error }, check.status);
+      session = check.session;
+    }
+    const body = (await c.req.json()) as { type?: string };
+    const ep = await driver.ensureRunning(session);
+    db.touchSessionActivity(session.id);
+    if (session.kind === 'browse' && !session.has_messages && body?.type === 'submit_input') {
+      db.markSessionHasMessages(session.id);
+    }
     const res = await runnerFetch(`${ep.runnerUrl}/internal/prompt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -40,7 +55,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       signal: clock.timeoutSignal(25_000),
     });
     const data = await orDefault(res.json(), { ok: res.ok }, 'prompt: runner response is not JSON', {
-      sessionId: check.session.id,
+      sessionId: session.id,
       status: res.status,
     }, 'debug');
     return c.json(data, res.ok ? 200 : 400);

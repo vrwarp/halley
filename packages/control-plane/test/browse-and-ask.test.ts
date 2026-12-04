@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ControlPlaneDb, canChatSession, canViewSession } from '../src/db.js';
 import { runReaperPass } from '../src/reaper.js';
+import { register as registerSessionActions } from '../src/routes/session-actions.js';
+import type { ControlPlaneContext } from '../src/control-plane-context.js';
 import type { HalleyConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 
@@ -180,6 +183,74 @@ describe('Browse & Ask privacy, 30-day expiry warning, and reaper lifecycle', ()
       await runReaperPass(config, db, driver, T0 + 31 * DAY);
       expect(db.getSession(activeChat.id)).toBeNull();
       expect(destroyed).toContain(activeChat.id);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('POST /api/sessions/:id/prompt allows Browse & Ask owner (marking has_messages) and hides from other users', async () => {
+    const { db } = makeDb(T0);
+    try {
+      const alice = db.upsertUser({ email: 'alice@example.com', name: 'Alice', picture: null, isAdmin: false });
+      const admin = db.upsertUser({ email: 'admin@example.com', name: 'Admin', picture: null, isAdmin: true });
+      const s = db.createSession({
+        id: 'browse-prompt-1',
+        title: 'Browse & Ask',
+        slug: 'browse',
+        kind: 'browse',
+        ownerUserId: alice.id,
+        repo: 'owner/site',
+        baseBranch: 'main',
+        workingBranch: 'halley/browse-prompt-1',
+        volumeName: 'halley-ws-browse-prompt-1',
+        workspaceTokenHash: 'hash-prompt-1',
+      });
+
+      let currentUser = alice;
+      const runnerFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      const app = new Hono();
+      registerSessionActions(app as unknown as Parameters<typeof registerSessionActions>[0], {
+        clock: {
+          now: () => T0,
+          timeoutSignal: (ms: number) => AbortSignal.timeout(ms),
+        },
+        db,
+        auth: {
+          requireAuth: async (c: { set: (k: string, v: unknown) => void }, next: () => Promise<void>) => {
+            c.set('user', currentUser);
+            await next();
+          },
+        },
+        driver: {
+          ensureRunning: vi.fn(async () => ({ runnerUrl: 'http://runner.local' })),
+        },
+        runnerFetch,
+        broadcastToSession: vi.fn(),
+        publishService: {},
+        requireSessionEdit: vi.fn(),
+        requireSessionPublish: vi.fn(),
+      } as unknown as ControlPlaneContext);
+
+      // Owner can send a prompt over HTTP fallback and has_messages flips to 1
+      expect(db.getSession(s.id)?.has_messages).toBe(0);
+      const ownerRes = await app.request(`/api/sessions/${s.id}/prompt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'submit_input', text: 'What time is Sunday service?' }),
+      });
+      expect(ownerRes.status).toBe(200);
+      expect(runnerFetch).toHaveBeenCalledTimes(1);
+      expect(db.getSession(s.id)?.has_messages).toBe(1);
+
+      // Even an admin cannot send a prompt to Alice's private Browse & Ask chat
+      currentUser = admin;
+      const adminRes = await app.request(`/api/sessions/${s.id}/prompt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'submit_input', text: 'Sneaking in' }),
+      });
+      expect(adminRes.status).toBe(404);
+      expect(runnerFetch).toHaveBeenCalledTimes(1);
     } finally {
       db.close();
     }
