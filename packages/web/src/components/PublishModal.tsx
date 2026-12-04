@@ -48,27 +48,27 @@ interface Props {
 const STEPS: Array<{ key: string; label: string; detail: string }> = [
   {
     key: 'rebasing',
-    label: 'Syncing with current live website',
-    detail: 'Making sure your draft stays in sync with any recent live updates.',
+    label: 'Updating with latest live site',
+    detail: 'Making sure your draft includes any recent updates to the live website.',
   },
   {
     key: 'verifying',
-    label: 'Checking links, SEO & page build',
-    detail: 'Building every page and checking links, images, and SEO.',
+    label: 'Checking links & pages',
+    detail: 'Checking every page for broken links, images, and search details.',
   },
   {
     key: 'waiting_ci',
-    label: 'Verifying on GitHub',
-    detail: 'Running final automated checks before updating the live site.',
+    label: 'Running final checks',
+    detail: 'Completing final automated checks before updating the live website.',
   },
   {
     key: 'deploying_pages',
-    label: 'Live on GitHub ✓ — deploying to website (~1 min)',
-    detail: 'Publishing the built pages to the live website.',
+    label: 'Publishing to your website (~1 min)',
+    detail: 'Updating your live website so visitors see your changes.',
   },
   {
     key: 'published',
-    label: 'Published to Live Site ✓',
+    label: 'Live on your website ✓',
     detail: 'Everything is live for visitors now.',
   },
 ];
@@ -76,12 +76,12 @@ const STEPS: Array<{ key: string; label: string; detail: string }> = [
 const PROPOSE_STEPS: Array<{ key: string; label: string; detail: string }> = [
   {
     key: 'syncing',
-    label: 'Syncing with current live website',
-    detail: 'Making sure your proposal stays in sync with any recent live updates.',
+    label: 'Updating with latest live site',
+    detail: 'Making sure your proposal includes any recent updates to the live website.',
   },
   {
     key: 'verifying',
-    label: 'Checking links, SEO & pages',
+    label: 'Checking links & pages',
     detail: "Checking every page's links, images, and search details.",
   },
   {
@@ -585,7 +585,7 @@ export function PublishModal({
                 : isPublished
                   ? 'Published to Live Site'
                   : isDeployFailed
-                    ? 'Deploy Verification Needed'
+                    ? 'Waiting for Your Website to Update'
                     : isUndoMode
                       ? 'Review & Undo Publication'
                       : 'Review & Publish Changes'}
@@ -672,8 +672,8 @@ export function PublishModal({
                 <p className="flex items-center gap-2 text-xs text-stone-500">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />{' '}
                   {waitingForRevert
-                    ? 'Preparing the undo (starting a workspace can take a minute)…'
-                    : 'Syncing with live site & loading changes…'}
+                    ? 'Preparing the undo (this can take a minute)…'
+                    : 'Loading your changes…'}
                 </p>
               ) : (
                 <VisualReview
@@ -844,39 +844,46 @@ export function PublishModal({
           )}
 
           {isDeployFailed && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+            <div className="rounded-xl border border-amber-200 bg-[#FFFDF7] p-4 space-y-3">
               <div className="flex items-start gap-2.5 text-sm text-amber-950">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
                 <div>
-                  <p className="font-semibold">Live on GitHub — couldn&apos;t confirm website deploy yet</p>
-                  <p className="mt-1 text-xs text-amber-900">
-                    {errorMsg ||
-                      'Your changes are merged on GitHub, but Halley could not confirm the live website deployment yet.'}
+                  <p className="font-semibold">Waiting for your website to update</p>
+                  <p className="mt-1 text-xs text-stone-600">
+                    Your changes are saved. Halley is confirming they appear on your live website.
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/60 pt-2.5">
+                <details className="text-xs text-stone-600">
+                  <summary className="cursor-pointer font-medium text-stone-500 hover:text-stone-800">
+                    Technical details
+                  </summary>
+                  <div className="mt-2 space-y-1.5 rounded-lg bg-amber-50/80 px-3 py-2 text-[11px] text-stone-600">
+                    {errorMsg && <p>{errorMsg}</p>}
+                    {(deployUrl || prUrl) && (
+                      <a
+                        href={deployUrl || prUrl || '#'}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-stone-800 underline underline-offset-2 hover:text-stone-950"
+                      >
+                        View on GitHub
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                </details>
                 <button
                   type="button"
                   disabled={retryingDeploy}
                   onClick={() => void handleRetryDeploy()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-stone-800 shadow-2xs hover:bg-stone-50 disabled:opacity-40"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${retryingDeploy ? 'animate-spin' : ''}`} />
-                  {retryingDeploy ? 'Checking…' : session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
+                  {retryingDeploy ? 'Checking…' : 'Check again'}
                 </button>
-                {(deployUrl || prUrl) && (
-                  <a
-                    href={deployUrl || prUrl || '#'}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100/60"
-                  >
-                    {deployUrl ? 'View deploy run on GitHub' : 'View on GitHub'}
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
               </div>
             </div>
           )}
@@ -890,7 +897,7 @@ export function PublishModal({
                     {isProposeMode
                       ? "Couldn't send for review just yet"
                       : isTransientFailure
-                        ? 'GitHub had a temporary hiccup'
+                        ? 'Temporary publishing hiccup'
                         : "Couldn't publish just yet"}
                   </p>
                   <p className="mt-1 text-xs text-amber-900">
@@ -1078,9 +1085,9 @@ export function PublishModal({
                 type="button"
                 disabled={retryingDeploy}
                 onClick={() => void handleRetryDeploy()}
-                className="min-h-[42px] rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
+                className="min-h-[42px] rounded-xl border border-stone-300 bg-white px-5 py-2 text-sm font-semibold text-stone-800 shadow-2xs transition hover:bg-stone-50 disabled:opacity-40"
               >
-                {retryingDeploy ? 'Checking…' : session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
+                {retryingDeploy ? 'Checking…' : 'Check again'}
               </button>
             </>
           ) : isProposeMode && isFailed ? (

@@ -1,5 +1,13 @@
 import type { BootProgressDto, BootStage, EditorSessionDto } from '@halley/shared';
-import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  PauseCircle,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 interface Props {
@@ -17,31 +25,35 @@ interface StepDef {
 
 const COLD_STEPS: StepDef[] = [
   {
-    id: 'repo',
-    label: 'Sync latest website repository',
-    stages: ['queued', 'syncing_repo'],
-  },
-  {
-    id: 'deps',
-    label: 'Prepare workspace files & packages',
-    stages: ['checking_image', 'pulling_image', 'creating_container', 'starting_container', 'cloning_repo', 'installing_deps'],
+    id: 'load',
+    label: 'Loading your draft',
+    stages: [
+      'queued',
+      'syncing_repo',
+      'checking_image',
+      'pulling_image',
+      'creating_container',
+      'starting_container',
+      'cloning_repo',
+      'installing_deps',
+    ],
   },
   {
     id: 'preview',
-    label: 'Start live Astro preview & AI assistant',
+    label: 'Starting your preview',
     stages: ['starting_preview', 'starting_ai'],
   },
 ];
 
 const WARM_STEPS: StepDef[] = [
   {
-    id: 'reserve',
-    label: 'Reserve pre-warmed workspace',
+    id: 'load',
+    label: 'Loading your draft',
     stages: ['queued'],
   },
   {
-    id: 'claim',
-    label: 'Sync latest changes & connect workspace',
+    id: 'preview',
+    label: 'Starting your preview',
     stages: ['claiming_warm', 'syncing_repo'],
   },
 ];
@@ -61,7 +73,7 @@ function formatElapsed(seconds: number): string {
 
 export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack }: Props) {
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [showMobileDetails, setShowMobileDetails] = useState(false);
+  const [showTechDetails, setShowTechDetails] = useState(false);
 
   const isError = session.status === 'error' || bootProgress?.stage === 'error';
   const isWarmFastPath =
@@ -83,52 +95,35 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
   }, [bootProgress?.startedAt, isError]);
 
   const steps = isWarmFastPath ? WARM_STEPS : COLD_STEPS;
-  const currentStepIdx = isWarmFastPath
-    ? 1
-    : getStepIndex(steps, bootProgress?.stage);
+  const currentStepIdx = isWarmFastPath ? 1 : getStepIndex(steps, bootProgress?.stage);
   const clampedStepIdx = Math.min(steps.length - 1, Math.max(0, currentStepIdx));
-  const currentStepLabel = steps[clampedStepIdx]?.label ?? 'Starting workspace';
+  const currentStepLabel = steps[clampedStepIdx]?.label ?? 'Opening your draft';
 
   const isCrashLoop = Boolean(bootProgress?.crashLoop);
   const isOom = Boolean(bootProgress?.oom);
 
   const heading = isError
-    ? isOom
-      ? 'Workspace ran out of memory'
-      : isCrashLoop
-        ? 'Workspace paused after repeated crashes'
-        : 'Couldn’t start your workspace'
-    : isWarmFastPath
-      ? 'Connecting to ready workspace…'
-      : session.status === 'sleeping'
-        ? 'Waking up your workspace…'
-        : 'Setting up your workspace…';
+    ? 'Preview paused'
+    : session.status === 'sleeping'
+      ? 'Waking up your draft…'
+      : 'Opening your draft…';
 
   const mobileHeading = isError
-    ? isOom
-      ? 'Out of memory'
-      : isCrashLoop
-        ? 'Workspace paused'
-        : 'Couldn’t start'
-    : isWarmFastPath
-      ? 'Connecting…'
-      : session.status === 'sleeping'
-        ? 'Waking workspace…'
-        : 'Starting workspace…';
+    ? 'Preview paused'
+    : session.status === 'sleeping'
+      ? 'Waking draft…'
+      : 'Opening draft…';
 
-  const activeMessage =
-    bootProgress?.message ||
-    (session.status === 'sleeping'
-      ? 'Resuming your saved draft container…'
-      : 'Starting isolated workspace container…');
-
-  const errorSubtitle = isOom
-    ? 'The workspace container hit its memory limit and auto-restart was paused. Your saved edits are safe.'
+  const technicalSummary = isOom
+    ? 'Memory limit reached; auto-restart paused.'
     : isCrashLoop
-      ? 'Auto-restart was paused to prevent a crash loop. Your saved edits are safe.'
-      : 'Something went wrong while booting this edit environment.';
+      ? 'Auto-restart paused after repeated restarts.'
+      : null;
 
-  const errorDetail = bootProgress?.detail || session.publishError;
+  const errorDetail = [technicalSummary, bootProgress?.detail || session.publishError]
+    .filter(Boolean)
+    .join('\n');
+
   const pct = Math.min(95, Math.round(((clampedStepIdx + 0.4) / steps.length) * 100));
 
   return (
@@ -136,8 +131,8 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
       <div className="w-full max-w-md rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs sm:p-8">
         <div className="flex flex-col items-center text-center">
           {isError ? (
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-red-200 bg-red-50 text-red-600 sm:h-12 sm:w-12">
-              <AlertCircle className="h-5 w-5 sm:h-6 sm:w-6" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 text-amber-700 sm:h-12 sm:w-12">
+              <PauseCircle className="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
           ) : (
             <div className="relative flex h-11 w-11 items-center justify-center sm:h-12 sm:w-12">
@@ -151,58 +146,31 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
             <span className="sm:hidden">{mobileHeading}</span>
             <span className="hidden sm:inline">{heading}</span>
           </h1>
-          <p className="mt-1 hidden text-sm text-stone-600 sm:block">
-            {isError ? errorSubtitle : activeMessage}
+          <p className="mt-1.5 text-sm text-stone-600">
+            {isError
+              ? 'Your draft is saved and your live website is unaffected.'
+              : 'Usually takes a few seconds.'}
           </p>
 
           {!isError && (
             <div className="mt-1.5 inline-flex items-center gap-2 text-xs text-stone-400 sm:mt-2">
-              <span className="sm:hidden text-stone-600 font-medium">
+              <span className="font-medium text-stone-600 sm:hidden">
                 Step {clampedStepIdx + 1}/{steps.length} · {currentStepLabel}
               </span>
               <span className="font-mono">{formatElapsed(elapsedSec)}</span>
-              {bootProgress?.warmHit && (
-                <>
-                  <span className="hidden sm:inline">·</span>
-                  <span className="hidden text-amber-700 font-medium sm:inline">Hot standby</span>
-                </>
-              )}
             </div>
           )}
         </div>
 
         {isError ? (
-          <div className="mt-4 space-y-3 sm:mt-6 sm:space-y-4">
-            <p className="text-center text-xs text-stone-600 sm:hidden">
-              {isOom || isCrashLoop ? 'Your saved edits are safe.' : 'Something went wrong while starting.'}
-            </p>
-            {errorDetail && (
-              <>
-                <div className="sm:hidden text-center">
-                  <button
-                    type="button"
-                    onClick={() => setShowMobileDetails((v) => !v)}
-                    className="text-xs font-medium text-stone-500 underline"
-                  >
-                    {showMobileDetails ? 'Hide details' : 'Show details'}
-                  </button>
-                </div>
-                <pre
-                  className={`max-h-40 overflow-auto whitespace-pre-wrap rounded-xl border border-red-200 bg-red-50/70 p-3 font-mono text-[11px] text-red-800 ${
-                    showMobileDetails ? 'block' : 'hidden sm:block'
-                  }`}
-                >
-                  {errorDetail}
-                </pre>
-              </>
-            )}
+          <div className="mt-5 space-y-4 sm:mt-6">
             <div className="flex items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={onBack}
                 className="min-h-[40px] rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
               >
-                Back to edits
+                Back to drafts
               </button>
               <button
                 type="button"
@@ -210,9 +178,31 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                {isCrashLoop ? 'Restart workspace' : 'Try again'}
+                Reload preview
               </button>
             </div>
+
+            {errorDetail && (
+              <div className="border-t border-stone-100 pt-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => setShowTechDetails((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-stone-500 hover:text-stone-700"
+                >
+                  {showTechDetails ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                  Technical details
+                </button>
+                {showTechDetails && (
+                  <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-xl border border-stone-200 bg-stone-50 p-3 text-left font-mono text-[11px] text-stone-700">
+                    {errorDetail}
+                  </pre>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -223,27 +213,13 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
               />
             </div>
 
-            <div className="mt-3 text-center sm:hidden">
-              <button
-                type="button"
-                onClick={() => setShowMobileDetails((v) => !v)}
-                className="text-[11px] font-medium text-stone-500 underline"
-              >
-                {showMobileDetails ? 'Hide steps' : 'Details'}
-              </button>
-            </div>
-
-            <ol
-              className={`mt-4 space-y-2.5 border-t border-stone-100 pt-4 sm:mt-7 sm:space-y-3 sm:pt-6 ${
-                showMobileDetails ? 'block' : 'hidden sm:block'
-              }`}
-            >
+            <ol className="mt-5 space-y-2.5 border-t border-stone-100 pt-4 sm:mt-6 sm:space-y-3 sm:pt-5">
               {steps.map((step, idx) => {
                 const isDone = idx < currentStepIdx;
                 const isActive = idx === currentStepIdx;
                 return (
-                  <li key={step.id} className="flex items-start gap-3 text-left">
-                    <div className="mt-0.5 shrink-0">
+                  <li key={step.id} className="flex items-center gap-3 text-left">
+                    <div className="shrink-0">
                       {isDone ? (
                         <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                       ) : isActive ? (
@@ -252,29 +228,24 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
                         <div className="m-0.5 h-3 w-3 rounded-full border border-stone-300 bg-stone-50" />
                       )}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={`text-xs ${
-                          isActive
-                            ? 'font-semibold text-stone-900'
-                            : isDone
-                              ? 'text-stone-500'
-                              : 'text-stone-400'
-                        }`}
-                      >
-                        {step.label}
-                      </p>
-                      {isActive && bootProgress?.message && bootProgress.message !== step.label && (
-                        <p className="mt-0.5 text-[11px] text-amber-800/80">{bootProgress.message}</p>
-                      )}
-                    </div>
+                    <p
+                      className={`text-xs ${
+                        isActive
+                          ? 'font-semibold text-stone-900'
+                          : isDone
+                            ? 'text-stone-500'
+                            : 'text-stone-400'
+                      }`}
+                    >
+                      {step.label}
+                    </p>
                   </li>
                 );
               })}
             </ol>
 
             <p className="mt-6 hidden text-center text-[11px] text-stone-400 sm:block">
-              Your edits run in a private sandbox and won&apos;t affect the live site until you publish.
+              Your changes won&apos;t affect the live website until you publish.
             </p>
           </>
         )}

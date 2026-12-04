@@ -213,7 +213,7 @@ const preview = (page: Page) => page.frameLocator('iframe');
 
 async function openDraftFromDashboard(page: Page, title = 'Fix the hero') {
   await page.goto(`${APP}/`);
-  await page.getByRole('link', { name: 'Open editor →' }).filter({ visible: true }).first().waitFor();
+  await page.getByRole('link', { name: 'Open draft →' }).filter({ visible: true }).first().waitFor();
   const card = page.locator('a', { hasText: title }).filter({ visible: true }).first();
   await card.click();
   await preview(page).locator('#h').waitFor();
@@ -311,10 +311,10 @@ describe.each([
     try {
       await page.goto(`${APP}/`);
       await button(page, /Published History/).click();
-      await page.getByText('Live Site Timeline').waitFor();
+      await page.getByRole('heading', { name: 'Published History' }).waitFor();
       expect(new URL(page.url()).searchParams.get('tab')).toBe('history');
       await page.reload();
-      await page.getByText('Live Site Timeline').waitFor();
+      await page.getByRole('heading', { name: 'Published History' }).waitFor();
       await page.goBack();
       await page.getByText('Your Active Drafts').waitFor();
       expect(await back(page)).toBe('outside');
@@ -443,8 +443,8 @@ describe('history CUJs (mobile only)', () => {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
       expect(await where(page)).toBe('editor:s1 preview=/ [Fix the hero]');
-      await button(page, /Checkpoint history/i).click();
-      expect(await where(page)).toBe('editor:s1 preview=/ [Checkpoint History]');
+      await button(page, /Version history/i).click();
+      expect(await where(page)).toBe('editor:s1 preview=/ [Version History]');
       expect(await back(page)).toBe('editor:s1 preview=/ [Fix the hero]');
       expect(await back(page)).toBe('editor:s1 preview=/');
       expect(await back(page)).toBe('dashboard');
@@ -472,7 +472,7 @@ describe('history CUJs (mobile only)', () => {
     try {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
-      await button(page, /Agent debug trace/).click();
+      await button(page, /Diagnostics \(for support\)/).click();
       await page.waitForTimeout(300);
       expect(await where(page)).not.toContain('[Fix the hero]');
       expect(await back(page)).toBe('editor:s1 preview=/');
@@ -501,7 +501,7 @@ describe('history: links, sign-in and bad deep links', () => {
     const { page, close } = await open();
     try {
       await page.goto(`${APP}/`);
-      const link = page.getByRole('link', { name: 'Open editor →' }).first();
+      const link = page.getByRole('link', { name: 'Open draft →' }).first();
       await link.waitFor();
       expect(await link.getAttribute('href')).toBe('/?session=s1');
     } finally {

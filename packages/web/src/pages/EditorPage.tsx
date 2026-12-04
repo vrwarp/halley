@@ -11,10 +11,11 @@ import type {
   UserDto,
 } from '@halley/shared';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
-  Bug,
   Camera,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -22,7 +23,6 @@ import {
   Eye,
   EyeOff,
   FilePlus,
-  GitBranch,
   History,
   LayoutGrid,
   Loader2,
@@ -51,8 +51,8 @@ import { useSessionMeta } from '../hooks/useSessionMeta.js';
 import { useTranscript } from '../hooks/useTranscript.js';
 import { flyToChip } from '../components/attachFlight.js';
 import { ArchiveChangesView } from '../components/ArchiveChangesView.js';
-import { BranchOffModal } from '../components/BranchOffModal.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
+import { MakeCopyModal } from '../components/MakeCopyModal.js';
 import { UserMessageBadges } from '../components/UserMessageBadges.js';
 import { ConflictCards } from '../components/ConflictCards.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
@@ -117,12 +117,21 @@ interface Props {
   initialOpenPublish?: boolean;
   /** Open the email Review window on load (the dashboard's waiting-emails Open). */
   initialOpenEmailReview?: boolean;
+  /** Orientation toast info when arriving from Make a copy. */
+  initialCopiedFrom?: { id: string; title: string } | null;
   /** Preview page from the app URL (`&page=`); changes on Back/Forward. */
   urlPage?: string;
   /** Mirror the preview page into the app URL: push for a new step, replace for a redirect/correction. */
   onUrlPageChange?: (page: string, replace: boolean) => void;
   onBack: () => void;
-  onOpenSession: (id: string, opts?: { openPublish?: boolean }) => void;
+  onOpenSession: (
+    id: string,
+    opts?: {
+      openPublish?: boolean;
+      openEmailReview?: boolean;
+      copiedFrom?: { id: string; title: string };
+    },
+  ) => void;
 }
 
 const MUTATING_TOOLS = new Set(['edit', 'write', 'bash', 'process_image', 'create_page', 'set_page_visibility']);
@@ -133,6 +142,7 @@ export function EditorPage({
   initialSpend,
   initialOpenPublish = false,
   initialOpenEmailReview = false,
+  initialCopiedFrom = null,
   urlPage = '/',
   onUrlPageChange,
   onBack,
@@ -152,6 +162,33 @@ export function EditorPage({
   });
   const prevPreviewPausedRef = useRef(false);
   const [syncing, setSyncing] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const [copiedFromToast, setCopiedFromToast] = useState<{ id: string; title: string } | null>(
+    initialCopiedFrom,
+  );
+  useEffect(() => {
+    if (!copiedFromToast) return;
+    const t = window.setTimeout(() => setCopiedFromToast(null), 10_000);
+    return () => window.clearTimeout(t);
+  }, [copiedFromToast]);
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMoreMenu(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showMoreMenu]);
   // Links in Halley's emails: `&review=1` opens the Review screen, `&takeover=1` highlights Take over
   const [showEarlierEdit, setShowEarlierEdit] = useState(false);
   const [showEmailReview, setShowEmailReview] = useState(() => initialOpenEmailReview || new URLSearchParams(window.location.search).get('review') === '1');
@@ -1395,16 +1432,17 @@ export function EditorPage({
     }
   };
 
-  const handleConfirmBranchOff = async () => {
+  const handleConfirmBranchOff = async (newTitle: string) => {
     if (branchOffBusy) return;
     setBranchOffBusy(true);
     setBranchOffError(null);
     try {
-      const { session: dup } = await api.duplicateSession(session.id);
+      const origin = { id: session.id, title: session.title };
+      const { session: dup } = await api.duplicateSession(session.id, { title: newTitle });
       setShowBranchOffModal(false);
-      onOpenSession(dup.id);
+      onOpenSession(dup.id, { copiedFrom: origin });
     } catch (err) {
-      setBranchOffError(err instanceof Error ? err.message : 'Could not branch off draft');
+      setBranchOffError(err instanceof Error ? err.message : 'Could not make a copy of this draft');
     } finally {
       setBranchOffBusy(false);
     }
@@ -1903,45 +1941,18 @@ export function EditorPage({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowDebug(true)}
-            title="Inspect & download full agent debug trace"
-            aria-label="Open agent debug trace"
-            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50 hover:text-stone-900"
-          >
-            <Bug className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Debug</span>
-          </button>
-
           {session.canEdit && (
             <>
               <button
                 type="button"
                 disabled={syncing || live.busy}
                 onClick={() => void handleManualSync()}
-                title="Pull latest updates from the live site"
+                title="Bring in the latest live website updates"
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
                 <span className="hidden md:inline">{syncing ? 'Updating…' : 'Get latest'}</span>
               </button>
-
-              {!isContributorViewer && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBranchOffError(null);
-                    setShowBranchOffModal(true);
-                  }}
-                  title="Branch off a copy of this draft"
-                  aria-label="Branch off a copy of this draft"
-                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
-                >
-                  <GitBranch className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">Branch off</span>
-                </button>
-              )}
 
               <div className="relative flex items-center">
                 <button
@@ -1956,7 +1967,10 @@ export function EditorPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowHistory(!showHistory)}
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowHistory(!showHistory);
+                  }}
                   title="Version history"
                   className="rounded-r-lg border border-l-0 border-stone-200 bg-white px-2 py-1.5 text-stone-600 hover:bg-stone-50"
                 >
@@ -1966,11 +1980,11 @@ export function EditorPage({
                 {showHistory && (
                   <div className="absolute right-0 top-10 z-40 w-72 rounded-xl border border-stone-200 bg-white p-2 shadow-lg">
                     <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      Recent Checkpoints
+                      Version history
                     </p>
                     <div className="max-h-64 overflow-y-auto divide-y divide-stone-100">
                       {checkpoints.length === 0 ? (
-                        <p className="px-2 py-3 text-xs text-stone-500">No checkpoints yet.</p>
+                        <p className="px-2 py-3 text-xs text-stone-500">No earlier versions yet.</p>
                       ) : (
                         checkpoints.map((c, idx) => (
                           <div key={c.sha} className="px-2 py-2 text-xs">
@@ -2005,6 +2019,73 @@ export function EditorPage({
               </div>
             </>
           )}
+
+          <div ref={moreMenuRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={showMoreMenu}
+              aria-label="More draft actions"
+              title="More draft actions"
+              onClick={() => {
+                setShowHistory(false);
+                setShowMoreMenu((v) => !v);
+              }}
+              className={`inline-flex items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium transition ${
+                showMoreMenu
+                  ? 'border-stone-300 bg-stone-200/80 text-stone-900 shadow-inner'
+                  : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50 hover:text-stone-900'
+              }`}
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </button>
+
+            {showMoreMenu && (
+              <div
+                role="menu"
+                aria-label="More draft actions"
+                className="absolute right-0 top-10 z-40 w-64 rounded-xl border border-stone-200 bg-white p-1.5 shadow-[0_14px_32px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.04)]"
+              >
+                {session.canEdit && !isContributorViewer && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        setBranchOffError(null);
+                        setShowBranchOffModal(true);
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100"
+                    >
+                      <Copy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-stone-900">
+                          Make a copy…
+                        </span>
+                        <span className="mt-0.5 block whitespace-nowrap text-[11px] text-stone-500">
+                          Start a new draft from this one
+                        </span>
+                      </span>
+                    </button>
+                    <div className="my-1.5 h-px bg-stone-100" />
+                  </>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowDebug(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
+                >
+                  <Activity className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                  <span>Diagnostics (for support)</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           {hasAnyProposalThread && (
             <>
@@ -3553,7 +3634,7 @@ export function EditorPage({
                     className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
                   >
                     <History className="h-4 w-4 text-stone-500" />
-                    Checkpoint history ({checkpoints.length})
+                    Version history ({checkpoints.length})
                   </button>
                   <button
                     type="button"
@@ -3575,7 +3656,7 @@ export function EditorPage({
                     }}
                     className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
                   >
-                    <FilePlus className="h-4 w-4 text-amber-700" />
+                    <FilePlus className="h-4 w-4 text-stone-600" />
                     New page…
                   </button>
                   <button
@@ -3585,10 +3666,15 @@ export function EditorPage({
                       setBranchOffError(null);
                       setShowBranchOffModal(true);
                     }}
-                    className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
+                    className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-stone-800"
                   >
-                    <GitBranch className="h-4 w-4 text-stone-500" />
-                    Branch off copy
+                    <Copy className="h-4 w-4 shrink-0 text-stone-600" />
+                    <span className="min-w-0">
+                      <span className="block leading-tight">Make a copy…</span>
+                      <span className="mt-0.5 block text-xs font-normal text-stone-500">
+                        Start a new draft from this one
+                      </span>
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -3602,9 +3688,9 @@ export function EditorPage({
                     }}
                     className="flex min-h-[48px] w-full items-center justify-between px-4 text-left text-sm font-medium text-stone-800"
                   >
-                    <span>Halley tone</span>
+                    <span>Editor wording</span>
                     <span className="text-xs text-stone-500">
-                      {persona === 'non-technical' ? 'Plain-English' : 'Technical'}
+                      {persona === 'non-technical' ? 'Everyday' : 'Developer'}
                     </span>
                   </button>
                 </>
@@ -3636,7 +3722,7 @@ export function EditorPage({
                   className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-amber-900"
                 >
                   <RefreshCw className="h-4 w-4" />
-                  {session.deployRerunAvailable ? 'Retry deploy' : 'Retry deploy check'}
+                  Check website update
                 </button>
               )}
 
@@ -3644,15 +3730,15 @@ export function EditorPage({
                 <>
                   <button
                     type="button"
-                    onClick={async () => {
+                    onClick={() => {
                       setMobileSheet(null);
-                      const { session: dup } = await api.duplicateSession(session.id);
-                      onOpenSession(dup.id);
+                      setBranchOffError(null);
+                      setShowBranchOffModal(true);
                     }}
                     className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
                   >
                     <Copy className="h-4 w-4 text-stone-500" />
-                    Duplicate into my edit
+                    Copy to my drafts…
                   </button>
                   {(session.canTakeOver ?? user.isAdmin) && (
                     <button
@@ -3690,8 +3776,8 @@ export function EditorPage({
                 }}
                 className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-600"
               >
-                <Bug className="h-4 w-4 text-stone-500" />
-                Agent debug trace
+                <Activity className="h-4 w-4 text-stone-500" />
+                Diagnostics (for support)
               </button>
             </div>
           </div>
@@ -3700,12 +3786,12 @@ export function EditorPage({
 
       {isMobile && mobileSheet === 'checkpoints' && (
         <MobileFullSheet
-          title="Checkpoint History"
-          subtitle="Restore an earlier save point"
+          title="Version History"
+          subtitle="Restore an earlier version"
           onClose={() => setMobileSheet(null)}
         >
           {checkpoints.length === 0 ? (
-            <p className="py-8 text-center text-xs text-stone-500">No checkpoints yet.</p>
+            <p className="py-8 text-center text-xs text-stone-500">No earlier versions yet.</p>
           ) : (
             <div className="divide-y divide-stone-100 rounded-xl border border-stone-200 bg-white">
               {checkpoints.map((c, idx) => (
@@ -3918,8 +4004,45 @@ export function EditorPage({
         />
       )}
 
+      {copiedFromToast && (
+        <div
+          role="status"
+          data-testid="copied-from-toast"
+          className="fixed bottom-4 left-1/2 z-[160] flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-3 rounded-xl bg-stone-900 px-3.5 py-2.5 text-xs text-stone-100 shadow-xl"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Check className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+            <span className="truncate">
+              You&apos;re now editing a new copy of{' '}
+              <strong className="font-semibold text-white">{copiedFromToast.title}</strong>
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                const origId = copiedFromToast.id;
+                setCopiedFromToast(null);
+                onOpenSession(origId);
+              }}
+              className="font-medium text-stone-300 underline underline-offset-2 hover:text-white"
+            >
+              Open original
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setCopiedFromToast(null)}
+              className="text-stone-400 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {showBranchOffModal && (
-        <BranchOffModal
+        <MakeCopyModal
           draftTitle={session.title}
           busy={branchOffBusy}
           error={branchOffError}
@@ -3929,7 +4052,7 @@ export function EditorPage({
               setBranchOffError(null);
             }
           }}
-          onConfirm={() => void handleConfirmBranchOff()}
+          onConfirm={(newTitle) => void handleConfirmBranchOff(newTitle)}
         />
       )}
 

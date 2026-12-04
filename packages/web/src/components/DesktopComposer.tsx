@@ -412,7 +412,7 @@ export function DesktopComposer({
           {showToneMenu && (
             <div
               role="menu"
-              aria-label="Halley reply style"
+              aria-label="Editor wording"
               className="absolute bottom-full left-0 z-30 mb-1.5 w-[252px] rounded-xl border border-stone-300 bg-white p-1 shadow-[0_12px_28px_rgba(28,25,23,0.14)]"
             >
               <button
@@ -428,9 +428,9 @@ export function DesktopComposer({
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold text-stone-900">Plain-English</span>
+                  <span className="block text-xs font-semibold text-stone-900">Everyday</span>
                   <span className="mt-0.5 block text-[10.5px] leading-snug text-stone-500">
-                    Everyday language, no code jargon
+                    Plain language, no code jargon
                   </span>
                 </span>
                 {persona === 'non-technical' && (
@@ -451,7 +451,7 @@ export function DesktopComposer({
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold text-stone-900">Technical</span>
+                  <span className="block text-xs font-semibold text-stone-900">Developer</span>
                   <span className="mt-0.5 block text-[10.5px] leading-snug text-stone-500">
                     Include file paths, code, &amp; CSS details
                   </span>
@@ -469,8 +469,8 @@ export function DesktopComposer({
             aria-expanded={showToneMenu}
             aria-label={
               persona === 'developer'
-                ? 'Reply style: Technical'
-                : 'Reply style: Plain-English'
+                ? 'Editor wording: Developer'
+                : 'Editor wording: Everyday'
             }
             onClick={() => {
               if (!showToneMenu) setShowAddMenu(false);
@@ -487,11 +487,11 @@ export function DesktopComposer({
             {persona === 'developer' ? (
               <>
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-600" />
-                <strong className="font-semibold text-amber-950">Technical</strong>
+                <strong className="font-semibold text-amber-950">Developer</strong>
               </>
             ) : (
               <span>
-                Replies: <strong className="font-semibold text-stone-800">Plain-English</strong>
+                Wording: <strong className="font-semibold text-stone-800">Everyday</strong>
               </span>
             )}
             <ChevronDown

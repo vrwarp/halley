@@ -255,7 +255,13 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ error: 'Use Start editing to promote a Browse & Ask chat.' }, 400);
     }
 
-    const copy = await duplicateSessionForUser(ctx, src, user);
+    const body = await c.req.json<{ title?: unknown }>().catch(() => ({} as { title?: unknown }));
+    const customTitle =
+      typeof body?.title === 'string' && body.title.trim().length > 0
+        ? body.title.trim().slice(0, 120)
+        : undefined;
+
+    const copy = await duplicateSessionForUser(ctx, src, user, customTitle ? { title: customTitle } : {});
     return c.json({ session: enrichSessionDto(copy, user) }, 201);
   });
 

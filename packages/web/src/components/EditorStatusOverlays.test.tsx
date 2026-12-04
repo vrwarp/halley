@@ -14,20 +14,25 @@ describe('WsConnectionIndicator', () => {
     expect(screen.queryByTestId('ws-connection-indicator')).toBeNull();
   });
 
-  it('shows reconnecting with a working "Retry now"', () => {
+  it('shows reconnecting with a working "Retry" and reassurance tooltip', () => {
     const onRetry = vi.fn();
     render(<WsConnectionIndicator status="reconnecting" onRetry={onRetry} />);
     const el = screen.getByTestId('ws-connection-indicator');
     expect(el.getAttribute('role')).toBe('status');
-    expect(el.textContent).toContain('Live updates disconnected — reconnecting…');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry now' }));
+    expect(el.textContent).toContain('Reconnecting…');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnecting…' }));
+    expect(screen.getByRole('tooltip').textContent).toContain('your live site is unaffected');
   });
 
-  it('shows offline without a retry button', () => {
+  it('shows compact Editor offline pill without a Retry button', () => {
     render(<WsConnectionIndicator status="offline" onRetry={() => {}} />);
-    expect(screen.getByTestId('ws-connection-indicator').textContent).toContain('Live updates offline');
-    expect(screen.queryByRole('button')).toBeNull();
+    const el = screen.getByTestId('ws-connection-indicator');
+    expect(el.textContent).toContain('Editor offline');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Editor offline' }));
+    expect(screen.getByRole('tooltip').textContent).toContain('Your work is saved.');
   });
 });
 
