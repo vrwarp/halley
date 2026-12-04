@@ -80,6 +80,7 @@ import { PageToolbarControls } from '../components/PageToolbarControls.js';
 import { PreviewToolbar } from '../components/PreviewToolbar.js';
 import { PromoteToEditModal } from '../components/PromoteToEditModal.js';
 import { ProposalReviewView } from '../components/ProposalReviewView.js';
+import { ProposalThread } from '../components/ProposalThread.js';
 import { PublishModal } from '../components/PublishModal.js';
 import { RequestChangesModal } from '../components/RequestChangesModal.js';
 import { PreviewMarkupOverlay } from '../components/PreviewMarkupOverlay.js';
@@ -205,9 +206,13 @@ export function EditorPage({
   /** Published archives open on their before/after screenshots; this switches to the live preview. */
   const [browsingArchive, setBrowsingArchive] = useState(false);
   const [browsingProposalEditor, setBrowsingProposalEditor] = useState(false);
+  const [showProposalThread, setShowProposalThread] = useState(false);
+  const autoExpandedThreadRef = useRef<string | null>(null);
   useEffect(() => {
     setBrowsingArchive(false);
     setBrowsingProposalEditor(false);
+    setShowProposalThread(false);
+    autoExpandedThreadRef.current = null;
   }, [sessionId]);
   const [showUndoPubModal, setShowUndoPubModal] = useState(false);
   const [undoPubReason, setUndoPubReason] = useState('');
@@ -1945,68 +1950,165 @@ export function EditorPage({
       </header>
       )}
 
-      {/* Proposal status banners (Pending Review lock, Changes Requested feedback, Reviewer Proposal Bar) */}
-      {!isWorkspaceBooting && !isBrowseOnly && session.lockedForReview && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-800">
-          <Lock className="h-3.5 w-3.5 shrink-0 text-slate-600" />
-          <span>
-            <strong>Submitted for review</strong>
-            {session.proposalSubmittedAt
-              ? ` · ${new Date(session.proposalSubmittedAt).toLocaleString()}`
-              : ''}
-            {' — edits are paused so editors see a stable preview.'}
-          </span>
-        </div>
-      )}
+      {/* Proposal status banners (Pending Review lock, Changes Requested feedback, Reviewer Proposal Bar, Withdrawn thread) */}
+      {(() => {
+        const isContributorViewer = !user.isAdmin && !user.isStaffEditor && user.role === 'contributor';
+        const threadCount = session.proposalCommentCount ?? 0;
+        const isReviewerOnChangesRequested =
+          !isContributorViewer &&
+          !session.isOwner &&
+          session.proposalStatus === 'changes_requested';
+        const isOwnerOrOriginalOnChangesRequested =
+          (session.isOwner || isContributorViewer) &&
+          session.proposalStatus === 'changes_requested';
+        const isWithdrawnWithThread =
+          (session.proposalStatus ?? 'none') === 'none' &&
+          threadCount > 0 &&
+          session.status !== 'published' &&
+          session.status !== 'merged';
+        const hasAnyProposalThread =
+          Boolean(session.lockedForReview) ||
+          Boolean(session.canReviewProposal) ||
+          isOwnerOrOriginalOnChangesRequested ||
+          isReviewerOnChangesRequested ||
+          isWithdrawnWithThread;
 
-      {!isWorkspaceBooting &&
-        !isBrowseOnly &&
-        session.isOwner &&
-        session.proposalStatus === 'changes_requested' &&
-        session.proposalFeedback && (
-          <div className="flex items-start gap-2.5 border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-800" />
-            <div>
-              <p className="font-semibold">
-                Changes requested by {session.proposalReviewedByName || 'an editor'}
-                {session.proposalReviewedAt
-                  ? ` · ${new Date(session.proposalReviewedAt).toLocaleString()}`
-                  : ''}
-              </p>
-              <p className="mt-0.5 text-amber-900">&ldquo;{session.proposalFeedback}&rdquo;</p>
-            </div>
-          </div>
-        )}
+        if (
+          isReviewerOnChangesRequested &&
+          session.proposalLastComment?.authorRole === 'contributor' &&
+          autoExpandedThreadRef.current !== session.id
+        ) {
+          autoExpandedThreadRef.current = session.id;
+          queueMicrotask(() => setShowProposalThread(true));
+        }
 
-      {!isWorkspaceBooting && !isBrowseOnly && session.canReviewProposal && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5E4] bg-stone-50 px-4 py-2.5 text-xs text-stone-700">
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              Proposed by <strong className="text-stone-900">{session.ownerName}</strong>
-              {session.proposalSubmittedAt
-                ? ` · ${new Date(session.proposalSubmittedAt).toLocaleString()}`
-                : ''}
-            </span>
-            {session.proposalNote && (
-              <>
-                <span className="text-stone-300" aria-hidden="true">·</span>
-                <span className="text-stone-700">&ldquo;{session.proposalNote}&rdquo;</span>
-              </>
+        const countSuffix = threadCount > 0 ? ` (${threadCount})` : '';
+
+        return (
+          <>
+            {!isWorkspaceBooting && !isBrowseOnly && session.lockedForReview && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-800">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-slate-600" />
+                  <span>
+                    <strong>Submitted for review</strong>
+                    {session.proposalSubmittedAt
+                      ? ` · ${new Date(session.proposalSubmittedAt).toLocaleString()}`
+                      : ''}
+                    {' — edits are paused so editors see a stable preview.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowProposalThread((v) => !v)}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                >
+                  {showProposalThread ? `Hide thread${countSuffix}` : `Reply / Thread${countSuffix}`}
+                </button>
+              </div>
             )}
-          </div>
-          {isMobile && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowRequestChanges(true)}
-                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700"
-              >
-                Request changes
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+
+            {!isWorkspaceBooting &&
+              !isBrowseOnly &&
+              (isOwnerOrOriginalOnChangesRequested || isReviewerOnChangesRequested) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-800" />
+                    <div className="min-w-0">
+                      <p className="font-semibold">
+                        Changes requested by {session.proposalReviewedByName || 'an editor'}
+                        {session.proposalReviewedAt
+                          ? ` · ${new Date(session.proposalReviewedAt).toLocaleString()}`
+                          : ''}
+                        {isReviewerOnChangesRequested &&
+                          session.proposalLastComment?.authorRole === 'contributor' && (
+                            <span className="ml-2 rounded-full border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                              New reply from {session.ownerName}
+                            </span>
+                          )}
+                      </p>
+                      {!showProposalThread && session.proposalFeedback && (
+                        <p className="mt-0.5 truncate text-amber-900">&ldquo;{session.proposalFeedback}&rdquo;</p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowProposalThread((v) => !v)}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/70"
+                  >
+                    {showProposalThread ? `Hide thread${countSuffix}` : `Reply${countSuffix}`}
+                  </button>
+                </div>
+              )}
+
+            {!isWorkspaceBooting && !isBrowseOnly && session.canReviewProposal && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5E4] bg-stone-50 px-4 py-2.5 text-xs text-stone-700">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    Proposed by <strong className="text-stone-900">{session.ownerName}</strong>
+                    {session.proposalSubmittedAt
+                      ? ` · ${new Date(session.proposalSubmittedAt).toLocaleString()}`
+                      : ''}
+                  </span>
+                  {!showProposalThread && session.proposalNote && (
+                    <>
+                      <span className="text-stone-300" aria-hidden="true">·</span>
+                      <span className="text-stone-700">&ldquo;{session.proposalNote}&rdquo;</span>
+                    </>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowProposalThread((v) => !v)}
+                    className="min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                  >
+                    {showProposalThread ? `Hide thread${countSuffix}` : `Reply / Thread${countSuffix}`}
+                  </button>
+                  {isMobile && (
+                    <button
+                      type="button"
+                      onClick={() => setShowRequestChanges(true)}
+                      className="min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700"
+                    >
+                      Request changes
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!isWorkspaceBooting && !isBrowseOnly && isWithdrawnWithThread && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] bg-stone-50 px-4 py-2 text-xs text-stone-700">
+                <span>Prior review notes are saved while you revise this draft.</span>
+                <button
+                  type="button"
+                  onClick={() => setShowProposalThread((v) => !v)}
+                  className="min-h-[34px] rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                >
+                  {showProposalThread ? `Hide thread${countSuffix}` : `Review thread${countSuffix}`}
+                </button>
+              </div>
+            )}
+
+            {!isWorkspaceBooting && !isBrowseOnly && showProposalThread && hasAnyProposalThread && (
+              <div className="w-full border-b border-[#E7E5E4] bg-[#FAF9F7] px-4 py-4">
+                <div className="mx-auto max-w-3xl">
+                  <ProposalThread
+                    sessionId={session.id}
+                    refreshKey={`${threadCount}:${session.proposalLastComment?.createdAt ?? ''}:${session.lastActiveAt}`}
+                    isContributorView={isContributorViewer}
+                    readOnly={session.status === 'published' || session.status === 'merged'}
+                    authorName={session.ownerName}
+                    onCommentPosted={() => void loadSessionMeta()}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* Full-width explicit Live-Site Freshness Strip for Browse & Ask */}
       {!isWorkspaceBooting && isBrowseOnly && upstreamNotice?.behind && (

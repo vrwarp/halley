@@ -7,6 +7,9 @@ import type {
   AstroAuditReportDto,
   EditorSessionDto,
   OptimizationFindingDto,
+  ProposalCommentDto,
+  ProposalCommentKind,
+  ProposalLastCommentDto,
   ProposalStatus,
   PublishState,
   SessionArchiveDto,
@@ -746,6 +749,29 @@ const MIGRATIONS: Migration[] = [
       const sessCols = d.tableColumns('editor_sessions');
       if (!sessCols.has('proposal_verified_sha')) {
         d.db.exec('ALTER TABLE editor_sessions ADD COLUMN proposal_verified_sha TEXT');
+      }
+    },
+  },
+  {
+    version: 12,
+    name: 'proposal review comments thread',
+    up: (d) => {
+      d.db.exec(`
+        CREATE TABLE IF NOT EXISTS proposal_comments (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL REFERENCES editor_sessions(id) ON DELETE CASCADE,
+          author_user_id TEXT NOT NULL REFERENCES users(id),
+          author_role TEXT NOT NULL DEFAULT 'editor',
+          kind TEXT NOT NULL DEFAULT 'comment',
+          body TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_proposal_comments_session
+          ON proposal_comments(session_id, created_at);
+      `);
+      const commentCols = d.tableColumns('proposal_comments');
+      if (!commentCols.has('author_role')) {
+        d.db.exec("ALTER TABLE proposal_comments ADD COLUMN author_role TEXT NOT NULL DEFAULT 'editor'");
       }
     },
   },
@@ -2070,5 +2096,136 @@ export class ControlPlaneDb {
         input.sha,
       );
     return this.getAuditReport(input.sha)?.report ?? null;
+  }
+
+  addProposalComment(input: {
+    sessionId: string;
+    authorUserId: string;
+    kind: ProposalCommentKind;
+    body: string;
+    createdAt?: string;
+  }): ProposalCommentDto {
+    const id = this.randomUUID();
+    const createdAt = input.createdAt ?? this.nowIso();
+    const author = this.getUserById(input.authorUserId);
+    const authorRole: UserRole = author && isContributorUser(author) ? 'contributor' : 'editor';
+    this.prepared(
+      `INSERT INTO proposal_comments (id, session_id, author_user_id, author_role, kind, body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, input.sessionId, input.authorUserId, authorRole, input.kind, input.body, createdAt);
+    return {
+      id,
+      sessionId: input.sessionId,
+      authorUserId: input.authorUserId,
+      authorName: author?.name || 'User',
+      authorPicture: author?.picture ?? null,
+      authorRole,
+      kind: input.kind,
+      body: input.body,
+      createdAt,
+    };
+  }
+
+  listProposalComments(sessionId: string): ProposalCommentDto[] {
+    const rows = this.prepared(
+      `SELECT c.id, c.session_id, c.author_user_id, c.author_role, c.kind, c.body, c.created_at,
+              u.name AS author_name, u.picture AS author_picture
+       FROM proposal_comments c
+       LEFT JOIN users u ON u.id = c.author_user_id
+       WHERE c.session_id = ?
+       ORDER BY c.created_at ASC, c.rowid ASC`,
+    ).all(sessionId) as Array<{
+      id: string;
+      session_id: string;
+      author_user_id: string;
+      author_role: string | null;
+      kind: string;
+      body: string;
+      created_at: string;
+      author_name: string | null;
+      author_picture: string | null;
+    }>;
+    return rows.map((r) => {
+      const kind: ProposalCommentKind =
+        r.kind === 'submitted' || r.kind === 'changes_requested' ? r.kind : 'comment';
+      const authorRole: UserRole = r.author_role === 'contributor' ? 'contributor' : 'editor';
+      return {
+        id: r.id,
+        sessionId: r.session_id,
+        authorUserId: r.author_user_id,
+        authorName: r.author_name || 'User',
+        authorPicture: r.author_picture ?? null,
+        authorRole,
+        kind,
+        body: r.body,
+        createdAt: r.created_at,
+      };
+    });
+  }
+
+  /** Batch summary of proposal comment counts and latest privacy-safe comment per session (zero N+1). */
+  listProposalCommentSummaries(
+    sessionIds: string[],
+  ): Map<string, { count: number; lastComment: ProposalLastCommentDto | null }> {
+    const out = new Map<string, { count: number; lastComment: ProposalLastCommentDto | null }>();
+    if (sessionIds.length === 0) return out;
+    const placeholders = sessionIds.map(() => '?').join(',');
+    const countRows = this.db
+      .prepare(
+        `SELECT session_id, COUNT(*) AS cnt
+         FROM proposal_comments
+         WHERE session_id IN (${placeholders})
+         GROUP BY session_id`,
+      )
+      .all(...sessionIds) as Array<{ session_id: string; cnt: number }>;
+    for (const r of countRows) {
+      out.set(r.session_id, { count: Number(r.cnt) || 0, lastComment: null });
+    }
+    if (out.size === 0) return out;
+
+    const latestRows = this.db
+      .prepare(
+        `SELECT c.session_id, c.author_role, c.kind, c.body, c.created_at, u.name AS author_name
+         FROM proposal_comments c
+         LEFT JOIN users u ON u.id = c.author_user_id
+         WHERE c.rowid IN (
+           SELECT MAX(rowid) FROM proposal_comments
+           WHERE session_id IN (${placeholders})
+           GROUP BY session_id
+         )`,
+      )
+      .all(...sessionIds) as Array<{
+      session_id: string;
+      author_role: string | null;
+      kind: string;
+      body: string;
+      created_at: string;
+      author_name: string | null;
+    }>;
+    for (const r of latestRows) {
+      const entry = out.get(r.session_id);
+      if (!entry) continue;
+      const kind: ProposalCommentKind =
+        r.kind === 'submitted' || r.kind === 'changes_requested' ? r.kind : 'comment';
+      entry.lastComment = {
+        authorName: r.author_name || 'User',
+        authorRole: r.author_role === 'contributor' ? 'contributor' : 'editor',
+        kind,
+        body: r.body,
+        createdAt: r.created_at,
+      };
+    }
+    return out;
+  }
+
+  getProposalCommentSummary(
+    sessionId: string,
+  ): { count: number; lastComment: ProposalLastCommentDto | null } {
+    return (
+      this.listProposalCommentSummaries([sessionId]).get(sessionId) ?? {
+        count: 0,
+        lastComment: null,
+      }
+    );
   }
 }

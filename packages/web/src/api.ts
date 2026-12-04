@@ -10,6 +10,7 @@ import type {
   GitFileChange,
   LiveHistoryEntryDto,
   MergeReviewStateDto,
+  ProposalCommentDto,
   PublishSnapshotDto,
   OptimizeAiEstimateDto,
   PageCreationOptionsDto,
@@ -202,6 +203,14 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ feedback }),
+    }),
+  listProposalComments: (id: string) =>
+    apiFetch<{ comments: ProposalCommentDto[] }>(`/api/sessions/${id}/proposal/comments`),
+  addProposalComment: (id: string, body: string) =>
+    apiFetch<{ comment: ProposalCommentDto }>(`/api/sessions/${id}/proposal/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body }),
     }),
   deleteSession: (id: string) =>
     apiFetch<{ ok: boolean }>(`/api/sessions/${id}`, { method: 'DELETE' }),

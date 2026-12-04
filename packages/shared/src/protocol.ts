@@ -546,6 +546,10 @@ export interface EditorSessionDto {
   canReviewProposal?: boolean;
   /** True when the contributor's edits are paused while their proposal is pending review. */
   lockedForReview?: boolean;
+  /** Number of entries in the proposal review thread (notes, change requests, and replies). */
+  proposalCommentCount?: number;
+  /** Latest entry in the proposal review thread (privacy-safe: never includes email). */
+  proposalLastComment?: ProposalLastCommentDto | null;
   /** Set when the session was started by an email request. */
   requestedByEmail?: string | null;
   /** Owner, original owner or staff editor (also on published sessions: adding starts a follow-up). */
@@ -1328,6 +1332,32 @@ export const ProposalSubmitRequestSchema = z.object({
 
 export const ProposalRequestChangesSchema = z.object({
   feedback: z.string().trim().min(1, 'Please include a short note explaining what to update.').max(2000),
+});
+
+export type ProposalCommentKind = 'submitted' | 'changes_requested' | 'comment';
+
+export interface ProposalCommentDto {
+  id: string;
+  sessionId: string;
+  authorUserId: string;
+  authorName: string;
+  authorPicture: string | null;
+  authorRole: UserRole;
+  kind: ProposalCommentKind;
+  body: string;
+  createdAt: string;
+}
+
+export interface ProposalLastCommentDto {
+  authorName: string;
+  authorRole: UserRole;
+  kind: ProposalCommentKind;
+  body: string;
+  createdAt: string;
+}
+
+export const ProposalCommentCreateSchema = z.object({
+  body: z.string().trim().min(1, 'Please enter a message.').max(2000),
 });
 
 export const AdminSpendCapSchema = z.object({

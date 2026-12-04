@@ -181,13 +181,17 @@ export function DashboardPage({
 
   const isContributor = !user.isAdmin && !user.isStaffEditor && user.role === 'contributor';
   const isFinished = (s: EditorSessionDto) => s.status === 'published' || s.status === 'merged';
+  const needsReviewerReply = (s: EditorSessionDto) =>
+    s.proposalStatus === 'changes_requested' && s.proposalLastComment?.authorRole === 'contributor';
+  const needsReviewerAttention = (s: EditorSessionDto) =>
+    s.proposalStatus === 'submitted' || needsReviewerReply(s);
   const allSubmittedProposals = !isContributor
-    ? sessions.filter((s) => s.kind !== 'browse' && !isFinished(s) && s.proposalStatus === 'submitted')
+    ? sessions.filter((s) => s.kind !== 'browse' && !isFinished(s) && needsReviewerAttention(s))
     : [];
   const allMyDrafts = sessions.filter((s) => s.kind !== 'browse' && s.isOwner && !isFinished(s));
   const allTeamDrafts = !isContributor
     ? sessions.filter(
-        (s) => s.kind !== 'browse' && !s.isOwner && !isFinished(s) && s.proposalStatus !== 'submitted',
+        (s) => s.kind !== 'browse' && !s.isOwner && !isFinished(s) && !needsReviewerAttention(s),
       )
     : [];
   const allMyBrowseChats = sessions.filter((s) => s.kind === 'browse' && s.isOwner && s.hasMessages !== false);
@@ -676,55 +680,80 @@ export function DashboardPage({
                     Proposals to Review ({submittedProposals.length})
                   </h2>
                   <span className="text-xs text-stone-600">
-                    Submitted by contributors for review &amp; publishing
+                    Awaiting your review or reply
                   </span>
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {submittedProposals.map((s) => (
-                    <div
-                      key={s.id}
-                      className="group flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-white p-4 transition hover:border-stone-300 hover:shadow-xs"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
+                  {submittedProposals.map((s) => {
+                    const isReplyWaiting = needsReviewerReply(s);
+                    const commentCount = s.proposalCommentCount ?? 0;
+                    const quoteBody = isReplyWaiting
+                      ? s.proposalLastComment?.body
+                      : s.proposalNote;
+                    return (
+                      <div
+                        key={s.id}
+                        className="group flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-white p-4 transition hover:border-stone-300 hover:shadow-xs"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <SessionLink
+                              sessionId={s.id}
+                              onOpen={() => onOpenSession(s.id)}
+                              className="block flex-1 text-left"
+                            >
+                              <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">
+                                {s.title}
+                              </h3>
+                            </SessionLink>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {isReplyWaiting && (
+                                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                                  New reply
+                                </span>
+                              )}
+                              {statusBadge(s)}
+                            </div>
+                          </div>
+                          {matchNote(s.id)}
+                          <p className="mt-1 text-xs text-stone-600">
+                            Proposed by <strong className="text-stone-800">{s.ownerName}</strong>
+                            {' · '}
+                            {s.changedFilesCount > 0
+                              ? `${s.changedFilesCount} page change${s.changedFilesCount === 1 ? '' : 's'}`
+                              : 'No changes yet'}
+                            {commentCount > 0
+                              ? ` · ${commentCount} message${commentCount === 1 ? '' : 's'}`
+                              : ''}
+                            {' · '}
+                            {new Date(
+                              (isReplyWaiting ? s.proposalLastComment?.createdAt : s.proposalSubmittedAt) ??
+                                s.lastActiveAt,
+                            ).toLocaleDateString()}
+                          </p>
+                          {quoteBody && (
+                            <p className="mt-3 line-clamp-2 rounded-r-lg border-l-2 border-stone-300 bg-stone-50/80 px-3 py-2 text-xs text-stone-700">
+                              {isReplyWaiting && s.proposalLastComment?.authorName && (
+                                <strong className="text-stone-900">
+                                  {s.proposalLastComment.authorName}:{' '}
+                                </strong>
+                              )}
+                              &ldquo;{quoteBody}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                        <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
                           <SessionLink
                             sessionId={s.id}
                             onOpen={() => onOpenSession(s.id)}
-                            className="block flex-1 text-left"
+                            className="text-xs font-semibold text-stone-900 hover:text-amber-800"
                           >
-                            <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">
-                              {s.title}
-                            </h3>
+                            {isReplyWaiting ? 'Reply to question →' : 'Review proposal →'}
                           </SessionLink>
-                          {statusBadge(s)}
                         </div>
-                        {matchNote(s.id)}
-                        <p className="mt-1 text-xs text-stone-600">
-                          Proposed by <strong className="text-stone-800">{s.ownerName}</strong>
-                          {' · '}
-                          {s.changedFilesCount > 0
-                            ? `${s.changedFilesCount} page change${s.changedFilesCount === 1 ? '' : 's'}`
-                            : 'No changes yet'}
-                          {' · '}
-                          {new Date(s.proposalSubmittedAt ?? s.lastActiveAt).toLocaleDateString()}
-                        </p>
-                        {s.proposalNote && (
-                          <p className="mt-3 border-l-2 border-stone-300 pl-3 text-xs text-stone-700">
-                            &ldquo;{s.proposalNote}&rdquo;
-                          </p>
-                        )}
                       </div>
-                      <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
-                        <SessionLink
-                          sessionId={s.id}
-                          onOpen={() => onOpenSession(s.id)}
-                          className="text-xs font-semibold text-stone-900 hover:text-amber-800"
-                        >
-                          Review proposal →
-                        </SessionLink>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -798,14 +827,24 @@ export function DashboardPage({
                           </SessionLink>
                           {statusBadge(s, isContributor)}
                         </div>
-                        {s.proposalStatus === 'changes_requested' && s.proposalFeedback && (
-                          <div className="mt-3 border-l-2 border-amber-400 pl-3 text-xs leading-relaxed text-stone-700">
-                            <span className="font-semibold text-stone-900">
-                              {s.proposalReviewedByName || 'Reviewer'}:
-                            </span>{' '}
-                            &ldquo;{s.proposalFeedback}&rdquo;
-                          </div>
-                        )}
+                        {s.proposalStatus === 'changes_requested' &&
+                          s.proposalLastComment &&
+                          s.proposalLastComment.kind === 'comment' &&
+                          s.proposalLastComment.authorRole === 'editor' ? (
+                            <div className="mt-3 line-clamp-2 rounded-r-lg border-l-2 border-stone-300 bg-stone-50/80 px-3 py-2 text-xs leading-relaxed text-stone-700">
+                              <span className="font-semibold text-stone-900">
+                                {s.proposalLastComment.authorName} replied:
+                              </span>{' '}
+                              &ldquo;{s.proposalLastComment.body}&rdquo;
+                            </div>
+                          ) : s.proposalStatus === 'changes_requested' && s.proposalFeedback ? (
+                            <div className="mt-3 line-clamp-2 border-l-2 border-amber-400 pl-3 text-xs leading-relaxed text-stone-700">
+                              <span className="font-semibold text-stone-900">
+                                {s.proposalReviewedByName || 'Reviewer'}:
+                              </span>{' '}
+                              &ldquo;{s.proposalFeedback}&rdquo;
+                            </div>
+                          ) : null}
                         {s.proposalStatus === 'submitted' && s.proposalNote && (
                           <p className="mt-3 border-l-2 border-stone-300 pl-3 text-xs text-stone-600 italic">
                             &ldquo;{s.proposalNote}&rdquo;
