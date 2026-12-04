@@ -1,8 +1,9 @@
 import type { EditorSessionDto, PublishSnapshotDto } from '@halley/shared';
-import { ArrowLeft, Camera, Copy, Eye, Loader2, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Camera, Copy, Eye, Loader2, MessageSquare, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { reportIgnored } from '../lib/retry.js';
+import { ProposalThread } from './ProposalThread.js';
 import { ARCHIVE_REVIEW_LABELS, VisualReview } from './VisualReview.js';
 
 interface Props {
@@ -29,6 +30,7 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
   const [state, setState] = useState<SnapshotState>({ kind: 'loading' });
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>(isMobile ? 'mobile' : 'desktop');
   const [continuing, setContinuing] = useState(false);
+  const [showArchiveThread, setShowArchiveThread] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -164,7 +166,26 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
       </header>
 
       <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl px-4 py-5">
+        <div className="mx-auto w-full max-w-5xl px-4 py-5 space-y-4">
+          {(session.proposalCommentCount ?? 0) > 0 && (
+            showArchiveThread ? (
+              <ProposalThread
+                sessionId={session.id}
+                readOnly
+                onHide={() => setShowArchiveThread(false)}
+                authorName={session.ownerName}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowArchiveThread(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-stone-500" />
+                Review notes · {session.proposalCommentCount}
+              </button>
+            )
+          )}
           {state.kind === 'loading' && (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin text-amber-600" />

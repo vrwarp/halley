@@ -77,7 +77,13 @@ export interface ControlPlaneContext {
   enrichSessionDto: (
     s: SessionRecord,
     user: UserDto,
-  ) => ReturnType<ControlPlaneDb['toSessionDto']> & { astroReady: boolean; bootProgress: BootProgressDto | null };
+    commentSummary?: { count: number; lastComment: import('@halley/shared').ProposalLastCommentDto | null },
+  ) => ReturnType<ControlPlaneDb['toSessionDto']> & {
+    astroReady: boolean;
+    bootProgress: BootProgressDto | null;
+    proposalCommentCount?: number;
+    proposalLastComment?: import('@halley/shared').ProposalLastCommentDto | null;
+  };
   convertAndBroadcastIfRevert: (sessionId: string) => ReturnType<ControlPlaneDb['convertRevertSession']>;
   publishService: PublishService;
   optimizeService: OptimizeService;

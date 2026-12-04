@@ -2,6 +2,7 @@ import { searchSessions } from '../session-search.js';
 import {
   CreateSessionRequestSchema,
   PromoteSessionRequestSchema,
+  ProposalCommentCreateSchema,
   ProposalRequestChangesSchema,
   ProposalSubmitRequestSchema,
   RevertSessionCreateSchema,
@@ -52,10 +53,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.get('/api/sessions', auth.requireAuth, async (c) => {
     await driver.ensureReconciledOnce?.();
     const user = c.get('user');
-    const sessions = db
-      .listSessions()
-      .filter((s) => canViewSession(s, user))
-      .map((s) => enrichSessionDto(s, user));
+    const visible = db.listSessions().filter((s) => canViewSession(s, user));
+    const summaries = db.listProposalCommentSummaries(visible.map((s) => s.id));
+    const sessions = visible.map((s) =>
+      enrichSessionDto(s, user, summaries.get(s.id) ?? { count: 0, lastComment: null }),
+    );
     return c.json({ sessions, spend: db.getSpendStatus(user.id) });
   });
 
@@ -716,9 +718,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Invalid submission' }, 400);
     }
     const now = new Date(clock.now()).toISOString();
+    const noteText = parsed.data.note?.trim() || null;
     const patch: Partial<import('../db.js').SessionRecord> = {
       proposal_status: 'submitted',
-      proposal_note: parsed.data.note?.trim() || null,
+      proposal_note: noteText,
       proposal_submitted_at: now,
       proposal_feedback: null,
       proposal_reviewed_by_user_id: null,
@@ -730,6 +733,15 @@ export function register(app: App, ctx: ControlPlaneContext) {
       patch.title_source = 'user';
     }
     db.updateSession(s.id, patch);
+    if (noteText) {
+      db.addProposalComment({
+        sessionId: s.id,
+        authorUserId: user.id,
+        kind: 'submitted',
+        body: noteText,
+        createdAt: now,
+      });
+    }
     const updated = db.getSession(s.id)!;
     broadcastToSession(s.id, { type: 'session_meta_updated' });
     return c.json({ session: enrichSessionDto(updated, user) });
@@ -796,17 +808,76 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ error: parsed.error.issues[0]?.message || 'Please include feedback for the contributor.' }, 400);
     }
     const now = new Date(clock.now()).toISOString();
+    const feedbackText = parsed.data.feedback.trim();
     db.updateSession(s.id, {
       proposal_status: 'changes_requested',
-      proposal_feedback: parsed.data.feedback.trim(),
+      proposal_feedback: feedbackText,
       proposal_reviewed_by_user_id: user.id,
       proposal_reviewed_at: now,
       proposal_verified_sha: null,
       last_active_at: now,
     });
+    db.addProposalComment({
+      sessionId: s.id,
+      authorUserId: user.id,
+      kind: 'changes_requested',
+      body: feedbackText,
+      createdAt: now,
+    });
     const updated = db.getSession(s.id)!;
     broadcastToSession(s.id, { type: 'session_meta_updated' });
     return c.json({ session: enrichSessionDto(updated, user) });
+  });
+
+  app.get('/api/sessions/:id/proposal/comments', auth.requireAuth, (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    return c.json({ comments: db.listProposalComments(s.id) });
+  });
+
+  app.post('/api/sessions/:id/proposal/comments', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.kind === 'browse') {
+      return c.json({ error: 'Browse & Ask chats do not support review comments.' }, 400);
+    }
+    if (s.status === 'published' || s.status === 'merged') {
+      return c.json({ error: 'This proposal has already been published.' }, 409);
+    }
+    if (
+      isContributorUser(user) &&
+      s.owner_user_id !== user.id &&
+      s.original_owner_user_id !== user.id
+    ) {
+      return c.json({ error: 'Not found' }, 404);
+    }
+    if (
+      (s.proposal_status ?? 'none') === 'none' &&
+      db.getProposalCommentSummary(s.id).count === 0
+    ) {
+      return c.json(
+        { error: 'Submit this draft for review before starting a review thread.' },
+        409,
+      );
+    }
+    const rawBody = await readJsonObject(c);
+    const parsed = ProposalCommentCreateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message || 'Please enter a message.' }, 400);
+    }
+    const now = new Date(clock.now()).toISOString();
+    const comment = db.addProposalComment({
+      sessionId: s.id,
+      authorUserId: user.id,
+      kind: 'comment',
+      body: parsed.data.body.trim(),
+      createdAt: now,
+    });
+    db.updateSession(s.id, { last_active_at: now });
+    broadcastToSession(s.id, { type: 'session_meta_updated' });
+    return c.json({ comment }, 201);
   });
 
   app.post('/api/sessions/:id/takeover', auth.requireStaffEditor, async (c) => {

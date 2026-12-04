@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Eye,
   Loader2,
+  MessageSquare,
   Pencil,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -16,6 +17,7 @@ import {
   revokeObjectUrls,
 } from '../lib/perceptual-diff-client.js';
 import { reportIgnored } from '../lib/retry.js';
+import { ProposalThread } from './ProposalThread.js';
 import { VisualReview } from './VisualReview.js';
 
 interface Props {
@@ -25,17 +27,6 @@ interface Props {
   onBrowseAndEdit: () => void;
   onRequestChanges: () => void;
   onApproveAndPublish: () => void;
-}
-
-function initialsOf(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() ?? '')
-      .join('') || 'U'
-  );
 }
 
 /**
@@ -66,6 +57,8 @@ export function ProposalReviewView({
   const [loadingReview, setLoadingReview] = useState(true);
   const [waking, setWaking] = useState(session.status === 'sleeping');
   const [reviewError, setReviewError] = useState(false);
+  const [showThread, setShowThread] = useState(true);
+  const [threadCount, setThreadCount] = useState(session.proposalCommentCount ?? 0);
 
   const abortRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
@@ -263,10 +256,14 @@ export function ProposalReviewView({
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-sm font-semibold text-stone-900">{session.title}</h1>
               <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">
                 Pending review
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                <Check className="h-3 w-3" />
+                Checks passed
               </span>
             </div>
             <p className="truncate text-xs text-stone-500">{meta.join(' · ')}</p>
@@ -336,32 +333,28 @@ export function ProposalReviewView({
 
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-4 py-5 space-y-4">
-          {/* Contributor note & checks-passed trust pill */}
-          <div className="flex items-start gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-stone-900 text-[11px] font-semibold text-white">
-              {initialsOf(authorName)}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-stone-900">
-                  {session.proposalNote ? `Note from ${authorName}` : `Submitted by ${authorName}`}
-                </p>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800">
-                  <Check className="h-3 w-3" />
-                  Checks passed
-                </span>
-              </div>
-              {session.proposalNote ? (
-                <p className="mt-1 text-sm text-stone-700">
-                  &ldquo;{session.proposalNote}&rdquo;
-                </p>
-              ) : (
-                <p className="mt-0.5 text-xs text-stone-500">
-                  Review the visual changes below, approve &amp; publish directly, or click {browseLabel} to inspect the live preview.
-                </p>
-              )}
-            </div>
-          </div>
+          {/* Review conversation thread (collapsible) */}
+          {showThread ? (
+            <ProposalThread
+              sessionId={session.id}
+              refreshKey={`${session.proposalCommentCount ?? 0}:${session.proposalLastComment?.createdAt ?? ''}:${session.lastActiveAt}`}
+              isContributorView={false}
+              readOnly={session.status === 'published' || session.status === 'merged'}
+              onHide={() => setShowThread(false)}
+              onCountChange={setThreadCount}
+              authorName={authorName}
+              emptySubtitle={`Review the visual changes below, approve & publish directly, or click ${browseLabel} to inspect the live preview.`}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowThread(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-stone-500" />
+              Show review thread{threadCount > 0 ? ` (${threadCount})` : ''}
+            </button>
+          )}
 
           {waking ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">

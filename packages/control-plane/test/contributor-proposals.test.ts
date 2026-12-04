@@ -186,6 +186,14 @@ describe('Limited-Access Contributors (Propose Changes Only) — CUJs & Isolatio
       });
       expect(contribPublish.status).toBe(403);
 
+      // CUJ-T14: Brand-new unsubmitted draft rejects review comments with 409
+      const unsubmittedComment = await cp.app.request(`/api/sessions/${s.id}/proposal/comments`, {
+        method: 'POST',
+        headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: 'Too early!' }),
+      });
+      expect(unsubmittedComment.status).toBe(409);
+
       // CUJ-C4: Contributor submits proposal for review
       const submitRes = await cp.app.request(`/api/sessions/${s.id}/proposal/submit`, {
         method: 'POST',
@@ -260,6 +268,73 @@ describe('Limited-Access Contributors (Propose Changes Only) — CUJs & Isolatio
       expect(editorAfterReq.canEdit).toBe(false);
       expect(editorAfterReq.canReviewProposal).toBe(false);
 
+      // Proposal review thread: submit note + request-changes feedback auto-logged; Contributor can reply directly without resubmitting
+      const replyRes = await cp.app.request(`/api/sessions/${s.id}/proposal/comments`, {
+        method: 'POST',
+        headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: 'Quick question — should we keep Sunday pick-up at 2pm?' }),
+      });
+      expect(replyRes.status).toBe(201);
+
+      const editorReply = await cp.app.request(`/api/sessions/${s.id}/proposal/comments`, {
+        method: 'POST',
+        headers: { Cookie: editor.cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: 'Yes, Sunday at 2pm is perfect!' }),
+      });
+      expect(editorReply.status).toBe(201);
+
+      const threadRes = await cp.app.request(`/api/sessions/${s.id}/proposal/comments`, {
+        headers: { Cookie: alice.cookie },
+      });
+      expect(threadRes.status).toBe(200);
+      const threadData = (await threadRes.json()) as {
+        comments: Array<{ kind: string; body: string; authorRole: string }>;
+      };
+      expect(threadData.comments.map((c) => c.kind)).toEqual([
+        'submitted',
+        'changes_requested',
+        'comment',
+        'comment',
+      ]);
+      expect(threadData.comments[2]?.authorRole).toBe('contributor');
+      expect(threadData.comments[3]?.authorRole).toBe('editor');
+
+      // Batch summary fields on GET /api/sessions (zero N+1, privacy-safe)
+      const listRes = await cp.app.request('/api/sessions', { headers: { Cookie: editor.cookie } });
+      expect(listRes.status).toBe(200);
+      const listBody = (await listRes.json()) as {
+        sessions: Array<{
+          id: string;
+          proposalCommentCount?: number;
+          proposalLastComment?: { authorName: string; authorRole: string; body: string } | null;
+        }>;
+      };
+      const listedProp = listBody.sessions.find((x) => x.id === s.id);
+      expect(listedProp?.proposalCommentCount).toBe(4);
+      expect(listedProp?.proposalLastComment?.authorRole).toBe('editor');
+      expect(listedProp?.proposalLastComment?.body).toBe('Yes, Sunday at 2pm is perfect!');
+
+      // Another contributor cannot read or post on Alice's proposal thread (404 zero existence oracle)
+      await cp.app.request('/api/admin/allowlist', {
+        method: 'POST',
+        headers: { Cookie: admin.cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'email', value: 'charlie@gmail.com', role: 'contributor' }),
+      });
+      const charlie = await devLogin(cp.app, 'charlie@gmail.com', 'Charlie');
+      expect(
+        (await cp.app.request(`/api/sessions/${s.id}/proposal/comments`, { headers: { Cookie: charlie.cookie } }))
+          .status,
+      ).toBe(404);
+      expect(
+        (
+          await cp.app.request(`/api/sessions/${s.id}/proposal/comments`, {
+            method: 'POST',
+            headers: { Cookie: charlie.cookie, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ body: 'Snooping!' }),
+          })
+        ).status,
+      ).toBe(404);
+
       // CUJ-C6: Contributor can rename/edit again and resubmit
       const unlockedRename = await cp.app.request(`/api/sessions/${s.id}`, {
         method: 'PATCH',
@@ -274,6 +349,14 @@ describe('Limited-Access Contributors (Propose Changes Only) — CUJs & Isolatio
         body: JSON.stringify({ note: 'Updated Saturday to 10am!' }),
       });
       expect(resubmit.status).toBe(200);
+
+      // Contributor can still reply on the thread even while edits are locked for review
+      const replyWhileLocked = await cp.app.request(`/api/sessions/${s.id}/proposal/comments`, {
+        method: 'POST',
+        headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: 'Let me know if anything else looks off!' }),
+      });
+      expect(replyWhileLocked.status).toBe(201);
 
       // CUJ-C5 & CUJ-F5: Contributor withdraws -> Regular Editor trying to publish gets 409
       const withdraw = await cp.app.request(`/api/sessions/${s.id}/proposal/withdraw`, {

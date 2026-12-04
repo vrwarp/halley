@@ -82,18 +82,27 @@ export function createControlPlane(
     broadcastToSession(sessionId, { type: 'boot_progress', progress });
   });
 
-  const enrichSessionDto = (s: import('./db.js').SessionRecord, user: UserDto) => ({
-    ...db.toSessionDto(s, user, {
-      browseRetentionDays: config.browseRetentionDays,
-      browseExpiringWarningDays: config.browseExpiringWarningDays,
-    }),
-    liveSiteUrl: resolveLiveSiteUrl(config),
-    deployRerunAvailable: Boolean(config.actionsGithubToken),
-    astroReady: driver.isSessionAstroReady
-      ? driver.isSessionAstroReady(s.id)
-      : Boolean(s.astro_url && s.status === 'running'),
-    bootProgress: driver.getBootProgress?.(s.id) ?? null,
-  });
+  const enrichSessionDto = (
+    s: import('./db.js').SessionRecord,
+    user: UserDto,
+    commentSummary?: { count: number; lastComment: import('@halley/shared').ProposalLastCommentDto | null },
+  ) => {
+    const summary = commentSummary ?? db.getProposalCommentSummary(s.id);
+    return {
+      ...db.toSessionDto(s, user, {
+        browseRetentionDays: config.browseRetentionDays,
+        browseExpiringWarningDays: config.browseExpiringWarningDays,
+      }),
+      proposalCommentCount: summary.count,
+      proposalLastComment: summary.lastComment,
+      liveSiteUrl: resolveLiveSiteUrl(config),
+      deployRerunAvailable: Boolean(config.actionsGithubToken),
+      astroReady: driver.isSessionAstroReady
+        ? driver.isSessionAstroReady(s.id)
+        : Boolean(s.astro_url && s.status === 'running'),
+      bootProgress: driver.getBootProgress?.(s.id) ?? null,
+    };
+  };
 
   const convertAndBroadcastIfRevert = (sessionId: string) => {
     const converted = db.convertRevertSession(sessionId);
