@@ -1,0 +1,44 @@
+{
+  "editor": {
+    "fonts": [
+      {
+        "id": "sans",
+        "label": "System Sans (Body & Headings)",
+        "className": "font-sans",
+        "cssFamily": "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
+      },
+      {
+        "id": "serif",
+        "label": "System Serif (Editorial Accent)",
+        "className": "font-serif",
+        "cssFamily": "ui-serif, Georgia, Cambria, \"Times New Roman\", Times, serif"
+      },
+      {
+        "id": "mono",
+        "label": "System Mono (Labels & Dates)",
+        "className": "font-mono",
+        "cssFamily": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+      }
+    ],
+    "textSizes": [
+      { "id": "xs", "label": "Extra Small", "className": "text-xs" },
+      { "id": "sm", "label": "Small", "className": "text-sm" },
+      { "id": "base", "label": "Body", "className": "text-base" },
+      { "id": "lg", "label": "Large", "className": "text-lg" },
+      { "id": "xl", "label": "Extra Large", "className": "text-xl" },
+      { "id": "subheading", "label": "Subheading", "className": "text-xl sm:text-2xl" },
+      { "id": "section-title", "label": "Section Title", "className": "text-2xl sm:text-3xl" },
+      { "id": "heading", "label": "Large Heading", "className": "text-3xl sm:text-4xl" },
+      { "id": "page-title", "label": "Page Title", "className": "text-3xl sm:text-5xl" },
+      { "id": "hero", "label": "Hero Headline", "className": "text-4xl sm:text-6xl" }
+    ],
+    "textColors": [
+      { "id": "ink", "label": "Ink (Default Text)", "className": "text-neutral-950", "swatch": "#0A0A0A" },
+      { "id": "charcoal", "label": "Charcoal", "className": "text-neutral-700", "swatch": "#404040" },
+      { "id": "muted", "label": "Muted Gray", "className": "text-neutral-600", "swatch": "#525252" },
+      { "id": "subtle", "label": "Subtle Gray", "className": "text-neutral-500", "swatch": "#737373" },
+      { "id": "white", "label": "White (on dark)", "className": "text-white", "swatch": "#FFFFFF" },
+      { "id": "light-gray", "label": "Light Gray (on dark)", "className": "text-neutral-300", "swatch": "#D4D4D4" }
+    ]
+  }
+}

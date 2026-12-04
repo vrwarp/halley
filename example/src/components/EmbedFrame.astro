@@ -1,0 +1,47 @@
+---
+import { slotHtmlToText } from '../lib/slot-text';
+
+export interface Props {
+  src: string;
+  /** Optional: the visible label can instead be passed as default slot content. */
+  title?: string;
+  heightClass?: string;
+  openLabel?: string;
+  openHref?: string;
+}
+
+const {
+  src,
+  title,
+  heightClass = 'h-[560px]',
+  openLabel = 'Open in new tab',
+  openHref = src,
+} = Astro.props;
+
+const frameTitle =
+  title ??
+  (Astro.slots.has('default') ? slotHtmlToText(await Astro.slots.render('default')) : '');
+---
+
+<div class="overflow-hidden rounded-xl border border-neutral-300 bg-white">
+  <div class="flex items-center justify-between border-b border-neutral-200 bg-neutral-100 px-4 py-2.5">
+    <span class="font-mono text-xs font-semibold uppercase tracking-wider text-neutral-700"><slot>{title}</slot></span>
+    <a
+      href={openHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="inline-flex items-center gap-1 text-xs font-semibold text-neutral-900 hover:underline no-underline"
+    >
+      <span>{openLabel}</span>
+      <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+      </svg>
+    </a>
+  </div>
+  <iframe
+    src={src}
+    title={frameTitle}
+    loading="lazy"
+    class:list={['w-full border-0 bg-white', heightClass]}
+  ></iframe>
+</div>

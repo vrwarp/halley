@@ -51,6 +51,38 @@ jobs:
       - name: Run E2E tests (with fakes)
         run: pnpm test:e2e
 
+  example-starter:
+    name: Verify Starter Template (example/)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: example
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check Astro & content schemas
+        run: npm run check
+
+      - name: Build static site & Pagefind index
+        run: npm run build
+
+      - name: Verify SEO, sitemap & structured data
+        run: npm run verify:seo
+
+      - name: Verify subpath links & content assets
+        run: npm run verify:links
+
   docker-smoke:
     name: 2-Container Docker Smoke Test
     runs-on: ubuntu-24.04

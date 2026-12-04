@@ -1,0 +1,106 @@
+---
+import { absoluteUrl, url } from '../lib/url';
+
+export interface Props {
+  /** Optional: the heading can instead be passed as default slot content. */
+  title?: string;
+  /** Optional: can instead be passed via `<Fragment slot="subtitle">`. */
+  subtitle?: string;
+  /** Optional: can instead be passed via `<Fragment slot="eyebrow">`. */
+  eyebrow?: string;
+  backgroundImage?: string;
+  breadcrumbs?: { label: string; href?: string }[];
+}
+
+const {
+  title,
+  subtitle,
+  eyebrow,
+  backgroundImage,
+  breadcrumbs = [],
+} = Astro.props;
+
+const hasEyebrow = Boolean(eyebrow) || Astro.slots.has('eyebrow');
+const hasSubtitle = Boolean(subtitle) || Astro.slots.has('subtitle');
+
+const siteOrigin = Astro.site ?? 'https://your-username.github.io';
+const breadcrumbSchema =
+  breadcrumbs.length > 0
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Home',
+            item: absoluteUrl('/', siteOrigin),
+          },
+          ...breadcrumbs.map((crumb, index) => ({
+            '@type': 'ListItem',
+            position: index + 2,
+            name: crumb.label,
+            item: crumb.href
+              ? absoluteUrl(crumb.href, siteOrigin)
+              : new URL(Astro.url.pathname, siteOrigin).toString(),
+          })),
+        ],
+      }
+    : null;
+---
+
+<section class="relative overflow-clip bg-neutral-950 text-white">
+  {backgroundImage && (
+    <img
+      src={url(backgroundImage)}
+      alt=""
+      aria-hidden="true"
+      fetchpriority="high"
+      decoding="sync"
+      class="parallax-media absolute inset-0 h-full w-full object-cover opacity-30"
+    />
+  )}
+  <div
+    class="absolute inset-0 bg-gradient-to-b from-neutral-950/70 via-neutral-950/80 to-neutral-950"
+    aria-hidden="true"
+  />
+
+  <div class="relative mx-auto max-w-6xl border-b border-white/10 px-4 pt-10 pb-14 sm:px-6 sm:py-20 lg:px-8">
+    {breadcrumbs.length > 0 && (
+      <nav aria-label="Breadcrumb" class="mb-4 flex flex-wrap items-center gap-2 font-mono text-xs uppercase tracking-wider text-neutral-400">
+        <a href={url('/')} class="hover:text-white transition-colors">Home</a>
+        {breadcrumbs.map((crumb) => (
+          <>
+            <span aria-hidden="true">/</span>
+            {crumb.href ? (
+              <a href={url(crumb.href)} class="hover:text-white transition-colors">
+                {crumb.label}
+              </a>
+            ) : (
+              <span class="text-neutral-200">{crumb.label}</span>
+            )}
+          </>
+        ))}
+      </nav>
+    )}
+
+    {hasEyebrow && (
+      <p class="mb-2 font-mono text-xs font-medium uppercase tracking-[0.2em] text-neutral-400">
+        <slot name="eyebrow">{eyebrow}</slot>
+      </p>
+    )}
+
+    <h1 class="font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
+      <slot>{title}</slot>
+    </h1>
+
+    {hasSubtitle && (
+      <p class="mt-4 max-w-2xl text-base leading-relaxed text-neutral-300 sm:text-lg">
+        <slot name="subtitle">{subtitle}</slot>
+      </p>
+    )}
+  </div>
+  {breadcrumbSchema && (
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
+  )}
+</section>

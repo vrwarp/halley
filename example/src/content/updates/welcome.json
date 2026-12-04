@@ -1,0 +1,13 @@
+{
+  "title": "Welcome to our new website",
+  "date": "2026-03-01",
+  "category": "Announcement",
+  "summary": "We launched a fast static site powered by Astro, Tailwind CSS, and Halley so our team can edit pages directly in the browser.",
+  "coverImage": "/images/hero.webp",
+  "coverAlt": "Minimal monochrome geometric wireframe placeholder artwork",
+  "body": [
+    "Every page on this starter site is built as static HTML with zero unnecessary client-side JavaScript, keeping page loads instant on desktop and mobile.",
+    "Team members can click any headline or paragraph in Halley's Edit Mode to make instant copy edits, or use chat to add new pages, photos, and updates.",
+    "Structured entries like this one live as individual JSON files in src/content/updates/ and are validated automatically by Zod during astro check."
+  ]
+}

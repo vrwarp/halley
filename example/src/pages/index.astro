@@ -1,0 +1,154 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE } from '../data/site';
+import { url } from '../lib/url';
+
+const updates = (await getCollection('updates')).sort((a, b) =>
+  b.data.date.localeCompare(a.data.date),
+);
+---
+
+<BaseLayout title={SITE.name}>
+  <!-- Monochrome Wireframe Hero -->
+  <section class="relative overflow-clip bg-neutral-950 text-white border-b border-white/10">
+    <div class="mx-auto max-w-6xl px-4 pt-12 pb-16 sm:px-6 sm:py-24 lg:px-8">
+      <div class="grid gap-12 lg:grid-cols-12 lg:items-center">
+        <div class="lg:col-span-7">
+          <p class="font-mono text-xs font-medium uppercase tracking-[0.2em] text-neutral-400">
+            Portland, OR &bull; Open Mon–Fri
+          </p>
+
+          <h1 class="mt-5 font-display text-4xl font-bold tracking-tight text-white sm:text-6xl sm:leading-[1.05]">
+            A clean starting point,{' '}
+            <span class="font-serif font-normal italic text-neutral-300">ready to make your own</span>.
+          </h1>
+
+          <p class="mt-6 max-w-xl text-base leading-relaxed text-neutral-300 sm:text-lg">
+            A minimal Astro starter site built for live click-to-edit copy, structured content collections, static search, and one-click publishing with Halley.
+          </p>
+
+          <div class="mt-9 flex flex-wrap items-center gap-4">
+            <a
+              href={url('/about')}
+              class="inline-flex items-center justify-center rounded-lg bg-white px-6 py-3 text-sm font-semibold text-neutral-950 transition-colors hover:bg-neutral-200"
+            >
+              About Us
+            </a>
+            <a
+              href={url('/updates')}
+              class="inline-flex items-center justify-center rounded-lg border border-white/25 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+            >
+              Latest Updates
+            </a>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5">
+          <figure class="overflow-clip rounded-2xl border border-white/15 bg-neutral-900 shadow-2xl">
+            <div class="aspect-[4/3] w-full overflow-clip">
+              <img
+                src={url('/images/hero.webp')}
+                alt="Minimal monochrome wireframe placeholder artwork"
+                fetchpriority="high"
+                decoding="sync"
+                class="parallax-media h-full w-full object-cover"
+              />
+            </div>
+            <figcaption class="flex items-center justify-between border-t border-white/10 px-5 py-3.5 text-xs">
+              <span class="font-mono uppercase tracking-wider text-neutral-400">Featured Visual</span>
+              <a href={url('/contact')} class="font-semibold text-white hover:underline no-underline">
+                Visit &amp; Hours &rarr;
+              </a>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Hairline-Ruled Quick Info Strip (Non-Clickable Info) -->
+  <section class="border-b border-neutral-300 bg-neutral-50">
+    <div class="mx-auto grid max-w-6xl divide-y divide-neutral-300 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div class="p-6 sm:p-8 flex flex-col justify-between">
+        <div>
+          <p class="font-mono text-xs font-semibold tracking-widest text-neutral-500">01 / HOURS</p>
+          <h2 class="mt-2 font-display text-xl font-bold text-neutral-950">Open Weekdays</h2>
+          <p class="mt-2 text-sm leading-relaxed text-neutral-600">
+            Stop by Monday through Friday, 9:00 AM to 5:00 PM, or reach out ahead of time to schedule a conversation.
+          </p>
+        </div>
+        <a href={url('/contact')} class="mt-4 inline-block font-mono text-xs font-semibold uppercase tracking-wider text-neutral-950 hover:text-neutral-600 no-underline">
+          Hours &amp; directions &rarr;
+        </a>
+      </div>
+
+      <div class="p-6 sm:p-8 flex flex-col justify-between">
+        <div>
+          <p class="font-mono text-xs font-semibold tracking-widest text-neutral-500">02 / WHO WE ARE</p>
+          <h2 class="mt-2 font-display text-xl font-bold text-neutral-950">Our Story &amp; Values</h2>
+          <p class="mt-2 text-sm leading-relaxed text-neutral-600">
+            Learn what guides our team, how we collaborate, and why we keep our work clear and approachable.
+          </p>
+        </div>
+        <a href={url('/about')} class="mt-4 inline-block font-mono text-xs font-semibold uppercase tracking-wider text-neutral-950 hover:text-neutral-600 no-underline">
+          Read our story &rarr;
+        </a>
+      </div>
+
+      <div class="p-6 sm:p-8 flex flex-col justify-between">
+        <div>
+          <p class="font-mono text-xs font-semibold tracking-widest text-neutral-500">03 / LATEST NEWS</p>
+          <h2 class="mt-2 font-display text-xl font-bold text-neutral-950">Updates &amp; Events</h2>
+          <p class="mt-2 text-sm leading-relaxed text-neutral-600">
+            Follow seasonal announcements, open houses, and notes from the team—managed as typed JSON entries.
+          </p>
+        </div>
+        <a href={url('/updates')} class="mt-4 inline-block font-mono text-xs font-semibold uppercase tracking-wider text-neutral-950 hover:text-neutral-600 no-underline">
+          Browse updates &rarr;
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Latest Updates (Clickable Cards) -->
+  <section class="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p class="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-neutral-500">
+          From the Journal
+        </p>
+        <h2 class="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl">
+          Recent Updates
+        </h2>
+      </div>
+      <a href={url('/updates')} class="font-mono text-xs font-semibold uppercase tracking-wider text-neutral-700 hover:text-neutral-950 no-underline">
+        View all updates &rarr;
+      </a>
+    </div>
+
+    <div class="mt-8 grid gap-6 md:grid-cols-2">
+      {updates.map((entry) => (
+        <a
+          href={url(`/updates/${entry.id}`)}
+          class="group flex flex-col justify-between rounded-xl border border-neutral-300 bg-white p-6 transition-all hover:border-neutral-950 hover:shadow-md"
+        >
+          <div>
+            <p class="font-mono text-xs uppercase tracking-wider text-neutral-500">
+              {entry.data.category} &bull; {entry.data.date}
+            </p>
+            <h3 class="mt-2 font-display text-xl font-bold text-neutral-950 group-hover:underline">
+              {entry.data.title}
+            </h3>
+            <p class="mt-2 text-sm leading-relaxed text-neutral-600">
+              {entry.data.summary}
+            </p>
+          </div>
+          <span class="mt-5 font-mono text-xs font-semibold uppercase tracking-wider text-neutral-950">
+            Read update &rarr;
+          </span>
+        </a>
+      ))}
+    </div>
+  </section>
+</BaseLayout>
