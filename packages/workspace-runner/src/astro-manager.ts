@@ -172,6 +172,12 @@ export class AstroDevManager {
     await fs.mkdir(astroCacheDir, { recursive: true });
     await fs.mkdir(viteCacheDir, { recursive: true });
 
+    const realRepoRoot = await orDefault(
+      fs.realpath(this.opts.repoRoot),
+      path.resolve(this.opts.repoRoot),
+      'astro: resolve repo root for wrapper config',
+    );
+
     const configContent = `
 import userConfig from ${JSON.stringify(userConfigPath)};
 import { halleyDevEdit } from ${JSON.stringify(devEditEntry)};
@@ -186,7 +192,7 @@ export default {
   integrations: [
     ...existingIntegrations,
     halleyDevEdit({
-      repoRoot: ${JSON.stringify(this.opts.repoRoot)},
+      repoRoot: ${JSON.stringify(realRepoRoot)},
       previewBase: ${JSON.stringify(this.previewBase)},
       originalBase: ${JSON.stringify(this.originalBase)},
       enableLocalEndpoints: false,

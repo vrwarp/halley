@@ -61,7 +61,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     if (upstreamSummary) {
       ctx.piRuntime?.addSystemContextNote(`Live site updates merged into this draft: ${upstreamSummary}`);
     }
-    await reconcileAstroAfterTreeChange(prevSha, newSha);
+    await reconcileAstroAfterTreeChange(prevSha, newSha, { restartOnSourceChange: true });
   };
 
   app.post('/internal/sync/start', async (c) => {
@@ -462,7 +462,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       const ok = await resetToRef(REPO_ROOT, targetSha, gitIdentity);
       if (!ok) return c.json({ error: 'Failed to undo update' }, 500);
       ctx.editUndoStack.clear();
-      await reconcileAstroAfterTreeChange(currentHead, await resolveHeadSha());
+      await reconcileAstroAfterTreeChange(currentHead, await resolveHeadSha(), { restartOnSourceChange: true });
     }
     if (!wasVirtualNeedsChoices && !wasRevert && ctx.activeMergeState?.prevBaseSha) {
       ctx.baseSha = ctx.activeMergeState.prevBaseSha;
@@ -672,7 +672,16 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     cancelInlineEditTimer();
     ctx.editUndoStack.clear();
     ctx.activeSyncOps += 1;
+    const ownedPause = !ctx.currentPreviewPaused;
+    if (ownedPause) {
+      ctx.currentPreviewPaused = true;
+      ctx.currentPreviewPauseReason = 'Applying undo…';
+      broadcast({ type: 'preview_paused', paused: true, reason: 'Applying undo…' });
+    }
+    let astroPaused = false;
     try {
+      await astroManager.pause().catch((e) => ignore(e, 'revert-start: pause astro dev before revert'));
+      astroPaused = true;
       const preHead = await resolveHeadSha();
       const body = (await c.req.json()) as { shas: string[] };
       const targetShas = body.shas ?? [];
@@ -768,7 +777,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           }
         }
         if (resolvedAndCommitted) {
-          await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
+          await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha(), { restartOnSourceChange: true });
         }
         await syncPageRequestsLogged('after git operation');
         const changes = await changesOrEmpty();
@@ -795,7 +804,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           review: ctx.activeMergeState,
         });
       }
-      await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
+      await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha(), { restartOnSourceChange: true });
       await syncPageRequestsLogged('after git operation');
       const changes = await changesOrEmpty();
       return c.json({
@@ -804,6 +813,14 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         changedFiles: changes.map((ch) => ch.path),
       });
     } finally {
+      if (astroPaused) {
+        await astroManager.resume().catch((e) => ignore(e, 'revert-start: resume astro dev after revert'));
+      }
+      if (ownedPause) {
+        ctx.currentPreviewPaused = false;
+        ctx.currentPreviewPauseReason = undefined;
+        broadcast({ type: 'preview_paused', paused: false });
+      }
       ctx.activeSyncOps = Math.max(0, ctx.activeSyncOps - 1);
     }
   });
@@ -894,7 +911,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     ctx.piRuntime?.addSystemContextNote(
       `User refreshed the Browse & Ask preview to the latest live site (${newSha.slice(0, 7)}).`,
     );
-    await reconcileAstroAfterTreeChange(prevSha, newSha);
+    await reconcileAstroAfterTreeChange(prevSha, newSha, { restartOnSourceChange: true });
     return c.json({ ok: true, alreadyUpToDate: false, baseSha: newSha, prevBaseSha: prevSha });
   });
 }
