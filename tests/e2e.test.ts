@@ -1456,7 +1456,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       }
 
       // Now Tab B pulls latest from advanced `main` via "Get latest" and receives Tab A's published h1!
-      await pageB.click('button[title="Pull latest updates from the live site"]');
+      await pageB.click('button[title="Bring in the latest live website updates"]');
       await frameB.locator('h1:has-text("Welcome to Crossing — Live From Tab A")').waitFor({
         timeout: 30_000,
       });
@@ -1536,7 +1536,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       expect(draftRow?.astroReady).toBe(false);
 
       // 4. Open the draft: it wakes from sleep, mounts the preview iframe, and runs checkAndAutoSync().
-      await page.click('a:has-text("Open editor →")');
+      await page.click('a:has-text("Open draft →")');
       await page.waitForSelector('iframe', { timeout: 60_000 });
       const wokeFrame = page.frameLocator('iframe');
 
@@ -1578,7 +1578,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
           setTimeout(() => f.contentWindow?.location.reload(), 80);
         }
       });
-      await page.click('button[title="Pull latest updates from the live site"]');
+      await page.click('button[title="Bring in the latest live website updates"]');
 
       await wokeFrame.locator('small:has-text("Spring Baptism Sunday")').waitFor({ timeout: 60_000 });
     } catch (err) {
