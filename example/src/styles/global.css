@@ -1,0 +1,70 @@
+@import "tailwindcss";
+/* Make sure every Edit Mode typography preset in .halley.json is generated. */
+@source "../../.halley.json";
+
+@theme {
+  --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    overflow-x: clip;
+    scroll-behavior: smooth;
+    background-color: #0A0A0A;
+    color: #0A0A0A;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  :focus-visible {
+    outline: 2px solid #525252;
+    outline-offset: 2px;
+  }
+
+  /* Inline text links in page content get a dotted underline; buttons, cards,
+     and pill links are excluded, and any link can opt out with `no-underline`. */
+  main a:not([class*="rounded"]):not([class*="border"]):not([class*="bg-"]):not([class*="block"]):not([class*="flex"]):not([class*="no-underline"]) {
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: currentColor;
+    text-underline-offset: 0.25em;
+  }
+}
+
+/* Subtle pure-CSS scroll-driven parallax (GPU transform only, no JS).
+   Ancestors must use overflow-clip (not overflow-hidden). */
+@keyframes subtle-parallax {
+  from {
+    transform: translate3d(0, -8%, 0) scale(1.16);
+  }
+  to {
+    transform: translate3d(0, 8%, 0) scale(1.16);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .parallax-media {
+    animation: subtle-parallax linear both;
+    animation-timeline: view();
+    animation-range: cover;
+    will-change: transform;
+    backface-visibility: hidden;
+    contain: layout paint;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .parallax-media {
+    animation: none !important;
+    transform: none !important;
+  }
+}

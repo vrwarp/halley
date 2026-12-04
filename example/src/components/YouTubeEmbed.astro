@@ -1,0 +1,76 @@
+---
+import { slotHtmlToText } from '../lib/slot-text';
+
+export interface Props {
+  youtubeId: string;
+  /** Optional: the visible heading can instead be passed as default slot content. */
+  title?: string;
+  /** Optional metadata line (e.g., speaker, date, or duration). */
+  meta?: string;
+}
+
+const { youtubeId, title: titleProp, meta } = Astro.props;
+const title =
+  titleProp ??
+  (Astro.slots.has('default') ? slotHtmlToText(await Astro.slots.render('default')) : '');
+const thumbUrl = `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`;
+---
+
+<article class="group overflow-hidden rounded-xl border border-neutral-300 bg-white transition-shadow hover:shadow-md">
+  <div
+    class="yt-facade relative aspect-video w-full cursor-pointer overflow-hidden bg-neutral-950"
+    data-yt-id={youtubeId}
+    data-yt-title={title}
+  >
+    <img
+      src={thumbUrl}
+      alt={title}
+      loading="lazy"
+      decoding="async"
+      width="480"
+      height="360"
+      class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+    />
+    <div class="absolute inset-0 bg-neutral-950/35 transition-colors group-hover:bg-neutral-950/20" aria-hidden="true" />
+    <button
+      type="button"
+      aria-label={`Play video: ${title}`}
+      class="absolute inset-0 flex items-center justify-center"
+    >
+      <span class="flex h-14 w-14 items-center justify-center rounded-full bg-white text-neutral-950 shadow-lg transition-transform duration-200 group-hover:scale-110">
+        <svg class="ml-1 h-6 w-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M8 5v14l11-7z" />
+        </svg>
+      </span>
+    </button>
+  </div>
+
+  <div class="p-4">
+    <h3 class="font-display text-base font-bold leading-snug text-neutral-950 line-clamp-2">
+      <slot>{title}</slot>
+    </h3>
+    {meta && (
+      <p class="mt-1.5 font-mono text-xs text-neutral-600">{meta}</p>
+    )}
+  </div>
+</article>
+
+<script>
+  document.querySelectorAll<HTMLElement>('.yt-facade').forEach((el) => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = 'true';
+    el.addEventListener('click', () => {
+      const id = el.dataset.ytId;
+      const title = el.dataset.ytTitle || 'YouTube video';
+      if (!id) return;
+      const iframe = document.createElement('iframe');
+      iframe.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+      iframe.title = title;
+      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+      iframe.allowFullscreen = true;
+      iframe.className = 'h-full w-full border-0';
+      el.replaceChildren(iframe);
+      el.classList.remove('cursor-pointer');
+    });
+  });
+</script>
