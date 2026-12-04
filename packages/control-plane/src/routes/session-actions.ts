@@ -1,4 +1,5 @@
 import { PublishRequestSchema } from '@halley/shared';
+import { canChatSession } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, orDefault } from '../log.js';
 import { isPublishInFlight } from '../session-state.js';
@@ -28,11 +29,18 @@ export function register(app: App, ctx: ControlPlaneContext) {
   });
 
   app.post('/api/sessions/:id/prompt', auth.requireAuth, async (c) => {
-    const check = await requireSessionEdit(c);
-    if ('error' in check) return c.json({ error: check.error }, check.status);
-    const body = await c.req.json();
-    const ep = await driver.ensureRunning(check.session);
-    db.touchSessionActivity(check.session.id);
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!canChatSession(s, user)) {
+      return c.json({ error: 'This session is read-only. You do not have permission to send messages.' }, 403);
+    }
+    const body = (await c.req.json()) as { type?: string };
+    const ep = await driver.ensureRunning(s);
+    db.touchSessionActivity(s.id);
+    if (s.kind === 'browse' && !s.has_messages && body?.type === 'submit_input') {
+      db.markSessionHasMessages(s.id);
+    }
     const res = await runnerFetch(`${ep.runnerUrl}/internal/prompt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -40,7 +48,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       signal: clock.timeoutSignal(25_000),
     });
     const data = await orDefault(res.json(), { ok: res.ok }, 'prompt: runner response is not JSON', {
-      sessionId: check.session.id,
+      sessionId: s.id,
       status: res.status,
     }, 'debug');
     return c.json(data, res.ok ? 200 : 400);
