@@ -75,7 +75,7 @@ export interface RunnerContext {
   readonly reconcileAstroAfterTreeChange: (
     prevSha: string | null | undefined,
     nextSha: string | null | undefined,
-    opts?: { forceRestartOnDepTouch?: boolean },
+    opts?: { forceRestartOnDepTouch?: boolean; restartOnSourceChange?: boolean },
   ) => Promise<void>;
   readonly loadRoutesDedup: () => Promise<SiteRouteEntryDto[]>;
   readonly clock: Clock;

@@ -60,7 +60,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     const body = (await c.req.json()) as { path: string; baseRef?: string };
     await revertSingleFile(REPO_ROOT, body.path, body.baseRef || `origin/${BASE_BRANCH}`, gitIdentity);
     await ctx.reconcileMergeStateAfterTreeChange();
-    await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
+    await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha(), { restartOnSourceChange: true });
     await syncPageRequestsLogged('after git operation');
     const changes = await changesOrEmpty();
     const checkpoints = await listCheckpoints(REPO_ROOT, ctx.baseSha).catch((e) => {
@@ -134,7 +134,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     if (!ok) return c.json({ error: 'Failed to restore SHA' }, 500);
     ctx.editUndoStack.clear();
     await ctx.reconcileMergeStateAfterTreeChange();
-    await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
+    await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha(), { restartOnSourceChange: true });
     const changes = await changesOrEmpty();
     return c.json({
       ok: true,
@@ -177,7 +177,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     const preHead = await resolveHeadSha();
     const ckpt = await undoToCheckpoint(REPO_ROOT, targetSha, gitIdentity);
     await ctx.reconcileMergeStateAfterTreeChange();
-    await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha());
+    await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha(), { restartOnSourceChange: true });
     await syncPageRequestsLogged('after git operation');
     const changes = await changesOrEmpty();
     if (ckpt) {

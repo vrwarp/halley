@@ -2738,13 +2738,15 @@ export function EditorPage({
                       : '100%',
               }}
             >
-              <iframe
-                ref={iframeRef}
-                src={previewSrc}
-                onLoad={handlePreviewLoad}
-                title="Live Astro Preview"
-                className="h-full w-full border-0"
-              />
+              {!session.revertPending && (
+                <iframe
+                  ref={iframeRef}
+                  src={previewSrc}
+                  onLoad={handlePreviewLoad}
+                  title="Live Astro Preview"
+                  className="h-full w-full border-0"
+                />
+              )}
               {markupFrame && (
                 <PreviewMarkupOverlay
                   frame={markupFrame}
@@ -2761,8 +2763,8 @@ export function EditorPage({
                   }}
                 />
               )}
-              {isPreviewPaused && (
-                <PreviewVerifyingOverlay reason={previewPaused.reason} />
+              {(isPreviewPaused || session.revertPending) && (
+                <PreviewVerifyingOverlay reason={previewPaused.reason || (session.revertPending ? 'Applying undo…' : undefined)} />
               )}
             </div>
           </div>

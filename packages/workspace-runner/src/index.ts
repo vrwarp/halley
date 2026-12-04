@@ -1011,18 +1011,40 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
    * `revert`, `restore-sha`, or AI checkpoint), skipping restarts on script-only `package.json`
    * edits and broadcasting `preview_paused` whenever `astro dev` pauses/restarts.
    */
+  const SOURCE_MODULE_FILE_RE =
+    /\.(?:astro|mdx?|tsx?|jsx?|mjs|cjs|css|scss|sass|less|vue|svelte)$/i;
+
   const reconcileAstroAfterTreeChange = async (
     prevSha: string | null | undefined,
     nextSha: string | null | undefined,
-    opts?: { forceRestartOnDepTouch?: boolean },
+    opts?: { forceRestartOnDepTouch?: boolean; restartOnSourceChange?: boolean },
   ): Promise<void> => {
     if (!prevSha || !nextSha || prevSha === nextSha) return;
-    const diffOut = await runLockedGit(REPO_ROOT, ['diff', '--name-only', `${prevSha}..${nextSha}`]).catch((err) => {
+    const diffOut = await runLockedGit(REPO_ROOT, ['diff', '--name-status', `${prevSha}..${nextSha}`]).catch((err) => {
       ignore(err, 'runner: diff tree change for astro reconciliation', { prevSha, nextSha });
       return { code: 1, stdout: '', stderr: '' };
     });
     if (diffOut.code !== 0) return;
-    const diffFiles = diffOut.stdout.split(/\r?\n/).filter(Boolean);
+    const diffFiles: string[] = [];
+    let deletedSourceFile = false;
+    let changedSourceFile = false;
+    for (const rawLine of diffOut.stdout.split(/\r?\n/)) {
+      if (!rawLine) continue;
+      const parts = rawLine.split('\t');
+      const status = parts[0] ?? '';
+      const paths = parts.slice(1).filter(Boolean);
+      for (const p of paths) {
+        diffFiles.push(p);
+        if (SOURCE_MODULE_FILE_RE.test(p)) {
+          changedSourceFile = true;
+        }
+      }
+      // Deletions and renames remove the old path; with vite.server.hmr: false, Vite's SSR
+      // module graph can retain stale importers pointing at deleted components/layouts.
+      if ((status === 'D' || status.startsWith('R')) && paths[0] && SOURCE_MODULE_FILE_RE.test(paths[0])) {
+        deletedSourceFile = true;
+      }
+    }
     const touchedDepFiles = diffFiles.some(
       (f) =>
         f === 'package.json' ||
@@ -1045,7 +1067,8 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         );
       }
     }
-    if (!needsNmUpdate && !changedConfig && !depLockChanged) return;
+    const needsSourceRestart = deletedSourceFile || Boolean(opts?.restartOnSourceChange && changedSourceFile);
+    if (!needsNmUpdate && !changedConfig && !depLockChanged && !needsSourceRestart) return;
 
     const pauseReason = needsNmUpdate ? 'Updating site packages…' : 'Restarting preview server…';
     const ownedPause = !currentPreviewPaused;

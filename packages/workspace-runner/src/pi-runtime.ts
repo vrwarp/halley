@@ -1287,35 +1287,36 @@ export class HalleyPiRuntime {
         if (isLikelyReadOnlyBash(cmd)) {
           return base.execute(args as never, api, ctx);
         }
-        const runBash = () =>
-          trackMutation(async () => {
-            const depMutation = Boolean(cmd && isDependencyMutationCommand(cmd));
-            if (depMutation) {
-              await detachHardlinkedNodeModules(
-                opts.repoRoot,
-                opts.stateDir,
-                process.env.HALLEY_PKG_CACHE_DIR,
-              ).catch((err) => logger.error('bash: node_modules detach failed', { err, cmd }));
+        const runBash = async () => {
+          const depMutation = Boolean(cmd && isDependencyMutationCommand(cmd));
+          if (depMutation) {
+            await detachHardlinkedNodeModules(
+              opts.repoRoot,
+              opts.stateDir,
+              process.env.HALLEY_PKG_CACHE_DIR,
+            ).catch((err) => logger.error('bash: node_modules detach failed', { err, cmd }));
+          }
+          const res = await base.execute(args as never, api, ctx);
+          if (depMutation) {
+            const nextHash = await computeDependencyHash(opts.repoRoot).catch((e) => {
+              ignore(e, 'bash: compute dependency hash after package command');
+              return null;
+            });
+            if (nextHash) {
+              await writeNodeModulesMeta(opts.stateDir, { mode: 'detached', hash: nextHash }).catch((e) =>
+                ignore(e, 'bash: update nm-mode.json after package command'),
+              );
             }
-            const res = await base.execute(args as never, api, ctx);
-            if (depMutation) {
-              const nextHash = await computeDependencyHash(opts.repoRoot).catch((e) => {
-                ignore(e, 'bash: compute dependency hash after package command');
-                return null;
-              });
-              if (nextHash) {
-                await writeNodeModulesMeta(opts.stateDir, { mode: 'detached', hash: nextHash }).catch((e) =>
-                  ignore(e, 'bash: update nm-mode.json after package command'),
-                );
-              }
-            }
-            await sanitizeProtectedPaths(opts.repoRoot).catch((e) => ignore(e, 'bash: sanitize protected paths'));
-            return res;
-          });
+          }
+          await sanitizeProtectedPaths(opts.repoRoot).catch((e) => ignore(e, 'bash: sanitize protected paths'));
+          return res;
+        };
         // W11: `withWorkspaceLock` only drives the UI lock indicator; it excludes nothing. Mutating
         // shell commands also hold the in-process repo git lock so background checkpoints, undo,
         // sync and change inspection never run against a half-applied `sed -i`/`git`/`npm` command.
-        return withWorkspaceLock('shell', () => withRepoGitLock(opts.repoRoot, runBash));
+        // Wrap with `trackMutation` outermost so `inFlightMutations` increments synchronously before
+        // `withRepoGitLock` yields, ensuring parallel `screenshot_page` calls wait for this bash run.
+        return trackMutation(() => withWorkspaceLock('shell', () => withRepoGitLock(opts.repoRoot, runBash)));
       },
     }));
 
