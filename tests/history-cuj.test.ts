@@ -472,7 +472,7 @@ describe('history CUJs (mobile only)', () => {
     try {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
-      await button(page, /Agent debug trace/).click();
+      await button(page, /Diagnostics \(for support\)/).click();
       await page.waitForTimeout(300);
       expect(await where(page)).not.toContain('[Fix the hero]');
       expect(await back(page)).toBe('editor:s1 preview=/');

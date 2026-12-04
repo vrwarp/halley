@@ -1142,8 +1142,9 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await chatInput.press('Enter');
       await page.waitForSelector('text=passed all site checks', { timeout: 30_000 });
 
-      // 6b. Verify Debug Trace panel loads full prompts, injected context, and tool calls
-      await page.click('button[aria-label="Open agent debug trace"]');
+      // 6b. Verify Diagnostics (Debug Trace) panel loads via More draft actions menu
+      await page.click('button[aria-label="More draft actions"]');
+      await page.click('button[role="menuitem"]:has-text("Diagnostics (for support)")');
       await page.waitForSelector('text=Agent Debug Trace', { timeout: 10_000 });
       await page.waitForSelector('text=[Current Preview]', { timeout: 10_000 });
       await page.click('button[title="Close debug panel"]');
@@ -1310,7 +1311,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('shows confirmation dialog explaining Branch off and navigates to the new instance from Editor and Dashboard', async ({ expect }) => {
+  it('shows Make a copy dialog with inline naming and orientation toast from Editor and Dashboard', async ({ expect }) => {
     const stack = await startStack('branch-off');
     const { baseUrl } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1328,52 +1329,58 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       const frameLocator = page.frameLocator('iframe');
       await frameLocator.locator('h1').first().waitFor({ timeout: 60_000 });
 
-      // 1. Click Branch off in Editor -> confirmation popup appears explaining what it'll do
-      await page.click('button[title="Branch off a copy of this draft"]');
+      // 1. Open More draft actions -> Make a copy... -> modal appears with pre-filled name & plain-English reassurance
+      await page.click('button[aria-label="More draft actions"]');
+      await page.click('button[role="menuitem"]:has-text("Make a copy…")');
       const dialog = page.locator('[role="dialog"]');
       await dialog.waitFor({ state: 'visible', timeout: 5_000 });
-      await dialog.locator('text=Branch off “Branch Source Draft”?').waitFor({ timeout: 5_000 });
-      await dialog.locator('text=Copies your current progress').waitFor({ timeout: 5_000 });
-      await dialog.locator('text=Leaves this draft untouched').waitFor({ timeout: 5_000 });
+      await dialog.locator('text=Make a copy of “Branch Source Draft”').waitFor({ timeout: 5_000 });
+      await dialog.locator('text=Copies all page edits, images, and chat summary.').waitFor({ timeout: 5_000 });
+      await dialog.locator('text=Leaves the original draft and live site unchanged.').waitFor({ timeout: 5_000 });
+      expect(await dialog.locator('#make-copy-name').inputValue()).toBe('Branch Source Draft (Copy)');
 
-      // Cancel keeps us in the original instance without creating a copy
+      // Cancel keeps us in the original draft without creating a copy
       await dialog.locator('button:has-text("Cancel")').click();
       await dialog.waitFor({ state: 'hidden', timeout: 5_000 });
       await page.locator('header span:text-is("Branch Source Draft")').waitFor({ timeout: 5_000 });
 
-      // Confirm Branch off -> brings us to the new instance ("Branch Source Draft (Copy)")
+      // Confirm Make a copy -> opens the new draft ("Branch Source Draft (Copy)") with orientation toast
       const firstIframeSrc = await page.locator('iframe').getAttribute('src');
-      await page.click('button[title="Branch off a copy of this draft"]');
+      await page.click('button[aria-label="More draft actions"]');
+      await page.click('button[role="menuitem"]:has-text("Make a copy…")');
       await dialog.waitFor({ state: 'visible', timeout: 5_000 });
-      await dialog.locator('button:has-text("Branch off")').click();
+      await dialog.locator('button[type="submit"]:has-text("Make a copy")').click();
 
       await page.locator('header span:text-is("Branch Source Draft (Copy)")').waitFor({ timeout: 30_000 });
+      await page.locator('[data-testid="copied-from-toast"]').waitFor({ state: 'visible', timeout: 10_000 });
       await page.waitForSelector('iframe', { timeout: 60_000 });
       const secondIframeSrc = await page.locator('iframe').getAttribute('src');
       expect(secondIframeSrc).not.toBe(firstIframeSrc);
 
-      // 2. Return to Dashboard -> both drafts exist; clicking Branch off on Dashboard also confirms & opens new instance
+      // 2. Return to Dashboard -> both drafts exist with lineage; Make a copy with custom name works
       await page.click('button[title="Back to edits"]');
       await page.locator('h3:text-is("Branch Source Draft")').waitFor({ timeout: 10_000 });
       await page.locator('h3:text-is("Branch Source Draft (Copy)")').waitFor({ timeout: 10_000 });
+      await page.locator('text=Copied from Branch Source Draft').waitFor({ timeout: 5_000 });
 
       const sourceCard = page
         .locator('div.group')
         .filter({ has: page.locator('h3:text-is("Branch Source Draft")') })
         .first();
-      await sourceCard.locator('button:has-text("Branch off")').click();
+      await sourceCard.locator('button:has-text("Make a copy")').click();
 
       await dialog.waitFor({ state: 'visible', timeout: 5_000 });
-      await dialog.locator('text=Branch off “Branch Source Draft”?').waitFor({ timeout: 5_000 });
-      await dialog.locator('button:has-text("Branch off")').click();
+      await dialog.locator('text=Make a copy of “Branch Source Draft”').waitFor({ timeout: 5_000 });
+      await dialog.locator('#make-copy-name').fill('Custom Copy Name');
+      await dialog.locator('button[type="submit"]:has-text("Make a copy")').click();
 
-      await page.locator('header span:text-is("Branch Source Draft (Copy)")').waitFor({ timeout: 30_000 });
+      await page.locator('header span:text-is("Custom Copy Name")').waitFor({ timeout: 30_000 });
       await page.waitForSelector('iframe', { timeout: 60_000 });
       const thirdIframeSrc = await page.locator('iframe').getAttribute('src');
       expect(thirdIframeSrc).not.toBe(firstIframeSrc);
       expect(thirdIframeSrc).not.toBe(secondIframeSrc);
     } catch (err) {
-      console.error('=== BRANCH OFF E2E CONTROL PLANE LOGS ===\n' + stack.logs.join(''));
+      console.error('=== MAKE A COPY E2E CONTROL PLANE LOGS ===\n' + stack.logs.join(''));
       throw err;
     } finally {
       await context.close();

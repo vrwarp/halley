@@ -6,8 +6,7 @@ import {
   Clock,
   Copy,
   Eye,
-  GitBranch,
-  GitCommitHorizontal,
+  Globe,
   History,
   Loader2,
   Plus,
@@ -21,9 +20,9 @@ import { EmailDashboardCard } from '../components/EmailDashboardCard.js';
 import { PendingDeploysCard } from '../components/PendingDeploysCard.js';
 import { api } from '../api.js';
 import { AccountMenu } from '../components/AccountMenu.js';
-import { BranchOffModal } from '../components/BranchOffModal.js';
 import { HalleyLogo } from '../components/HalleyLogo.js';
 import { InstallAppBanner } from '../components/InstallAppBanner.js';
+import { MakeCopyModal } from '../components/MakeCopyModal.js';
 import { PromoteToEditModal } from '../components/PromoteToEditModal.js';
 import { SessionLink } from '../components/SessionLink.js';
 import { useBackDismiss } from '../lib/app-history.js';
@@ -48,7 +47,14 @@ interface Props {
   spend: SpendStatusDto;
   tab: DashboardTab;
   onTabChange: (tab: DashboardTab) => void;
-  onOpenSession: (id: string, opts?: { openPublish?: boolean; openEmailReview?: boolean }) => void;
+  onOpenSession: (
+    id: string,
+    opts?: {
+      openPublish?: boolean;
+      openEmailReview?: boolean;
+      copiedFrom?: { id: string; title: string };
+    },
+  ) => void;
   onOpenAdmin: () => void;
   onOpenOptimize?: () => void;
   onRefresh: () => Promise<void>;
@@ -317,16 +323,17 @@ export function DashboardPage({
     setBranchTarget(s);
   };
 
-  const handleConfirmBranchOff = async () => {
+  const handleConfirmBranchOff = async (newTitle: string) => {
     if (!branchTarget || branchingOff) return;
     setBranchingOff(true);
     setBranchError(null);
     try {
-      const { session } = await api.duplicateSession(branchTarget.id);
+      const origin = { id: branchTarget.id, title: branchTarget.title };
+      const { session } = await api.duplicateSession(branchTarget.id, { title: newTitle });
       setBranchTarget(null);
-      onOpenSession(session.id);
+      onOpenSession(session.id, { copiedFrom: origin });
     } catch (err) {
-      setBranchError(err instanceof Error ? err.message : 'Could not branch off draft');
+      setBranchError(err instanceof Error ? err.message : 'Could not make a copy of this draft');
     } finally {
       setBranchingOff(false);
     }
@@ -824,6 +831,18 @@ export function DashboardPage({
                                 ? `Submitted ${new Date(s.proposalSubmittedAt).toLocaleDateString()}`
                                 : new Date(s.lastActiveAt).toLocaleDateString()}
                             </p>
+                            {s.parentSessionId &&
+                              s.kind !== 'continuation' &&
+                              (() => {
+                                const parent = sessions.find((p) => p.id === s.parentSessionId);
+                                if (!parent) return null;
+                                return (
+                                  <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-stone-500">
+                                    <Copy className="h-3 w-3 shrink-0 text-stone-400" />
+                                    <span className="truncate">Copied from {parent.title}</span>
+                                  </p>
+                                );
+                              })()}
                           </SessionLink>
                           {statusBadge(s, isContributor)}
                         </div>
@@ -859,14 +878,14 @@ export function DashboardPage({
                           className={`text-xs font-semibold ${
                             s.proposalStatus === 'changes_requested'
                               ? 'text-amber-800 hover:text-amber-900'
-                              : 'text-stone-800 hover:text-amber-800'
+                              : 'text-stone-900 hover:text-amber-800'
                           }`}
                         >
                           {s.proposalStatus === 'changes_requested'
                             ? 'Revise & resubmit →'
                             : s.proposalStatus === 'submitted'
                               ? 'View proposal →'
-                              : 'Open editor →'}
+                              : 'Open draft →'}
                         </SessionLink>
                         <div className="flex items-center gap-2">
                           {s.canWithdrawProposal ? (
@@ -891,18 +910,19 @@ export function DashboardPage({
                               <button
                                 type="button"
                                 onClick={() => handleBranchOff(s)}
-                                title="Branch off a copy of this draft"
-                                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-1 text-[11px] font-medium text-stone-600 hover:bg-stone-50"
+                                title="Make a copy of this draft"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium text-stone-600 transition hover:bg-stone-100 hover:text-stone-900"
                               >
-                                <GitBranch className="h-3 w-3" />
-                                Branch off
+                                <Copy className="h-3 w-3" />
+                                Make a copy
                               </button>
+                              <span aria-hidden="true" className="h-3.5 w-px bg-stone-200" />
                               <button
                                 type="button"
                                 onClick={() => handleDelete(s)}
                                 title={isContributor ? 'Discard proposal' : 'Discard draft'}
                                 aria-label={isContributor ? 'Discard proposal' : 'Discard draft'}
-                                className="flex h-8 w-8 items-center justify-center rounded text-stone-400 hover:bg-stone-100 hover:text-red-600"
+                                className="flex h-7 w-7 items-center justify-center rounded text-stone-400 hover:bg-stone-100 hover:text-red-600"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -955,11 +975,11 @@ export function DashboardPage({
                         </SessionLink>
                         <button
                           type="button"
-                          onClick={() => void handleDuplicate(s.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                          onClick={() => handleBranchOff(s)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-semibold text-stone-800 shadow-2xs hover:bg-stone-50"
                         >
                           <Copy className="h-3 w-3" />
-                          Duplicate to my edits
+                          Copy to my drafts
                         </button>
                       </div>
                     </div>
@@ -970,13 +990,18 @@ export function DashboardPage({
           </>
         ) : (
           <section className="mt-6">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-              Live Site Timeline (Halley publications &amp; GitHub commits)
-            </h2>
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-600">
+                Published History
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-500">
+                Live updates made in Halley and outside Halley
+              </p>
+            </div>
             {loadingHistory && history.length === 0 ? (
               <p className="mt-3 text-sm text-stone-500">Loading published history…</p>
             ) : shownHistory.length === 0 ? (
-              <p className="mt-3 text-sm text-stone-500">{matches ? 'No published edits match.' : 'No published edits yet.'}</p>
+              <p className="mt-3 text-sm text-stone-500">{matches ? 'No published updates match.' : 'No published updates yet.'}</p>
             ) : (
               <div className="mt-3 divide-y divide-stone-200 rounded-xl border border-[#E7E5E4] bg-white">
                 {shownHistory.map((entry) => (
@@ -986,11 +1011,15 @@ export function DashboardPage({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <GitCommitHorizontal className="h-4 w-4 shrink-0 text-stone-400" />
+                        {entry.source === 'github' ? (
+                          <Globe className="h-4 w-4 shrink-0 text-stone-400" />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                        )}
                         <span className="font-semibold text-sm text-stone-900">{entry.title}</span>
                         {entry.source === 'github' && (
                           <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-600">
-                            GitHub commit
+                            Updated outside Halley
                           </span>
                         )}
                         {entry.sessionKind === 'continuation' && (
@@ -1015,14 +1044,23 @@ export function DashboardPage({
                           ? ` · Published by ${entry.publishedByName}`
                           : ''}
                         {' · '}
-                        {new Date(entry.timestamp).toLocaleString()} ·{' '}
-                        <span className="font-mono">{entry.shortSha}</span>
+                        {new Date(entry.timestamp).toLocaleString()}
                         {entry.revertReason ? ` · Reason: ${entry.revertReason}` : ''}
                       </p>
                       {matchNote(entry.sessionId)}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {entry.source === 'github' && (entry.prUrl || (repo && entry.sha)) && (
+                        <a
+                          href={entry.prUrl || `https://github.com/${repo}/commit/${entry.sha}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium text-stone-500 hover:text-stone-800 hover:underline hover:underline-offset-2"
+                        >
+                          View on GitHub ↗
+                        </a>
+                      )}
                       {entry.sessionId && (
                         <>
                           <SessionLink
@@ -1039,7 +1077,7 @@ export function DashboardPage({
                             className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
                           >
                             <Copy className="h-3 w-3" />
-                            Continue editing
+                            Edit again
                           </button>
                         </>
                       )}
@@ -1164,7 +1202,7 @@ export function DashboardPage({
       )}
 
       {branchTarget && (
-        <BranchOffModal
+        <MakeCopyModal
           draftTitle={branchTarget.title}
           busy={branchingOff}
           error={branchError}
@@ -1174,7 +1212,7 @@ export function DashboardPage({
               setBranchError(null);
             }
           }}
-          onConfirm={() => void handleConfirmBranchOff()}
+          onConfirm={(newTitle) => void handleConfirmBranchOff(newTitle)}
         />
       )}
 

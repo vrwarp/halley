@@ -169,8 +169,16 @@ export const api = {
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/wake`, { method: 'POST' }),
   restartSession: (id: string) =>
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/restart`, { method: 'POST' }),
-  duplicateSession: (id: string) =>
-    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/duplicate`, { method: 'POST' }),
+  duplicateSession: (id: string, opts?: { title?: string }) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/duplicate`, {
+      method: 'POST',
+      ...(opts?.title?.trim()
+        ? {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: opts.title.trim() }),
+          }
+        : {}),
+    }),
   revertPublication: (body: {
     sessionId?: string;
     sha?: string;

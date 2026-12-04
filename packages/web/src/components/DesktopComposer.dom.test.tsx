@@ -116,20 +116,20 @@ describe('DesktopComposer (DOM)', () => {
     expect(filledBusy.onSend).toHaveBeenCalledWith('followUp');
   });
 
-  it('opens 2-option Tone popover and switches between Plain-English and Technical', () => {
+  it('opens 2-option Editor wording popover and switches between Everyday and Developer', () => {
     const props = makeProps({ persona: 'non-technical' });
     const { rerender } = render(<DesktopComposer {...props} />);
 
-    const toneBtn = screen.getByRole('button', { name: 'Reply style: Plain-English' });
+    const toneBtn = screen.getByRole('button', { name: 'Editor wording: Everyday' });
     fireEvent.click(toneBtn);
-    expect(screen.getByRole('menu', { name: 'Halley reply style' })).toBeTruthy();
+    expect(screen.getByRole('menu', { name: 'Editor wording' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Technical/i }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Developer/i }));
     expect(props.onChangePersona).toHaveBeenCalledWith('developer');
-    expect(screen.queryByRole('menu', { name: 'Halley reply style' })).toBeNull();
+    expect(screen.queryByRole('menu', { name: 'Editor wording' })).toBeNull();
 
     rerender(<DesktopComposer {...makeProps({ persona: 'developer' })} />);
-    expect(screen.getByRole('button', { name: 'Reply style: Technical' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Editor wording: Developer' })).toBeTruthy();
   });
 
   it('shows calm budget reached status when spendCapped is true', () => {

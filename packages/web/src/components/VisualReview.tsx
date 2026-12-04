@@ -346,19 +346,19 @@ export function VisualReview({
                                     side === 'diff' && hunk.diffScreenshotDataUrl
                                       ? {
                                           src: hunk.diffScreenshotDataUrl,
-                                          alt: `Diff ${activePage.route}`,
-                                          title: `Diff · ${activePage.route} (${screenshotViewport})`,
+                                          alt: `Before & After ${activePage.title || activePage.route}`,
+                                          title: `Before & After · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                         }
                                       : side === 'live'
                                         ? {
                                             src: hunk.liveScreenshotDataUrl!,
-                                            alt: `${L.live} ${activePage.route}`,
-                                            title: `${L.live} · ${activePage.route} (${screenshotViewport})`,
+                                            alt: `${L.live} ${activePage.title || activePage.route}`,
+                                            title: `${L.live} · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                           }
                                         : {
                                             src: hunk.draftScreenshotDataUrl,
-                                            alt: `${L.draft} ${activePage.route}`,
-                                            title: `${L.draft} · ${activePage.route} (${screenshotViewport})`,
+                                            alt: `${L.draft} ${activePage.title || activePage.route}`,
+                                            title: `${L.draft} · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                           },
                                   )
                                 }
@@ -376,15 +376,15 @@ export function VisualReview({
                                   onClick={() =>
                                     setLightbox({
                                       src: hunk.draftScreenshotDataUrl,
-                                      alt: `${L.draft} ${activePage.route}`,
-                                      title: `${L.draft} · ${activePage.route} (${screenshotViewport})`,
+                                      alt: `${L.draft} ${activePage.title || activePage.route}`,
+                                      title: `${L.draft} · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                     })
                                   }
                                   className="relative block w-full overflow-hidden rounded-lg border border-stone-200 bg-white text-left focus:outline-none focus:ring-2 focus:ring-amber-500"
                                 >
                                   <img
                                     src={hunk.draftScreenshotDataUrl}
-                                    alt={`${L.draft} ${activePage.route}`}
+                                    alt={`${L.draft} ${activePage.title || activePage.route}`}
                                     className="w-full block"
                                   />
                                 </button>
@@ -418,19 +418,19 @@ export function VisualReview({
                             side === 'diff' && fullDiffUrl
                               ? {
                                   src: fullDiffUrl,
-                                  alt: `Diff ${activePage.route}`,
-                                  title: `Diff · ${activePage.route} (${screenshotViewport})`,
+                                  alt: `Before & After ${activePage.title || activePage.route}`,
+                                  title: `Before & After · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                 }
                               : side === 'live'
                                 ? {
                                     src: liveUrl,
-                                    alt: `${L.live} ${activePage.route}`,
-                                    title: `${L.live} · ${activePage.route} (${screenshotViewport})`,
+                                    alt: `${L.live} ${activePage.title || activePage.route}`,
+                                    title: `${L.live} · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                   }
                                 : {
                                     src: draftUrl,
-                                    alt: `${L.draft} ${activePage.route}`,
-                                    title: `${L.draft} · ${activePage.route} (${screenshotViewport})`,
+                                    alt: `${L.draft} ${activePage.title || activePage.route}`,
+                                    title: `${L.draft} · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                   },
                           )
                         }
