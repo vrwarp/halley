@@ -1,5 +1,5 @@
 import type { ProposalCommentDto } from '@halley/shared';
-import { Loader2, MessageSquare, RefreshCw, Send } from 'lucide-react';
+import { Loader2, MessageSquare, RefreshCw, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 
@@ -11,7 +11,7 @@ interface Props {
   isContributorView?: boolean;
   /** When true (published/merged), hides the reply input. */
   readOnly?: boolean;
-  /** Optional hide button handler in the thread card header. */
+  /** Optional close/hide handler in the thread header. */
   onHide?: () => void;
   /** Optional fallback subtitle when no comments exist yet. */
   emptySubtitle?: string;
@@ -21,6 +21,13 @@ interface Props {
   onCountChange?: (count: number) => void;
   /** Callback invoked after the user posts a new comment so parent can refresh session metadata. */
   onCommentPosted?: () => void;
+  /**
+   * 'card' = standalone bordered card (used in ProposalReviewView & ArchiveChangesView).
+   * 'panel' = full-height flex column (used in EditorPage right-side docked panel, slide-over, and mobile sheet).
+   */
+  variant?: 'card' | 'panel';
+  /** Optional pinned status strip rendered directly below the header in 'panel' variant. */
+  statusBanner?: React.ReactNode;
 }
 
 function initialsOf(name: string): string {
@@ -34,7 +41,7 @@ function initialsOf(name: string): string {
   );
 }
 
-/** State-event pills only (plain replies stay lightweight without pill clutter). */
+/** State-event pills only — cohesive warm stone + amber palette (no off-palette sky blue). */
 function eventBadge(
   comment: ProposalCommentDto,
   isFirstSubmitted: boolean,
@@ -42,13 +49,13 @@ function eventBadge(
   if (comment.kind === 'changes_requested') {
     return {
       label: 'Changes requested',
-      className: 'border-amber-200 bg-amber-50 text-amber-800',
+      className: 'border-amber-200 bg-amber-100/80 text-amber-900',
     };
   }
   if (comment.kind === 'submitted') {
     return {
       label: isFirstSubmitted ? 'Submitted note' : 'Resubmitted',
-      className: 'border-sky-200 bg-sky-50 text-sky-800',
+      className: 'border-stone-200 bg-stone-100 text-stone-700',
     };
   }
   return null;
@@ -68,6 +75,8 @@ export function ProposalThread({
   authorName,
   onCountChange,
   onCommentPosted,
+  variant = 'card',
+  statusBanner,
 }: Props) {
   const [comments, setComments] = useState<ProposalCommentDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,6 +86,7 @@ export function ProposalThread({
   const [sendError, setSendError] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
   const prevSessionIdRef = useRef(sessionId);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const loadComments = async (isInitialForSession: boolean) => {
     const seq = ++reqSeqRef.current;
@@ -117,8 +127,15 @@ export function ProposalThread({
     void loadComments(sessionChanged || loading);
   }, [sessionId, refreshKey]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Auto-grow textarea up to 4 lines (~96px)
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+  }, [draft]);
+
+  const submitReply = async () => {
     const trimmed = draft.trim();
     if (!trimmed || sending || readOnly) return;
     setSending(true);
@@ -142,46 +159,94 @@ export function ProposalThread({
     }
   };
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitReply();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
+      e.preventDefault();
+      void submitReply();
+    }
+  };
+
   let seenSubmitted = false;
   const hasDraft = draft.trim().length > 0;
+  const isPanel = variant === 'panel';
 
   return (
-    <div className="rounded-xl border border-[#E7E5E4] bg-white overflow-hidden shadow-xs">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 bg-[#FAF9F7]/70 px-4 py-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold text-stone-800">
-          <MessageSquare className="h-3.5 w-3.5 text-stone-500" />
-          <span>Review thread{comments.length > 0 ? ` (${comments.length})` : ''}</span>
+    <div
+      className={
+        isPanel
+          ? 'flex h-full min-h-0 flex-col bg-[#FCFBF9]'
+          : 'overflow-hidden rounded-xl border border-[#E7E5E4] bg-[#FCFBF9] shadow-xs'
+      }
+    >
+      {/* Header — 44px in panel mode to align seamlessly with the preview toolbar hairline */}
+      <div
+        className={`flex shrink-0 items-center justify-between gap-2 border-b border-[#E7E5E4] bg-[#FAF9F7] ${
+          isPanel ? 'h-11 pl-4 pr-2' : 'flex-wrap px-4 py-2.5'
+        }`}
+      >
+        <div className="flex items-center gap-2 text-xs font-semibold text-stone-900">
+          {!isPanel && <MessageSquare className="h-3.5 w-3.5 text-stone-500" />}
+          <span>
+            Review notes
+            {comments.length > 0 && (
+              <span className="ml-1 font-medium text-[#6B6560]">· {comments.length}</span>
+            )}
+          </span>
         </div>
-        <div className="flex items-center gap-3">
-          {!readOnly && (
-            <span className="text-[11px] text-stone-500">
-              <span className="hidden sm:inline">Notes between you and editors — separate from Halley AI chat</span>
-              <span className="sm:hidden">Separate from Halley AI chat</span>
+        <div className="flex items-center gap-2">
+          {!isPanel && !readOnly && (
+            <span className="text-[11px] text-[#6B6560]">
+              <span className="hidden sm:inline">Notes with editors · not sent to Halley AI</span>
+              <span className="sm:hidden">Not sent to Halley AI</span>
             </span>
           )}
-          {onHide && (
-            <button
-              type="button"
-              onClick={onHide}
-              className="text-[11px] font-medium text-stone-500 hover:text-stone-800"
-            >
-              Hide
-            </button>
-          )}
+          {onHide &&
+            (isPanel ? (
+              <button
+                type="button"
+                onClick={onHide}
+                aria-label="Close review notes"
+                className="flex h-11 w-11 items-center justify-center rounded-lg text-stone-600 transition hover:bg-stone-200/70 hover:text-stone-900 md:h-8 md:w-8"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onHide}
+                className="text-[11px] font-medium text-[#6B6560] hover:text-stone-900"
+              >
+                Hide
+              </button>
+            ))}
         </div>
       </div>
 
+      {/* Optional pinned status banner (e.g. Changes requested by Hannah Lin · 7:41 AM) */}
+      {isPanel && statusBanner}
+
       {/* Messages */}
-      <div className="divide-y divide-stone-100 px-4">
+      <div
+        className={`divide-y divide-stone-100 ${
+          isPanel ? 'flex-1 min-h-0 overflow-y-auto' : ''
+        }`}
+      >
         {loading ? (
-          <div className="flex items-center gap-2 py-4 text-xs text-stone-500">
+          <div className="flex items-center gap-2 px-4 py-4 text-xs text-[#6B6560]">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
-            Loading review thread…
+            Loading review notes…
           </div>
         ) : loadError ? (
-          <div role="alert" className="flex items-center justify-between gap-3 py-3.5 text-xs text-amber-900">
-            <span>Couldn&apos;t load the review thread.</span>
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 px-4 py-3.5 text-xs text-amber-900"
+          >
+            <span>Couldn&apos;t load review notes.</span>
             <button
               type="button"
               onClick={() => void loadComments(true)}
@@ -192,7 +257,7 @@ export function ProposalThread({
             </button>
           </div>
         ) : comments.length === 0 ? (
-          <p className="py-3.5 text-xs text-stone-500">
+          <p className="px-4 py-4 text-xs text-[#6B6560]">
             {emptySubtitle ||
               (authorName
                 ? `No notes yet. Leave a reply below to coordinate with ${authorName}.`
@@ -205,12 +270,17 @@ export function ProposalThread({
             const badge = eventBadge(c, isFirstSubmitted);
             const isFeedback = c.kind === 'changes_requested';
             return (
-              <div key={c.id} className="flex items-start gap-3 py-3">
+              <div
+                key={c.id}
+                className={`flex items-start gap-2.5 px-4 py-3.5 ${
+                  isFeedback ? 'bg-amber-50/70' : ''
+                }`}
+              >
                 <div
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
                     c.authorRole === 'contributor'
                       ? 'bg-stone-200 text-stone-700'
-                      : 'bg-amber-100 text-amber-800'
+                      : 'bg-amber-100 text-amber-900'
                   }`}
                 >
                   {initialsOf(c.authorName)}
@@ -220,23 +290,23 @@ export function ProposalThread({
                     <span className="text-xs font-semibold text-stone-900">{c.authorName}</span>
                     {badge ? (
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}
                       >
                         {badge.label}
                       </span>
                     ) : c.authorRole === 'editor' ? (
-                      <span className="text-[11px] text-stone-500">· Editor</span>
+                      <span className="text-[11px] text-[#6B6560]">· Editor</span>
                     ) : null}
-                    <span className="text-[11px] text-stone-500">
+                    <span className="text-[11px] text-[#6B6560]">
                       {badge ? '' : '· '}
                       {new Date(c.createdAt).toLocaleString()}
                     </span>
                   </div>
                   <p
-                    className={`mt-1 whitespace-pre-wrap text-sm leading-relaxed ${
+                    className={`mt-1 whitespace-pre-wrap text-[13px] leading-relaxed ${
                       isFeedback
-                        ? 'border-l-2 border-amber-400 pl-2.5 text-amber-950'
-                        : 'text-stone-700'
+                        ? 'border-l-2 border-amber-500 pl-2.5 text-stone-900'
+                        : 'text-stone-800'
                     }`}
                   >
                     {c.body}
@@ -248,43 +318,48 @@ export function ProposalThread({
         )}
       </div>
 
-      {/* Inline reply composer */}
+      {/* Multi-line auto-growing reply composer */}
       {!readOnly && (
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="border-t border-stone-100 bg-[#FAF9F7]/50 px-4 py-2.5"
+          className="shrink-0 border-t border-[#E7E5E4] bg-[#FAF9F7] px-3.5 py-3"
         >
           {sendError && (
             <p role="alert" className="mb-2 text-xs font-medium text-red-700">
               {sendError}
             </p>
           )}
-          <div className="flex items-center gap-2">
+          <p className="mb-1.5 text-[11px] text-[#6B6560]">
+            Notes with editors · not sent to Halley AI
+          </p>
+          <div className="flex items-end gap-2 rounded-xl border border-stone-300 bg-white p-1.5 pl-3 focus-within:border-amber-600">
             <label htmlFor={`proposal-reply-${sessionId}`} className="sr-only">
-              Reply on proposal thread
+              Reply on review notes
             </label>
-            <input
+            <textarea
+              ref={textareaRef}
               id={`proposal-reply-${sessionId}`}
-              type="text"
+              rows={1}
               maxLength={2000}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={handleKeyDown}
               disabled={sending}
               placeholder={
                 isContributorView
                   ? 'Write a reply or ask a question…'
                   : 'Write a reply…'
               }
-              className="min-h-[40px] flex-1 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-amber-600 disabled:opacity-60"
+              className="max-h-24 min-h-[34px] flex-1 resize-none bg-transparent py-1.5 text-[13px] leading-snug text-stone-900 outline-none placeholder:text-[#6B6560] disabled:opacity-60"
             />
             <button
               type="submit"
               disabled={!hasDraft || sending}
               aria-label="Send reply"
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition sm:h-9 sm:w-auto sm:px-3.5 ${
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition sm:h-8 sm:w-auto sm:px-3 ${
                 hasDraft && !sending
                   ? 'bg-stone-900 text-white hover:bg-stone-800'
-                  : 'border border-[#E7E5E4] bg-stone-100 text-stone-400'
+                  : 'border border-[#E7E5E4] bg-stone-100 text-stone-500'
               }`}
             >
               {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
@@ -292,7 +367,7 @@ export function ProposalThread({
             </button>
           </div>
           {draft.length > 1800 && (
-            <p className="mt-1 text-right text-[11px] text-stone-500">{draft.length} / 2000</p>
+            <p className="mt-1 text-right text-[11px] text-[#6B6560]">{draft.length} / 2000</p>
           )}
         </form>
       )}

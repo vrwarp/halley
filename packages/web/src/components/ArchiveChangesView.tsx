@@ -182,7 +182,7 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
                 className="inline-flex items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
               >
                 <MessageSquare className="h-3.5 w-3.5 text-stone-500" />
-                Review thread ({session.proposalCommentCount})
+                Review notes · {session.proposalCommentCount}
               </button>
             )
           )}
