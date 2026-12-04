@@ -443,8 +443,8 @@ describe('history CUJs (mobile only)', () => {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
       expect(await where(page)).toBe('editor:s1 preview=/ [Fix the hero]');
-      await button(page, /Checkpoint history/i).click();
-      expect(await where(page)).toBe('editor:s1 preview=/ [Checkpoint History]');
+      await button(page, /Version history/i).click();
+      expect(await where(page)).toBe('editor:s1 preview=/ [Version History]');
       expect(await back(page)).toBe('editor:s1 preview=/ [Fix the hero]');
       expect(await back(page)).toBe('editor:s1 preview=/');
       expect(await back(page)).toBe('dashboard');
