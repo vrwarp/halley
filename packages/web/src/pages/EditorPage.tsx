@@ -7,6 +7,7 @@ import type {
   PreviewMode,
   PreviewRect,
   PublishProgressPayload,
+  SiteChecksStateDto,
   SpendStatusDto,
   UserDto,
 } from '@halley/shared';
@@ -93,6 +94,7 @@ import {
   type CapturedFrame,
 } from '../lib/preview-capture.js';
 import { QueuedMessagesShelf } from '../components/QueuedMessagesShelf.js';
+import { CheckRepairLine, SiteChecksNotice } from '../components/SiteChecksNotice.js';
 import { DesktopTranscriptBlocks, friendlyToolLabel, groupTranscriptEntries } from '../components/TranscriptBlocks.js';
 import { ImageLightbox } from '../components/ImageLightbox.js';
 import { UserMessageAttachments, type LightboxImageTarget } from '../components/UserMessageAttachments.js';
@@ -309,6 +311,12 @@ export function EditorPage({
   const completionToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingFlightRef = useRef<{ chipKey: string; from: PreviewRect | null; label: string } | null>(null);
   const [flightNonce, setFlightNonce] = useState(0);
+
+  // Site checks running behind the conversation (see SiteChecksNotice). The server sends the time
+  // left before it starts a fix on its own; it is kept as a local deadline for the countdown.
+  const [siteChecks, setSiteChecks] = useState<{ checks: SiteChecksStateDto; autoFixAt: number | null } | null>(null);
+  const applySiteChecks = (checks: SiteChecksStateDto) =>
+    setSiteChecks({ checks, autoFixAt: checks.autoFixInMs !== undefined ? Date.now() + checks.autoFixInMs : null });
 
   const [errorNotice, setErrorNotice] = useState<{ id: number; text: string } | null>(null);
   const noticeIdRef = useRef(0);
@@ -599,6 +607,32 @@ export function EditorPage({
     editorContext: { currentRoute, viewport, mode },
     dispatch: dispatchClientMessage,
   });
+
+  // A failed background check waits a few seconds before Halley fixes it on its own. Anything the
+  // user does in the composer means they are here: stop the countdown and leave the choice to them.
+  const holdSiteChecksFix = () => {
+    setSiteChecks((prev) => (prev && prev.autoFixAt !== null ? { ...prev, autoFixAt: null } : prev));
+    void dispatchClientMessage({ type: 'checks_action', action: 'hold' });
+  };
+  const siteChecksCountingDown = siteChecks?.checks.status === 'awaiting_user' && siteChecks.autoFixAt !== null;
+  const inputAtCountdownStartRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!siteChecksCountingDown) {
+      inputAtCountdownStartRef.current = null;
+    } else if (inputAtCountdownStartRef.current === null) {
+      inputAtCountdownStartRef.current = input;
+    } else if (inputAtCountdownStartRef.current !== input) {
+      holdSiteChecksFix();
+    }
+  }, [siteChecksCountingDown, input]);
+  const siteChecksNotice = (
+    <SiteChecksNotice
+      checks={siteChecks?.checks ?? null}
+      autoFixAt={siteChecks?.autoFixAt ?? null}
+      onFixNow={() => void dispatchClientMessage({ type: 'checks_action', action: 'fix_now' })}
+      onHold={holdSiteChecksFix}
+    />
+  );
 
   const [showAddGooglePopover, setShowAddGooglePopover] = useState(false);
   const activeGoogleChip = activeGoogleKey
@@ -924,8 +958,11 @@ export function EditorPage({
       if (msg.mergeReview) {
         setSyncReview(msg.mergeReview);
       }
+      if (msg.checks) applySiteChecks(msg.checks);
     } else if (msg.type === 'preview_paused') {
       setPreviewPaused({ paused: msg.paused, reason: msg.reason });
+    } else if (msg.type === 'checks_state') {
+      applySiteChecks(msg.checks);
     } else if (msg.type === 'transcript_state') {
       applyTranscriptFrame(msg);
     } else if (msg.type === 'workspace_lock') {
@@ -2650,6 +2687,8 @@ export function EditorPage({
             <EmailReviewChip count={session.pendingEmailCount ?? 0} onOpen={() => setShowEmailReview(true)} />
           )}
 
+          {canChat && siteChecksNotice}
+
           {canChat && (
             <QueuedMessagesShelf
               queuedMessages={live.queuedMessages ?? []}
@@ -3189,6 +3228,7 @@ export function EditorPage({
           spend={spend}
           entries={entries}
           live={live}
+          siteChecksNotice={siteChecksNotice}
           input={input}
           onChangeInput={setInput}
           chips={chips}
@@ -3354,6 +3394,15 @@ export function EditorPage({
                 }
                 const entry = block.entry;
                 if (entry.role === 'user') {
+                  if (entry.checkRepair) {
+                    return (
+                      <CheckRepairLine
+                        key={`m-${entry.id}`}
+                        failedChecks={entry.checkRepair.failedChecks}
+                        showDetail={persona === 'developer'}
+                      />
+                    );
+                  }
                   if (entry.pageRequest) {
                     const livePr = pageRequestsMap[entry.pageRequest.pageRequestId] ?? entry.pageRequest;
                     return (

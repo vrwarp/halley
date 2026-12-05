@@ -94,15 +94,18 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
     if (ctx.readOnly) return c.json({ error: 'Read-only' }, 403);
     const body = ChatClientMessageSchema.parse(await c.req.json());
     if (body.type === 'submit_input') {
-      cancelSpeculativeVerify();
+      ctx.backgroundChecks.hold();
       await ctx.piRuntime?.submitUserInput(body);
     } else if (body.type === 'abort') {
       await ctx.piRuntime?.abort();
     } else if (body.type === 'continue_run') {
-      cancelSpeculativeVerify();
+      ctx.backgroundChecks.hold();
       await ctx.piRuntime?.continueRun();
     } else if (body.type === 'cancel_queued') {
       await ctx.piRuntime?.cancelQueued?.(body.submissionId);
+    } else if (body.type === 'checks_action') {
+      if (body.action === 'hold') ctx.backgroundChecks.hold();
+      else await ctx.backgroundChecks.fixNow();
     }
     return c.json({ ok: true });
   });

@@ -46,7 +46,9 @@ import type { RunnerContext } from './runner-context.js';
 import { createRunnerWs } from './ws.js';
 import { UploadManager } from './uploads.js';
 import { setProcessRunner, type ProcessRunner, onParentDeath } from './proc.js';
+import { BackgroundChecks } from './background-checks.js';
 import {
+  computeWorkingTreeKey,
   configureVerification,
   invalidateSpeculativeVerification,
   killActiveShellGroups,
@@ -108,6 +110,8 @@ export interface RunnerConfig {
   devLocalRepo?: string;
   /** Verification runs in an isolated sandbox (no need to pause the live preview). */
   verifySandbox: boolean;
+  /** How long a failed background check waits for the user before Halley fixes it on its own. */
+  checksAutoFixDelayMs: number;
   wsHeartbeatMs: number;
   wsMaxBufferedBytes: number;
   wsMaxQueuedMessages: number;
@@ -151,6 +155,7 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
     mirrorPath: env.HALLEY_MIRROR_PATH || '/halley-mirror/repo.git',
     devLocalRepo: env.HALLEY_DEV_LOCAL_REPO || undefined,
     verifySandbox: Boolean(env.HALLEY_VERIFY_SANDBOX_DIR),
+    checksAutoFixDelayMs: Number(env.HALLEY_CHECKS_AUTOFIX_DELAY_MS || 20_000),
     wsHeartbeatMs: Number(env.HALLEY_WS_HEARTBEAT_MS || 20_000),
     wsMaxBufferedBytes: Number(env.HALLEY_WS_MAX_BUFFERED_BYTES || 4 * 1024 * 1024),
     wsMaxQueuedMessages: Number(env.HALLEY_WS_MAX_QUEUED_MESSAGES || 500),
@@ -175,7 +180,7 @@ export type PiRuntimeLike = Pick<
   | 'getDebugTrace'
   | 'resolveModelAlias'
 > &
-  Partial<Pick<HalleyPiRuntime, 'cancelQueued'>>;
+  Partial<Pick<HalleyPiRuntime, 'cancelQueued' | 'submitCheckRepair'>>;
 
 /** The subset of `AstroDevManager` the runner uses; tests inject a fake. */
 export type AstroManagerLike = Pick<
@@ -523,49 +528,53 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   }
 
   const IDLE_SPECULATIVE_DELAY_MS = config.speculativeIdleMs;
-  let idleSpeculativeTimer: TimerHandle | null = null;
+  const verifyLockOpts = () => ({
+    supervisorUrl: SUPERVISOR_URL || undefined,
+    hostSecret: activeHostSecret || undefined,
+    sessionId: SESSION_ID,
+  });
+  /**
+   * Site checks that run behind the conversation. Agent turns ask for them (`run_checks`, or a turn
+   * that ended with edits) and are told about a failure once they are idle; every other trigger
+   * (inline edits, undo, sync) only warms the tree-SHA cache for Publish, as before.
+   */
+  const backgroundChecks = new BackgroundChecks({
+    clock,
+    verify: () => runSpeculativeVerification(REPO_ROOT, verifyLockOpts()),
+    invalidate: () => invalidateSpeculativeVerification(REPO_ROOT),
+    treeKey: () => computeWorkingTreeKey(REPO_ROOT),
+    isAgentBusy: () => piRuntime?.isBusy() ?? false,
+    enabled: () => !shuttingDown && !readOnly && !browseOnly,
+    shouldRunOther: async () => {
+      if (inlineEditTimer) return false;
+      try {
+        return (await getGitChanges(REPO_ROOT, `origin/${BASE_BRANCH}`)).length > 0;
+      } catch (err) {
+        ignore(err, 'runner: list changes before background checks');
+        return false;
+      }
+    },
+    startRepair: async (results, whenBusy) => {
+      if (!piRuntime?.submitCheckRepair) throw new Error('Agent runtime is not available');
+      await piRuntime.submitCheckRepair(results, whenBusy ? 'followUp' : undefined);
+    },
+    onState: (checks) => broadcast({ type: 'checks_state', checks }),
+    autoFixDelayMs: config.checksAutoFixDelayMs,
+  });
 
+  /** Files changed (or are about to): running checks are stale. */
   function cancelSpeculativeVerify(): void {
-    if (idleSpeculativeTimer) {
-      clock.clearTimeout(idleSpeculativeTimer);
-      idleSpeculativeTimer = null;
-    }
-    invalidateSpeculativeVerification(REPO_ROOT);
+    backgroundChecks.markDirty();
   }
 
   function triggerImmediateSpeculativeVerify(): void {
-    if (idleSpeculativeTimer) {
-      clock.clearTimeout(idleSpeculativeTimer);
-      idleSpeculativeTimer = null;
-    }
-    if (shuttingDown || readOnly || browseOnly || piRuntime?.isBusy() || inlineEditTimer) return;
-    void runSpeculativeVerification(REPO_ROOT, {
-      supervisorUrl: SUPERVISOR_URL || undefined,
-      hostSecret: activeHostSecret || undefined,
-      sessionId: SESSION_ID,
-    });
+    backgroundChecks.request('other');
   }
 
   function scheduleIdleSpeculativeVerify(delayMs = IDLE_SPECULATIVE_DELAY_MS): void {
     cancelSpeculativeVerify();
-    if (shuttingDown || readOnly || browseOnly || delayMs <= 0) return;
-    idleSpeculativeTimer = clock.setTimeout(async () => {
-      idleSpeculativeTimer = null;
-      if (shuttingDown || readOnly || browseOnly || piRuntime?.isBusy() || inlineEditTimer) return;
-      try {
-        const changes = await getGitChanges(REPO_ROOT, `origin/${BASE_BRANCH}`);
-        if (changes.length === 0) return;
-      } catch (err) {
-        ignore(err, 'runner: list changes before idle speculative verify');
-        return;
-      }
-      void runSpeculativeVerification(REPO_ROOT, {
-        supervisorUrl: SUPERVISOR_URL || undefined,
-        hostSecret: activeHostSecret || undefined,
-        sessionId: SESSION_ID,
-      });
-    }, delayMs);
-    idleSpeculativeTimer.unref?.();
+    if (delayMs <= 0) return;
+    backgroundChecks.request('other', delayMs);
   }
 
   let inlineEditTimer: TimerHandle | null = null;
@@ -649,6 +658,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     : new AstroDevManager(astroOptions);
 
   let piRuntime: PiRuntimeLike | null = null;
+  let lastAgentIdle = true;
 
   let shuttingDown = false;
   const SHUTDOWN_BUDGET_MS = config.shutdownBudgetMs;
@@ -804,11 +814,17 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
           changes.length,
           changes.map((c) => c.path),
         );
-        if (changes.length > 0) {
-          scheduleIdleSpeculativeVerify();
-        }
+      }
+      // Checks start right away and run behind the conversation (same tree as a `run_checks` call
+      // made during the turn: the two coalesce into one run)
+      if ((await changesOrEmpty()).length > 0) {
+        // Without the verify sandbox the checks build in the live workspace: only while idle, as before
+        if (config.verifySandbox) backgroundChecks.request('agent');
+        else scheduleIdleSpeculativeVerify();
       }
     },
+    onWorkspaceMutated: () => backgroundChecks.markDirty(),
+    requestBackgroundChecks: config.verifySandbox ? () => backgroundChecks.request('agent') : undefined,
     pauseAstroForBuild: async () => {
       currentPreviewPaused = true;
       currentPreviewPauseReason = 'Running site checks…';
@@ -831,6 +847,10 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       if (payload === lastTranscriptPayload) return;
       lastTranscriptPayload = payload;
       broadcastTranscript(payload);
+
+      const agentIdle = !snapshot.live.busy && snapshot.live.queuedCount === 0;
+      if (agentIdle && !lastAgentIdle) backgroundChecks.onAgentIdle();
+      lastAgentIdle = agentIdle;
 
       if (!snapshot.live.busy && snapshot.entries.length > 0 && workspaceToken) {
         const lastAssistant = [...snapshot.entries]
@@ -1141,7 +1161,8 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     // foreground verify must not be killed by LRU eviction
     inlineEditTimer !== null ||
     inlineCheckpointInFlight !== null ||
-    activeVerifyRuns > 0;
+    activeVerifyRuns > 0 ||
+    backgroundChecks.isActive();
 
   // LRU eviction handshake: the supervisor asks to drain right before SIGTERM. Draining is granted
   // only when idle and makes the runner refuse new work, so nothing can start in between.
@@ -1348,6 +1369,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     cancelSpeculativeVerify,
     triggerImmediateSpeculativeVerify,
     scheduleIdleSpeculativeVerify,
+    backgroundChecks,
     get activeVerifyRuns() {
       return activeVerifyRuns;
     },

@@ -23,7 +23,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import { EditProposalCard } from './EditProposalCard.js';
@@ -83,6 +83,8 @@ interface Props {
   onSend: (whenBusy?: 'steer' | 'followUp', overrideText?: string) => void | Promise<boolean>;
   onAbort: () => void;
   onCancelQueued?: (submissionId: string) => void;
+  /** Row for the background site checks, shown above the queued messages. */
+  siteChecksNotice?: ReactNode;
   onOpenNewPage: () => void;
   onNavigateRouteAndClose: (route: string) => void;
   onRetryPageRequest?: (pageRequestId: string) => Promise<void>;
@@ -144,6 +146,7 @@ export function MobileChatCard({
   onSend,
   onAbort,
   onCancelQueued,
+  siteChecksNotice,
   onOpenNewPage,
   onNavigateRouteAndClose,
   onRetryPageRequest,
@@ -309,7 +312,9 @@ export function MobileChatCard({
   const displayedUserText = pendingSend
     ? pendingSend.text
     : lastUser
-      ? lastUser.pageRequest
+      ? lastUser.checkRepair
+        ? lastUser.text
+        : lastUser.pageRequest
         ? `New page: ${lastUser.pageRequest.title} (${lastUser.pageRequest.route})`
         : parseUserMessageDisplay(lastUser.text).body
       : null;
@@ -518,6 +523,8 @@ export function MobileChatCard({
           </>
         )}
       </div>
+
+      {canEdit && siteChecksNotice}
 
       {canEdit && (
         <QueuedMessagesShelf
