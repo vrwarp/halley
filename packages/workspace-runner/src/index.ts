@@ -560,6 +560,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     },
     onState: (checks) => broadcast({ type: 'checks_state', checks }),
     autoFixDelayMs: config.checksAutoFixDelayMs,
+    recheckDelayMs: IDLE_SPECULATIVE_DELAY_MS,
   });
 
   /** Files changed (or are about to): running checks are stale. */
@@ -823,7 +824,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         else scheduleIdleSpeculativeVerify();
       }
     },
-    onWorkspaceMutated: () => backgroundChecks.markDirty(),
+    onWorkspaceMutated: () => backgroundChecks.markDirty('agent'),
     requestBackgroundChecks: config.verifySandbox ? () => backgroundChecks.request('agent') : undefined,
     pauseAstroForBuild: async () => {
       currentPreviewPaused = true;

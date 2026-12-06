@@ -39,6 +39,7 @@ function setup(opts: { maxAutoRepairs?: number } = {}) {
     onState: (s) => states.push(s),
     autoFixDelayMs: 20_000,
     retryDelayMs: 1_000,
+    recheckDelayMs: 15_000,
     maxAutoRepairs: opts.maxAutoRepairs,
   });
   const flush = async () => {
@@ -81,7 +82,7 @@ describe('BackgroundChecks', () => {
     const t = setup();
     t.checks.request('agent');
     await t.flush();
-    t.checks.markDirty();
+    t.checks.markDirty('agent');
     expect(t.env.invalidated).toBe(1);
     expect(t.status()).toBe('idle');
     t.env.tree = 'tree-2';
@@ -145,7 +146,7 @@ describe('BackgroundChecks', () => {
     await t.flush();
     t.env.busy = true;
     await t.finish(FAIL);
-    t.checks.markDirty();
+    t.checks.markDirty('agent');
     t.env.busy = false;
     t.checks.onAgentIdle();
     expect(t.status()).toBe('idle');
@@ -205,13 +206,73 @@ describe('BackgroundChecks', () => {
     await t.finish(FAIL);
     await t.checks.fixNow();
     t.env.busy = true;
-    t.checks.markDirty();
+    t.checks.markDirty('agent');
     expect(t.status()).toBe('repairing');
     t.env.tree = 'tree-2';
     t.checks.request('agent');
     await t.finish(PASS);
     expect(t.status()).toBe('passed');
     expect(t.checks.getState().attempts).toBe(0);
+  });
+
+  it('a change by the user during a failure re-checks; a still-broken site is reported again, without a countdown', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    expect(t.checks.getState().autoFixInMs).toBe(20_000);
+    t.checks.markDirty(); // inline edit
+    t.env.tree = 'tree-2';
+    expect(t.checks.getState()).toEqual({ status: 'running', attempts: 0 });
+    // the runner's own idle re-check asks as "other": still treated as the agent's
+    t.checks.request('other', 15_000);
+    t.clock.advance(15_000);
+    await t.finish(FAIL);
+    expect(t.checks.getState()).toEqual({ status: 'awaiting_user', failedChecks: ['astro build'], attempts: 0 });
+    t.clock.advance(120_000);
+    await t.flush();
+    expect(t.repairs).toHaveLength(0);
+    await t.checks.fixNow();
+    expect(t.repairs).toHaveLength(1);
+  });
+
+  it('a change by the user re-checks on its own even when nothing else asks, and a pass ends it quietly', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    t.checks.markDirty();
+    t.env.tree = 'tree-2';
+    t.clock.advance(15_000);
+    await t.finish(PASS);
+    expect(t.status()).toBe('passed');
+    // verified again: later edits by the user are theirs, and stay silent
+    t.checks.markDirty();
+    expect(t.status()).toBe('idle');
+    expect(t.clock.pendingTimers()).toBe(0);
+  });
+
+  it('after the user touched files, a new agent turn gets a fresh countdown', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    t.checks.markDirty();
+    t.checks.markDirty('agent');
+    expect(t.status()).toBe('idle');
+    t.env.tree = 'tree-3';
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    expect(t.checks.getState().autoFixInMs).toBe(20_000);
+  });
+
+  it("a check of the user's own changes that falls due while the agent is busy runs once the agent is idle", async () => {
+    const t = setup();
+    t.env.busy = true;
+    t.checks.request('other');
+    await t.flush();
+    expect(t.env.verifyCalls).toBe(0);
+    t.env.busy = false;
+    t.checks.onAgentIdle();
+    await t.flush();
+    expect(t.env.verifyCalls).toBe(1);
   });
 
   it('does nothing in a session that cannot be edited', async () => {

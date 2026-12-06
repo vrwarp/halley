@@ -28,6 +28,8 @@ export interface BackgroundChecksDeps {
   /** First retry delay after an aborted / preempted run (doubles each time). */
   retryDelayMs?: number;
   maxRetries?: number;
+  /** Quiet time after a change by the user before the agent's unverified work is checked again. */
+  recheckDelayMs?: number;
 }
 
 type Status = SiteChecksStateDto['status'];
@@ -51,6 +53,12 @@ export class BackgroundChecks {
   private autoFixAt: number | null = null;
   private failure: VerificationCheckResult[] | null = null;
   private attempts = 0;
+  /** The agent's work has not passed the checks yet: every re-check until a pass is the agent's. */
+  private agentUnverified = false;
+  /** The user changed files since then: they are here, so a failure comes back without a countdown. */
+  private userTouched = false;
+  /** A run for the user's own changes fell due while the agent was busy; it runs when the agent is idle. */
+  private otherDeferred = false;
   // Starts as the idle state so nothing is sent until something actually happens
   private lastEmitted = JSON.stringify({ status: 'idle', attempts: 0, autoFixInMs: false });
 
@@ -90,21 +98,29 @@ export class BackgroundChecks {
     void this.start(origin, 0);
   }
 
-  /** Files changed: the running checks and any failure they reported no longer describe the tree. */
-  markDirty(): void {
+  /**
+   * Files changed: the running checks and any failure they reported no longer describe the tree.
+   * `by`: the agent (its turn asks for new checks when it is done) or the user (inline edit, undo,
+   * sync). After a change by the user, work of the agent that has not passed yet is checked again
+   * and a failure is shown again, so a notice never just disappears while the site is still broken.
+   */
+  markDirty(by: 'agent' | 'user' = 'user'): void {
     this.generation += 1;
     this.clearStartTimer();
     this.clearAutoFix();
     this.deps.invalidate();
     this.failure = null;
+    this.otherDeferred = false;
+    if (by === 'agent') this.userTouched = false;
     // A repair turn is expected to change files; it stays "repairing" until it ends
-    if (this.status !== 'repairing') this.setStatus('idle');
-  }
-
-  /** Stops everything without starting again (shutdown, session turned read-only). */
-  cancel(): void {
-    this.markDirty();
-    this.status = 'idle';
+    if (this.status === 'repairing') return;
+    if (by === 'user' && this.agentUnverified && this.deps.enabled()) {
+      this.userTouched = true;
+      this.setStatus('running');
+      this.request('agent', this.deps.recheckDelayMs ?? 15_000);
+      return;
+    }
+    this.setStatus('idle');
   }
 
   /** The user is doing something: do not start a fix on their behalf. */
@@ -125,7 +141,10 @@ export class BackgroundChecks {
 
   /** The agent finished its turn and nothing is queued behind it. */
   onAgentIdle(): void {
-    if (this.status === 'failed_pending') {
+    if (this.otherDeferred) {
+      this.otherDeferred = false;
+      if (!this.runInFlight && this.startTimer === null) void this.start('other', 0);
+    } else if (this.status === 'failed_pending') {
       this.settleFailure();
     } else if (this.status === 'repairing' && !this.runInFlight && this.startTimer === null) {
       // The repair turn ended without changing files: see where the same tree stands
@@ -133,13 +152,17 @@ export class BackgroundChecks {
     }
   }
 
-  private async start(origin: BackgroundCheckOrigin, retry: number): Promise<void> {
+  private async start(requested: BackgroundCheckOrigin, retry: number): Promise<void> {
     if (!this.deps.enabled()) return;
+    const origin: BackgroundCheckOrigin = this.agentUnverified ? 'agent' : requested;
     const gen = ++this.generation;
     const superseded = () => gen !== this.generation;
     try {
       if (origin === 'other') {
-        if (this.deps.isAgentBusy()) return;
+        if (this.deps.isAgentBusy()) {
+          this.otherDeferred = true;
+          return;
+        }
         if (this.deps.shouldRunOther && !(await this.deps.shouldRunOther())) return;
         if (superseded()) return;
       }
@@ -147,6 +170,7 @@ export class BackgroundChecks {
       this.failure = null;
       this.runInFlight = true;
       this.runOrigin = origin;
+      if (origin === 'agent') this.agentUnverified = true;
       // A repair turn's own re-check keeps showing as the repair
       if (this.status !== 'repairing' || !this.deps.isAgentBusy()) this.setStatus('running');
 
@@ -177,6 +201,8 @@ export class BackgroundChecks {
 
       if (res.allPassed) {
         this.attempts = 0;
+        this.agentUnverified = false;
+        this.userTouched = false;
         this.setStatus('passed');
         return;
       }
@@ -206,6 +232,11 @@ export class BackgroundChecks {
       return;
     }
     this.clearAutoFix();
+    if (this.userTouched) {
+      // The user has been editing since: no countdown, the fix waits for them to ask
+      this.setStatus('awaiting_user');
+      return;
+    }
     this.autoFixAt = this.deps.clock.now() + this.deps.autoFixDelayMs;
     this.autoFixTimer = this.deps.clock.setTimeout(() => {
       this.autoFixTimer = null;
