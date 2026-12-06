@@ -80,6 +80,7 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
           ctx.backgroundChecks.hold();
           await ctx.piRuntime?.submitUserInput(parsed);
         } else if (parsed.type === 'abort') {
+          ctx.backgroundChecks.onAgentAborted();
           await ctx.piRuntime?.abort();
         } else if (parsed.type === 'continue_run') {
           ctx.backgroundChecks.hold();

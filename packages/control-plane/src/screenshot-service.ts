@@ -4,6 +4,7 @@ import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { ignore, logger, orDefault } from './log.js';
 
 export type ScreenshotViewport = 'desktop' | 'mobile';
+export type ScreenshotReducedMotion = 'reduce' | 'no-preference';
 
 export const VIEWPORT_SIZES: Record<ScreenshotViewport, { width: number; height: number }> = {
   desktop: { width: 1280, height: 800 },
@@ -14,6 +15,7 @@ export interface ScreenshotRequest {
   url: string;
   viewport: ScreenshotViewport;
   fullPage?: boolean;
+  reducedMotion?: ScreenshotReducedMotion;
 }
 
 const MAX_FULL_PAGE_HEIGHT = 3600;
@@ -74,6 +76,8 @@ export interface ScreenshotResult {
   mimeType: 'image/jpeg';
   width: number;
   height: number;
+  reducedMotion: ScreenshotReducedMotion;
+  pageErrors?: string[];
 }
 
 export interface ScreenshotServiceOptions {
@@ -357,12 +361,16 @@ export class ScreenshotService {
     }
   }
 
-  private async newLeasedContext(lease: CaptureLease, size: { width: number; height: number }): Promise<BrowserContext> {
+  private async newLeasedContext(
+    lease: CaptureLease,
+    size: { width: number; height: number },
+    reducedMotion: ScreenshotReducedMotion = 'reduce',
+  ): Promise<BrowserContext> {
     const browser = await this.leaseBrowser(lease);
     const context = await browser.newContext({
       viewport: size,
       deviceScaleFactor: 1,
-      reducedMotion: 'reduce',
+      reducedMotion,
     });
     lease.contexts.add(context);
     return context;
@@ -953,11 +961,27 @@ export class ScreenshotService {
       return Promise.reject(new Error('ScreenshotService has been closed'));
     }
 
+    const reducedMotion: ScreenshotReducedMotion =
+      req.reducedMotion === 'no-preference' ? 'no-preference' : 'reduce';
+
     return this.withSlot(async (lease) => {
       const size = VIEWPORT_SIZES[req.viewport];
-      const context = await this.newLeasedContext(lease, size);
+      const context = await this.newLeasedContext(lease, size, reducedMotion);
       try {
         const page = await context.newPage();
+        const pageErrors: string[] = [];
+        if (typeof (page as { on?: unknown }).on === 'function') {
+          page.on('pageerror', (err: unknown) => {
+            if (pageErrors.length >= 3) return;
+            const msg = (err instanceof Error ? err.message || err.name : String(err))
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 240);
+            if (msg && !pageErrors.includes(msg)) {
+              pageErrors.push(msg);
+            }
+          });
+        }
         await this.gotoAndReady(page, req.url, 25_000, {
           loadAllImages: Boolean(req.fullPage),
           maxImageY: MAX_FULL_PAGE_HEIGHT,
@@ -982,10 +1006,24 @@ export class ScreenshotService {
             fullPage: true,
             clip: { x: 0, y: 0, width: size.width, height: captureHeight },
           });
-          return { data, mimeType: 'image/jpeg', width: size.width, height: captureHeight };
+          return {
+            data,
+            mimeType: 'image/jpeg',
+            width: size.width,
+            height: captureHeight,
+            reducedMotion,
+            ...(pageErrors.length > 0 ? { pageErrors } : {}),
+          };
         }
         const data = await page.screenshot({ type: 'jpeg', quality: 80, fullPage: false });
-        return { data, mimeType: 'image/jpeg', width: size.width, height: size.height };
+        return {
+          data,
+          mimeType: 'image/jpeg',
+          width: size.width,
+          height: size.height,
+          reducedMotion,
+          ...(pageErrors.length > 0 ? { pageErrors } : {}),
+        };
       } finally {
         await this.closeContext(lease, context);
       }

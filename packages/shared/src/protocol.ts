@@ -661,6 +661,48 @@ export interface DebugTraceEntryDto {
   usage?: unknown;
 }
 
+export type FlightRecorderEventDto =
+  | {
+      ts: string;
+      kind: 'tool_start';
+      callId?: string;
+      toolName: string;
+      target?: string;
+      round: number;
+    }
+  | {
+      ts: string;
+      kind: 'tool_end';
+      callId?: string;
+      toolName: string;
+      target?: string;
+      round: number;
+      durationMs: number;
+      isError: boolean;
+      timedOut?: boolean;
+      blockedReason?: string;
+    }
+  | {
+      ts: string;
+      kind: 'loop_guard';
+      stage: 'warn' | 'block' | 'abort';
+      reason: string;
+      round: number;
+      toolName?: string;
+    }
+  | {
+      ts: string;
+      kind: 'lifecycle';
+      event:
+        | 'user_submit'
+        | 'user_abort'
+        | 'idle_watchdog_abort'
+        | 'continue_run'
+        | 'run_failure'
+        | 'partial_checkpoint';
+      detail?: string;
+    };
+
 export interface DebugTraceDto {
   exportedAt: string;
   sessionId: string;
@@ -679,6 +721,8 @@ export interface DebugTraceDto {
   usageByModel: Record<string, unknown>;
   live: LiveRunStateDto;
   entries: DebugTraceEntryDto[];
+  /** Bounded durable flight recorder surviving compaction, LRU sleep, and crashes. */
+  flightRecorder?: FlightRecorderEventDto[];
   recentLogs?: string[];
 }
 

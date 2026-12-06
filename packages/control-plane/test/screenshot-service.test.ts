@@ -666,4 +666,71 @@ describe('ScreenshotService', () => {
       await svc.close();
     }
   });
+
+  it('supports reducedMotion: "no-preference" and collects up to 3 deduplicated uncaught pageerror exceptions while keeping visual-diff contexts on "reduce"', async () => {
+    const contextOptions: Array<Record<string, unknown>> = [];
+    const pageErrorsToEmit = [
+      new Error('ReferenceError: initSnowfall is not defined\n    at index.astro:12'),
+      new Error('ReferenceError: initSnowfall is not defined\n    at index.astro:12'), // duplicate
+      new Error('TypeError: Cannot read properties of null (reading "appendChild")'),
+      new Error('SyntaxError: Unexpected token <'),
+      new Error('RangeError: fourth error beyond cap'),
+    ];
+
+    const svc = new ScreenshotService({
+      idleTimeoutMs: 60_000,
+      settleWaitMs: 0,
+      launchBrowser: async () =>
+        Object.assign(new EventEmitter(), {
+          isConnected: () => true,
+          newContext: async (ctxOpts?: Record<string, unknown>) => {
+            if (ctxOpts) contextOptions.push(ctxOpts);
+            const pageEmitter = new EventEmitter();
+            return {
+              newPage: async () =>
+                Object.assign(pageEmitter, {
+                  goto: async () => {
+                    for (const err of pageErrorsToEmit) {
+                      pageEmitter.emit('pageerror', err);
+                    }
+                  },
+                  waitForTimeout: async () => {},
+                  title: async () => 'Christmas',
+                  screenshot: async () => Buffer.from('fake-jpeg'),
+                }),
+              close: async () => {},
+            };
+          },
+          close: async () => {},
+        }) as unknown as Browser,
+    });
+
+    try {
+      const defShot = await svc.capture({ url: 'http://ws/p/s/', viewport: 'desktop' });
+      expect(defShot.reducedMotion).toBe('reduce');
+      expect(contextOptions[0]?.reducedMotion).toBe('reduce');
+      expect(defShot.pageErrors).toEqual([
+        'ReferenceError: initSnowfall is not defined at index.astro:12',
+        'TypeError: Cannot read properties of null (reading "appendChild")',
+        'SyntaxError: Unexpected token <',
+      ]);
+
+      const animShot = await svc.capture({
+        url: 'http://ws/p/s/christmas',
+        viewport: 'mobile',
+        reducedMotion: 'no-preference',
+      });
+      expect(animShot.reducedMotion).toBe('no-preference');
+      expect(contextOptions[1]?.reducedMotion).toBe('no-preference');
+
+      // Publish Review / visual-diff captures always preserve reducedMotion: 'reduce'
+      await svc.captureDraftFull({
+        draftUrl: 'http://ws/p/s/christmas',
+        viewport: 'desktop',
+      });
+      expect(contextOptions[2]?.reducedMotion).toBe('reduce');
+    } finally {
+      await svc.close();
+    }
+  });
 });

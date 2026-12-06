@@ -137,4 +137,75 @@ describe('MobileChatCard composer (DOM)', () => {
     rerender(<MobileChatCard {...makeProps()} emailReview={{ count: 0, onOpen }} />);
     expect(screen.queryByText(/waiting to add/)).toBeNull();
   });
+
+  it('renders Continue button on recoverable live.runFailure, resets on send failure, and hides when capped, busy, or nothing_to_answer', async () => {
+    let resolveContinue!: (ok: boolean) => void;
+    const onContinueRun = vi.fn(() => new Promise<boolean>((r) => { resolveContinue = r; }));
+    const { rerender } = render(
+      <MobileChatCard
+        {...makeProps({
+          onContinueRun,
+          live: {
+            ...idleLive,
+            runFailure: { reason: 'model_error', detail: 'Upstream SSE stream timed out' },
+          },
+        })}
+      />,
+    );
+    const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    fireEvent.click(continueBtn);
+    fireEvent.click(continueBtn);
+    expect(onContinueRun).toHaveBeenCalledTimes(1);
+    expect(continueBtn.disabled).toBe(true);
+    expect(continueBtn.textContent).toBe('Continuing…');
+
+    // If send fails (returns false), button re-enables instead of staying stuck on "Continuing…"
+    resolveContinue(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Hidden when reason is nothing_to_answer
+    rerender(
+      <MobileChatCard
+        {...makeProps({
+          onContinueRun,
+          live: {
+            ...idleLive,
+            runFailure: { reason: 'nothing_to_answer' },
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+
+    // Hidden when spend is capped
+    rerender(
+      <MobileChatCard
+        {...makeProps({
+          onContinueRun,
+          spend: { ...baseSpend, capped: true },
+          live: {
+            ...idleLive,
+            runFailure: { reason: 'model_error', detail: 'Timed out' },
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+
+    // Hidden when live.busy is true
+    rerender(
+      <MobileChatCard
+        {...makeProps({
+          onContinueRun,
+          live: {
+            ...idleLive,
+            busy: true,
+            runFailure: { reason: 'model_error', detail: 'Timed out' },
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+  });
 });

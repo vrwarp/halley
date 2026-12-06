@@ -86,10 +86,12 @@ export function register(app: App, ctx: ControlPlaneContext) {
       route?: unknown;
       viewport?: unknown;
       fullPage?: unknown;
+      reducedMotion?: unknown;
     };
     const rawRoute = typeof body.route === 'string' ? body.route.trim() : '/';
     const viewport: ScreenshotViewport = body.viewport === 'mobile' ? 'mobile' : 'desktop';
     const fullPage = body.fullPage === true;
+    const reducedMotion = body.reducedMotion === 'no-preference' ? 'no-preference' : 'reduce';
     let cleanRoute = rawRoute.startsWith('/') ? rawRoute : `/${rawRoute}`;
 
     const astroOrigin = new URL(astroUrl);
@@ -113,14 +115,20 @@ export function register(app: App, ctx: ControlPlaneContext) {
         url: targetUrl.toString(),
         viewport,
         fullPage,
+        reducedMotion,
       });
+      const resHeaders: Record<string, string> = {
+        'Content-Type': result.mimeType,
+        'X-Screenshot-Width': String(result.width),
+        'X-Screenshot-Height': String(result.height),
+        'X-Screenshot-Reduced-Motion': result.reducedMotion,
+      };
+      if (result.pageErrors && result.pageErrors.length > 0) {
+        resHeaders['X-Screenshot-Page-Errors'] = encodeURIComponent(JSON.stringify(result.pageErrors));
+      }
       return new Response(new Uint8Array(result.data), {
         status: 200,
-        headers: {
-          'Content-Type': result.mimeType,
-          'X-Screenshot-Width': String(result.width),
-          'X-Screenshot-Height': String(result.height),
-        },
+        headers: resHeaders,
       });
     } catch (err) {
       if (err instanceof ScreenshotBusyError) {

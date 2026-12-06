@@ -575,6 +575,17 @@ export function EditorPage({
 
   const isBrowseOnly = session?.kind === 'browse';
   const canChat = Boolean(session?.canChat ?? session?.canEdit);
+  const [continuingRun, setContinuingRun] = useState(false);
+  useEffect(() => {
+    if (live.busy || !live.runFailure) setContinuingRun(false);
+  }, [live.busy, live.runFailure]);
+  const handleContinueRun = async (): Promise<boolean> => {
+    if (continuingRun || live.busy) return false;
+    setContinuingRun(true);
+    const ok = await dispatchClientMessage({ type: 'continue_run' });
+    if (ok === false) setContinuingRun(false);
+    return ok !== false;
+  };
   const {
     input,
     setInput,
@@ -2675,8 +2686,20 @@ export function EditorPage({
             )}
 
             {live.runFailure && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
-                <strong>Couldn&apos;t complete request:</strong> {live.runFailure.detail || live.runFailure.reason}
+              <div className="flex items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+                <div>
+                  <strong>Couldn&apos;t complete request:</strong> {live.runFailure.detail || live.runFailure.reason}
+                </div>
+                {canChat && !spend.capped && !live.busy && live.runFailure.reason !== 'nothing_to_answer' && (
+                  <button
+                    type="button"
+                    disabled={continuingRun}
+                    onClick={handleContinueRun}
+                    className="shrink-0 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-medium text-red-900 hover:bg-red-100 disabled:opacity-50 transition-colors"
+                  >
+                    {continuingRun ? 'Continuing…' : 'Continue'}
+                  </button>
+                )}
               </div>
             )}
 
@@ -3259,6 +3282,7 @@ export function EditorPage({
           onTriggerPhotoUpload={() => fileInputRef.current?.click()}
           onSend={(whenBusy, overrideText) => sendPrompt(whenBusy, overrideText)}
           onAbort={() => void dispatchClientMessage({ type: 'abort' })}
+          onContinueRun={handleContinueRun}
           onCancelQueued={(submissionId) =>
             void dispatchClientMessage({ type: 'cancel_queued', submissionId })
           }
