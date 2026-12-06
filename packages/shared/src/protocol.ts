@@ -696,7 +696,8 @@ export interface RevertedCommitSummaryDto {
     deletions: number;
   }>;
 }
-export type SpendPurpose = 'chat' | 'conflict' | 'conflict-escalation' | 'handoff' | 'optimize';
+/** `check-repair`: a turn Halley started itself to fix failed site checks; allowed past the daily cap. */
+export type SpendPurpose = 'chat' | 'conflict' | 'conflict-escalation' | 'handoff' | 'optimize' | 'check-repair';
 
 export type ConflictCategory =
   | 'adjacent_disjoint'

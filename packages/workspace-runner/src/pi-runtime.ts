@@ -654,7 +654,9 @@ export class HalleyPiRuntime {
             auth: {
               headers: {
                 Authorization: `Bearer ${this.opts.getWorkspaceToken?.() ?? this.opts.workspaceToken}`,
-                'x-halley-purpose': this.activePurpose,
+                // A check-repair turn is billed as such (the proxy lets it run past the daily cap)
+                'x-halley-purpose':
+                  this.activePurpose === 'chat' && this.activeCheckRepairs > 0 ? 'check-repair' : this.activePurpose,
               },
             },
             source: 'Halley WORKSPACE_TOKEN',
