@@ -1,6 +1,6 @@
 import type { SiteChecksStateDto, VerificationCheckResult } from '@halley/shared';
 import type { Clock, TimerHandle } from './clock.js';
-import { ignore } from './log.js';
+import { ignore, logger } from './log.js';
 
 /** Who asked for the run: an agent turn (failures are surfaced and repaired) or anything else (silent). */
 export type BackgroundCheckOrigin = 'agent' | 'other';
@@ -190,6 +190,7 @@ export class BackgroundChecks {
           return;
         }
         const delay = stale ? 0 : (this.deps.retryDelayMs ?? 5_000) * 2 ** retry;
+        logger.info('background checks: run did not finish; trying again', { stale, retry, delayMs: delay });
         this.runInFlight = false;
         this.startTimer = this.deps.clock.setTimeout(() => {
           this.startTimer = null;

@@ -21,6 +21,8 @@ function setup(opts: { maxAutoRepairs?: number } = {}) {
   const states: SiteChecksStateDto[] = [];
   const repairs: Array<{ whenBusy: boolean }> = [];
   const env = { busy: false, enabled: true, tree: 'tree-1', invalidated: 0, verifyCalls: 0 };
+  // eslint-disable-next-line prefer-const
+  let handle: { failRepairStart: boolean } & Record<string, any>;
   const checks = new BackgroundChecks({
     clock,
     verify: () => {
@@ -34,6 +36,7 @@ function setup(opts: { maxAutoRepairs?: number } = {}) {
     isAgentBusy: () => env.busy,
     enabled: () => env.enabled,
     startRepair: async (_results, whenBusy) => {
+      if (handle.failRepairStart) throw new Error('agent runtime is not available');
       repairs.push({ whenBusy });
     },
     onState: (s) => states.push(s),
@@ -54,7 +57,8 @@ function setup(opts: { maxAutoRepairs?: number } = {}) {
     await flush();
   };
   const status = () => checks.getState().status;
-  return { clock, checks, env, states, repairs, finish, flush, status };
+  handle = { clock, checks, env, states, repairs, finish, flush, status, failRepairStart: false };
+  return handle;
 }
 
 describe('BackgroundChecks', () => {
@@ -273,6 +277,52 @@ describe('BackgroundChecks', () => {
     t.checks.onAgentIdle();
     await t.flush();
     expect(t.env.verifyCalls).toBe(1);
+  });
+
+  it('Fix it while the agent is busy with something else queues the fix behind that turn', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    t.checks.hold();
+    t.env.busy = true; // the user asked a question; it is still being answered
+    await t.checks.fixNow();
+    expect(t.repairs).toEqual([{ whenBusy: true }]);
+    expect(t.status()).toBe('repairing');
+  });
+
+  it('a fix that cannot be started leaves the problem on screen for the user', async () => {
+    const t = setup();
+    t.failRepairStart = true;
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    await t.checks.fixNow();
+    expect(t.checks.getState()).toMatchObject({ status: 'awaiting_user', failedChecks: ['astro build'] });
+    expect(t.checks.getState().autoFixInMs).toBeUndefined();
+  });
+
+  it('a countdown that runs out just as the user starts a turn does not start a fix', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    t.env.busy = true; // a message was sent without the hold reaching the server first
+    t.clock.advance(20_000);
+    await t.flush();
+    expect(t.repairs).toHaveLength(0);
+    expect(t.checks.getState()).toMatchObject({ status: 'awaiting_user' });
+    expect(t.checks.getState().autoFixInMs).toBeUndefined();
+  });
+
+  it('checks that keep getting preempted stop retrying instead of spinning forever', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    for (let i = 0; i < 6; i++) {
+      await t.finish(null);
+      t.clock.advance(60_000);
+    }
+    await t.flush();
+    expect(t.status()).toBe('idle');
+    expect(t.clock.pendingTimers()).toBe(0);
+    expect(t.repairs).toHaveLength(0);
   });
 
   it('does nothing in a session that cannot be edited', async () => {

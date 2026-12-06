@@ -558,7 +558,10 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       if (!piRuntime?.submitCheckRepair) throw new Error('Agent runtime is not available');
       await piRuntime.submitCheckRepair(results, whenBusy ? 'followUp' : undefined);
     },
-    onState: (checks) => broadcast({ type: 'checks_state', checks }),
+    onState: (checks) => {
+      logger.info('background checks: state', { sessionId: SESSION_ID, ...checks });
+      broadcast({ type: 'checks_state', checks });
+    },
     autoFixDelayMs: config.checksAutoFixDelayMs,
     recheckDelayMs: IDLE_SPECULATIVE_DELAY_MS,
   });
