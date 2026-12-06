@@ -17,7 +17,6 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
     safeSend,
     pageService,
     astroManager,
-    cancelSpeculativeVerify,
   } = ctx;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   wss.on('error', (err) => logger.error('ws: server error', { err }));
@@ -54,6 +53,7 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
         previewPauseReason: ctx.currentPreviewPauseReason,
         astroReady: astroManager.getStatus().ready,
         mergeReview: ctx.activeMergeState,
+        checks: ctx.backgroundChecks.getState(),
       } satisfies ChatServerMessage),
     );
     ws.on('message', async (raw) => {
@@ -76,15 +76,19 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
       try {
         const parsed = ChatClientMessageSchema.parse(frame);
         if (parsed.type === 'submit_input') {
-          cancelSpeculativeVerify();
+          // A message does not change the site: checks keep running; a pending automatic fix waits
+          ctx.backgroundChecks.hold();
           await ctx.piRuntime?.submitUserInput(parsed);
         } else if (parsed.type === 'abort') {
           await ctx.piRuntime?.abort();
         } else if (parsed.type === 'continue_run') {
-          cancelSpeculativeVerify();
+          ctx.backgroundChecks.hold();
           await ctx.piRuntime?.continueRun();
         } else if (parsed.type === 'cancel_queued') {
           await ctx.piRuntime?.cancelQueued?.(parsed.submissionId);
+        } else if (parsed.type === 'checks_action') {
+          if (parsed.action === 'hold') ctx.backgroundChecks.hold();
+          else await ctx.backgroundChecks.fixNow();
         }
       } catch (err) {
         safeSend(

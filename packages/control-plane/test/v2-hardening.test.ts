@@ -284,6 +284,23 @@ describe('v2 control-plane hardening invariants', () => {
       const req1Done = await req1Promise;
       expect(req1Done.status).toBe(200);
       expect(upstreamModelsSeen[0]).toBe('claude-haiku-4-5-20251001');
+
+      // Once the budget is spent an ordinary request is refused; Halley's own check-repair turn is not
+      cp.db.recordSpend(cp.db.getSession(session.id)!.owner_user_id, 1, 0, 0);
+      const send = (purpose?: string) =>
+        cp.app.request('/internal/llm/anthropic/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': wsToken,
+            ...(purpose ? { 'x-halley-purpose': purpose } : {}),
+          },
+          body: allowedBodyStr,
+        });
+      expect((await send()).status).toBe(429);
+      const repairRes = await send('check-repair');
+      expect(repairRes.status).toBe(200);
+      await repairRes.text();
     } finally {
       releaseFirstStream?.();
       cp.db.close();

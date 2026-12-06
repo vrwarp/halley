@@ -1,5 +1,6 @@
 import type { EditProposalMetadata, PageRequestMetadata, PageVisibility, TranscriptEntryDto } from '@halley/shared';
 import { AlertCircle, Check, ChevronDown } from 'lucide-react';
+import { CheckRepairLine } from './SiteChecksNotice.js';
 import { memo } from 'react';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import { EditProposalCard } from './EditProposalCard.js';
@@ -316,6 +317,15 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
 
         const entry = block.entry;
         if (entry.role === 'user') {
+          if (entry.checkRepair) {
+            return (
+              <CheckRepairLine
+                key={entry.id}
+                failedChecks={entry.checkRepair.failedChecks}
+                showDetail={persona === 'developer'}
+              />
+            );
+          }
           if (entry.pageRequest) {
             const livePr = pageRequestsMap[entry.pageRequest.pageRequestId] ?? entry.pageRequest;
             return (

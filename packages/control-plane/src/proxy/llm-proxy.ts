@@ -109,6 +109,7 @@ const VALID_PURPOSES = new Set<SpendPurpose>([
   'conflict-escalation',
   'handoff',
   'optimize',
+  'check-repair',
 ]);
 
 // Tracks in-flight spend per escalation runId so streaming responses can abort at the ceiling (F16)
@@ -276,7 +277,10 @@ export function createLlmProxyHandler(
     const spend = db.getSpendStatus(session.owner_user_id);
     const totalAllowanceUsd = spend.dailyCapUsd + spend.extraGrantedUsd;
     const inFlightReservedUsd = inFlightUserReservationsUsd.get(session.owner_user_id) ?? 0;
-    if (spend.capped || spend.spentTodayUsd + inFlightReservedUsd >= totalAllowanceUsd) {
+    // Halley's own fix of failed site checks runs past the cap: leaving the site broken because the
+    // budget ran out mid-change is worse than the small overrun. The spend is still recorded.
+    const capExempt = purpose === 'check-repair';
+    if (!capExempt && (spend.capped || spend.spentTodayUsd + inFlightReservedUsd >= totalAllowanceUsd)) {
       return c.json(
         {
           type: 'error',

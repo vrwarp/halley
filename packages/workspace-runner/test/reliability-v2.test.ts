@@ -1153,6 +1153,24 @@ describe('createRunner (dependency-injected runner)', () => {
       await runner.shutdown();
     }
   });
+  it('background checks: the state is part of the connect snapshot and checks_action frames are accepted', async () => {
+    const { runner, port, piCalls } = await makeRunner();
+    const { ws, messages } = await connectWs(port);
+    try {
+      const sync = await waitFor(() => messages.find((m) => m.type === 'session_state_sync'));
+      expect(sync.checks).toEqual({ status: 'idle', attempts: 0 });
+      ws.send(JSON.stringify({ type: 'checks_action', action: 'hold' }));
+      ws.send(JSON.stringify({ type: 'checks_action', action: 'fix_now' })); // nothing failed: a no-op
+      ws.send(JSON.stringify({ type: 'submit_input', requestId: 'r1', text: 'hello' }));
+      await waitFor(() => piCalls.length === 1);
+      expect(messages.filter((m) => m.type === 'error')).toEqual([]);
+      // a message alone changes no files: no checks state was broadcast
+      expect(messages.filter((m) => m.type === 'checks_state')).toEqual([]);
+    } finally {
+      ws.close();
+      await runner.shutdown();
+    }
+  });
 });
 
 

@@ -292,6 +292,11 @@ export const ChatClientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('cancel_queued'),
     submissionId: z.string().min(1),
   }),
+  z.object({
+    // Reply to a failed background site check: fix it now, or hold the automatic fix
+    type: z.literal('checks_action'),
+    action: z.enum(['fix_now', 'hold']),
+  }),
 ]);
 export type ChatClientMessage = z.infer<typeof ChatClientMessageSchema>;
 
@@ -325,7 +330,22 @@ export interface TranscriptEntryDto {
   attachments?: StagedAttachment[];
   pageRequest?: PageRequestMetadata;
   editProposal?: EditProposalMetadata;
+  /** Set on the entry that starts a turn fixing failed background site checks (shown as a notice, not a user message). */
+  checkRepair?: { failedChecks: string[] };
   createdAt?: number;
+}
+
+/**
+ * Background site checks (run after the agent's turn so the user can keep working).
+ * `failed_pending`: failed, waiting for the agent to finish its current turn.
+ * `awaiting_user`: failed, waiting for the user (with `autoFixInMs`: Halley starts the fix on its own then).
+ */
+export interface SiteChecksStateDto {
+  status: 'idle' | 'running' | 'passed' | 'failed_pending' | 'awaiting_user' | 'repairing' | 'gave_up';
+  failedChecks?: string[];
+  /** Time left before the automatic fix starts; absent when no countdown is running. */
+  autoFixInMs?: number;
+  attempts: number;
 }
 
 export interface LiveRunStateDto {
@@ -396,6 +416,10 @@ export type ChatServerMessage = ServerFrameSequence & (
       reason?: string;
     }
   | {
+      type: 'checks_state';
+      checks: SiteChecksStateDto;
+    }
+  | {
       type: 'page_request_state';
       pageRequest: PageRequestMetadata;
       autoNavigate?: boolean;
@@ -416,6 +440,7 @@ export type ChatServerMessage = ServerFrameSequence & (
       astroReady: boolean;
       publishProgress?: PublishProgressPayload | null;
       mergeReview?: MergeReviewStateDto | null;
+      checks?: SiteChecksStateDto;
     }
   | {
       type: 'error';
@@ -671,7 +696,8 @@ export interface RevertedCommitSummaryDto {
     deletions: number;
   }>;
 }
-export type SpendPurpose = 'chat' | 'conflict' | 'conflict-escalation' | 'handoff' | 'optimize';
+/** `check-repair`: a turn Halley started itself to fix failed site checks; allowed past the daily cap. */
+export type SpendPurpose = 'chat' | 'conflict' | 'conflict-escalation' | 'handoff' | 'optimize' | 'check-repair';
 
 export type ConflictCategory =
   | 'adjacent_disjoint'

@@ -6,6 +6,7 @@ import type {
   SiteRouteEntryDto,
 } from '@halley/shared';
 import type { WebSocket } from 'ws';
+import type { BackgroundChecks } from './background-checks.js';
 import type { GitIdentity } from './checkpoints-and-git.js';
 import type { Clock, TimerHandle } from './clock.js';
 import type { ConflictEvidencePack } from './conflict-protocol.js';
@@ -56,6 +57,7 @@ export interface RunnerContext {
   readonly cancelSpeculativeVerify: () => void;
   readonly triggerImmediateSpeculativeVerify: () => void;
   readonly scheduleIdleSpeculativeVerify: (delayMs?: number) => void;
+  readonly backgroundChecks: BackgroundChecks;
   activeVerifyRuns: number;
   readonly cancelInlineEditTimer: () => void;
   readonly scheduleInlineCheckpoint: (summary: string) => void;

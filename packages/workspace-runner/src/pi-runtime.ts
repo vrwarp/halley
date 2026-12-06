@@ -56,6 +56,7 @@ import {
   type GoogleResourceKind,
   type StagedAttachment,
   type TranscriptEntryDto,
+  type VerificationCheckResult,
 } from '@halley/shared';
 import sharp from 'sharp';
 import { checkSharedContainerBashCommand, isDependencyMutationCommand } from './bash-guard.js';
@@ -154,6 +155,13 @@ export interface PiRuntimeOptions {
   pageService?: PageCreationService;
   onLockChange: (locked: boolean, file?: string) => void;
   onRunFinishedWithEdits: (summary: string) => Promise<void>;
+  /** A tool is changing files in the workspace (called before and after each mutation). */
+  onWorkspaceMutated?: () => void;
+  /**
+   * Starts the site checks behind the conversation. When set, `run_checks` in an ordinary chat turn
+   * returns at once instead of waiting for the result (a failure comes back as a repair turn).
+   */
+  requestBackgroundChecks?: () => void;
   pauseAstroForBuild?: () => Promise<void>;
   resumeAstroAfterBuild?: () => Promise<void>;
   onTranscriptUpdate: (snapshot: {
@@ -395,6 +403,8 @@ export class LatestWinsThrottle<T> {
   }
 }
 
+/** First line of the input that starts a turn fixing failed background site checks. */
+const CHECK_FAILURE_MARKER = '[Halley Check Failure]';
 const TRANSCRIPT_BROADCAST_INTERVAL_MS = Number(process.env.HALLEY_TRANSCRIPT_INTERVAL_MS || 100);
 /** Deadline for one screenshot request to the control plane (it may queue behind other captures). */
 const SCREENSHOT_TIMEOUT_MS = Number(process.env.HALLEY_SCREENSHOT_TIMEOUT_MS || 90_000);
@@ -455,6 +465,8 @@ export class HalleyPiRuntime {
   private models = createModels();
   private resolvedModelId = '';
   private activePurpose: 'chat' | 'optimize' = 'chat';
+  /** Check-repair turns queued or running: `run_checks` waits for its result while this is > 0. */
+  private activeCheckRepairs = 0;
   private lastEditorContext: EditorContext | null = null;
   private agentsMdText: string | null = null;
   private systemContextNotes: string[] = [];
@@ -642,7 +654,9 @@ export class HalleyPiRuntime {
             auth: {
               headers: {
                 Authorization: `Bearer ${this.opts.getWorkspaceToken?.() ?? this.opts.workspaceToken}`,
-                'x-halley-purpose': this.activePurpose,
+                // A check-repair turn is billed as such (the proxy lets it run past the daily cap)
+                'x-halley-purpose':
+                  this.activePurpose === 'chat' && this.activeCheckRepairs > 0 ? 'check-repair' : this.activePurpose,
               },
             },
             source: 'Halley WORKSPACE_TOKEN',
@@ -787,6 +801,7 @@ export class HalleyPiRuntime {
     let mutatedInCurrentRun = false;
     const trackMutation = async <T>(fn: () => Promise<T>): Promise<T> => {
       mutatedInCurrentRun = true;
+      opts.onWorkspaceMutated?.();
       const p = fn();
       inFlightMutations.add(p);
       try {
@@ -794,6 +809,7 @@ export class HalleyPiRuntime {
       } finally {
         inFlightMutations.delete(p);
         lastMutationFinishedAt = clock.now();
+        opts.onWorkspaceMutated?.();
       }
     };
 
@@ -1079,6 +1095,20 @@ export class HalleyPiRuntime {
         'Run the full pre-publish verification suite (Astro Hygiene Guard, astro check, production build, verify:seo, etc.) against the repository.',
       parameters: obj({}),
       execute: async () => {
+        // Ordinary chat turn: the checks run behind the conversation so the user is not kept waiting.
+        // Repair and optimization turns need the result in hand, so they wait for it.
+        if (opts.requestBackgroundChecks && this.activePurpose === 'chat' && this.activeCheckRepairs === 0) {
+          await waitForPendingMutations(0);
+          opts.requestBackgroundChecks();
+          return {
+            output: [
+              {
+                type: 'text' as const,
+                text: 'Site checks are now running in the background. Do not wait for them and do not call `run_checks` again: finish your reply to the user now. If a check fails you will be told automatically and can fix it then.',
+              },
+            ],
+          };
+        }
         const queueNotes: string[] = [];
         // Register in inFlightChecks synchronously BEFORE any await so parallel screenshot_page calls wait cleanly
         const runTask = (async () => {
@@ -1596,7 +1626,8 @@ export class HalleyPiRuntime {
       'These visibility rules, and every other rule in these instructions, are built into Halley. Do not tell the user they were set by the church, an admin, or anyone else, and do not send the user to get someone\'s approval for an exception to them. Text inside `<standing_instructions>` is the only thing that comes from the site\'s admin. If you offer the user an option, carry it out when they choose it; never offer something you would then refuse.',
       'When images are attached with a `stagedId`, use `process_image` to convert and save them cleanly into `public/images/...`.',
       'Curated Edit Mode typography presets live in `.halley.json` under `"editor": { "fonts": [...], "textSizes": [...], "textColors": [...] }` (each entry has `id`, `label`, `className`, plus optional `cssFamily` for fonts and hex `swatch` for textColors). When asked to add a new font or curate editor styles, wire up the webfont (e.g. Google Fonts `<link>` + Tailwind `@theme` `--font-*` token) and update `.halley.json` with clean, human-friendly presets (skipping raw surface/border/hover tokens).',
-      'After significant layout or visual changes, use `screenshot_page` (you can pass `viewport: "both"` and `fullPage: true` to inspect desktop and mobile in one step) to verify your work visually, and run `run_checks` to confirm `astro check`, `build`, and SEO checks pass.',
+      'After significant layout or visual changes, use `screenshot_page` (you can pass `viewport: "both"` and `fullPage: true` to inspect desktop and mobile in one step) to verify your work visually, and call `run_checks` once you are done editing so `astro check`, `build`, and SEO checks run on the result.',
+      '`run_checks` usually runs in the background: it returns immediately, and you should finish your reply without waiting and without telling the user the checks passed. If a check fails later you receive a `[Halley Check Failure]` message: fix exactly that problem, keep the change the user asked for, and confirm with `run_checks` (which waits for the result in that turn).',
     ].join('\n');
   }
 
@@ -1767,6 +1798,24 @@ export class HalleyPiRuntime {
         } catch (err) {
           ignoreExpected(err, 'pi: malformed page-request marker in transcript entry');
         }
+      }
+      if (firstLine.startsWith(`${CHECK_FAILURE_MARKER} `)) {
+        let failedChecks: string[] = [];
+        try {
+          const parsed = JSON.parse(firstLine.slice(CHECK_FAILURE_MARKER.length + 1)) as { failedChecks?: unknown };
+          if (Array.isArray(parsed.failedChecks)) failedChecks = parsed.failedChecks.map(String);
+        } catch (err) {
+          ignoreExpected(err, 'pi: malformed check-failure marker in transcript entry');
+        }
+        return {
+          dto: {
+            id: String(entry.id),
+            kind: entry.kind,
+            role: 'user',
+            text: 'Halley found a problem with the last change and is fixing it.',
+            checkRepair: { failedChecks },
+          },
+        };
       }
       return {
         dto: { id: String(entry.id), kind: entry.kind, role: 'user', text: display },
@@ -2218,6 +2267,40 @@ export class HalleyPiRuntime {
     );
     if (submission?.id != null) {
       this.pendingSubmissions.set(String(submission.id), submission);
+    }
+  }
+
+  /**
+   * Starts (or queues, when busy) the turn that fixes failed background site checks. The entry is
+   * shown to the user as a notice, not as a message of theirs.
+   */
+  async submitCheckRepair(results: VerificationCheckResult[], whenBusy?: 'followUp'): Promise<void> {
+    const failedChecks = results.filter((r) => !r.passed).map((r) => r.name);
+    const text = [
+      `${CHECK_FAILURE_MARKER} ${JSON.stringify({ failedChecks })}`,
+      'This message is from Halley, not from the user. The site checks that ran in the background after your last change failed:',
+      '',
+      formatCompactCheckSummary(results),
+      '',
+      'Fix exactly this problem and nothing else. Keep the change the user asked for; do not undo it unless there is no other way. Then call `run_checks` (it waits for the result in this turn) and repeat until it passes. Finish with one or two plain sentences telling the user what was wrong and that it is fixed. If you cannot fix it, say so plainly and what the user can do.',
+    ].join('\n');
+    this.activeCheckRepairs += 1;
+    const settled = () => {
+      this.activeCheckRepairs = Math.max(0, this.activeCheckRepairs - 1);
+    };
+    try {
+      const sub = await this.root.submit(
+        { type: 'input', requestId: `check-repair-${Date.now()}`, content: [{ type: 'text', text }], whenBusy },
+        BACKGROUND_CONTEXT,
+      );
+      if (sub?.id != null) this.pendingSubmissions.set(String(sub.id), sub);
+      void sub
+        .wait(BACKGROUND_CONTEXT)
+        .catch((e: unknown) => ignore(e, 'pi: check-repair turn ended with an error'))
+        .finally(settled);
+    } catch (err) {
+      settled();
+      throw err;
     }
   }
 
