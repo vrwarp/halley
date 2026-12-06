@@ -177,10 +177,10 @@ export type PiRuntimeLike = Pick<
   | 'submitOptimizationRequest'
   | 'abort'
   | 'continueRun'
-  | 'getDebugTrace'
   | 'resolveModelAlias'
-> &
-  Partial<Pick<HalleyPiRuntime, 'cancelQueued' | 'submitCheckRepair'>>;
+> & {
+  getDebugTrace: () => Awaited<ReturnType<HalleyPiRuntime['getDebugTrace']>> | ReturnType<HalleyPiRuntime['getDebugTrace']>;
+} & Partial<Pick<HalleyPiRuntime, 'cancelQueued' | 'submitCheckRepair'>>;
 
 /** The subset of `AstroDevManager` the runner uses; tests inject a fake. */
 export type AstroManagerLike = Pick<
@@ -794,8 +794,14 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       }
       broadcast({ type: 'workspace_lock', locked, file });
     },
-    onRunFinishedWithEdits: async (summary) => {
+    onRunAborted: () => {
+      backgroundChecks.onAgentAborted();
+    },
+    onRunFinishedWithEdits: async (summary, finishOpts) => {
       if (readOnly || browseOnly) return;
+      if (finishOpts?.suppressAutoFix) {
+        backgroundChecks.suppressNextAutoFix();
+      }
       editUndoStack.clear();
       const preHead = await resolveHeadSha();
       let ckpt: Awaited<ReturnType<typeof createCheckpoint>> = null;

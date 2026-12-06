@@ -97,6 +97,7 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
       ctx.backgroundChecks.hold();
       await ctx.piRuntime?.submitUserInput(body);
     } else if (body.type === 'abort') {
+      ctx.backgroundChecks.onAgentAborted();
       await ctx.piRuntime?.abort();
     } else if (body.type === 'continue_run') {
       ctx.backgroundChecks.hold();
@@ -123,10 +124,10 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
     });
   });
 
-  app.get('/internal/debug/trace', (c) => {
+  app.get('/internal/debug/trace', async (c) => {
     if (!ctx.piRuntime) {
       return c.json({ error: 'Agent runtime is not ready yet' }, 503);
     }
-    return c.json(ctx.piRuntime.getDebugTrace());
+    return c.json(await ctx.piRuntime.getDebugTrace());
   });
 }

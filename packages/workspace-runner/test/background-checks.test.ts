@@ -332,4 +332,58 @@ describe('BackgroundChecks', () => {
     await t.flush();
     expect(t.env.verifyCalls).toBe(0);
   });
+
+  it('suppressNextAutoFix still runs checks for status visibility, skips automatic repair countdown, and allows manual fixNow or later normal turns', async () => {
+    const t = setup();
+    t.checks.markDirty('agent');
+    t.checks.suppressNextAutoFix();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+
+    expect(t.checks.getState()).toMatchObject({
+      status: 'awaiting_user',
+      failedChecks: ['astro build'],
+      attempts: 0,
+    });
+    expect(t.checks.getState().autoFixInMs).toBeUndefined();
+
+    t.clock.advance(120_000);
+    await t.flush();
+    expect(t.repairs).toHaveLength(0);
+
+    // User can still explicitly click Fix it
+    await t.checks.fixNow();
+    expect(t.repairs).toHaveLength(1);
+
+    // A subsequent normal agent turn gets an ordinary autoFixInMs countdown again
+    t.checks.markDirty('agent');
+    t.env.tree = 'tree-after-suppress';
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    expect(t.checks.getState().autoFixInMs).toBe(20_000);
+  });
+
+  it('onAgentAborted cancels countdowns and exits repairing cleanly without auto-relaunching repair', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    t.clock.advance(20_000);
+    await t.flush();
+    expect(t.status()).toBe('repairing');
+    expect(t.repairs).toHaveLength(1);
+
+    // User clicks Stop during the repair turn
+    t.checks.onAgentAborted();
+    expect(t.checks.getState()).toMatchObject({
+      status: 'awaiting_user',
+      failedChecks: ['astro build'],
+    });
+    expect(t.checks.getState().autoFixInMs).toBeUndefined();
+
+    // Agent becomes idle after abort: must NOT auto-start another repair turn
+    t.checks.onAgentIdle();
+    t.clock.advance(120_000);
+    await t.flush();
+    expect(t.repairs).toHaveLength(1);
+  });
 });

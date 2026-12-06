@@ -57,6 +57,8 @@ export class BackgroundChecks {
   private agentUnverified = false;
   /** The user changed files since then: they are here, so a failure comes back without a countdown. */
   private userTouched = false;
+  /** Stopped or wound-down turn: check status is shown, but automatic repair waits for the user. */
+  private suppressAutoFix = false;
   /** A run for the user's own changes fell due while the agent was busy; it runs when the agent is idle. */
   private otherDeferred = false;
   // Starts as the idle state so nothing is sent until something actually happens
@@ -111,7 +113,10 @@ export class BackgroundChecks {
     this.deps.invalidate();
     this.failure = null;
     this.otherDeferred = false;
-    if (by === 'agent') this.userTouched = false;
+    if (by === 'agent') {
+      this.userTouched = false;
+      this.suppressAutoFix = false;
+    }
     // A repair turn is expected to change files; it stays "repairing" until it ends
     if (this.status === 'repairing') return;
     if (by === 'user' && this.agentUnverified && this.deps.enabled()) {
@@ -130,12 +135,34 @@ export class BackgroundChecks {
     this.emit();
   }
 
+  /**
+   * Suppresses the auto-fix countdown on the next settled failure (used when a turn ended via
+   * Stop, interruption, or loop/budget wind-down so an uncapped repair turn doesn't auto-launch).
+   */
+  suppressNextAutoFix(): void {
+    this.suppressAutoFix = true;
+    this.clearAutoFix();
+    if (this.status === 'awaiting_user') this.emit();
+  }
+
+  /** The active agent turn was stopped: hold any countdown and exit `repairing` cleanly. */
+  onAgentAborted(): void {
+    this.suppressAutoFix = true;
+    this.clearAutoFix();
+    if (this.status === 'repairing' && !this.runInFlight && this.startTimer === null && this.failure) {
+      this.setStatus('awaiting_user');
+      return;
+    }
+    if (this.status === 'awaiting_user') this.emit();
+  }
+
   /** The user asked for the fix. */
   async fixNow(): Promise<void> {
     if (!this.failure || (this.status !== 'awaiting_user' && this.status !== 'gave_up' && this.status !== 'failed_pending')) {
       return;
     }
     this.attempts = 0;
+    this.suppressAutoFix = false;
     await this.repair();
   }
 
@@ -204,6 +231,7 @@ export class BackgroundChecks {
         this.attempts = 0;
         this.agentUnverified = false;
         this.userTouched = false;
+        this.suppressAutoFix = false;
         this.setStatus('passed');
         return;
       }
@@ -233,8 +261,8 @@ export class BackgroundChecks {
       return;
     }
     this.clearAutoFix();
-    if (this.userTouched) {
-      // The user has been editing since: no countdown, the fix waits for them to ask
+    if (this.userTouched || this.suppressAutoFix) {
+      // The user has been editing since (or the turn stopped/wound down): wait for them to ask
       this.setStatus('awaiting_user');
       return;
     }

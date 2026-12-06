@@ -82,6 +82,7 @@ interface Props {
   /** May resolve to false when the send failed (the draft is kept and an error shown by the parent). */
   onSend: (whenBusy?: 'steer' | 'followUp', overrideText?: string) => void | Promise<boolean>;
   onAbort: () => void;
+  onContinueRun?: () => void | Promise<boolean>;
   onCancelQueued?: (submissionId: string) => void;
   /** Row for the background site checks, shown above the queued messages. */
   siteChecksNotice?: ReactNode;
@@ -145,6 +146,7 @@ export function MobileChatCard({
   onTriggerPhotoUpload,
   onSend,
   onAbort,
+  onContinueRun,
   onCancelQueued,
   siteChecksNotice,
   onOpenNewPage,
@@ -226,6 +228,11 @@ export function MobileChatCard({
       window.removeEventListener('resize', update);
     };
   }, [attachments.length, open, rendered]);
+
+  const [continuingRun, setContinuingRun] = useState(false);
+  useEffect(() => {
+    if (live.busy || !live.runFailure) setContinuingRun(false);
+  }, [live.busy, live.runFailure]);
 
   // Clear optimistic pending state once the server starts the turn, fails, or already replied
   useEffect(() => {
@@ -319,7 +326,7 @@ export function MobileChatCard({
         : parseUserMessageDisplay(lastUser.text).body
       : null;
 
-  const isEmpty = !displayedUserText && !lastAssistant && !liveTurnPageRequest && !isWorking;
+  const isEmpty = !displayedUserText && !lastAssistant && !liveTurnPageRequest && !isWorking && !live.runFailure;
   const keyboardOpen = vvMetrics.offsetBottom > 80;
   const winW = typeof window !== 'undefined' ? window.innerWidth : 390;
   const winH = typeof window !== 'undefined' ? window.innerHeight : 844;
@@ -516,8 +523,26 @@ export function MobileChatCard({
             ) : null}
 
             {live.runFailure && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-800">
-                <strong>Error:</strong> {live.runFailure.detail || live.runFailure.reason}
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-800">
+                <div>
+                  <strong>Error:</strong> {live.runFailure.detail || live.runFailure.reason}
+                </div>
+                {canEdit && !spend.capped && !live.busy && onContinueRun && live.runFailure.reason !== 'nothing_to_answer' && (
+                  <button
+                    type="button"
+                    disabled={continuingRun}
+                    onClick={() => {
+                      if (continuingRun) return;
+                      setContinuingRun(true);
+                      void Promise.resolve(onContinueRun()).then((ok) => {
+                        if (ok === false) setContinuingRun(false);
+                      });
+                    }}
+                    className="shrink-0 rounded-md border border-red-300 bg-white px-2 py-0.5 text-[11px] font-medium text-red-900 hover:bg-red-100 disabled:opacity-50 transition-colors"
+                  >
+                    {continuingRun ? 'Continuing…' : 'Continue'}
+                  </button>
+                )}
               </div>
             )}
           </>

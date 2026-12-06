@@ -142,14 +142,25 @@ function pruneStaleRuns(nowMs: number) {
   }
 }
 
+const DEFAULT_LLM_HEADERS_TIMEOUT_MS = Number(process.env.HALLEY_LLM_HEADERS_TIMEOUT_MS || 90_000);
+const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = Number(process.env.HALLEY_LLM_STREAM_IDLE_TIMEOUT_MS || 60_000);
+
 export function createLlmProxyHandler(
   config: HalleyConfig,
   db: ControlPlaneDb,
   onSpendUpdated?: (userId: string, sessionId: string) => void,
-  deps: { clock?: Clock; fetch?: FetchFn } = {},
+  deps: {
+    clock?: Clock;
+    fetch?: FetchFn;
+    headersTimeoutMs?: number;
+    streamIdleTimeoutMs?: number;
+  } = {},
 ): LlmProxyHandler {
   const clock = deps.clock ?? realClock;
   const fetchImpl: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
+  const headersTimeoutMs = deps.headersTimeoutMs ?? DEFAULT_LLM_HEADERS_TIMEOUT_MS;
+  const streamIdleTimeoutMs = deps.streamIdleTimeoutMs ?? DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS;
+  const sseEncoder = new TextEncoder();
   /** In-flight SSE streams: each entry records the usage seen so far and aborts the upstream. */
   const inFlightStreams = new Set<() => void>();
   const handler = async (c: Context): Promise<Response> => {
@@ -332,6 +343,10 @@ export function createLlmProxyHandler(
     const abortController = new AbortController();
     const onClientAbort = () => abortController.abort();
     c.req.raw.signal?.addEventListener('abort', onClientAbort, { once: true });
+    if (c.req.raw.signal?.aborted) onClientAbort();
+    const headersSignal = headersTimeoutMs > 0 ? clock.timeoutSignal(headersTimeoutMs) : null;
+    const onHeadersTimeout = () => abortController.abort(headersSignal?.reason);
+    headersSignal?.addEventListener('abort', onHeadersTimeout, { once: true });
 
     let upstream: Response;
     try {
@@ -342,10 +357,29 @@ export function createLlmProxyHandler(
         signal: abortController.signal,
       });
     } catch (err) {
+      headersSignal?.removeEventListener('abort', onHeadersTimeout);
       releaseReservation();
       c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      if (headersSignal?.aborted && !c.req.raw.signal?.aborted) {
+        logger.warn('llm-proxy: upstream response headers timed out', {
+          sessionId: session.id,
+          purpose,
+          headersTimeoutMs,
+        });
+        return c.json(
+          {
+            type: 'error',
+            error: {
+              type: 'api_error',
+              message: `Upstream LLM response headers timed out after ${Math.round(headersTimeoutMs / 1000)}s.`,
+            },
+          },
+          504,
+        );
+      }
       throw err;
     }
+    headersSignal?.removeEventListener('abort', onHeadersTimeout);
 
     const recordRunCost = (cost: number) => {
       if (!effectiveRunKey || cost <= 0) return priorRunSpent;
@@ -357,8 +391,15 @@ export function createLlmProxyHandler(
 
     const contentType = upstream.headers.get('content-type') || 'application/json';
     if (!contentType.includes('text/event-stream') || !upstream.body) {
+      let txt: string;
+      try {
+        txt = await upstream.text();
+      } catch (err) {
+        c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+        releaseReservation();
+        throw err;
+      }
       c.req.raw.signal?.removeEventListener('abort', onClientAbort);
-      const txt = await upstream.text();
       try {
         let parsedJson: unknown;
         try {
@@ -419,11 +460,20 @@ export function createLlmProxyHandler(
     let unparsedEvents = 0;
     const decoder = new TextDecoder();
 
+    let reader: ReadableStreamDefaultReader<Uint8Array>;
+    try {
+      reader = upstream.body.getReader();
+    } catch (err) {
+      c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      releaseReservation();
+      throw err;
+    }
+
     const flushSpendOnce = () => {
       if (spendRecorded) return;
       spendRecorded = true;
       inFlightStreams.delete(drainStream);
-      c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      c.req.raw.signal?.removeEventListener('abort', drainStream);
       if (unparsedEvents > 0) {
         // Usage accounting may be incomplete if an event carrying usage was unparseable
         logger.warn('llm-proxy: some SSE events could not be parsed for usage accounting', {
@@ -458,8 +508,7 @@ export function createLlmProxyHandler(
       }
     };
 
-    const reader = upstream.body.getReader();
-    // Shutdown: bill what was streamed so far (before SQLite closes) and stop the upstream call
+    // Shutdown or client disconnect: bill what was streamed so far and stop the upstream call
     const drainStream = () => {
       flushSpendOnce();
       abortController.abort();
@@ -468,15 +517,78 @@ export function createLlmProxyHandler(
         .catch((err) => ignore(err, 'llm-proxy: cancelling upstream on shutdown failed', { sessionId: session.id }, 'debug'));
     };
     inFlightStreams.add(drainStream);
+    c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+    c.req.raw.signal?.addEventListener('abort', drainStream, { once: true });
+    if (c.req.raw.signal?.aborted) drainStream();
     const stream = new ReadableStream({
       async pull(controller) {
+        const idleSignal = streamIdleTimeoutMs > 0 ? clock.timeoutSignal(streamIdleTimeoutMs) : null;
+        let readTimedOut = false;
+        let onIdleAbort: (() => void) | null = null;
+        const readPromise = reader.read();
+        if (idleSignal) {
+          readPromise.catch((lateErr) =>
+            ignore(
+              lateErr,
+              'llm-proxy: aborted upstream read settled after idle timeout',
+              { sessionId: session.id },
+              'debug',
+            ),
+          );
+        }
         let readResult: Awaited<ReturnType<typeof reader.read>>;
         try {
-          readResult = await reader.read();
+          readResult = idleSignal
+            ? await Promise.race([
+                readPromise,
+                new Promise<never>((_, reject) => {
+                  onIdleAbort = () => {
+                    readTimedOut = true;
+                    reject(
+                      idleSignal.reason ??
+                        new DOMException('Upstream LLM stream idle timeout', 'TimeoutError'),
+                    );
+                  };
+                  if (idleSignal.aborted) onIdleAbort();
+                  else idleSignal.addEventListener('abort', onIdleAbort, { once: true });
+                }),
+              ])
+            : await readPromise;
         } catch (err) {
+          if (idleSignal && onIdleAbort) idleSignal.removeEventListener('abort', onIdleAbort);
           flushSpendOnce();
+          if (readTimedOut && !c.req.raw.signal?.aborted) {
+            logger.warn('llm-proxy: upstream SSE stream stalled; aborting stream', {
+              sessionId: session.id,
+              purpose,
+              streamIdleTimeoutMs,
+            });
+            abortController.abort();
+            reader
+              .cancel()
+              .catch((cancelErr) =>
+                ignore(
+                  cancelErr,
+                  'llm-proxy: cancelling stalled upstream stream failed',
+                  { sessionId: session.id },
+                  'debug',
+                ),
+              );
+            const errPayload = JSON.stringify({
+              type: 'error',
+              error: {
+                type: 'api_error',
+                message: `Upstream LLM stream timed out after ${Math.round(streamIdleTimeoutMs / 1000)}s of inactivity.`,
+              },
+            });
+            const prefix = lineBuf.length > 0 ? '\n\n' : '';
+            controller.enqueue(sseEncoder.encode(`${prefix}event: error\ndata: ${errPayload}\n\n`));
+            controller.close();
+            return;
+          }
           throw err;
         }
+        if (idleSignal && onIdleAbort) idleSignal.removeEventListener('abort', onIdleAbort);
         const { done, value } = readResult;
         if (done) {
           flushSpendOnce();

@@ -22,6 +22,8 @@ import {
   type CompactionPolicy,
   type CompactionSettings,
   type Conversation,
+  type EntryRecord,
+  type ToolDiagnostic,
 } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createFitImagesExtension, fitImage } from '@earendil-works/pi-durable/images/fit';
@@ -49,6 +51,7 @@ import {
   type EditProposalMetadata,
   type EditorContext,
   type ElementContext,
+  type FlightRecorderEventDto,
   type LiveRunStateDto,
   type PageRequestMetadata,
   type SessionTitleSource,
@@ -62,7 +65,7 @@ import sharp from 'sharp';
 import { checkSharedContainerBashCommand, isDependencyMutationCommand } from './bash-guard.js';
 import { sanitizeProtectedPaths, withRepoGitLock } from './checkpoints-and-git.js';
 import { realClock, type Clock, type TimerHandle } from './clock.js';
-import { readFileOr } from './fs-util.js';
+import { readFileOr, writeFileAtomic } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
 import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
@@ -91,12 +94,22 @@ export function doubledPreviewPrefixNote(route: string, previewBase: string): st
   );
 }
 
+/** Strips harmless leading `cd . &&` prefixes models often prepend before read-only shell commands. */
+export function stripNoopCdPrefix(cmd: string): string {
+  let cur = cmd.trim();
+  const noopCdRe = /^cd\s+(?:\.\/?|"\.\/?"|'\.\/?')\s*&&\s*/;
+  while (noopCdRe.test(cur)) {
+    cur = cur.replace(noopCdRe, '').trim();
+  }
+  return cur;
+}
+
 /**
  * Strict pipeline-aware allowlist for shell inspection commands in Browse & Ask (read-only) mode.
  * Rejects newlines, command substitution, redirections, subshells, compound lists, and write flags.
  */
 export function isStrictReadOnlyBash(cmd: string): boolean {
-  const trimmed = cmd.trim();
+  const trimmed = stripNoopCdPrefix(cmd);
   if (!trimmed) return true;
   if (/[\r\n]|&&|\|\||;|[<>]|`|\$\(|\(|\)/.test(trimmed)) return false;
   // Split on unquoted `|`
@@ -127,10 +140,331 @@ export function isStrictReadOnlyBash(cmd: string): boolean {
   for (const stage of stages) {
     if (!READ_ONLY_STAGE.test(stage)) return false;
     if (/\s-(?:i|o)\b|--in-place\b|--output\b/.test(stage)) return false;
-    if (/^find\b/.test(stage) && /\s-(?:delete|exec|execdir|ok|fls|fprint)\b/.test(stage)) return false;
+    if (/^find\b/.test(stage) && /\s-(?:delete|exec|execdir|ok|fls|fprintf?)\b/.test(stage)) return false;
     if (/^git\s+branch\b/.test(stage) && /\s-[dDmMfFcC]\b/.test(stage)) return false;
   }
   return true;
+}
+
+const BASH_DEFAULT_TIMEOUT_S = Number(process.env.HALLEY_BASH_DEFAULT_TIMEOUT_S || 20);
+const BASH_MIN_TIMEOUT_S = 5;
+const BASH_MAX_TIMEOUT_S = Number(process.env.HALLEY_BASH_MAX_TIMEOUT_S || 60);
+const BASH_DEP_DEFAULT_TIMEOUT_S = Number(process.env.HALLEY_BASH_DEP_DEFAULT_TIMEOUT_S || 180);
+const BASH_DEP_MIN_TIMEOUT_S = 30;
+const BASH_DEP_MAX_TIMEOUT_S = Number(process.env.HALLEY_BASH_DEP_MAX_TIMEOUT_S || 300);
+
+/**
+ * Context-aware timeout floor & ceiling (in seconds) for `bash` tool calls:
+ * - Normal shell commands default to 20s and clamp to [5s, 60s].
+ * - Package-manager commands (`npm install`, `pnpm add`, ...) default to 180s and clamp to [30s, 300s].
+ */
+export function resolveBashTimeoutSeconds(command: string, requestedSeconds?: unknown): number {
+  const isDep = isDependencyMutationCommand(command);
+  const def = isDep ? BASH_DEP_DEFAULT_TIMEOUT_S : BASH_DEFAULT_TIMEOUT_S;
+  const min = isDep ? BASH_DEP_MIN_TIMEOUT_S : BASH_MIN_TIMEOUT_S;
+  const max = isDep ? BASH_DEP_MAX_TIMEOUT_S : BASH_MAX_TIMEOUT_S;
+  if (typeof requestedSeconds !== 'number' || !Number.isFinite(requestedSeconds) || requestedSeconds <= 0) {
+    return def;
+  }
+  return Math.min(max, Math.max(min, Math.round(requestedSeconds)));
+}
+
+export interface TurnLoopGuardThresholds {
+  warnRound: number;
+  hardRound: number;
+  identicalCallWarn: number;
+  identicalCallBlock: number;
+  errorStreakWarn: number;
+  errorStreakHard: number;
+  sameRouteScreenshotWarn: number;
+  sameRouteScreenshotBlock: number;
+  cleanupGraceCalls: number;
+  escapeAbortBlockedRounds: number;
+}
+
+const DEFAULT_LOOP_GUARD_THRESHOLDS: TurnLoopGuardThresholds = {
+  warnRound: 18,
+  hardRound: 25,
+  identicalCallWarn: 3,
+  identicalCallBlock: 4,
+  errorStreakWarn: 3,
+  errorStreakHard: 5,
+  sameRouteScreenshotWarn: 4,
+  sameRouteScreenshotBlock: 6,
+  cleanupGraceCalls: 2,
+  escapeAbortBlockedRounds: 2,
+};
+
+function stableJsonStringify(val: unknown): string {
+  if (val === null || typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map((v) => (v === undefined ? 'null' : stableJsonStringify(v))).join(',')}]`;
+  const rec = val as Record<string, unknown>;
+  const keys = Object.keys(rec)
+    .filter((k) => rec[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJsonStringify(rec[k])}`).join(',')}}`;
+}
+
+function normalizeScreenshotRouteArg(rawArgs: unknown): string {
+  const rec = rawArgs && typeof rawArgs === 'object' ? (rawArgs as Record<string, unknown>) : {};
+  const raw = typeof rec.route === 'string' && rec.route.trim() ? rec.route.trim() : '/';
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`;
+  return withLeading.length > 1 ? withLeading.replace(/\/+$/, '') : '/';
+}
+
+/**
+ * Run-scoped two-stage loop & round guard for interactive `chat` turns:
+ * - Counts assistant rounds (not parallel tool calls within a round).
+ * - Resets automatically whenever a new genuine `UserEntry` (including `steer` or `followUp`) enters
+ *   the transcript, or on `abort()` / `continueRun()` — never on mid-turn compaction summaries.
+ * - Stage 1 emits a non-blocking wind-down diagnostic so temporary debug edits can be cleaned up.
+ * - Stage 2 blocks exploratory tools while granting a small cleanup grace (`edit`/`write`/`read`) if
+ *   files were mutated, and triggers an `abort()` escape hatch if `{ block }` is ignored repeatedly.
+ */
+export class TurnLoopGuard {
+  readonly thresholds: TurnLoopGuardThresholds;
+  private round = 0;
+  private lastUserEntryId: string | number | null = null;
+  private lastToolSig: string | null = null;
+  private identicalStreak = 0;
+  private consecutiveErrorRounds = 0;
+  private roundCallsTotal = 0;
+  private roundCallsErrored = 0;
+  private roundCallsBlockedByGuard = 0;
+  private consecutiveBlockedRounds = 0;
+  private routeScreenshotCounts = new Map<string, number>();
+  private emittedWarnings = new Set<string>();
+  private stage2Reason: string | null = null;
+  private cleanupCallsUsed = 0;
+  private windDownTriggered = false;
+
+  constructor(overrides?: Partial<TurnLoopGuardThresholds>) {
+    this.thresholds = { ...DEFAULT_LOOP_GUARD_THRESHOLDS, ...overrides };
+  }
+
+  get currentRound(): number {
+    return this.round;
+  }
+
+  get isWindDownTriggered(): boolean {
+    return this.windDownTriggered;
+  }
+
+  reset(): void {
+    this.round = 0;
+    this.lastUserEntryId = null;
+    this.lastToolSig = null;
+    this.identicalStreak = 0;
+    this.consecutiveErrorRounds = 0;
+    this.roundCallsTotal = 0;
+    this.roundCallsErrored = 0;
+    this.roundCallsBlockedByGuard = 0;
+    this.consecutiveBlockedRounds = 0;
+    this.routeScreenshotCounts.clear();
+    this.emittedWarnings.clear();
+    this.stage2Reason = null;
+    this.cleanupCallsUsed = 0;
+    this.windDownTriggered = false;
+  }
+
+  consumeWindDownFlag(): boolean {
+    const flag = this.windDownTriggered;
+    this.reset();
+    return flag;
+  }
+
+  /**
+   * Resets counters when a new genuine `UserEntry` (e.g. `followUp` or mid-run `steer`) enters
+   * the transcript. Passing `null` (or the same `UserEntry` ID after compaction) never resets.
+   */
+  onUserEntrySeen(userEntryId: string | number | null): void {
+    if (userEntryId === null) return;
+    if (this.lastUserEntryId !== null && userEntryId !== this.lastUserEntryId) {
+      this.reset();
+    }
+    this.lastUserEntryId = userEntryId;
+  }
+
+  /** Called once when the assistant emits a tool-using response (one round regardless of batch size). */
+  onAssistantRoundStart(enabled: boolean): number {
+    this.round += 1;
+    this.roundCallsTotal = 0;
+    this.roundCallsErrored = 0;
+    this.roundCallsBlockedByGuard = 0;
+    if (enabled && this.round >= this.thresholds.hardRound && !this.stage2Reason) {
+      this.stage2Reason = 'round_budget_limit';
+      this.windDownTriggered = true;
+    }
+    return this.round;
+  }
+
+  beforeToolCall(
+    call: { name: string; arguments: unknown },
+    opts: { enabled: boolean; hasDirtyMutations: boolean; domainBlocked?: boolean },
+  ): { block?: string; reason?: string; usedCleanupGrace?: boolean; identicalStreak?: number } {
+    this.roundCallsTotal += 1;
+    if (!opts.enabled) return {};
+
+    if (this.stage2Reason !== null) {
+      if (
+        !opts.domainBlocked &&
+        opts.hasDirtyMutations &&
+        this.cleanupCallsUsed < this.thresholds.cleanupGraceCalls &&
+        (call.name === 'edit' || call.name === 'write' || call.name === 'read')
+      ) {
+        this.cleanupCallsUsed += 1;
+        return { usedCleanupGrace: true };
+      }
+      this.roundCallsBlockedByGuard += 1;
+      return {
+        block:
+          'Turn step limit reached for this message. Do not call more tools — summarize where things stand for the user (following the active persona rules) and ask if they would like you to continue.',
+        reason: this.stage2Reason,
+      };
+    }
+
+    const sig = `${call.name}:${stableJsonStringify(call.arguments)}`;
+    const nextIdentical = this.lastToolSig === sig ? this.identicalStreak + 1 : 1;
+    if (nextIdentical >= this.thresholds.identicalCallBlock) {
+      this.identicalStreak = nextIdentical;
+      this.windDownTriggered = true;
+      this.roundCallsBlockedByGuard += 1;
+      return {
+        block: `Repeated identical \`${call.name}\` call (${nextIdentical} times in a row). Stop repeating this call — try a different approach or explain what is blocking you to the user.`,
+        reason: 'identical_tool_call_block',
+        identicalStreak: nextIdentical,
+      };
+    }
+
+    if (!opts.domainBlocked && call.name === 'screenshot_page') {
+      const route = normalizeScreenshotRouteArg(call.arguments);
+      const prevCount = this.routeScreenshotCounts.get(route) ?? 0;
+      if (prevCount + 1 >= this.thresholds.sameRouteScreenshotBlock) {
+        this.routeScreenshotCounts.set(route, prevCount + 1);
+        this.windDownTriggered = true;
+        this.roundCallsBlockedByGuard += 1;
+        return {
+          block: `\`screenshot_page\` has already captured \`${route}\` ${prevCount} times in this turn. Stop taking more screenshots of \`${route}\` — clean up any temporary debug edits, call \`run_checks\` if needed, and summarize for the user.`,
+          reason: 'screenshot_thrash_block',
+          identicalStreak: nextIdentical,
+        };
+      }
+      this.routeScreenshotCounts.set(route, prevCount + 1);
+    }
+
+    this.lastToolSig = sig;
+    this.identicalStreak = nextIdentical;
+    return { identicalStreak: nextIdentical };
+  }
+
+  afterToolCall(
+    call: { name: string; arguments: unknown },
+    isError: boolean,
+    opts: {
+      enabled: boolean;
+      usedCleanupGrace?: boolean;
+      wasBlocked?: boolean;
+      wasAborted?: boolean;
+      identicalStreak?: number;
+    },
+  ): { warningMessage?: string; warningReason?: string } {
+    if (opts.wasAborted) return {};
+    if (isError && !opts.wasBlocked) {
+      this.roundCallsErrored += 1;
+    }
+    if (!opts.enabled || opts.wasBlocked) return {};
+
+    if (opts.usedCleanupGrace) {
+      return {
+        warningMessage: `Halley runtime note: Cleanup grace (${this.cleanupCallsUsed}/${this.thresholds.cleanupGraceCalls} used). Finish reverting any temporary debug edits and reply to the user now; further tool calls will be blocked.`,
+        warningReason: 'cleanup_grace',
+      };
+    }
+
+    const callIdenticalStreak = opts.identicalStreak ?? this.identicalStreak;
+    if (
+      callIdenticalStreak >= this.thresholds.identicalCallWarn &&
+      !this.emittedWarnings.has('identical_tool_call_warn')
+    ) {
+      this.emittedWarnings.add('identical_tool_call_warn');
+      this.windDownTriggered = true;
+      return {
+        warningMessage: `Halley runtime note: You called \`${call.name}\` with the exact same arguments ${callIdenticalStreak} times in a row. Do not repeat it again — revert any temporary debug changes, step back, and check in with the user if blocked.`,
+        warningReason: 'identical_tool_call_warn',
+      };
+    }
+
+    if (call.name === 'screenshot_page') {
+      const route = normalizeScreenshotRouteArg(call.arguments);
+      const count = this.routeScreenshotCounts.get(route) ?? 0;
+      const warnKey = `screenshot_thrash_warn:${route}`;
+      if (count >= this.thresholds.sameRouteScreenshotWarn && !this.emittedWarnings.has(warnKey)) {
+        this.emittedWarnings.add(warnKey);
+        this.windDownTriggered = true;
+        return {
+          warningMessage: `Halley runtime note: You have captured \`${route}\` ${count} times in this turn. Check hidden assumptions (note \`screenshot_page\` emulates \`prefers-reduced-motion: reduce\` unless \`reducedMotion: "no-preference"\` is set, and check any reported browser JS errors). Clean up temporary debug markers and ask the user before continuing if still unresolved.`,
+          warningReason: 'screenshot_thrash_warn',
+        };
+      }
+    }
+
+    const projectedErrorStreak =
+      this.roundCallsTotal > 0 && this.roundCallsErrored === this.roundCallsTotal
+        ? this.consecutiveErrorRounds + 1
+        : 0;
+    if (
+      projectedErrorStreak >= this.thresholds.errorStreakWarn &&
+      !this.emittedWarnings.has('error_streak_warn')
+    ) {
+      this.emittedWarnings.add('error_streak_warn');
+      this.windDownTriggered = true;
+      return {
+        warningMessage: `Halley runtime note: ${projectedErrorStreak} consecutive tool rounds ended in errors. Stop retrying failing commands — clean up any partial/debug edits and explain the issue to the user.`,
+        warningReason: 'error_streak_warn',
+      };
+    }
+
+    if (this.round >= this.thresholds.warnRound && !this.emittedWarnings.has('round_budget_warn')) {
+      this.emittedWarnings.add('round_budget_warn');
+      this.windDownTriggered = true;
+      return {
+        warningMessage: `Halley runtime note: You have used ${this.round} tool rounds on this message (limit: ${this.thresholds.hardRound}). Wrap up now: revert any temporary debug markers so all files are clean, call \`run_checks\` if you edited files, and summarize where things stand for the user.`,
+        warningReason: 'round_budget_warn',
+      };
+    }
+
+    return {};
+  }
+
+  /** Settled at `GenerationTask.afterTools`: tracks consecutive error/blocked rounds and escape-hatch abort. */
+  onRoundFinished(enabled: boolean): { shouldAbort: boolean; reason?: string } {
+    if (this.roundCallsTotal <= 0) return { shouldAbort: false };
+
+    if (this.roundCallsBlockedByGuard === this.roundCallsTotal) {
+      this.consecutiveBlockedRounds += 1;
+      if (this.consecutiveBlockedRounds >= this.thresholds.escapeAbortBlockedRounds) {
+        return {
+          shouldAbort: true,
+          reason: `Model ignored tool wind-down block for ${this.consecutiveBlockedRounds} consecutive rounds`,
+        };
+      }
+      return { shouldAbort: false };
+    }
+
+    this.consecutiveBlockedRounds = 0;
+
+    if (this.roundCallsErrored === this.roundCallsTotal) {
+      this.consecutiveErrorRounds += 1;
+      if (enabled && this.consecutiveErrorRounds >= this.thresholds.errorStreakHard && !this.stage2Reason) {
+        this.stage2Reason = 'error_streak_limit';
+        this.windDownTriggered = true;
+      }
+    } else {
+      this.consecutiveErrorRounds = 0;
+    }
+
+    return { shouldAbort: false };
+  }
 }
 
 export interface PiRuntimeOptions {
@@ -154,7 +488,8 @@ export interface PiRuntimeOptions {
   uploadManager: UploadManager;
   pageService?: PageCreationService;
   onLockChange: (locked: boolean, file?: string) => void;
-  onRunFinishedWithEdits: (summary: string) => Promise<void>;
+  onRunAborted?: () => void;
+  onRunFinishedWithEdits: (summary: string, opts?: { suppressAutoFix?: boolean }) => Promise<void>;
   /** A tool is changing files in the workspace (called before and after each mutation). */
   onWorkspaceMutated?: () => void;
   /**
@@ -164,6 +499,10 @@ export interface PiRuntimeOptions {
   requestBackgroundChecks?: () => void;
   pauseAstroForBuild?: () => Promise<void>;
   resumeAstroAfterBuild?: () => Promise<void>;
+  /** Optional override for the interactive (`chat` / `check-repair`) zero-progress watchdog (default 4 min). */
+  interactiveIdleTimeoutMs?: number;
+  /** Optional threshold overrides for `TurnLoopGuard` (tests). */
+  loopGuardThresholds?: Partial<TurnLoopGuardThresholds>;
   onTranscriptUpdate: (snapshot: {
     entries: TranscriptEntryDto[];
     live: LiveRunStateDto;
@@ -199,7 +538,7 @@ function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefin
     }
     case 'stage_to_public':
     case 'process_image': {
-      const p = str('destPath');
+      const p = str('destPath') ?? str('outputPath') ?? str('outputName') ?? str('filename');
       return p ? p.replace(/^\.\//, '') : undefined;
     }
     case 'create_page':
@@ -208,8 +547,6 @@ function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefin
       return str('title');
     case 'screenshot_page':
       return str('route') ?? str('path');
-    case 'process_image':
-      return str('outputPath') ?? str('destPath') ?? str('outputName') ?? str('filename');
     case 'bash': {
       const cmd = str('command');
       if (!cmd) return undefined;
@@ -411,6 +748,12 @@ const SCREENSHOT_TIMEOUT_MS = Number(process.env.HALLEY_SCREENSHOT_TIMEOUT_MS ||
 /** Screenshots larger than this are refused instead of buffered. */
 const SCREENSHOT_MAX_BYTES = 25 * 1024 * 1024;
 
+const INTERACTIVE_RUN_IDLE_TIMEOUT_MS = Number(
+  process.env.HALLEY_INTERACTIVE_RUN_IDLE_TIMEOUT_MS || 4 * 60_000,
+);
+const MAX_FLIGHT_RECORDER_EVENTS = 300;
+const COMPACT_FLIGHT_RECORDER_AFTER = 400;
+
 /**
  * Background optimization runs are aborted when the agent makes NO progress (no transcript change)
  * for this long, so a legitimately long but active run is never cut off...
@@ -459,14 +802,27 @@ export class HalleyPiRuntime {
   private harness!: Harness;
   private root!: Conversation;
   private watchHandle: Awaited<ReturnType<Conversation['watch']>> | null = null;
-  /** Clock time of the last transcript change: progress signal for the optimization idle deadline. */
+  /** Clock time of the last transcript change: progress signal for the idle deadlines. */
   private lastProgressAt = 0;
+  private interactiveIdleTimer: TimerHandle | null = null;
+  private mutatedInCurrentRun = false;
+  private inFlightChecksCount = 0;
+  private inFlightDepMutationBashCount = 0;
+  private escapeAbortPending = false;
+  private waitForPendingMutationsFn: ((watcherSettleMs?: number) => Promise<void>) | null = null;
+  private clearInFlightToolMetaFn: (() => void) | null = null;
+  private lastSettledFailureKey: string | null = null;
+  private readonly loopGuard: TurnLoopGuard;
+  private flightEvents: FlightRecorderEventDto[] = [];
+  private flightLinesOnDisk = 0;
+  private flightWriteChain: Promise<void> = Promise.resolve();
   private images!: Awaited<ReturnType<typeof createNodePhotonImages>>;
   private models = createModels();
   private resolvedModelId = '';
   private activePurpose: 'chat' | 'optimize' = 'chat';
-  /** Check-repair turns queued or running: `run_checks` waits for its result while this is > 0. */
-  private activeCheckRepairs = 0;
+  /** Queued or running check-repair submission IDs; check-repair mode activates only when placed in the active run. */
+  private repairSubmissionIds = new Set<string>();
+  private activeRunIsCheckRepair = false;
   private lastEditorContext: EditorContext | null = null;
   private agentsMdText: string | null = null;
   private systemContextNotes: string[] = [];
@@ -490,7 +846,9 @@ export class HalleyPiRuntime {
     { abort: (ctx: typeof BACKGROUND_CONTEXT) => Promise<unknown> }
   >();
 
-  constructor(private opts: PiRuntimeOptions) {}
+  constructor(private opts: PiRuntimeOptions) {
+    this.loopGuard = new TurnLoopGuard(opts.loopGuardThresholds);
+  }
 
   getResolvedModelId(): string {
     return this.resolvedModelId || this.opts.modelId;
@@ -605,8 +963,140 @@ export class HalleyPiRuntime {
     }
   }
 
+  private flightRecorderPath(): string {
+    return path.join(this.opts.stateDir, 'flight-recorder.jsonl');
+  }
+
+  private async loadFlightRecorder(): Promise<void> {
+    const file = this.flightRecorderPath();
+    const raw = await readFileOr(file, '', 'pi: read flight-recorder.jsonl');
+    if (!raw.trim()) return;
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const parsed: FlightRecorderEventDto[] = [];
+    for (const line of lines) {
+      try {
+        const evt = JSON.parse(line) as FlightRecorderEventDto;
+        if (evt && typeof evt === 'object' && typeof evt.kind === 'string') {
+          parsed.push(evt);
+        }
+      } catch (err) {
+        ignoreExpected(err, 'pi: skip malformed line in flight-recorder.jsonl');
+      }
+    }
+    this.flightEvents = parsed.slice(-MAX_FLIGHT_RECORDER_EVENTS);
+    this.flightLinesOnDisk = lines.length;
+    if (lines.length > COMPACT_FLIGHT_RECORDER_AFTER) {
+      const body = this.flightEvents.map((e) => JSON.stringify(e)).join('\n') + '\n';
+      await writeFileAtomic(file, body).catch((err) =>
+        ignore(err, 'pi: compact flight-recorder.jsonl on boot'),
+      );
+      this.flightLinesOnDisk = this.flightEvents.length;
+    }
+  }
+
+  recordFlightEvent(evt: FlightRecorderEventDto): void {
+    this.flightEvents.push(evt);
+    if (this.flightEvents.length > MAX_FLIGHT_RECORDER_EVENTS) {
+      this.flightEvents.splice(0, this.flightEvents.length - MAX_FLIGHT_RECORDER_EVENTS);
+    }
+    if (!this.opts.stateDir) return;
+    const file = this.flightRecorderPath();
+    const snapshotForCompact =
+      this.flightLinesOnDisk + 1 > COMPACT_FLIGHT_RECORDER_AFTER ? [...this.flightEvents] : null;
+    this.flightLinesOnDisk = snapshotForCompact ? snapshotForCompact.length : this.flightLinesOnDisk + 1;
+    this.flightWriteChain = this.flightWriteChain
+      .then(async () => {
+        if (snapshotForCompact) {
+          const body = snapshotForCompact.map((e) => JSON.stringify(e)).join('\n') + '\n';
+          await writeFileAtomic(file, body);
+        } else {
+          await fs.appendFile(file, `${JSON.stringify(evt)}\n`, 'utf8');
+        }
+      })
+      .catch((err) => ignore(err, 'pi: persist flight-recorder event'));
+  }
+
+  private isActiveRunCheckRepair(): boolean {
+    if (this.activeRunIsCheckRepair) return true;
+    if (this.repairSubmissionIds.size === 0) return false;
+    const liveDoc = this.watchHandle?.value?.docs['pi.live'] as
+      | { run?: { inputs?: unknown[] } }
+      | undefined;
+    const inputs = liveDoc?.run?.inputs;
+    if (!Array.isArray(inputs) || inputs.length === 0) return false;
+    return inputs.some((id) => this.repairSubmissionIds.has(String(id)));
+  }
+
+  private isChatRoundCapEnabled(): boolean {
+    return this.activePurpose === 'chat' && !this.isActiveRunCheckRepair();
+  }
+
+  private disarmInteractiveIdleWatchdog(): void {
+    if (this.interactiveIdleTimer) {
+      (this.opts.clock ?? realClock).clearTimeout(this.interactiveIdleTimer);
+      this.interactiveIdleTimer = null;
+    }
+  }
+
+  private syncInteractiveIdleWatchdog(busy: boolean): void {
+    const idleMs = this.opts.interactiveIdleTimeoutMs ?? INTERACTIVE_RUN_IDLE_TIMEOUT_MS;
+    if (!busy || this.activePurpose !== 'chat' || idleMs <= 0) {
+      this.disarmInteractiveIdleWatchdog();
+      return;
+    }
+    if (this.interactiveIdleTimer) return;
+    const clock = this.opts.clock ?? realClock;
+    const checkEveryMs = Math.max(250, Math.min(30_000, Math.floor(idleMs / 4)));
+    const tick = () => {
+      this.interactiveIdleTimer = null;
+      if (!this.isBusy() || this.activePurpose !== 'chat') return;
+      const now = clock.now();
+      // Pause idle countdown while synchronous run_checks waits on FifoBuildQueue or a package-manager install runs
+      if (this.inFlightChecksCount > 0 || this.inFlightDepMutationBashCount > 0) {
+        this.lastProgressAt = now;
+        this.interactiveIdleTimer = clock.setTimeout(tick, checkEveryMs);
+        this.interactiveIdleTimer.unref?.();
+        return;
+      }
+      if (now - this.lastProgressAt >= idleMs) {
+        logger.warn('pi: interactive run made no progress within idle timeout; aborting', {
+          sessionId: this.opts.sessionId,
+          idleMs,
+        });
+        this.recordFlightEvent({
+          ts: new Date(now).toISOString(),
+          kind: 'lifecycle',
+          event: 'idle_watchdog_abort',
+          detail: `No progress for ${Math.round(idleMs / 1000)}s`,
+        });
+        void this.abort('idle_watchdog').catch((err) =>
+          ignore(err, 'pi: interactive idle watchdog abort failed'),
+        );
+        return;
+      }
+      this.interactiveIdleTimer = clock.setTimeout(tick, checkEveryMs);
+      this.interactiveIdleTimer.unref?.();
+    };
+    this.interactiveIdleTimer = clock.setTimeout(tick, checkEveryMs);
+    this.interactiveIdleTimer.unref?.();
+  }
+
+  private async settleInterruptedMutations(checkpointSummary: string): Promise<void> {
+    await this.waitForPendingMutationsFn?.(0);
+    if (!this.mutatedInCurrentRun) return;
+    this.mutatedInCurrentRun = false;
+    await this.opts.onRunFinishedWithEdits(checkpointSummary, { suppressAutoFix: true });
+    this.recordFlightEvent({
+      ts: new Date((this.opts.clock ?? realClock).now()).toISOString(),
+      kind: 'lifecycle',
+      event: 'partial_checkpoint',
+      detail: checkpointSummary,
+    });
+  }
+
   async start(): Promise<void> {
     await fs.mkdir(this.opts.stateDir, { recursive: true });
+    await this.loadFlightRecorder();
     const sqlitePath = path.join(this.opts.stateDir, 'pi.sqlite');
     // optional file: missing is normal, other read errors are logged
     const handoffText = await readFileOr(path.join(this.opts.stateDir, 'handoff-context.txt'), '', 'pi: read handoff context');
@@ -656,7 +1146,9 @@ export class HalleyPiRuntime {
                 Authorization: `Bearer ${this.opts.getWorkspaceToken?.() ?? this.opts.workspaceToken}`,
                 // A check-repair turn is billed as such (the proxy lets it run past the daily cap)
                 'x-halley-purpose':
-                  this.activePurpose === 'chat' && this.activeCheckRepairs > 0 ? 'check-repair' : this.activePurpose,
+                  this.activePurpose === 'chat' && this.isActiveRunCheckRepair()
+                    ? 'check-repair'
+                    : this.activePurpose,
               },
             },
             source: 'Halley WORKSPACE_TOKEN',
@@ -690,6 +1182,7 @@ export class HalleyPiRuntime {
           }),
         settings: {
           compaction: compactionSettings,
+          stream: { timeoutMs: 90_000 },
           progress: {
             partialIntervalMs: 120,
             outputIntervalMs: 150,
@@ -720,28 +1213,63 @@ export class HalleyPiRuntime {
     );
     this.watchHandle.start(async (call) => {
       if (call.kind === 'value') {
-        this.lastProgressAt = (this.opts.clock ?? realClock).now();
+        const now = (this.opts.clock ?? realClock).now();
+        this.lastProgressAt = now;
         const liveDoc = call.value.docs['pi.live'] as
-          | { run?: unknown; runFailure?: { reason: string; detail?: unknown } }
+          | {
+              run?: unknown;
+              runFailure?: { taskId?: unknown; reason: string; detail?: unknown };
+            }
           | undefined;
-        if (liveDoc?.runFailure && !liveDoc.run && this.opts.pageService && this.trackedPageRequestIds.size > 0) {
-          const reason =
-            (liveDoc.runFailure.detail ? String(liveDoc.runFailure.detail) : '') ||
-            liveDoc.runFailure.reason ||
-            'Run failed';
-          for (const id of Array.from(this.trackedPageRequestIds)) {
-            const pr = this.opts.pageService.getPageRequest(id);
-            if (!pr) {
-              this.trackedPageRequestIds.delete(id);
-              continue;
+        this.syncInteractiveIdleWatchdog(Boolean(liveDoc?.run));
+        if (liveDoc?.run) {
+          this.lastSettledFailureKey = null;
+        }
+        if (liveDoc?.runFailure && !liveDoc.run) {
+          const failureKey = String(
+            liveDoc.runFailure.taskId ??
+              `${liveDoc.runFailure.reason}:${String(liveDoc.runFailure.detail ?? '')}`,
+          );
+          if (this.lastSettledFailureKey !== failureKey) {
+            this.lastSettledFailureKey = failureKey;
+            this.loopGuard.reset();
+            this.activeRunIsCheckRepair = false;
+            this.escapeAbortPending = false;
+            this.clearInFlightToolMetaFn?.();
+            if (liveDoc.runFailure.reason !== 'aborted') {
+              const detailText = `${liveDoc.runFailure.reason}${
+                liveDoc.runFailure.detail ? `: ${String(liveDoc.runFailure.detail)}` : ''
+              }`.slice(0, 240);
+              this.recordFlightEvent({
+                ts: new Date(now).toISOString(),
+                kind: 'lifecycle',
+                event: 'run_failure',
+                detail: detailText,
+              });
+              await this.settleInterruptedMutations('Partial edit (interrupted)').catch((err) =>
+                ignore(err, 'pi: settle partial mutations after runFailure'),
+              );
+              if (this.opts.pageService && this.trackedPageRequestIds.size > 0) {
+                const reason =
+                  (liveDoc.runFailure.detail ? String(liveDoc.runFailure.detail) : '') ||
+                  liveDoc.runFailure.reason ||
+                  'Run failed';
+                for (const id of Array.from(this.trackedPageRequestIds)) {
+                  const pr = this.opts.pageService.getPageRequest(id);
+                  if (!pr) {
+                    this.trackedPageRequestIds.delete(id);
+                    continue;
+                  }
+                  const stillPlaceholder = await this.opts.pageService.fileStillHasPlaceholder(pr.file);
+                  if (stillPlaceholder) {
+                    await this.opts.pageService.updateStatus(id, 'failed', reason);
+                  } else {
+                    await this.opts.pageService.updateStatus(id, 'done');
+                  }
+                  this.trackedPageRequestIds.delete(id);
+                }
+              }
             }
-            const stillPlaceholder = await this.opts.pageService.fileStillHasPlaceholder(pr.file);
-            if (stillPlaceholder) {
-              await this.opts.pageService.updateStatus(id, 'failed', reason);
-            } else {
-              await this.opts.pageService.updateStatus(id, 'done');
-            }
-            this.trackedPageRequestIds.delete(id);
           }
         }
         // Coalesced: at most one mapped + serialized transcript_state per interval, latest wins
@@ -781,26 +1309,25 @@ export class HalleyPiRuntime {
     };
 
     const isLikelyReadOnlyBash = (cmd: string): boolean => {
-      const trimmed = cmd.trim();
-      if (!trimmed) return true;
+      const stripped = stripNoopCdPrefix(cmd);
+      if (!stripped || isStrictReadOnlyBash(stripped)) return true;
       if (
         /[<>]|&&|\|\||;|\b(?:rm|mv|cp|mkdir|touch|tee|chmod|chown|sed\s+-i|perl\s+-i|python3?|node|tsx|npx|npm|pnpm|yarn|git\s+(?:add|commit|checkout|reset|revert|merge|rebase|clean|rm|mv|stash|tag|branch\s+-[dDmMfF]))\b/.test(
-          trimmed,
+          stripped,
         )
       ) {
         return false;
       }
-      if (/^find\b/.test(trimmed) && /\s-(?:delete|exec|execdir|ok|fls|fprint)\b/.test(trimmed)) {
+      if (/^find\b/.test(stripped) && /\s-(?:delete|exec|execdir|ok|fls|fprintf?)\b/.test(stripped)) {
         return false;
       }
       return /^(?:rg|grep|ls|cat|head|tail|find|jq|wc|stat|file|pwd|echo|git\s+(?:status|diff|log|show|rev-parse|branch))\b/.test(
-        trimmed,
+        stripped,
       );
     };
 
-    let mutatedInCurrentRun = false;
     const trackMutation = async <T>(fn: () => Promise<T>): Promise<T> => {
-      mutatedInCurrentRun = true;
+      this.mutatedInCurrentRun = true;
       opts.onWorkspaceMutated?.();
       const p = fn();
       inFlightMutations.add(p);
@@ -824,6 +1351,7 @@ export class HalleyPiRuntime {
         }
       }
     };
+    this.waitForPendingMutationsFn = waitForPendingMutations;
 
     const processImageTool = defineTool({
       name: 'process_image',
@@ -969,12 +1497,18 @@ export class HalleyPiRuntime {
     const screenshotPageTool = defineTool({
       name: 'screenshot_page',
       description:
-        'Capture a live browser screenshot of a route on the running astro dev preview to visually inspect layout, contrast, face cropping, and mobile responsiveness. Use viewport="both" to capture desktop and mobile together, and fullPage=true to inspect below the fold.',
+        'Capture a live browser screenshot of a route on the running astro dev preview to visually inspect layout, contrast, face cropping, and mobile responsiveness. Use viewport="both" to capture desktop and mobile together, and fullPage=true to inspect below the fold. Emulates prefers-reduced-motion: reduce by default so entrance transitions settle cleanly; pass reducedMotion="no-preference" when inspecting animations or motion-gated elements.',
       parameters: obj({
         route: str({ description: 'Site route to capture, e.g. "/" or "/im-new" or "/sermons"' }),
         viewport: oneOf(['desktop', 'mobile', 'both']),
         fullPage: opt(
           bool({ description: 'Capture full page height (capped at 3600px) instead of above-the-fold only' }),
+        ),
+        reducedMotion: opt(
+          oneOf(['reduce', 'no-preference'], {
+            description:
+              'Emulated prefers-reduced-motion media feature (default "reduce"; pass "no-preference" to inspect CSS/canvas animations or motion-gated elements without editing CSS)',
+          }),
         ),
       }),
       execute: async (args) => {
@@ -993,6 +1527,7 @@ export class HalleyPiRuntime {
             { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
           > = [];
           const token = opts.getWorkspaceToken?.() ?? opts.workspaceToken;
+          const requestedMotion = args.reducedMotion === 'no-preference' ? 'no-preference' : 'reduce';
 
           const results = await Promise.all(
             viewports.map(async (vp) => {
@@ -1008,6 +1543,7 @@ export class HalleyPiRuntime {
                   route: cleanRoute,
                   viewport: vp,
                   ...(args.fullPage ? { fullPage: true } : {}),
+                  ...(requestedMotion === 'no-preference' ? { reducedMotion: 'no-preference' } : {}),
                 }),
                 signal: clock.timeoutSignal(SCREENSHOT_TIMEOUT_MS),
               });
@@ -1026,6 +1562,25 @@ export class HalleyPiRuntime {
               const mimeType = rawContentType.startsWith('image/') ? rawContentType : 'image/jpeg';
               const width = Number(res.headers.get('x-screenshot-width')) || fallbackSize.width;
               const height = Number(res.headers.get('x-screenshot-height')) || fallbackSize.height;
+              const reducedMotionHeader = res.headers.get('x-screenshot-reduced-motion');
+              const effectiveMotion: 'reduce' | 'no-preference' =
+                reducedMotionHeader === 'no-preference'
+                  ? 'no-preference'
+                  : reducedMotionHeader === 'reduce'
+                    ? 'reduce'
+                    : requestedMotion;
+              let pageErrors: string[] = [];
+              const rawPageErrors = res.headers.get('x-screenshot-page-errors');
+              if (rawPageErrors) {
+                try {
+                  const decoded = JSON.parse(decodeURIComponent(rawPageErrors)) as unknown;
+                  if (Array.isArray(decoded)) {
+                    pageErrors = decoded.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 3);
+                  }
+                } catch (err) {
+                  ignoreExpected(err, 'pi: decode x-screenshot-page-errors header');
+                }
+              }
               const imgBytes = Buffer.from(await res.arrayBuffer());
               if (imgBytes.length > SCREENSHOT_MAX_BYTES) {
                 return { error: `Screenshot too large (${imgBytes.length} bytes)` as string };
@@ -1048,12 +1603,15 @@ export class HalleyPiRuntime {
                 width,
                 height,
                 mimeType,
+                reducedMotion: effectiveMotion,
+                pageErrors,
                 base64: imgBytes.toString('base64'),
                 stagedMeta,
               };
             }),
           );
 
+          const allPageErrors = new Set<string>();
           for (const r of results) {
             if ('error' in r) {
               return {
@@ -1061,13 +1619,19 @@ export class HalleyPiRuntime {
                 isError: true,
               };
             }
+            for (const pe of r.pageErrors) allPageErrors.add(pe);
             const stagedTag = r.stagedMeta
               ? ` [stagedId=${r.stagedMeta.stagedId} filename=${JSON.stringify(r.stagedMeta.filename)}]`
               : '';
+            const metaFlags = [
+              `${r.width}x${r.height}`,
+              ...(args.fullPage ? ['fullPage'] : []),
+              ...(r.reducedMotion === 'reduce' ? ['reduced-motion'] : []),
+            ].join(', ');
             output.push(
               {
                 type: 'text' as const,
-                text: `Captured ${r.vp} (${r.width}x${r.height}${args.fullPage ? ', fullPage' : ''}) screenshot of ${cleanRoute}${stagedTag}`,
+                text: `Captured ${r.vp} (${metaFlags}) screenshot of ${cleanRoute}${stagedTag}`,
               },
               {
                 type: 'image' as const,
@@ -1075,6 +1639,13 @@ export class HalleyPiRuntime {
                 mimeType: r.mimeType,
               },
             );
+          }
+
+          if (allPageErrors.size > 0) {
+            output.push({
+              type: 'text' as const,
+              text: `[Browser JS Errors on ${cleanRoute}]: ${[...allPageErrors].join(' | ')}`,
+            });
           }
 
           return { output };
@@ -1097,7 +1668,7 @@ export class HalleyPiRuntime {
       execute: async () => {
         // Ordinary chat turn: the checks run behind the conversation so the user is not kept waiting.
         // Repair and optimization turns need the result in hand, so they wait for it.
-        if (opts.requestBackgroundChecks && this.activePurpose === 'chat' && this.activeCheckRepairs === 0) {
+        if (opts.requestBackgroundChecks && this.activePurpose === 'chat' && !this.isActiveRunCheckRepair()) {
           await waitForPendingMutations(0);
           opts.requestBackgroundChecks();
           return {
@@ -1155,10 +1726,12 @@ export class HalleyPiRuntime {
           }
         })();
         inFlightChecks.add(runTask);
+        this.inFlightChecksCount += 1;
         try {
           return await runTask;
         } finally {
           inFlightChecks.delete(runTask);
+          this.inFlightChecksCount = Math.max(0, this.inFlightChecksCount - 1);
         }
       },
     });
@@ -1313,33 +1886,52 @@ export class HalleyPiRuntime {
         api: Parameters<typeof base.execute>[1],
         ctx: Parameters<typeof base.execute>[2],
       ) => {
-        const cmd = String((args as Record<string, unknown>).command ?? '');
+        const rawArgs = args as Record<string, unknown>;
+        const cmd = String(rawArgs.command ?? '');
+        const timeoutSec = resolveBashTimeoutSeconds(cmd, rawArgs.timeout);
+        const effectiveArgs = { ...rawArgs, timeout: timeoutSec } as Parameters<typeof base.execute>[0];
+        const runWithTimeoutHint = async () => {
+          try {
+            return await base.execute(effectiveArgs, api, ctx);
+          } catch (err) {
+            if (err instanceof Error && /timed out/i.test(err.message)) {
+              throw new Error(
+                `${err.message}. Do not re-run the same command unchanged — break the work into a smaller step or use \`read\`, \`grep\`, \`find\`, or \`edit\` instead of scanning large files in bash.`,
+              );
+            }
+            throw err;
+          }
+        };
         if (isLikelyReadOnlyBash(cmd)) {
-          return base.execute(args as never, api, ctx);
+          return runWithTimeoutHint();
         }
         const runBash = async () => {
           const depMutation = Boolean(cmd && isDependencyMutationCommand(cmd));
           if (depMutation) {
+            this.inFlightDepMutationBashCount += 1;
             await detachHardlinkedNodeModules(
               opts.repoRoot,
               opts.stateDir,
               process.env.HALLEY_PKG_CACHE_DIR,
             ).catch((err) => logger.error('bash: node_modules detach failed', { err, cmd }));
           }
-          const res = await base.execute(args as never, api, ctx);
-          if (depMutation) {
-            const nextHash = await computeDependencyHash(opts.repoRoot).catch((e) => {
-              ignore(e, 'bash: compute dependency hash after package command');
-              return null;
-            });
-            if (nextHash) {
-              await writeNodeModulesMeta(opts.stateDir, { mode: 'detached', hash: nextHash }).catch((e) =>
-                ignore(e, 'bash: update nm-mode.json after package command'),
-              );
+          try {
+            return await runWithTimeoutHint();
+          } finally {
+            if (depMutation) {
+              this.inFlightDepMutationBashCount = Math.max(0, this.inFlightDepMutationBashCount - 1);
+              const nextHash = await computeDependencyHash(opts.repoRoot).catch((e) => {
+                ignore(e, 'bash: compute dependency hash after package command');
+                return null;
+              });
+              if (nextHash) {
+                await writeNodeModulesMeta(opts.stateDir, { mode: 'detached', hash: nextHash }).catch((e) =>
+                  ignore(e, 'bash: update nm-mode.json after package command'),
+                );
+              }
             }
+            await sanitizeProtectedPaths(opts.repoRoot).catch((e) => ignore(e, 'bash: sanitize protected paths'));
           }
-          await sanitizeProtectedPaths(opts.repoRoot).catch((e) => ignore(e, 'bash: sanitize protected paths'));
-          return res;
         };
         // W11: `withWorkspaceLock` only drives the UI lock indicator; it excludes nothing. Mutating
         // shell commands also hold the in-process repo git lock so background checkpoints, undo,
@@ -1391,6 +1983,12 @@ export class HalleyPiRuntime {
       'run_checks',
     ]);
 
+    const inFlightToolMeta = new Map<
+      string,
+      { startedAt: number; usedCleanupGrace?: boolean; blockedReason?: string; identicalStreak?: number }
+    >();
+    this.clearInFlightToolMetaFn = () => inFlightToolMeta.clear();
+
     return defineExtension({
       name: 'halley',
       tools: [
@@ -1422,37 +2020,96 @@ export class HalleyPiRuntime {
       hooks: [
         hook(ToolTask, {
           beforeTool: (call) => {
+            const now = clock.now();
+            let domainBlock: { reason: string; message: string } | null = null;
             if (opts.isBrowseOnly?.()) {
               if (BROWSE_BLOCKED_TOOLS.has(call.name)) {
-                return {
-                  block:
+                domainBlock = {
+                  reason: 'browse_only',
+                  message:
                     'This session is in Browse & Ask (read-only) mode. Do not modify files or run mutating tools. Call `propose_edit` so the user can start an edit.',
                 };
-              }
-              if (call.name === 'bash') {
+              } else if (call.name === 'bash') {
                 const args = call.arguments as Record<string, unknown>;
                 const cmd = String(args.command ?? '');
                 if (!isStrictReadOnlyBash(cmd)) {
-                  return {
-                    block:
+                  domainBlock = {
+                    reason: 'browse_only_bash',
+                    message:
                       'This session is in Browse & Ask (read-only) mode. Only read-only inspection commands (rg, grep, ls, cat, head, tail, find, git log/status/diff/show) are allowed. Call `propose_edit` to propose changes.',
                   };
                 }
               }
             }
-            if (call.name === 'bash') {
+            if (!domainBlock && call.name === 'bash') {
               const args = call.arguments as Record<string, unknown>;
               const cmd = String(args.command ?? '');
               const check = checkSharedContainerBashCommand(cmd, opts.repoRoot);
               if (!check.allowed) {
-                return { block: check.reason };
+                domainBlock = { reason: 'shared_container_guard', message: check.reason };
               }
-            } else if (call.name === 'edit' || call.name === 'write') {
+            } else if (!domainBlock && (call.name === 'edit' || call.name === 'write')) {
               const args = call.arguments as Record<string, unknown>;
               const p = String(args.path ?? args.file_path ?? '');
               if (p && isProtectedPath(opts.repoRoot, p)) {
-                return { block: '`.github/**` workflows are protected and cannot be modified.' };
+                domainBlock = {
+                  reason: 'protected_path',
+                  message: '`.github/**` workflows are protected and cannot be modified.',
+                };
               }
+            }
+
+            if (!call.parent) {
+              const guardRes = this.loopGuard.beforeToolCall(call, {
+                enabled: this.isChatRoundCapEnabled(),
+                hasDirtyMutations: this.mutatedInCurrentRun,
+                domainBlocked: Boolean(domainBlock),
+              });
+              if (guardRes.block) {
+                const reason = guardRes.reason ?? 'loop_guard_block';
+                inFlightToolMeta.set(call.id, {
+                  startedAt: now,
+                  blockedReason: reason,
+                  identicalStreak: guardRes.identicalStreak,
+                });
+                this.recordFlightEvent({
+                  ts: new Date(now).toISOString(),
+                  kind: 'loop_guard',
+                  stage: 'block',
+                  reason,
+                  round: this.loopGuard.currentRound,
+                  toolName: call.name,
+                });
+                return { block: guardRes.block };
+              }
+              if (domainBlock) {
+                inFlightToolMeta.set(call.id, {
+                  startedAt: now,
+                  blockedReason: domainBlock.reason,
+                  identicalStreak: guardRes.identicalStreak,
+                });
+                return { block: domainBlock.message };
+              }
+              inFlightToolMeta.set(call.id, {
+                startedAt: now,
+                usedCleanupGrace: guardRes.usedCleanupGrace,
+                identicalStreak: guardRes.identicalStreak,
+              });
+              this.recordFlightEvent({
+                ts: new Date(now).toISOString(),
+                kind: 'tool_start',
+                callId: call.id,
+                toolName: call.name,
+                target: summarizeToolCallArgs(call.name, call.arguments),
+                round: this.loopGuard.currentRound,
+              });
+            } else if (domainBlock) {
+              return { block: domainBlock.message };
+            }
+
+            if (call.name === 'edit' || call.name === 'write') {
+              const args = call.arguments as Record<string, unknown>;
+              const p = String(args.path ?? args.file_path ?? '');
               if (opts.pageService && this.trackedPageRequestIds.size > 0 && p) {
                 const rel = path
                   .relative(opts.repoRoot, path.resolve(opts.repoRoot, p))
@@ -1478,11 +2135,170 @@ export class HalleyPiRuntime {
             }
             return undefined;
           },
+          afterTool: (call, result) => {
+            if (call.parent) return undefined;
+            const now = clock.now();
+            const meta = inFlightToolMeta.get(call.id);
+            inFlightToolMeta.delete(call.id);
+
+            const diags = result.diagnostics ?? [];
+            const diagCodes = new Set(
+              diags.map((d) => d.code).filter((c): c is string => typeof c === 'string'),
+            );
+            const wasAborted = diagCodes.has('aborted') || diagCodes.has('abandoned');
+            const wasBlocked = Boolean(meta?.blockedReason) || diagCodes.has('blocked');
+            const outputText = Array.isArray(result.output)
+              ? result.output
+                  .filter(
+                    (b): b is { type: 'text'; text: string } =>
+                      b.type === 'text' && typeof b.text === 'string',
+                  )
+                  .map((b) => b.text)
+                  .join('\n')
+              : '';
+            const timedOut =
+              Boolean(result.isError) &&
+              (/timed out/i.test(outputText) || diags.some((d) => /timed out/i.test(d.message)));
+
+            this.recordFlightEvent({
+              ts: new Date(now).toISOString(),
+              kind: 'tool_end',
+              callId: call.id,
+              toolName: call.name,
+              target: summarizeToolCallArgs(call.name, call.arguments),
+              round: this.loopGuard.currentRound,
+              durationMs: meta ? Math.max(0, now - meta.startedAt) : 0,
+              isError: Boolean(result.isError),
+              ...(timedOut ? { timedOut: true } : {}),
+              ...(meta?.blockedReason
+                ? { blockedReason: meta.blockedReason }
+                : diagCodes.has('blocked')
+                  ? { blockedReason: 'blocked' }
+                  : {}),
+            });
+
+            let fallbackIdenticalStreak: number | undefined;
+            if (!meta && !wasAborted && !wasBlocked) {
+              const synth = this.loopGuard.beforeToolCall(call, {
+                enabled: this.isChatRoundCapEnabled(),
+                hasDirtyMutations: false,
+                domainBlocked: true,
+              });
+              fallbackIdenticalStreak = synth.identicalStreak;
+            }
+
+            const afterRes = this.loopGuard.afterToolCall(call, Boolean(result.isError), {
+              enabled: this.isChatRoundCapEnabled(),
+              usedCleanupGrace: meta?.usedCleanupGrace,
+              wasBlocked,
+              wasAborted,
+              identicalStreak: meta?.identicalStreak ?? fallbackIdenticalStreak,
+            });
+            if (afterRes.warningMessage) {
+              this.recordFlightEvent({
+                ts: new Date(now).toISOString(),
+                kind: 'loop_guard',
+                stage: 'warn',
+                reason: afterRes.warningReason ?? 'wind_down_warn',
+                round: this.loopGuard.currentRound,
+                toolName: call.name,
+              });
+              const nextDiag: ToolDiagnostic = {
+                severity: 'warn',
+                code: 'halley_wind_down',
+                message: afterRes.warningMessage,
+              };
+              return {
+                ...result,
+                diagnostics: [...diags, nextDiag],
+              };
+            }
+            return undefined;
+          },
         }),
         hook(GenerationTask, {
+          beforeRequest: async (_req, api, context) => {
+            if (this.escapeAbortPending) {
+              // Wait for the in-flight loop_guard_escape abort to signal this task so no extra LLM call fires
+              await new Promise<void>((resolve) => {
+                const sig = context.abortSignal;
+                if (sig?.aborted) {
+                  resolve();
+                  return;
+                }
+                const timer = clock.setTimeout(resolve, 2_000);
+                timer.unref?.();
+                sig?.addEventListener(
+                  'abort',
+                  () => {
+                    clock.clearTimeout(timer);
+                    resolve();
+                  },
+                  { once: true },
+                );
+              });
+              context.abortSignal?.throwIfAborted();
+              return undefined;
+            }
+            try {
+              const { items } = await api.entries({ order: 'descending' }, 100, undefined, context);
+              const latestUser = items.find((entry) => UserEntry.is(entry));
+              this.loopGuard.onUserEntrySeen(latestUser ? latestUser.id : null);
+              if (this.repairSubmissionIds.size === 0) {
+                this.activeRunIsCheckRepair = false;
+              } else if (latestUser) {
+                const content = latestUser.model?.[0]?.content;
+                const text =
+                  typeof content === 'string'
+                    ? content
+                    : Array.isArray(content)
+                      ? content
+                          .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
+                          .map((b) => b.text)
+                          .join('\n')
+                      : '';
+                this.activeRunIsCheckRepair = text.startsWith(`${CHECK_FAILURE_MARKER} `);
+              }
+            } catch (err) {
+              ignore(err, 'pi: inspect latest UserEntry in beforeRequest');
+            }
+            return undefined;
+          },
+          afterResponse: (message) => {
+            if (Array.isArray(message.content) && message.content.some((b) => b.type === 'toolCall')) {
+              this.loopGuard.onAssistantRoundStart(this.isChatRoundCapEnabled());
+            }
+          },
+          afterTools: () => {
+            const settled = this.loopGuard.onRoundFinished(this.isChatRoundCapEnabled());
+            if (settled.shouldAbort) {
+              this.escapeAbortPending = true;
+              const now = clock.now();
+              logger.warn('pi: model ignored loop-guard block repeatedly; aborting run', {
+                sessionId: opts.sessionId,
+                reason: settled.reason,
+                round: this.loopGuard.currentRound,
+              });
+              this.recordFlightEvent({
+                ts: new Date(now).toISOString(),
+                kind: 'loop_guard',
+                stage: 'abort',
+                reason: settled.reason ?? 'escape_abort',
+                round: this.loopGuard.currentRound,
+              });
+              void this.abort('loop_guard_escape').catch((err) =>
+                ignore(err, 'pi: loop-guard escape abort failed'),
+              );
+            }
+            return undefined;
+          },
           afterRun: async (run, api, context) => {
-            const didMutate = mutatedInCurrentRun;
-            mutatedInCurrentRun = false;
+            const didMutate = this.mutatedInCurrentRun;
+            this.mutatedInCurrentRun = false;
+            this.activeRunIsCheckRepair = false;
+            this.escapeAbortPending = false;
+            inFlightToolMeta.clear();
+            const woundDown = this.loopGuard.consumeWindDownFlag();
             const { items } = await api.entries(
               { minEntryId: run.first, maxEntryId: run.last, order: 'ascending' },
               500,
@@ -1496,7 +2312,10 @@ export class HalleyPiRuntime {
               return ['edit', 'write', 'process_image', 'stage_to_public'].includes(msg.toolName);
             });
             if (didMutate || nonBashMutated) {
-              await opts.onRunFinishedWithEdits('Update via Halley chat');
+              await opts.onRunFinishedWithEdits(
+                'Update via Halley chat',
+                woundDown ? { suppressAutoFix: true } : undefined,
+              );
             }
             if (opts.pageService && this.trackedPageRequestIds.size > 0) {
               for (const id of Array.from(this.trackedPageRequestIds)) {
@@ -1631,7 +2450,7 @@ export class HalleyPiRuntime {
     ].join('\n');
   }
 
-  getDebugTrace(): DebugTraceDto {
+  async getDebugTrace(): Promise<DebugTraceDto> {
     const val = this.watchHandle?.value;
     const mapped = val
       ? this.mapWatchValue(val)
@@ -1641,107 +2460,115 @@ export class HalleyPiRuntime {
           usageUsd: 0,
         };
 
+    let rawEntries: readonly EntryRecord[] = val?.entries ?? [];
+    if (this.root) {
+      try {
+        const page = await this.root.entries({ order: 'descending' }, 500, undefined, BACKGROUND_CONTEXT);
+        rawEntries = [...page.items].reverse();
+      } catch (err) {
+        ignore(err, 'pi: read raw uncompacted entries for debug trace');
+      }
+    }
+
     const debugEntries: DebugTraceEntryDto[] = [];
-    if (val) {
-      for (const entry of val.entries) {
-        if (UserEntry.is(entry)) {
-          const content = entry.model?.[0]?.content;
-          let text = '';
-          let imagesCount = 0;
-          if (typeof content === 'string') {
-            text = content;
-          } else if (Array.isArray(content)) {
-            const texts: string[] = [];
-            for (const b of content) {
-              if (b.type === 'text') texts.push(b.text);
-              else if (b.type === 'image') imagesCount += 1;
-            }
-            text = texts.join('\n');
-          }
-          debugEntries.push({
-            id: String(entry.id),
-            kind: entry.kind,
-            role: 'user',
-            text,
-            ...(imagesCount > 0 ? { imagesCount } : {}),
-          });
-        } else if (AssistantEntry.is(entry)) {
-          const msg = entry.model?.[0] as
-            | {
-                content?: Array<Record<string, unknown>>;
-                model?: string;
-                stopReason?: string;
-                usage?: unknown;
-              }
-            | undefined;
-          const blocks = Array.isArray(msg?.content) ? msg.content : [];
+    for (const entry of rawEntries) {
+      if (UserEntry.is(entry)) {
+        const content = entry.model?.[0]?.content;
+        let text = '';
+        let imagesCount = 0;
+        if (typeof content === 'string') {
+          text = content;
+        } else if (Array.isArray(content)) {
           const texts: string[] = [];
-          const thinkings: string[] = [];
-          const toolCalls: Array<{ id?: string; name: string; arguments: unknown }> = [];
-          for (const b of blocks) {
-            if (b.type === 'text' && typeof b.text === 'string') {
-              texts.push(b.text);
-            } else if (b.type === 'thinking' && typeof b.thinking === 'string') {
-              thinkings.push(b.thinking);
-            } else if (b.type === 'toolCall' && typeof b.name === 'string') {
-              toolCalls.push({
-                id: typeof b.id === 'string' ? b.id : undefined,
-                name: b.name,
-                arguments: b.arguments,
-              });
-            }
+          for (const b of content) {
+            if (b.type === 'text') texts.push(b.text);
+            else if (b.type === 'image') imagesCount += 1;
           }
-          debugEntries.push({
-            id: String(entry.id),
-            kind: entry.kind,
-            role: 'assistant',
-            ...(texts.length > 0 ? { text: texts.join('') } : {}),
-            ...(thinkings.length > 0 ? { thinking: thinkings.join('\n\n') } : {}),
-            ...(toolCalls.length > 0 ? { toolCalls } : {}),
-            ...(msg?.model ? { model: msg.model } : {}),
-            ...(msg?.stopReason ? { stopReason: msg.stopReason } : {}),
-            ...(msg?.usage ? { usage: msg.usage } : {}),
-          });
-        } else if (ToolResultEntry.is(entry)) {
-          const msg = entry.model?.[0];
-          if (msg && msg.role === 'toolResult') {
-            const textOut = Array.isArray(msg.content)
-              ? msg.content
-                  .map((b) =>
-                    b.type === 'text'
-                      ? b.text
-                      : `[${b.type} attachment omitted]`,
-                  )
-                  .join('\n')
-              : '';
-            debugEntries.push({
-              id: String(entry.id),
-              kind: entry.kind,
-              role: 'tool',
-              toolCallId: msg.toolCallId,
-              toolName: msg.toolName,
-              toolOutput: textOut,
-              isError: Boolean(msg.isError),
+          text = texts.join('\n');
+        }
+        debugEntries.push({
+          id: String(entry.id),
+          kind: entry.kind,
+          role: 'user',
+          text,
+          ...(imagesCount > 0 ? { imagesCount } : {}),
+        });
+      } else if (AssistantEntry.is(entry)) {
+        const msg = entry.model?.[0] as
+          | {
+              content?: Array<Record<string, unknown>>;
+              model?: string;
+              stopReason?: string;
+              usage?: unknown;
+            }
+          | undefined;
+        const blocks = Array.isArray(msg?.content) ? msg.content : [];
+        const texts: string[] = [];
+        const thinkings: string[] = [];
+        const toolCalls: Array<{ id?: string; name: string; arguments: unknown }> = [];
+        for (const b of blocks) {
+          if (b.type === 'text' && typeof b.text === 'string') {
+            texts.push(b.text);
+          } else if (b.type === 'thinking' && typeof b.thinking === 'string') {
+            thinkings.push(b.thinking);
+          } else if (b.type === 'toolCall' && typeof b.name === 'string') {
+            toolCalls.push({
+              id: typeof b.id === 'string' ? b.id : undefined,
+              name: b.name,
+              arguments: b.arguments,
             });
           }
-        } else if (CompactionEntry.is(entry)) {
-          const content = entry.model?.[0]?.content;
-          const text =
-            typeof content === 'string'
-              ? content
-              : Array.isArray(content)
-                ? content
-                    .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-                    .map((b) => b.text)
-                    .join('\n')
-                : '';
+        }
+        debugEntries.push({
+          id: String(entry.id),
+          kind: entry.kind,
+          role: 'assistant',
+          ...(texts.length > 0 ? { text: texts.join('') } : {}),
+          ...(thinkings.length > 0 ? { thinking: thinkings.join('\n\n') } : {}),
+          ...(toolCalls.length > 0 ? { toolCalls } : {}),
+          ...(msg?.model ? { model: msg.model } : {}),
+          ...(msg?.stopReason ? { stopReason: msg.stopReason } : {}),
+          ...(msg?.usage ? { usage: msg.usage } : {}),
+        });
+      } else if (ToolResultEntry.is(entry)) {
+        const msg = entry.model?.[0];
+        if (msg && msg.role === 'toolResult') {
+          const textOut = Array.isArray(msg.content)
+            ? msg.content
+                .map((b) =>
+                  b.type === 'text'
+                    ? b.text
+                    : `[${b.type} attachment omitted]`,
+                )
+                .join('\n')
+            : '';
           debugEntries.push({
             id: String(entry.id),
             kind: entry.kind,
-            role: 'other',
-            ...(text ? { text } : {}),
+            role: 'tool',
+            toolCallId: msg.toolCallId,
+            toolName: msg.toolName,
+            toolOutput: textOut,
+            isError: Boolean(msg.isError),
           });
         }
+      } else if (CompactionEntry.is(entry)) {
+        const content = entry.model?.[0]?.content;
+        const text =
+          typeof content === 'string'
+            ? content
+            : Array.isArray(content)
+              ? content
+                  .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
+                  .map((b) => b.text)
+                  .join('\n')
+              : '';
+        debugEntries.push({
+          id: String(entry.id),
+          kind: entry.kind,
+          role: 'other',
+          ...(text ? { text } : {}),
+        });
       }
     }
 
@@ -1764,6 +2591,7 @@ export class HalleyPiRuntime {
       usageByModel: (usageDoc?.models ?? {}) as Record<string, unknown>,
       live: mapped.live,
       entries: debugEntries,
+      flightRecorder: [...this.flightEvents],
     };
   }
 
@@ -2174,6 +3002,13 @@ export class HalleyPiRuntime {
 
     parts.unshift({ type: 'text', text: enrichedText });
 
+    this.recordFlightEvent({
+      ts: new Date((this.opts.clock ?? realClock).now()).toISOString(),
+      kind: 'lifecycle',
+      event: 'user_submit',
+      detail: input.text.trim().slice(0, 120),
+    });
+
     const submission = await this.root.submit(
       {
         type: 'input',
@@ -2284,37 +3119,59 @@ export class HalleyPiRuntime {
       '',
       'Fix exactly this problem and nothing else. Keep the change the user asked for; do not undo it unless there is no other way. Then call `run_checks` (it waits for the result in this turn) and repeat until it passes. Finish with one or two plain sentences telling the user what was wrong and that it is fixed. If you cannot fix it, say so plainly and what the user can do.',
     ].join('\n');
-    this.activeCheckRepairs += 1;
-    const settled = () => {
-      this.activeCheckRepairs = Math.max(0, this.activeCheckRepairs - 1);
-    };
-    try {
-      const sub = await this.root.submit(
-        { type: 'input', requestId: `check-repair-${Date.now()}`, content: [{ type: 'text', text }], whenBusy },
-        BACKGROUND_CONTEXT,
-      );
-      if (sub?.id != null) this.pendingSubmissions.set(String(sub.id), sub);
-      void sub
-        .wait(BACKGROUND_CONTEXT)
-        .catch((e: unknown) => ignore(e, 'pi: check-repair turn ended with an error'))
-        .finally(settled);
-    } catch (err) {
-      settled();
-      throw err;
+    const sub = await this.root.submit(
+      { type: 'input', requestId: `check-repair-${Date.now()}`, content: [{ type: 'text', text }], whenBusy },
+      BACKGROUND_CONTEXT,
+    );
+    const subId = sub?.id != null ? String(sub.id) : null;
+    if (subId) {
+      this.pendingSubmissions.set(subId, sub);
+      this.repairSubmissionIds.add(subId);
     }
+    void sub
+      .wait(BACKGROUND_CONTEXT)
+      .catch((e: unknown) => ignore(e, 'pi: check-repair turn ended with an error'))
+      .finally(() => {
+        if (subId) this.repairSubmissionIds.delete(subId);
+        if (this.repairSubmissionIds.size === 0) {
+          this.activeRunIsCheckRepair = false;
+        }
+      });
   }
 
   async cancelQueued(submissionId: string): Promise<void> {
     const sub = this.pendingSubmissions.get(submissionId);
     if (!sub) return;
     this.pendingSubmissions.delete(submissionId);
+    this.repairSubmissionIds.delete(submissionId);
     await sub.abort(BACKGROUND_CONTEXT).catch((err) => {
       ignoreExpected(err, 'pi: cancelQueued submission already placed or settled');
     });
   }
 
-  async abort(): Promise<void> {
-    await this.root.abort(BACKGROUND_CONTEXT);
+  async abort(
+    source: 'user' | 'idle_watchdog' | 'loop_guard_escape' | 'optimize_deadline' = 'user',
+  ): Promise<void> {
+    this.disarmInteractiveIdleWatchdog();
+    this.opts.onRunAborted?.();
+    if (source === 'user') {
+      this.recordFlightEvent({
+        ts: new Date((this.opts.clock ?? realClock).now()).toISOString(),
+        kind: 'lifecycle',
+        event: 'user_abort',
+      });
+    }
+    try {
+      await this.root.abort(BACKGROUND_CONTEXT);
+    } finally {
+      this.loopGuard.reset();
+      this.activeRunIsCheckRepair = false;
+      this.escapeAbortPending = false;
+      this.clearInFlightToolMetaFn?.();
+    }
+    await this.settleInterruptedMutations('Partial edit (stopped)').catch((err) =>
+      ignore(err, 'pi: settle partial mutations after abort'),
+    );
     if (this.opts.pageService && this.trackedPageRequestIds.size > 0) {
       for (const id of Array.from(this.trackedPageRequestIds)) {
         const pr = this.opts.pageService.getPageRequest(id);
@@ -2389,7 +3246,7 @@ export class HalleyPiRuntime {
           maxMs: OPTIMIZE_RUN_MAX_MS,
           ranForMs: clock.now() - startedAt,
         });
-        await this.abort();
+        await this.abort('optimize_deadline');
       })
       .catch((e) => ignore(e, 'pi: optimization run ended with an error'))
       .finally(async () => {
@@ -2413,12 +3270,32 @@ export class HalleyPiRuntime {
   }
 
   async continueRun(): Promise<void> {
-    await this.root.submit({ type: 'continue' }, BACKGROUND_CONTEXT);
+    if (this.isBusy()) return;
+    this.loopGuard.reset();
+    this.escapeAbortPending = false;
+    try {
+      await this.root.submit({ type: 'continue' }, BACKGROUND_CONTEXT);
+      this.recordFlightEvent({
+        ts: new Date((this.opts.clock ?? realClock).now()).toISOString(),
+        kind: 'lifecycle',
+        event: 'continue_run',
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (name === 'ConversationBusy' || /ConversationBusy|conversation is busy/i.test(msg)) {
+        ignoreExpected(err, 'pi: duplicate continueRun while conversation already busy');
+        return;
+      }
+      throw err;
+    }
   }
 
   async stop(): Promise<void> {
+    this.disarmInteractiveIdleWatchdog();
     this.transcriptThrottle?.cancel();
     await this.watchHandle?.stop().catch((e) => ignore(e, 'pi: stop file watcher'));
     await this.harness?.close(BACKGROUND_CONTEXT).catch((e) => ignore(e, 'pi: close harness'));
+    await this.flightWriteChain;
   }
 }
