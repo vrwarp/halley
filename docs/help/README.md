@@ -58,8 +58,21 @@ Do one document at a time, from start to finish.
    ```
 
    It lists each document whose source files changed since the document was last reviewed. For
-   each one it prints a `git diff ...` command and the document's screenshots. If it lists
-   nothing, there is nothing to do.
+   each one it prints a `git diff ...` command and the document's screenshots.
+
+   This list can miss things: it only knows the files named under each document's `sources`.
+   So also read the change you were asked to cover (for example `git show HEAD`). If it alters
+   anything a user can see or experience (wording, a limit, a number of days, when something
+   happens) and no document is listed for it, search the documents for the words and numbers
+   involved:
+
+   ```bash
+   grep -rn -i "word or number from the change" docs/help --include=*.md
+   ```
+
+   Treat each document that mentions it as stale, and add the changed file to that document's
+   `sources`. If `pnpm help:stale` lists nothing and the search finds nothing, there is nothing
+   to do.
 
 2. Pick one listed document. Run the `git diff` command printed for it. Read the whole diff.
 
