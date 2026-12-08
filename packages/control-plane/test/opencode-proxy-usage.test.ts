@@ -22,7 +22,7 @@ describe('validateProxyRoute', () => {
     if (msg.ok) {
       expect(msg.protocol).toBe('anthropic-messages');
       expect(msg.isCountTokens).toBe(false);
-      expect(msg.upstreamUrl).toBe('https://api.anthropic.com/v1/messages?beta=true');
+      expect(msg.upstreamUrl).toBe('https://api.anthropic.com/v1/messages');
     }
 
     const cnt = validateProxyRoute({

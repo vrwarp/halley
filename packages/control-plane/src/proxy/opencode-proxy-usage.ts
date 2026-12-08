@@ -123,18 +123,15 @@ export function validateProxyRoute(opts: {
   if (opts.target === 'anthropic') {
     if (canonicalPath === '/v1/messages') {
       protocol = 'anthropic-messages';
-      if (parsedSearchParams.get('beta') === 'true') outParams.set('beta', 'true');
     } else if (canonicalPath === '/v1/messages/count_tokens') {
       protocol = 'anthropic-messages';
       isCountTokens = true;
-      if (parsedSearchParams.get('beta') === 'true') outParams.set('beta', 'true');
     } else {
       return { ok: false, status: 404, message: `Unsupported Anthropic proxy route: ${canonicalPath}` };
     }
   } else {
     if (canonicalPath === '/anthropic/v1/messages') {
       protocol = 'anthropic-messages';
-      if (parsedSearchParams.get('beta') === 'true') outParams.set('beta', 'true');
     } else if (canonicalPath === '/openai/v1/chat/completions') {
       protocol = 'openai-completions';
     } else if (canonicalPath === '/openai/v1/responses') {
