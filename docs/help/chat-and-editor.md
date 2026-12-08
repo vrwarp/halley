@@ -142,12 +142,12 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
 - Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects.
 - Other errors appear in a red banner at the top; dismiss with the X.
-- A new page that shows a grey panel reading **Unfinished Page** and **Halley is writing this page…** is not broken: it is the starter page waiting for Halley to write it. The `pages` topic says what to do if it stays that way.
+- A new page that shows a boxed notice reading **Unfinished Page** and **Halley is writing this page…** is not broken: it is the starter page waiting for Halley to write it. The `pages` topic says what to do if it stays that way.
 - **This draft isn't available**: it was removed, or it is an unpublished draft you cannot see.
 
 ## Daily AI budget
 
-Each person has a daily allowance for Halley's work. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
+Each person has a daily allowance for Halley's work. Below 75% used, the editor shows nothing about it; the figure is in the account menu on the dashboard. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
 
 ## Common questions
 

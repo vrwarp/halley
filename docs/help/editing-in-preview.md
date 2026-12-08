@@ -91,7 +91,7 @@ The **⋯** button opens the menu below. On a phone, use **⋯** straight after 
 
 - **Add block below** → **Paragraph**, **Heading**, **List item** or **Image…**. Inside a list only **List item** is offered; elsewhere **Paragraph**, **Heading** and **Image…**. The new block appears with placeholder text (**New paragraph**, **New heading**, **New list item**) ready to type over.
 - **Duplicate** (Ctrl/Cmd+D)
-- **Move up** / **Move down**: swaps the piece with its neighbour.
+- **Move up** / **Move down**: swaps the piece with its neighbour. This is the only way to move things yourself; there are no handles and nothing can be dragged. To move a whole block rather than one line of it, press **Parent** until the block is outlined, then move it.
 - **Delete**
 
 Greyed-out entries are not possible for this piece (see below). Choices under **Add block below** that do not fit are left out, not greyed: inside a list you will not see **Heading** at all. To put a heading after a list, press **Parent** until the whole list is selected, then use **Add block below**.
@@ -189,7 +189,7 @@ The draft is view-only for you, or (on a phone) you are in a conversation that c
 Pieces tagged **Shared** are used by many pages, so one edit updates them all. **Undo** takes the change back everywhere, including on the page where you wanted it (the **Saved** message with its **Undo** button only shows for a few seconds; after that use **Undo** in the top bar). To have one page differ from the rest, ask Halley to give that page its own version.
 
 **How do I add a person, event or card to a list of them?**
-Lists like staff, events or sermons are usually built from one template, so the **⋯** menu has no add, duplicate or move for them. Select one item, press **⋯**, then **Ask Halley to add or reorder…**, and say what to add and where.
+Select one item (press **Parent** until the whole card is outlined) and press **⋯**. If the menu offers **Duplicate**, the list is written out by hand: duplicate a card, then edit the copy, and use **Move up** / **Move down** to place it. If it shows **Repeated list item** instead, the list is built from one template: press **Ask Halley to add or reorder…** and say what to add and where. You cannot tell which kind it is without looking at the menu.
 
 **I edited one item in a list and they all changed.**
 Items tagged **Repeated** come from one template, so text and style edits apply to every item. Ask Halley to change a single item.

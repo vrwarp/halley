@@ -60,7 +60,7 @@ Two notices can appear above the buttons:
 Shown in a red box under the URL. Choose a different URL ending or section.
 
 - **Enter a URL slug using letters or numbers.** The URL ending is empty after tidying.
-- **A page already exists at …** That address is taken. Click **Open existing page** to view it instead.
+- **A page already exists at …** That address is taken. Click **Open existing page** to view it instead; that closes the form, so reopen it to try a different address.
 - **This URL is already used by a generated page (/…).** The address belongs to a page the site builds automatically (for example from a list of events).
 - **This URL conflicts with dynamic route …** The address falls inside a family of automatically built pages.
 - **`/…` is a reserved site path.** or **Paths under … are reserved.** Kept for the site itself, for example /404, /robots.txt, and anything under /api, /assets or /images.
@@ -132,12 +132,12 @@ Messages: **Enter a URL slug.**, **Enter a different path than the current URL.*
 It exists only in your draft. Click **Publish** when you are happy with it (contributors: **Send for review**, then an editor publishes).
 
 **Why is my new page not in the menu?**
-The default is **Don't add to menu**. Ask Halley to add it to a menu, or choose **Add to menu under…** next time. Hidden pages can never be in a menu.
+The default is **Don't add to menu**, so the page exists but nothing links to it; this is true in the preview as well as on the live site, and publishing does not change it. Ask Halley to add it to a menu, or choose **Add to menu under…** next time. Hidden pages can never be in a menu.
 
 **How do I remove a page from the website?**
 There is no delete button for an existing page. Ask Halley in the chat to remove it (Halley also tidies up links to it), check the preview, then publish. The page disappears from the live site when that publish finishes. **Hidden** is not removal: the page stays reachable by its address.
 
-**My new page is grey and says "Unfinished Page".**
+**My new page is nearly empty and says "Unfinished Page".**
 That is the starter page; **Halley is writing this page…** is replaced when Halley finishes. If the card in the chat says Halley could not finish, use **Retry writing content** on the card.
 
 **What is the difference between Unlisted and Hidden?**
