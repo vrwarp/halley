@@ -141,7 +141,7 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 

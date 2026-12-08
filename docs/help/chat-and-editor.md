@@ -68,7 +68,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 - An attached photo or file is for Halley to look at. It is added to the website only if you ask Halley to put it on a page; otherwise nothing is added to the site.
 - An attached file that was not put on a page is deleted from Halley after 14 days (unless your administrator changed the number). Until then it stays with that chat, and anyone who can open the chat can see it. A file put on a page is kept as part of the site.
 - While a file is uploading or a screenshot is being taken, **Add** is greyed out for a moment. That is the only time it is greyed out; it has nothing to do with which page you are on. **Add** attaches things to your message; it does not add headings or blocks to the page.
-- Photos are turned upright and hidden location data is removed. Halley sees images, sees the first pages of a PDF (and can open more), and reads Word text.
+- Photos are turned upright and hidden location data is removed. Halley sees images, sees the first 3 pages of a PDF (and can open more if you ask), and reads Word text. There is no limit on how many files one message can carry: Halley receives every one of them, not just the first.
 
 **Screenshot preview** (**Capture & mark up the page**): computer only, in browsers that can capture a tab.
 
@@ -139,7 +139,7 @@ A **Browse & Ask** chat is read-only: Halley can inspect the site, answer questi
 
 ## Renaming
 
-Click the title (tooltip **Rename thread**), type, and press Enter or click away; Esc cancels. Up to 200 characters. Halley may also give a chat a descriptive title itself. In drafts you cannot chat in, the title is not clickable. A failed save restores the old title and shows **Couldn't rename this thread:** with the reason.
+A draft has one name. The title in the top bar, the name on its dashboard card and the chat's name (called a thread in the tooltip, and **Thread title** on a phone) are all the same name, so renaming it in one place renames it everywhere. It is only a label: the app has no version numbers, so something like "v2" in a name was typed by a person. Click the title (tooltip **Rename thread**), type, and press Enter or click away; Esc cancels. Up to 200 characters. Halley may also give a chat a descriptive title itself. In drafts you cannot chat in, the title is not clickable. A failed save restores the old title and shows **Couldn't rename this thread:** with the reason.
 
 ## On a phone
 
