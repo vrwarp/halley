@@ -1,0 +1,151 @@
+---
+topic: dashboard-and-drafts
+title: The dashboard, drafts and your account
+summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
+sources:
+  - packages/web/src/pages/DashboardPage.tsx
+  - packages/web/src/pages/SignInPage.tsx
+  - packages/web/src/components/AccountMenu.tsx
+  - packages/web/src/components/EmailDashboardCard.tsx
+  - packages/web/src/components/EmailReview.tsx
+  - packages/web/src/components/PendingDeploysCard.tsx
+  - packages/web/src/components/ArchiveChangesView.tsx
+  - packages/web/src/components/MakeCopyModal.tsx
+  - packages/web/src/components/InstallAppBanner.tsx
+  - packages/control-plane/src/reaper.ts
+  - packages/control-plane/src/auth/google.ts
+  - packages/control-plane/src/db.ts
+---
+
+# The dashboard, drafts and your account
+
+## Signing in
+
+- The only way in is **Continue with Google**. Only people whose email address (or email domain) an admin has allowed can sign in.
+- **"<your email> doesn't have editor access yet. Please ask your site administrator to add your email."**: Google recognised you, but that address is not allowed. Ask an admin, or use a different Google account.
+- **"Sign-in did not complete (…). Please try again."**: the Google step was cancelled or failed; the words in brackets say why (for example **cancelled**).
+- You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
+- **"Couldn't load Halley"** or a red bar with **Retry** means Halley could not be reached; it retries by itself.
+
+## Drafts and access levels
+
+A draft (or "edit") is a private working copy of the website with its own preview and chat. Nothing reaches the live site until it is published.
+
+- **Editors** start edits and publish them.
+- **Contributors** see **Contributor · Propose only** in the top bar. Their drafts are *proposals* that an editor reviews and publishes; the dashboard says "proposal" where editors see "draft" or "edit".
+- **Staff editors and admins** can also edit, take over and discard anyone's draft.
+
+## Top of the dashboard
+
+- Top right: **Daily AI budget $used / $limit** (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials).
+- **Browse & Ask** card: opens a private chat to explore the live site and ask Halley questions "without starting a draft". Nothing is changed.
+- **Start a new website edit** (contributors: **Propose a website change**): type a title, click **New edit** (contributors: **New proposal**). The button is greyed out until you type a title.
+
+Two more cards appear only when relevant:
+
+- **Waiting for your website to update**: a publish was saved but Halley has not yet confirmed it on the live site. "Your changes are saved. Halley is confirming they appear on your live website." It shows **Checking automatically** / **Checking now…** and disappears when confirmed. **Check again** forces a check; **View details** opens the edit; **Technical details** shows an **Update ID**, any error, **Retry** and **View on GitHub**.
+- **Email requests · <address>**: only when an admin has switched email requests on (see below).
+
+## Filter box and the three tabs
+
+The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
+
+### Active Drafts (contributors: Your Proposals)
+
+- **Proposals to Review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
+- **Your Active Drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**.
+- **Team Drafts (Read-only)** (not for contributors): teammates' drafts. **View read-only →** to look, **Copy to my drafts** to get your own copy.
+
+| Status badge | Meaning |
+|---|---|
+| **Editing** (contributors: **Draft**) | Open and ready. |
+| **Starting…** | Preview is being prepared. |
+| **Sleeping** | Paused; nothing lost. Opening wakes it. |
+| **Start failed** | Preview could not start; open the draft to retry. |
+| **Pending review** / **Changes requested** | Proposal waiting for an editor / sent back to its author. |
+| **Publishing…** | Publish in progress. |
+| **Needs attention** | A publish stopped part-way; open it to see why. |
+| **Merged (deploy pending)** / **Merged (deploy check needed)** | Saved; waiting for confirmation on the live site. |
+| **Published** | Live. |
+
+### Browse & Ask
+
+**Your Private Chats**: "Only visible to you · Auto-expires after 30 days of inactivity". Not even admins can see them.
+
+- **Open** reopens a chat; **Delete** removes it.
+- **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved."
+- In its last 10 days a chat shows **Expiring soon · Nd left** and **Open to reset 30-day timer**; opening it restarts the 30 days.
+- A chat you never typed in is not listed and is removed after about 30 minutes.
+
+### Published History
+
+"Live updates made in Halley and outside Halley." Tags: **Updated outside Halley**, **Continued**, **Undo**, **Undone by <name>**.
+
+- **View archive** opens a published edit. It shows **Before** / **After** screenshots, with **Browse this version**, **Continue editing** (mobile: **Continue**), **Undo publication** and **Review notes · N** if there were any. Older edits may say **"No before/after screenshots for this edit"** but can still be browsed.
+- **Edit again** starts a new draft from the current live site, named "Continued: <title>", carrying a summary of the earlier conversation.
+- **Undo** (**Put it back** on an undo) asks for a **Reason for undoing (required)**; **Review & undo** opens a draft that reverses the update for you to check and publish. When undo is unavailable a short grey reason replaces the button.
+
+## Rename, copy, discard
+
+- **Rename**: inside the draft, click its title in the top bar (tooltip **Rename thread**); Enter saves, Escape cancels. Read-only drafts cannot be renamed.
+- **Make a copy** (draft card, or **Make a copy…** in the draft's **More draft actions** menu): choose a **New draft name**. It "Copies all page edits, images, and chat summary" and "Leaves the original draft and live site unchanged."
+- **Discard** (bin icon, **Discard draft** / **Discard proposal**): "This permanently removes this unpublished draft and its workspace. Your live site is not affected." It cannot be undone. You can discard your own drafts; staff editors and admins can discard anyone's. While publishing: **"Cannot delete a draft while publishing is in progress."**
+- There is no manual "archive": published edits are kept automatically under Published History.
+- **Withdraw to edit** (on a contributor's submitted proposal) takes it out of review so it can be changed.
+
+## Teammates' drafts and handing off
+
+- Editors see everyone's unfinished drafts read-only; contributors see only their own plus published edits.
+- To build on someone's draft: **Copy to my drafts** (inside the draft: **Duplicate into my edit**).
+- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner can still edit.
+- A draft title is a normal link; copy it to share. The other person must be signed in and allowed to see it.
+
+## Sleeping, limits and clean-up
+
+- A draft untouched for about 20 minutes goes to **Sleeping**. Changes and chat are kept; opening it shows **Waking up your draft…** briefly.
+- Only a limited number of drafts (5 by default, team-wide) are awake at once. When another needs to start, the longest-idle one is put to sleep. Drafts that are publishing are not put to sleep.
+- Files of unfinished drafts and published edits are kept 420 days. After that: **"Workspace expired after 420 days; conversation history is still available."** **Continue editing** and **Undo publication** still work.
+- Browse & Ask chats are deleted after 30 days idle.
+
+## Email requests (when switched on)
+
+Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
+
+- **N waiting** / **Emails waiting for review**: click **Open** (or **N new emails · Review** inside the draft) for **Review new emails**. Tick the emails Halley should act on and click **Add N emails**; unticked ones are dismissed (**Dismiss all** when none are ticked). Senders are labelled **Staff**, **Editor**, **Outsider**, **Outsider · not verified** or **Failed verification**. If the draft is already live, adding "starts a follow-up draft from the live site".
+- **My other email addresses**: **Add address** for another address you write from; Halley emails a confirmation link. If an admin added one, you see **Confirm address** and **Yes, this is my address** / **No**.
+- **Held mail (N)** (staff editors and admins): mail from unknown or unverified senders. **Claim** it to start a draft, or **Dismiss**.
+
+## Account menu
+
+Your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed); **Sign out**.
+
+## Installing the app and updates
+
+- An **Install Halley** card ("One-tap full-screen editor") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
+- On iPhone/iPad Safari, **Install** shows the steps: tap **Share**, then **Add to Home Screen**.
+- **New version of Halley available**: click **Reload** to update, or ✕ to do it later. It never reloads by itself.
+
+## Common questions
+
+**Where did my draft go?** Clear the filter box and check **Active Drafts**; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
+
+**It says Sleeping. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it.
+
+**Why can't I change a teammate's draft?** Team drafts are read-only unless you are a staff editor or admin. Use **Copy to my drafts** or ask a staff editor to **Take over**.
+
+**Why don't I see Admin or other people's drafts?** **Admin** is for admins only; contributors see only their own proposals and published edits.
+
+**My Browse & Ask chat vanished.** Chats expire after 30 idle days, and empty ones after about 30 minutes.
+
+**What is "Waiting for your website to update"?** The publish was saved and Halley is confirming it on the live site. It clears by itself; try **Check again** if it lingers.
+
+**I replied to Halley's email and nothing happened.** Only the first email in a thread starts a draft. Later ones wait under **Emails waiting for review** until an editor adds them; email never publishes.
+
+**Can I undo a published change?** Yes: **Published History** → **Undo**, give a reason, review, then publish.
+
+## Technical notes (only for users who ask)
+
+- Sign-in is a 14-day cookie; the allow list is re-checked on every request.
+- Server defaults: 20-minute idle sleep, 5 awake workspaces, 420-day retention, 30-day Browse & Ask retention, 30-minute empty-chat clean-up. Installed dependencies are removed from sleeping and published workspaces after 7 days.
+- "Edit again" starts from the current live branch; "Make a copy" branches from the draft's current state.
+- "Merged" means merged on GitHub with the site deploy not yet verified.
