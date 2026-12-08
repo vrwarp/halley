@@ -77,7 +77,7 @@ import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr, writeFileAtomic } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
 import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
-import { APP_HELP_ROLE_LINE, APP_HELP_TOOL_NAME, buildAppHelpToolDescription, renderHelpResult } from './app-help-skill.js';
+import { APP_HELP_ROLE_LINE, APP_HELP_TOOL_NAME, buildAppHelpToolDescription, buildHelpToolOutput } from './app-help-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
@@ -2092,7 +2092,7 @@ export class HalleyPiRuntime {
       parameters: obj({
         topic: str({ description: 'Topic id from the list in this tool\'s description' }),
       }),
-      execute: async (args) => ({ output: [{ type: 'text', text: renderHelpResult(String(args.topic ?? '')).text }] }),
+      execute: async (args) => ({ output: buildHelpToolOutput(String(args.topic ?? '')) }),
     });
 
     const editToolDef = createEditTool();

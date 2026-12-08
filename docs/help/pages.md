@@ -18,6 +18,10 @@ sources:
 
 # Creating pages and page visibility
 
+![The "Create a new page" window with More options open](images/new-page.jpg)
+
+![The page visibility choices, opened from the eye icon beside the page address above the preview](images/page-visibility.jpg)
+
 Everything here happens inside a draft. A new page, a visibility change or a new page address only reaches the live website when the draft is published.
 
 ## Where to start a new page

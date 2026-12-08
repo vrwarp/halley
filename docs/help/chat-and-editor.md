@@ -19,6 +19,10 @@ sources:
 
 # The editor screen and chatting with Halley
 
+![The editor on a computer: chat on the left, live preview on the right, draft buttons along the top](images/editor-overview.jpg)
+
+![The "More draft actions" menu (the three dots beside Publish) open](images/draft-actions-menu.jpg)
+
 ## Layout
 
 On a computer the screen has a **top bar**, the **chat** on the left, and the **preview** of your draft website on the right with its own small bar. On a phone the preview fills the screen and the chat opens from a floating round button (see "On a phone"). Nothing here changes the live website until the draft is published.

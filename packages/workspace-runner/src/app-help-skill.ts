@@ -1,4 +1,7 @@
 import { HELP_DOCS, type HelpDoc } from './help-docs.generated.js';
+import { HELP_IMAGE_MIME, HELP_IMAGES } from './help-images.generated.js';
+
+export type HelpOutputBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 export const APP_HELP_SKILL_NAME = 'halley-app-help';
 export const APP_HELP_TOOL_NAME = 'halley_help';
@@ -8,7 +11,7 @@ export const APP_HELP_TOOL_NAME = 'halley_help';
  * something cannot be edited). Unlike the Google and email skills, nothing in the conversation
  * text reliably marks a question about the app, so the agent loads it itself by calling
  * `halley_help` with a topic. Normal editing turns pay only for the tool description and one
- * role-prompt line. The documents are written in docs/help/*.md and compiled by
+ * role-prompt line. The documents and their screenshots live in docs/help and are compiled by
  * scripts/build-help-docs.mjs.
  */
 export function buildAppHelpToolDescription(docs: readonly HelpDoc[] = HELP_DOCS): string {
@@ -48,7 +51,32 @@ export function renderHelpResult(
     text:
       `# Skill: Halley app help (\`${APP_HELP_SKILL_NAME}\`) — ${doc.title}\n\n` +
       'This describes the Halley app for you. Answer the user\'s question from it in your usual short, plain style; do not paste it. ' +
-      'Text in **bold** is the exact wording on screen.\n\n' +
+      'Text in **bold** is the exact wording on screen.' +
+      (doc.images.length > 0
+        ? ' The screenshots after this text show the app with a sample website, so the user\'s own pages, titles and counts will differ; use them to describe where things are on screen.'
+        : '') +
+      '\n\n' +
       doc.body,
   };
+}
+
+/**
+ * What `halley_help` returns to the model: the document, then each of its screenshots as a
+ * labelled image block (every model Halley offers accepts images).
+ */
+export function buildHelpToolOutput(
+  topic: string,
+  docs: readonly HelpDoc[] = HELP_DOCS,
+  images: Readonly<Record<string, string>> = HELP_IMAGES,
+): HelpOutputBlock[] {
+  const result = renderHelpResult(topic, docs);
+  const output: HelpOutputBlock[] = [{ type: 'text', text: result.text }];
+  const doc = result.found ? findHelpDoc(topic, docs) : undefined;
+  doc?.images.forEach((img, i) => {
+    const data = images[img.file];
+    if (!data) return;
+    output.push({ type: 'text', text: `Screenshot ${i + 1}: ${img.caption}` });
+    output.push({ type: 'image', data, mimeType: HELP_IMAGE_MIME });
+  });
+  return output;
 }

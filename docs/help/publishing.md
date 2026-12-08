@@ -19,6 +19,10 @@ sources:
 
 # Publishing, site checks and going live
 
+![The Publish window before publishing: update title, what changed, and Publish to Live Site](images/publish-review.jpg)
+
+![The Publish window while publishing, showing the five steps](images/publish-progress.jpg)
+
 Nothing you change in Halley is visible to visitors until it is published. Until then it is a draft that only shows in the preview.
 
 ## The Publish button

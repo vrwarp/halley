@@ -19,6 +19,8 @@ sources:
 
 # The dashboard, drafts and your account
 
+![The dashboard: Browse & Ask and new edit at the top, then the filter box, tabs and draft cards](images/dashboard.jpg)
+
 ## Signing in
 
 - The only way in is **Continue with Google**. Only people whose email address (or email domain) an admin has allowed can sign in.
