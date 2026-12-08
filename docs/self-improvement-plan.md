@@ -1,0 +1,290 @@
+# Halley self-improvement: revised plan
+
+Status: design, nothing built. This revision folds in the gaps found by walking 18 user journeys
+and six persona interviews, and the decision that the canary never publishes.
+
+How to read it:
+
+- **Decided** items were settled in discussion.
+- **New** items are proposed in this revision to close a gap. They need a yes or no.
+- **Open** items are listed at the end.
+
+Terms: the **canary** is the second workspaces container. Users see it as the **improved
+version**; production is the **normal version**. The **developer** is the AI agent that changes
+Halley's own code.
+
+## 1. Goal
+
+A signed-in user reports a problem or asks for a feature. The developer changes Halley, the user
+tries the change on the improved version (minutes for a simple fix, about an hour for a feature),
+and a pull request waits for the maintainer. Success is measured by whether users can make
+tangible improvements.
+
+Context that shapes every trade-off: a small church, high trust between users, few technical
+people, and a website that must be right on Sunday.
+
+## 2. Containers
+
+| Container | Image | Runs | Secrets |
+|---|---|---|---|
+| Control plane | existing | Gateway, database, GitHub, model proxy, publishing | All |
+| Workspaces (normal) | existing | Production supervisor and runners | None |
+| Canary workspaces (improved) | same as workspaces | Supervisor and runners from the developer's latest build | None |
+| Developer | new, with toolchain and Chromium | The developer agent, builds, tests | None |
+
+Decided:
+
+- The control plane is never changed live. The developer can read it and open PRs against it.
+- The developer cannot change the Pi package versions, or its own code, prompts and rules, live.
+- The developer hands builds to the canary through a shared volume. The canary keeps the last
+  good build and the image's own code as fallbacks.
+
+New:
+
+- If a new canary build fails its health check, the canary returns to the last good build by
+  itself. No person is needed.
+- Memory limits for both new containers are set in the compose file, and the developer has
+  configurable working hours so it does not build while the office is editing.
+
+## 3. Normal and improved versions
+
+Decided:
+
+- Normal is the default for everyone.
+- A reporter is invited to the improved version when their change is ready. Anyone can opt in.
+- People who switch stay switched, including after their fix is released.
+- The improved version always runs head of `main` plus every outstanding developer PR.
+- Moving a draft to the improved version carries its whole conversation. Moving it back carries
+  the files and a handoff note written by the control plane; the old thread stays readable.
+
+New:
+
+- **The side belongs to the draft.** A person's setting only decides where their new drafts start
+  and which screen they land on. This settles review across versions (section 5).
+- **The improved UI lives at its own address** (for example `/next/`), not as a per-user swap of
+  the same page. A draft's link says which side it is on. Needs a check of the service worker.
+- **A way back exists and is in the account menu.** It changes where new drafts start. Existing
+  improved drafts stay where they are unless the person moves each one.
+- **The invitation says what accepting means:** you get every change people have asked for, not
+  only yours; it reloads the screen; you can go back. It offers "Not now", never interrupts
+  typing, and is shown inside Halley. The email only says to open Halley; it carries no
+  action link.
+
+## 4. Life of a report
+
+1. **Filed** from the account menu, the error screen, or by the site agent after asking the user.
+   New: an editor can file on behalf of someone who does not sign in, attaching the email log
+   entry.
+2. **Triage (new).** Before any code is written the developer answers one of:
+   - a problem with the site's content, handed to the site agent
+   - a duplicate, joined to the existing report
+   - cannot reproduce, with a question to the reporter
+   - needs the control plane
+   - contradicts a change that is already live
+   - ready to work on
+3. **Work.** One job at a time. Bugs go ahead of queued features and do not interrupt work in
+   progress.
+4. **Live on the improved version** as soon as the instant rules pass and it builds.
+5. **Background checks:** full test suite, reviewer, move drill. On failure the developer gets
+   two repair attempts, then the change is withdrawn.
+6. **Pull request,** opened as a draft and marked ready when the checks pass.
+7. **Released** when the maintainer merges and production is updated.
+
+New, on honesty and absence:
+
+- The developer may say "I could not reproduce this" or "this needs the maintainer".
+- A control plane fix says, in plain words: this will not be fixed today, here is what to do
+  meanwhile, and the admin has been told. The admin gets an email.
+- Reporters are often gone for days. The thread waits, a question can be answered from a link in
+  the email without opening a draft, and an unanswered question times out with the developer's
+  best guess clearly labelled.
+- Contradicting requests are not both built. The developer asks the editors to choose.
+- User-facing wording avoids "budget", "withdrawn" and "failed checks". A paused job says "We
+  will pick this up tomorrow morning".
+
+## 5. Publishing and review
+
+Decided in this revision: **the canary never publishes. Publish is always handed to production.**
+
+How it works:
+
+1. The user presses Publish in an improved draft.
+2. The canary pushes the draft's latest checkpoint to the control plane's mirror. Workspaces may
+   already push `halley/*` branches there.
+3. The normal workspaces container checks out that exact commit and runs the site checks. The
+   supervisor already has a verify sandbox for running checks on a copy.
+4. On a pass, the existing publish flow continues from the control plane: push to GitHub, PR, CI,
+   merge, deploy tracking.
+5. On a failure, the errors go back to the draft's own agent to fix, as today.
+
+Consequences:
+
+- No canary code decides whether a page is fit for the live site. Site checks on the canary are
+  advisory.
+- The draft stays on the improved version; only the commit travels.
+- Publishing from an improved draft is slower by one checkout and one check run.
+- Review needs nothing from the reviewer. An editor on the normal version reviews and publishes a
+  volunteer's improved draft without switching. Only editing someone else's improved draft opens
+  it in the improved UI.
+
+## 6. Keeping work safe
+
+A lost conversation is a disaster; the improved version being unavailable is not.
+
+New:
+
+- **Branch backup.** Every checkpoint on either side is pushed to the control plane's mirror, not
+  only at publish. A draft's files are then never stuck on a dead container. This is also what
+  makes section 5 work.
+- **Conversation capture.** The control plane saves the transcript at the end of each agent turn
+  and keeps the last few (decided earlier; restated because it is now the only source of
+  conversation text outside the store).
+- **Snapshots** of the conversation store before a new canary build first opens a draft
+  (decided), with a restore screen for admins and a retention rule (new).
+- **When the improved version is down,** the user sees: "Your page is safe. Continue it on the
+  normal version?" Production clones the backed-up branch and starts from the handoff note. The
+  user does this alone; no admin is needed. When the improved version returns, the original
+  draft and conversation are still there.
+
+Sources for the handoff note, in order (decided): latest capture, read-only export from the
+store, salvage of fragments by the escalation model, git history.
+
+Guardrails (decided): no Pi version changes by the developer; the canary freezes if Pi versions
+differ from production; conversation formats change additively only; a move drill runs on each
+canary build.
+
+## 7. Rules and gates
+
+Instant rules, before anything goes live. A change is blocked from the improved version if it
+touches:
+
+- control plane source
+- Pi package versions
+- the developer's own code, prompts or rules, or the definition of these rules (new)
+- CI configuration (new)
+
+New, a slow lane: changes to dependencies, the lockfile or existing tests go live only after the
+reviewer and the full suite pass. Everything else goes live first and is checked after.
+
+New, combinations: a new combined build is smoke-tested before it replaces the running canary,
+so an interaction between two fixes cannot reach users untested.
+
+Each PR must show (new):
+
+- a test that fails without the change and passes with it, run by the pipeline
+- the reported problem restated in plain words
+- every modified or deleted test, listed at the top
+- the reviewer's concerns in full
+
+## 8. What people can see and control
+
+New:
+
+- **"What changed" list.** Everyone on the improved version sees changes since their last visit:
+  what, who asked, when.
+- **Turning a change off happens from that list, per change.** Any user may do it (decided). It
+  is logged with their name, and an editor or admin can put it back. The prompt to the reporter
+  becomes "Is your problem fixed? Yes / Not quite".
+- **Editors can pause the developer and turn changes off;** admins can also restart the canary,
+  roll it back, and move everyone to the normal version.
+- **"Pause improvements until" a date,** for weeks when nothing should change.
+- **Email to admins** for a frozen canary, an outage, a withdrawn change and a reached cap.
+  Email to reporters before a change they use is removed, with the reason. This depends on
+  outbound email being configured.
+- **A "being reworked" state.** The maintainer can ask for changes without the feature leaving
+  the improved version.
+- Improved-only features carry a "trial, may change" label.
+
+## 9. Privacy
+
+Drafts contain prayer requests, memorial notices and children's names. New rules:
+
+- The report and its attachments stay on the church's own Halley. The developer reads them; they
+  are never posted anywhere.
+- The reporter sees what will be attached and can untick the screen capture.
+- PR text is written from a template and refers to a report number, never a person.
+- Before a branch is pushed to GitHub, a scan blocks it if the diff or PR text contains text from
+  the report, the draft or the session. Test data must be invented.
+- The reviewer checks the same thing.
+
+## 10. Cost and resources
+
+Decided: one daily cap for the developer across all users; no per-report limit; iterate later.
+Developer on `opencode-go/glm-5.3`, reviewer on the escalation model, no training models.
+
+New:
+
+- The admin screen shows spend per report and per person, and a monthly total.
+- A setting limits how much of the shared subscription window the developer may use, so it
+  cannot lock editors out.
+- Builds and snapshots are cleaned up on a schedule.
+
+## 11. Maintainer workflow
+
+- **Compatibility (decided):** the canary takes a new build only if nothing between the deployed
+  commit and head touches control plane source, the protocol number is unchanged and Pi versions
+  match. Otherwise it stays on its current build.
+- **New:** updating production becomes one command with a backup first, since the freeze makes
+  the update routine everyone's dependency.
+- **New:** a review page listing outstanding PRs in suggested merge order, with size, paths, age,
+  and whether anyone turned the change off; chained PRs can be merged as one.
+- **New:** a weekly digest of what is live and unreviewed.
+
+## 12. Other installs
+
+Decided: supported from the start. New proposal, two levels:
+
+- **Reports only.** No extra containers. Reports go to that church's admin, who may forward a
+  summary upstream.
+- **Full.** The four-container setup above.
+
+## 13. Gap to resolution
+
+| Gap | Resolution |
+|---|---|
+| Private details reaching GitHub | Section 9 |
+| Canary code in the path to the live site | Section 5 |
+| Draft stuck when the canary is down | Branch backup, self-service continue (section 6) |
+| Review across versions | Side belongs to the draft; review needs no switch (sections 3, 5) |
+| Misleading invitation | Section 3 |
+| "It's worse" aimed at the wrong thing | Per-change off switch (section 8) |
+| Unannounced changes and withdrawals | "What changed" list, emails (section 8) |
+| Admin only told by banner | Emails (section 8) |
+| Developer starving editors | Subscription share, working hours (sections 2, 10) |
+| Opposite requests | Triage asks editors to choose (section 4) |
+| Email senders cannot report | Editors file on their behalf (section 4) |
+| "Next update" says nothing | Plain message plus admin email (section 4) |
+| No pause | Section 8 |
+| No restore screen | Section 6 |
+| Maintainer review load | Section 11 |
+| Rejecting a feature in use | "Being reworked" state, trial label (section 8) |
+| Two fixes break together | Combined smoke test (section 7) |
+
+## 14. Open decisions
+
+1. The daily cap's starting value, and whether part of it is kept for bugs.
+2. Whether features need an editor's yes before going live. Four personas asked for this; the
+   current decision is no.
+3. Whether outstanding changes get a limit by count or age. The current decision is no.
+4. Where another church's fixes go: its own copy of the repo, or upstream.
+5. Whether dependency changes may go live at all, or only through the slow lane as proposed.
+6. Host capacity for two more containers.
+
+## 15. Build order
+
+1. Groundwork in today's code: branch backup at every checkpoint, transcript capture per turn,
+   site checks by commit on production, descriptive checkpoint messages.
+2. Developer container, report filing, triage, instant rules, privacy scan, pull requests.
+3. Canary workspaces, build handoff, compatibility rule, automatic return to the last good
+   build, snapshots.
+4. Draft moves in both directions, the improved UI address, publish handed to production.
+5. Background checks, repair turns, reviewer, "what changed", off switches, pause, emails.
+6. Maintainer review page, one-command update, the reports-only level for other installs.
+
+## 16. To verify in the code
+
+- That the service worker copes with a second UI bundle at its own address.
+- That the verify sandbox can check an arbitrary commit from the mirror.
+- What a Pi run does when it was mid-flight under a newer build and an older one opens it.
+- How much the mirror grows with a push per checkpoint, and how backed-up branches are pruned.
+- Measured memory and disk for the developer during a full build and test run.
