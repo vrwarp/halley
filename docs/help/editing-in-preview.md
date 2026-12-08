@@ -80,7 +80,7 @@ Two small tags can appear next to the label:
 
 **Style** opens a panel with whichever of these apply to the selected piece:
 
-- **Font**, text size (**−** and **+**, or pick from the **Text size** list) and **Color** swatches. Only the choices set up for this site are offered; **Default** means "use the site's normal look". A swatch that would be hard to read is marked **Low contrast**.
+- **Font**, text size (**−** and **+**, or pick from the **Text size** list) and **Color** swatches. Only the choices set up for this site are offered; **Default** means "use the site's normal look". A swatch that would be hard to read is marked **Low contrast**. A text size you choose applies at every screen width, phones included; it replaces any separate phone or computer sizes the text had.
 - **Align** (left, center, right) and **Spacing** (**Tight**, **Auto**, **Wide**).
 - **Reset** removes the font, size and colour choices you made.
 
@@ -170,7 +170,7 @@ Colour swatches and font choices are never greyed out: a choice is either offere
 
 ### Refused or lost while saving
 
-- **Halley is updating files — you can still ask about this** / **Halley is editing this page…**: Halley is working, so direct editing is paused and an unfinished text edit is discarded. Wait until Halley finishes, then redo it.
+- **Halley is updating files — you can still ask about this** / **Halley is editing this page…**: Halley is changing the site's files at that moment, so direct editing is paused and an unfinished text edit is discarded. Try again a moment later. Direct edits made while Halley is only thinking or writing its reply are saved normally.
 - **This text changed on disk — refreshing…**, **File changed on disk since you started editing. Please re-click to refresh.**, **File changed on disk since you selected this element. Please re-click to refresh.**, **File changed on disk and the element is no longer unique. Please re-click to refresh.**: the page changed underneath you (usually Halley or another edit). Your change was not saved; click the piece again and repeat it.
 - **Edit would produce an Astro file that does not compile**, **Edit would produce an unparseable Astro file: …**, **Edit changed the page structure unexpectedly; refusing to save**, **Edit changed the page structure around the element; refusing to save**, **Edit would leave an element unclosed; refusing to save**: the editor checked the result, found it would break the page, and put things back. Ask Halley to make the change.
 - **The <…> element's boundaries are ambiguous in the source — Ask Halley to edit it.**: the editor can't tell where this piece starts and ends.
