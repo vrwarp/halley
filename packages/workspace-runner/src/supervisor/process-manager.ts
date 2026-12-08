@@ -296,6 +296,7 @@ export function createProcessManager(ctx: SupervisorContext) {
       warmHit: params.isWarmStandby || undefined,
     });
 
+    const spawnedModelConfig = ctx.getModelConfig();
     const child = getProcessRunner().spawn(process.execPath, [runnerEntry], {
       cwd: params.workspaceDir,
       detached: true,
@@ -318,8 +319,11 @@ export function createProcessManager(ctx: SupervisorContext) {
         HALLEY_SUPERVISOR_URL: ctx.supervisorSelfUrl,
         ...(ctx.activeHostSecret ? { WORKSPACE_HOST_SECRET: ctx.activeHostSecret } : {}),
         WORKSPACE_TOKEN: params.workspaceToken,
-        HALLEY_MODEL_ID: opts.modelId,
-        HALLEY_THINKING_LEVEL: opts.thinkingLevel,
+        HALLEY_MODEL_PROVIDER: spawnedModelConfig.modelProvider,
+        HALLEY_MODEL_ID: spawnedModelConfig.modelId,
+        HALLEY_CONFLICT_MODEL: spawnedModelConfig.conflictModelId,
+        HALLEY_ESCALATION_MODEL: spawnedModelConfig.escalationModelId,
+        HALLEY_THINKING_LEVEL: spawnedModelConfig.thinkingLevel,
         HALLEY_PERSONA: params.persona,
         HALLEY_GIT_BOT_NAME: opts.gitBotName,
         HALLEY_GIT_BOT_EMAIL: opts.gitBotEmail,
@@ -341,6 +345,8 @@ export function createProcessManager(ctx: SupervisorContext) {
       workspaceToken: params.workspaceToken,
       lastActiveAt: clock.now(),
       isWarmStandby: params.isWarmStandby,
+      booted: false,
+      appliedConfigVersion: spawnedModelConfig.configVersion,
     };
     activeSessions.set(params.sessionId, managed);
 
@@ -428,6 +434,11 @@ export function createProcessManager(ctx: SupervisorContext) {
             lastAstroLogs = health.astroLogs;
           }
           if (health.astroReady) {
+            managed.booted = true;
+            const latestCfg = ctx.getModelConfig();
+            if (latestCfg.configVersion > (managed.appliedConfigVersion ?? 0)) {
+              await ctx.pushModelConfigToRunner(managed, latestCfg);
+            }
             if (params.phasesMs) {
               params.phasesMs.runnerSpawn = Date.now() - spawnT0;
               for (const [k, v] of Object.entries(health.bootTimings ?? {})) params.phasesMs[`runner.${k}`] = v;

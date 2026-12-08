@@ -44,17 +44,56 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.all('/internal/git/repo.git/*', internalGitHandler);
   app.all('/internal/git/repo.git', internalGitHandler);
 
-  // LLM Proxy (authenticated via WORKSPACE_TOKEN, no user cookie)
-  const llmProxy = createLlmProxyHandler(
-    config,
-    db,
-    (userId, sessionId) => {
-      const spend = db.getSpendStatus(userId);
-      broadcastToSession(sessionId, { type: 'spend_status', ...spend });
+  // LLM Proxies (authenticated via WORKSPACE_TOKEN, no user cookie)
+  const onSpendUpdated = (userId: string, sessionId: string) => {
+    const spend = db.getSpendStatus(userId);
+    broadcastToSession(sessionId, { type: 'spend_status', ...spend });
+  };
+  const anthropicProxy = createLlmProxyHandler(config, db, onSpendUpdated, {
+    clock,
+    fetch: deps.fetch,
+    target: 'anthropic',
+    modelConfigStore: ctx.modelConfigStore,
+    modelCatalog: ctx.modelCatalog,
+  });
+  const opencodeGoProxy = createLlmProxyHandler(config, db, onSpendUpdated, {
+    clock,
+    fetch: deps.fetch,
+    target: 'opencode-go',
+    modelConfigStore: ctx.modelConfigStore,
+    modelCatalog: ctx.modelCatalog,
+  });
+  app.all('/internal/llm/anthropic/*', anthropicProxy);
+  app.all('/internal/llm/opencode-go/*', opencodeGoProxy);
+
+  // Vision-filtered model catalog for workspace-runner (accepts WORKSPACE_TOKEN, HKDF host token, or WORKSPACE_HOST_SECRET)
+  const catalogHostToken = deriveInternalHostToken(config.sessionSecret);
+  app.get('/internal/llm/catalog', async (c) => {
+    const rawToken = extractBearerToken(c.req.header('authorization')) || c.req.header('x-api-key') || '';
+    if (!rawToken) return c.json({ error: 'Missing token' }, 401);
+    const isHostToken =
+      safeEqualToken(rawToken, catalogHostToken) ||
+      (Boolean(config.workspaceHostSecret) && safeEqualToken(rawToken, config.workspaceHostSecret));
+    if (!isHostToken && !db.resolveSessionByWorkspaceToken(rawToken)) {
+      return c.json({ error: 'Invalid token' }, 401);
+    }
+    const force = c.req.query('refresh') === 'true';
+    const goState = await ctx.modelCatalog.ensureGoCatalogFresh({ force });
+    return c.json({
+      anthropic: ctx.modelCatalog.getAnthropicModels(),
+      'opencode-go': goState.models,
+      goCatalogSource: goState.catalogSource,
+      goFetchedAt: goState.fetchedAt,
+    });
+  });
+
+  const llmProxy = {
+    inFlightStreams: () => anthropicProxy.inFlightStreams() + opencodeGoProxy.inFlightStreams(),
+    drain: () => {
+      anthropicProxy.drain();
+      opencodeGoProxy.drain();
     },
-    { clock, fetch: deps.fetch },
-  );
-  app.all('/internal/llm/anthropic/*', llmProxy);
+  };
 
   // Shared Headless Chromium Screenshot Service (authenticated via WORKSPACE_TOKEN)
   app.post('/internal/screenshot', async (c) => {

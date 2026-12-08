@@ -35,8 +35,6 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     REPO_ROOT,
     BASE_BRANCH,
     CONTROL_PLANE_INTERNAL_URL,
-    MODEL_ID,
-    THINKING_LEVEL,
     gitIdentity,
     saveMetaLogged,
     changesOrEmpty,
@@ -52,6 +50,35 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     persistMergeReviewState,
     reconcileAstroAfterTreeChange,
   } = ctx;
+
+  const resolveConflictCallerModel = async () => {
+    const { parseModelRef } = await import('@halley/shared');
+    const raw = ctx.CONFLICT_MODEL || ctx.MODEL_ID;
+    const ref = parseModelRef(raw, ctx.MODEL_PROVIDER);
+    const modelId =
+      ref.provider === 'anthropic'
+        ? ctx.piRuntime?.resolveModelAlias(ref.modelId) || ref.modelId
+        : ref.modelId;
+    return {
+      provider: ref.provider,
+      modelId,
+      completePrompt: ctx.piRuntime?.completePrompt?.bind(ctx.piRuntime),
+    };
+  };
+
+  const resolveEscalationRef = async (
+    bodyProvider?: import('@halley/shared').LlmProvider,
+    bodyModelId?: string,
+  ) => {
+    const { DEFAULT_ESCALATION_MODEL_ID, parseModelRef } = await import('@halley/shared');
+    const raw = bodyModelId || ctx.ESCALATION_MODEL || DEFAULT_ESCALATION_MODEL_ID;
+    const ref = parseModelRef(raw, bodyProvider ?? ctx.MODEL_PROVIDER);
+    const modelId =
+      ref.provider === 'anthropic'
+        ? ctx.piRuntime?.resolveModelAlias(ref.modelId) || ref.modelId
+        : ref.modelId;
+    return { provider: ref.provider, modelId };
+  };
   const runPostSyncTasks = async (upstreamSummary: string, newSha: string, prevSha: string) => {
     ctx.editUndoStack.clear();
     ctx.prevBaseSha = prevSha;
@@ -239,12 +266,15 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
             }),
           );
         } else {
+          const conflictModel = await resolveConflictCallerModel();
           const res = await resolvePackWithLlm(REPO_ROOT, pack, {
             controlPlaneInternalUrl: CONTROL_PLANE_INTERNAL_URL,
             workspaceToken: ctx.workspaceToken,
-            modelId: ctx.piRuntime?.getResolvedModelId() || MODEL_ID,
-            thinkingLevel: THINKING_LEVEL,
+            provider: conflictModel.provider,
+            modelId: conflictModel.modelId,
+            thinkingLevel: ctx.THINKING_LEVEL,
             purpose: 'conflict',
+            completePrompt: conflictModel.completePrompt,
           });
           firstPassUsageUsd += res.usageUsd;
           records.push(res.record);
@@ -345,15 +375,18 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
               400,
             );
           }
+          const conflictModel = await resolveConflictCallerModel();
           const res = await resolvePackWithLlm(
             REPO_ROOT,
             pack,
             {
               controlPlaneInternalUrl: CONTROL_PLANE_INTERNAL_URL,
               workspaceToken: ctx.workspaceToken,
-              modelId: ctx.piRuntime?.getResolvedModelId() || MODEL_ID,
-              thinkingLevel: THINKING_LEVEL,
+              provider: conflictModel.provider,
+              modelId: conflictModel.modelId,
+              thinkingLevel: ctx.THINKING_LEVEL,
               purpose: 'conflict',
+              completePrompt: conflictModel.completePrompt,
             },
             { customInstruction: choice.customInstruction.trim() },
           );
@@ -506,6 +539,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       recordIds?: string[];
       userNote?: string;
       remainingBudgetUsd?: number;
+      escalationProvider?: import('@halley/shared').LlmProvider;
       escalationModelId?: string;
       hardCeilingUsd?: number;
     };
@@ -516,13 +550,17 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         if (pack) selectedPacks.push(pack);
       }
     }
-    const resolvedEscModel =
-      ctx.piRuntime?.resolveModelAlias(body.escalationModelId || 'opus-latest') || 'claude-opus-4-6';
+    const escRef = await resolveEscalationRef(body.escalationProvider, body.escalationModelId);
+    const catalogModel = ctx.piRuntime?.getCatalogModel?.(escRef);
     const estimate = await estimateEscalationCost({
       packs: selectedPacks,
       controlPlaneInternalUrl: CONTROL_PLANE_INTERNAL_URL,
       workspaceToken: ctx.workspaceToken,
-      escalationModelId: resolvedEscModel,
+      escalationProvider: escRef.provider,
+      escalationModelId: escRef.modelId,
+      modelRates: catalogModel
+        ? { input: catalogModel.cost.input, output: catalogModel.cost.output }
+        : undefined,
       hardCeilingUsd: body.hardCeilingUsd ?? 2,
       remainingBudgetUsd: body.remainingBudgetUsd ?? 10,
       firstPassUsageUsd: ctx.activeMergeState?.firstPassUsageUsd,
@@ -539,14 +577,14 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       const body = (await readJsonBodyOrEmpty(c)) as {
         recordIds?: string[];
         userNote?: string;
+        escalationProvider?: import('@halley/shared').LlmProvider;
         escalationModelId?: string;
-        escalationThinking?: 'off' | 'low' | 'medium' | 'high';
+        escalationThinking?: import('@halley/shared').ThinkingLevel;
         ceilingUsd?: number;
       };
-      const resolvedEscModel =
-        ctx.piRuntime?.resolveModelAlias(body.escalationModelId || 'opus-latest') || 'claude-opus-4-6';
+      const escRef = await resolveEscalationRef(body.escalationProvider, body.escalationModelId);
       const runId = randomUUID();
-      const ceilingUsd = Math.min(body.ceilingUsd ?? 2, 2);
+      const ceilingUsd = body.ceilingUsd ?? 2;
 
       const advRecords: ConflictResolutionRecordDto[] = [];
       let totalUsage = 0;
@@ -564,11 +602,13 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           {
             controlPlaneInternalUrl: CONTROL_PLANE_INTERNAL_URL,
             workspaceToken: ctx.workspaceToken,
-            modelId: resolvedEscModel,
+            provider: escRef.provider,
+            modelId: escRef.modelId,
             thinkingLevel: body.escalationThinking ?? 'medium',
             purpose: 'conflict-escalation',
             runId,
             runCeilingUsd: ceilingUsd,
+            completePrompt: ctx.piRuntime?.completePrompt?.bind(ctx.piRuntime),
           },
           {
             rejectedAttempt: rec.resolvedContent,
@@ -713,12 +753,15 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           if (det) {
             records.push(det);
           } else {
+            const conflictModel = await resolveConflictCallerModel();
             const res = await resolvePackWithLlm(REPO_ROOT, pack, {
               controlPlaneInternalUrl: CONTROL_PLANE_INTERNAL_URL,
               workspaceToken: ctx.workspaceToken,
-              modelId: ctx.piRuntime?.getResolvedModelId() || MODEL_ID,
-              thinkingLevel: THINKING_LEVEL,
+              provider: conflictModel.provider,
+              modelId: conflictModel.modelId,
+              thinkingLevel: ctx.THINKING_LEVEL,
               purpose: 'conflict',
+              completePrompt: conflictModel.completePrompt,
             });
             records.push(res.record);
           }

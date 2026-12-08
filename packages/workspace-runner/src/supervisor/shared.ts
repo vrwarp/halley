@@ -66,8 +66,12 @@ export interface SupervisorOptions {
   hostSecret?: string;
   repo: string;
   baseBranch: string;
+  modelProvider?: import('@halley/shared').LlmProvider;
   modelId: string;
+  conflictModelId?: string;
+  escalationModelId?: string;
   thinkingLevel: 'off' | 'low' | 'medium' | 'high';
+  escalationThinkingLevel?: 'off' | 'low' | 'medium' | 'high';
   gitBotName: string;
   gitBotEmail: string;
   warmPoolSize: number;
@@ -100,6 +104,10 @@ export interface ManagedSession {
   workspaceToken: string;
   lastActiveAt: number;
   isWarmStandby: boolean;
+  /** True once runner `/health` reported `astroReady` (middleware no longer returns 503). */
+  booted?: boolean;
+  /** Highest RuntimeModelConfigDto.configVersion applied to this runner. */
+  appliedConfigVersion?: number;
   /** Set by stopSessionProcess: an exit after this is expected, not a crash. */
   stopRequested?: boolean;
 }

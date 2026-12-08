@@ -127,7 +127,12 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
       readOnly?: boolean;
       browseOnly?: boolean;
       protectedSessionIds?: string[];
+      modelConfig?: import('@halley/shared').RuntimeModelConfigDto;
     };
+
+    if (body.modelConfig) {
+      ctx.adoptModelConfig(body.modelConfig);
+    }
 
     const protectedSet = new Set(body.protectedSessionIds ?? []);
 
@@ -170,6 +175,10 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
         }
       }
       if (activeSessions.get(sessionId) === existing && existing.proc.exitCode === null) {
+        const latestModelCfg = ctx.getModelConfig();
+        if (existing.booted && latestModelCfg.configVersion > (existing.appliedConfigVersion ?? 0)) {
+          await ctx.pushModelConfigToRunner(existing, latestModelCfg);
+        }
         existing.lastActiveAt = clock.now();
         return c.json({
           runnerPort: existing.runnerPort,
@@ -232,6 +241,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
               const needsSync = Boolean(
                 latestHead && reservedSlot.baseSha && latestHead !== reservedSlot.baseSha,
               );
+              const claimModelConfig = ctx.getModelConfig();
               const claimRes = await phase('claim', () =>
                 runnerFetch(`http://127.0.0.1:${managed.runnerPort}/internal/claim`, {
                   method: 'POST',
@@ -248,11 +258,16 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
                     mirrorPath: mirrorDir,
                     workspaceToken: body.workspaceToken || undefined,
                     hostSecret: ctx.activeHostSecret || undefined,
+                    modelConfig: claimModelConfig,
                   }),
                   signal: clock.timeoutSignal(60_000),
                 }),
               );
               if (claimRes.ok) {
+                managed.appliedConfigVersion = Math.max(
+                  managed.appliedConfigVersion ?? 0,
+                  claimModelConfig.configVersion,
+                );
                 const claimed = (await claimRes.json()) as {
                   baseSha?: string;
                   originalBase?: string;

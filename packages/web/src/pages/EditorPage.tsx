@@ -1,15 +1,16 @@
-import type {
-  ChatServerMessage,
-  EditProposalMetadata,
-  EditorSessionDto,
-  ElementContext,
-  MergeReviewStateDto,
-  PreviewMode,
-  PreviewRect,
-  PublishProgressPayload,
-  SiteChecksStateDto,
-  SpendStatusDto,
-  UserDto,
+import {
+  formatRunFailureMessage,
+  type ChatServerMessage,
+  type EditProposalMetadata,
+  type EditorSessionDto,
+  type ElementContext,
+  type MergeReviewStateDto,
+  type PreviewMode,
+  type PreviewRect,
+  type PublishProgressPayload,
+  type SiteChecksStateDto,
+  type SpendStatusDto,
+  type UserDto,
 } from '@halley/shared';
 import {
   Activity,
@@ -2688,7 +2689,8 @@ export function EditorPage({
             {live.runFailure && (
               <div className="flex items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
                 <div>
-                  <strong>Couldn&apos;t complete request:</strong> {live.runFailure.detail || live.runFailure.reason}
+                  <strong>Couldn&apos;t complete request:</strong>{' '}
+                  {formatRunFailureMessage(live.runFailure.detail || live.runFailure.reason)}
                 </div>
                 {canChat && !spend.capped && !live.busy && live.runFailure.reason !== 'nothing_to_answer' && (
                   <button

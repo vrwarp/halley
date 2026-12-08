@@ -1,10 +1,27 @@
-import crypto from 'node:crypto';
-import type { SpendPurpose } from '@halley/shared';
+import {
+  OPENCODE_GO_QUOTA_EXCEEDED_TEXT,
+  RUN_CEILING_REACHED_MARKER,
+  parseModelRef,
+  type LlmProvider,
+  type RuntimeModelConfigDto,
+  type SpendPurpose,
+} from '@halley/shared';
 import type { Context } from 'hono';
 import { realClock, timeoutSignal, type Clock, type FetchFn } from '../clock.js';
 import type { HalleyConfig } from '../config.js';
 import type { ControlPlaneDb } from '../db.js';
 import { ignore, logger } from '../log.js';
+import { ModelCatalogService, RuntimeModelConfigStore } from './model-catalog.js';
+import {
+  applyUsagePayload,
+  createUsageAccumulator,
+  isOpenCodeGoQuotaError,
+  isPlainObject,
+  prepareUpstreamJsonBody,
+  processSseChunk,
+  resolveEffectiveCostUsd,
+  validateProxyRoute,
+} from './opencode-proxy-usage.js';
 
 // Per-million-token pricing (USD) for Anthropic models, aligned with @earendil-works/pi-ai
 export const MODEL_RATES: Record<
@@ -52,8 +69,9 @@ export function computeCostUsd(
     cache_creation_input_tokens?: number;
     cache_read_input_tokens?: number;
   },
+  overrideRate?: { input: number; output: number; cacheWrite: number; cacheRead: number } | null,
 ): number {
-  const rate = getModelRate(model);
+  const rate = overrideRate ?? getModelRate(model);
   const inp = (usage.input_tokens ?? 0) / 1_000_000;
   const out = (usage.output_tokens ?? 0) / 1_000_000;
   const cw = (usage.cache_creation_input_tokens ?? 0) / 1_000_000;
@@ -69,33 +87,62 @@ function modelFamily(modelId: string): 'haiku' | 'sonnet' | 'opus' | null {
   return null;
 }
 
+type AllowlistConfig = Pick<
+  HalleyConfig,
+  'modelId' | 'conflictModelId' | 'escalationModelId'
+> & { modelProvider?: LlmProvider };
+
+function matchesRefForProvider(
+  targetProvider: LlmProvider,
+  requestedModel: string,
+  configuredRaw: string,
+  defaultProvider: LlmProvider,
+): boolean {
+  let ref: { provider: LlmProvider; modelId: string };
+  try {
+    ref = parseModelRef(configuredRaw, defaultProvider);
+  } catch (err) {
+    ignore(err, 'llm-proxy: invalid configured model ref', { configuredRaw }, 'debug');
+    return false;
+  }
+  if (ref.provider !== targetProvider) return false;
+  if (ref.modelId === requestedModel) return true;
+  if (targetProvider === 'anthropic') {
+    const reqFamily = modelFamily(requestedModel);
+    const refFamily = modelFamily(ref.modelId);
+    if (reqFamily && refFamily && reqFamily === refFamily) return true;
+  }
+  return false;
+}
+
 /**
- * Family-based allowlist (F15): prevents workspaces or prompt-injected agents from
- * requesting arbitrary expensive models. Escalation models (e.g. opus-latest) are only
- * permitted when `purpose === 'conflict-escalation'`.
+ * Provider- and purpose-scoped allowlist (F15): prevents workspaces or prompt-injected agents from
+ * requesting arbitrary expensive models or crossing providers. Escalation models are only permitted
+ * when `purpose === 'conflict-escalation'` (or `optimize` when `sessionEscalationAllowed`).
  */
 export function isModelAllowedForPurpose(
   requestedModel: string,
   purpose: SpendPurpose,
-  config: Pick<HalleyConfig, 'modelId' | 'conflictModelId' | 'escalationModelId'>,
-  opts?: { sessionEscalationAllowed?: boolean },
+  config: AllowlistConfig,
+  opts?: { sessionEscalationAllowed?: boolean; targetProvider?: LlmProvider },
 ): boolean {
-  const allowedBaseIds = new Set([config.modelId, config.conflictModelId]);
-  if (allowedBaseIds.has(requestedModel)) return true;
+  const defaultProvider: LlmProvider = config.modelProvider ?? 'anthropic';
+  const targetProvider: LlmProvider = opts?.targetProvider ?? 'anthropic';
 
-  const reqFamily = modelFamily(requestedModel);
-  const baseFamilies = new Set(
-    [config.modelId, config.conflictModelId].map(modelFamily).filter(Boolean),
-  );
-  if (reqFamily && baseFamilies.has(reqFamily)) return true;
+  if (
+    matchesRefForProvider(targetProvider, requestedModel, config.modelId, defaultProvider) ||
+    matchesRefForProvider(targetProvider, requestedModel, config.conflictModelId, defaultProvider)
+  ) {
+    return true;
+  }
 
   if (
     purpose === 'conflict-escalation' ||
     (purpose === 'optimize' && opts?.sessionEscalationAllowed)
   ) {
-    if (requestedModel === config.escalationModelId) return true;
-    const escFamily = modelFamily(config.escalationModelId);
-    if (reqFamily && escFamily && reqFamily === escFamily) return true;
+    if (matchesRefForProvider(targetProvider, requestedModel, config.escalationModelId, defaultProvider)) {
+      return true;
+    }
   }
 
   return false;
@@ -145,29 +192,45 @@ function pruneStaleRuns(nowMs: number) {
 const DEFAULT_LLM_HEADERS_TIMEOUT_MS = Number(process.env.HALLEY_LLM_HEADERS_TIMEOUT_MS || 90_000);
 const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = Number(process.env.HALLEY_LLM_STREAM_IDLE_TIMEOUT_MS || 60_000);
 
+export interface LlmProxyDeps {
+  clock?: Clock;
+  fetch?: FetchFn;
+  target?: LlmProvider;
+  modelConfigStore?: RuntimeModelConfigStore;
+  modelCatalog?: ModelCatalogService;
+  headersTimeoutMs?: number;
+  streamIdleTimeoutMs?: number;
+}
+
 export function createLlmProxyHandler(
   config: HalleyConfig,
   db: ControlPlaneDb,
   onSpendUpdated?: (userId: string, sessionId: string) => void,
-  deps: {
-    clock?: Clock;
-    fetch?: FetchFn;
-    headersTimeoutMs?: number;
-    streamIdleTimeoutMs?: number;
-  } = {},
+  deps: LlmProxyDeps = {},
 ): LlmProxyHandler {
+  const target: LlmProvider = deps.target ?? 'anthropic';
+  const mountPrefix = target === 'opencode-go' ? '/internal/llm/opencode-go' : '/internal/llm/anthropic';
   const clock = deps.clock ?? realClock;
   const fetchImpl: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const headersTimeoutMs = deps.headersTimeoutMs ?? DEFAULT_LLM_HEADERS_TIMEOUT_MS;
   const streamIdleTimeoutMs = deps.streamIdleTimeoutMs ?? DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS;
   const sseEncoder = new TextEncoder();
+  const modelCatalog = deps.modelCatalog ?? new ModelCatalogService(config, { clock, fetch: fetchImpl });
   /** In-flight SSE streams: each entry records the usage seen so far and aborts the upstream. */
   const inFlightStreams = new Set<() => void>();
+
+  const getActiveConfig = (): AllowlistConfig =>
+    deps.modelConfigStore ? deps.modelConfigStore.getActive() : config;
+
+  const getGraceSnapshots = (): RuntimeModelConfigDto[] =>
+    deps.modelConfigStore ? deps.modelConfigStore.getGraceSnapshots() : [];
+
   const handler = async (c: Context): Promise<Response> => {
     const authHeader = c.req.header('authorization') || '';
     const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const xApiKey = c.req.header('x-api-key') || '';
-    const rawToken = bearer || xApiKey;
+    const xGoogApiKey = c.req.header('x-goog-api-key') || '';
+    const rawToken = bearer || xApiKey || xGoogApiKey;
 
     if (!rawToken) {
       return c.json({ error: { message: 'Missing workspace token' } }, 401);
@@ -178,104 +241,185 @@ export function createLlmProxyHandler(
       return c.json({ error: { message: 'Invalid workspace token' } }, 401);
     }
 
-    if (!config.anthropicApiKey) {
+    if (target === 'anthropic' && !config.anthropicApiKey) {
       return c.json({ error: { message: 'Server ANTHROPIC_API_KEY is not configured' } }, 500);
+    }
+    if (target === 'opencode-go' && !config.opencodeApiKey) {
+      return c.json({ error: { message: 'Server OPENCODE_API_KEY is not configured' } }, 500);
     }
 
     // An agent turn calling the model is session activity even when no browser tab is open:
-    // keep the idle reaper from stopping a workspace mid-turn (throttled in memory, ≤1 write/15s).
+    // keep the idle reaper from stopping a workspace mid-turn (throttled in memory, <=1 write/15s).
     try {
       db.touchSessionActivity(session.id);
     } catch (err) {
       ignore(err, 'llm-proxy: recording session activity failed', { sessionId: session.id });
     }
 
-    const subPath = c.req.path.replace(/^\/internal\/llm\/anthropic/, '') || '/v1/messages';
-    const isCountTokens = subPath.includes('/count_tokens');
+    const upstreamBaseUrl = target === 'opencode-go' ? config.opencodeGoBaseUrl : config.anthropicBaseUrl;
+    const route = validateProxyRoute({
+      target,
+      method: c.req.method,
+      rawUrl: c.req.raw.url || c.req.url,
+      mountPrefix,
+      upstreamBaseUrl,
+    });
+    if (!route.ok) {
+      return c.json(
+        {
+          type: 'error',
+          error: { type: 'invalid_request_error', message: route.message },
+        },
+        route.status,
+      );
+    }
 
     const rawPurpose = (c.req.header('x-halley-purpose') || 'chat') as SpendPurpose;
     const purpose: SpendPurpose = VALID_PURPOSES.has(rawPurpose) ? rawPurpose : 'chat';
 
     const bodyBytes = new Uint8Array(await c.req.arrayBuffer());
     const bodyText = bodyBytes.byteLength > 0 ? utf8.decode(bodyBytes) : '';
-    let requestedModel = config.modelId;
-    /** What goes upstream: the original bytes unless the model field had to be rewritten. */
-    let upstreamBody: Uint8Array | string = bodyBytes;
+    if (!bodyText.trim()) {
+      return c.json(
+        {
+          type: 'error',
+          error: { type: 'invalid_request_error', message: 'Request body must be a JSON object.' },
+        },
+        400,
+      );
+    }
 
-    if (bodyText.trim().length > 0) {
-      let parsedBody: Record<string, unknown>;
-      try {
-        const parsed = JSON.parse(bodyText) as unknown;
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          return c.json(
-            {
-              type: 'error',
-              error: { type: 'invalid_request_error', message: 'Request body must be a JSON object.' },
-            },
-            400,
-          );
-        }
-        parsedBody = parsed as Record<string, unknown>;
-      } catch {
+    let parsedBody: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(bodyText) as unknown;
+      if (!isPlainObject(parsed)) {
         return c.json(
           {
             type: 'error',
-            error: { type: 'invalid_request_error', message: 'Malformed JSON request body.' },
+            error: { type: 'invalid_request_error', message: 'Request body must be a JSON object.' },
           },
           400,
         );
       }
+      parsedBody = parsed;
+    } catch {
+      return c.json(
+        {
+          type: 'error',
+          error: { type: 'invalid_request_error', message: 'Malformed JSON request body.' },
+        },
+        400,
+      );
+    }
 
+    const activeCfg = getActiveConfig();
+    let requestedModel = '';
+    let modelWasFilled = false;
+    if (route.protocol === 'google-generative-ai') {
+      requestedModel = route.pathModelId ?? '';
+      if (typeof parsedBody.model === 'string' && parsedBody.model.trim() && parsedBody.model.trim() !== requestedModel) {
+        return c.json(
+          {
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'Conflicting model ID in request path and body.' },
+          },
+          400,
+        );
+      }
+    } else {
       const rawModel = parsedBody.model;
       if (typeof rawModel === 'string' && rawModel.trim().length > 0) {
         requestedModel = rawModel.trim();
-      }
-      // Forward the original bytes when the model the allowlist checks is exactly the one upstream
-      // will read: present, already trimmed, and the only `"model"` token in the body (a duplicate
-      // key could otherwise be read differently upstream). Anything else is re-serialized.
-      if (rawModel !== requestedModel || countOccurrences(bodyText, '"model"') !== 1) {
-        parsedBody.model = requestedModel;
-        upstreamBody = JSON.stringify(parsedBody);
+      } else if (target === 'anthropic' && activeCfg.modelProvider === 'anthropic' && activeCfg.modelId) {
+        requestedModel = activeCfg.modelId;
+        modelWasFilled = true;
       }
     }
-    const upstreamBodyLength = typeof upstreamBody === 'string' ? upstreamBody.length : upstreamBody.byteLength;
-    const upstreamInit = (): RequestInit['body'] =>
-      upstreamBodyLength > 0 ? (upstreamBody as RequestInit['body']) : undefined;
 
-    // F15: Enforce model allowlist (count_tokens is allowed for escalation model estimation)
-    const allowCheckPurpose: SpendPurpose = isCountTokens ? 'conflict-escalation' : purpose;
-    if (
-      !isModelAllowedForPurpose(requestedModel, allowCheckPurpose, config, {
-        sessionEscalationAllowed: Boolean(session.optimize_escalation_allowed),
-      })
-    ) {
+    if (!requestedModel) {
+      return c.json(
+        {
+          type: 'error',
+          error: { type: 'invalid_request_error', message: 'Missing required model ID.' },
+        },
+        400,
+      );
+    }
+
+    // Preserve original body bytes when clean; re-serialize when filling a missing model,
+    // injecting `stream_options.include_usage`, or when the raw JSON contains unicode escapes
+    // (`\u006dodel`) or duplicate `"model"` keys.
+    const needsStreamOptions = route.protocol === 'openai-completions' && parsedBody.stream === true;
+    const hasAmbiguousModelKey =
+      bodyText.includes('\\u') || (bodyText.match(/"model"\s*:/g)?.length ?? 0) > 1;
+    const upstreamBody: string | Uint8Array =
+      modelWasFilled || needsStreamOptions || hasAmbiguousModelKey
+        ? prepareUpstreamJsonBody(route.protocol, parsedBody, requestedModel)
+        : bodyBytes;
+
+    // F15: Enforce provider- & purpose-scoped model allowlist (including F15-safe 5m grace snapshots)
+    const allowCheckPurpose: SpendPurpose = route.isCountTokens ? 'conflict-escalation' : purpose;
+    const allowOpts = {
+      sessionEscalationAllowed: Boolean(session.optimize_escalation_allowed),
+      targetProvider: target,
+    };
+    const allowedByActive = isModelAllowedForPurpose(requestedModel, allowCheckPurpose, activeCfg, allowOpts);
+    const allowedByGrace =
+      !allowedByActive &&
+      getGraceSnapshots().some((snap) => isModelAllowedForPurpose(requestedModel, allowCheckPurpose, snap, allowOpts));
+
+    if (!allowedByActive && !allowedByGrace) {
       return c.json(
         {
           type: 'error',
           error: {
             type: 'permission_error',
-            message: `Model "${requestedModel}" is not allowed for purpose "${purpose}".`,
+            message: `Model "${target}/${requestedModel}" is not allowed for purpose "${purpose}".`,
           },
         },
         403,
       );
     }
 
-    // Free token counting endpoint: forward directly without charging spend
-    const upstreamUrl = `${config.anthropicBaseUrl}${subPath}`;
+    // Vision-only enforcement everywhere
+    if (!modelCatalog.isVisionModel({ provider: target, modelId: requestedModel })) {
+      return c.json(
+        {
+          type: 'error',
+          error: {
+            type: 'permission_error',
+            message: `Model "${target}/${requestedModel}" does not support image input and is not permitted in Halley.`,
+          },
+        },
+        403,
+      );
+    }
+
+    // Reconstruct upstream headers from scratch (never forward workspace tokens or client affinity headers)
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'x-api-key': config.anthropicApiKey,
-      'anthropic-version': c.req.header('anthropic-version') || '2023-06-01',
     };
-    const beta = c.req.header('anthropic-beta');
-    if (beta) headers['anthropic-beta'] = beta;
+    if (target === 'anthropic') {
+      headers['x-api-key'] = config.anthropicApiKey;
+      headers['anthropic-version'] = c.req.header('anthropic-version') || '2023-06-01';
+      const beta = c.req.header('anthropic-beta');
+      if (beta) headers['anthropic-beta'] = beta;
+    } else {
+      headers.Authorization = `Bearer ${config.opencodeApiKey}`;
+      headers['x-opencode-session'] = session.id;
+      headers['x-opencode-client'] = 'pi';
+      if (route.protocol === 'anthropic-messages') {
+        headers['anthropic-version'] = c.req.header('anthropic-version') || '2023-06-01';
+        const beta = c.req.header('anthropic-beta');
+        if (beta) headers['anthropic-beta'] = beta;
+      }
+    }
 
-    if (isCountTokens) {
-      const upstream = await fetchImpl(upstreamUrl, {
-        method: c.req.method,
+    if (route.isCountTokens) {
+      const upstream = await fetchImpl(route.upstreamUrl, {
+        method: 'POST',
         headers,
-        body: upstreamInit(),
+        body: upstreamBody,
         signal: timeoutSignal(clock, 20_000, c.req.raw.signal),
       });
       const txt = await upstream.text();
@@ -301,6 +445,7 @@ export function createLlmProxyHandler(
           },
         },
         429,
+        { 'x-should-retry': 'false' },
       );
     }
 
@@ -323,19 +468,25 @@ export function createLlmProxyHandler(
           type: 'error',
           error: {
             type: 'run_ceiling_reached',
-            message: `Stopped at $${priorRunSpent.toFixed(2)} to stay within the $${runCeilingUsd.toFixed(2)} estimate ceiling.`,
+            message: `${RUN_CEILING_REACHED_MARKER} Stopped at $${priorRunSpent.toFixed(2)} to stay within the $${runCeilingUsd.toFixed(2)} estimate ceiling.`,
           },
         },
         429,
+        { 'x-should-retry': 'false' },
       );
     }
 
-    const approxPromptTokens = Math.ceil(upstreamBodyLength / 4);
+    const approxPromptTokens = Math.ceil(upstreamBody.length / 4);
+    const reservationRate = modelCatalog.getModelRates(target, requestedModel, requestedModel, approxPromptTokens);
     const reservationUsd = Math.min(
       0.05,
       Math.max(
         0.002,
-        computeCostUsd(requestedModel, { input_tokens: approxPromptTokens, output_tokens: 256 }),
+        computeCostUsd(
+          requestedModel,
+          { input_tokens: approxPromptTokens, output_tokens: 256 },
+          reservationRate,
+        ),
       ),
     );
     const releaseReservation = addUserReservation(session.owner_user_id, reservationUsd);
@@ -350,10 +501,10 @@ export function createLlmProxyHandler(
 
     let upstream: Response;
     try {
-      upstream = await fetchImpl(upstreamUrl, {
-        method: c.req.method,
+      upstream = await fetchImpl(route.upstreamUrl, {
+        method: 'POST',
         headers,
-        body: upstreamInit(),
+        body: upstreamBody,
         signal: abortController.signal,
       });
     } catch (err) {
@@ -389,6 +540,47 @@ export function createLlmProxyHandler(
       return next;
     };
 
+    const computeEffectiveCost = (acc: ReturnType<typeof createUsageAccumulator>): number => {
+      const totalIn = acc.inputTokens + acc.cacheReadTokens + acc.cacheWriteTokens;
+      const rate = modelCatalog.getModelRates(target, acc.billedModel, requestedModel, totalIn);
+      const fallbackCost = computeCostUsd(
+        acc.billedModel,
+        {
+          input_tokens: acc.inputTokens,
+          output_tokens: acc.outputTokens,
+          cache_creation_input_tokens: acc.cacheWriteTokens,
+          cache_read_input_tokens: acc.cacheReadTokens,
+        },
+        rate,
+      );
+      return resolveEffectiveCostUsd(acc, fallbackCost);
+    };
+
+    // Distinct non-retryable handling for OpenCode Go plan quota 429s
+    if (target === 'opencode-go' && upstream.status === 429) {
+      c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      releaseReservation();
+      const errTxt = await upstream.text();
+      if (isOpenCodeGoQuotaError(errTxt)) {
+        return c.json(
+          {
+            type: 'error',
+            error: {
+              type: 'rate_limit_error',
+              code: 'opencode_go_quota_exceeded',
+              message: `${OPENCODE_GO_QUOTA_EXCEEDED_TEXT} (5-hour, weekly, or monthly plan limit reached). Wait for the window to reset or ask an admin to switch models in Admin -> Models.`,
+            },
+          },
+          429,
+          { 'x-should-retry': 'false' },
+        );
+      }
+      return new Response(errTxt, {
+        status: 429,
+        headers: { 'Content-Type': upstream.headers.get('content-type') || 'application/json' },
+      });
+    }
+
     const contentType = upstream.headers.get('content-type') || 'application/json';
     if (!contentType.includes('text/event-stream') || !upstream.body) {
       let txt: string;
@@ -401,40 +593,28 @@ export function createLlmProxyHandler(
       }
       c.req.raw.signal?.removeEventListener('abort', onClientAbort);
       try {
-        let parsedJson: unknown;
+        let parsedJson: unknown = null;
         try {
           parsedJson = JSON.parse(txt);
         } catch (err) {
-          ignore(err, 'llm-proxy: upstream returned non-JSON body; no usage to bill', {
-            sessionId: session.id,
-            status: upstream.status,
-          }, 'debug');
-          parsedJson = null;
-        }
-        const json = (parsedJson ?? {}) as {
-          model?: string;
-          usage?: {
-            input_tokens?: number;
-            output_tokens?: number;
-            cache_creation_input_tokens?: number;
-            cache_read_input_tokens?: number;
-          };
-        };
-        if (json.usage) {
-          const billedModel =
-            typeof json.model === 'string' && json.model.trim() ? json.model.trim() : requestedModel;
-          const cost = computeCostUsd(billedModel, json.usage);
-          recordRunCost(cost);
-          db.recordSpend(
-            session.owner_user_id,
-            cost,
-            (json.usage.input_tokens ?? 0) +
-              (json.usage.cache_creation_input_tokens ?? 0) +
-              (json.usage.cache_read_input_tokens ?? 0),
-            json.usage.output_tokens ?? 0,
-            undefined,
-            { sessionId: session.id, purpose, model: billedModel },
+          ignore(
+            err,
+            'llm-proxy: upstream returned non-JSON body; no usage to bill',
+            { sessionId: session.id, status: upstream.status },
+            'debug',
           );
+        }
+        const acc = createUsageAccumulator(requestedModel);
+        applyUsagePayload(route.protocol, parsedJson, acc);
+        const totalIn = acc.inputTokens + acc.cacheWriteTokens + acc.cacheReadTokens;
+        if (totalIn > 0 || acc.outputTokens > 0 || acc.reportedCostUsd !== null || acc.reportedListCostUsd !== null) {
+          const cost = computeEffectiveCost(acc);
+          recordRunCost(cost);
+          db.recordSpend(session.owner_user_id, cost, totalIn, acc.outputTokens, undefined, {
+            sessionId: session.id,
+            purpose,
+            model: acc.billedModel,
+          });
           onSpendUpdated?.(session.owner_user_id, session.id);
         }
       } catch (err) {
@@ -450,11 +630,7 @@ export function createLlmProxyHandler(
     }
 
     // Stream SSE while tapping usage events and enforcing in-flight per-run ceiling
-    let billedModel = requestedModel;
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let cacheWrite = 0;
-    let cacheRead = 0;
+    const acc = createUsageAccumulator(requestedModel);
     let spendRecorded = false;
     let lineBuf = '';
     let unparsedEvents = 0;
@@ -474,34 +650,30 @@ export function createLlmProxyHandler(
       spendRecorded = true;
       inFlightStreams.delete(drainStream);
       c.req.raw.signal?.removeEventListener('abort', drainStream);
+      if (lineBuf.trim().length > 0) {
+        const res = processSseChunk(lineBuf, route.protocol, acc, { eof: true });
+        unparsedEvents += res.unparsedEvents;
+        lineBuf = '';
+      }
       if (unparsedEvents > 0) {
-        // Usage accounting may be incomplete if an event carrying usage was unparseable
         logger.warn('llm-proxy: some SSE events could not be parsed for usage accounting', {
           sessionId: session.id,
           unparsedEvents,
         });
       }
       try {
-        const cost = computeCostUsd(billedModel, {
-          input_tokens: inputTokens,
-          output_tokens: outputTokens,
-          cache_creation_input_tokens: cacheWrite,
-          cache_read_input_tokens: cacheRead,
-        });
-        if (cost > 0 || inputTokens > 0 || outputTokens > 0) {
+        const cost = computeEffectiveCost(acc);
+        const totalIn = acc.inputTokens + acc.cacheWriteTokens + acc.cacheReadTokens;
+        if (cost > 0 || totalIn > 0 || acc.outputTokens > 0) {
           recordRunCost(cost);
-          db.recordSpend(
-            session.owner_user_id,
-            cost,
-            inputTokens + cacheWrite + cacheRead,
-            outputTokens,
-            undefined,
-            { sessionId: session.id, purpose, model: billedModel },
-          );
+          db.recordSpend(session.owner_user_id, cost, totalIn, acc.outputTokens, undefined, {
+            sessionId: session.id,
+            purpose,
+            model: acc.billedModel,
+          });
           onSpendUpdated?.(session.owner_user_id, session.id);
         }
       } catch (err) {
-        // Typically the SQLite database was closed during graceful shutdown; still worth a trace.
         logger.error('llm-proxy: failed to record streamed spend', { sessionId: session.id, purpose, err });
       } finally {
         releaseReservation();
@@ -514,7 +686,9 @@ export function createLlmProxyHandler(
       abortController.abort();
       reader
         .cancel()
-        .catch((err) => ignore(err, 'llm-proxy: cancelling upstream on shutdown failed', { sessionId: session.id }, 'debug'));
+        .catch((err) =>
+          ignore(err, 'llm-proxy: cancelling upstream on shutdown failed', { sessionId: session.id }, 'debug'),
+        );
     };
     inFlightStreams.add(drainStream);
     c.req.raw.signal?.removeEventListener('abort', onClientAbort);
@@ -597,67 +771,23 @@ export function createLlmProxyHandler(
         }
         controller.enqueue(value);
         lineBuf += decoder.decode(value, { stream: true });
-        const lines = lineBuf.split('\n');
-        lineBuf = lines.pop() ?? '';
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const payload = line.slice(6).trim();
-          if (!payload || payload === '[DONE]') continue;
-          try {
-            const evt = JSON.parse(payload) as {
-              type?: string;
-              message?: {
-                model?: string;
-                usage?: {
-                  input_tokens?: number;
-                  output_tokens?: number;
-                  cache_creation_input_tokens?: number;
-                  cache_read_input_tokens?: number;
-                };
-              };
-              usage?: {
-                input_tokens?: number;
-                output_tokens?: number;
-              };
-            };
-            if (evt.type === 'message_start') {
-              if (typeof evt.message?.model === 'string' && evt.message.model.trim()) {
-                billedModel = evt.message.model.trim();
-              }
-              if (evt.message?.usage) {
-                inputTokens = evt.message.usage.input_tokens ?? inputTokens;
-                outputTokens = evt.message.usage.output_tokens ?? outputTokens;
-                cacheWrite = evt.message.usage.cache_creation_input_tokens ?? cacheWrite;
-                cacheRead = evt.message.usage.cache_read_input_tokens ?? cacheRead;
-              }
-            } else if (evt.type === 'message_delta' && evt.usage) {
-              if (typeof evt.usage.output_tokens === 'number') {
-                outputTokens = evt.usage.output_tokens;
-              }
-            }
+        const processed = processSseChunk(lineBuf, route.protocol, acc);
+        lineBuf = processed.remainder;
+        unparsedEvents += processed.unparsedEvents;
 
-            // In-flight ceiling guard: abort stream if run exceeds its ceiling
-            if (runCeilingUsd > 0) {
-              const currentCost = computeCostUsd(billedModel, {
-                input_tokens: inputTokens,
-                output_tokens: outputTokens,
-                cache_creation_input_tokens: cacheWrite,
-                cache_read_input_tokens: cacheRead,
-              });
-              if (priorRunSpent + currentCost > runCeilingUsd) {
-                flushSpendOnce();
-                abortController.abort();
-                reader
-                  .cancel()
-                  .catch((err) => ignore(err, 'llm-proxy: cancelling upstream after ceiling failed', { sessionId: session.id }, 'debug'));
-                controller.close();
-                return;
-              }
-            }
-          } catch {
-            // Lines are split on \n so a payload is complete; an unparseable one is counted and
-            // reported once when the stream ends (per-line logging would flood).
-            unparsedEvents += 1;
+        // In-flight ceiling guard: abort stream if run exceeds its ceiling
+        if (runCeilingUsd > 0) {
+          const currentCost = computeEffectiveCost(acc);
+          if (priorRunSpent + currentCost > runCeilingUsd) {
+            flushSpendOnce();
+            abortController.abort();
+            reader
+              .cancel()
+              .catch((err) =>
+                ignore(err, 'llm-proxy: cancelling upstream after ceiling failed', { sessionId: session.id }, 'debug'),
+              );
+            controller.close();
+            return;
           }
         }
       },
@@ -666,7 +796,9 @@ export function createLlmProxyHandler(
         abortController.abort();
         reader
           .cancel()
-          .catch((err) => ignore(err, 'llm-proxy: cancelling upstream after client abort failed', { sessionId: session.id }, 'debug'));
+          .catch((err) =>
+            ignore(err, 'llm-proxy: cancelling upstream after client abort failed', { sessionId: session.id }, 'debug'),
+          );
       },
     });
 
@@ -678,6 +810,7 @@ export function createLlmProxyHandler(
       },
     });
   };
+
   return Object.assign(handler, {
     inFlightStreams: () => inFlightStreams.size,
     drain: () => {
@@ -687,12 +820,6 @@ export function createLlmProxyHandler(
 }
 
 const utf8 = new TextDecoder();
-
-function countOccurrences(haystack: string, needle: string): number {
-  let n = 0;
-  for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + needle.length)) n++;
-  return n;
-}
 
 export interface LlmProxyHandler {
   (c: Context): Promise<Response>;

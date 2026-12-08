@@ -3,3 +3,4 @@ export * from './ci-coverage.js';
 export * from './google-url.js';
 
 export * from './email-text.js';
+export * from './model-ref.js';

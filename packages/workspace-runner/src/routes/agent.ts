@@ -15,8 +15,6 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
   const {
     REPO_ROOT,
     STATE_DIR,
-    MODEL_ID,
-    THINKING_LEVEL,
     gitIdentity,
     changesOrEmpty,
     broadcast,
@@ -43,9 +41,12 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
     cancelSpeculativeVerify();
     const body = (await readJsonBodyOrEmpty(c)) as {
       findings?: OptimizationFindingDto[];
+      modelProvider?: import('@halley/shared').LlmProvider;
       modelId?: string;
+      defaultModelProvider?: import('@halley/shared').LlmProvider;
       defaultModelId?: string;
       thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
+      defaultThinkingLevel?: 'off' | 'low' | 'medium' | 'high';
     };
     const findings = body.findings ?? [];
 
@@ -69,10 +70,12 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
         completedDeterministic: prePass.completedSummaries,
       });
       await ctx.piRuntime.submitOptimizationRequest(promptText, {
-        modelId: body.modelId || MODEL_ID,
-        defaultModelId: body.defaultModelId || MODEL_ID,
+        modelProvider: body.modelProvider,
+        modelId: body.modelId || ctx.MODEL_ID,
+        defaultModelProvider: body.defaultModelProvider || ctx.MODEL_PROVIDER,
+        defaultModelId: body.defaultModelId || ctx.MODEL_ID,
         thinkingLevel: body.thinkingLevel,
-        defaultThinkingLevel: THINKING_LEVEL,
+        defaultThinkingLevel: body.defaultThinkingLevel ?? ctx.THINKING_LEVEL,
         onSettled: () => notifyOptimizationSettled(),
       });
     } else {

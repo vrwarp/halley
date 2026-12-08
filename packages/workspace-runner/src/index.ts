@@ -96,7 +96,10 @@ export interface RunnerConfig {
   explicitEditorEmail?: string;
   explicitReadOnly?: string;
   explicitBrowseOnly?: string;
+  modelProvider?: import('@halley/shared').LlmProvider;
   modelId: string;
+  conflictModelId?: string;
+  escalationModelId?: string;
   thinkingLevel: ThinkingLevel;
   gitBotName: string;
   gitBotEmail: string;
@@ -123,6 +126,9 @@ export interface RunnerConfig {
 export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerConfig {
   const stateDir = env.HALLEY_STATE_DIR || '/halley-state';
   const workspacesRoot = path.dirname(path.dirname(stateDir));
+  const modelProvider =
+    env.HALLEY_MODEL_PROVIDER === 'opencode-go' ? 'opencode-go' : 'anthropic';
+  const modelId = env.HALLEY_MODEL_ID || 'claude-haiku-5-5';
   return {
     repoRoot: env.HALLEY_WORKSPACE_DIR || '/workspace',
     stateDir,
@@ -141,7 +147,10 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
     explicitEditorEmail: env.HALLEY_EDITOR_EMAIL,
     explicitReadOnly: env.HALLEY_READ_ONLY,
     explicitBrowseOnly: env.HALLEY_BROWSE_ONLY,
-    modelId: env.HALLEY_MODEL_ID || 'haiku-latest',
+    modelProvider,
+    modelId,
+    conflictModelId: env.HALLEY_CONFLICT_MODEL || modelId,
+    escalationModelId: env.HALLEY_ESCALATION_MODEL || 'claude-opus-5-5',
     thinkingLevel: (env.HALLEY_THINKING_LEVEL || 'high') as ThinkingLevel,
     gitBotName: env.HALLEY_GIT_BOT_NAME || 'Halley Bot',
     gitBotEmail: env.HALLEY_GIT_BOT_EMAIL || 'halley-bot@users.noreply.github.com',
@@ -180,7 +189,12 @@ export type PiRuntimeLike = Pick<
   | 'resolveModelAlias'
 > & {
   getDebugTrace: () => Awaited<ReturnType<HalleyPiRuntime['getDebugTrace']>> | ReturnType<HalleyPiRuntime['getDebugTrace']>;
-} & Partial<Pick<HalleyPiRuntime, 'cancelQueued' | 'submitCheckRepair'>>;
+} & Partial<
+    Pick<
+      HalleyPiRuntime,
+      'cancelQueued' | 'submitCheckRepair' | 'completePrompt' | 'getCatalogModel' | 'updateDefaultModel'
+    >
+  >;
 
 /** The subset of `AstroDevManager` the runner uses; tests inject a fake. */
 export type AstroManagerLike = Pick<
@@ -264,8 +278,12 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   const explicitEnvEditorEmail = config.explicitEditorEmail;
   const explicitEnvReadOnly = config.explicitReadOnly;
   const explicitEnvBrowseOnly = config.explicitBrowseOnly;
-  const MODEL_ID = config.modelId;
-  const THINKING_LEVEL = config.thinkingLevel;
+  let modelProvider: import('@halley/shared').LlmProvider = config.modelProvider ?? 'anthropic';
+  let modelId = config.modelId;
+  let conflictModel = config.conflictModelId || config.modelId;
+  let escalationModel = config.escalationModelId || 'claude-opus-5-5';
+  let thinkingLevel = config.thinkingLevel;
+  let modelConfigVersion = 1;
   let persona: 'non-technical' | 'developer' =
     explicitEnvPersona === 'developer' ? 'developer' : 'non-technical';
   let readOnly = explicitEnvReadOnly === 'true';
@@ -779,8 +797,10 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     getWorkspaceToken: () => workspaceToken,
     supervisorUrl: SUPERVISOR_URL || undefined,
     hostSecret: activeHostSecret || undefined,
-    modelId: MODEL_ID,
-    thinkingLevel: THINKING_LEVEL,
+    getHostSecret: () => activeHostSecret || undefined,
+    modelProvider,
+    modelId,
+    thinkingLevel,
     getPersona: () => persona,
     isBrowseOnly: () => browseOnly,
     fileLock,
@@ -1319,8 +1339,42 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     set workspaceToken(v) {
       workspaceToken = v;
     },
-    MODEL_ID,
-    THINKING_LEVEL,
+    get MODEL_PROVIDER() {
+      return modelProvider;
+    },
+    set MODEL_PROVIDER(v) {
+      modelProvider = v;
+    },
+    get MODEL_ID() {
+      return modelId;
+    },
+    set MODEL_ID(v) {
+      modelId = v;
+    },
+    get CONFLICT_MODEL() {
+      return conflictModel;
+    },
+    set CONFLICT_MODEL(v) {
+      conflictModel = v;
+    },
+    get ESCALATION_MODEL() {
+      return escalationModel;
+    },
+    set ESCALATION_MODEL(v) {
+      escalationModel = v;
+    },
+    get THINKING_LEVEL() {
+      return thinkingLevel;
+    },
+    set THINKING_LEVEL(v) {
+      thinkingLevel = v;
+    },
+    get modelConfigVersion() {
+      return modelConfigVersion;
+    },
+    set modelConfigVersion(v) {
+      modelConfigVersion = v;
+    },
     get persona() {
       return persona;
     },

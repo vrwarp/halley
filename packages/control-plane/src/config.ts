@@ -1,4 +1,13 @@
 import path from 'node:path';
+import {
+  DEFAULT_ESCALATION_MODEL_ID,
+  DEFAULT_MODEL_ID,
+  isLlmProvider,
+  isThinkingLevel,
+  parseModelRef,
+  type LlmProvider,
+  type ThinkingLevel,
+} from '@halley/shared';
 
 export interface HalleyConfig {
   port: number;
@@ -37,13 +46,15 @@ export interface HalleyConfig {
   sessionSecret: string;
   anthropicApiKey: string;
   anthropicBaseUrl: string;
+  opencodeApiKey: string;
+  opencodeGoBaseUrl: string;
   githubApiBaseUrl: string;
-  modelProvider: string;
+  modelProvider: LlmProvider;
   modelId: string;
-  thinkingLevel: 'off' | 'low' | 'medium' | 'high';
+  thinkingLevel: ThinkingLevel;
   conflictModelId: string;
   escalationModelId: string;
-  escalationThinkingLevel: 'off' | 'low' | 'medium' | 'high';
+  escalationThinkingLevel: ThinkingLevel;
   escalationMaxUsd: number;
   dailyCostCapUsd: number;
   workspaceHostUrl: string;
@@ -153,9 +164,21 @@ export function envNumber(
   return value;
 }
 
-/** Default model ids (concrete, so a new alias target never changes behaviour or cost silently). */
-export const DEFAULT_MODEL_ID = 'claude-haiku-5-5';
-export const DEFAULT_ESCALATION_MODEL_ID = 'claude-opus-5-5';
+export { DEFAULT_ESCALATION_MODEL_ID, DEFAULT_MODEL_ID };
+
+function validateHttpUrl(name: string, raw: string): string {
+  const cleaned = raw.trim().replace(/\/+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(cleaned);
+  } catch {
+    throw new ConfigError(`Invalid ${name}=${JSON.stringify(raw)}: expected a valid http(s) URL`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new ConfigError(`Invalid ${name}=${JSON.stringify(raw)}: expected http:// or https:// URL`);
+  }
+  return cleaned;
+}
 
 export function loadConfig(): HalleyConfig {
   const port = envNumber('PORT', 3000, { min: 0, max: 65535, integer: true });
@@ -164,6 +187,54 @@ export function loadConfig(): HalleyConfig {
     3,
     envNumber('HALLEY_WARM_POOL_SIZE', workspaceHostUrl ? 1 : 0, { min: 0, integer: true }),
   );
+  const rawProvider = (process.env.HALLEY_MODEL_PROVIDER || 'anthropic').trim();
+  if (!isLlmProvider(rawProvider)) {
+    throw new ConfigError(
+      `Invalid HALLEY_MODEL_PROVIDER=${JSON.stringify(rawProvider)}: expected "anthropic" or "opencode-go"`,
+    );
+  }
+  const modelProvider: LlmProvider = rawProvider;
+
+  const rawThinking = (process.env.HALLEY_THINKING_LEVEL || 'high').trim();
+  if (!isThinkingLevel(rawThinking)) {
+    throw new ConfigError(
+      `Invalid HALLEY_THINKING_LEVEL=${JSON.stringify(rawThinking)}: expected off, low, medium, or high`,
+    );
+  }
+  const rawEscalationThinking = (process.env.HALLEY_ESCALATION_THINKING || 'medium').trim();
+  if (!isThinkingLevel(rawEscalationThinking)) {
+    throw new ConfigError(
+      `Invalid HALLEY_ESCALATION_THINKING=${JSON.stringify(rawEscalationThinking)}: expected off, low, medium, or high`,
+    );
+  }
+
+  const anthropicBaseUrl = validateHttpUrl(
+    'ANTHROPIC_BASE_URL',
+    process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
+  );
+  const opencodeGoBaseUrl = validateHttpUrl(
+    'OPENCODE_GO_BASE_URL',
+    process.env.OPENCODE_GO_BASE_URL || 'https://opencode.ai/inference/go',
+  );
+
+  const modelId = (process.env.HALLEY_MODEL_ID || DEFAULT_MODEL_ID).trim();
+  const conflictModelId = (process.env.HALLEY_CONFLICT_MODEL || process.env.HALLEY_MODEL_ID || DEFAULT_MODEL_ID).trim();
+  const escalationModelId = (process.env.HALLEY_ESCALATION_MODEL || DEFAULT_ESCALATION_MODEL_ID).trim();
+
+  for (const [envName, val] of [
+    ['HALLEY_MODEL_ID', modelId],
+    ['HALLEY_CONFLICT_MODEL', conflictModelId],
+    ['HALLEY_ESCALATION_MODEL', escalationModelId],
+  ] as const) {
+    try {
+      parseModelRef(val, modelProvider);
+    } catch (err) {
+      throw new ConfigError(
+        `Invalid ${envName}=${JSON.stringify(val)}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   return {
     port,
     publicUrl: (process.env.HALLEY_PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ''),
@@ -188,19 +259,17 @@ export function loadConfig(): HalleyConfig {
     allowedDomains: splitCsv(process.env.HALLEY_ALLOWED_DOMAINS).map((d) => d.replace(/^@/, '')),
     sessionSecret: process.env.SESSION_SECRET || 'halley-dev-insecure-secret',
     anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
-    anthropicBaseUrl: (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, ''),
+    anthropicBaseUrl,
+    opencodeApiKey: (process.env.OPENCODE_API_KEY || '').trim(),
+    opencodeGoBaseUrl,
     githubApiBaseUrl: (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''),
-    modelProvider: process.env.HALLEY_MODEL_PROVIDER || 'anthropic',
-    // Concrete ids by default (aliases like 'haiku-latest' still work when configured explicitly)
-    modelId: process.env.HALLEY_MODEL_ID || DEFAULT_MODEL_ID,
-    thinkingLevel: (process.env.HALLEY_THINKING_LEVEL || 'high') as 'off' | 'low' | 'medium' | 'high',
-    conflictModelId: process.env.HALLEY_CONFLICT_MODEL || process.env.HALLEY_MODEL_ID || DEFAULT_MODEL_ID,
-    escalationModelId: process.env.HALLEY_ESCALATION_MODEL || DEFAULT_ESCALATION_MODEL_ID,
-    escalationThinkingLevel: (process.env.HALLEY_ESCALATION_THINKING || 'medium') as
-      | 'off'
-      | 'low'
-      | 'medium'
-      | 'high',
+    modelProvider,
+    // Concrete ids by default (aliases like 'haiku-latest' still work when configured explicitly on anthropic)
+    modelId,
+    thinkingLevel: rawThinking,
+    conflictModelId,
+    escalationModelId,
+    escalationThinkingLevel: rawEscalationThinking,
     escalationMaxUsd: envNumber('HALLEY_ESCALATION_MAX_USD', 2, { min: 0 }),
     dailyCostCapUsd: envNumber('HALLEY_DAILY_COST_CAP_USD', 10, { min: 0 }),
     workspaceHostUrl,

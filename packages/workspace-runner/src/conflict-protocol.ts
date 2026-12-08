@@ -1,13 +1,17 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type {
-  ConflictCategory,
-  ConflictConfidence,
-  ConflictOptionDto,
-  ConflictResolutionRecordDto,
-  EscalationEstimateDto,
-  UpstreamCommitInfoDto,
+import {
+  OPENCODE_GO_QUOTA_EXCEEDED_TEXT,
+  RUN_CEILING_REACHED_MARKER,
+  type ConflictCategory,
+  type ConflictConfidence,
+  type ConflictOptionDto,
+  type ConflictResolutionRecordDto,
+  type EscalationEstimateDto,
+  type LlmProvider,
+  type ThinkingLevel,
+  type UpstreamCommitInfoDto,
 } from '@halley/shared';
 import { findFilesWithConflictMarkers } from './checkpoints-and-git.js';
 import { realClock, type Clock } from './clock.js';
@@ -846,15 +850,59 @@ export interface LlmConflictCaller {
   clock?: Clock;
   controlPlaneInternalUrl: string;
   workspaceToken: string;
+  provider?: LlmProvider;
   modelId: string;
-  thinkingLevel: 'off' | 'low' | 'medium' | 'high';
+  thinkingLevel: ThinkingLevel;
   purpose: 'conflict' | 'conflict-escalation';
   runId?: string;
   runCeilingUsd?: number;
+  completePrompt?: (opts: {
+    provider: LlmProvider;
+    modelId: string;
+    systemPrompt: string;
+    userPrompt: string;
+    thinkingLevel: ThinkingLevel;
+    maxTokens?: number;
+    purpose: 'chat' | 'conflict' | 'conflict-escalation' | 'optimize';
+    runId?: string;
+    runCeilingUsd?: number;
+    signal?: AbortSignal;
+  }) => Promise<{
+    ok: boolean;
+    text: string;
+    errorMessage?: string;
+    usageUsd: number;
+    inputTokens: number;
+    outputTokens: number;
+  }>;
+}
+
+function classifyConflictFailure(errText: string): {
+  explanation?: string;
+  stoppedAtCeiling?: boolean;
+} {
+  if (errText.includes(RUN_CEILING_REACHED_MARKER) || errText.includes('run_ceiling_reached')) {
+    return {
+      explanation: 'Stopped to stay within the cost estimate ceiling.',
+      stoppedAtCeiling: true,
+    };
+  }
+  if (errText.includes(OPENCODE_GO_QUOTA_EXCEEDED_TEXT) || /quota exceeded/i.test(errText)) {
+    return {
+      explanation:
+        'OpenCode Go quota exceeded. Please choose which version to keep, try again later, or ask an administrator to switch models in Admin settings.',
+    };
+  }
+  if (/daily ai (editing )?budget/i.test(errText)) {
+    return {
+      explanation: 'Daily AI budget reached; please choose which version to keep.',
+    };
+  }
+  return {};
 }
 
 /**
- * Calls the Anthropic Messages API through the control-plane LLM proxy (separate from the user's
+ * Calls the configured LLM provider through the control-plane LLM proxy (separate from the user's
  * Pi chat thread so no fake user prompts ever appear in chat).
  */
 export async function resolvePackWithLlm(
@@ -864,95 +912,139 @@ export async function resolvePackWithLlm(
   extra?: { rejectedAttempt?: string; userNote?: string; customInstruction?: string },
 ): Promise<{ record: ConflictResolutionRecordDto; usageUsd: number; stoppedAtCeiling?: boolean }> {
   const { system, user, hunks: promptHunks } = buildConflictPromptForPack(pack, extra);
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${caller.workspaceToken}`,
-    'x-halley-purpose': caller.purpose,
-  };
-  if (caller.runId) headers['x-halley-run-id'] = caller.runId;
-  if (caller.runCeilingUsd) headers['x-halley-run-ceiling-usd'] = String(caller.runCeilingUsd);
+  const provider: LlmProvider = caller.provider ?? 'anthropic';
+  let textBlock = '';
+  let usageUsd = 0;
 
-  const thinkingBudget =
-    caller.thinkingLevel === 'high'
-      ? 8000
-      : caller.thinkingLevel === 'medium'
-        ? 4000
-        : caller.thinkingLevel === 'low'
-          ? 1500
-          : 0;
-
-  const body: Record<string, unknown> = {
-    model: caller.modelId,
-    max_tokens: thinkingBudget > 0 ? thinkingBudget + 8192 : 8192,
-    system,
-    messages: [{ role: 'user', content: user }],
-  };
-  if (thinkingBudget > 0) {
-    body.thinking = { type: 'enabled', budget_tokens: thinkingBudget };
-  }
-
-  let res: Response;
-  try {
-    res = await fetch(`${caller.controlPlaneInternalUrl}/internal/llm/anthropic/v1/messages`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: (caller.clock ?? realClock).timeoutSignal(CONFLICT_LLM_TIMEOUT_MS),
-    });
-  } catch (err) {
-    // timeout / control plane unreachable: the user chooses, exactly like a refused call
-    ignore(err, 'conflict: LLM resolution request failed', { path: pack.path });
-    return {
-      record: buildContradictionRecord(pack, { modelUsed: caller.modelId }),
-      usageUsd: 0,
+  if (caller.completePrompt) {
+    try {
+      const result = await caller.completePrompt({
+        provider,
+        modelId: caller.modelId,
+        systemPrompt: system,
+        userPrompt: user,
+        thinkingLevel: caller.thinkingLevel,
+        maxTokens: 8192,
+        purpose: caller.purpose,
+        runId: caller.runId,
+        runCeilingUsd: caller.runCeilingUsd,
+        signal: (caller.clock ?? realClock).timeoutSignal(CONFLICT_LLM_TIMEOUT_MS),
+      });
+      if (!result.ok) {
+        const classified = classifyConflictFailure(result.errorMessage ?? '');
+        return {
+          record: buildContradictionRecord(pack, {
+            ...(classified.explanation ? { explanation: classified.explanation } : {}),
+            modelUsed: caller.modelId,
+          }),
+          usageUsd: result.usageUsd,
+          ...(classified.stoppedAtCeiling ? { stoppedAtCeiling: true } : {}),
+        };
+      }
+      textBlock = result.text;
+      usageUsd = result.usageUsd;
+    } catch (err) {
+      ignore(err, 'conflict: LLM resolution request failed', { path: pack.path });
+      const classified = classifyConflictFailure(err instanceof Error ? err.message : String(err));
+      return {
+        record: buildContradictionRecord(pack, {
+          ...(classified.explanation ? { explanation: classified.explanation } : {}),
+          modelUsed: caller.modelId,
+        }),
+        usageUsd: 0,
+        ...(classified.stoppedAtCeiling ? { stoppedAtCeiling: true } : {}),
+      };
+    }
+  } else {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${caller.workspaceToken}`,
+      'x-halley-purpose': caller.purpose,
     };
-  }
+    if (caller.runId) headers['x-halley-run-id'] = caller.runId;
+    if (caller.runCeilingUsd) headers['x-halley-run-ceiling-usd'] = String(caller.runCeilingUsd);
 
-  if (res.status === 429) {
-    // body only refines the message (ceiling vs daily budget); a failed read means "daily budget"
-    const errText = await orDefault(res.text(), '', 'conflict: read 429 response body');
-    const stoppedAtCeiling = errText.includes('run_ceiling_reached');
-    return {
-      record: buildContradictionRecord(pack, {
-        explanation: stoppedAtCeiling
-          ? 'Stopped to stay within the cost estimate ceiling.'
-          : 'Daily AI budget reached; please choose which version to keep.',
-        modelUsed: caller.modelId,
-      }),
-      usageUsd: 0,
-      stoppedAtCeiling,
-    };
-  }
+    const thinkingBudget =
+      caller.thinkingLevel === 'high'
+        ? 8000
+        : caller.thinkingLevel === 'medium'
+          ? 4000
+          : caller.thinkingLevel === 'low'
+            ? 1500
+            : 0;
 
-  if (!res.ok) {
-    return {
-      record: buildContradictionRecord(pack, { modelUsed: caller.modelId }),
-      usageUsd: 0,
+    const body: Record<string, unknown> = {
+      model: caller.modelId,
+      max_tokens: thinkingBudget > 0 ? thinkingBudget + 8192 : 8192,
+      system,
+      messages: [{ role: 'user', content: user }],
     };
-  }
+    if (thinkingBudget > 0) {
+      body.thinking = { type: 'enabled', budget_tokens: thinkingBudget };
+    }
 
-  let json: {
-    content?: Array<{ type: string; text?: string }>;
-    usage?: { input_tokens?: number; output_tokens?: number };
-  };
-  try {
-    json = (await res.json()) as typeof json;
-  } catch (err) {
-    // body read timed out / was cut off: same outcome as a refused call
-    ignore(err, 'conflict: read LLM resolution response', { path: pack.path });
-    return {
-      record: buildContradictionRecord(pack, { modelUsed: caller.modelId }),
-      usageUsd: 0,
+    let res: Response;
+    try {
+      res = await fetch(`${caller.controlPlaneInternalUrl}/internal/llm/anthropic/v1/messages`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: (caller.clock ?? realClock).timeoutSignal(CONFLICT_LLM_TIMEOUT_MS),
+      });
+    } catch (err) {
+      // timeout / control plane unreachable: the user chooses, exactly like a refused call
+      ignore(err, 'conflict: LLM resolution request failed', { path: pack.path });
+      return {
+        record: buildContradictionRecord(pack, { modelUsed: caller.modelId }),
+        usageUsd: 0,
+      };
+    }
+
+    if (res.status === 429) {
+      // body only refines the message (ceiling vs Go quota vs daily budget); a failed read means "daily budget"
+      const errText = await orDefault(res.text(), '', 'conflict: read 429 response body');
+      const classified = classifyConflictFailure(errText);
+      return {
+        record: buildContradictionRecord(pack, {
+          explanation:
+            classified.explanation ?? 'Daily AI budget reached; please choose which version to keep.',
+          modelUsed: caller.modelId,
+        }),
+        usageUsd: 0,
+        stoppedAtCeiling: Boolean(classified.stoppedAtCeiling),
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        record: buildContradictionRecord(pack, { modelUsed: caller.modelId }),
+        usageUsd: 0,
+      };
+    }
+
+    let json: {
+      content?: Array<{ type: string; text?: string }>;
+      usage?: { input_tokens?: number; output_tokens?: number };
     };
+    try {
+      json = (await res.json()) as typeof json;
+    } catch (err) {
+      // body read timed out / was cut off: same outcome as a refused call
+      ignore(err, 'conflict: read LLM resolution response', { path: pack.path });
+      return {
+        record: buildContradictionRecord(pack, { modelUsed: caller.modelId }),
+        usageUsd: 0,
+      };
+    }
+    textBlock = json.content?.find((b) => b.type === 'text')?.text ?? '';
+    const inp = json.usage?.input_tokens ?? 0;
+    const out = json.usage?.output_tokens ?? 0;
+    const isOpus = caller.modelId.includes('opus');
+    const isHaiku = caller.modelId.includes('haiku');
+    const inRate = isOpus ? 5 : isHaiku ? 1 : 3;
+    const outRate = isOpus ? 25 : isHaiku ? 5 : 15;
+    usageUsd = (inp / 1_000_000) * inRate + (out / 1_000_000) * outRate;
   }
-  const textBlock = json.content?.find((b) => b.type === 'text')?.text ?? '';
-  const inp = json.usage?.input_tokens ?? 0;
-  const out = json.usage?.output_tokens ?? 0;
-  const isOpus = caller.modelId.includes('opus');
-  const isHaiku = caller.modelId.includes('haiku');
-  const inRate = isOpus ? 5 : isHaiku ? 1 : 3;
-  const outRate = isOpus ? 25 : isHaiku ? 5 : 15;
-  const usageUsd = (inp / 1_000_000) * inRate + (out / 1_000_000) * outRate;
 
   try {
     const jsonText = extractBalancedJsonObject(textBlock);
@@ -1046,49 +1138,54 @@ export async function estimateEscalationCost(opts: {
   workspaceToken: string;
   /** Clock for the per-call deadline (defaults to the real clock). */
   clock?: Clock;
+  escalationProvider?: import('@halley/shared').LlmProvider;
   escalationModelId: string;
+  modelRates?: { input: number; output: number };
   hardCeilingUsd: number;
   remainingBudgetUsd: number;
   firstPassUsageUsd?: number;
   userNote?: string;
 }): Promise<EscalationEstimateDto> {
+  const provider = opts.escalationProvider ?? 'anthropic';
   let totalInputTokens = 0;
 
   for (const pack of opts.packs) {
     const { system, user } = buildConflictPromptForPack(pack, { userNote: opts.userNote });
-    try {
-      const res = await fetch(
-        `${opts.controlPlaneInternalUrl}/internal/llm/anthropic/v1/messages/count_tokens`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${opts.workspaceToken}`,
-            'x-halley-purpose': 'conflict-escalation',
+    if (provider === 'anthropic') {
+      try {
+        const res = await fetch(
+          `${opts.controlPlaneInternalUrl}/internal/llm/anthropic/v1/messages/count_tokens`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${opts.workspaceToken}`,
+              'x-halley-purpose': 'conflict-escalation',
+            },
+            body: JSON.stringify({
+              model: opts.escalationModelId,
+              system,
+              messages: [{ role: 'user', content: user }],
+            }),
+            signal: (opts.clock ?? realClock).timeoutSignal(COUNT_TOKENS_TIMEOUT_MS),
           },
-          body: JSON.stringify({
-            model: opts.escalationModelId,
-            system,
-            messages: [{ role: 'user', content: user }],
-          }),
-          signal: (opts.clock ?? realClock).timeoutSignal(COUNT_TOKENS_TIMEOUT_MS),
-        },
-      );
-      if (res.ok) {
-        const data = (await res.json()) as { input_tokens?: number };
-        totalInputTokens += data.input_tokens ?? 0;
-        continue;
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { input_tokens?: number };
+          totalInputTokens += data.input_tokens ?? 0;
+          continue;
+        }
+      } catch (err) {
+        // Fallback to character estimate (~4 chars/token)
+        ignore(err, 'conflict: token count request failed; using character estimate');
       }
-    } catch (err) {
-      // Fallback to character estimate (~4 chars/token)
-      ignore(err, 'conflict: token count request failed; using character estimate');
     }
     totalInputTokens += Math.ceil((system.length + user.length) / 4);
   }
 
-  // Opus 4.5 / 4.6 rates ($5/MTok in, $25/MTok out)
-  const inRate = 5;
-  const outRate = 25;
+  // Prefer catalog rates when available; default to Opus 4.5 / 4.6 rates ($5/MTok in, $25/MTok out)
+  const inRate = opts.modelRates?.input ?? 5;
+  const outRate = opts.modelRates?.output ?? 25;
   const estOutPerConflictLow = 2500; // medium thinking + resolution JSON
   const estOutPerConflictHigh = 5500; // retry round + medium thinking
   const count = Math.max(1, opts.packs.length);

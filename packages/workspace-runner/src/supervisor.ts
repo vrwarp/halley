@@ -373,7 +373,47 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
     get replenishWarmPool() {
       return replenishWarmPool;
     },
+    getModelConfig: () => ({ ...activeModelConfig }),
+    adoptModelConfig: (next) => {
+      if (!next) return false;
+      if (next.configVersion < activeModelConfig.configVersion) return false;
+      activeModelConfig = { ...next };
+      return true;
+    },
+    pushModelConfigToRunner,
   };
+  let activeModelConfig: import('@halley/shared').RuntimeModelConfigDto = {
+    configVersion: 1,
+    modelProvider: opts.modelProvider ?? 'anthropic',
+    modelId: opts.modelId,
+    thinkingLevel: opts.thinkingLevel,
+    conflictModelId: opts.conflictModelId || opts.modelId,
+    escalationModelId: opts.escalationModelId || 'claude-opus-5-5',
+    escalationThinkingLevel: opts.escalationThinkingLevel ?? 'medium',
+  };
+
+  async function pushModelConfigToRunner(
+    managed: ManagedSession,
+    cfg: import('@halley/shared').RuntimeModelConfigDto,
+  ): Promise<boolean> {
+    if (!managed.booted || managed.proc.exitCode !== null) return false;
+    try {
+      const res = await runnerFetch(`http://127.0.0.1:${managed.runnerPort}/internal/model-config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelConfig: cfg }),
+        signal: clock.timeoutSignal(10_000),
+      });
+      if (res.ok) {
+        managed.appliedConfigVersion = Math.max(managed.appliedConfigVersion ?? 0, cfg.configVersion);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      ignore(err, 'supervisor: pushing model-config to runner failed', { sessionId: managed.id });
+      return false;
+    }
+  }
   const { withMirrorRead, syncLocalMirror, runMirrorMaintenance } = createMirror(ctx);
   const { stopSessionProcess, admitSession, spawnRunnerForSession } = createProcessManager(ctx);
   const { discardSlot, recycleStaleWarmSlots, replenishWarmPool, startWarmPool } = createWarmPool(ctx);
@@ -493,16 +533,30 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
    * when `WORKSPACE_HOST_SECRET` was not set manually, then enforces mandatory Bearer auth!
    */
   app.post('/api/handshake', async (c) => {
-    const body = (await readJsonBodyOrEmpty(c)) as { internalHostToken?: string };
+    const body = (await readJsonBodyOrEmpty(c)) as {
+      internalHostToken?: string;
+      modelConfig?: import('@halley/shared').RuntimeModelConfigDto;
+    };
     const candidate = (body.internalHostToken || '').trim();
     if (!candidate) {
       return c.json({ error: 'Missing internalHostToken' }, 400);
+    }
+    if (body.modelConfig) {
+      ctx.adoptModelConfig(body.modelConfig);
     }
     if (!activeHostSecret) {
       activeHostSecret = candidate;
       startWarmPool();
     } else if (!safeEqualToken(candidate, activeHostSecret)) {
       return c.json({ error: 'Unauthorized: host secret mismatch' }, 401);
+    } else if (body.modelConfig) {
+      // Remote handshake after control-plane restart: fan out active model config to already-booted runners
+      const cfg = ctx.getModelConfig();
+      for (const managed of activeSessions.values()) {
+        if (managed.booted && cfg.configVersion > (managed.appliedConfigVersion ?? 0)) {
+          void pushModelConfigToRunner(managed, cfg);
+        }
+      }
     }
     const buildSha = (process.env.HALLEY_BUILD_SHA || '').trim() || null;
     return c.json({
@@ -522,6 +576,34 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
       }
     }
     return next();
+  });
+
+  app.post('/api/model-config/apply', async (c) => {
+    const body = (await readJsonBodyOrEmpty(c)) as {
+      modelConfig?: import('@halley/shared').RuntimeModelConfigDto;
+    };
+    if (!body.modelConfig) {
+      return c.json({ error: 'Missing modelConfig' }, 400);
+    }
+    ctx.adoptModelConfig(body.modelConfig);
+    const cfg = ctx.getModelConfig();
+    let updatedSessions = 0;
+    let updatedWarmSlots = 0;
+
+    // Fan out to all booted runners in activeSessions (covers active sessions, ready warmPool, and ready reservedWarmSlots).
+    // Runners still booting (`booted === false`) automatically catch up in process-manager.ts once `astroReady` turns true.
+    await Promise.all(
+      [...activeSessions.values()].map(async (managed) => {
+        if (!managed.booted || managed.proc.exitCode !== null) return;
+        const ok = await pushModelConfigToRunner(managed, cfg);
+        if (ok) {
+          if (managed.isWarmStandby) updatedWarmSlots += 1;
+          else updatedSessions += 1;
+        }
+      }),
+    );
+
+    return c.json({ ok: true, configVersion: cfg.configVersion, updatedSessions, updatedWarmSlots });
   });
 
   app.get('/health', async (c) => {
@@ -546,11 +628,15 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
       }),
     );
     const activeIds = activeNonWarm.map((s) => s.id);
+    const curModelCfg = ctx.getModelConfig();
     return c.json({
       ok: true,
       protocolVersion: WORKSPACE_HOST_PROTOCOL_VERSION,
       instanceId,
       buildSha,
+      modelProvider: curModelCfg.modelProvider,
+      modelId: curModelCfg.modelId,
+      configVersion: curModelCfg.configVersion,
       activeSessionIds: activeIds,
       astroReadySessionIds,
       activeCount: activeIds.length,
@@ -645,7 +731,11 @@ if (isMain) {
     hostSecret: initialHostSecret,
     repo: process.env.HALLEY_REPO || 'vrwarp/thecrossing.website',
     baseBranch: process.env.HALLEY_BASE_BRANCH || 'main',
-    modelId: process.env.HALLEY_MODEL_ID || 'haiku-latest',
+    modelProvider:
+      process.env.HALLEY_MODEL_PROVIDER === 'opencode-go' ? 'opencode-go' : 'anthropic',
+    modelId: process.env.HALLEY_MODEL_ID || 'claude-haiku-5-5',
+    conflictModelId: process.env.HALLEY_CONFLICT_MODEL || process.env.HALLEY_MODEL_ID || 'claude-haiku-5-5',
+    escalationModelId: process.env.HALLEY_ESCALATION_MODEL || 'claude-opus-5-5',
     thinkingLevel: (process.env.HALLEY_THINKING_LEVEL || 'high') as
       | 'off'
       | 'low'

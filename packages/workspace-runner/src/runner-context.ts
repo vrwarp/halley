@@ -32,8 +32,12 @@ export interface RunnerContext {
   readonly SUPERVISOR_URL: string;
   activeHostSecret: string;
   workspaceToken: string;
-  readonly MODEL_ID: string;
-  readonly THINKING_LEVEL: ThinkingLevel;
+  MODEL_PROVIDER: import('@halley/shared').LlmProvider;
+  MODEL_ID: string;
+  CONFLICT_MODEL: string;
+  ESCALATION_MODEL: string;
+  THINKING_LEVEL: ThinkingLevel;
+  modelConfigVersion: number;
   persona: 'non-technical' | 'developer';
   readOnly: boolean;
   browseOnly: boolean;

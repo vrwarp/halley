@@ -1216,6 +1216,29 @@ export class ControlPlaneDb {
       .run('daily_cost_cap_usd', String(cap));
   }
 
+  getModelConfigOverride(): Partial<import('@halley/shared').UpdateRuntimeModelConfigRequestDto> | null {
+    const row = this.prepared('SELECT value FROM settings WHERE key = ?')
+      .get('llm_model_config') as { value: string } | undefined;
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.value) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      return parsed as Partial<import('@halley/shared').UpdateRuntimeModelConfigRequestDto>;
+    } catch (err) {
+      ignore(err, 'db: invalid llm_model_config JSON in settings table');
+      return null;
+    }
+  }
+
+  setModelConfigOverride(cfg: import('@halley/shared').UpdateRuntimeModelConfigRequestDto): void {
+    this.prepared('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+      .run('llm_model_config', JSON.stringify(cfg));
+  }
+
+  clearModelConfigOverride(): void {
+    this.prepared('DELETE FROM settings WHERE key = ?').run('llm_model_config');
+  }
+
   getSpendStatus(userId: string, utcDate = this.todayUtc()): SpendStatusDto {
     const cap = this.getDailyCapUsd();
     const row = this.prepared('SELECT cost_usd, extra_granted_usd FROM daily_spend WHERE user_id = ? AND utc_date = ?')
