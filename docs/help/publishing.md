@@ -110,7 +110,7 @@ Afterwards, items under **What changed** may carry **Combined automatically**, *
 
 ## When the live site is slow to update
 
-Sometimes your changes are saved but the rebuild of the live site is late or fails. The title of the publish window (this wording is never on the top button) becomes **Waiting for Your Website to Update** with **Your changes are saved. Halley is confirming they appear on your live website.**
+Sometimes your changes are saved but the rebuild of the live site is late or fails. The last steps of a publish do not sit waiting for long: if the live site has not been confirmed about 6 minutes after your changes were saved, the window stops waiting and changes to the state described here. (The one-hour wait mentioned elsewhere applies only to GitHub's checks at step 3, before anything is saved.) The title of the publish window (this wording is never on the top button) becomes **Waiting for Your Website to Update** with **Your changes are saved. Halley is confirming they appear on your live website.**
 
 - Halley re-checks on its own after 2, 5, 10 and 15 minutes, then hourly for a day.
 - **Check again** checks now. Where the site is set up for it, this also asks GitHub to run the rebuild again.
@@ -168,7 +168,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 **Will I overwrite a colleague's update?** No. Halley brings in the latest live site first and asks you whenever both of you changed the same spot.
 
-**Can I undo a publish?** Yes. Open the published update and use **Undo publication**; the undo is itself reviewed and published.
+**Can I undo a publish?** Yes, and not only the most recent one: any earlier published update can be undone, which is also how a page removed by a publish is brought back with its old wording and photos. Open the published update and use **Undo publication**; the undo is itself reviewed and published.
 
 ## Technical notes (only for users who ask)
 
