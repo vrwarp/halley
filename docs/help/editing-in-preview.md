@@ -72,6 +72,7 @@ Two small tags can appear next to the label:
 - **Replace** opens **Replace photo**: choose from the site's photo library (**Search library photos...**) or press **Upload photo**. Uploads may be up to 20 MB; a file that is too big shows **Image exceeds 20 MB limit**. An uploaded photo is not stored exactly as sent: it is turned the right way up, converted to a web-friendly format, and made smaller if it is wider than 2,400 pixels, so large camera photos are fine to upload.
 - If clicking a picture does nothing or **Replace** is missing: check that **Edit** is switched on, that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
 - **Alt text** (on a phone: **⋯** → **Edit alt text**) sets the description read by screen readers. **Save** or **Cancel**.
+- Replacing or deleting a picture changes the page only. The old picture file stays in the site's photo library, and the old page stays live until you publish. If a picture must be gone entirely, ask Halley to delete the file as well, then publish.
 - **Style** on an image offers **Photo focus (crop protection)**: **Top**, **Center**, **Bottom**, **Left**, **Right**, which chooses the part of the photo that stays visible when it is cropped.
 
 ## Style
@@ -97,7 +98,7 @@ Greyed-out entries are not possible for this piece (see below). Choices under **
 
 ## Ask Halley about a selection
 
-Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit**). The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message; on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean.
+Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit**). The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message; on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean. (To circle or point at something on a picture of the page instead, see **Screenshot preview** in the `chat-and-editor` topic; computer only.)
 
 ## Undo and redo
 
@@ -198,6 +199,9 @@ It is the page's only main heading, marked **Required page title**. Change its w
 
 **Can I pick any colour or font?**
 No. Only the choices set up for this site are offered. Ask Halley for anything else.
+
+**Why is Duplicate greyed out?**
+The piece is a reusable building block, part of the page's main frame, or a few words inside a sentence. Ask Halley to copy it. (Items of a repeated list do not show **Duplicate** at all; they show **Ask Halley to add or reorder…**.)
 
 **How do I add a new paragraph?**
 Select the block above where you want it, press **⋯**, then **Add block below** → **Paragraph**. Pressing Enter while typing only adds a line break.

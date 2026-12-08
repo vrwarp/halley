@@ -43,7 +43,7 @@ Who can see what:
 
 - Website visitors see nothing of a draft until it is published.
 - Editors, staff editors and admins can open any teammate's unfinished draft read-only, and that includes its chat with Halley. They see the draft as it is at that moment.
-- Contributors see only their own proposals and published edits.
+- Contributors see only their own proposals and published edits. A contributor's own drafts, sent for review or not, can be opened by every editor, staff editor and admin, not just the person who reviews them.
 - **Browse & Ask** chats are private to the person who started them; not even admins can open them.
 
 ## Top of the dashboard
@@ -65,7 +65,7 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 ### Active Drafts (contributors: Your Proposals)
 
-Contributors see their own work under **Your Active Proposals** and never see teammates' drafts.
+For contributors this tab is labelled **Your Proposals**; their own work is under **Your Active Proposals** and they never see teammates' drafts.
 
 - **Proposals to Review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
 - **Your Active Drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**. A card of your own has just these buttons: the open button, **Make a copy** and the bin (discard). There is no three-dots menu on dashboard cards.
@@ -145,11 +145,11 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 
 ## Common questions
 
-**Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your Active Drafts** and, below them, teammates' under **Team Drafts (Read-only)**; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
+**Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your Active Drafts** and, below them, teammates' under **Team Drafts (Read-only)** (your own drafts are never listed there). A draft that has been published leaves this tab; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
 
 **It says Sleeping. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it. Waking normally takes seconds; if it takes minutes, reload the page or reopen the draft from the dashboard.
 
-**Why can't I change a teammate's draft?** Team drafts are read-only unless you are a staff editor or admin. Use **Copy to my drafts** or ask a staff editor to **Take over**.
+**Why can't I change a teammate's draft?** Team drafts are read-only unless you are a staff editor or admin. If you see a **Read-only** badge you are not one of those, so **Take over** is not offered to you: use **Duplicate into my edit** inside the draft (**Copy to my drafts** on the dashboard), or ask a staff editor to **Take over**.
 
 **Why don't I see Admin or other people's drafts?** **Admin** is for admins only; contributors see only their own proposals and published edits.
 

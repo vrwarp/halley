@@ -54,7 +54,7 @@ Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
-Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices. The setting changes how technical Halley's explanations to you are; it does not change the tone or length of the text Halley writes for your website, so ask for that in your message.
+Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices. **Everyday** makes Halley's replies to you short, warm and free of technical terms; **Developer** makes them brief and direct, with technical detail. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message.
 
 ## Attaching things: the Add button
 
@@ -79,7 +79,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 
 ## Google links
 
-Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. In a draft you can edit, it becomes a chip (in a read-only chat or draft a pasted link stays as plain text), and Halley checks whether website visitors could open it. The check opens the link the way a stranger who is not signed in to Google would. **Private** therefore means such a visitor was turned away: in Google, sharing must be set to *Anyone with the link* as a *Viewer*. Sharing the file with teammates one by one does not help and is not needed.
+Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. A pasted link becomes a chip wherever you can chat, including **Browse & Ask**. A link you type letter by letter stays plain text; use **Add**, then **Google link** for that. Halley checks whether website visitors could open it. The check opens the link the way a stranger who is not signed in to Google would. **Private** therefore means such a visitor was turned away: in Google, sharing must be set to *Anyone with the link* as a *Viewer*. Sharing the file with teammates one by one does not help and is not needed.
 
 - Folders are refused: **Google Drive folders aren't supported — please paste a link to a single file instead.**
 - Click a chip for its status: **Public**, **Private**, **Closed** (a closed form), **Not found** or **Unverified**.
@@ -94,7 +94,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 ## While Halley is working
 
 - An amber bar shows what Halley is doing (**Sending…**, **Thinking…** or the current action), a count such as **3 steps**, and **Stop**, which halts the current request.
-- You can keep typing: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues.
+- You can keep typing: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
 - Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. **+2** expands it (**Queued (3)**, **Collapse**). The X (**Remove queued message**) cancels one before it runs.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
 
@@ -147,7 +147,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 
 ## Daily AI budget
 
-Each person has a daily allowance for Halley's work. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day.
+Each person has a daily allowance for Halley's work. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
 
 ## Common questions
 
@@ -171,6 +171,12 @@ Visitors can't open it. Follow the steps on the chip, change sharing in Google, 
 
 **I don't have "Screenshot preview".**
 It needs a computer and a browser that can capture a tab, such as Chrome. Attach an ordinary screenshot with **Photo or PDF** instead.
+
+**Can I point at or circle something for Halley?**
+Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows and circles on a picture of the preview and attach it. On any device, switch the preview to **Edit**, select the thing and press **Ask Halley**; the `editing-in-preview` topic covers that.
+
+**Can I schedule a change for a later date?**
+Nothing publishes by itself on a date. The nearest thing is **Schedule follow-up** on an edit that is already published (see above): at the time you set, Halley prepares a draft and emails you, and someone still has to publish it.
 
 **Does "Earlier edit" bring back an old version?**
 No. It only gives Halley the earlier request and summary. Use **Undo**, **Version history** or **Undo publication** to go back.
