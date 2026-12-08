@@ -61,7 +61,7 @@ Two more cards appear only when relevant:
 
 Below the filter box are three tabs side by side: **Active Drafts**, **Browse & Ask** and **Published History**. Each is its own tab; none is inside another.
 
-The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
+The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. A date finds only published edits, by the day they were published; an unpublished draft cannot be found by the day it was started, so search for it by title, person or page. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
 
 ### Active Drafts (contributors: Your Proposals)
 
@@ -104,7 +104,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 
 ## Rename, copy, discard
 
-- **Rename**: inside the draft, click its title in the top bar (tooltip **Rename thread**); Enter saves, Escape cancels. Read-only drafts cannot be renamed.
+- **Rename**: inside the draft, click its title in the top bar (tooltip **Rename thread**); Enter saves, Escape cancels. Read-only drafts cannot be renamed. Nothing can be renamed from the dashboard. On a phone, renaming (**Thread title** in the **…** menu) is offered for drafts only, so rename a **Browse & Ask** chat on a computer.
 - **Make a copy** (draft card, or **Make a copy…** in the draft's **More draft actions** menu): choose a **New draft name**. It "Copies all page edits, images, and chat summary" and "Leaves the original draft and live site unchanged."
 - **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft and its workspace. Your live site is not affected." It cannot be undone. You can discard your own drafts; staff editors and admins can discard anyone's. While publishing: **"Cannot delete a draft while publishing is in progress."**
 - There is no manual "archive": published edits are kept automatically under Published History.
@@ -141,7 +141,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 ## Installing the app and updates
 
 - An **Install Halley** card ("One-tap full-screen editor") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
-- On iPhone/iPad Safari, tapping **Install** makes the card itself show the two steps: tap Safari's **Share** button, then **Add to Home Screen**. Safari does not prompt by itself.
+- On iPhone/iPad Safari, tapping **Install** makes the card itself show the two steps: tap Safari's **Share** button, then **Add to Home Screen**. Safari does not prompt by itself. On an iPhone or iPad this works in Safari; other browsers and in-app browsers there may not offer it.
 - The browser's own menu entry (for example *Add to Home screen* or *Install app* in Chrome) installs the same app and works just as well.
 - The installed icon opens Halley at the dashboard, never at one particular draft; open the draft from there. There is one icon for the whole app, not one per draft.
 - **New version of Halley available**: click **Reload** to update, or ✕ to do it later. It never reloads by itself.

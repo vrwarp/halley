@@ -150,6 +150,19 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 
 Each person has a daily allowance for Halley's work. Below 75% used, the editor shows nothing about it; the figure is in the account menu on the dashboard. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
 
+## What the app does not have
+
+People coming from other website tools often look for these. None of them exists as a button or screen in Halley, so do not send anyone looking for one:
+
+- Dragging things around the page, section templates, or a layout designer. Blocks move with **Move up** / **Move down** in Edit mode, and anything bigger is a request to Halley in the chat.
+- Publishing at a set date and time (see **Schedule follow-up** for the nearest thing).
+- Password-protected or members-only pages.
+- Visitor statistics, visitor comments, or a search-engine settings screen (page visibility is the only such control).
+- A media library screen, plugins, or a trash to restore discarded drafts from.
+- A preview link to send to someone who is not signed in to Halley.
+
+Some of these can be had another way by asking Halley in the chat (for example embedding a Google Form as a sign-up or contact form).
+
 ## Common questions
 
 **Can I send another message while Halley is busy?**

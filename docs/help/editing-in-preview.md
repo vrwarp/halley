@@ -51,7 +51,7 @@ Click (or tap) anything in Edit mode. An outline appears around it with a small 
 
 Two small tags can appear next to the label:
 
-- **Shared** (tooltip **Shared across pages**): this piece lives in a shared part of the site, such as the header or a reusable block. Menus show **Shared · … updates across all pages**; a change here changes every page that uses it.
+- **Shared** (tooltip **Shared across pages**): this piece lives in a shared part of the site, such as the header or a reusable block. Menus show **Shared · … updates across all pages**; a change here changes every page that uses it. To check where a piece lives, hover the label at the start of the toolbar on a computer: the tooltip begins with the name of the file it comes from, which is the page's own file for page content and a shared file for headers, footers and reusable blocks.
 - **Repeated** (tooltip **Repeated list item — text & style edits apply across this list**): this piece is produced once per item of a list.
 
 ## Editing text

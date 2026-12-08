@@ -69,7 +69,7 @@ The window says **Usually takes 1–2 minutes.** You do not have to wait: **Cont
 
 ## Site checks
 
-Publish always runs these checks itself, so nothing unchecked can go live. They look at the whole website as it would be after your publish, not only at what you changed, so a check can fail over something you did not touch (an older broken link, a picture missing its description, something a colleague published). A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files), **No unfinished pages**, **Unlisted & hidden page integrity**.
+Publish always runs these checks itself, so nothing unchecked can go live. They look at the whole website as it would be after your publish, not only at what you changed, so a check can fail over something you did not touch (an older broken link, a missing picture file, an unfinished page, something a colleague published). A failed **Production build** or **Type & Astro check** means the site itself would not build; those too are for Halley to fix. A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files), **No unfinished pages**, **Unlisted & hidden page integrity**.
 
 *Background checks while you edit.* After Halley changes the site, the same checks run quietly above the message box:
 
@@ -142,6 +142,8 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 **How long does publishing take?** Usually 1–2 minutes. It can take much longer when GitHub is slow; Halley keeps waiting and tells you why.
 
 **Can I close the window while it publishes?** Yes. Click **Continue in background**; the top-right button shows **Publishing…** / **Deploying…**.
+
+**It says Published but I still see the old page.** **Published** means the live site was rebuilt with your changes. Reload the page in your browser (phones especially keep an old copy for a while) or open it in a private window.
 
 **It says my changes are saved but the site looks the same. Why?** The live site's rebuild has not finished. Halley keeps checking for a day; click **Check again** to check now.
 
