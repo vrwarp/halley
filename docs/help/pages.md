@@ -98,7 +98,7 @@ Being in a menu and being findable in search are separate: a Public page need no
 ### Changing a page's visibility
 
 - **Desktop**: click the eye icon just left of the page name in the bar above the preview (tooltip **Visibility: … — click to change**). The eye is always there on every page except the home page: a plain eye means Public, an eye with a line through it means Unlisted or Hidden. Or click the page name and choose **Change visibility** under **Current Page**.
-- **Phone**: tap **…** (top right); under **Current Page** tap the button showing the current visibility.
+- **Phone**: there is no eye icon. Tap **…** (top right); under **Current Page** tap the button showing the current visibility.
 - A small panel headed **This page is currently …** (or unlisted / hidden) lists the three choices. Click one to apply it, or **Cancel**.
 - Or ask Halley in chat.
 
@@ -133,6 +133,12 @@ It exists only in your draft. Click **Publish** when you are happy with it (cont
 
 **Why is my new page not in the menu?**
 The default is **Don't add to menu**. Ask Halley to add it to a menu, or choose **Add to menu under…** next time. Hidden pages can never be in a menu.
+
+**How do I remove a page from the website?**
+There is no delete button for an existing page. Ask Halley in the chat to remove it (Halley also tidies up links to it), check the preview, then publish. The page disappears from the live site when that publish finishes. **Hidden** is not removal: the page stays reachable by its address.
+
+**My new page is grey and says "Unfinished Page".**
+That is the starter page; **Halley is writing this page…** is replaced when Halley finishes. If the card in the chat says Halley could not finish, use **Retry writing content** on the card.
 
 **What is the difference between Unlisted and Hidden?**
 Both are kept out of search engines. Unlisted may still be linked from your menus; Hidden is kept out of every menu and reached only by its direct link.

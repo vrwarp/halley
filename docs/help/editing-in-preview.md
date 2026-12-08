@@ -151,7 +151,7 @@ If you try to save anyway you may see **Element is dynamic: …** followed by on
 
 | Message | What it means | What to do |
 |---|---|---|
-| **Repeated list item** — "Text & style changes apply across this list. Adding, moving, or deleting items is managed by Halley." (also **Inside loop or conditional — Ask Halley to add, reorder, or remove items**) | The item is produced from a list or shown only under a condition. | Press **Ask Halley to add or reorder…** in that panel. |
+| The **⋯** menu shows only **Repeated list item** — "Text & style changes apply across this list. Adding, moving, or deleting items is managed by Halley." (also **Inside loop or conditional — Ask Halley to add, reorder, or remove items**) | The item is produced from a list or shown only under a condition. | Press **Ask Halley to add or reorder…** in that panel. |
 | **Required page title** next to a greyed-out **Delete** (**Cannot delete the sole page heading (<h1>)**) | Every page needs its one main heading. | Edit its text instead. |
 | **Contains <slot /> — Ask Halley for layout changes** | This box is where each page's own content is poured into a shared layout; **Duplicate** and **Delete** are off. | Ask Halley. |
 | **Astro component — Ask Halley for structural edits** | A reusable building block. | Ask Halley. |
@@ -186,6 +186,9 @@ The draft is view-only for you, or (on a phone) you are in a conversation that c
 
 **I changed the header on one page and it changed everywhere.**
 Pieces tagged **Shared** are used by many pages, so one edit updates them all. Use **Undo** if that wasn't intended.
+
+**How do I add a person, event or card to a list of them?**
+Lists like staff, events or sermons are usually built from one template, so the **⋯** menu has no add, duplicate or move for them. Select one item, press **⋯**, then **Ask Halley to add or reorder…**, and say what to add and where.
 
 **I edited one item in a list and they all changed.**
 Items tagged **Repeated** come from one template, so text and style edits apply to every item. Ask Halley to change a single item.

@@ -24,7 +24,9 @@ sources:
 
 ![The Publish window while publishing, showing the five steps](images/publish-progress.jpg)
 
-Nothing you change in Halley is visible to visitors until it is published. Until then it is a draft that only shows in the preview.
+Nothing you change in Halley is visible to visitors until it is published. Until then it is a draft that only shows in the preview. Teammates who are editors can open your draft read-only from their dashboard before then (the `dashboard-and-drafts` topic says who can see what).
+
+Publishing is per draft, not per page: one publish sends every page changed in that draft. Changes made in two different drafts need two publishes.
 
 ## The Publish button
 
@@ -100,7 +102,7 @@ Afterwards, items under **What changed** may carry **Combined automatically**, *
 
 ## When the live site is slow to update
 
-Sometimes your changes are saved but the rebuild of the live site is late or fails. The window title becomes **Waiting for Your Website to Update** with **Your changes are saved. Halley is confirming they appear on your live website.**
+Sometimes your changes are saved but the rebuild of the live site is late or fails. The title of the publish window (this wording is never on the top button) becomes **Waiting for Your Website to Update** with **Your changes are saved. Halley is confirming they appear on your live website.**
 
 - Halley re-checks on its own after 2, 5, 10 and 15 minutes, then hourly for a day.
 - **Check again** checks now. Where the site is set up for it, this also asks GitHub to run the rebuild again.
@@ -131,6 +133,8 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 - After **Changes requested**, the contributor edits and clicks **Resubmit for review**. Both sides can talk in **Review notes**, which are **not sent to Halley AI**.
 
 ## Common questions
+
+**It has been publishing for a long time. Should I click again?** No need, and nothing breaks if you do: the top button only reopens the window. The publish carries on by itself and the window says what it is waiting for. **Check again** appears in the window, and on the dashboard card, once your changes are saved and only the live site is still catching up.
 
 **How long does publishing take?** Usually 1–2 minutes. It can take much longer when GitHub is slow; Halley keeps waiting and tells you why.
 

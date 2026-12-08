@@ -39,6 +39,13 @@ A draft (or "edit") is a private working copy of the website with its own previe
 - **Contributors** see **Contributor · Propose only** in the top bar. Their drafts are *proposals* that an editor reviews and publishes; the dashboard says "proposal" where editors see "draft" or "edit".
 - *Staff editors and admins* can also edit, take over and discard anyone's draft.
 
+Who can see what:
+
+- Website visitors see nothing of a draft until it is published.
+- Editors, staff editors and admins can open any teammate's unfinished draft read-only, and that includes its chat with Halley. They see the draft as it is at that moment.
+- Contributors see only their own proposals and published edits.
+- **Browse & Ask** chats are private to the person who started them; not even admins can open them.
+
 ## Top of the dashboard
 
 - Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials).
@@ -55,6 +62,8 @@ Two more cards appear only when relevant:
 The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
 
 ### Active Drafts (contributors: Your Proposals)
+
+Contributors see their own work under **Your Active Proposals** and never see teammates' drafts.
 
 - **Proposals to Review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
 - **Your Active Drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**.
@@ -93,7 +102,7 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 - **Rename**: inside the draft, click its title in the top bar (tooltip **Rename thread**); Enter saves, Escape cancels. Read-only drafts cannot be renamed.
 - **Make a copy** (draft card, or **Make a copy…** in the draft's **More draft actions** menu): choose a **New draft name**. It "Copies all page edits, images, and chat summary" and "Leaves the original draft and live site unchanged."
-- **Discard** (bin icon, **Discard draft** / **Discard proposal**): "This permanently removes this unpublished draft and its workspace. Your live site is not affected." It cannot be undone. You can discard your own drafts; staff editors and admins can discard anyone's. While publishing: **"Cannot delete a draft while publishing is in progress."**
+- **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft and its workspace. Your live site is not affected." It cannot be undone. You can discard your own drafts; staff editors and admins can discard anyone's. While publishing: **"Cannot delete a draft while publishing is in progress."**
 - There is no manual "archive": published edits are kept automatically under Published History.
 - **Withdraw to edit** (on a contributor's submitted proposal) takes it out of review so it can be changed.
 

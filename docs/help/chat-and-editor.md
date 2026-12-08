@@ -54,7 +54,7 @@ Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
-Under the box, **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**).
+Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices. The setting changes how technical Halley's explanations to you are; it does not change the tone or length of the text Halley writes for your website, so ask for that in your message.
 
 ## Attaching things: the Add button
 
@@ -69,7 +69,7 @@ Under the box, **Wording:** Everyday switches Halley's replies between **Everyda
 
 **Screenshot preview** (**Capture & mark up the page**): computer only, in browsers that can capture a tab.
 
-- The first time, **Take a preview screenshot** explains **Chrome will ask once to share this tab so Halley can capture your preview. You can stop anytime.** Choose **Continue** or **Not now**. Picking another tab gives **Please select this Halley tab so we can capture the preview.**
+- The first time, Halley's own small box **Take a preview screenshot** explains **Chrome will ask once to share this tab so Halley can capture your preview. You can stop anytime.** Choose **Continue** or **Not now** in that box; after **Continue**, the browser shows its own window asking which tab to share. Picking another tab gives **Please select this Halley tab so we can capture the preview.**
 - The preview freezes and a toolbar appears: **Draw arrow**, **Draw circle**, **Undo last stroke (Ctrl/Cmd+Z)**, **Clear**, **Cancel** (Esc) and **Attach** (Enter), which adds the marked-up picture to your message.
 - While site checks have paused the preview, the item reads **Resume preview to capture** and is disabled.
 
@@ -79,7 +79,7 @@ Under the box, **Wording:** Everyday switches Halley's replies between **Everyda
 
 ## Google links
 
-Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. It becomes a chip, and Halley checks whether website visitors could open it. The check opens the link the way a stranger who is not signed in to Google would. **Private** therefore means such a visitor was turned away: in Google, sharing must be set to *Anyone with the link* as a *Viewer*. Sharing the file with teammates one by one does not help and is not needed.
+Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. In a draft you can edit, it becomes a chip (in a read-only chat or draft a pasted link stays as plain text), and Halley checks whether website visitors could open it. The check opens the link the way a stranger who is not signed in to Google would. **Private** therefore means such a visitor was turned away: in Google, sharing must be set to *Anyone with the link* as a *Viewer*. Sharing the file with teammates one by one does not help and is not needed.
 
 - Folders are refused: **Google Drive folders aren't supported — please paste a link to a single file instead.**
 - Click a chip for its status: **Public**, **Private**, **Closed** (a closed form), **Not found** or **Unverified**.
@@ -94,7 +94,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 ## While Halley is working
 
 - An amber bar shows what Halley is doing (**Sending…**, **Thinking…** or the current action), a count such as **3 steps**, and **Stop**, which halts the current request.
-- You can keep typing. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Enter queues.
+- You can keep typing: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues.
 - Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. **+2** expands it (**Queued (3)**, **Collapse**). The X (**Remove queued message**) cancels one before it runs.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
 
@@ -138,8 +138,9 @@ Click the title (tooltip **Rename thread**), type, and press Enter or click away
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Technical details** is for support.
 - Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
-- Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.**
+- Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects.
 - Other errors appear in a red banner at the top; dismiss with the X.
+- A new page that shows a grey panel reading **Unfinished Page** and **Halley is writing this page…** is not broken: it is the starter page waiting for Halley to write it. The `pages` topic says what to do if it stays that way.
 - **This draft isn't available**: it was removed, or it is an unpublished draft you cannot see.
 
 ## Daily AI budget
