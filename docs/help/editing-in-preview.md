@@ -105,7 +105,7 @@ Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit*
 - Press **Undo** on the **Saved** message, or Ctrl/Cmd+Z. Redo is Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. You see **Undid: …** or **Redid: …**, with a button to reverse it.
 - While typing in a text box, Ctrl/Cmd+Z undoes your typing first.
 - Up to 40 direct edits are remembered. Several style tweaks made in one visit to the Style panel count as one step.
-- **Undo** in the top bar is a different undo: it steps back to the previous restore point, and several quick direct edits can share one restore point, so it may take back more than the last thing you did. For one small step use the **Undo** on the **Saved** message or Ctrl/Cmd+Z.
+- **Undo** in the top bar is a different undo: it steps back one restore point. It works on direct edits too. Direct edits made within a few seconds of each other can end up in the same restore point and be taken back together; for a single small step use the **Undo** on the **Saved** message or Ctrl/Cmd+Z.
 - This undo covers only your own direct edits. Once Halley starts changing files, the list is cleared; to go further back use **Version history** in the top bar (some messages call its entries Checkpoints).
 - **Nothing to undo** / **Nothing to redo**: there is no step left.
 - **File was modified since this edit. Use Checkpoints to restore an earlier version.**: something else changed that page afterwards, so the step can't safely be reversed.

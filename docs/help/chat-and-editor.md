@@ -50,7 +50,7 @@ The bar above the preview holds **Page** (new page), page visibility, the page s
 
 ## Writing a message
 
-Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. **Send** is grey until there is something to send. Whenever the button reads **Send**, grey or not, Halley is idle; while Halley works it is replaced by **Queue** (and **Steer** on a computer). Halley is told which page you are viewing, so "this page" works.
+Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. On a phone Enter only starts a new line, so tap **Send** (or **Queue** while Halley is working). **Send** is grey until there is something to send. Whenever the button reads **Send**, grey or not, Halley is idle; while Halley works it is replaced by **Queue** (and **Steer** on a computer). Halley is told which page you are viewing, so "this page" works.
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
@@ -170,7 +170,7 @@ People coming from other website tools often look for these. None of them exists
 - A media library screen, plugins, or a trash to restore discarded drafts from.
 - A preview link to send to someone who is not signed in to Halley.
 
-Some of these can be had another way by asking Halley in the chat (for example embedding a Google Form as a sign-up or contact form).
+Some of these can be had another way by asking Halley in the chat (for example embedding a Google Form as a sign-up or contact form; whether its answers are emailed to you is a setting in Google Forms, not in Halley).
 
 ## Common questions
 
