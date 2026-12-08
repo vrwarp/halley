@@ -68,7 +68,13 @@ Do one document at a time, from start to finish.
 4. For each change in the diff, decide which case it is:
 
    - **Wording on screen changed** (a label, tooltip or message): find the old wording in the
-     document and replace it with the new wording, copied exactly.
+     document and replace it with the new wording, copied exactly. Other documents may mention
+     the same wording even though they are not listed as stale, so search all of them and fix
+     every match:
+
+     ```bash
+     grep -rn "the old wording" docs/help --include=*.md
+     ```
    - **Behaviour changed** (what a click does, when something is disabled, a limit, a step):
      find the sentences that describe it and correct them. Open the full source file, not just
      the diff, to be sure you understand the new behaviour.
@@ -96,10 +102,11 @@ Do one document at a time, from start to finish.
 7. Check your work. All three commands must succeed:
 
    ```bash
-   pnpm help:labels <topic>
+   pnpm help:labels
    ```
 
-   Every bold phrase must be found in the app's source. If one is listed, you mistyped it, or it
+   This checks every document, not only the one you edited. Every bold phrase must be found in
+   the app's source. If one is listed, you mistyped it, or it
    is not real on-screen wording. Fix the document (see "Bold phrases with changing parts"
    below). Do not edit the checking script to make it pass.
 
