@@ -126,7 +126,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 - The update becomes a read-only **Published archive**, opening on **Before vs After** screenshots. Its chat is kept.
 - There is no way to make a draft publish by itself at a set date and time. **Schedule follow-up** on a published update (computer only) has Halley prepare a new draft at a time you choose and email you; a person still publishes it. The `chat-and-editor` topic describes it.
 - **Start new edit** returns you to the dashboard. **Continue editing** (phone: **Continue**) starts a new draft that follows on from this one.
-- **Undo publication** asks for a **Reason for undoing (required)** and prepares an undo draft on top of the latest live site. Nothing changes for visitors until you review it and click **Publish Undo to Live Site**. Untick files you want to keep (the button becomes **Publish Selected Changes**), or use **Edit / partial undo in chat** to undo part of a page.
+- **Undo publication** asks for a **Reason for undoing (required)** and prepares an undo draft on top of the latest live site. Nothing changes for visitors until you review it and click **Publish Undo to Live Site**. Untick files you want to keep (the button becomes **Publish Selected Changes**), or use **Edit / partial undo in chat** to undo part of a page. When the published update was simply wrong (a wrong time or number), publishing a corrected draft is just as quick as undoing and leaves the rest of the update in place. Either way the fix reaches visitors only when its own publish finishes, usually 1–2 minutes.
 
 ## Sending for review (contributors)
 

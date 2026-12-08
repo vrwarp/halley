@@ -79,9 +79,11 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 | **Start failed** | Preview could not start; open the draft to retry. |
 | **Pending review** / **Changes requested** | Proposal waiting for an editor / sent back to its author. |
 | **Publishing…** | Publish in progress. |
-| **Needs attention** | A publish stopped part-way; open it to see why. |
+| **Needs attention** | A publish of this draft stopped (a failed check, an overlap, or a problem on GitHub's side); open the draft and click the publish button to see why and retry. It has nothing to do with a new page Halley could not finish writing; that shows as a card in the chat. |
 | **Merged (deploy pending)** / **Merged (deploy check needed)** | Saved; waiting for confirmation on the live site. |
 | **Published** | Live. |
+
+Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention**, **Changes requested**, **Merged (deploy pending)**) mean something is under way or waiting for a person. No badge shows whether someone is looking at a draft right now.
 
 ### Browse & Ask
 

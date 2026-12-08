@@ -54,7 +54,7 @@ Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
-Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices. **Everyday** makes Halley's replies to you short, warm and free of technical terms; **Developer** makes them brief and direct, with technical detail. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message.
+Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Plain" or other option), and the setting is your own: a colleague cannot change it for you. **Everyday** makes Halley's replies to you short, warm and free of technical terms; **Developer** makes them brief and direct, with technical detail. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message.
 
 ## Attaching things: the Add button
 
@@ -82,6 +82,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. A pasted link becomes a chip wherever you can chat, including **Browse & Ask**. A link you type letter by letter stays plain text; use **Add**, then **Google link** for that. Halley checks whether website visitors could open it. The check opens the link the way a stranger who is not signed in to Google would. **Private** therefore means such a visitor was turned away: in Google, sharing must be set to *Anyone with the link* as a *Viewer*. Sharing the file with teammates one by one does not help and is not needed.
 
 - Folders are refused: **Google Drive folders aren't supported — please paste a link to a single file instead.**
+- A chip is only attached to the message you are writing; nothing is added to the page until you send the message. Each public chip already has a suggested use selected (for a form, **Embed form**), and Halley acts on that when you send unless you pick another.
 - Click a chip for its status: **Public**, **Private**, **Closed** (a closed form), **Not found** or **Unverified**.
 - Public files show **How should Halley use this?** with up to three choices:
   - Embed (**Embed doc**, **Embed live** for a sheet, **Embed slides**, **Embed form**, **Embed viewer**): the Google file is shown inside your page.
@@ -140,7 +141,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Technical details** is for support.
 - Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
-- Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects.
+- Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
 - Other errors appear in a red banner at the top; dismiss with the X.
 - A new page that shows a boxed notice reading **Unfinished Page** and **Halley is writing this page…** is not broken: it is the starter page waiting for Halley to write it. The `pages` topic says what to do if it stays that way.
 - **This draft isn't available**: it was removed, or it is an unpublished draft you cannot see.
