@@ -2,6 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
+reviewed: 2026-12-08
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
@@ -49,11 +50,11 @@ The bar above the preview holds **Page** (new page), page visibility, the page s
 
 ## Writing a message
 
-Type in the box at the bottom of the chat and press **Enter** or **Send**; **Shift+Enter** starts a new line. **Send** is grey until there is something to send. Halley is told which page you are viewing, so "this page" works.
+Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. **Send** is grey until there is something to send. Halley is told which page you are viewing, so "this page" works.
 
-Text you picked in the preview appears above the box as numbered selections (**1 selection attached**, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
+Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
-Under the box, **Wording: Everyday** switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**).
+Under the box, **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**).
 
 ## Attaching things: the Add button
 
@@ -78,7 +79,7 @@ Under the box, **Wording: Everyday** switches Halley's replies between **Everyda
 
 ## Google links
 
-Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add → Google link**. It becomes a chip, and Halley checks whether website visitors could open it.
+Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. It becomes a chip, and Halley checks whether website visitors could open it.
 
 - Folders are refused: **Google Drive folders aren't supported — please paste a link to a single file instead.**
 - Click a chip for its status: **Public**, **Private**, **Closed** (a closed form), **Not found** or **Unverified**.
@@ -135,7 +136,7 @@ Click the title (tooltip **Rename thread**), type, and press Enter or click away
 - **Loading workspace…**, then **Opening your draft…** or **Waking up your draft…** with **Usually takes a few seconds.**
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Technical details** is for support.
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
-- Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved. Only your connection to the editor paused — your live site is unaffected.**
+- Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.**
 - Other errors appear in a red banner at the top; dismiss with the X.
 - **This draft isn't available**: it was removed, or it is an unpublished draft you cannot see.
 

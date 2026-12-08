@@ -123,8 +123,10 @@ function main() {
       const changed = d.sources.filter((s) => fs.existsSync(path.join(root, s)) && lastCommitTime([s]) > docTime);
       if (changed.length === 0) continue;
       stale += 1;
+      const docCommit = execFileSync('git', ['log', '-1', '--format=%h', '--', `docs/help/${d.topic}.md`], { cwd: root, encoding: 'utf8' }).trim();
       console.log(`${d.topic}: sources changed since the doc was last updated`);
       for (const s of changed) console.log(`  ${s}`);
+      console.log(`  see what changed: git diff ${docCommit} -- ${changed.join(' ')}`);
     }
     for (const line of missing) console.log(line);
     console.log(stale === 0 ? 'All help docs are newer than their sources.' : `\n${stale} doc(s) to review. See docs/help/README.md.`);

@@ -28,7 +28,7 @@ Starting a new site for Halley? Copy [`example/`](example) into a new GitHub rep
 
 ## App help for the agent
 
-When a user asks about Halley itself ("why can't I edit this button?", "what does Publish do?"), the agent calls its `halley_help` tool and answers from the plain-English documents in [`docs/help/`](docs/help). After changing the app's UI, run `pnpm help:stale` to see which documents to refresh and `pnpm help:build` to compile them. See [`docs/help/README.md`](docs/help/README.md).
+When a user asks about Halley itself ("why can't I edit this button?", "what does Publish do?"), the agent calls its `halley_help` tool and answers from the plain-English documents in [`docs/help/`](docs/help). After changing the app's UI, the documents need refreshing; [`docs/help/README.md`](docs/help/README.md) is the step-by-step runbook, written so a coding agent can follow it.
 
 ## Email Requests (optional)
 

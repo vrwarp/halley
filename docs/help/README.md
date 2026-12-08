@@ -1,76 +1,262 @@
-# Halley app help
+# Halley app help: how to maintain it
 
-These documents describe the Halley app itself, in plain English: what each screen and button
-does, and why something is disabled or cannot be edited. They have two readers:
+This folder holds the help documents for the Halley app. This file is the runbook for whoever
+updates them, which is usually an AI coding agent. Follow the steps in order. Do not skip the
+checks in step 6 of each task: they catch the most common mistakes.
 
-- **The Halley agent.** When a user asks about the app ("why can't I edit this button?", "what
-  does Publish do?"), the agent calls its `halley_help` tool with a topic and answers from the
-  document. Nothing is loaded on ordinary editing turns.
-- **People.** The same files are readable as user documentation.
+## What these documents are
 
-## Layout
+Each file `docs/help/<topic>.md` explains one part of the Halley app in plain English: what the
+screens and buttons do, and why something is disabled or cannot be edited.
 
-One file per topic, `docs/help/<topic>.md`, starting with:
+They have two readers. Write for both at once.
 
-```
+1. **The Halley agent (a bot).** When a user asks about the app ("why can't I edit this button?",
+   "what does Publish do?"), the agent calls its `halley_help` tool with a topic. It receives that
+   one document plus its screenshots and answers from them. It cannot see the code. It knows
+   nothing about the app except what the document says, so a wrong sentence here becomes a wrong
+   answer to a user.
+2. **People.** Site editors and admins can read the same files as documentation. Most are not
+   technical (church staff and volunteers).
+
+The files in this folder:
+
+| File | What it is | Edit by hand? |
+|---|---|---|
+| `<topic>.md` | A help document | Yes |
+| `images/*.jpg` | Screenshots used by the documents | No, retake them (Task C) |
+| `README.md` | This runbook. Not a help document; the agent never sees it | Yes |
+
+Two more files are produced from this folder and committed. Never edit them by hand:
+
+- `packages/workspace-runner/src/help-docs.generated.ts`
+- `packages/workspace-runner/src/help-images.generated.ts`
+
+## Rules that always apply
+
+1. **Only write what the code does today.** Open the source file and read it before you write a
+   sentence about it. If you cannot find it in the code, do not write it. Never guess, and never
+   describe what the app "probably" does.
+2. **Bold means "these exact words are on screen".** Copy button text, labels, tooltips and
+   messages character for character from the source and put them in `**bold**`. Do not use bold
+   for anything else. For emphasis or a lead-in phrase, use `*italics*`.
+3. **No developer words in the body.** No file paths, component names, function names, or terms
+   such as git, PR, rebase, CI, AST. Say it in everyday words ("Halley saves a restore point").
+4. **Change only what you were asked to change.** Leave correct sentences alone. Do not rewrite a
+   document for style.
+5. **If the code is unclear or contradicts itself, stop and report it** instead of picking one
+   reading. See "When to stop and ask" at the end.
+
+## Task A: update a document after the app changed
+
+Do one document at a time, from start to finish.
+
+1. Find out which documents are out of date:
+
+   ```bash
+   pnpm help:stale
+   ```
+
+   It lists each document whose source files changed after the document did, and prints a
+   `git diff ...` command for each one. If it says all docs are newer than their sources, there
+   is nothing to do.
+
+2. Pick one listed document. Run the `git diff` command printed for it. Read the whole diff.
+
+3. Open the document and read it fully.
+
+4. For each change in the diff, decide which case it is:
+
+   - **Wording on screen changed** (a label, tooltip or message): find the old wording in the
+     document and replace it with the new wording, copied exactly.
+   - **Behaviour changed** (what a click does, when something is disabled, a limit, a step):
+     find the sentences that describe it and correct them. Open the full source file, not just
+     the diff, to be sure you understand the new behaviour.
+   - **Something was removed:** delete the sentences about it. Check the `## Common questions`
+     section too.
+   - **Something new was added that users can see:** add a short description in the section
+     where it belongs, in the same style as the text around it.
+   - **Nothing a user can see changed** (refactoring, tests, internal names): change nothing for
+     it.
+
+5. In the frontmatter, set `reviewed` to today's date. Update `sources` if a file was renamed,
+   moved or deleted, or if you relied on a new file.
+
+6. Check your work. All three commands must succeed:
+
+   ```bash
+   pnpm help:labels <topic>
+   ```
+
+   Every bold phrase must be found in the app's source. If one is listed, you mistyped it, or it
+   is not real on-screen wording. Fix the document (see "Bold phrases with changing parts"
+   below). Do not edit the checking script to make it pass.
+
+   ```bash
+   pnpm help:build
+   ```
+
+   ```bash
+   pnpm --filter @halley/workspace-runner exec vitest run test/app-help-skill.test.ts
+   ```
+
+7. Commit the document together with the generated files. Then run `pnpm help:stale` again; the
+   document only stops being listed once it is committed. Repeat from step 2 for the next
+   document.
+
+If nothing a user can see changed, the document text stays as it is. Still set `reviewed` in
+its frontmatter to today's date and commit that, so the document stops being listed.
+
+## Task B: add a document for a new part of the app
+
+1. Check that no existing document already covers it. Prefer adding a section to an existing
+   document. Create a new one only for a whole new area (a new screen or a new flow).
+2. Copy the template below into `docs/help/<topic>.md`. The topic is lowercase words joined by
+   dashes and must equal the file name.
+3. Read the source files for that area. List the ones you relied on under `sources`, and set
+   `reviewed` to today's date.
+4. Write the document following "How to write" below.
+5. Run the three checks from Task A step 6.
+6. Commit. No code change is needed: the agent finds the new topic from its `summary` line.
+
+Template:
+
+```markdown
 ---
-topic: publishing
-title: Publishing, site checks and going live
-summary: One sentence saying which questions this answers. The agent chooses a topic from this line.
+topic: my-topic
+title: Short title a person would recognise
+summary: One sentence, under 200 characters, listing the questions this answers. The agent picks the topic from this line alone.
+reviewed: 2026-12-08
 sources:
-  - packages/web/src/components/PublishModal.tsx
+  - packages/web/src/components/Something.tsx
 ---
+
+# Short title a person would recognise
+
+![What the picture shows and where to look](images/my-topic-overview.jpg)
+
+One or two sentences saying what this part of the app is for.
+
+## First section
+
+...
+
+## Common questions
+
+**A question in the user's own words?** A one to three sentence answer.
+
+## Technical notes (only for users who ask)
+
+- Optional. The only place developer terms are allowed.
 ```
 
-`sources` lists the files the document was written from. The agent never sees it; it is how
-`pnpm help:stale` knows which documents to revisit.
+## Task C: retake or add screenshots
 
-`pnpm help:build` compiles the documents into
-`packages/workspace-runner/src/help-docs.generated.ts`, which is committed. The workspace-runner
-tests fail if that file is out of date or a listed source no longer exists.
+The agent can see images, so each document has one or two screenshots. They are taken
+automatically from the real app running with a sample website. No API keys are needed.
 
-## Screenshots
+1. To add a shot, edit `scripts/capture-help-screenshots.ts`. Each shot is a few lines: click to
+   reach the screen, then `await shot(page, 'file-name')`. Copy the pattern of the shots already
+   there. The selectors used in `tests/e2e.test.ts` show how to reach most screens.
+2. Take all the screenshots again (this takes a few minutes):
 
-A document can show the app with `![caption](images/name.jpg)`. People see the picture inline;
-the agent gets a `[Screenshot N: caption]` marker in the text and the picture itself as an image
-after it, so it can say where things are on screen. The caption is required and should say what
-the picture shows and where to look.
+   ```bash
+   pnpm build
+   ```
 
-The pictures are taken by `scripts/capture-help-screenshots.ts`, which drives the real app
-against the end-to-end fakes (a sample site, no API keys):
+   ```bash
+   pnpm help:screenshots
+   ```
 
-```bash
-pnpm build && pnpm help:screenshots && pnpm help:build
-```
+   If it reports that the browser executable does not exist, set `HALLEY_E2E_CHROMIUM_PATH` to a
+   Chromium binary and run it again.
+3. Open each new or changed image and look at it. Confirm it shows the screen you intended, with
+   nothing half-loaded.
+4. Reference a new image in its document as `![caption](images/file-name.jpg)`. The caption is
+   required. It must say what the picture shows and where to look, because the agent reads it.
+5. Run the three checks from Task A step 6, then commit the images, the documents and the
+   generated files together.
 
-Set `HALLEY_E2E_CHROMIUM_PATH` if Playwright's own browser is not installed. Add a shot to that
-script when a document needs a new picture, and retake them after a visible UI change. Keep to
-two or three per document: the agent receives every picture of the topic it loads, at roughly
-1,400 tokens each. `pnpm help:build` compiles them into
-`packages/workspace-runner/src/help-images.generated.ts` (also committed) and rejects pictures
-that are missing, unused or over 150 KB.
+Limits: at most three screenshots per document (the agent is sent all of a topic's pictures every
+time it loads the topic), and each under 150 KB. The build refuses images that are missing, too
+large, or not used by any document. Retake screenshots after any change to how a pictured screen
+looks.
 
-## Writing rules
+## How to write
 
-The documents were generated by an AI coding agent reading the source, and should be regenerated
-the same way. Whoever (or whatever) writes one follows these rules:
+### Shape
 
-- Every statement comes from the code as it is now. If unsure, read more or leave it out.
-- Quote labels, tooltips and messages exactly as the app shows them, in **bold**, and say where
-  they are on screen.
-- Describe what the user sees and what happens next. For anything that can be disabled, missing
-  or blocked, give the reason and what to do instead.
-- No file paths, component names or developer terms in the body. A closing
-  `## Technical notes (only for users who ask)` section may hold a few.
-- Say when something is admin-only, mobile-only or specific to Browse & Ask.
-- 600 to 1,600 words, short `##` sections, ending with `## Common questions`.
+- 600 to 1,600 words. A complete list of messages (such as every "cannot edit" reason) may run
+  longer.
+- Short `##` sections. Bullets and tables are fine.
+- End the user-facing part with `## Common questions`: 5 to 10 questions a real user would type,
+  each in bold, each with a one to three sentence answer.
+- An optional last section, `## Technical notes (only for users who ask)`, may hold a few
+  developer facts.
 
-## Keeping them current
+### Content
 
-1. `pnpm help:stale` lists each document whose sources have commits newer than the document.
-2. Give a coding agent the stale document, its `sources`, and the rules above, and ask it to
-   correct the document against the current code (and to update `sources` if files moved).
-3. Review the diff, run `pnpm help:build`, and commit both.
+For each thing a user can see or do, say:
 
-A new area of the app gets a new file; the agent picks it up from its `summary` with no code
-change.
+- what it is called on screen (in bold) and where it is ("top right", "under the three dots");
+- what happens when they use it, and what they see next;
+- when it is missing, greyed out or refused, why, with the exact message shown, and what to do
+  instead.
+
+Say who it applies to when it is not everyone: admins only, the draft's owner only, phones only,
+Browse & Ask only.
+
+Example.
+
+Bad (guessing, developer words, no on-screen names):
+
+> The publish button triggers a CI pipeline that merges your PR. It may be disabled if there are
+> conflicts.
+
+Good:
+
+> **Publish** is at the top right of the editor. It opens a window listing what changed. Nothing
+> goes live until you click **Publish to Live Site** in that window. That button is greyed out
+> while there are no changes to publish.
+
+### Bold phrases with changing parts
+
+`pnpm help:labels` looks for every bold phrase in the app's source. Some on-screen wording
+contains a part that changes (a name, a number, a page address). Write the changing part as `…`
+and keep the fixed words exact:
+
+| On screen | Write |
+|---|---|
+| Expiring soon · 4d left | `**Expiring soon · …d left**` |
+| A page already exists at /about. | `**A page already exists at …**` |
+| Cannot move &lt;p&gt; up | `**Cannot move <…> …**` |
+
+If the app builds the wording from several separate pieces and the checker still cannot find it,
+bold only the fixed piece, or give the full wording as an example in `*italics*`. Never invent a
+label to make a sentence read better.
+
+Phrases under `## Common questions` are not checked, so questions can be bold.
+
+## What the commands do
+
+| Command | What it does |
+|---|---|
+| `pnpm help:stale` | Lists documents whose sources changed after the document, with a `git diff` command for each |
+| `pnpm help:labels [topic]` | Lists bold phrases that are not in the app's source. Fails if there are any |
+| `pnpm help:build` | Compiles the documents and images into the two generated files. Fails on a malformed document or image |
+| `pnpm help:check` | Fails if the generated files are out of date. The workspace-runner tests run this |
+| `pnpm help:screenshots` | Retakes every screenshot (run `pnpm build` first) |
+
+## When to stop and ask
+
+Stop and report to the person you are working for, without changing the document, when:
+
+- two places in the code disagree about wording or behaviour (for example a message names a
+  button that is labelled differently on screen);
+- you cannot tell from the code what the user would see;
+- a change would remove a whole section or a whole document;
+- `pnpm help:labels` lists a phrase and you can find no on-screen wording to replace it with;
+- the change you were asked for needs anything outside `docs/help/`,
+  `scripts/capture-help-screenshots.ts` and the two generated files.
+
+In your report, quote the code you found and say what you are unsure about.

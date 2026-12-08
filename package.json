@@ -14,6 +14,7 @@
     "help:build": "node scripts/build-help-docs.mjs",
     "help:check": "node scripts/build-help-docs.mjs --check",
     "help:stale": "node scripts/build-help-docs.mjs --stale",
+    "help:labels": "node scripts/check-help-labels.mjs",
     "help:screenshots": "tsx scripts/capture-help-screenshots.ts",
     "test": "pnpm -r test",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",

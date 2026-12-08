@@ -2,6 +2,7 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
+reviewed: 2026-12-08
 sources:
   - packages/web/src/components/PublishModal.tsx
   - packages/web/src/pages/EditorPage.tsx
@@ -31,7 +32,7 @@ The button is at the top right of the editor. It reads **Publish**, or **Publish
 
 Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
 
-- **Editors and admins** see **Publish**.
+- *Editors and admins* see **Publish**.
 - **Contributors** can never publish, even their own drafts. They see **Send for review** (**Submit** on a phone). See "Sending for review" below.
 - In **Browse & Ask** mode there is nothing to publish; the button is **Start editing**.
 - On someone else's draft that you cannot edit there is no Publish button. The badge reads **Read-only (owner's name)**; use **Duplicate into my edit**.
@@ -62,14 +63,14 @@ The window says **Usually takes 1–2 minutes.** You do not have to wait: **Cont
 
 Publish always runs these checks itself, so nothing unchecked can go live. A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files), **No unfinished pages**, **Unlisted & hidden page integrity**.
 
-**Background checks while you edit.** After Halley changes the site, the same checks run quietly above the message box:
+*Background checks while you edit.* After Halley changes the site, the same checks run quietly above the message box:
 
 - **Checking the site in the background. You can keep going.** — nothing to do. If they pass, the line disappears.
 - **Found a problem with the last change. Halley will fix it in 20s.** — do nothing and Halley fixes it. **Fix it** starts now. **Not now**, typing or sending a message cancels the countdown; the fix then waits for **Fix it**.
 - **Found a problem with the last change. Halley will come back to it after this.** — Halley is busy and handles it when the current reply ends.
 - **Halley couldn't fix a problem with the last change on its own.** — shown after two automatic attempts, with **Try again**.
 
-**When a check fails during Publish.** Nothing is published and your draft is untouched. The window shows **Couldn't publish just yet** and a box for each failed check.
+*When a check fails during Publish.* Nothing is published and your draft is untouched. The window shows **Couldn't publish just yet** and a box for each failed check.
 
 - **Ask Halley to fix** — closes the window and sends the failure details to Halley in the chat. Publish again when it is done.
 - **Try publishing again** — runs everything again.
@@ -105,10 +106,10 @@ Sometimes your changes are saved but the rebuild of the live site is late or fai
 
 GitHub is sometimes slow or loses track of work, for minutes or occasionally hours. Your edits are safe throughout.
 
-- **Its checks start late:** Halley waits up to an hour, with notes under step 3 such as **Waiting for GitHub to start its checks…** or **GitHub is slower than usual today. Halley is still waiting for its checks…** After an hour it stops and asks you to try again later.
-- **Its checks never start:** after 5 minutes Halley asks again. If nothing starts within 10 more minutes it publishes on the strength of its own checks (the same ones). Websites that require GitHub's checks cannot do this; you are asked to try again in a few minutes.
-- **Its checks fail for reasons unrelated to your edit:** Halley re-runs them once. If they fail again you see **Temporary publishing hiccup** with **Try publishing again** as the main button. Do that rather than asking Halley to change anything.
-- **The rebuild is late or fails:** see the previous section.
+- *Its checks start late:* Halley waits up to an hour, with notes under step 3 such as **Waiting for GitHub to start its checks…** or **GitHub is slower than usual today. Halley is still waiting for its checks…** After an hour it stops and asks you to try again later.
+- *Its checks never start:* after 5 minutes Halley asks again. If nothing starts within 10 more minutes it publishes on the strength of its own checks (the same ones). Websites that require GitHub's checks cannot do this; you are asked to try again in a few minutes.
+- *Its checks fail for reasons unrelated to your edit:* Halley re-runs them once. If they fail again you see **Temporary publishing hiccup** with **Try publishing again** as the main button. Do that rather than asking Halley to change anything.
+- *The rebuild is late or fails:* see the previous section.
 
 ## After publishing
 

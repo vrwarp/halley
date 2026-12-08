@@ -2,6 +2,7 @@
 topic: editing-in-preview
 title: Editing directly in the preview
 summary: Clicking things in the preview to edit text, links, images, style and blocks; Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
+reviewed: 2026-12-08
 sources:
   - packages/astro-dev-edit/src/client-bridge.ts
   - packages/astro-dev-edit/src/ast-classifier.ts
@@ -36,7 +37,7 @@ At the top right of the preview is a two-button switch: **Browse** and **Edit**.
 The preview always starts in Browse. On desktop, press **E** to switch to Edit and **Esc** to go back (when you are not typing in a box). In Edit mode on desktop, hold Ctrl or Cmd while clicking a link to follow it.
 
 - **Browse & Ask** conversations (desktop): clicking **Edit** (tooltip **Start an edit to switch to Edit mode**) opens the start-an-edit prompt with the note **Start an edit to edit text directly on the page.** Once the edit is started, the preview switches to Edit.
-- **View-only drafts**: the switch is not shown and the preview stays in Browse.
+- *View-only drafts*: the switch is not shown and the preview stays in Browse.
 - **Phone**: the switch appears in the top bar only on drafts you can edit.
 
 ## Selecting something
@@ -50,7 +51,7 @@ Click (or tap) anything in Edit mode. An outline appears around it with a small 
 
 Two small tags can appear next to the label:
 
-- **Shared** (tooltip **Shared across pages**): this piece lives in a shared part of the site, such as the header or a reusable block. Menus show **Shared · updates across all pages**; a change here changes every page that uses it.
+- **Shared** (tooltip **Shared across pages**): this piece lives in a shared part of the site, such as the header or a reusable block. Menus show **Shared · … updates across all pages**; a change here changes every page that uses it.
 - **Repeated** (tooltip **Repeated list item — text & style edits apply across this list**): this piece is produced once per item of a list.
 
 ## Editing text
@@ -119,13 +120,13 @@ The editor only changes content that is written out plainly in the page. If a bu
 | **Contains dynamic Astro expression** | Some or all of this text is filled in automatically (from a list, a setting or a data file). | Ask Halley. |
 | **Contains nested <…> element** | The piece holds other blocks (a card with a heading and a paragraph, say), not just text. | Click the inner text itself, or ask Halley. |
 | **Contains dynamic attribute on <…>** / **Contains dynamic attribute {…} on <…>** | A link or styled word inside this text is generated automatically. | Ask Halley. |
-| **Contains set:html directive on <…>** (also set:text, is:raw) / **Element uses set:html directive** | The content is injected from elsewhere rather than typed into the page. | Ask Halley. |
+| **Contains … directive on <…>** (also set:text, is:raw) / **Element uses … directive** | The content is injected from elsewhere rather than typed into the page. | Ask Halley. |
 | **Astro component <Name>** | This is a reusable building block, not plain page content. | Click plain text inside it if there is any; otherwise ask Halley. |
 | **SVG graphic — Ask Halley to change icons** | It is an icon or drawing. | Ask Halley to change the icon. |
 | **Void or self-closing element** | It has no text inside (an image, a divider). Image, style and block tools may still be offered. | Use those tools or ask Halley. |
 | **Contains … node**, **Unmapped AST node**, **Unmapped element span**, **Could not inspect element** | The editor could not work out exactly where this piece sits in the page. | Click again or reload the preview; if it persists, ask Halley. |
 | **Protected path** | It belongs to a protected part of the project. | Ask Halley. |
-| **Inline editing is disabled: this site uses Astro …, but the editor supports Astro 5.x. Ask Halley to make the change instead.** (or **…the site's @astrojs/compiler … differs from the editor's …**) | Direct editing is switched off for the whole site because of a version mismatch. | Ask Halley for every change; tell your site admin. |
+| **Inline editing is disabled: this site uses Astro …, but the editor supports Astro 5.x. Ask Halley to make the change instead.** (or a similar message about a version difference) | Direct editing is switched off for the whole site because of a version mismatch. | Ask Halley for every change; tell your site admin. |
 
 If you try to save anyway you may see **Element is dynamic: …** followed by one of the reasons above.
 
@@ -157,7 +158,7 @@ If you try to save anyway you may see **Element is dynamic: …** followed by on
 | **Top-level page element** | The outermost piece of the page. | Select something inside it, or ask Halley. |
 | **Inline text element — edit text directly** | A word or phrase inside a sentence (bold text, an in-sentence link). | Edit the sentence's text. |
 | **SVG graphic — Ask Halley to change icons** | An icon. | Ask Halley. |
-| **Move up** / **Move down** greyed out (**No static sibling to move up/down**, **Cannot move <…> up/down**, **Sibling span could not be resolved**) | There is no neighbour on that side, or the neighbour is generated automatically. | Ask Halley to reorder. |
+| **Move up** / **Move down** greyed out (**No static sibling to move …**, **Cannot move <…> …**, **Sibling span could not be resolved**) | There is no neighbour on that side, or the neighbour is generated automatically. | Ask Halley to reorder. |
 | **Add block below** greyed out (**Cannot insert … directly inside <…>**) | New blocks can't go here (inside a sentence, a table, a picture group, etc.). | Select a larger piece with **Parent**, or ask Halley. |
 | **Cannot duplicate this element** / **Cannot delete this element** | A catch-all refusal. | Ask Halley. |
 

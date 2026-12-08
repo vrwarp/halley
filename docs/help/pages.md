@@ -2,6 +2,7 @@
 topic: pages
 title: Creating pages and page visibility
 summary: How to add a new page, what each New Page option means, Public/Unlisted/Hidden visibility, renaming a page URL, switching pages, and page errors.
+reviewed: 2026-12-08
 sources:
   - packages/web/src/components/NewPageModal.tsx
   - packages/web/src/components/NewPageCard.tsx
@@ -29,7 +30,7 @@ Everything here happens inside a draft. A new page, a visibility change or a new
 You need a draft you can edit. Any of these opens the **Create a new page** form:
 
 - The **Page** button (with a plus sign) at the far left of the bar above the preview. Tooltip: **Create a new page**.
-- Click the page name in the bar above the preview, then **New page…** at the bottom of the list. If you typed something in **Filter pages…** that matches nothing, the button reads **New page "your text"…** and the form opens with that text as the title.
+- Click the page name in the bar above the preview, then **New page…** at the bottom of the list. If you typed something in **Filter pages…** that matches nothing, the button reads **New page "…"…** and the form opens with that text as the title.
 - **Add a new page** under **Ready when you are.** in an empty chat.
 - On a phone: the **…** button (top right) then **New page…**; or tap the page path in the top bar and use **New page…** at the bottom of **Switch Page**; or **Add a new page** in the chat card.
 - Or ask Halley in chat ("add a page for the spring retreat").
@@ -59,16 +60,16 @@ Two notices can appear above the buttons:
 Shown in a red box under the URL. Choose a different URL ending or section.
 
 - **Enter a URL slug using letters or numbers.** The URL ending is empty after tidying.
-- **A page already exists at /…** That address is taken. Click **Open existing page** to view it instead.
+- **A page already exists at …** That address is taken. Click **Open existing page** to view it instead.
 - **This URL is already used by a generated page (/…).** The address belongs to a page the site builds automatically (for example from a list of events).
 - **This URL conflicts with dynamic route …** The address falls inside a family of automatically built pages.
-- **`/…` is a reserved site path.** or **Paths under `/…` are reserved.** Kept for the site itself, for example /404, /robots.txt, and anything under /api, /assets or /images.
+- **`/…` is a reserved site path.** or **Paths under … are reserved.** Kept for the site itself, for example /404, /robots.txt, and anything under /api, /assets or /images.
 
 ## What happens after you click Create page
 
 1. A starter page is created at once and Halley saves a restore point.
 2. The preview jumps to the new page.
-3. A card appears in the chat with the page title, its address (click it to open the page in the preview), and badges such as **Unlisted** / **Hidden**, **Menu: group name** and **Styled like /page**.
+3. A card appears in the chat with the page title, its address (click it to open the page in the preview), and badges such as **Unlisted** / **Hidden**, **Menu: …** and **Styled like …**.
 4. Halley writes the content. The card's status line moves through:
    - **Starter page created…**
    - **Queued — Halley will write this after the current task** (Halley was busy)
@@ -82,7 +83,7 @@ If something goes wrong the card shows one of:
 - **Daily AI budget reached — page created, content will need to be added later or ask an admin**. The starter page exists but Halley has not written it.
 - **Halley could not finish writing this page**, or a specific reason such as **Workspace restarted before finishing this page.**
 
-In both cases, people who can edit the draft get two buttons on the card: **Retry writing content** (disabled while your daily AI budget is still used up) and **Delete page**, which removes the page and returns the preview to the home page if you were on it. On a phone, a notice **Page "title" needs attention** with a **Review** button opens these cards.
+In both cases, people who can edit the draft get two buttons on the card: **Retry writing content** (disabled while your daily AI budget is still used up) and **Delete page**, which removes the page and returns the preview to the home page if you were on it. On a phone, a notice **Page "…" needs attention** with a **Review** button opens these cards.
 
 ## Visibility: Public, Unlisted, Hidden
 
@@ -96,17 +97,17 @@ Being in a menu and being findable in search are separate: a Public page need no
 
 ### Changing a page's visibility
 
-- **Desktop**: click the eye icon just left of the page name in the bar above the preview (tooltip **Visibility: Public — click to change**; the eye has a line through it for Unlisted and Hidden). Or click the page name and choose **Change visibility** under **Current Page**.
+- **Desktop**: click the eye icon just left of the page name in the bar above the preview (tooltip **Visibility: … — click to change**; the eye has a line through it for Unlisted and Hidden). Or click the page name and choose **Change visibility** under **Current Page**.
 - **Phone**: tap **…** (top right); under **Current Page** tap the button showing the current visibility.
-- A small panel headed **This page is currently public** (or unlisted / hidden) lists the three choices. Click one to apply it, or **Cancel**.
+- A small panel headed **This page is currently …** (or unlisted / hidden) lists the three choices. Click one to apply it, or **Cancel**.
 - Or ask Halley in chat.
 
 The change is applied straight away, a restore point is saved, and the preview reloads. Halley may then run a short automatic follow-up in the chat to tidy up: after **Hidden** it removes menu and footer links to the page; on sites that keep their own list of pages excluded from search, it updates that list. If Halley is busy it is queued; if your daily AI budget is used up it does not run, so ask Halley later.
 
 Things that explain a missing or blocked control:
 
-- **Home page**: the eye and pencil icons do not appear. The home page must stay public (**The homepage must stay public.**).
-- **Read-only drafts** (someone else's draft, a published edit): the controls are not shown.
+- *Home page*: the eye and pencil icons do not appear. The home page must stay public (**The homepage must stay public.**).
+- *Read-only drafts* (someone else's draft, a published edit): the controls are not shown.
 - **Browse & Ask**: clicking the eye opens **Start a website edit** with **Start an edit to change page visibility.**
 
 ## Renaming a page's URL

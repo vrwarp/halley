@@ -2,6 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
+reviewed: 2026-12-08
 sources:
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/SignInPage.tsx
@@ -35,11 +36,11 @@ A draft (or "edit") is a private working copy of the website with its own previe
 
 - **Editors** start edits and publish them.
 - **Contributors** see **Contributor · Propose only** in the top bar. Their drafts are *proposals* that an editor reviews and publishes; the dashboard says "proposal" where editors see "draft" or "edit".
-- **Staff editors and admins** can also edit, take over and discard anyone's draft.
+- *Staff editors and admins* can also edit, take over and discard anyone's draft.
 
 ## Top of the dashboard
 
-- Top right: **Daily AI budget $used / $limit** (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials).
+- Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials).
 - **Browse & Ask** card: opens a private chat to explore the live site and ask Halley questions "without starting a draft". Nothing is changed.
 - **Start a new website edit** (contributors: **Propose a website change**): type a title, click **New edit** (contributors: **New proposal**). The button is greyed out until you type a title.
 
@@ -76,7 +77,7 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 - **Open** reopens a chat; **Delete** removes it.
 - **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved."
-- In its last 10 days a chat shows **Expiring soon · Nd left** and **Open to reset 30-day timer**; opening it restarts the 30 days.
+- In its last 10 days a chat shows **Expiring soon · …d left** and **Open to reset 30-day timer**; opening it restarts the 30 days.
 - A chat you never typed in is not listed and is removed after about 30 minutes.
 
 ### Published History
