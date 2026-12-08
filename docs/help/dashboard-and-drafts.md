@@ -74,11 +74,11 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 ### Browse & Ask
 
-**Your Private Chats**: "Only visible to you · Auto-expires after 30 days of inactivity". Not even admins can see them.
+**Your Private Chats**: "Only visible to you · Auto-expires after 30 days of inactivity" (the number shown is your site's setting; 30 unless your administrator changed it). Not even admins can see them.
 
 - **Open** reopens a chat; **Delete** removes it.
 - **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved."
-- In its last 10 days a chat shows **Expiring soon · …d left** and **Open to reset 30-day timer**; opening it restarts the 30 days.
+- In its last 10 days a chat shows **Expiring soon · …d left** and **Open to reset …-day timer** (for example *Open to reset 30-day timer*); opening it restarts the countdown.
 - A chat you never typed in is not listed and is removed after about 30 minutes.
 
 ### Published History
@@ -108,8 +108,8 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 - A draft untouched for about 20 minutes goes to **Sleeping**. Changes and chat are kept; opening it shows **Waking up your draft…** briefly.
 - Only a limited number of drafts (5 by default, team-wide) are awake at once. When another needs to start, the longest-idle one is put to sleep. Drafts that are publishing are not put to sleep.
-- Files of unfinished drafts and published edits are kept 420 days. After that: **"Workspace expired after 420 days; conversation history is still available."** **Continue editing** and **Undo publication** still work.
-- Browse & Ask chats are deleted after 30 days idle.
+- Files of unfinished drafts and published edits are kept 420 days unless your administrator changed it. After that: **Workspace expired after … days; conversation history is still available.** **Continue editing** and **Undo publication** still work.
+- Browse & Ask chats are deleted after 30 days idle (or the number of days your administrator set; the dashboard shows it).
 
 ## Email requests (when switched on)
 
@@ -139,7 +139,7 @@ Your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro*
 
 **Why don't I see Admin or other people's drafts?** **Admin** is for admins only; contributors see only their own proposals and published edits.
 
-**My Browse & Ask chat vanished.** Chats expire after 30 idle days, and empty ones after about 30 minutes.
+**My Browse & Ask chat vanished.** Chats expire after 30 idle days (unless your administrator changed the number; the **Browse & Ask** tab shows it), and empty ones after about 30 minutes.
 
 **What is "Waiting for your website to update"?** The publish was saved and Halley is confirming it on the live site. It clears by itself; try **Check again** if it lingers.
 
@@ -150,6 +150,6 @@ Your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro*
 ## Technical notes (only for users who ask)
 
 - Sign-in is a 14-day cookie; the allow list is re-checked on every request.
-- Server defaults: 20-minute idle sleep, 5 awake workspaces, 420-day retention, 30-day Browse & Ask retention, 30-minute empty-chat clean-up. Installed dependencies are removed from sleeping and published workspaces after 7 days.
+- Server defaults: 20-minute idle sleep, 5 awake workspaces, 420-day retention, 30-day Browse & Ask retention with a warning in the last 10 days, 30-minute empty-chat clean-up. The retention numbers shown on screen follow the server's settings. Installed dependencies are removed from sleeping and published workspaces after 7 days.
 - "Edit again" starts from the current live branch; "Make a copy" branches from the draft's current state.
 - "Merged" means merged on GitHub with the site deploy not yet verified.

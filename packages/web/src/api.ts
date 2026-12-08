@@ -101,6 +101,8 @@ export interface AuthMeResponse {
   baseBranch?: string;
   user?: UserDto;
   spend?: SpendStatusDto;
+  /** How long the server keeps idle Browse & Ask chats and old workspaces, in days. */
+  retention?: { browseDays: number; archiveDays: number };
 }
 
 export interface PriorThreadDto {

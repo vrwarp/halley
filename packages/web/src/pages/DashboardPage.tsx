@@ -45,6 +45,8 @@ interface Props {
   repo: string;
   sessions: EditorSessionDto[];
   spend: SpendStatusDto;
+  /** Days an idle Browse & Ask chat is kept (server setting; 30 unless changed). */
+  browseRetentionDays?: number;
   tab: DashboardTab;
   onTabChange: (tab: DashboardTab) => void;
   onOpenSession: (
@@ -148,6 +150,7 @@ export function DashboardPage({
   repo,
   sessions,
   spend,
+  browseRetentionDays = 30,
   tab,
   onTabChange,
   onOpenSession,
@@ -584,7 +587,7 @@ export function DashboardPage({
                 Your Private Chats ({myBrowseChats.length})
               </h2>
               <span className="text-xs text-stone-500">
-                Only visible to you · Auto-expires after 30 days of inactivity
+                Only visible to you · Auto-expires after {browseRetentionDays} days of inactivity
               </span>
             </div>
             {myBrowseChats.length === 0 ? (
@@ -638,7 +641,7 @@ export function DashboardPage({
                         )}
                         <p className="mt-1 text-xs text-stone-400">
                           {expiringSoon
-                            ? `Last active ${new Date(s.lastActiveAt).toLocaleDateString()} · Open to reset 30-day timer`
+                            ? `Last active ${new Date(s.lastActiveAt).toLocaleDateString()} · Open to reset ${browseRetentionDays}-day timer`
                             : `Private chat · Last active ${new Date(s.lastActiveAt).toLocaleString()}`}
                         </p>
                       </div>
