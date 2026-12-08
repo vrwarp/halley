@@ -299,6 +299,23 @@ Result on 2026-12-08, smallest Claude model, one run per question:
 | With the help documents | 18 | 2 | 0 |
 | Without | 1 | 10 | 9 |
 
+A second, harder run used `docs/help/eval/persona-questions.json`: 40 questions written by eight
+simulated personas (a nervous new volunteer, a terse administrator, an older pastor who does not
+know what things are called, a developer, a frustrated user, a non-native English speaker, a
+phone-only user, and a power user guessing at features). These have no answer key. Instead a
+stronger model, told not to read `docs/help`, checks every claim in each answer against the
+source code.
+
+| Persona run, 2026-12-08 | Correct or rightly declined | Partial | Wrong | Invented |
+|---|---|---|---|---|
+| 40 questions, first pass | 28 | 10 | 2 | 0 |
+| The 12 imperfect ones, re-asked after improving the documents | 8 | 3 | 1 | 0 |
+
+What the misses had in common, worth checking first on a rerun: a question that sits between two
+topics (the agent reads one and stops), precise developer questions (the simulated Halley is
+told to avoid technical terms), and details from the sample-site screenshots repeated as if they
+were the user's.
+
 Add a question whenever a real user question was answered badly, and rerun after large changes
 to the documents.
 
