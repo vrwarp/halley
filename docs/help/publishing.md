@@ -1,0 +1,145 @@
+---
+topic: publishing
+title: Publishing, site checks and going live
+summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
+sources:
+  - packages/web/src/components/PublishModal.tsx
+  - packages/web/src/pages/EditorPage.tsx
+  - packages/control-plane/src/routes/publish.ts
+  - packages/web/src/components/ConflictCards.tsx
+  - packages/web/src/components/SiteChecksNotice.tsx
+  - docs/background-checks.md
+  - README.md
+  - packages/web/src/components/PendingDeploysCard.tsx
+  - packages/web/src/components/VisualReview.tsx
+  - packages/web/src/components/ProposalReviewView.tsx
+  - packages/workspace-runner/src/verify.ts
+  - packages/control-plane/src/db.ts
+---
+
+# Publishing, site checks and going live
+
+Nothing you change in Halley is visible to visitors until it is published. Until then it is a draft that only shows in the preview.
+
+## The Publish button
+
+The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone: **Review**). After success it reads **Published**.
+
+Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
+
+- **Editors and admins** see **Publish**.
+- **Contributors** can never publish, even their own drafts. They see **Send for review** (**Submit** on a phone). See "Sending for review" below.
+- In **Browse & Ask** mode there is nothing to publish; the button is **Start editing**.
+- On someone else's draft that you cannot edit there is no Publish button. The badge reads **Read-only (owner's name)**; use **Duplicate into my edit**.
+
+## What the review window shows
+
+- **Update title** — a short name for this update.
+- **Live vs Draft** — screenshots of each changed page, live site next to your draft, with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
+- **What changed (N)** — one plain-language line per change. **Undo** on a line discards your changes to that file.
+
+**Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running.
+
+## What happens after you click Publish to Live Site
+
+The window shows a progress bar, a counter such as **Step 2/5 · 14s**, and five steps:
+
+1. **Updating with latest live site** — Halley brings in anything others published since you started, so you do not overwrite their work.
+2. **Checking links & pages** — every page is checked for broken links, images and search details. You may see **Waiting for another editor's checks to finish (position 1)…**. The preview is briefly covered by **Running pre-publish checks…** and returns on its own.
+3. **Running final checks** — a last automated check by GitHub, the service that stores and builds your website.
+4. **Publishing to your website (~1 min)** — the live site is rebuilt.
+5. **Live on your website ✓**
+
+The window says **Usually takes 1–2 minutes.** You do not have to wait: **Continue in background** closes the window while the publish carries on.
+
+"Live" means the rebuild of the public website finished successfully. You know it is done when the title becomes **Published to Live Site**, a green line says **Your changes are now live on the website.**, and a **Visit website** link appears (it opens the changed page if only one page changed, otherwise the home page).
+
+## Site checks
+
+Publish always runs these checks itself, so nothing unchecked can go live. A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files), **No unfinished pages**, **Unlisted & hidden page integrity**.
+
+**Background checks while you edit.** After Halley changes the site, the same checks run quietly above the message box:
+
+- **Checking the site in the background. You can keep going.** — nothing to do. If they pass, the line disappears.
+- **Found a problem with the last change. Halley will fix it in 20s.** — do nothing and Halley fixes it. **Fix it** starts now. **Not now**, typing or sending a message cancels the countdown; the fix then waits for **Fix it**.
+- **Found a problem with the last change. Halley will come back to it after this.** — Halley is busy and handles it when the current reply ends.
+- **Halley couldn't fix a problem with the last change on its own.** — shown after two automatic attempts, with **Try again**.
+
+**When a check fails during Publish.** Nothing is published and your draft is untouched. The window shows **Couldn't publish just yet** and a box for each failed check.
+
+- **Ask Halley to fix** — closes the window and sends the failure details to Halley in the chat. Publish again when it is done.
+- **Try publishing again** — runs everything again.
+- **The draft changed while publish checks were running. Click Publish again to check and publish the latest version.** — an edit landed mid-check; Halley will not publish something it has not checked.
+- **Blocked: protected .github/\*\* files were modified** — the draft touched the website's protected automation files, which Halley will not publish.
+
+## When someone else changed the same thing
+
+If someone published while you were drafting, Halley combines their update with yours. Changes in different places are combined silently when the window opens. If both touched the same spot, publishing stops with a message such as **Someone just published an update to a page you edited. Please double-check Live vs Draft and click Publish again.**
+
+An amber card appears at the top of the window: **Your draft and the live site both changed the same section. Let Halley combine them, or choose what to keep.** with **Latest live updates:** naming what was published and by whom. Its buttons:
+
+- **Combine automatically** — let Halley merge both versions.
+- **Looks good** — you checked the combined result; dismiss the notice.
+- **Choose what to keep…** — have a stronger AI model redo the merge. You see a cost estimate before **Run with Advanced model**, then pick **Keep first** or **Use advanced** and click **Apply selected results**. Unavailable when you see **Not enough daily budget remaining. Ask an admin to grant extra allowance.**
+- **Undo update** — takes the other person's update back out of your draft, returning it to how it was before.
+
+When Halley cannot decide, a **Your choice needed** card explains the overlap and offers up to three options (one may be marked **Recommended**), such as **Keep your version**, **Keep (name)'s version (date)** or **Combine both updates**; for a deleted file, **Keep your edited file** / **Accept removal** or **Keep (name)'s updated file** / **Remove the file**. **Something else…** lets you describe what you want. Then click **Apply choices & combine**. Until you do, you see **Resolve the overlapping changes above, then click Publish to Live Site.**
+
+Afterwards, items under **What changed** may carry **Combined automatically**, **Please double-check** or **Your choice**.
+
+## When the live site is slow to update
+
+Sometimes your changes are saved but the rebuild of the live site is late or fails. The window title becomes **Waiting for Your Website to Update** with **Your changes are saved. Halley is confirming they appear on your live website.**
+
+- Halley re-checks on its own after 2, 5, 10 and 15 minutes, then hourly for a day.
+- **Check again** checks now. Where the site is set up for it, this also asks GitHub to run the rebuild again.
+- The dashboard shows a **Waiting for your website to update** card (**Checking automatically** / **Checking now…**) with its own **Check again**.
+- On a computer, the opened update shows **Merged (deploy pending)** and a **Retry deploy** or **Retry deploy check** button. Some messages use these names; they do the same as **Check again**.
+- A later publish also settles it, because each rebuild publishes the whole site.
+
+## When GitHub has problems
+
+GitHub is sometimes slow or loses track of work, for minutes or occasionally hours. Your edits are safe throughout.
+
+- **Its checks start late:** Halley waits up to an hour, with notes under step 3 such as **Waiting for GitHub to start its checks…** or **GitHub is slower than usual today. Halley is still waiting for its checks…** After an hour it stops and asks you to try again later.
+- **Its checks never start:** after 5 minutes Halley asks again. If nothing starts within 10 more minutes it publishes on the strength of its own checks (the same ones). Websites that require GitHub's checks cannot do this; you are asked to try again in a few minutes.
+- **Its checks fail for reasons unrelated to your edit:** Halley re-runs them once. If they fail again you see **Temporary publishing hiccup** with **Try publishing again** as the main button. Do that rather than asking Halley to change anything.
+- **The rebuild is late or fails:** see the previous section.
+
+## After publishing
+
+- The update becomes a read-only **Published archive**, opening on **Before vs After** screenshots. Its chat is kept.
+- **Start new edit** returns you to the dashboard. **Continue editing** (phone: **Continue**) starts a new draft that follows on from this one.
+- **Undo publication** asks for a **Reason for undoing (required)** and prepares an undo draft on top of the latest live site. Nothing changes for visitors until you review it and click **Publish Undo to Live Site**. Untick files you want to keep (the button becomes **Publish Selected Changes**), or use **Edit / partial undo in chat** to undo part of a page.
+
+## Sending for review (contributors)
+
+- **Send for review** opens **Review & Send Proposal**, with the same screenshots and an optional **Note for reviewers**. It runs the same checks as publishing and will not send if one fails (**Couldn't send for review just yet**; use **Ask Halley to fix** or **Try again**). The button is disabled when there are no changes (**Make at least one change before submitting for review**) or Halley is working (**Wait for Halley to finish**).
+- Once sent, the draft is paused: **Submitted for review … — edits are paused so editors see a stable preview.** **Withdraw to edit** (phone: **Withdraw**) unlocks it.
+- An editor sees it as **Pending review** and can **Approve & Publish** (opens the normal publish window), **Request changes** (a note is required, then **Send back for changes**), or **Browse & edit** it themselves.
+- After **Changes requested**, the contributor edits and clicks **Resubmit for review**. Both sides can talk in **Review notes**, which are **not sent to Halley AI**.
+
+## Common questions
+
+**How long does publishing take?** Usually 1–2 minutes. It can take much longer when GitHub is slow; Halley keeps waiting and tells you why.
+
+**Can I close the window while it publishes?** Yes. Click **Continue in background**; the top-right button shows **Publishing…** / **Deploying…**.
+
+**It says my changes are saved but the site looks the same. Why?** The live site's rebuild has not finished. Halley keeps checking for a day; click **Check again** to check now.
+
+**Why is Publish to Live Site greyed out?** There are no changes, a **Your choice needed** card is waiting, or a publish is already running.
+
+**Why don't I have a Publish button?** Contributors send drafts for review instead, **Browse & Ask** chats have nothing to publish, and other people's drafts are read-only.
+
+**A check failed. Did anything go live?** No. Click **Ask Halley to fix**, then publish again.
+
+**Will I overwrite a colleague's update?** No. Halley brings in the latest live site first and asks you whenever both of you changed the same spot.
+
+**Can I undo a publish?** Yes. Open the published update and use **Undo publication**; the undo is itself reviewed and published.
+
+## Technical notes (only for users who ask)
+
+- Publishing opens a pull request on GitHub, waits for its CI, squash-merges it, then watches the deploy workflow. **Technical details** in the window shows the branch and a **View on GitHub** link.
+- When GitHub ran no CI, the merge commit message records "GitHub ran no checks for this change".
+- Re-running a failed deploy from Halley needs the `HALLEY_ACTIONS_GITHUB_TOKEN` setting; without it, re-run the deploy from the Actions tab on GitHub and Halley notices.
+- A pending background-check failure can be lost if the workspace restarts; Publish still blocks on the same failure.
