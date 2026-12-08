@@ -54,7 +54,7 @@ Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
-Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Plain" or other option), and the setting is your own: a colleague cannot change it for you. **Everyday** makes Halley's replies to you short, warm and free of technical terms; **Developer** makes them brief and direct, with technical detail. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message.
+Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Plain" or other option), and the setting is your own: a colleague cannot change it for you. It is saved with your account and does not reset by itself. **Everyday** makes Halley's replies to you short, warm and free of technical terms; **Developer** makes them brief and direct, with technical detail. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message.
 
 ## Attaching things: the Add button
 
@@ -70,7 +70,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 **Screenshot preview** (**Capture & mark up the page**): computer only, in browsers that can capture a tab.
 
 - The first time, Halley's own small box **Take a preview screenshot** explains **Chrome will ask once to share this tab so Halley can capture your preview. You can stop anytime.** Choose **Continue** or **Not now** in that box; after **Continue**, the browser shows its own window asking which tab to share. Picking another tab gives **Please select this Halley tab so we can capture the preview.**
-- The preview freezes and a toolbar appears: **Draw arrow**, **Draw circle**, **Undo last stroke (Ctrl/Cmd+Z)**, **Clear**, **Cancel** (Esc) and **Attach** (Enter), which adds the marked-up picture to your message.
+- The preview freezes and a toolbar appears. Draw by pressing and dragging across the picture; a single click draws nothing. The arrow is selected to begin with. The toolbar has: **Draw arrow**, **Draw circle**, **Undo last stroke (Ctrl/Cmd+Z)**, **Clear**, **Cancel** (Esc) and **Attach** (Enter), which adds the marked-up picture to your message.
 - While site checks have paused the preview, the item reads **Resume preview to capture** and is disabled.
 
 **Google link** (**Docs, Sheets, Slides, or Drive**): see below.
@@ -95,7 +95,8 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 ## While Halley is working
 
 - An amber bar shows what Halley is doing (**Sending…**, **Thinking…** or the current action), a count such as **3 steps**, and **Stop**, which halts the current request.
-- You can keep typing: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
+- Clicking in the preview to edit directly is paused until Halley finishes (**Halley is editing this page…**), and a direct edit you had open is dropped. Ask in the chat instead, or wait.
+- You can keep typing in the chat: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
 - Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. **+2** expands it (**Queued (3)**, **Collapse**). The X (**Remove queued message**) cancels one before it runs.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
 
@@ -103,7 +104,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 
 Halley saves a restore point after each change.
 
-- **Undo** (tooltip **Undo last change**) takes back the most recent one. It is greyed out when there are no restore points; **Nothing left to undo.** means the draft is back where it began.
+- **Undo** (tooltip **Undo last change**) takes back the most recent one. It is greyed out when there are no restore points; **Nothing left to undo.** means the draft is back where it began. If **Undo** does not bring back what you want, open **Version history** beside it and pick the moment to return to.
 - **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out. To only look at earlier wording, ask Halley what a page said before instead of restoring. **No earlier versions yet.** means nothing has changed.
 - On a phone, **Undo last change** and **Version history** are in the **…** menu at the top right, not in the top bar.
 - To reverse something already published, open that edit and use **Undo publication**.
@@ -141,7 +142,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Technical details** is for support.
 - Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
-- Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
+- Bottom-left **Reconnecting…** (with **Retry**): a short connection drop that mends itself. **Editor offline** (no **Retry**): the editor for this draft has stopped and will not come back by itself; copy any unsent text, then reload the page or reopen the draft from the dashboard. For both: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
 - Other errors appear in a red banner at the top; dismiss with the X.
 - A new page that shows a boxed notice reading **Unfinished Page** and **Halley is writing this page…** is not broken: it is the starter page waiting for Halley to write it. The `pages` topic says what to do if it stays that way.
 - **This draft isn't available**: it was removed, or it is an unpublished draft you cannot see.

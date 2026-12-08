@@ -30,7 +30,13 @@ Publishing is per draft, not per page: one publish sends every page changed in t
 
 ## The Publish button
 
-The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone that amber state reads **Review**; otherwise a phone shows the same **Publish · 3**). After success it reads **Published**.
+The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone that amber state reads **Review**; otherwise a phone shows the same **Publish · 3**). After success it reads **Published** (on a phone, just a green tick).
+
+Three things near this button are easily mistaken for it:
+
+- A grey pill with a clock reading **Pending review** is not a button. It means this draft is a proposal that has been sent for review and is waiting for an editor; **Withdraw to edit** beside it takes it back.
+- **Publish · Needs review** has nothing to do with sending for review. It means the last publish attempt stopped; click it to see why.
+- An update that is already published has no **Publish** button at all. To change something in it, click **Continue editing** (which starts a new draft from the live site), make the change and publish that; or use **Undo publication**.
 
 Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
 
@@ -109,6 +115,7 @@ Sometimes your changes are saved but the rebuild of the live site is late or fai
 - Halley re-checks on its own after 2, 5, 10 and 15 minutes, then hourly for a day.
 - **Check again** checks now. Where the site is set up for it, this also asks GitHub to run the rebuild again.
 - The dashboard shows a **Waiting for your website to update** card (**Checking automatically** / **Checking now…**) with its own **Check again**.
+- On a phone, **Check website update** in the **…** menu does the same.
 - On a computer, the opened update shows **Merged (deploy pending)** and a **Retry deploy** or **Retry deploy check** button. Some messages use these names; they do the same as **Check again**.
 - A later publish also settles it, because each rebuild publishes the whole site.
 
@@ -137,7 +144,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 ## Common questions
 
-**It has been publishing for a long time. Should I click again?** No need, and nothing breaks if you do: the top button only reopens the window. The publish carries on by itself and the window says what it is waiting for. **Check again** appears in the window, and on the dashboard card, once your changes are saved and only the live site is still catching up.
+**It has been publishing for a long time. Should I click again?** No need, and nothing breaks if you do: the top button only reopens the window. The publish carries on by itself and the window says what it is waiting for. Halley gives up waiting after about an hour, so a button still reading **Publishing…** many hours later means that attempt stalled: open the window to see where it stopped and publish again. **Check again** appears in the window, and on the dashboard card, once your changes are saved and only the live site is still catching up.
 
 **How long does publishing take?** Usually 1–2 minutes. It can take much longer when GitHub is slow; Halley keeps waiting and tells you why.
 

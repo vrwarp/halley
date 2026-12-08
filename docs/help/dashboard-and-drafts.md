@@ -106,7 +106,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 
 - **Rename**: inside the draft, click its title in the top bar (tooltip **Rename thread**); Enter saves, Escape cancels. Read-only drafts cannot be renamed. Nothing can be renamed from the dashboard. On a phone, renaming (**Thread title** in the **…** menu) is offered for drafts only, so rename a **Browse & Ask** chat on a computer.
 - **Make a copy** (draft card, or **Make a copy…** in the draft's **More draft actions** menu): choose a **New draft name**. It "Copies all page edits, images, and chat summary" and "Leaves the original draft and live site unchanged."
-- **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft and its workspace. Your live site is not affected." It cannot be undone. You can discard your own drafts; staff editors and admins can discard anyone's. While publishing: **"Cannot delete a draft while publishing is in progress."**
+- **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft and its workspace. Your live site is not affected." It cannot be undone. You can discard your own drafts; staff editors and admins can discard anyone's. Only a publish that is running at that moment blocks it: **"Cannot delete a draft while publishing is in progress."** A draft marked **Needs attention** can be discarded straight away.
 - There is no manual "archive": published edits are kept automatically under Published History.
 - **Withdraw to edit** (on a contributor's submitted proposal) takes it out of review so it can be changed.
 
@@ -114,7 +114,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 
 - Editors see everyone's unfinished drafts read-only; contributors see only their own plus published edits.
 - To build on someone's draft: **Copy to my drafts** (inside the draft: **Duplicate into my edit**).
-- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner can still edit.
+- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your Active Drafts** down to **Team Drafts (Read-only)**.
 - A draft title is a normal link; copy it to share. The other person must be signed in and allowed to see it.
 
 ## Sleeping, limits and clean-up
@@ -148,7 +148,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 
 ## Common questions
 
-**Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your Active Drafts** and, below them, teammates' under **Team Drafts (Read-only)** (your own drafts are never listed there). A draft that has been published leaves this tab; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
+**Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your Active Drafts** and, below them, teammates' under **Team Drafts (Read-only)** (your own drafts are never listed there). A draft that a staff editor took over is listed there too. A draft that has been published leaves this tab; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
 
 **It says Sleeping. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it. Waking normally takes seconds; if it takes minutes, reload the page or reopen the draft from the dashboard.
 

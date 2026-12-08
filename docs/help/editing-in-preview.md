@@ -58,7 +58,7 @@ Two small tags can appear next to the label:
 
 - **Desktop**: click directly on plain text and a text cursor appears; just type. **Phone**: tap the text, then tap **Edit text**; tap **Done** when finished. A tablet held wide enough shows the computer layout, so tap straight on the text; if a tablet shows the phone layout, look for **Edit text**.
 - **Enter** adds a line break inside the same block; it does not start a new paragraph (use **Add block below** for that).
-- Highlight some words (or press **Format**) to show the formatting buttons: **Bold (Cmd+B)**, **Italic (Cmd+I)**, **Underline (Cmd+U)**, **Strikethrough**, **Inline code**, **Font, size & color** (only if the site has style choices set up) and **Link** (**Add or edit link (Cmd+K)**). Ctrl works in place of Cmd.
+- Highlight some words (or, on a computer, press **Format**; a phone has no **Format** button, the buttons appear after **Edit text**) to show the formatting buttons: **Bold (Cmd+B)**, **Italic (Cmd+I)**, **Underline (Cmd+U)**, **Strikethrough**, **Inline code**, **Font, size & color** (only if the site has style choices set up) and **Link** (**Add or edit link (Cmd+K)**). Ctrl works in place of Cmd.
 - Pasted text keeps only simple formatting (bold, italic, links, line breaks).
 - Your edit is saved when you click somewhere else, press **Esc**, press Ctrl/Cmd+S, or tap **Done**. A small message says **Saved** with an **Undo** button.
 
