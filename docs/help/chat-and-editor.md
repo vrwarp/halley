@@ -89,7 +89,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
   - Import (**Import text**, **Import table**, **Add to site** for a Drive image, **Host file**): the content is copied into your website.
   - **Link button**: a button that opens the file in Google.
 - **Ready-to-use Embed Code** with **Copy code** may also be offered.
-- Private files (chip reads **Fix sharing to use**) show **How to make it visible on your website:** with steps, **Open in Google**, and **Re-check access** to press after changing sharing in Google. Or pick **Keep private and add a sign-in link button instead**.
+- Private files (chip reads **Fix sharing to use**) show **How to make it visible on your website:** with steps, **Open in Google**, and **Re-check access** to press after changing sharing in Google. Or pick **Keep private and add a sign-in link button instead**. Halley will not embed a file visitors cannot open, so a private file never ends up as a blank box on the page; the most it becomes is a button that asks the visitor to sign in to Google.
 - **Re-check access** also appears for Not found, Closed and Unverified links.
 
 ## While Halley is working
@@ -113,7 +113,7 @@ These appear at the top of the chat while you edit. None of them means your work
 Halley saves a restore point after each change.
 
 - **Undo** (tooltip **Undo last change**) takes back the most recent one. It is greyed out when there are no restore points; **Nothing left to undo.** means the draft is back where it began. If **Undo** does not bring back what you want, open **Version history** beside it and pick the moment to return to.
-- **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out. To only look at earlier wording, ask Halley what a page said before instead of restoring. **No earlier versions yet.** means nothing has changed.
+- **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out of the draft. Nothing is lost for good: the restore is itself added to the list, the later versions stay in it, and you can restore one of them again. To only look at earlier wording, ask Halley what a page said before instead of restoring. **No earlier versions yet.** means nothing has changed.
 - On a phone, **Undo last change** and **Version history** are in the **…** menu at the top right, not in the top bar.
 - To reverse something already published, open that edit and use **Undo publication**.
 
