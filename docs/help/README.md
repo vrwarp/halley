@@ -86,8 +86,9 @@ Do one document at a time, from start to finish.
      it.
 
 5. Look at the document's screenshots (the image files `pnpm help:stale` printed; open each
-   one). If a screenshot shows wording or a screen that this change altered, retake the
-   screenshots with Task C before continuing. If you cannot open images, say so in your report
+   one). If a screenshot shows wording or a screen that this change altered, retake that
+   screenshot with Task C before continuing. Look at the whole picture: changed wording can also
+   sit in the greyed-out background behind a window. If you cannot open images, say so in your report
    and name the screenshots that need a look.
 
 6. In the frontmatter, set `reviewed` to the current commit id, which this prints:
@@ -176,26 +177,23 @@ automatically from the real app running with a sample website. No API keys are n
 1. To add a shot, edit `scripts/capture-help-screenshots.ts`. Each shot is a few lines: click to
    reach the screen, then `await shot(page, 'file-name')`. Copy the pattern of the shots already
    there. The selectors used in `tests/e2e.test.ts` show how to reach most screens.
-2. Take all the screenshots again (this takes a few minutes):
+2. Build the app, then take the screenshots you need by name (the name is the file name
+   without `.jpg`). This takes a few minutes:
 
    ```bash
    pnpm build
    ```
 
    ```bash
-   pnpm help:screenshots
+   pnpm help:screenshots new-page page-visibility
    ```
 
-   If it reports that the browser executable does not exist, set `HALLEY_E2E_CHROMIUM_PATH` to a
-   Chromium binary and run it again.
+   Only the named files are written. With no names, every screenshot is retaken, and every
+   file changes slightly even when its picture looks the same; do that only when the whole app's
+   look changed. The script finds a browser by itself. If it says no browser could be started,
+   set `HALLEY_E2E_CHROMIUM_PATH` to a Chromium or Chrome binary and run it again.
 3. Open each new or changed image and look at it. Confirm it shows the screen you intended, with
    nothing half-loaded.
-   The run rewrites every image file, including ones that look exactly the same as before. Keep
-   only the images whose picture really changed and put the others back:
-
-   ```bash
-   git checkout -- docs/help/images/name-of-unchanged-image.jpg
-   ```
 4. Reference a new image in its document as `![caption](images/file-name.jpg)`. The caption is
    required. It must say what the picture shows and where to look, because the agent reads it.
 5. Run the three checks from Task A step 7, then commit the images, the documents and the
@@ -269,7 +267,7 @@ Phrases under `## Common questions` are not checked, so questions can be bold.
 | `pnpm help:labels [topic]` | Lists bold phrases that are not in the app's source. Fails if there are any |
 | `pnpm help:build` | Compiles the documents and images into the two generated files (an unchanged file shows no diff). Fails on a malformed document or image |
 | `pnpm help:check` | Fails if the generated files are out of date. The workspace-runner tests run this |
-| `pnpm help:screenshots` | Retakes every screenshot (run `pnpm build` first) |
+| `pnpm help:screenshots [names]` | Retakes the named screenshots, or all of them with no names (run `pnpm build` first) |
 
 ## When to stop and ask
 
@@ -283,4 +281,6 @@ Stop and report to the person you are working for, without changing the document
 - the change you were asked for needs anything outside `docs/help/`,
   `scripts/capture-help-screenshots.ts` and the two generated files.
 
-In your report, quote the code you found and say what you are unsure about.
+In your report, quote the code you found and say what you are unsure about. Do not set
+`reviewed` on a document you stopped on: it must stay listed by `pnpm help:stale` until the
+question is settled.

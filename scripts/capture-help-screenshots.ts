@@ -1,10 +1,16 @@
 // Captures the screenshots that docs/help/*.md reference (docs/help/images/*.jpg) by driving the
 // real app against the end-to-end fakes (fixture site, fake model, fake GitHub). No API keys.
 //
-//   pnpm build && pnpm help:screenshots     # then: pnpm help:build
+//   pnpm build && pnpm help:screenshots                 # retake every screenshot
+//   pnpm help:screenshots new-page page-visibility      # save only the named ones
+//   then: pnpm help:build
+//
+// The whole flow always runs (later screens depend on earlier steps); naming shots only limits
+// which files are written, so unrelated images are not rewritten.
 //
 // Add a shot here when a help document needs a new picture; keep them few, because the agent
 // receives every picture of the topic it loads.
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, signIn, startStack, waitForPreviewEditMode, type Page } from '../tests/e2e-harness.js';
@@ -12,7 +18,34 @@ import { chromium, signIn, startStack, waitForPreviewEditMode, type Page } from 
 const outDir = path.resolve('docs/help/images');
 const VIEWPORT = { width: 1280, height: 800 };
 
+const only = new Set(process.argv.slice(2));
+const taken = new Set<string>();
+
+/** Playwright's own browser when installed, otherwise the first Chromium/Chrome found on the machine. */
+async function launchBrowser() {
+  const candidates = [
+    process.env.HALLEY_E2E_CHROMIUM_PATH,
+    undefined,
+    '/opt/pw-browsers/chromium',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ];
+  let lastError: unknown;
+  for (const executablePath of candidates) {
+    if (executablePath && !existsSync(executablePath)) continue;
+    try {
+      return await chromium.launch({ headless: true, executablePath });
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw new Error(`No Chromium browser could be started. Set HALLEY_E2E_CHROMIUM_PATH to one. (${String(lastError)})`);
+}
+
 async function shot(page: Page, name: string): Promise<void> {
+  taken.add(name);
+  if (only.size > 0 && !only.has(name)) return;
   await page.waitForTimeout(500); // let popovers and toasts settle
   await page.screenshot({ path: path.join(outDir, `${name}.jpg`), type: 'jpeg', quality: 72 });
   console.log(`captured ${name}.jpg`);
@@ -21,10 +54,7 @@ async function shot(page: Page, name: string): Promise<void> {
 async function main(): Promise<void> {
   await fs.mkdir(outDir, { recursive: true });
   const stack = await startStack('help-shots');
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined,
-  });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: VIEWPORT, reducedMotion: 'reduce' });
     const page = await context.newPage();
@@ -89,6 +119,8 @@ async function main(): Promise<void> {
     await page.goto(stack.baseUrl, { waitUntil: 'networkidle' });
     await page.waitForSelector('input[placeholder*="Easter service times"]');
     await shot(page, 'dashboard');
+    const unknown = [...only].filter((n) => !taken.has(n));
+    if (unknown.length > 0) throw new Error(`No such screenshot: ${unknown.join(', ')}. Known: ${[...taken].join(', ')}`);
   } catch (err) {
     console.error(stack.logs.slice(-40).join(''));
     throw err;
