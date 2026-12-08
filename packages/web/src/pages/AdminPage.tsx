@@ -2,6 +2,7 @@ import type { AllowlistEntryDto, EditorSessionDto, UserDto } from '@halley/share
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { AdminModelsPanel } from '../components/AdminModelsPanel.js';
 import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
@@ -102,6 +103,8 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
           onSpendChanged={() => void load()}
           autoFocus={focusOptimize}
         />
+
+        <AdminModelsPanel />
 
         {/* Allowlist */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">

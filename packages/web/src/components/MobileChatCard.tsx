@@ -6,7 +6,7 @@ import type {
   StagedAttachment,
   TranscriptEntryDto,
 } from '@halley/shared';
-import { elementKey, friendlyElementKind } from '@halley/shared';
+import { elementKey, formatRunFailureMessage, friendlyElementKind } from '@halley/shared';
 import type { PageVisibility } from '@halley/shared';
 import {
   AlertCircle,
@@ -525,7 +525,8 @@ export function MobileChatCard({
             {live.runFailure && (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-800">
                 <div>
-                  <strong>Error:</strong> {live.runFailure.detail || live.runFailure.reason}
+                  <strong>Error:</strong>{' '}
+                  {formatRunFailureMessage(live.runFailure.detail || live.runFailure.reason)}
                 </div>
                 {canEdit && !spend.capped && !live.busy && onContinueRun && live.runFailure.reason !== 'nothing_to_answer' && (
                   <button

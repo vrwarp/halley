@@ -4,6 +4,7 @@ import path from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
+import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go';
 import {
   AssistantEntry,
   CompactionEntry,
@@ -44,8 +45,12 @@ import {
   EditProposalMetadataSchema,
   HALLEY_PLACEHOLDER_ATTR,
   SESSION_TITLE_MAX_LENGTH,
+  formatModelRef,
+  formatRunFailureMessage,
   isSessionTitleSource,
+  parseModelRef,
   slugifyPagePath,
+  type CatalogModelDto,
   type DebugTraceDto,
   type DebugTraceEntryDto,
   type EditProposalMetadata,
@@ -53,11 +58,15 @@ import {
   type ElementContext,
   type FlightRecorderEventDto,
   type LiveRunStateDto,
+  type LlmProvider,
+  type ModelRef,
   type PageRequestMetadata,
+  type RuntimeModelConfigDto,
   type SessionTitleSource,
   type GoogleResourceAttachment,
   type GoogleResourceKind,
   type StagedAttachment,
+  type ThinkingLevel,
   type TranscriptEntryDto,
   type VerificationCheckResult,
 } from '@halley/shared';
@@ -480,8 +489,10 @@ export interface PiRuntimeOptions {
   getWorkspaceToken?: () => string;
   supervisorUrl?: string;
   hostSecret?: string;
+  getHostSecret?: () => string | undefined;
+  modelProvider?: LlmProvider;
   modelId: string;
-  thinkingLevel: 'off' | 'low' | 'medium' | 'high';
+  thinkingLevel: ThinkingLevel;
   getPersona?: () => 'non-technical' | 'developer';
   isBrowseOnly?: () => boolean;
   fileLock: AsyncFileLock;
@@ -846,6 +857,12 @@ export class HalleyPiRuntime {
     { abort: (ctx: typeof BACKGROUND_CONTEXT) => Promise<unknown> }
   >();
 
+  private resolvedProvider: LlmProvider = 'anthropic';
+  private compactionSettings: CompactionPolicy & Required<Pick<CompactionSettings, 'modelOverrides'>> =
+    buildCompactionSettings([]);
+  private isOptimizationRunning = false;
+  private availableGoModelIds: Array<{ id: string }> = [];
+
   constructor(private opts: PiRuntimeOptions) {
     this.loopGuard = new TurnLoopGuard(opts.loopGuardThresholds);
   }
@@ -854,9 +871,225 @@ export class HalleyPiRuntime {
     return this.resolvedModelId || this.opts.modelId;
   }
 
-  resolveModelAlias(requestedId: string): string {
-    if (this.availableModelIds.length === 0) return requestedId;
-    return resolveAnthropicModelId(requestedId, this.availableModelIds);
+  getResolvedModelRef(): ModelRef {
+    return {
+      provider: this.resolvedProvider,
+      modelId: this.resolvedModelId || this.opts.modelId,
+    };
+  }
+
+  resolveModelAlias(requestedId: string, provider: LlmProvider = this.resolvedProvider): string {
+    const parsed = parseModelRef(requestedId, provider);
+    if (parsed.provider !== 'anthropic') return parsed.modelId;
+    if (this.availableModelIds.length === 0) return parsed.modelId;
+    return resolveAnthropicModelId(parsed.modelId, this.availableModelIds);
+  }
+
+  getCatalogModel(ref: ModelRef) {
+    return this.models.getModel(ref.provider, ref.modelId);
+  }
+
+  async completePrompt(opts: {
+    provider: LlmProvider;
+    modelId: string;
+    systemPrompt: string;
+    userPrompt: string;
+    thinkingLevel: ThinkingLevel;
+    maxTokens?: number;
+    purpose: 'chat' | 'conflict' | 'conflict-escalation' | 'optimize';
+    runId?: string;
+    runCeilingUsd?: number;
+    signal?: AbortSignal;
+  }): Promise<{
+    ok: boolean;
+    text: string;
+    errorMessage?: string;
+    usageUsd: number;
+    inputTokens: number;
+    outputTokens: number;
+  }> {
+    let model = this.models.getModel(opts.provider, opts.modelId);
+    if (!model && opts.provider === 'opencode-go') {
+      await this.refreshCatalog();
+      model = this.models.getModel(opts.provider, opts.modelId);
+    }
+    if (!model) {
+      return {
+        ok: false,
+        text: '',
+        errorMessage: `Model "${opts.provider}/${opts.modelId}" not found in active catalog.`,
+        usageUsd: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+      };
+    }
+
+    const extraHeaders: Record<string, string> = {
+      'x-halley-purpose': opts.purpose,
+    };
+    if (opts.runId) extraHeaders['x-halley-run-id'] = opts.runId;
+    if (opts.runCeilingUsd) extraHeaders['x-halley-run-ceiling-usd'] = String(opts.runCeilingUsd);
+
+    const msg = await this.models.completeSimple(
+      model,
+      {
+        systemPrompt: opts.systemPrompt,
+        messages: [{ role: 'user', content: opts.userPrompt, timestamp: (this.opts.clock ?? realClock).now() }],
+      },
+      {
+        maxTokens: opts.maxTokens ?? 8192,
+        sessionId: this.opts.sessionId,
+        maxRetries: 0,
+        signal: opts.signal,
+        headers: extraHeaders,
+        // Never pass reasoning: 'off' (pi-ai treats 'off' as truthy and enables adaptive high or NaN budget)
+        ...(opts.thinkingLevel === 'off' ? {} : { reasoning: opts.thinkingLevel }),
+      },
+    );
+
+    if (msg.stopReason === 'error') {
+      return {
+        ok: false,
+        text: '',
+        errorMessage: msg.errorMessage || 'Model call failed',
+        usageUsd: msg.usage.cost.total,
+        inputTokens: msg.usage.input,
+        outputTokens: msg.usage.output,
+      };
+    }
+
+    const text = msg.content
+      .filter((b): b is { type: 'text'; text: string } => b.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text)
+      .join('');
+
+    return {
+      ok: true,
+      text,
+      usageUsd: msg.usage.cost.total,
+      inputTokens: msg.usage.input,
+      outputTokens: msg.usage.output,
+    };
+  }
+
+  private async refreshCatalog(): Promise<void> {
+    const cpBase = this.opts.controlPlaneInternalUrl.replace(/\/$/, '');
+    const anthropicProxyBase = `${cpBase}/internal/llm/anthropic`;
+    const goProxyBase = `${cpBase}/internal/llm/opencode-go`;
+
+    const baseAnthropic = anthropicProvider();
+    const baseGo = opencodeGoProvider();
+
+    let rawAnthropicModels: Array<Record<string, unknown>> = (
+      baseAnthropic.getModels() as unknown as Array<Record<string, unknown>>
+    ).filter((m) => Array.isArray(m.input) && m.input.includes('image'));
+    let rawGoModels: Array<Record<string, unknown>> = (
+      baseGo.getModels() as unknown as Array<Record<string, unknown>>
+    ).filter((m) => {
+      const id = typeof m.id === 'string' ? m.id.toLowerCase() : '';
+      return Array.isArray(m.input) && m.input.includes('image') && !id.endsWith('-free') && id !== 'big-pickle';
+    });
+
+    const catalogToken =
+      this.opts.getHostSecret?.() || this.opts.hostSecret || this.workspaceTokenForControlPlane();
+    if (catalogToken) {
+      try {
+        const res = await fetch(`${cpBase}/internal/llm/catalog`, {
+          headers: { Authorization: `Bearer ${catalogToken}` },
+          signal: (this.opts.clock ?? realClock).timeoutSignal(5_000),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            anthropic?: CatalogModelDto[];
+            'opencode-go'?: CatalogModelDto[];
+          };
+          if (Array.isArray(data.anthropic) && data.anthropic.length > 0) {
+            rawAnthropicModels = data.anthropic as unknown as Array<Record<string, unknown>>;
+          }
+          if (Array.isArray(data['opencode-go']) && data['opencode-go'].length > 0) {
+            rawGoModels = data['opencode-go'] as unknown as Array<Record<string, unknown>>;
+          }
+        }
+      } catch (err) {
+        ignore(err, 'pi: dynamic /internal/llm/catalog fetch failed; using static fallback');
+      }
+    }
+
+    const proxiedAnthropicModels = rawAnthropicModels.map((m) => ({
+      ...m,
+      baseUrl: anthropicProxyBase,
+    }));
+    const proxiedGoModels = rawGoModels.map((m) => ({
+      ...m,
+      baseUrl: String(m.baseUrl || 'https://opencode.ai/inference/go/openai/v1').replace(
+        /^https:\/\/opencode\.ai\/inference\/go/,
+        goProxyBase,
+      ),
+    }));
+
+    this.availableModelIds = proxiedAnthropicModels as unknown as Array<{ id: string }>;
+    this.availableGoModelIds = proxiedGoModels as unknown as Array<{ id: string }>;
+    this.compactionSettings = buildCompactionSettings([
+      ...(proxiedAnthropicModels as unknown as CompactionCatalogModel[]),
+      ...(proxiedGoModels as unknown as CompactionCatalogModel[]),
+    ]);
+
+    const sharedAuth = {
+      apiKey: {
+        name: 'Halley Workspace Token',
+        login: async () => ({
+          type: 'api_key' as const,
+          key: this.workspaceTokenForControlPlane(),
+        }),
+        resolve: async () => {
+          const token = this.workspaceTokenForControlPlane();
+          return {
+            auth: {
+              apiKey: token,
+              headers: {
+                Authorization: `Bearer ${token}`,
+                // A check-repair turn is billed as such (the proxy lets it run past the daily cap)
+                'x-halley-purpose':
+                  this.activePurpose === 'chat' && this.isActiveRunCheckRepair()
+                    ? 'check-repair'
+                    : this.activePurpose,
+              },
+            },
+            source: 'Halley WORKSPACE_TOKEN',
+          };
+        },
+      },
+    };
+
+    this.models.setProvider({
+      ...baseAnthropic,
+      name: 'Anthropic (Halley Proxy)',
+      baseUrl: anthropicProxyBase,
+      getModels: () => proxiedAnthropicModels as never,
+      auth: sharedAuth,
+    });
+    this.models.setProvider({
+      ...baseGo,
+      name: 'OpenCode Go (Halley Proxy)',
+      getModels: () => proxiedGoModels as never,
+      auth: sharedAuth,
+    });
+  }
+
+  async updateDefaultModel(cfg: RuntimeModelConfigDto): Promise<void> {
+    this.opts.modelProvider = cfg.modelProvider;
+    this.opts.modelId = cfg.modelId;
+    this.opts.thinkingLevel = cfg.thinkingLevel;
+
+    const targetRef = parseModelRef(cfg.modelId, cfg.modelProvider);
+    if (targetRef.provider === 'opencode-go' && !this.models.getModel('opencode-go', targetRef.modelId)) {
+      await this.refreshCatalog();
+    }
+    // Do not clobber an active temporary optimization escalation model mid-run;
+    // its finally block will restore the updated `this.opts` defaults automatically.
+    if (!this.isOptimizationRunning && this.root) {
+      await this.reconfigureModel(cfg.modelId, 'chat', cfg.thinkingLevel, cfg.modelProvider);
+    }
   }
 
   isBusy(): boolean {
@@ -1104,21 +1337,19 @@ export class HalleyPiRuntime {
       this.addSystemContextNote(handoffText.trim());
     }
 
-    // Route Anthropic requests through the Control Plane LLM proxy using WORKSPACE_TOKEN.
-    // Raw ANTHROPIC_API_KEY never enters the workspace container.
-    const baseAnthropic = anthropicProvider();
-    const proxyBaseUrl = `${this.opts.controlPlaneInternalUrl.replace(/\/$/, '')}/internal/llm/anthropic`;
-    const proxiedModels = baseAnthropic.getModels().map((m) => ({
-      ...m,
-      baseUrl: proxyBaseUrl,
-    }));
-    this.availableModelIds = proxiedModels;
-    this.resolvedModelId = resolveAnthropicModelId(this.opts.modelId, proxiedModels);
-    const compactionSettings = buildCompactionSettings(proxiedModels);
-    const resolvedCatalogModel = proxiedModels.find((m) => m.id === this.resolvedModelId);
+    // Route Anthropic & OpenCode Go requests through Control Plane LLM proxies using WORKSPACE_TOKEN.
+    // Raw API keys never enter the workspace container.
+    await this.refreshCatalog();
+    const parsedInitial = parseModelRef(this.opts.modelId, this.opts.modelProvider ?? 'anthropic');
+    this.resolvedProvider = parsedInitial.provider;
+    this.resolvedModelId =
+      parsedInitial.provider === 'anthropic'
+        ? resolveAnthropicModelId(parsedInitial.modelId, this.availableModelIds)
+        : parsedInitial.modelId;
+    const resolvedCatalogModel = this.models.getModel(this.resolvedProvider, this.resolvedModelId);
     const activeCompaction = {
-      ...compactionSettings,
-      ...compactionSettings.modelOverrides[`anthropic/${this.resolvedModelId}`],
+      ...this.compactionSettings,
+      ...this.compactionSettings.modelOverrides[`${this.resolvedProvider}/${this.resolvedModelId}`],
     };
     const blockingAt = resolvedCatalogModel
       ? resolvedCatalogModel.contextWindow - activeCompaction.reserveTokens
@@ -1126,37 +1357,8 @@ export class HalleyPiRuntime {
     const backgroundAt =
       blockingAt !== undefined ? blockingAt - activeCompaction.backgroundTokens : undefined;
     console.log(
-      `[halley-pi] model=${this.opts.modelId} -> ${this.resolvedModelId} (thinking=${this.opts.thinkingLevel}, compactBg=${backgroundAt ?? 'default'}, compactBlock=${blockingAt ?? 'default'}, keepRecent=${activeCompaction.keepRecentTokens})`,
+      `[halley-pi] model=${this.opts.modelProvider ?? 'anthropic'}/${this.opts.modelId} -> ${this.resolvedProvider}/${this.resolvedModelId} (thinking=${this.opts.thinkingLevel}, compactBg=${backgroundAt ?? 'default'}, compactBlock=${blockingAt ?? 'default'}, keepRecent=${activeCompaction.keepRecentTokens})`,
     );
-    const proxiedAnthropic = {
-      ...baseAnthropic,
-      name: 'Anthropic (Halley Proxy)',
-      baseUrl: proxyBaseUrl,
-      getModels: () => proxiedModels,
-      auth: {
-        apiKey: {
-          name: 'Halley Workspace Token',
-          login: async () => ({
-            type: 'api_key' as const,
-            key: this.opts.getWorkspaceToken?.() ?? this.opts.workspaceToken,
-          }),
-          resolve: async () => ({
-            auth: {
-              headers: {
-                Authorization: `Bearer ${this.opts.getWorkspaceToken?.() ?? this.opts.workspaceToken}`,
-                // A check-repair turn is billed as such (the proxy lets it run past the daily cap)
-                'x-halley-purpose':
-                  this.activePurpose === 'chat' && this.isActiveRunCheckRepair()
-                    ? 'check-repair'
-                    : this.activePurpose,
-              },
-            },
-            source: 'Halley WORKSPACE_TOKEN',
-          }),
-        },
-      },
-    };
-    this.models.setProvider(proxiedAnthropic);
 
     this.images = await createNodePhotonImages();
     const registry = createRegistry();
@@ -1180,8 +1382,8 @@ export class HalleyPiRuntime {
           new NodeExecutionEnv({
             cwd: this.opts.repoRoot,
           }),
-        settings: {
-          compaction: compactionSettings,
+        settings: () => ({
+          compaction: this.compactionSettings,
           stream: { timeoutMs: 90_000 },
           progress: {
             partialIntervalMs: 120,
@@ -1189,18 +1391,42 @@ export class HalleyPiRuntime {
             persistWithinMs: 1000,
           },
           retry: { maxRetries: 2 },
-        },
+        }),
       },
       BACKGROUND_CONTEXT,
     );
 
     this.root = await this.harness.root(BACKGROUND_CONTEXT, {
       agent: {
-        model: { provider: 'anthropic', modelId: this.resolvedModelId },
+        model: { provider: this.resolvedProvider, modelId: this.resolvedModelId },
         thinkingLevel: this.opts.thinkingLevel,
         cwd: this.opts.repoRoot,
       },
     });
+
+    // Reconcile persisted pi.sqlite agent config on resumed sessions so a provider/model switch
+    // while the session was sleeping never sends stale model IDs that the proxy rejects with 403.
+    try {
+      const persistedAgent = (await this.root.agent(BACKGROUND_CONTEXT)) as
+        | { model?: { provider?: string; modelId?: string }; thinkingLevel?: string }
+        | undefined;
+      if (
+        persistedAgent &&
+        (persistedAgent.model?.provider !== this.resolvedProvider ||
+          persistedAgent.model?.modelId !== this.resolvedModelId ||
+          persistedAgent.thinkingLevel !== this.opts.thinkingLevel)
+      ) {
+        await this.root.configure(
+          {
+            model: { provider: this.resolvedProvider, modelId: this.resolvedModelId },
+            thinkingLevel: this.opts.thinkingLevel,
+          },
+          BACKGROUND_CONTEXT,
+        );
+      }
+    } catch (err) {
+      ignore(err, 'pi: reconciling persisted root agent model config failed');
+    }
 
     this.watchHandle = await this.root.watch(BACKGROUND_CONTEXT);
     this.opts.onTranscriptUpdate(this.mapWatchValue(this.watchHandle.value));
@@ -2576,7 +2802,10 @@ export class HalleyPiRuntime {
     return {
       exportedAt: new Date().toISOString(),
       sessionId: this.opts.sessionId,
-      modelId: this.resolvedModelId || this.opts.modelId,
+      modelId: formatModelRef(
+        { provider: this.resolvedProvider, modelId: this.resolvedModelId || this.opts.modelId },
+        this.opts.modelProvider,
+      ),
       thinkingLevel: this.opts.thinkingLevel,
       persona: this.opts.getPersona?.() ?? 'non-technical',
       previewBase: this.opts.previewBase,
@@ -2848,7 +3077,9 @@ export class HalleyPiRuntime {
         runFailure: liveDoc?.runFailure
           ? {
               reason: liveDoc.runFailure.reason,
-              detail: liveDoc.runFailure.detail ? String(liveDoc.runFailure.detail) : undefined,
+              detail: liveDoc.runFailure.detail
+                ? formatRunFailureMessage(String(liveDoc.runFailure.detail))
+                : undefined,
             }
           : undefined,
       },
@@ -2866,7 +3097,12 @@ export class HalleyPiRuntime {
     whenBusy?: 'steer' | 'followUp';
   }): Promise<void> {
     if (this.activePurpose !== 'chat') {
-      await this.reconfigureModel(this.opts.modelId, 'chat', this.opts.thinkingLevel).catch((err) => {
+      await this.reconfigureModel(
+        this.opts.modelId,
+        'chat',
+        this.opts.thinkingLevel,
+        this.opts.modelProvider,
+      ).catch((err) => {
         ignore(err, 'pi: restore chat model before prompt');
         this.activePurpose = 'chat';
       });
@@ -2899,7 +3135,7 @@ export class HalleyPiRuntime {
 
     if (input.googleResources && input.googleResources.length > 0) {
       const resourceLines: string[] = [];
-      const model = this.models.getModel('anthropic', this.resolvedModelId);
+      const model = this.models.getModel(this.resolvedProvider, this.resolvedModelId);
       const limits = imageLimits(model);
 
       for (let i = 0; i < input.googleResources.length; i++) {
@@ -2960,7 +3196,7 @@ export class HalleyPiRuntime {
 
     if (input.attachments && input.attachments.length > 0) {
       const attachLines: string[] = [];
-      const model = this.models.getModel('anthropic', this.resolvedModelId);
+      const model = this.models.getModel(this.resolvedProvider, this.resolvedModelId);
       const limits = imageLimits(model);
 
       for (const att of input.attachments) {
@@ -3073,7 +3309,7 @@ export class HalleyPiRuntime {
 
     if (pageRequest.attachment) {
       const att = pageRequest.attachment;
-      const model = this.models.getModel('anthropic', this.resolvedModelId);
+      const model = this.models.getModel(this.resolvedProvider, this.resolvedModelId);
       const limits = imageLimits(model);
       const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
       if (resolved) {
@@ -3193,15 +3429,24 @@ export class HalleyPiRuntime {
   async reconfigureModel(
     modelAliasOrId: string,
     purpose: 'chat' | 'optimize' = 'chat',
-    thinkingLevel?: 'off' | 'low' | 'medium' | 'high',
+    thinkingLevel?: ThinkingLevel,
+    providerOverride?: LlmProvider,
   ): Promise<string> {
-    const nextResolved = resolveAnthropicModelId(modelAliasOrId, this.availableModelIds);
+    const parsed = parseModelRef(modelAliasOrId, providerOverride ?? this.opts.modelProvider ?? 'anthropic');
+    const nextResolved =
+      parsed.provider === 'anthropic'
+        ? resolveAnthropicModelId(parsed.modelId, this.availableModelIds)
+        : parsed.modelId;
+    if (parsed.provider === 'opencode-go' && !this.models.getModel('opencode-go', nextResolved)) {
+      await this.refreshCatalog();
+    }
+    this.resolvedProvider = parsed.provider;
     this.resolvedModelId = nextResolved;
     this.activePurpose = purpose;
     await this.root.commit(
       (tx) =>
         configure(tx, this.root.id, {
-          model: { provider: 'anthropic', modelId: nextResolved },
+          model: { provider: parsed.provider, modelId: nextResolved },
           ...(thinkingLevel ? { thinkingLevel } : {}),
         }),
       BACKGROUND_CONTEXT,
@@ -3212,14 +3457,17 @@ export class HalleyPiRuntime {
   async submitOptimizationRequest(
     promptText: string,
     opts: {
+      modelProvider?: LlmProvider;
       modelId: string;
+      defaultModelProvider?: LlmProvider;
       defaultModelId: string;
-      thinkingLevel?: 'off' | 'low' | 'medium' | 'high';
-      defaultThinkingLevel?: 'off' | 'low' | 'medium' | 'high';
+      thinkingLevel?: ThinkingLevel;
+      defaultThinkingLevel?: ThinkingLevel;
       onSettled?: () => Promise<void> | void;
     },
   ): Promise<void> {
-    await this.reconfigureModel(opts.modelId, 'optimize', opts.thinkingLevel);
+    this.isOptimizationRunning = true;
+    await this.reconfigureModel(opts.modelId, 'optimize', opts.thinkingLevel, opts.modelProvider);
     const sub = await this.root.submit(
       {
         type: 'input',
@@ -3251,11 +3499,14 @@ export class HalleyPiRuntime {
       .catch((e) => ignore(e, 'pi: optimization run ended with an error'))
       .finally(async () => {
         progressDeadline.cancel();
+        this.isOptimizationRunning = false;
         try {
+          // Restore current `this.opts` defaults (which may have been updated live by Admin UI during the run)
           await this.reconfigureModel(
-            opts.defaultModelId,
+            this.opts.modelId || opts.defaultModelId,
             'chat',
-            opts.defaultThinkingLevel ?? this.opts.thinkingLevel,
+            this.opts.thinkingLevel ?? opts.defaultThinkingLevel,
+            this.opts.modelProvider ?? opts.defaultModelProvider,
           );
         } catch (err) {
           ignore(err, 'pi: restore chat model after optimization run');

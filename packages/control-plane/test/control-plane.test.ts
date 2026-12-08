@@ -1142,4 +1142,290 @@ describe('control-plane auth, allowlist, spend caps & session permissions', () =
       await fs.rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it('supports OpenCode Go proxy, notional list_cost billing, quota 429 UX, /internal/llm/catalog auth, and /api/admin/models live switching', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-opencode-go-test-'));
+    let goBehavior: 'ok' | 'quota-429' | 'burst-429' = 'ok';
+    let lastGoAuthHeader = '';
+    let lastGoClientHeader = '';
+
+    const mockGo = http.createServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/models') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: 'kimi-k2.5',
+                name: 'Kimi K2.5',
+                type: 'chat',
+                api: { 'chat-completions': {} },
+                modalities: { input: ['text', 'image'] },
+                capabilities: {
+                  tools: { supported: true },
+                  reasoning: { supported: true, effort: ['low', 'medium', 'high'] },
+                },
+                limit: { context: 262144, output: 32768 },
+                cost: {
+                  text: {
+                    input: { price: 0.6, cache: { read: 0.1, write: 0 } },
+                    output: { price: 3.0 },
+                  },
+                },
+              },
+              {
+                id: 'text-only-go',
+                name: 'Text Only Go',
+                type: 'chat',
+                api: { 'chat-completions': {} },
+                modalities: { input: ['text'] },
+                capabilities: { tools: { supported: true } },
+                limit: { context: 128000, output: 8192 },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+
+      if (req.method === 'POST' && req.url === '/openai/v1/chat/completions') {
+        lastGoAuthHeader = String(req.headers.authorization || '');
+        lastGoClientHeader = String(req.headers['x-opencode-client'] || '');
+        if (goBehavior === 'quota-429') {
+          res.writeHead(429, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { type: 'GoUsageLimitError', message: '5-hour usage limit reached' } }));
+          return;
+        }
+        if (goBehavior === 'burst-429') {
+          res.writeHead(429, { 'Content-Type': 'application/json', 'retry-after': '2' });
+          res.end(JSON.stringify({ error: { message: 'Too many concurrent requests' } }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(
+          `data: ${JSON.stringify({
+            model: 'kimi-k2.5',
+            choices: [{ delta: { content: 'Hello from Go' } }],
+          })}\n\n`,
+        );
+        res.write(
+          `data: ${JSON.stringify({
+            model: 'kimi-k2.5',
+            choices: [],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 250,
+              prompt_tokens_details: { cached_tokens: 200 },
+              cost: 0,
+              opencode: { list_cost: 0.042 },
+            },
+          })}\n\n`,
+        );
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
+
+      res.writeHead(404);
+      res.end('not found');
+    });
+
+    await new Promise<void>((r) => mockGo.listen(0, '127.0.0.1', () => r()));
+    const goPort = (mockGo.address() as AddressInfo).port;
+    const broadcastedConfigs: unknown[] = [];
+
+    try {
+      const cfg = {
+        ...loadConfig(),
+        dataDir: tmp,
+        devLoginEnabled: true,
+        anthropicApiKey: 'test-anthropic-key',
+        opencodeApiKey: 'test-opencode-go-secret',
+        opencodeGoBaseUrl: `http://127.0.0.1:${goPort}`,
+        modelProvider: 'anthropic' as const,
+        modelId: 'sonnet-latest',
+        conflictModelId: 'sonnet-latest',
+        escalationModelId: 'opus-latest',
+        adminEmails: ['admin@thecrossing.website'],
+        devLocalRepo: '',
+      };
+
+      const fakeDriver = {
+        ensureRunning: async () => ({ runnerUrl: 'http://127.0.0.1:9', astroUrl: 'http://127.0.0.1:9' }),
+        sleep: async () => {},
+        deleteWorkspace: async () => {},
+        reconcileSessions: async () => {},
+        getWorkspaceToken: () => undefined,
+        setRawWorkspaceToken: () => {},
+        broadcastModelConfig: async (modelCfg: unknown) => {
+          broadcastedConfigs.push(modelCfg);
+        },
+        getHostHealth: async () => null,
+      };
+
+      const cp = createControlPlane(cfg, fakeDriver as never);
+
+      // Sign in as admin
+      const login = await cp.app.request('/api/auth/dev-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'admin@thecrossing.website', name: 'Admin' }),
+      });
+      const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+      const { user } = (await login.json()) as { user: { id: string } };
+
+      // Create a session with a known workspace token
+      const rawWsToken = 'ws-token-opencode-go-test';
+      const sess = cp.db.createSession({
+        id: 'sess-go-1',
+        title: 'Go Test',
+        slug: 'go-test',
+        ownerUserId: user.id,
+        repo: cfg.repo,
+        workingBranch: 'halley/go-test',
+        baseBranch: 'main',
+        volumeName: 'vol-go-test',
+        workspaceTokenHash: hashWorkspaceToken(rawWsToken),
+      });
+
+      // 1. GET /api/admin/models discovers live vision-only Go models and filters out text-only-go
+      const modelsRes = await cp.app.request('/api/admin/models?refresh=1', {
+        headers: { Cookie: cookie },
+      });
+      expect(modelsRes.status).toBe(200);
+      const modelsJson = (await modelsRes.json()) as {
+        isOverridden: boolean;
+        providers: {
+          anthropic: { configured: boolean; models: Array<{ id: string }> };
+          'opencode-go': { configured: boolean; catalogSource: string; models: Array<{ id: string }> };
+        };
+      };
+      expect(modelsJson.isOverridden).toBe(false);
+      expect(modelsJson.providers['opencode-go'].configured).toBe(true);
+      expect(modelsJson.providers['opencode-go'].catalogSource).toBe('live');
+      expect(modelsJson.providers['opencode-go'].models.map((m) => m.id)).toEqual(['kimi-k2.5']);
+
+      // 2. PUT /api/admin/models rejects text-only model
+      const badPut = await cp.app.request('/api/admin/models', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          modelProvider: 'opencode-go',
+          modelId: 'text-only-go',
+          conflictModelId: 'opencode-go/kimi-k2.5',
+          escalationModelId: 'anthropic/opus-latest',
+          thinkingLevel: 'medium',
+          escalationThinkingLevel: 'medium',
+        }),
+      });
+      expect(badPut.status).toBe(400);
+
+      // 3. PUT /api/admin/models accepts vision-verified kimi-k2.5 and broadcasts live
+      const goodPut = await cp.app.request('/api/admin/models', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          modelProvider: 'opencode-go',
+          modelId: 'kimi-k2.5',
+          conflictModelId: 'opencode-go/kimi-k2.5',
+          escalationModelId: 'anthropic/opus-latest',
+          thinkingLevel: 'medium',
+          escalationThinkingLevel: 'medium',
+        }),
+      });
+      expect(goodPut.status).toBe(200);
+      expect(broadcastedConfigs).toHaveLength(1);
+
+      // 4. /internal/llm/catalog requires auth and returns vision-only catalog
+      const unauthCat = await cp.app.request('/internal/llm/catalog');
+      expect(unauthCat.status).toBe(401);
+      const authCat = await cp.app.request('/internal/llm/catalog', {
+        headers: { Authorization: `Bearer ${rawWsToken}` },
+      });
+      expect(authCat.status).toBe(200);
+      const catJson = (await authCat.json()) as { 'opencode-go': Array<{ id: string }> };
+      expect(catJson['opencode-go'].map((m) => m.id)).toEqual(['kimi-k2.5']);
+
+      // 5. Proxy /internal/llm/opencode-go/openai/v1/chat/completions bills notional list_cost ($0.042)
+      const proxyRes = await cp.app.request('/internal/llm/opencode-go/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${rawWsToken}`,
+          'x-halley-purpose': 'chat',
+        },
+        body: JSON.stringify({
+          model: 'kimi-k2.5',
+          stream: true,
+          messages: [{ role: 'user', content: 'hi' }],
+        }),
+      });
+      expect(proxyRes.status).toBe(200);
+      await proxyRes.text();
+      expect(lastGoAuthHeader).toBe('Bearer test-opencode-go-secret');
+      expect(lastGoClientHeader).toBe('pi');
+
+      await vi.waitFor(() => {
+        const spent = cp.db.getSpendStatus(user.id).spentTodayUsd;
+        expect(spent).toBeCloseTo(0.042, 4);
+      });
+
+      // 6. Unconfigured/unlisted model on Go is rejected with 403
+      const blockedModel = await cp.app.request('/internal/llm/opencode-go/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${rawWsToken}`,
+        },
+        body: JSON.stringify({ model: 'text-only-go', messages: [] }),
+      });
+      expect(blockedModel.status).toBe(403);
+
+      // 7. OpenCode Go quota 429 returns distinct quota message + x-should-retry: false
+      goBehavior = 'quota-429';
+      const quotaRes = await cp.app.request('/internal/llm/opencode-go/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${rawWsToken}`,
+        },
+        body: JSON.stringify({ model: 'kimi-k2.5', messages: [] }),
+      });
+      expect(quotaRes.status).toBe(429);
+      expect(quotaRes.headers.get('x-should-retry')).toBe('false');
+      const quotaText = await quotaRes.text();
+      expect(quotaText).toContain('OpenCode Go quota exceeded');
+
+      // 8. Transient burst 429 does NOT set x-should-retry: false
+      goBehavior = 'burst-429';
+      const burstRes = await cp.app.request('/internal/llm/opencode-go/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${rawWsToken}`,
+        },
+        body: JSON.stringify({ model: 'kimi-k2.5', messages: [] }),
+      });
+      expect(burstRes.status).toBe(429);
+      expect(burstRes.headers.get('x-should-retry')).not.toBe('false');
+
+      // 9. DELETE /api/admin/models resets to .env defaults
+      const resetRes = await cp.app.request('/api/admin/models', {
+        method: 'DELETE',
+        headers: { Cookie: cookie },
+      });
+      expect(resetRes.status).toBe(200);
+      const resetJson = (await resetRes.json()) as {
+        isOverridden: boolean;
+        active: { modelProvider: string; modelId: string };
+      };
+      expect(resetJson.isOverridden).toBe(false);
+      expect(resetJson.active.modelProvider).toBe('anthropic');
+      expect(resetJson.active.modelId).toBe('sonnet-latest');
+      expect(sess.id).toBe('sess-go-1');
+    } finally {
+      mockGo.close();
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

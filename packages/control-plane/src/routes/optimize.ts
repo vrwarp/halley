@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { createModels } from '@earendil-works/pi-ai/models';
+import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go';
 import type {
   AstroAuditReportDto,
   EditorSessionDto,
@@ -8,7 +10,12 @@ import type {
   UserDto,
   WorkflowBranchDto,
 } from '@halley/shared';
-import { slugifyRouteSegment } from '@halley/shared';
+import {
+  formatModelRef,
+  formatRunFailureMessage,
+  parseModelRef,
+  slugifyRouteSegment,
+} from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
 import { realClock, type Clock, type FetchFn, type IdGenerator } from '../clock.js';
 import type { HalleyConfig } from '../config.js';
@@ -18,6 +25,7 @@ import { ignore, logger, orDefault } from '../log.js';
 import type { ControlPlaneDb, SessionRecord } from '../db.js';
 import type { WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { computeCostUsd, getModelRate, hashWorkspaceToken } from '../proxy/llm-proxy.js';
+import { ModelCatalogService, type RuntimeModelConfigStore } from '../proxy/model-catalog.js';
 
 export const DEEP_AI_CEILING_USD = 0.5;
 
@@ -83,13 +91,22 @@ export class OptimizeService {
     private enrichSessionDto: (row: SessionRecord, viewer: UserDto) => EditorSessionDto,
     private onSessionMetaUpdated?: (sessionId: string) => void,
     private onSpendUpdated?: (userId: string) => void,
-    deps: { fetch?: FetchFn; randomUUID?: IdGenerator; clock?: Clock; github?: GitHubService } = {},
+    deps: {
+      fetch?: FetchFn;
+      randomUUID?: IdGenerator;
+      clock?: Clock;
+      github?: GitHubService;
+      modelCatalog?: ModelCatalogService;
+      modelConfigStore?: RuntimeModelConfigStore;
+    } = {},
   ) {
     this.github = deps.github ?? null;
     this.fetchImpl = deps.fetch ?? ((input, init) => fetch(input, init));
     this.randomUUID = deps.randomUUID ?? (() => crypto.randomUUID());
     this.clock = deps.clock ?? realClock;
     this.runner = createRunnerClient(deps.fetch, this.clock);
+    this.modelCatalog = deps.modelCatalog ?? new ModelCatalogService(config, { clock: this.clock, fetch: this.fetchImpl });
+    this.modelConfigStore = deps.modelConfigStore ?? null;
   }
 
   private readonly clock: Clock;
@@ -97,6 +114,21 @@ export class OptimizeService {
   private readonly fetchImpl: FetchFn;
   private readonly randomUUID: IdGenerator;
   private readonly runner: RunnerClient;
+  private readonly modelCatalog: ModelCatalogService;
+  private readonly modelConfigStore: RuntimeModelConfigStore | null;
+
+  private getActiveModels() {
+    if (this.modelConfigStore) return this.modelConfigStore.getActive();
+    return {
+      configVersion: 1,
+      modelProvider: this.config.modelProvider,
+      modelId: this.config.modelId,
+      thinkingLevel: this.config.thinkingLevel,
+      conflictModelId: this.config.conflictModelId,
+      escalationModelId: this.config.escalationModelId,
+      escalationThinkingLevel: this.config.escalationThinkingLevel,
+    };
+  }
 
   async resolveConcreteAnthropicModel(aliasOrId: string): Promise<string> {
     const cached = this.cachedResolvedModels.get(aliasOrId);
@@ -170,10 +202,11 @@ export class OptimizeService {
     aiCeilingUsd: number;
   } {
     const latest = this.db.getLatestAuditReport(this.config.baseBranch);
+    const active = this.getActiveModels();
     return {
       report: latest?.report ?? null,
-      defaultModelId: this.config.modelId,
-      escalationModelId: this.config.escalationModelId,
+      defaultModelId: active.modelId,
+      escalationModelId: active.escalationModelId,
       aiCeilingUsd: DEEP_AI_CEILING_USD,
     };
   }
@@ -203,11 +236,19 @@ export class OptimizeService {
       throw new Error('Scan report not found — run a static scan first.');
     }
 
-    const modelId = await this.resolveConcreteAnthropicModel(this.config.escalationModelId);
+    const active = this.getActiveModels();
+    const escRef = parseModelRef(active.escalationModelId, active.modelProvider);
+    const modelId =
+      escRef.provider === 'anthropic'
+        ? await this.resolveConcreteAnthropicModel(escRef.modelId)
+        : escRef.modelId;
+    if (escRef.provider === 'opencode-go') {
+      await this.modelCatalog.ensureGoCatalogFresh();
+    }
     const { system, user: userPrompt } = buildDeepAiPrompts(entry.digest);
 
     let inputTokens = Math.ceil((system.length + userPrompt.length) / 3.8);
-    if (this.config.anthropicApiKey) {
+    if (escRef.provider === 'anthropic' && this.config.anthropicApiKey) {
       try {
         const ctRes = await this.fetchImpl(`${this.config.anthropicBaseUrl}/v1/messages/count_tokens`, {
           method: 'POST',
@@ -236,10 +277,15 @@ export class OptimizeService {
     }
 
     const expectedOutputTokens = 1800;
-    const rawEst = computeCostUsd(modelId, {
-      input_tokens: inputTokens,
-      output_tokens: expectedOutputTokens,
-    });
+    const catalogRate = this.modelCatalog.getModelRates(escRef.provider, modelId, modelId, inputTokens);
+    const rawEst = computeCostUsd(
+      modelId,
+      {
+        input_tokens: inputTokens,
+        output_tokens: expectedOutputTokens,
+      },
+      catalogRate,
+    );
     const estimatedUsd = Number(Math.min(DEEP_AI_CEILING_USD, Math.max(0.005, rawEst)).toFixed(3));
 
     const spend = this.db.getSpendStatus(user.id);
@@ -249,7 +295,7 @@ export class OptimizeService {
 
     return {
       sha,
-      modelId,
+      modelId: formatModelRef({ provider: escRef.provider, modelId }, active.modelProvider),
       inputTokens,
       estimatedUsd,
       ceilingUsd: DEEP_AI_CEILING_USD,
@@ -263,8 +309,15 @@ export class OptimizeService {
     if (!entry) {
       throw new Error('Scan report not found — run a static scan first.');
     }
-    if (!this.config.anthropicApiKey) {
+
+    const active = this.getActiveModels();
+    const escRef = parseModelRef(active.escalationModelId, active.modelProvider);
+
+    if (escRef.provider === 'anthropic' && !this.config.anthropicApiKey) {
       throw new Error('Server ANTHROPIC_API_KEY is not configured');
+    }
+    if (escRef.provider === 'opencode-go' && !this.config.opencodeApiKey) {
+      throw new Error('Server OPENCODE_API_KEY is not configured');
     }
 
     const spend = this.db.getSpendStatus(user.id);
@@ -272,11 +325,19 @@ export class OptimizeService {
       throw new Error('Daily AI spend cap reached — grant extra budget above to run Deep AI Review.');
     }
 
-    const modelId = await this.resolveConcreteAnthropicModel(this.config.escalationModelId);
+    const modelId =
+      escRef.provider === 'anthropic'
+        ? await this.resolveConcreteAnthropicModel(escRef.modelId)
+        : escRef.modelId;
+    if (escRef.provider === 'opencode-go') {
+      await this.modelCatalog.ensureGoCatalogFresh();
+    }
     const { system, user: userPrompt } = buildDeepAiPrompts(entry.digest);
 
-    const rate = getModelRate(modelId);
     const approxInputTokens = Math.ceil((system.length + userPrompt.length) / 3.6);
+    const rate =
+      this.modelCatalog.getModelRates(escRef.provider, modelId, modelId, approxInputTokens) ??
+      getModelRate(modelId);
     const approxInputUsd = (approxInputTokens / 1_000_000) * rate.input;
     const remainingCeilingUsd = DEEP_AI_CEILING_USD - approxInputUsd;
     if (remainingCeilingUsd < 0.02) {
@@ -285,61 +346,151 @@ export class OptimizeService {
       );
     }
 
-    const maxOutputByCeiling = Math.floor((remainingCeilingUsd / rate.output) * 1_000_000);
+    const maxOutputByCeiling =
+      rate.output > 0 ? Math.floor((remainingCeilingUsd / rate.output) * 1_000_000) : 3000;
     const maxTokens = Math.max(512, Math.min(3000, maxOutputByCeiling));
 
-    const res = await this.fetchImpl(`${this.config.anthropicBaseUrl}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': this.config.anthropicApiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: modelId,
-        max_tokens: maxTokens,
-        system,
-        messages: [{ role: 'user', content: userPrompt }],
-      }),
-      signal: this.clock.timeoutSignal(90_000),
-    });
+    let rawText = '';
+    let costUsd = 0;
 
-    if (!res.ok) {
-      const errBody = await orDefault(res.text(), res.statusText, 'optimize: reading Anthropic error body failed', {
-        status: res.status,
-      }, 'debug');
-      throw new Error(`Anthropic Deep AI Review failed (${res.status}): ${errBody.slice(0, 300)}`);
-    }
+    if (escRef.provider === 'anthropic') {
+      const res = await this.fetchImpl(`${this.config.anthropicBaseUrl}/v1/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': this.config.anthropicApiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: modelId,
+          max_tokens: maxTokens,
+          system,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
+        signal: this.clock.timeoutSignal(90_000),
+      });
 
-    const data = (await res.json()) as {
-      content?: Array<{ type: string; text?: string }>;
-      usage?: {
-        input_tokens?: number;
-        output_tokens?: number;
-        cache_creation_input_tokens?: number;
-        cache_read_input_tokens?: number;
+      if (!res.ok) {
+        const errBody = await orDefault(
+          res.text(),
+          res.statusText,
+          'optimize: reading Anthropic error body failed',
+          { status: res.status },
+          'debug',
+        );
+        throw new Error(`Anthropic Deep AI Review failed (${res.status}): ${errBody.slice(0, 300)}`);
+      }
+
+      const data = (await res.json()) as {
+        content?: Array<{ type: string; text?: string }>;
+        usage?: {
+          input_tokens?: number;
+          output_tokens?: number;
+          cache_creation_input_tokens?: number;
+          cache_read_input_tokens?: number;
+        };
       };
-    };
 
-    const usage = data.usage ?? {};
-    const costUsd = computeCostUsd(modelId, usage);
-    this.db.recordSpend(
-      user.id,
-      costUsd,
-      (usage.input_tokens ?? 0) +
-        (usage.cache_creation_input_tokens ?? 0) +
-        (usage.cache_read_input_tokens ?? 0),
-      usage.output_tokens ?? 0,
-      undefined,
-      { purpose: 'optimize', model: modelId },
-    );
-    this.onSpendUpdated?.(user.id);
+      const usage = data.usage ?? {};
+      costUsd = computeCostUsd(modelId, usage, rate);
+      this.db.recordSpend(
+        user.id,
+        costUsd,
+        (usage.input_tokens ?? 0) +
+          (usage.cache_creation_input_tokens ?? 0) +
+          (usage.cache_read_input_tokens ?? 0),
+        usage.output_tokens ?? 0,
+        undefined,
+        { purpose: 'optimize', model: modelId },
+      );
+      this.onSpendUpdated?.(user.id);
 
-    const rawText = (data.content ?? [])
-      .filter((b) => b.type === 'text' && typeof b.text === 'string')
-      .map((b) => b.text!)
-      .join('')
-      .trim();
+      rawText = (data.content ?? [])
+        .filter((b) => b.type === 'text' && typeof b.text === 'string')
+        .map((b) => b.text!)
+        .join('')
+        .trim();
+    } else {
+      const catalogModel = this.modelCatalog.findModel(escRef);
+      if (!catalogModel) {
+        throw new Error(`OpenCode Go model "${modelId}" was not found in the active vision catalog.`);
+      }
+      const baseGo = opencodeGoProvider();
+      const rewrittenModel = {
+        ...catalogModel,
+        baseUrl: catalogModel.baseUrl.replace(
+          /^https:\/\/opencode\.ai\/inference\/go/,
+          this.config.opencodeGoBaseUrl,
+        ),
+      };
+      const models = createModels();
+      models.setProvider({
+        ...baseGo,
+        getModels: () => [rewrittenModel as never],
+        auth: {
+          apiKey: {
+            name: 'OpenCode Go API Key',
+            login: async () => ({ type: 'api_key' as const, key: this.config.opencodeApiKey }),
+            resolve: async () => ({
+              auth: {
+                apiKey: this.config.opencodeApiKey,
+                headers: {
+                  Authorization: `Bearer ${this.config.opencodeApiKey}`,
+                  'x-opencode-session': `optimize-${sha}`,
+                  'x-opencode-client': 'pi',
+                },
+              },
+              source: 'OPENCODE_API_KEY',
+            }),
+          },
+        },
+      });
+      const piModel = models.getModel('opencode-go', rewrittenModel.id);
+      if (!piModel) {
+        throw new Error(`Failed to resolve OpenCode Go model "${modelId}".`);
+      }
+      // Omit `reasoning` (never pass 'off') so pi-ai doesn't trigger adaptive high thinking or NaN budget
+      const msg = await models.completeSimple(
+        piModel,
+        {
+          systemPrompt: system,
+          messages: [{ role: 'user', content: userPrompt, timestamp: this.clock.now() }],
+        },
+        {
+          maxTokens,
+          sessionId: `optimize-${sha}`,
+          signal: this.clock.timeoutSignal(90_000),
+        },
+      );
+      if (msg.stopReason === 'error') {
+        throw new Error(formatRunFailureMessage(msg.errorMessage || 'OpenCode Go Deep AI Review failed'));
+      }
+      costUsd = computeCostUsd(
+        modelId,
+        {
+          input_tokens: msg.usage.input,
+          output_tokens: msg.usage.output,
+          cache_read_input_tokens: msg.usage.cacheRead,
+          cache_creation_input_tokens: msg.usage.cacheWrite,
+        },
+        rate,
+      );
+      this.db.recordSpend(
+        user.id,
+        costUsd,
+        msg.usage.input + msg.usage.cacheRead + msg.usage.cacheWrite,
+        msg.usage.output,
+        undefined,
+        { purpose: 'optimize', model: modelId },
+      );
+      this.onSpendUpdated?.(user.id);
+
+      rawText = msg.content
+        .filter((b): b is { type: 'text'; text: string } => b.type === 'text' && typeof b.text === 'string')
+        .map((b) => b.text)
+        .join('')
+        .trim();
+    }
 
     let summary = 'Completed deep architecture review.';
     const aiFindings: OptimizationFindingDto[] = [];
@@ -587,14 +738,15 @@ export class OptimizeService {
           volumeName,
           workspaceTokenHash: hashWorkspaceToken(rawToken),
         });
+        const activeModels = this.getActiveModels();
         if (useEscalation) {
           this.db.updateSession(created.id, {
             optimize_escalation_allowed: 1,
-            active_model_label: this.config.escalationModelId,
+            active_model_label: activeModels.escalationModelId,
           });
         } else if (hasAgentRefactors) {
           this.db.updateSession(created.id, {
-            active_model_label: this.config.modelId,
+            active_model_label: activeModels.modelId,
           });
         }
         return created;
@@ -611,10 +763,16 @@ export class OptimizeService {
     this.driver.setRawWorkspaceToken?.(session.id, rawToken);
 
     const freshSession = this.db.getSession(session.id)!;
-    const targetModelId = useEscalation ? this.config.escalationModelId : this.config.modelId;
+    const activeModels = this.getActiveModels();
+    const targetRef = parseModelRef(
+      useEscalation ? activeModels.escalationModelId : activeModels.modelId,
+      activeModels.modelProvider,
+    );
+    const defaultRef = parseModelRef(activeModels.modelId, activeModels.modelProvider);
+    const targetModelId = useEscalation ? activeModels.escalationModelId : activeModels.modelId;
     const targetThinking = useEscalation
-      ? this.config.escalationThinkingLevel
-      : this.config.thinkingLevel;
+      ? activeModels.escalationThinkingLevel
+      : activeModels.thinkingLevel;
 
     // Boot workspace & trigger pre-pass + initial optimization turn in background
     void (async () => {
@@ -625,9 +783,12 @@ export class OptimizeService {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             findings: selected,
+            modelProvider: targetRef.provider,
             modelId: targetModelId,
-            defaultModelId: this.config.modelId,
+            defaultModelProvider: defaultRef.provider,
+            defaultModelId: activeModels.modelId,
             thinkingLevel: targetThinking,
+            defaultThinkingLevel: activeModels.thinkingLevel,
           }),
         });
         if (!res.ok) {

@@ -67,4 +67,7 @@ export interface SupervisorContext {
   readonly admitSession: (sessionId: string, protectedIds: Set<string>) => Promise<void>;
   readonly spawnRunnerForSession: (params: { sessionId: string; workspaceDir: string; stateDir: string; baseBranch: string; baseSha: string; workspaceToken: string; persona: 'non-technical' | 'developer'; editorName: string; editorEmail: string; readOnly: boolean; browseOnly?: boolean; isWarmStandby: boolean; phasesMs?: Record<string, number>; }) => Promise<ManagedSession>;
   readonly replenishWarmPool: () => void;
+  readonly getModelConfig: () => import('@halley/shared').RuntimeModelConfigDto;
+  readonly adoptModelConfig: (next: import('@halley/shared').RuntimeModelConfigDto | undefined) => boolean;
+  readonly pushModelConfigToRunner: (managed: ManagedSession, cfg: import('@halley/shared').RuntimeModelConfigDto) => Promise<boolean>;
 }

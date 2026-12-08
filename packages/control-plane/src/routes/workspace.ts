@@ -588,6 +588,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
       0,
       spend.dailyCapUsd + spend.extraGrantedUsd - spend.spentTodayUsd,
     );
+    const activeModels = ctx.modelConfigStore.getActive();
+    const { parseModelRef } = await import('@halley/shared');
+    const escRef = parseModelRef(activeModels.escalationModelId, activeModels.modelProvider);
     const ep = await driver.ensureRunning(check.session);
     const res = await runnerFetch(`${ep.runnerUrl}/internal/sync/estimate-escalation`, {
       method: 'POST',
@@ -596,7 +599,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
         recordIds: body.recordIds,
         userNote: body.userNote,
         remainingBudgetUsd,
-        escalationModelId: config.escalationModelId,
+        escalationProvider: escRef.provider,
+        escalationModelId: escRef.modelId,
         hardCeilingUsd: config.escalationMaxUsd,
       }),
       signal: clock.timeoutSignal(25_000),
@@ -618,6 +622,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
       userNote?: string;
       ceilingUsd?: number;
     };
+    const activeModels = ctx.modelConfigStore.getActive();
+    const { parseModelRef } = await import('@halley/shared');
+    const escRef = parseModelRef(activeModels.escalationModelId, activeModels.modelProvider);
     const ep = await driver.ensureRunning(check.session);
     const res = await runnerFetch(`${ep.runnerUrl}/internal/sync/escalate`, {
       method: 'POST',
@@ -625,8 +632,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify({
         recordIds: body.recordIds,
         userNote: body.userNote,
-        escalationModelId: config.escalationModelId,
-        escalationThinking: config.escalationThinkingLevel,
+        escalationProvider: escRef.provider,
+        escalationModelId: escRef.modelId,
+        escalationThinking: activeModels.escalationThinkingLevel,
         ceilingUsd: Math.min(body.ceilingUsd ?? config.escalationMaxUsd, config.escalationMaxUsd),
       }),
       signal: clock.timeoutSignal(55_000),

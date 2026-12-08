@@ -3,14 +3,15 @@ import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type ChatServerMessage, type PublishProgressPayload, type UserDto } from '@halley/shared';
+import { parseModelRef, type ChatServerMessage, type PublishProgressPayload, type UserDto } from '@halley/shared';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { WebSocket, WebSocketServer } from 'ws';
 import { AuthService } from './auth/google.js';
-import { loadConfig, resolveLiveSiteUrl, type HalleyConfig } from './config.js';
+import { ConfigError, loadConfig, resolveLiveSiteUrl, type HalleyConfig } from './config.js';
 import { realClock, type Clock, type ControlPlaneDeps } from './clock.js';
+import { ModelCatalogService, RuntimeModelConfigStore } from './proxy/model-catalog.js';
 import {
   canPublishSession,
   canSteerSession,
@@ -59,12 +60,33 @@ export function createControlPlane(
   const db =
     deps.db ??
     new ControlPlaneDb(path.join(config.dataDir, 'control-plane.sqlite'), config, { clock, randomUUID });
+  const modelCatalog = new ModelCatalogService(config, { clock, fetch: deps.fetch });
+  const modelConfigStore = new RuntimeModelConfigStore(config, db, clock);
+  // Fail loudly at startup if any configured model is known to be text-only (vision required everywhere)
+  const initialActiveModels = modelConfigStore.getActive();
+  for (const [label, rawId] of [
+    ['HALLEY_MODEL_ID', initialActiveModels.modelId],
+    ['HALLEY_CONFLICT_MODEL', initialActiveModels.conflictModelId],
+    ['HALLEY_ESCALATION_MODEL', initialActiveModels.escalationModelId],
+  ] as const) {
+    const ref = parseModelRef(rawId, initialActiveModels.modelProvider);
+    if (modelCatalog.isKnownTextOnly(ref)) {
+      throw new ConfigError(
+        `Invalid ${label}=${JSON.stringify(rawId)}: text-only models are not supported in Halley (vision input is required).`,
+      );
+    }
+  }
   const auth = deps.auth ?? new AuthService(config, db, { clock, fetch: deps.fetch });
   const github = deps.github ?? new GitHubService(config, undefined, { clock, fetch: deps.fetch });
 
   const hostDriver = customDriver
     ? null
-    : new WorkspaceHostDriver(config, db, github, { clock, fetch: deps.fetch });
+    : new WorkspaceHostDriver(config, db, github, {
+        clock,
+        fetch: deps.fetch,
+        modelCatalog,
+        modelConfigStore,
+      });
   const driver: WorkspaceDriver = customDriver ?? hostDriver!;
 
   const browserWsBySession = new Map<string, Set<WebSocket>>();
@@ -158,7 +180,7 @@ export function createControlPlane(
         }
       }
     },
-    { fetch: deps.fetch, randomUUID, clock, github },
+    { fetch: deps.fetch, randomUUID, clock, github, modelCatalog, modelConfigStore },
   );
 
   const screenshotService =
@@ -216,10 +238,15 @@ export function createControlPlane(
   const payloadTooLarge = (c: import('hono').Context) => c.json({ error: 'Request body is too large' }, 413);
   const apiBodyLimit = bodyLimit({ maxSize: config.apiBodyLimitBytes, onError: payloadTooLarge });
   const uploadBodyLimit = bodyLimit({ maxSize: config.uploadBodyLimitBytes, onError: payloadTooLarge });
+  const llmBodyLimit = bodyLimit({
+    maxSize: Math.max(config.uploadBodyLimitBytes, 32 * 1024 * 1024),
+    onError: payloadTooLarge,
+  });
   app.use('/api/*', (c, next) => (c.req.path.endsWith('/uploads') ? uploadBodyLimit(c, next) : apiBodyLimit(c, next)));
   app.use('/internal/session/*', apiBodyLimit);
   app.use('/internal/workspaces/*', apiBodyLimit);
   app.use('/internal/screenshot', apiBodyLimit);
+  app.use('/internal/llm/*', llmBodyLimit);
 
   app.onError((err, c) => {
     logger.error('unhandled error in request handler', { method: c.req.method, path: c.req.path, err });
@@ -348,6 +375,8 @@ export function createControlPlane(
     screenshotService,
     publishSnapshots,
     googleResources,
+    modelCatalog,
+    modelConfigStore,
     requireSessionEdit,
     requireSessionPublish,
     requireSessionPublishOrEdit,

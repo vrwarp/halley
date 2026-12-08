@@ -293,7 +293,13 @@ export async function submitAndWait(
     const reply = [...after].reverse().find((e) => e.role === 'assistant' && !e.isIntermediate && e.text.trim());
     if (!reply) {
       // Not started yet (queued behind another turn), or failed without a reply
-      if (state.live.runFailure) return { status: 'failed', summary: state.live.runFailure.reason };
+      if (state.live.runFailure) {
+        const { formatRunFailureMessage } = await import('@halley/shared');
+        return {
+          status: 'failed',
+          summary: formatRunFailureMessage(state.live.runFailure.detail || state.live.runFailure.reason),
+        };
+      }
       idleAfterOurEntry++;
       if (idleAfterOurEntry < 40) continue;
       return { status: 'failed', summary: 'The agent stopped without replying.' };

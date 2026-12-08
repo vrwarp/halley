@@ -105,8 +105,8 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [report, setReport] = useState<AstroAuditReportDto | null>(null);
-  const [defaultModelId, setDefaultModelId] = useState('haiku-latest');
-  const [escalationModelId, setEscalationModelId] = useState('opus-latest');
+  const [defaultModelId, setDefaultModelId] = useState('');
+  const [escalationModelId, setEscalationModelId] = useState('');
   const [aiCeilingUsd, setAiCeilingUsd] = useState(0.5);
   const [error, setError] = useState<string | null>(null);
 

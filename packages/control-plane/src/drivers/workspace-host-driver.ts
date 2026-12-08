@@ -113,6 +113,9 @@ interface SupervisorHealthResponse {
     usedBytes: number;
     usedPercent: number;
   } | null;
+  modelProvider?: string;
+  modelId?: string;
+  configVersion?: number;
 }
 
 export async function getFreeLoopbackPort(): Promise<number> {
@@ -138,6 +141,8 @@ export interface WorkspaceHostDriverDeps {
   allocatePort?: () => Promise<number>;
   /** Local supervisor entry script (default: workspace-runner/dist/supervisor.js). */
   supervisorEntry?: string;
+  modelCatalog?: import('../proxy/model-catalog.js').ModelCatalogService;
+  modelConfigStore?: import('../proxy/model-catalog.js').RuntimeModelConfigStore;
 }
 
 /** Spawn attempts when the probed port is taken before the local supervisor binds it. */
@@ -170,6 +175,8 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   private localSupervisorProc: ChildProcess | null = null;
   private readonly allocatePort: () => Promise<number>;
   private readonly supervisorEntry: string | null;
+  private readonly modelCatalog: import('../proxy/model-catalog.js').ModelCatalogService | null;
+  private readonly modelConfigStore: import('../proxy/model-catalog.js').RuntimeModelConfigStore | null;
   private resolvedHostUrl: string | null = null;
   private startingSupervisor: Promise<string> | null = null;
   private lastSupervisorInstanceId: string | null = null;
@@ -197,12 +204,27 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     this.fetchImpl = deps.fetch ?? ((...args) => fetch(...args));
     this.allocatePort = deps.allocatePort ?? getFreeLoopbackPort;
     this.supervisorEntry = deps.supervisorEntry ?? null;
+    this.modelCatalog = deps.modelCatalog ?? null;
+    this.modelConfigStore = deps.modelConfigStore ?? null;
     this.crashTracker = new CrashLoopTracker({ clock: this.clock, store: db });
     this.internalHostToken =
       config.workspaceHostSecret || deriveInternalHostToken(config.sessionSecret);
     if (config.workspaceHostUrl) {
       this.resolvedHostUrl = config.workspaceHostUrl.replace(/\/+$/, '');
     }
+  }
+
+  private getActiveModelConfig(): import('@halley/shared').RuntimeModelConfigDto {
+    if (this.modelConfigStore) return this.modelConfigStore.getActive();
+    return {
+      configVersion: 1,
+      modelProvider: this.config.modelProvider,
+      modelId: this.config.modelId,
+      thinkingLevel: this.config.thinkingLevel,
+      conflictModelId: this.config.conflictModelId,
+      escalationModelId: this.config.escalationModelId,
+      escalationThinkingLevel: this.config.escalationThinkingLevel,
+    };
   }
 
   setRawWorkspaceToken(sessionId: string, token: string): void {
@@ -348,7 +370,10 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       const res = await this.fetchImpl(`${hostUrl}/api/handshake`, {
         method: 'POST',
         headers: this.authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ internalHostToken: this.internalHostToken }),
+        body: JSON.stringify({
+          internalHostToken: this.internalHostToken,
+          modelConfig: this.getActiveModelConfig(),
+        }),
         signal: this.clock.timeoutSignal(3000),
       });
       if (!res.ok) return false;
@@ -366,6 +391,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   ): Promise<{ kind: 'ready'; url: string } | { kind: 'port_in_use' | 'failed'; error: Error }> {
     const url = `http://127.0.0.1:${port}`;
     const entry = this.supervisorEntry ?? this.resolveSupervisorEntry();
+    const activeModel = this.getActiveModelConfig();
     const child = spawn(process.execPath, [entry], {
       env: {
         ...process.env,
@@ -379,8 +405,11 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         WORKSPACE_HOST_SECRET: this.internalHostToken,
         HALLEY_REPO: this.config.repo,
         HALLEY_BASE_BRANCH: this.config.baseBranch,
-        HALLEY_MODEL_ID: this.config.modelId,
-        HALLEY_THINKING_LEVEL: this.config.thinkingLevel,
+        HALLEY_MODEL_PROVIDER: activeModel.modelProvider,
+        HALLEY_MODEL_ID: activeModel.modelId,
+        HALLEY_CONFLICT_MODEL: activeModel.conflictModelId,
+        HALLEY_ESCALATION_MODEL: activeModel.escalationModelId,
+        HALLEY_THINKING_LEVEL: activeModel.thinkingLevel,
         HALLEY_GIT_BOT_NAME: this.config.gitBotName,
         HALLEY_GIT_BOT_EMAIL: this.config.gitBotEmail,
         HALLEY_WARM_POOL_SIZE: String(this.config.warmPoolSize),
@@ -953,6 +982,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
               readOnly: isFrozenNow,
               browseOnly: currentRow.kind === 'browse',
               protectedSessionIds,
+              modelConfig: this.getActiveModelConfig(),
             }),
             signal: this.clock.timeoutSignal(120_000),
           },
@@ -1369,14 +1399,89 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       );
     }
 
-    if (!this.config.anthropicApiKey) {
-      warnings.push('ANTHROPIC_API_KEY is empty — Pi AI chat requests will fail until configured.');
+    const activeModels = this.getActiveModelConfig();
+    const requiredProviders = this.modelConfigStore
+      ? this.modelConfigStore.getRequiredProviders()
+      : new Set([activeModels.modelProvider]);
+
+    if (requiredProviders.has('anthropic') && !this.config.anthropicApiKey) {
+      warnings.push('ANTHROPIC_API_KEY is empty — Anthropic model requests will fail until configured.');
+    }
+    if (requiredProviders.has('opencode-go') && !this.config.opencodeApiKey) {
+      warnings.push('OPENCODE_API_KEY is empty — OpenCode Go model requests will fail until configured.');
+    }
+    if (this.modelCatalog) {
+      if (requiredProviders.has('opencode-go')) {
+        const goState = await this.modelCatalog.ensureGoCatalogFresh();
+        details.opencodeGoCatalogSource = goState.catalogSource;
+        if (goState.catalogSource === 'static-fallback') {
+          warnings.push(
+            `OpenCode Go live model catalog fetch failed (${goState.lastError ?? 'unavailable'}); using static fallback.`,
+          );
+        }
+      }
+      const { parseModelRef } = await import('@halley/shared');
+      for (const [role, raw] of [
+        ['chat', activeModels.modelId],
+        ['conflict', activeModels.conflictModelId],
+        ['escalation', activeModels.escalationModelId],
+      ] as const) {
+        try {
+          const ref = parseModelRef(raw, activeModels.modelProvider);
+          if (!this.modelCatalog.isVisionModel(ref)) {
+            errors.push(
+              `Configured ${role} model "${ref.provider}/${ref.modelId}" is not a vision-enabled model in the active catalog.`,
+            );
+          }
+        } catch (err) {
+          errors.push(`Configured ${role} model "${raw}" is invalid: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    if (
+      typeof details.configVersion === 'number' &&
+      details.configVersion < activeModels.configVersion
+    ) {
+      warnings.push(
+        `Workspaces supervisor model configVersion (${details.configVersion}) lags control-plane (${activeModels.configVersion}).`,
+      );
     }
     if (!this.config.githubToken && !this.config.githubAppId && !this.config.devLocalRepo) {
       warnings.push('Neither GITHUB_APP_ID nor GITHUB_TOKEN is configured — publishing PRs will fail.');
     }
 
     return { ok: errors.length === 0, warnings, errors, details };
+  }
+
+  async broadcastModelConfig(
+    next: import('@halley/shared').RuntimeModelConfigDto,
+  ): Promise<{ updatedSessions: number; updatedWarmSlots: number }> {
+    try {
+      const hostUrl = await this.getHostUrl();
+      const res = await this.fetchImpl(`${hostUrl}/api/model-config/apply`, {
+        method: 'POST',
+        headers: this.authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ modelConfig: next }),
+        signal: this.clock.timeoutSignal(15_000),
+      });
+      if (!res.ok) {
+        ignore(
+          new Error(`HTTP ${res.status}`),
+          'broadcastModelConfig: supervisor apply returned non-OK',
+          { status: res.status },
+          'warn',
+        );
+        return { updatedSessions: 0, updatedWarmSlots: 0 };
+      }
+      const data = (await res.json()) as { updatedSessions?: number; updatedWarmSlots?: number };
+      return {
+        updatedSessions: Number(data.updatedSessions ?? 0),
+        updatedWarmSlots: Number(data.updatedWarmSlots ?? 0),
+      };
+    } catch (err) {
+      ignore(err, 'broadcastModelConfig: supervisor unreachable', {}, 'warn');
+      return { updatedSessions: 0, updatedWarmSlots: 0 };
+    }
   }
 
   async scanRepository(baseBranch: string): Promise<{

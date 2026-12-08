@@ -254,6 +254,9 @@ export interface WorkspaceDriver {
     report: AstroAuditReportDto;
     digest: string;
   }>;
+  broadcastModelConfig?(
+    next: import('@halley/shared').RuntimeModelConfigDto,
+  ): Promise<{ updatedSessions: number; updatedWarmSlots: number }>;
   close?(): Promise<void>;
 }
 

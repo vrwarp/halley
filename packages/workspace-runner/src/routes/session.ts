@@ -63,6 +63,31 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
     });
   });
 
+  async function applyRuntimeModelConfig(
+    cfg: import('@halley/shared').RuntimeModelConfigDto | undefined,
+  ): Promise<void> {
+    if (!cfg) return;
+    if (cfg.configVersion < ctx.modelConfigVersion) return;
+    ctx.modelConfigVersion = cfg.configVersion;
+    ctx.MODEL_PROVIDER = cfg.modelProvider;
+    ctx.MODEL_ID = cfg.modelId;
+    ctx.CONFLICT_MODEL = cfg.conflictModelId;
+    ctx.ESCALATION_MODEL = cfg.escalationModelId;
+    ctx.THINKING_LEVEL = cfg.thinkingLevel;
+    await ctx.piRuntime?.updateDefaultModel?.(cfg);
+  }
+
+  app.post('/internal/model-config', async (c) => {
+    const body = (await c.req.json()) as {
+      modelConfig?: import('@halley/shared').RuntimeModelConfigDto;
+    };
+    if (!body.modelConfig) {
+      return c.json({ error: 'Missing modelConfig' }, 400);
+    }
+    await applyRuntimeModelConfig(body.modelConfig);
+    return c.json({ ok: true, configVersion: ctx.modelConfigVersion });
+  });
+
   /**
    * Binds a pre-warmed standby workspace to a real user session.
    * When `syncFromMirror` is false (normal case since supervisor recycles standby slots when
@@ -82,6 +107,7 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
       mirrorPath?: string;
       workspaceToken?: string;
       hostSecret?: string;
+      modelConfig?: import('@halley/shared').RuntimeModelConfigDto;
     };
 
     if (body.workspaceToken?.trim()) {
@@ -89,6 +115,9 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
     }
     if (body.hostSecret?.trim()) {
       ctx.activeHostSecret = body.hostSecret.trim();
+    }
+    if (body.modelConfig) {
+      await applyRuntimeModelConfig(body.modelConfig);
     }
 
     const targetBaseBranch = body.baseBranch || BASE_BRANCH;

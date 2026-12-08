@@ -1,4 +1,5 @@
 import type {
+  AdminModelsResponseDto,
   AllowlistEntryDto,
   AstroAuditReportDto,
   ChangeCardDto,
@@ -7,6 +8,7 @@ import type {
   CreatePageResultDto,
   EditorSessionDto,
   EscalationEstimateDto,
+  UpdateRuntimeModelConfigRequestDto,
   GitFileChange,
   LiveHistoryEntryDto,
   MergeReviewStateDto,
@@ -519,6 +521,17 @@ export const api = {
     }),
   sleepSession: (id: string) =>
     apiFetch<{ ok: boolean }>(`/api/admin/sessions/${id}/sleep`, { method: 'POST' }),
+
+  adminGetModels: (refresh = false) =>
+    apiFetch<AdminModelsResponseDto>(`/api/admin/models${refresh ? '?refresh=1' : ''}`),
+  adminUpdateModels: (body: UpdateRuntimeModelConfigRequestDto) =>
+    apiFetch<AdminModelsResponseDto>('/api/admin/models', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  adminResetModels: () =>
+    apiFetch<AdminModelsResponseDto>('/api/admin/models', { method: 'DELETE' }),
 
   adminOptimizeLatest: () =>
     apiFetch<{

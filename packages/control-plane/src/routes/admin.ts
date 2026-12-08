@@ -89,10 +89,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const body = (await readJsonObject(c)) as { force?: boolean };
     try {
       const report = await optimizeService.runStaticScan({ force: Boolean(body.force) });
+      const activeModels = ctx.modelConfigStore.getActive();
       return c.json({
         report,
-        defaultModelId: config.modelId,
-        escalationModelId: config.escalationModelId,
+        defaultModelId: activeModels.modelId,
+        escalationModelId: activeModels.escalationModelId,
       });
     } catch (err) {
       return c.json(
@@ -170,5 +171,84 @@ export function register(app: App, ctx: ControlPlaneContext) {
         400,
       );
     }
+  });
+
+  // Runtime Model & Provider Switcher (SQLite-persisted, applied live to all active & warm runners)
+  app.get('/api/admin/models', auth.requireAdmin, async (c) => {
+    const force = c.req.query('refresh') === 'true';
+    const goState = await ctx.modelCatalog.ensureGoCatalogFresh({ force });
+    return c.json({
+      active: ctx.modelConfigStore.getActive(),
+      envDefaults: ctx.modelConfigStore.getEnvDefaults(),
+      isOverridden: ctx.modelConfigStore.getIsOverridden(),
+      providers: {
+        anthropic: {
+          configured: Boolean(config.anthropicApiKey),
+          models: ctx.modelCatalog.getAnthropicModels(),
+        },
+        'opencode-go': {
+          configured: Boolean(config.opencodeApiKey),
+          models: goState.models,
+          catalogSource: goState.catalogSource,
+          fetchedAt: goState.fetchedAt,
+          ...(goState.lastError ? { lastError: goState.lastError } : {}),
+        },
+      },
+    });
+  });
+
+  app.put('/api/admin/models', auth.requireAdmin, async (c) => {
+    const { UpdateRuntimeModelConfigRequestSchema, parseModelRef } = await import('@halley/shared');
+    const raw = await readJsonObject(c);
+    const parsed = UpdateRuntimeModelConfigRequestSchema.safeParse(raw);
+    if (!parsed.success) {
+      return c.json(
+        { error: parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ') },
+        400,
+      );
+    }
+    const nextReq = parsed.data;
+    await ctx.modelCatalog.ensureGoCatalogFresh();
+
+    for (const [role, val] of [
+      ['Chat model', nextReq.modelId],
+      ['Conflict model', nextReq.conflictModelId],
+      ['Escalation model', nextReq.escalationModelId],
+    ] as const) {
+      let ref;
+      try {
+        ref = parseModelRef(val, nextReq.modelProvider);
+      } catch (err) {
+        return c.json({ error: `${role}: ${err instanceof Error ? err.message : String(err)}` }, 400);
+      }
+      if (ref.provider === 'anthropic' && !config.anthropicApiKey) {
+        return c.json({ error: `${role}: ANTHROPIC_API_KEY is not configured on the server.` }, 400);
+      }
+      if (ref.provider === 'opencode-go' && !config.opencodeApiKey) {
+        return c.json({ error: `${role}: OPENCODE_API_KEY is not configured on the server.` }, 400);
+      }
+      if (!ctx.modelCatalog.isVisionModel(ref)) {
+        return c.json(
+          { error: `${role}: "${ref.provider}/${ref.modelId}" is not a vision-enabled model in the active catalog.` },
+          400,
+        );
+      }
+    }
+
+    const active = ctx.modelConfigStore.update(nextReq);
+    const propagation = (await driver.broadcastModelConfig?.(active)) ?? {
+      updatedSessions: 0,
+      updatedWarmSlots: 0,
+    };
+    return c.json({ ok: true, active, isOverridden: true, propagation });
+  });
+
+  app.delete('/api/admin/models', auth.requireAdmin, async (c) => {
+    const active = ctx.modelConfigStore.reset();
+    const propagation = (await driver.broadcastModelConfig?.(active)) ?? {
+      updatedSessions: 0,
+      updatedWarmSlots: 0,
+    };
+    return c.json({ ok: true, active, isOverridden: false, propagation });
   });
 }

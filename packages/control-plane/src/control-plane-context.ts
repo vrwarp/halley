@@ -15,6 +15,7 @@ import type { GitHubService } from './github/client.js';
 import type { EmailService } from './email/service.js';
 import type { GoogleResourceService } from './google-resources.js';
 import type { createPreviewProxy } from './proxy/preview-proxy.js';
+import type { ModelCatalogService, RuntimeModelConfigStore } from './proxy/model-catalog.js';
 import type { OptimizeService } from './routes/optimize.js';
 import type { PublishService } from './routes/publish.js';
 import type { RunnerClient } from './runner-client.js';
@@ -90,6 +91,8 @@ export interface ControlPlaneContext {
   screenshotService: ScreenshotService;
   publishSnapshots: PublishSnapshotService;
   googleResources: GoogleResourceService;
+  modelCatalog: ModelCatalogService;
+  modelConfigStore: RuntimeModelConfigStore;
   /** Email intake (set right after the context is built). */
   email?: EmailService;
   /** Owner/admin check for routes that change a draft (409 if contributor proposal is locked for review). */
