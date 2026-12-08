@@ -70,7 +70,7 @@ Two small tags can appear next to the label:
 ## Images
 
 - **Replace** opens **Replace photo**: choose from the site's photo library (**Search library photos...**) or press **Upload photo**. Uploads may be up to 20 MB; a file that is too big shows **Image exceeds 20 MB limit**. An uploaded photo is not stored exactly as sent: it is turned the right way up, converted to a web-friendly format, and made smaller if it is wider than 2,400 pixels, so large camera photos are fine to upload.
-- If clicking a picture does nothing or **Replace** is missing: check that **Edit** is switched on, that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
+- If clicking a picture does nothing or **Replace** is missing (other buttons such as **Style** or **⋯** may still be there): check that **Edit** is switched on, that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
 - **Alt text** (on a phone: **⋯** → **Edit alt text**) sets the description read by screen readers. **Save** or **Cancel**.
 - Replacing or deleting a picture changes the page only. The old picture file stays in the site's photo library, and the old page stays live until you publish. If a picture must be gone entirely, ask Halley to delete the file as well, then publish.
 - **Style** on an image offers **Photo focus (crop protection)**: **Top**, **Center**, **Bottom**, **Left**, **Right**, which chooses the part of the photo that stays visible when it is cropped. Until you choose, the middle of the photo is kept. There is no freehand crop tool.
@@ -113,7 +113,7 @@ Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit*
 
 ## Why can't I edit this?
 
-The editor only changes content that is written out plainly in the page. If a button is missing or greyed out, one of the reasons below applies. Hovering the label at the start of the toolbar (e.g. **Heading**) shows a small tooltip that ends with the reason. In almost every case the fix is the same: select the piece and press **Ask Halley**, then say what you want changed.
+The editor only changes content that is written out plainly in the page. If a button is missing or greyed out, one of the reasons below applies. Where each reason is shown: for text that will not accept typing, hover the label at the start of the toolbar (e.g. **Heading**) on a computer and the tooltip ends with the reason. That tooltip explains text only. For add, duplicate, move and delete, the reason is written inside the **⋯** menu next to the greyed entry. For font, size and colour it is inside the **Style** panel. A missing **Replace**, **Edit link** or **Style** button gives no reason on screen; the lists below say what it means. In almost every case the fix is the same: select the piece and press **Ask Halley**, then say what you want changed.
 
 ### Text won't become editable (no cursor, no Format button)
 
@@ -142,6 +142,8 @@ If you try to save anyway you may see **Element is dynamic: …** followed by on
 - **Missing image file**, **Empty image file**, **Photo upload failed**, **Image upload failed**, **Network error uploading photo**: the upload didn't go through; try again.
 
 ### Style can't be changed
+
+Colour swatches and font choices are never greyed out: a choice is either offered, shown as locked (described below), or the whole group is absent. Only the **−** and **+** size buttons go grey, at the smallest and largest size.
 
 - No **Style** button, or **Dynamic classes — Ask Halley to restyle** (or **Element classes cannot be edited directly — Ask Halley.**): this piece's look is worked out automatically.
 - For font and text size, a locked choice shows as a row reading **Styled in CSS** with a lock and an **Ask Halley** button (the word shown is *Styled in CSS*, not *Locked*). For colour only, the word **Locked** appears beside **Color**. Either way the font, size or colour is fixed by the page's own design rules. Press that **Ask Halley** button. The matching messages are **Font is locked by a scoped <style> rule — Ask Halley to update it.**, **Text size is locked by a scoped <style> rule — Ask Halley to update it.** and **Text color is locked by a scoped <style> rule — Ask Halley to update it.**

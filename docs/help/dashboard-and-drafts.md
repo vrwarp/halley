@@ -45,6 +45,7 @@ Who can see what:
 - Editors, staff editors and admins can open any teammate's unfinished draft read-only, and that includes its chat with Halley. They see the draft as it is at that moment.
 - Contributors see only their own proposals and published edits. A contributor's own drafts, sent for review or not, can be opened by every editor, staff editor and admin, not just the person who reviews them.
 - **Browse & Ask** chats are private to the person who started them; not even admins can open them.
+- Nothing records or shows who has looked at a draft.
 
 ## Top of the dashboard
 
@@ -113,7 +114,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 ## Teammates' drafts and handing off
 
 - Editors see everyone's unfinished drafts read-only; contributors see only their own plus published edits.
-- To build on someone's draft: **Copy to my drafts** (inside the draft: **Duplicate into my edit**).
+- To build on someone's draft: **Copy to my drafts** (inside the draft: **Duplicate into my edit** on a computer, **Copy to my drafts…** in the **…** menu on a phone). You are asked to name the copy.
 - Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your Active Drafts** down to **Team Drafts (Read-only)**.
 - A draft title is a normal link; copy it to share. The other person must be signed in and allowed to see it.
 

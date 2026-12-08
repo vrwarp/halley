@@ -141,7 +141,8 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 - Once sent, the draft is paused: **Submitted for review … — edits are paused so editors see a stable preview.** **Withdraw to edit** (phone: **Withdraw**) unlocks it.
 - A draft only becomes **Pending review** when its own author clicks **Send for review**; nobody else can send it, and the author can take it back with **Withdraw to edit**.
 - An editor sees it as **Pending review** and can **Approve & Publish** (opens the normal publish window; greyed out with **No file changes to publish** when the proposal changed nothing), **Request changes** (a note is required, then **Send back for changes**), or **Browse & edit** it themselves.
-- After **Changes requested**, the contributor edits and clicks **Resubmit for review**. Both sides can talk in **Review notes**, which are **not sent to Halley AI**.
+- After **Changes requested**, the contributor edits and clicks **Resubmit for review**. Both sides can talk in **Review notes**, which are **not sent to Halley AI**. The notes are not private between two people: every editor who can open the proposal can read them.
+- Editors, staff editors and admins publish their own drafts directly and never see **Pending review** on them. If one of them opens a draft marked **Pending review**, it is a contributor's proposal: use **Approve & Publish** or **Request changes**; **Withdraw to edit** is only for the contributor who sent it.
 
 ## Common questions
 
