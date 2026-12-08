@@ -23,7 +23,7 @@ sources:
 
 ![The page visibility choices, opened from the eye icon beside the page address above the preview](images/page-visibility.jpg)
 
-Everything here happens inside a draft. A new page, a visibility change or a new page address only reaches the live website when the draft is published.
+Everything here happens inside a draft. A new page, a visibility change or a new page address only reaches the live website when the draft is published. Contributors cannot publish: they click **Send for review** and an editor publishes for them.
 
 ## Where to start a new page
 
@@ -122,14 +122,14 @@ Messages: **Enter a URL slug.**, **Enter a different path than the current URL.*
 
 - **Desktop**: click the page name in the bar above the preview (it reads **Home Page** or the page address; tooltip ends **— click to switch pages**). Type in **Filter pages…** and click a page. Unlisted and Hidden pages carry a badge.
 - **Phone**: tap the page path in the top bar to open **Switch Page**.
-- In **Browse** mode (toggle on the right of the preview bar; tooltip **Browse site links (Esc)**) clicking links inside the preview follows them like a normal website.
+- In **Browse** mode (toggle on the right of the preview bar; tooltip **Browse site links (Esc)**) clicking links inside the preview follows them like a normal website. In **Edit** mode the website's own menu and links do not take you anywhere, because a click selects the thing instead; switch to **Browse** first.
 - Page links in Halley's replies and on new-page cards open that page in the preview.
 - **Reload preview** (circular arrow) refreshes the page; **Desktop view**, **Tablet view** and **Mobile view** at the far right change the preview width.
 
 ## Common questions
 
 **I created a page but it isn't on the website.**
-It exists only in your draft. Click **Publish** when you are happy with it.
+It exists only in your draft. Click **Publish** when you are happy with it (contributors: **Send for review**, then an editor publishes).
 
 **Why is my new page not in the menu?**
 The default is **Don't add to menu**. Ask Halley to add it to a menu, or choose **Add to menu under…** next time. Hidden pages can never be in a menu.

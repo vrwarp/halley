@@ -121,19 +121,20 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 ## Account menu
 
-Your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed); **Sign out**.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google.
 
 ## Installing the app and updates
 
 - An **Install Halley** card ("One-tap full-screen editor") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
 - On iPhone/iPad Safari, **Install** shows the steps: tap **Share**, then **Add to Home Screen**.
+- The installed icon opens Halley at the dashboard, never at one particular draft; open the draft from there. There is one icon for the whole app, not one per draft.
 - **New version of Halley available**: click **Reload** to update, or ✕ to do it later. It never reloads by itself.
 
 ## Common questions
 
-**Where did my draft go?** Clear the filter box and check **Active Drafts**; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
+**Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your Active Drafts** and, below them, teammates' under **Team Drafts (Read-only)**; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
 
-**It says Sleeping. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it.
+**It says Sleeping. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it. Waking normally takes seconds; if it takes minutes, reload the page or reopen the draft from the dashboard.
 
 **Why can't I change a teammate's draft?** Team drafts are read-only unless you are a staff editor or admin. Use **Copy to my drafts** or ask a staff editor to **Take over**.
 
@@ -142,6 +143,8 @@ Your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro*
 **My Browse & Ask chat vanished.** Chats expire after 30 idle days (unless your administrator changed the number; the **Browse & Ask** tab shows it), and empty ones after about 30 minutes.
 
 **What is "Waiting for your website to update"?** The publish was saved and Halley is confirming it on the live site. It clears by itself; try **Check again** if it lingers.
+
+**Can I forward an email to add it to a draft I already have?** No. A new email (or a forward) to the Halley address starts a new draft. Only replies in a thread that Halley already made a draft for are attached to that draft, and they wait under **Emails waiting for review**. For a draft you have open, paste the text into the chat or attach the file.
 
 **I replied to Halley's email and nothing happened.** Only the first email in a thread starts a draft. Later ones wait under **Emails waiting for review** until an editor adds them; email never publishes.
 

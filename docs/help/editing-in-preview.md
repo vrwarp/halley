@@ -65,7 +65,7 @@ Two small tags can appear next to the label:
 ## Links
 
 - For a link inside text: highlight the words, press **Link**, then pick a page from the list or type an address in **Search pages or paste https://...**. Tick **Open in new tab** if wanted. **Apply** saves; **Remove link** removes it.
-- For a link or button selected as a whole: press **Edit link** (shown as **URL** on a phone) to change where it goes.
+- For a link or button selected as a whole: press **Edit link** (shown as **URL** on a phone) to change where it goes, pick a page or paste an address, and press **Apply**. When a link cannot be changed this way, the **Edit link** button is simply not on the toolbar; ask Halley instead.
 
 ## Images
 
@@ -93,7 +93,7 @@ The **⋯** button opens:
 - **Move up** / **Move down**: swaps the piece with its neighbour.
 - **Delete**
 
-Greyed-out entries are not possible for this piece (see below).
+Greyed-out entries are not possible for this piece (see below). Choices under **Add block below** that do not fit are left out, not greyed: inside a list you will not see **Heading** at all. To put a heading after a list, press **Parent** until the whole list is selected, then use **Add block below**.
 
 ## Ask Halley about a selection
 
@@ -104,7 +104,7 @@ Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit*
 - Press **Undo** on the **Saved** message, or Ctrl/Cmd+Z. Redo is Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. You see **Undid: …** or **Redid: …**, with a button to reverse it.
 - While typing in a text box, Ctrl/Cmd+Z undoes your typing first.
 - Up to 40 direct edits are remembered. Several style tweaks made in one visit to the Style panel count as one step.
-- This undo covers only your own direct edits. Once Halley starts changing files, the list is cleared; use Checkpoints to go further back.
+- This undo covers only your own direct edits. Once Halley starts changing files, the list is cleared; to go further back use **Version history** in the top bar (some messages call its entries Checkpoints).
 - **Nothing to undo** / **Nothing to redo**: there is no step left.
 - **File was modified since this edit. Use Checkpoints to restore an earlier version.**: something else changed that page afterwards, so the step can't safely be reversed.
 - **File was modified since undo. Redo is no longer valid.**: same, for redo.
@@ -179,7 +179,7 @@ If you try to save anyway you may see **Element is dynamic: …** followed by on
 You are in **Edit** mode, where clicks select things. Switch to **Browse** (or press Esc), or Ctrl/Cmd-click the link on desktop.
 
 **I clicked some text and nothing lets me type. Why?**
-That text is filled in automatically or contains other blocks. Hover the label on the toolbar to see the reason, then press **Ask Halley** and describe the change.
+First check the basics: **Edit** is switched on (amber), the draft is yours to edit (no **Read-only** badge in the top bar), and Halley is not busy (no amber working bar). If those are fine, that text is filled in automatically or contains other blocks. Hover the label on the toolbar to see the reason, then press **Ask Halley** and describe the change.
 
 **Why is the Edit button missing?**
 The draft is view-only for you, or (on a phone) you are in a conversation that can't edit yet. In a Browse & Ask conversation on desktop, clicking **Edit** offers to start an edit first.

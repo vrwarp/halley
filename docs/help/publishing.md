@@ -47,6 +47,8 @@ This top button is never greyed out: it can always be clicked and only changes i
 
 To back out without publishing, click **Close** or the X. Your changes stay in the draft.
 
+Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed** (this discards that file's changes for good), or ask Halley in the chat to put that part back as it is on the live site. To keep the held-back work, first use **Make a copy…** so the copy still has it, then remove it from the draft you publish.
+
 **Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running.
 
 ## What happens after you click Publish to Live Site
@@ -92,7 +94,7 @@ An amber card appears at the top of the window: **Your draft and the live site b
 - **Choose what to keep…** — have a stronger AI model redo the merge. You see a cost estimate before **Run with Advanced model**, then pick **Keep first** or **Use advanced** and click **Apply selected results**. Unavailable when you see **Not enough daily budget remaining. Ask an admin to grant extra allowance.**
 - **Undo update** — takes the other person's update back out of your draft, returning it to how it was before.
 
-When Halley cannot decide, a **Your choice needed** card explains the overlap and offers up to three options (one may be marked **Recommended**), such as **Keep your version**, **Keep (name)'s version (date)** or **Combine both updates**; for a deleted file, **Keep your edited file** / **Accept removal** or **Keep (name)'s updated file** / **Remove the file**. **Something else…** lets you describe what you want. Then click **Apply choices & combine**. Until you do, you see **Resolve the overlapping changes above, then click Publish to Live Site.**
+When Halley cannot decide, a **Your choice needed** card explains the overlap and offers up to three options (one may be marked **Recommended**), such as **Keep your version**, **Keep (name)'s version (date)** or **Combine both updates**; for a deleted file, **Keep your edited file** / **Accept removal** or **Keep (name)'s updated file** / **Remove the file**. **Something else…** lets you describe what you want. Each option shows a short preview of the wording it would keep, so you can read the other person's version before choosing. Then click **Apply choices & combine**. Nothing is live at this point, and **Undo update** on the amber card puts your draft back to how it was before their update was brought in. Until you do, you see **Resolve the overlapping changes above, then click Publish to Live Site.**
 
 Afterwards, items under **What changed** may carry **Combined automatically**, **Please double-check** or **Your choice**.
 
@@ -143,6 +145,8 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 **Why don't I have a Publish button?** Contributors send drafts for review instead, **Browse & Ask** chats have nothing to publish, and other people's drafts are read-only.
 
 **A check failed. Did anything go live?** No. Click **Ask Halley to fix**, then publish again.
+
+**Can I publish only some of my changes?** Not directly; everything in the draft is published together. Remove what should wait (**Undo** on that line under **What changed**, or ask Halley to put it back), after using **Make a copy…** if you want to keep it for later.
 
 **Will I overwrite a colleague's update?** No. Halley brings in the latest live site first and asks you whenever both of you changed the same spot.
 

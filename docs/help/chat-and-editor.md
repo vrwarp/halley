@@ -79,7 +79,7 @@ Under the box, **Wording:** Everyday switches Halley's replies between **Everyda
 
 ## Google links
 
-Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. It becomes a chip, and Halley checks whether website visitors could open it.
+Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. It becomes a chip, and Halley checks whether website visitors could open it. The check opens the link the way a stranger who is not signed in to Google would. **Private** therefore means such a visitor was turned away: in Google, sharing must be set to *Anyone with the link* as a *Viewer*. Sharing the file with teammates one by one does not help and is not needed.
 
 - Folders are refused: **Google Drive folders aren't supported — please paste a link to a single file instead.**
 - Click a chip for its status: **Public**, **Private**, **Closed** (a closed form), **Not found** or **Unverified**.
@@ -103,7 +103,8 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 Halley saves a restore point after each change.
 
 - **Undo** (tooltip **Undo last change**) takes back the most recent one. It is greyed out when there are no restore points; **Nothing left to undo.** means the draft is back where it began.
-- **Version history** lists restore points; **Restore** returns the draft to that moment. **No earlier versions yet.** means nothing has changed.
+- **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out. To only look at earlier wording, ask Halley what a page said before instead of restoring. **No earlier versions yet.** means nothing has changed.
+- On a phone, **Undo last change** and **Version history** are in the **…** menu at the top right, not in the top bar.
 - To reverse something already published, open that edit and use **Undo publication**.
 
 ## Schedule follow-up
@@ -135,6 +136,7 @@ Click the title (tooltip **Rename thread**), type, and press Enter or click away
 
 - **Loading workspace…**, then **Opening your draft…** or **Waking up your draft…** with **Usually takes a few seconds.**
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Technical details** is for support.
+- Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
 - Bottom-left **Reconnecting…** (with **Retry**) or **Editor offline**: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.**
 - Other errors appear in a red banner at the top; dismiss with the X.
@@ -150,7 +152,13 @@ Each person has a daily allowance for Halley's work. From 75% used, a line above
 Yes. **Queue** runs it after the current task; **Steer** redirects Halley now.
 
 **How do I stop Halley?**
-Click **Stop** on the amber status bar. If something was already changed that you don't want, use **Undo**.
+Click **Stop** on the amber status bar. If something was already changed that you don't want, use **Undo** (on a phone: **…** at the top right, then **Undo last change**).
+
+**Can I see what the page said before, without changing anything?**
+Not from **Version history**: it only lists restore points, and **Restore** rolls the whole draft back at once. Ask Halley what the page said earlier, or compare with the live site in the **Review & Publish Changes** window.
+
+**Can I email something into the draft I have open?**
+No. Paste the text into the chat, or attach it with **Add**, then **Photo or PDF**. Where email requests are switched on, a new email to Halley starts a new draft of its own; it does not go into a draft you already have open. The `dashboard-and-drafts` topic covers email requests.
 
 **Why can't Halley change anything in this chat?**
 It is a **Browse & Ask** chat. Click **Start editing**, or **Start editing & apply** on Halley's plan.
