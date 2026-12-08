@@ -36,7 +36,7 @@ Three things near this button are easily mistaken for it:
 
 - A grey pill with a clock reading **Pending review** is not a button. It means this draft is a proposal that has been sent for review and is waiting for an editor; **Withdraw to edit** beside it takes it back.
 - **Publish · Needs review** has nothing to do with sending for review. It means the last publish attempt stopped; click it to see why.
-- An update that is already published has no **Publish** button at all. To change something in it, click **Continue editing** (which starts a new draft from the live site), make the change and publish that; or use **Undo publication**.
+- An update that is already published has no **Publish** button at all. To change something in it, click **Continue editing** (which starts a new draft from the live site), make the change and publish that; or use **Undo publication**. An old published update cannot be published a second time, and there is no way to put the whole site back to how it was on a given date: **Undo publication** takes back that one update only. If the live site still shows the old version after a publish, publishing again is not the fix (with nothing changed there is nothing to publish); check in the **Review & Publish Changes** window whether the publish finished, then reload the live page.
 
 Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
 

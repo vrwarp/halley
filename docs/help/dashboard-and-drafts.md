@@ -28,6 +28,8 @@ sources:
 - The only way in is **Continue with Google**. Only people whose email address (or email domain) an admin has allowed can sign in.
 - **"<your email> doesn't have editor access yet. Please ask your site administrator to add your email."**: Google recognised you, but that address is not allowed. The message names the address that was refused, so compare it with the one that was added for you. Ask an admin, or click **Continue with Google** again and choose a different account (you were never signed in, so there is nothing to sign out of). After **Continue with Google**, Google asks which of your accounts to use, so pick the allowed one there (for example the church address, not a personal Gmail). To change accounts later, use **Sign out** in the account menu and sign in again.
 - **"Sign-in did not complete (…). Please try again."**: the Google step was cancelled or failed; the words in brackets say why (for example **cancelled**).
+- Trying to sign in again, however many times, does not lock your account in Halley. If one Google account is refused, choose the account your administrator added (often your church or work address, not a personal one).
+- Signing out does not delete anything. Text you typed in a chat's message box but did not send is kept in that browser for that chat, and is still there when you sign in again on the same browser.
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
 - **"Couldn't load Halley"** or a red bar with **Retry** means Halley could not be reached; it retries by itself.
 

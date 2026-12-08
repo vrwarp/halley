@@ -66,6 +66,8 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 - Other file types are skipped. Older formats such as .doc, .odt, .rtf and .pages cannot be read; save them as .docx or PDF.
 - The limit is 25 MB per file unless your administrator changed it. This is for files attached to a chat message. A photo swapped straight into the page with **Replace** in the preview has its own fixed 20 MB limit and is resized on upload; the `editing-in-preview` topic covers that.
 - An attached photo or file is for Halley to look at. It is added to the website only if you ask Halley to put it on a page; otherwise nothing is added to the site.
+- An attached file that was not put on a page is deleted from Halley after 14 days (unless your administrator changed the number). Until then it stays with that chat, and anyone who can open the chat can see it. A file put on a page is kept as part of the site.
+- While a file is uploading or a screenshot is being taken, **Add** is greyed out for a moment. That is the only time it is greyed out; it has nothing to do with which page you are on. **Add** attaches things to your message; it does not add headings or blocks to the page.
 - Photos are turned upright and hidden location data is removed. Halley sees images, sees the first pages of a PDF (and can open more), and reads Word text.
 
 **Screenshot preview** (**Capture & mark up the page**): computer only, in browsers that can capture a tab.
@@ -99,6 +101,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 - Clicking in the preview to edit directly is paused until Halley finishes (**Halley is editing this page…**), and a direct edit you had open is dropped. Ask in the chat instead, or wait.
 - You can keep typing in the chat: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
 - Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. Collapsed, it shows only the first waiting message and a count of the rest such as **+2**; clicking that expands it (**Queued (3)**, **Collapse**) with every message listed in order. Each queued message runs as its own request, one after another. The X (**Remove queued message**) cancels one before it runs.
+- Closing the browser tab, or losing your connection, does not stop Halley: it carries on and finishes the request, and the result is in the draft when you open it again. Only **Stop** halts it.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
 
 ## Notices about other people's work
@@ -111,7 +114,7 @@ These appear at the top of the chat while you edit. None of them means your work
 
 ## Undoing changes
 
-Halley saves a restore point after each change.
+Halley saves one restore point each time it finishes a request you sent in the chat (one for the whole request, however many things it changed), and one for each change you make yourself in the preview. **Undo** and **Restore** are free: they do not use any of your daily AI allowance. Asking Halley in the chat to put something back does.
 
 - **Undo** (tooltip **Undo last change**) takes back the most recent one. It is greyed out when there are no restore points; **Nothing left to undo.** means the draft is back where it began. If **Undo** does not bring back what you want, open **Version history** beside it and pick the moment to return to.
 - **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out of the draft. Nothing is lost for good: the restore is itself added to the list, the later versions stay in it, and you can restore one of them again. To only look at earlier wording, ask Halley what a page said before instead of restoring. **No earlier versions yet.** means nothing has changed.

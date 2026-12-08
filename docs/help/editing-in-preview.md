@@ -65,6 +65,7 @@ Two small tags can appear next to the label:
 ## Links
 
 - For a link inside text: highlight the words, press **Link**, then pick a page from the list or type an address in **Search pages or paste https://...**. Tick **Open in new tab** if wanted. **Apply** saves; **Remove link** removes it.
+- A button's wording and where it goes are two separate things, and neither follows the other: changing the link (for example to a new Google Form) does not change the words on the button, and the words never update from a form's or page's name. Type the new wording yourself.
 - For a link or button selected as a whole: press **Edit link** (shown as **URL** on a phone) to change where it goes, pick a page or paste an address, and press **Apply**. When a link cannot be changed this way, the **Edit link** button is simply not on the toolbar; ask Halley instead.
 
 ## Images
