@@ -87,7 +87,7 @@ To style only a few words, highlight them while editing and use **Font, size & c
 
 ## Adding, duplicating, moving, deleting
 
-The **⋯** button opens:
+The **⋯** button opens the menu below. On a phone, use **⋯** straight after tapping the piece; once you tap **Edit text** the toolbar shows only text tools until you tap **Done**.
 
 - **Add block below** → **Paragraph**, **Heading**, **List item** or **Image…**. Inside a list only **List item** is offered; elsewhere **Paragraph**, **Heading** and **Image…**. The new block appears with placeholder text (**New paragraph**, **New heading**, **New list item**) ready to type over.
 - **Duplicate** (Ctrl/Cmd+D)

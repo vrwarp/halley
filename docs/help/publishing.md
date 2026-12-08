@@ -98,6 +98,8 @@ An amber card appears at the top of the window: **Your draft and the live site b
 
 When Halley cannot decide, a **Your choice needed** card explains the overlap and offers up to three options (one may be marked **Recommended**), such as **Keep your version**, **Keep (name)'s version (date)** or **Combine both updates**; for a deleted file, **Keep your edited file** / **Accept removal** or **Keep (name)'s updated file** / **Remove the file**. **Something else…** lets you describe what you want. Each option shows a short preview of the wording it would keep, so you can read the other person's version before choosing. Then click **Apply choices & combine**. Nothing is live at this point, and **Undo update** on the amber card puts your draft back to how it was before their update was brought in. Until you do, you see **Resolve the overlapping changes above, then click Publish to Live Site.**
 
+A contributor meets the same cards in **Review & Send Proposal**; what they choose goes into the proposal an editor then reviews.
+
 Afterwards, items under **What changed** may carry **Combined automatically**, **Please double-check** or **Your choice**.
 
 ## When the live site is slow to update

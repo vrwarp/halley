@@ -26,7 +26,7 @@ sources:
 ## Signing in
 
 - The only way in is **Continue with Google**. Only people whose email address (or email domain) an admin has allowed can sign in.
-- **"<your email> doesn't have editor access yet. Please ask your site administrator to add your email."**: Google recognised you, but that address is not allowed. Ask an admin, or use a different Google account.
+- **"<your email> doesn't have editor access yet. Please ask your site administrator to add your email."**: Google recognised you, but that address is not allowed. Ask an admin, or use a different Google account. After **Continue with Google**, Google asks which of your accounts to use, so pick the allowed one there (for example the church address, not a personal Gmail). To change accounts later, use **Sign out** in the account menu and sign in again.
 - **"Sign-in did not complete (…). Please try again."**: the Google step was cancelled or failed; the words in brackets say why (for example **cancelled**).
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
 - **"Couldn't load Halley"** or a red bar with **Retry** means Halley could not be reached; it retries by itself.
@@ -124,7 +124,7 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 ## Email requests (when switched on)
 
-Only email sent to the Halley address itself does anything. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
+Only email sent to the Halley address itself does anything. The first such email starts a draft by itself, owned by the person who sent it, and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
 
 Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
 
@@ -139,7 +139,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 ## Installing the app and updates
 
 - An **Install Halley** card ("One-tap full-screen editor") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
-- On iPhone/iPad Safari, **Install** shows the steps: tap **Share**, then **Add to Home Screen**.
+- On iPhone/iPad Safari, tapping **Install** makes the card itself show the two steps: tap Safari's **Share** button, then **Add to Home Screen**. Safari does not prompt by itself.
 - The installed icon opens Halley at the dashboard, never at one particular draft; open the draft from there. There is one icon for the whole app, not one per draft.
 - **New version of Halley available**: click **Reload** to update, or ✕ to do it later. It never reloads by itself.
 

@@ -44,7 +44,7 @@ In **Browse & Ask** (read-only) chats the **Page** button's tooltip is **Start a
 - **Page URL**: built automatically from the section and title. Click **Edit** to type your own ending, then **Done**. It is tidied to lower-case letters, numbers and hyphens, and stops following the title once you edit it by hand.
 - **What's this page for? (optional)**: notes for Halley, such as dates, audience and links. If left empty, Halley drafts starter content from the title.
 - **More options (style, menu, visibility, hero photo)**, click to expand:
-  - **Style like**: an existing page whose layout and look Halley should copy (pages in the same section are listed first, then **Other pages**), or **Blank page (site layout only)**.
+  - **Style like**: an existing page whose layout and look Halley should copy (pages in the same section are listed first, then **Other pages**), or **Blank page (site layout only)**. Either way only the layout and look are borrowed: no text or pictures are copied from the other page, and Halley writes fresh content for the new one, so there is nothing to delete afterwards.
   - **Who can find this page**: **Public**, **Unlisted** or **Hidden** (explained below).
   - **Navigation menu**: **Don't add to menu** (the default) or **Add to menu under…** followed by a list of your site's menu groups. **Add to menu under…** only appears when Halley can find menu groups on your site. The whole control is greyed out when visibility is **Hidden**, because hidden pages are never put in menus.
   - **Hero photo (optional)**: **Upload a hero photo** (images only).
