@@ -119,7 +119,7 @@ Halley saves a restore point after each change.
 
 ## Schedule follow-up
 
-Shown on published edits (computer only) to people allowed to steer that edit. In **Schedule a follow-up**, set **When** and **What Halley should do** (pre-filled **Take down the temporary notice or banner this change added.**) and click **Schedule**. **At this time Halley prepares a draft from the live site and emails you. Nothing goes live until someone publishes it.** Scheduled items can be cancelled with **Cancel**; finished ones offer **Open draft**.
+Shown on published edits (computer only) to people allowed to steer that edit. In **Schedule a follow-up**, set **When** and **What Halley should do** (pre-filled **Take down the temporary notice or banner this change added.**) and click **Schedule**. **At this time Halley prepares a draft from the live site and emails you. Nothing goes live until someone publishes it.** Scheduled items can be cancelled with **Cancel** up to the moment they run; cancelling touches neither the published page nor any draft. Finished ones offer **Open draft**, and that draft can simply be discarded if it is not wanted.
 
 ## Browse & Ask versus editing
 
@@ -212,3 +212,4 @@ No. The draft is saved; only the connection paused. Wait, or click **Retry**.
 - The budget is counted in US dollars of AI usage per person per UTC calendar day.
 - Each restore point is a commit on the draft's branch.
 - Uploaded HEIC, AVIF and TIFF photos are converted to WebP.
+- Pages are `.astro` files. Whatever is asked for in chat (a link, an embed) is written into them as ordinary HTML/Astro markup, never stored as Markdown or as the chat text; a Google link chip is only input to Halley.
