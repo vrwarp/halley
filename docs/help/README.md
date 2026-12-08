@@ -2,7 +2,7 @@
 
 This folder holds the help documents for the Halley app. This file is the runbook for whoever
 updates them, which is usually an AI coding agent. Follow the steps in order. Do not skip the
-checks in step 6 of each task: they catch the most common mistakes.
+checks at the end of each task: they catch the most common mistakes.
 
 ## What these documents are
 
@@ -57,9 +57,9 @@ Do one document at a time, from start to finish.
    pnpm help:stale
    ```
 
-   It lists each document whose source files changed after the document did, and prints a
-   `git diff ...` command for each one. If it says all docs are newer than their sources, there
-   is nothing to do.
+   It lists each document whose source files changed since the document was last reviewed. For
+   each one it prints a `git diff ...` command and the document's screenshots. If it lists
+   nothing, there is nothing to do.
 
 2. Pick one listed document. Run the `git diff` command printed for it. Read the whole diff.
 
@@ -79,10 +79,21 @@ Do one document at a time, from start to finish.
    - **Nothing a user can see changed** (refactoring, tests, internal names): change nothing for
      it.
 
-5. In the frontmatter, set `reviewed` to today's date. Update `sources` if a file was renamed,
-   moved or deleted, or if you relied on a new file.
+5. Look at the document's screenshots (the image files `pnpm help:stale` printed; open each
+   one). If a screenshot shows wording or a screen that this change altered, retake the
+   screenshots with Task C before continuing. If you cannot open images, say so in your report
+   and name the screenshots that need a look.
 
-6. Check your work. All three commands must succeed:
+6. In the frontmatter, set `reviewed` to the current commit id, which this prints:
+
+   ```bash
+   git rev-parse --short HEAD
+   ```
+
+   Do this even when you changed nothing else in the document. Update `sources` if a file was
+   renamed, moved or deleted, or if you relied on a new file.
+
+7. Check your work. All three commands must succeed:
 
    ```bash
    pnpm help:labels <topic>
@@ -100,12 +111,12 @@ Do one document at a time, from start to finish.
    pnpm --filter @halley/workspace-runner exec vitest run test/app-help-skill.test.ts
    ```
 
-7. Commit the document together with the generated files. Then run `pnpm help:stale` again; the
-   document only stops being listed once it is committed. Repeat from step 2 for the next
-   document.
+8. Run `pnpm help:stale` again. The document must no longer be listed. Repeat from step 2 for
+   the next document, then commit the documents together with the generated files (and any
+   retaken screenshots).
 
-If nothing a user can see changed, the document text stays as it is. Still set `reviewed` in
-its frontmatter to today's date and commit that, so the document stops being listed.
+If nothing a user can see changed, the document text stays as it is. Step 6 still applies:
+setting `reviewed` is what tells `pnpm help:stale` the document has been checked.
 
 ## Task B: add a document for a new part of the app
 
@@ -114,9 +125,9 @@ its frontmatter to today's date and commit that, so the document stops being lis
 2. Copy the template below into `docs/help/<topic>.md`. The topic is lowercase words joined by
    dashes and must equal the file name.
 3. Read the source files for that area. List the ones you relied on under `sources`, and set
-   `reviewed` to today's date.
+   `reviewed` to the output of `git rev-parse --short HEAD`.
 4. Write the document following "How to write" below.
-5. Run the three checks from Task A step 6.
+5. Run the three checks from Task A step 7.
 6. Commit. No code change is needed: the agent finds the new topic from its `summary` line.
 
 Template:
@@ -126,7 +137,7 @@ Template:
 topic: my-topic
 title: Short title a person would recognise
 summary: One sentence, under 200 characters, listing the questions this answers. The agent picks the topic from this line alone.
-reviewed: 2026-12-08
+reviewed: 0000000
 sources:
   - packages/web/src/components/Something.tsx
 ---
@@ -174,7 +185,7 @@ automatically from the real app running with a sample website. No API keys are n
    nothing half-loaded.
 4. Reference a new image in its document as `![caption](images/file-name.jpg)`. The caption is
    required. It must say what the picture shows and where to look, because the agent reads it.
-5. Run the three checks from Task A step 6, then commit the images, the documents and the
+5. Run the three checks from Task A step 7, then commit the images, the documents and the
    generated files together.
 
 Limits: at most three screenshots per document (the agent is sent all of a topic's pictures every
@@ -241,9 +252,9 @@ Phrases under `## Common questions` are not checked, so questions can be bold.
 
 | Command | What it does |
 |---|---|
-| `pnpm help:stale` | Lists documents whose sources changed after the document, with a `git diff` command for each |
+| `pnpm help:stale` | Lists documents whose sources changed since the commit in their `reviewed` line, with a `git diff` command and the screenshots for each |
 | `pnpm help:labels [topic]` | Lists bold phrases that are not in the app's source. Fails if there are any |
-| `pnpm help:build` | Compiles the documents and images into the two generated files. Fails on a malformed document or image |
+| `pnpm help:build` | Compiles the documents and images into the two generated files (an unchanged file shows no diff). Fails on a malformed document or image |
 | `pnpm help:check` | Fails if the generated files are out of date. The workspace-runner tests run this |
 | `pnpm help:screenshots` | Retakes every screenshot (run `pnpm build` first) |
 

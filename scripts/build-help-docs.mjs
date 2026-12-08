@@ -4,14 +4,14 @@
 //
 //   node scripts/build-help-docs.mjs            # rewrite the generated module
 //   node scripts/build-help-docs.mjs --check    # fail if it is out of date or a doc is malformed
-//   node scripts/build-help-docs.mjs --stale    # list docs whose sources changed since the doc did
+//   node scripts/build-help-docs.mjs --stale    # list docs whose sources changed since last reviewed
 //
 // Pictures written as ![caption](images/name.jpg) are compiled into help-images.generated.ts and
 // handed to the agent as image blocks; scripts/capture-help-screenshots.ts takes them.
 //
-// Each doc starts with frontmatter: topic, title, summary and `sources` (the repo files it was
-// written from). `sources` never reaches the agent; it exists so --stale can say which docs to
-// regenerate. See docs/help/README.md.
+// Each doc starts with frontmatter: topic, title, summary, `reviewed` (the commit it was last
+// checked against) and `sources` (the repo files it was written from). The last two never reach
+// the agent; --stale uses them to say which docs to revisit. See docs/help/README.md.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,7 +61,8 @@ export function parseHelpDoc(file, text) {
       return `[Screenshot ${images.length}: ${caption.trim()}]`;
     })
     .trim();
-  return { topic: meta.topic, title: meta.title, summary: meta.summary, sources: meta.sources, body, images };
+  if (meta.reviewed && !/^[0-9a-f]{7,40}$/.test(meta.reviewed)) fail('"reviewed" must be a commit id from `git rev-parse --short HEAD`');
+  return { topic: meta.topic, title: meta.title, summary: meta.summary, reviewed: meta.reviewed, sources: meta.sources, body, images };
 }
 
 function loadDocs() {
@@ -102,9 +103,21 @@ export function renderImagesModule(docs, readImage) {
   );
 }
 
-function lastCommitTime(paths) {
-  const out = execFileSync('git', ['log', '-1', '--format=%ct', '--', ...paths], { cwd: root, encoding: 'utf8' });
-  return Number(out.trim() || 0);
+/**
+ * The commit a doc was last checked against: its `reviewed` frontmatter when that commit still
+ * exists (it may not after a squash or rebase), otherwise the doc's own last commit.
+ */
+function reviewedCommit(doc) {
+  if (doc.reviewed) {
+    try {
+      execFileSync('git', ['cat-file', '-e', `${doc.reviewed}^{commit}`], { cwd: root, stdio: 'ignore' });
+      return doc.reviewed;
+    } catch (err) {
+      console.warn(`docs/help/${doc.topic}.md: reviewed commit ${doc.reviewed} not found, using the doc's last commit (${err.status})`);
+    }
+  }
+  const last = execFileSync('git', ['log', '-1', '--format=%h', '--', `docs/help/${doc.topic}.md`], { cwd: root, encoding: 'utf8' }).trim();
+  return last || 'HEAD';
 }
 
 function main() {
@@ -119,17 +132,19 @@ function main() {
   if (args.has('--stale')) {
     let stale = 0;
     for (const d of docs) {
-      const docTime = lastCommitTime([`docs/help/${d.topic}.md`]);
-      const changed = d.sources.filter((s) => fs.existsSync(path.join(root, s)) && lastCommitTime([s]) > docTime);
+      const since = reviewedCommit(d);
+      const changed = execFileSync('git', ['diff', '--name-only', since, 'HEAD', '--', ...d.sources], { cwd: root, encoding: 'utf8' })
+        .split('\n')
+        .filter(Boolean);
       if (changed.length === 0) continue;
       stale += 1;
-      const docCommit = execFileSync('git', ['log', '-1', '--format=%h', '--', `docs/help/${d.topic}.md`], { cwd: root, encoding: 'utf8' }).trim();
-      console.log(`${d.topic}: sources changed since the doc was last updated`);
+      console.log(`${d.topic}: sources changed since the doc was last reviewed (${since})`);
       for (const s of changed) console.log(`  ${s}`);
-      console.log(`  see what changed: git diff ${docCommit} -- ${changed.join(' ')}`);
+      console.log(`  see what changed: git diff ${since} HEAD -- ${changed.join(' ')}`);
+      if (d.images.length > 0) console.log(`  its screenshots: ${d.images.map((i) => `docs/help/images/${i.file}`).join(' ')}`);
     }
     for (const line of missing) console.log(line);
-    console.log(stale === 0 ? 'All help docs are newer than their sources.' : `\n${stale} doc(s) to review. See docs/help/README.md.`);
+    console.log(stale === 0 ? 'No help doc has sources changed since it was reviewed.' : `\n${stale} doc(s) to review. See docs/help/README.md.`);
     return;
   }
 
@@ -168,7 +183,7 @@ function main() {
   fs.writeFileSync(outPath, rendered);
   fs.writeFileSync(imagesOutPath, renderedImages);
   for (const line of missing) console.warn(`warning: ${line}`);
-  console.log(`Wrote ${path.relative(root, outPath)} (${docs.length} topics).`);
+  console.log(`Wrote ${path.relative(root, outPath)} (${docs.length} topics) and ${path.relative(root, imagesOutPath)} (${used.size} screenshots).`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
