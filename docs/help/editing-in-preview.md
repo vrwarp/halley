@@ -73,7 +73,7 @@ Two small tags can appear next to the label:
 - If clicking a picture does nothing or **Replace** is missing: check that **Edit** is switched on, that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
 - **Alt text** (on a phone: **⋯** → **Edit alt text**) sets the description read by screen readers. **Save** or **Cancel**.
 - Replacing or deleting a picture changes the page only. The old picture file stays in the site's photo library, and the old page stays live until you publish. If a picture must be gone entirely, ask Halley to delete the file as well, then publish.
-- **Style** on an image offers **Photo focus (crop protection)**: **Top**, **Center**, **Bottom**, **Left**, **Right**, which chooses the part of the photo that stays visible when it is cropped.
+- **Style** on an image offers **Photo focus (crop protection)**: **Top**, **Center**, **Bottom**, **Left**, **Right**, which chooses the part of the photo that stays visible when it is cropped. Until you choose, the middle of the photo is kept. There is no freehand crop tool.
 
 ## Style
 
@@ -204,7 +204,7 @@ No. Only the choices set up for this site are offered. Ask Halley for anything e
 The piece is a reusable building block, part of the page's main frame, or a few words inside a sentence. Ask Halley to copy it. (Items of a repeated list do not show **Duplicate** at all; they show **Ask Halley to add or reorder…**.)
 
 **How do I add a new paragraph?**
-Select the block above where you want it, press **⋯**, then **Add block below** → **Paragraph**. Pressing Enter while typing only adds a line break.
+Select the block above where you want it, press **⋯**, then **Add block below** → **Paragraph**. If the block above is a bullet in a list, only **List item** is offered: press **Parent** until the whole list is outlined and add the paragraph below that. Pressing Enter while typing only adds a line break.
 
 **My edit disappeared while Halley was working.**
 Direct editing pauses while Halley updates files, and an unfinished text edit is discarded. Redo it once Halley has finished.

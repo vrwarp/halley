@@ -49,7 +49,7 @@ This top button is never greyed out: it can always be clicked and only changes i
 
 To back out without publishing, click **Close** or the X. Your changes stay in the draft.
 
-Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed** (this discards that file's changes for good), or ask Halley in the chat to put that part back as it is on the live site. To keep the held-back work, first use **Make a copy…** so the copy still has it, then remove it from the draft you publish.
+Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed**, or ask Halley in the chat to put that part back as it is on the live site. **Undo** works on a whole page or file: it discards every change in it for good, so it cannot separate two changes made on the same page; for that, ask Halley. To keep the held-back work, first close the window and use **Make a copy…** (in the **…** menu beside **Publish**, or on the dashboard card) so the copy still has it, then remove it from the draft you publish.
 
 **Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running.
 
@@ -69,7 +69,7 @@ The window says **Usually takes 1–2 minutes.** You do not have to wait: **Cont
 
 ## Site checks
 
-Publish always runs these checks itself, so nothing unchecked can go live. A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files), **No unfinished pages**, **Unlisted & hidden page integrity**.
+Publish always runs these checks itself, so nothing unchecked can go live. They look at the whole website as it would be after your publish, not only at what you changed, so a check can fail over something you did not touch (an older broken link, a picture missing its description, something a colleague published). A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files), **No unfinished pages**, **Unlisted & hidden page integrity**.
 
 *Background checks while you edit.* After Halley changes the site, the same checks run quietly above the message box:
 
@@ -153,7 +153,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 **A check failed. Did anything go live?** No. Click **Ask Halley to fix**, then publish again.
 
-**Can I publish only some of my changes?** Not directly; everything in the draft is published together. Remove what should wait (**Undo** on that line under **What changed**, or ask Halley to put it back), after using **Make a copy…** if you want to keep it for later.
+**Can I publish only some of my changes?** Not directly; everything in the draft is published together. Remove what should wait (**Undo** on that line under **What changed** if the whole page should wait, otherwise ask Halley to put that part back), after using **Make a copy…** from the **…** menu if you want to keep it for later.
 
 **Will I overwrite a colleague's update?** No. Halley brings in the latest live site first and asks you whenever both of you changed the same spot.
 

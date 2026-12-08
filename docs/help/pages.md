@@ -39,7 +39,7 @@ In **Browse & Ask** (read-only) chats the **Page** button's tooltip is **Start a
 
 ## The Create a new page form
 
-- **Page title** (required). Example shown: **e.g., Spring Retreat**.
+- **Page title** (required). Example shown: **e.g., Spring Retreat**. This is the only thing you must fill in; **Section** and **Page URL** below it are filled in for you and can be left alone.
 - **Section**: which part of the site the page lives under. It defaults to the section of the page you are looking at, otherwise **Top level (/)**.
 - **Page URL**: built automatically from the section and title. Click **Edit** to type your own ending, then **Done**. It is tidied to lower-case letters, numbers and hyphens, and stops following the title once you edit it by hand.
 - **What's this page for? (optional)**: notes for Halley, such as dates, audience and links. If left empty, Halley drafts starter content from the title.
@@ -114,7 +114,7 @@ Things that explain a missing or blocked control:
 
 Click the pencil icon to the right of the page name (tooltip **Rename URL**), or **Rename URL** under **Current Page**. On a phone it is next to the visibility button in the **…** menu.
 
-The **Change page URL** panel has **Section** and **URL slug**, shows old address → new address, and has **Cancel** and **Update URL**. Links elsewhere on the site that pointed to the old address are updated automatically, a restore point is saved, and the preview moves to the new address. Nothing is left at the old address: once the draft is published, anyone using the old address (a printed bulletin, an old email, another website) gets a page-not-found error. If the old address must keep working, ask Halley to set up a redirect from it.
+The **Change page URL** panel has **Section** and **URL slug**, shows old address → new address, and has **Cancel** and **Update URL**. Links elsewhere on the site that pointed to the old address are updated automatically, a restore point is saved, and the preview moves to the new address. Nothing is left at the old address: once the draft is published, anyone using the old address (a printed bulletin, an old email, another website) gets a page-not-found error. The app has no button for keeping the old address working. If it must, ask Halley in the chat whether it can add a redirect on your site, and test the old address after publishing.
 
 Messages: **Enter a URL slug.**, **Enter a different path than the current URL.**, and the same address errors as for new pages. The home page's address cannot be changed. In Browse & Ask you are asked to start an edit first (**Start an edit to rename this page URL.**).
 
@@ -150,7 +150,7 @@ No. The home page must stay public, so its visibility and rename controls are no
 No. The starter page was created. Use **Retry writing content** once budget is available (the next day, or after an admin grants more), or **Delete page**.
 
 **Will renaming a URL break links?**
-Links within your site that pointed to the old address are updated for you. Links on other websites, in old emails or in print will still point to the old address, which stops working once you publish; ask Halley for a redirect if that matters.
+Links within your site that pointed to the old address are updated for you. Links on other websites, in old emails or in print will still point to the old address, which stops working once you publish. There is no built-in redirect; you can ask Halley whether one can be added on your site.
 
 ## Technical notes (only for users who ask)
 

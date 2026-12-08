@@ -124,7 +124,7 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 ## Email requests (when switched on)
 
-Only email sent to the Halley address itself does anything. The first such email starts a draft by itself, owned by the person who sent it, and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
+Only email sent to the Halley address itself does anything. The first such email starts a draft by itself, owned by the person who sent it, and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. Email that had the Halley address only in Cc, or that came from someone Halley does not recognise, is not turned into a draft; it is held, and staff editors and admins find it under **Held mail** on this card. If an emailed request seems lost, that is the place to ask a staff editor to look. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
 
 Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
 
@@ -134,12 +134,13 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 
 - An **Install Halley** card ("One-tap full-screen editor") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
 - On iPhone/iPad Safari, tapping **Install** makes the card itself show the two steps: tap Safari's **Share** button, then **Add to Home Screen**. Safari does not prompt by itself.
+- The browser's own menu entry (for example *Add to Home screen* or *Install app* in Chrome) installs the same app and works just as well.
 - The installed icon opens Halley at the dashboard, never at one particular draft; open the draft from there. There is one icon for the whole app, not one per draft.
 - **New version of Halley available**: click **Reload** to update, or ✕ to do it later. It never reloads by itself.
 
