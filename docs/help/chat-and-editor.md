@@ -94,11 +94,19 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 
 ## While Halley is working
 
-- An amber bar shows what Halley is doing (**Sending…**, **Thinking…** or the current action), a count such as **3 steps**, and **Stop**, which halts the current request.
+- An amber bar shows what Halley is doing (**Sending…**, **Thinking…** or the current action), a count such as **3 steps**, and **Stop**, which halts the current request. On a computer the bar, and **Stop** with it, is hidden for the moments when Halley is only writing its reply and not changing anything; it returns when Halley starts the next step.
 - Clicking in the preview to edit directly is paused until Halley finishes (**Halley is editing this page…**), and a direct edit you had open is dropped. Ask in the chat instead, or wait.
 - You can keep typing in the chat: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
 - Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. **+2** expands it (**Queued (3)**, **Collapse**). The X (**Remove queued message**) cancels one before it runs.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
+
+## Notices about other people's work
+
+These appear at the top of the chat while you edit. None of them means your work was lost or changed.
+
+- **Heads up: … also edited a file you're changing** (or **… also has an unpublished draft**), naming a colleague and their draft: someone else has an unpublished draft touching the same page. It is only a warning; whoever publishes second will be asked to combine. It can also be your own second draft, for example one you started on your phone.
+- **The live site has … newer update** / **Live site was updated — … newer update… published.**: someone published since you started. **Get latest** brings it into your draft.
+- **An update from the live site overlaps your edits on … file**, with **Combine now**: the published update touches something you also changed. **Combine now** merges them in your draft; if Halley cannot decide, you get the **Your choice needed** cards described in the `publishing` topic.
 
 ## Undoing changes
 

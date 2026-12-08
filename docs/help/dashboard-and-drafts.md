@@ -130,6 +130,7 @@ Only email sent to the Halley address itself does anything. The first such email
 
 Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
 
+- The card is not an inbox. A first email does not appear in it, because it has already become a draft under **Active Drafts**. The card lists only later emails waiting to be added and, for staff, held mail.
 - **N waiting** / **Emails waiting for review**: click **Open** (or **N new emails · Review** inside the draft) for **Review new emails**. Tick the emails Halley should act on and click **Add N emails**; unticked ones are dismissed (**Dismiss all** when none are ticked). Senders are labelled **Staff**, **Editor**, **Outsider**, **Outsider · not verified** or **Failed verification**. If the draft is already live, adding "starts a follow-up draft from the live site".
 - **My other email addresses**: **Add address** for another address you write from; Halley emails a confirmation link. If an admin added one, you see **Confirm address** and **Yes, this is my address** / **No**.
 - **Held mail (N)** (staff editors and admins): mail from unknown or unverified senders. **Claim** it to start a draft, or **Dismiss**.

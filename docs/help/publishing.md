@@ -30,7 +30,7 @@ Publishing is per draft, not per page: one publish sends every page changed in t
 
 ## The Publish button
 
-The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone that amber state reads **Review**; otherwise a phone shows the same **Publish · 3**). After success it reads **Published** (on a phone, just a green tick).
+The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. The number counts changed pages and files, not individual edits: two edits on one page count as 1. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone that amber state reads **Review**; otherwise a phone shows the same **Publish · 3**). After success it reads **Published** (on a phone, just a green tick).
 
 Three things near this button are easily mistaken for it:
 
@@ -87,7 +87,7 @@ Publish always runs these checks itself, so nothing unchecked can go live. They 
 *When a check fails during Publish.* Nothing is published and your draft is untouched. The window keeps its **Review & Publish Changes** title; inside it, an amber box is headed **Couldn't publish just yet** with a box for each failed check. Each box names the check and prints what it found, which is where you read the exact page, link or file it objects to.
 
 - **Ask Halley to fix** — closes the window and sends the failure details to Halley in the chat. Publish again when it is done.
-- **Try publishing again** — runs everything again.
+- **Try publishing again** — runs everything again. This uses none of your daily AI budget; **Ask Halley to fix** is a request to Halley and does.
 - **The draft changed while publish checks were running. Click Publish again to check and publish the latest version.** — an edit landed mid-check; Halley will not publish something it has not checked.
 - **Blocked: protected .github/\*\* files were modified** — the draft touched the website's protected automation files, which Halley will not publish.
 

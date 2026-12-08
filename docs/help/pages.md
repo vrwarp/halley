@@ -112,6 +112,8 @@ Things that explain a missing or blocked control:
 
 ## Renaming a page's URL
 
+The page address shown above the preview is not a box you can type in; clicking it opens the page list. The address is changed with the pencil beside it.
+
 Click the pencil icon to the right of the page name (tooltip **Rename URL**), or **Rename URL** under **Current Page**. On a phone it is next to the visibility button in the **…** menu.
 
 The **Change page URL** panel has **Section** and **URL slug**, shows old address → new address, and has **Cancel** and **Update URL**. Links elsewhere on the site that pointed to the old address are updated automatically, a restore point is saved, and the preview moves to the new address. Nothing is left at the old address: once the draft is published, anyone using the old address (a printed bulletin, an old email, another website) gets a page-not-found error. The app has no button for keeping the old address working. If it must, ask Halley in the chat whether it can add a redirect on your site, and test the old address after publishing.
