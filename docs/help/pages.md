@@ -159,6 +159,8 @@ Links within your site that pointed to the old address are updated for you. Link
 
 ## Technical notes (only for users who ask)
 
+- A URL ending is tidied as you type, not rejected: capitals become lower case, accents and apostrophes are dropped, and anything else that is not a letter or number (spaces, underscores, punctuation) becomes a hyphen. It is cut at 80 characters.
+
 - A starter page is a new `.astro` file under `src/pages/`, containing a placeholder section that Halley replaces.
 - Unlisted and Hidden both set the page to "noindex"; on sites whose sitemap uses an exclusion filter, Halley also updates that filter.
 - Each of these actions (create, visibility change, rename, delete) is recorded as its own commit on the draft branch.

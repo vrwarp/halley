@@ -40,7 +40,7 @@ Right side, in a draft you can edit:
 
 - **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working.
 - **Undo** and the clock icon **Version history** (see "Undoing changes").
-- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**.
+- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard.
 - **Review notes**, only when the draft has review comments.
 - **Publish**, or **Send for review** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
 

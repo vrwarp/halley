@@ -25,7 +25,7 @@ sources:
 
 ![The three-dots menu on the floating bar, with add, duplicate, move and delete](images/edit-more-menu.jpg)
 
-The preview is a live copy of your draft. While **Edit** is on, the **Edit** button shows a small amber dot and the preview has an orange frame; both only mean Edit mode is on, not that anything is wrong. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask Halley**.
+The preview is a live copy of your draft. Icons on the floating bar: the **Aa** icon is text formatting (**Format** on the bar; among the formatting buttons it opens **Font, size & color**); it is not spell check, and choosing something there changes the draft. The pencil icon is **Edit text** on a phone or tablet, and **Edit alt text** (a photo's description) in the **⋯** menu; a pencil never crops or replaces a photo. All of these are on the preview, not in the chat. While **Edit** is on, the **Edit** button shows a small amber dot and the preview has an orange frame; both only mean Edit mode is on, not that anything is wrong. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask Halley**.
 
 ## Browse and Edit
 
@@ -217,6 +217,8 @@ Direct editing pauses while Halley updates files, and an unfinished text edit is
 No. They change your draft only, like any other change, until you publish.
 
 ## Technical notes (only for users who ask)
+
+- Bold writes a `strong` tag, Italic `em`, Underline `u`, Strikethrough `s`. Existing `b`, `i`, `del` and `strike` tags are recognised and removed when toggled off.
 
 - Text is editable only when the element's content in the `.astro` source is static text plus simple inline tags (`strong`, `em`, `u`, `s`, `code`, `small`, `sup`, `sub`, `br`, `span`, `a`); expressions in braces, components, `set:html`/`set:text`/`is:raw` and SVG are excluded.
 - **Shared** means the source file is under `src/components/` or `src/layouts/`. **Repeated** means the element sits inside a `{...}` expression (loop or conditional).
