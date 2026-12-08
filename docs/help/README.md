@@ -273,6 +273,35 @@ label to make a sentence read better.
 
 Phrases under `## Common questions` are not checked, so questions can be bold.
 
+## Measuring how well the documents work
+
+`docs/help/eval/questions.json` holds 20 questions a user might ask, each with the facts a
+correct answer must contain. Two are traps about features that do not exist; the right answer
+there is "I'm not sure", with no invented steps. The expected facts were checked against the
+app's code, so do not copy them from the help documents.
+
+To run it, give each question to a small, cheap model acting as Halley and grade the answers:
+
+1. Start one fresh agent per question (so answers do not leak between questions). Give it
+   `docs/help/eval/simulated-halley.md` as its instructions and the question, plus the
+   question's `context` when it has one, as the user's message. The instructions stand in for
+   Halley's real `halley_help` tool: the agent picks a topic and reads that one document.
+2. For comparison, ask the same questions once with no documents at all.
+3. Grade each answer against `expected`: *correct* (every expected fact, nothing false),
+   *partial* (something missing or hedged), or *wrong* (false, or invents something on screen).
+   Also check any extra claim in the answer against the code; a confident wrong claim usually
+   means the document is wrong.
+
+Result on 2026-12-08, smallest Claude model, one run per question:
+
+| | Correct | Partial | Wrong or no answer |
+|---|---|---|---|
+| With the help documents | 18 | 2 | 0 |
+| Without | 1 | 10 | 9 |
+
+Add a question whenever a real user question was answered badly, and rerun after large changes
+to the documents.
+
 ## What the commands do
 
 | Command | What it does |

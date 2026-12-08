@@ -78,7 +78,7 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 - **Open** reopens a chat; **Delete** removes it.
 - **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved."
-- In its last 10 days a chat shows **Expiring soon · …d left** and **Open to reset …-day timer** (for example *Open to reset 30-day timer*); opening it restarts the countdown.
+- In its last 10 days (the warning period is also a server setting; 10 unless your administrator changed it) a chat shows **Expiring soon · …d left** and **Open to reset …-day timer** (for example *Open to reset 30-day timer*); opening it restarts the countdown.
 - A chat you never typed in is not listed and is removed after about 30 minutes.
 
 ### Published History
