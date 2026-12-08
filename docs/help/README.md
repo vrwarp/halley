@@ -190,6 +190,12 @@ automatically from the real app running with a sample website. No API keys are n
    Chromium binary and run it again.
 3. Open each new or changed image and look at it. Confirm it shows the screen you intended, with
    nothing half-loaded.
+   The run rewrites every image file, including ones that look exactly the same as before. Keep
+   only the images whose picture really changed and put the others back:
+
+   ```bash
+   git checkout -- docs/help/images/name-of-unchanged-image.jpg
+   ```
 4. Reference a new image in its document as `![caption](images/file-name.jpg)`. The caption is
    required. It must say what the picture shows and where to look, because the agent reads it.
 5. Run the three checks from Task A step 7, then commit the images, the documents and the
