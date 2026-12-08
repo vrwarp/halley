@@ -87,7 +87,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 - Click a chip for its status: **Public**, **Private**, **Closed** (a closed form), **Not found** or **Unverified**.
 - Public files show **How should Halley use this?** with up to three choices:
   - Embed (**Embed doc**, **Embed live** for a sheet, **Embed slides**, **Embed form**, **Embed viewer**): the Google file is shown inside your page.
-  - Import (**Import text**, **Import table**, **Add to site** for a Drive image, **Host file**): the content is copied into your website.
+  - Import (**Import text** for a doc or for slides, which brings in the words only and not the layout; **Import table**, **Add to site** for a Drive image, **Host file**): the content is copied into your website.
   - **Link button**: a button that opens the file in Google.
 - **Ready-to-use Embed Code** with **Copy code** may also be offered.
 - Private files (chip reads **Fix sharing to use**) show **How to make it visible on your website:** with steps, **Open in Google**, and **Re-check access** to press after changing sharing in Google. Or pick **Keep private and add a sign-in link button instead**. Halley will not embed a file visitors cannot open, so a private file never ends up as a blank box on the page; the most it becomes is a button that asks the visitor to sign in to Google.
@@ -98,7 +98,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 - An amber bar shows what Halley is doing (**Sending…**, **Thinking…** or the current action), a count such as **3 steps**, and **Stop**, which halts the current request. On a phone **Stop** is on the same amber bar, apart from **Queue**. On a computer the bar, and **Stop** with it, is hidden for the moments when Halley is only writing its reply and not changing anything; it returns when Halley starts the next step. Stopping keeps whatever Halley had already changed (saved as a restore point named *Partial edit (stopped)*); use **Undo** if you do not want it.
 - Clicking in the preview to edit directly is paused until Halley finishes (**Halley is editing this page…**), and a direct edit you had open is dropped. Ask in the chat instead, or wait.
 - You can keep typing in the chat: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
-- Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. **+2** expands it (**Queued (3)**, **Collapse**). The X (**Remove queued message**) cancels one before it runs.
+- Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. Collapsed, it shows only the first waiting message and a count of the rest such as **+2**; clicking that expands it (**Queued (3)**, **Collapse**) with every message listed in order. Each queued message runs as its own request, one after another. The X (**Remove queued message**) cancels one before it runs.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
 
 ## Notices about other people's work
@@ -126,7 +126,7 @@ Shown on published edits (computer only) to people allowed to steer that edit. I
 
 A **Browse & Ask** chat is read-only: Halley can inspect the site, answer questions and plan, but cannot change anything.
 
-- **Start editing** turns the chat into a draft. The dialog **Start a website edit** says **Give this edit a name. Nothing goes live until you publish.** and **Moves this chat into Active Drafts with your full conversation preserved.** Fill in **Edit title** and confirm.
+- **Start editing** turns the chat into a draft. The dialog **Start a website edit** says **Give this edit a name. Nothing goes live until you publish.** and **Moves this chat into Active Drafts with your full conversation preserved.** Fill in **Edit title** and confirm. The preview stays in **Browse** afterwards; click **Edit** above the preview (or press E) to change things by hand.
 - When you ask for a change, Halley posts a card **Ready to make this edit** marked **Proposed plan**. **Start editing & apply** opens the same dialog with a suggested title; confirming starts the draft and Halley carries out the plan. The card then reads **Completed** and **Edit started — full conversation carried over**.
 - **Start editing** is disabled while Halley is answering (**Wait for Halley to finish**). Only the chat's owner can start the edit.
 - **Edit**, **Page**, visibility and **Rename URL** ask you to start an edit first.
@@ -158,7 +158,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 
 ## Daily AI budget
 
-Each person has a daily allowance for Halley's work. Below 75% used, the editor shows nothing about it; the figure is in the account menu on the dashboard. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
+Each person has their own daily allowance for Halley's work, counted across everything that person does with Halley, **Browse & Ask** chats included. One person reaching their limit does not stop anyone else. Below 75% used, the editor shows nothing about it; the figure is in the account menu on the dashboard. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
 
 ## What the app does not have
 

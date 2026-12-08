@@ -130,6 +130,9 @@ Messages: **Enter a URL slug.**, **Enter a different path than the current URL.*
 
 ## Common questions
 
+**Are two versions of a page (for example English and Chinese) linked?**
+No. Each page is separate; changing, reordering or renaming one does nothing to the other. Ask Halley to make the same change on both.
+
 **I created a page but it isn't on the website.**
 It exists only in your draft. Click **Publish** when you are happy with it (contributors: **Send for review**, then an editor publishes).
 
