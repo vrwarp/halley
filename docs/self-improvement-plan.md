@@ -232,11 +232,24 @@ New:
 
 ## 12. Other installs
 
-Decided: supported from the start. New proposal, two levels:
+Decided: supported from the start, at two levels.
 
 - **Reports only.** No extra containers. Reports go to that church's admin, who may forward a
   summary upstream.
 - **Full.** The four-container setup above.
+
+Decided: where a full install's fixes go is configurable, using forks.
+
+- **Code repository setting.** Each install names the copy of Halley its developer pushes
+  branches to and opens pull requests on. For the maintainer's own install this is the main
+  repository. For another church it is that church's fork.
+- **Upstream setting, optional.** If set, a fix can also be offered to the main repository as a
+  pull request from the fork. The default is off: nothing reaches the main repository unless
+  that church's admin chooses to send a specific fix.
+- **What the canary runs.** Head of the install's own repository plus its outstanding fixes. A
+  fork therefore has to be kept in step with the main repository, or its canary and its updates
+  drift apart.
+- The privacy scan in section 9 applies before anything is pushed to either place.
 
 ## 13. Gap to resolution
 
@@ -266,9 +279,8 @@ Decided: supported from the start. New proposal, two levels:
 2. Whether features need an editor's yes before going live. Four personas asked for this; the
    current decision is no.
 3. Whether outstanding changes get a limit by count or age. The current decision is no.
-4. Where another church's fixes go: its own copy of the repo, or upstream.
-5. Whether dependency changes may go live at all, or only through the slow lane as proposed.
-6. Host capacity for two more containers.
+4. Whether dependency changes may go live at all, or only through the slow lane as proposed.
+5. Host capacity for two more containers.
 
 ## 15. Build order
 
@@ -288,3 +300,5 @@ Decided: supported from the start. New proposal, two levels:
 - What a Pi run does when it was mid-flight under a newer build and an older one opens it.
 - How much the mirror grows with a push per checkpoint, and how backed-up branches are pruned.
 - Measured memory and disk for the developer during a full build and test run.
+- Which kind of GitHub credential can open a pull request from a fork onto the main repository,
+  and how a fork is kept in step with it (by the admin, or by Halley).
