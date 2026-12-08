@@ -101,7 +101,8 @@ function matchesRefForProvider(
   let ref: { provider: LlmProvider; modelId: string };
   try {
     ref = parseModelRef(configuredRaw, defaultProvider);
-  } catch {
+  } catch (err) {
+    ignore(err, 'llm-proxy: invalid configured model ref', { configuredRaw }, 'debug');
     return false;
   }
   if (ref.provider !== targetProvider) return false;

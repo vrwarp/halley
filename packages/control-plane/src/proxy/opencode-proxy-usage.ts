@@ -25,22 +25,18 @@ const FORBIDDEN_RAW_PATH_PATTERN = /%2e|%2f|%5c|\\|\/\/|%00|\0/i;
 const GEMINI_PATH_RE = /^\/google\/v1beta\/models\/([A-Za-z0-9._-]+):(streamGenerateContent|generateContent)$/;
 
 function extractRawPathname(rawUrl: string): string | null {
-  try {
-    // rawUrl may be full URL (http://host/path?q=1) or path-only (/internal/...)
-    const schemeIdx = rawUrl.indexOf('://');
-    let rest = rawUrl;
-    if (schemeIdx !== -1) {
-      const pathStart = rawUrl.indexOf('/', schemeIdx + 3);
-      rest = pathStart === -1 ? '/' : rawUrl.slice(pathStart);
-    }
-    const qIdx = rest.indexOf('?');
-    const hashIdx = rest.indexOf('#');
-    const cut =
-      qIdx === -1 ? hashIdx : hashIdx === -1 ? qIdx : Math.min(qIdx, hashIdx);
-    return cut === -1 ? rest : rest.slice(0, cut);
-  } catch {
-    return null;
+  // rawUrl may be full URL (http://host/path?q=1) or path-only (/internal/...)
+  const schemeIdx = rawUrl.indexOf('://');
+  let rest = rawUrl;
+  if (schemeIdx !== -1) {
+    const pathStart = rawUrl.indexOf('/', schemeIdx + 3);
+    rest = pathStart === -1 ? '/' : rawUrl.slice(pathStart);
   }
+  const qIdx = rest.indexOf('?');
+  const hashIdx = rest.indexOf('#');
+  const cut =
+    qIdx === -1 ? hashIdx : hashIdx === -1 ? qIdx : Math.min(qIdx, hashIdx);
+  return cut === -1 ? rest : rest.slice(0, cut);
 }
 
 function decodeAndCheckTraversal(rawSubPath: string): string | null {
@@ -52,8 +48,9 @@ function decodeAndCheckTraversal(rawSubPath: string): string | null {
   try {
     decoded1 = decodeURIComponent(rawSubPath);
     decoded2 = decodeURIComponent(decoded1);
-  } catch {
-    return null;
+  } catch (err) {
+    if (err instanceof URIError) return null;
+    throw err;
   }
   // Reject double-encoded paths
   if (decoded1 !== decoded2) return null;
@@ -79,8 +76,9 @@ function buildSafeUpstreamUrl(
       return null;
     }
     return `${joined.origin}${joined.pathname}${allowedQuery}`;
-  } catch {
-    return null;
+  } catch (err) {
+    if (err instanceof TypeError) return null;
+    throw err;
   }
 }
 

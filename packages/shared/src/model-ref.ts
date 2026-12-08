@@ -222,8 +222,8 @@ export function formatRunFailureMessage(raw: string | null | undefined): string 
         }
         return nested;
       }
-    } catch {
-      // Not valid JSON; fall through to raw string
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
     }
   }
 

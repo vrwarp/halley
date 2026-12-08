@@ -1224,7 +1224,8 @@ export class ControlPlaneDb {
       const parsed = JSON.parse(row.value) as unknown;
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
       return parsed as Partial<import('@halley/shared').UpdateRuntimeModelConfigRequestDto>;
-    } catch {
+    } catch (err) {
+      ignore(err, 'db: invalid llm_model_config JSON in settings table');
       return null;
     }
   }
