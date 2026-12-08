@@ -42,7 +42,7 @@ The preview always starts in Browse. On desktop, press **E** to switch to Edit a
 
 ## Selecting something
 
-Click (or tap) anything in Edit mode. An outline appears around it with a small dark toolbar beside it. The toolbar starts with a label saying what it is (**Heading**, **Text**, **Link**, **Button**, **Image**, **List item**, **Section** and so on) and may show:
+Click (or tap) anything in Edit mode. An outline appears around it with a small dark toolbar beside it. The outline is only the editor's selection marker (amber or grey; blue while you are typing in text); it is not part of the page and does not mean the thing is a link. On a phone the same buttons are on that toolbar, with a few moved into **⋯**; **Style** is its own button there too. The toolbar starts with a label saying what it is (**Heading**, **Text**, **Link**, **Button**, **Image**, **List item**, **Section** and so on) and may show:
 
 - **Parent** (tooltip **Select parent**): selects the larger piece that contains this one. Useful when you clicked a word but want the whole card.
 - **Format**, **Edit link**, **Replace**, **Alt text**, **Style**, and a **⋯** button (tooltip **Block actions**): shown only when that kind of change is possible here.
@@ -105,6 +105,7 @@ Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit*
 - Press **Undo** on the **Saved** message, or Ctrl/Cmd+Z. Redo is Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. You see **Undid: …** or **Redid: …**, with a button to reverse it.
 - While typing in a text box, Ctrl/Cmd+Z undoes your typing first.
 - Up to 40 direct edits are remembered. Several style tweaks made in one visit to the Style panel count as one step.
+- **Undo** in the top bar is a different undo: it steps back to the previous restore point, and several quick direct edits can share one restore point, so it may take back more than the last thing you did. For one small step use the **Undo** on the **Saved** message or Ctrl/Cmd+Z.
 - This undo covers only your own direct edits. Once Halley starts changing files, the list is cleared; to go further back use **Version history** in the top bar (some messages call its entries Checkpoints).
 - **Nothing to undo** / **Nothing to redo**: there is no step left.
 - **File was modified since this edit. Use Checkpoints to restore an earlier version.**: something else changed that page afterwards, so the step can't safely be reversed.

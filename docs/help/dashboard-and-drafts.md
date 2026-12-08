@@ -26,7 +26,7 @@ sources:
 ## Signing in
 
 - The only way in is **Continue with Google**. Only people whose email address (or email domain) an admin has allowed can sign in.
-- **"<your email> doesn't have editor access yet. Please ask your site administrator to add your email."**: Google recognised you, but that address is not allowed. Ask an admin, or use a different Google account. After **Continue with Google**, Google asks which of your accounts to use, so pick the allowed one there (for example the church address, not a personal Gmail). To change accounts later, use **Sign out** in the account menu and sign in again.
+- **"<your email> doesn't have editor access yet. Please ask your site administrator to add your email."**: Google recognised you, but that address is not allowed. The message names the address that was refused, so compare it with the one that was added for you. Ask an admin, or click **Continue with Google** again and choose a different account (you were never signed in, so there is nothing to sign out of). After **Continue with Google**, Google asks which of your accounts to use, so pick the allowed one there (for example the church address, not a personal Gmail). To change accounts later, use **Sign out** in the account menu and sign in again.
 - **"Sign-in did not complete (…). Please try again."**: the Google step was cancelled or failed; the words in brackets say why (for example **cancelled**).
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
 - **"Couldn't load Halley"** or a red bar with **Retry** means Halley could not be reached; it retries by itself.
@@ -41,6 +41,7 @@ A draft (or "edit") is a private working copy of the website with its own previe
 
 Who can see what:
 
+- A draft belongs to the Google account that started it. Signing in with a different account does not move it: the other account sees it only as a teammate would (read-only under **Team Drafts**, or not at all for a contributor). Sign in with the first account again to carry on with it.
 - Website visitors see nothing of a draft until it is published.
 - Editors, staff editors and admins can open any teammate's unfinished draft read-only, and that includes its chat with Halley. They see the draft as it is at that moment.
 - Contributors see only their own proposals and published edits. A contributor's own drafts, sent for review or not, can be opened by every editor, staff editor and admin, not just the person who reviews them.
@@ -127,7 +128,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 
 ## Email requests (when switched on)
 
-Only email sent to the Halley address itself does anything. The first such email starts a draft by itself, owned by the person who sent it (so everyone else finds it under **Team Drafts (Read-only)**, not among their own), and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. Email that had the Halley address only in Cc, or that came from someone Halley does not recognise, is not turned into a draft; it is held, and staff editors and admins find it under **Held mail** on this card. If an emailed request seems lost, that is the place to ask a staff editor to look. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
+Only email sent to the Halley address itself does anything. The first such email from a person Halley recognises as staff or an editor starts a draft by itself, owned by the person who sent it (so everyone else finds it under **Team Drafts (Read-only)**, not among their own), and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. Email that had the Halley address only in Cc, or that came from someone Halley does not recognise, is not turned into a draft; it is held, and staff editors and admins find it under **Held mail** on this card. If an emailed request seems lost, that is the place to ask a staff editor to look. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
 
 Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
 
