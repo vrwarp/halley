@@ -144,7 +144,8 @@ setting `reviewed` is what tells `pnpm help:stale` the document has been checked
 1. Check that no existing document already covers it. Prefer adding a section to an existing
    document. Create a new one only for a whole new area (a new screen or a new flow).
 2. Copy the template below into `docs/help/<topic>.md`. The topic is lowercase words joined by
-   dashes and must equal the file name.
+   dashes and must equal the file name. Name it after the part of the app, two or three words
+   (existing ones: `publishing`, `pages`, `chat-and-editor`).
 3. Read the source files for that area. List the ones you relied on under `sources`, and set
    `reviewed` to the output of `git rev-parse --short HEAD`.
 4. Write the document following "How to write" below.
@@ -284,10 +285,13 @@ Phrases under `## Common questions` are not checked, so questions can be bold.
 
 ## When to stop and ask
 
-Stop and report to the person you are working for, without changing the document, when:
+Stop and report to the person you are working for, without changing the document and without
+committing anything for it, when:
 
 - two places in the code disagree about wording or behaviour (for example a message names a
   button that is labelled differently on screen);
+- what the screen says no longer matches what the app does (for example the screen says 30 days
+  but the code now uses 14);
 - you cannot tell from the code what the user would see;
 - a change would remove a whole section or a whole document;
 - `pnpm help:labels` lists a phrase and you can find no on-screen wording to replace it with;

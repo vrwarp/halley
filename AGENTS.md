@@ -25,5 +25,9 @@ pnpm help:labels
 pnpm help:build
 ```
 
+```bash
+pnpm --filter @halley/workspace-runner exec vitest run test/app-help-skill.test.ts
+```
+
 Never edit `packages/workspace-runner/src/help-docs.generated.ts` or
 `help-images.generated.ts` by hand.

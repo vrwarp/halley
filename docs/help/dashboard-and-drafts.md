@@ -14,6 +14,7 @@ sources:
   - packages/web/src/components/MakeCopyModal.tsx
   - packages/web/src/components/InstallAppBanner.tsx
   - packages/control-plane/src/reaper.ts
+  - packages/control-plane/src/config.ts
   - packages/control-plane/src/auth/google.ts
   - packages/control-plane/src/db.ts
 ---
