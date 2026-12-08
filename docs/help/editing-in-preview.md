@@ -25,7 +25,7 @@ sources:
 
 ![The three-dots menu on the floating bar, with add, duplicate, move and delete](images/edit-more-menu.jpg)
 
-The preview is a live copy of your draft. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask Halley**.
+The preview is a live copy of your draft. While **Edit** is on, the **Edit** button shows a small amber dot and the preview has an orange frame; both only mean Edit mode is on, not that anything is wrong. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask Halley**.
 
 ## Browse and Edit
 

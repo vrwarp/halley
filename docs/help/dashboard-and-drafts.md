@@ -73,6 +73,7 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 - **Proposals to Review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
 - **Your Active Drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**. A card of your own has just these buttons: the open button, **Make a copy** and the bin (discard). There is no three-dots menu on dashboard cards.
+- The small grey line on each draft's card reads, for example, *3 page changes · 6/12/2026* (or **No changes yet**). The date is the day the draft was last worked on, not the day it was made; a proposal that has been sent shows *Submitted* and the date it was sent.
 - **Team Drafts (Read-only)** (not for contributors): teammates' drafts. **View read-only →** to look, **Copy to my drafts** to get your own copy.
 
 | Status badge | Meaning |
@@ -141,7 +142,7 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 

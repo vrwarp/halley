@@ -104,6 +104,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 - You can keep typing in the chat: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
 - Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. Collapsed, it shows only the first waiting message and a count of the rest such as **+2**; clicking that expands it (**Queued (3)**, **Collapse**) with every message listed in order. Each queued message runs as its own request, one after another. The X (**Remove queued message**) cancels one before it runs.
 - Closing the browser tab, or losing your connection, does not stop Halley: it carries on and finishes the request, and the result is in the draft when you open it again. Only **Stop** halts it.
+- Ticks beside the steps in Halley's reply mean that step is done in the draft. They never mean the change is live; that takes a publish.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
 
 ## Notices about other people's work
@@ -191,7 +192,7 @@ Click **Stop** on the amber status bar. If something was already changed that yo
 Not from **Version history**: it only lists restore points, and **Restore** rolls the whole draft back at once. Ask Halley what the page said earlier, or compare with the live site in the **Review & Publish Changes** window.
 
 **Can I email something into the draft I have open?**
-No. Paste the text into the chat, or attach it with **Add**, then **Photo or PDF**. Where email requests are switched on, a new email to Halley starts a new draft of its own; it does not go into a draft you already have open. The `dashboard-and-drafts` topic covers email requests.
+No. Paste the text into the chat, or attach it with **Add**, then **Photo or PDF**. An email sent to you or a colleague personally never reaches Halley and changes nothing. Where email requests are switched on, a new email to Halley starts a new draft of its own; it does not go into a draft you already have open. The `dashboard-and-drafts` topic covers email requests.
 
 **Why can't Halley change anything in this chat?**
 It is a **Browse & Ask** chat. Click **Start editing**, or **Start editing & apply** on Halley's plan.
