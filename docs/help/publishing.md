@@ -146,7 +146,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 ## Common questions
 
-**It has been publishing for a long time. Should I click again?** No need, and nothing breaks if you do: the top button only reopens the window. The publish carries on by itself and the window says what it is waiting for. Halley gives up waiting after about an hour, and then shows an error or the **Check again** state, so nobody needs to wait for hours. If the button still reads **Publishing…** long after that, the attempt stalled: open the window to see where it stopped and publish again. **Check again** appears in the window, and on the dashboard card, once your changes are saved and only the live site is still catching up.
+**It has been publishing for a long time. Should I click again?** No need, and nothing breaks if you do: the top button only reopens the window. The publish carries on by itself and the window says what it is waiting for. Halley gives up waiting after about an hour, and then shows an error or the **Check again** state, so nobody needs to wait for hours. Open the window to see which of the two it shows and follow what it offers (**Try publishing again**, or **Check again**). **Check again** appears in the window, and on the dashboard card, once your changes are saved and only the live site is still catching up.
 
 **How long does publishing take?** Usually 1–2 minutes. It can take much longer when GitHub is slow; Halley keeps waiting and tells you why.
 

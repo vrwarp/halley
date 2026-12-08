@@ -140,10 +140,10 @@ It exists only in your draft. Click **Publish** when you are happy with it (cont
 The default is **Don't add to menu**, so the page exists but nothing links to it; this is true in the preview as well as on the live site, and publishing does not change it. Ask Halley to add it to a menu, or choose **Add to menu under…** next time. Hidden pages can never be in a menu.
 
 **How do I remove a page from the website?**
-There is no delete button for an existing page. Ask Halley in the chat to remove it (Halley also tidies up links to it), check the preview, then publish. The page disappears from the live site when that publish finishes. **Hidden** is not removal: the page stays reachable by its address.
+There is no delete button for an existing page. Ask Halley in the chat to remove it, and in the same message ask it to remove or repoint the links to that page on other pages and in the menu; removing a page does not fix those links automatically. Check the preview, then publish. If a link to the removed page is left behind, the publish checks stop the publish and name the broken link. The page disappears from the live site when that publish finishes. **Hidden** is not removal: the page stays reachable by its address.
 
 **My new page is nearly empty and says "Unfinished Page".**
-That is the starter page; **Halley is writing this page…** is replaced when Halley finishes. If the card in the chat says Halley could not finish, use **Retry writing content** on the card.
+That is the starter page; **Halley is writing this page…** is replaced when Halley finishes. A page still in this state cannot go live as a blank page: the publish checks stop the publish until the page has content or is deleted. If the card in the chat says Halley could not finish, use **Retry writing content** on the card.
 
 **What is the difference between Unlisted and Hidden?**
 Both are kept out of search engines. Unlisted may still be linked from your menus; Hidden is kept out of every menu and reached only by its direct link.

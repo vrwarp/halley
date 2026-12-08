@@ -87,7 +87,7 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 | **Merged (deploy pending)** / **Merged (deploy check needed)** | Saved; waiting for confirmation on the live site. |
 | **Published** | Live. |
 
-Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention**, **Changes requested**, **Merged (deploy pending)**) mean something is under way or waiting for a person. No badge shows whether someone is looking at a draft right now.
+No badge, whatever its colour, means a draft was deleted or thrown away: a discarded draft is simply no longer listed. The grey ones (**Sleeping**, **Editing**, **Draft**, **Pending review**) are ordinary states. Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention**, **Changes requested**, **Merged (deploy pending)**) mean something is under way or waiting for a person. No badge shows whether someone is looking at a draft right now.
 
 ### Browse & Ask
 

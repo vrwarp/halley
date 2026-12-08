@@ -119,7 +119,7 @@ These appear at the top of the chat while you edit. None of them means your work
 Halley saves one restore point each time it finishes a request you sent in the chat (one for the whole request, however many things it changed), and one for each change you make yourself in the preview. **Undo** and **Restore** are free: they do not use any of your daily AI allowance. Asking Halley in the chat to put something back does.
 
 - **Undo** (tooltip **Undo last change**) takes back the most recent one. It is greyed out when there are no restore points; **Nothing left to undo.** means the draft is back where it began. If **Undo** does not bring back what you want, open **Version history** beside it and pick the moment to return to.
-- **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out of the draft. Nothing is lost for good: the restore is itself added to the list, the later versions stay in it, and you can restore one of them again. To only look at earlier wording, ask Halley what a page said before instead of restoring. **No earlier versions yet.** means nothing has changed.
+- **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out of the draft. Nothing is lost for good: the restore is itself added to the list, the later versions stay in it, and you can restore one of them again. To only look at earlier wording, ask Halley what a page said before instead of restoring. **No earlier versions yet.** means nothing has changed. So in a draft that is not published yet, earlier wording is still kept: every restore point stays in **Version history**.
 - On a phone, **Undo last change** and **Version history** are in the **…** menu at the top right, not in the top bar.
 - To reverse something already published, open that edit and use **Undo publication**.
 
@@ -172,6 +172,7 @@ People coming from other website tools often look for these. None of them exists
 - Dragging things around the page, section templates, or a layout designer. Blocks move with **Move up** / **Move down** in Edit mode, and anything bigger is a request to Halley in the chat.
 - Publishing at a set date and time (see **Schedule follow-up** for the nearest thing).
 - Password-protected or members-only pages.
+- A way to delete one message from a chat. Everything typed in a draft's chat is kept with the draft and can be read by anyone who can open it, so do not type passwords or private details there.
 - Visitor statistics, visitor comments, or a search-engine settings screen (page visibility is the only such control).
 - A media library screen, plugins, or a trash to restore discarded drafts from.
 - A preview link to send to someone who is not signed in to Halley.
