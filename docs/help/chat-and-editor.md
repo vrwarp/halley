@@ -127,6 +127,8 @@ Click the title (tooltip **Rename thread**), type, and press Enter or click away
 
 ## On a phone
 
+The phone layout is used on narrow screens. Most tablets, and a phone turned sideways, are wide enough to get the computer layout described above.
+
 - Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Thread title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**.
 - The round button opens the chat card; **Show history** opens **Conversation History**.
 - While Halley works you get **Queue** and **Stop** but no **Steer**.

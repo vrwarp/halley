@@ -59,6 +59,8 @@ Two more cards appear only when relevant:
 
 ## Filter box and the three tabs
 
+Below the filter box are three tabs side by side: **Active Drafts**, **Browse & Ask** and **Published History**. Each is its own tab; none is inside another.
+
 The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
 
 ### Active Drafts (contributors: Your Proposals)
@@ -66,7 +68,7 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 Contributors see their own work under **Your Active Proposals** and never see teammates' drafts.
 
 - **Proposals to Review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
-- **Your Active Drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**.
+- **Your Active Drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**. A card of your own has just these buttons: the open button, **Make a copy** and the bin (discard). There is no three-dots menu on dashboard cards.
 - **Team Drafts (Read-only)** (not for contributors): teammates' drafts. **View read-only →** to look, **Copy to my drafts** to get your own copy.
 
 | Status badge | Meaning |
@@ -94,7 +96,7 @@ Contributors see their own work under **Your Active Proposals** and never see te
 
 "Live updates made in Halley and outside Halley." Tags: **Updated outside Halley**, **Continued**, **Undo**, **Undone by <name>**.
 
-- **View archive** opens a published edit. It shows **Before** / **After** screenshots, with **Browse this version**, **Continue editing** (mobile: **Continue**), **Undo publication** and **Review notes · N** if there were any. Older edits may say **"No before/after screenshots for this edit"** but can still be browsed.
+- **View archive** opens a published edit. It shows **Before** / **After** screenshots, with **Browse this version** (opens the website exactly as it was published then, read-only, so you can read the wording of any page), **Continue editing** (mobile: **Continue**), **Undo publication** and **Review notes · N** if there were any. Older edits may say **"No before/after screenshots for this edit"** but can still be browsed.
 - **Edit again** starts a new draft from the current live site, named "Continued: <title>", carrying a summary of the earlier conversation.
 - **Undo** (**Put it back** on an undo) asks for a **Reason for undoing (required)**; **Review & undo** opens a draft that reverses the update for you to check and publish. When undo is unavailable a short grey reason replaces the button.
 
@@ -121,6 +123,8 @@ Contributors see their own work under **Your Active Proposals** and never see te
 - Browse & Ask chats are deleted after 30 days idle (or the number of days your administrator set; the dashboard shows it).
 
 ## Email requests (when switched on)
+
+Only email sent to the Halley address itself does anything. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
 
 Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
 

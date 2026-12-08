@@ -30,7 +30,7 @@ Publishing is per draft, not per page: one publish sends every page changed in t
 
 ## The Publish button
 
-The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone: **Review**). After success it reads **Published**.
+The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone that amber state reads **Review**; otherwise a phone shows the same **Publish · 3**). After success it reads **Published**.
 
 Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
 
@@ -44,7 +44,7 @@ This top button is never greyed out: it can always be clicked and only changes i
 ## What the review window shows
 
 - **Update title** — a short name for this update.
-- **Live vs Draft** — screenshots of each changed page, live site next to your draft, with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
+- **Live vs Draft** — one picture per changed page that compares the live site with your draft. Drag across the picture to wipe between the two (**Drag to wipe**), or use **50/50** and **Diff**; with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
 - **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) throws away everything you changed in that file, not just one word.
 
 To back out without publishing, click **Close** or the X. Your changes stay in the draft.
@@ -78,7 +78,7 @@ Publish always runs these checks itself, so nothing unchecked can go live. A fai
 - **Found a problem with the last change. Halley will come back to it after this.** — Halley is busy and handles it when the current reply ends.
 - **Halley couldn't fix a problem with the last change on its own.** — shown after two automatic attempts, with **Try again**.
 
-*When a check fails during Publish.* Nothing is published and your draft is untouched. The window keeps its **Review & Publish Changes** title; inside it, an amber box is headed **Couldn't publish just yet** with a box for each failed check.
+*When a check fails during Publish.* Nothing is published and your draft is untouched. The window keeps its **Review & Publish Changes** title; inside it, an amber box is headed **Couldn't publish just yet** with a box for each failed check. Each box names the check and prints what it found, which is where you read the exact page, link or file it objects to.
 
 - **Ask Halley to fix** — closes the window and sends the failure details to Halley in the chat. Publish again when it is done.
 - **Try publishing again** — runs everything again.

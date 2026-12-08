@@ -56,7 +56,7 @@ Two small tags can appear next to the label:
 
 ## Editing text
 
-- **Desktop**: click directly on plain text and a text cursor appears; just type. **Phone**: tap the text, then tap **Edit text**; tap **Done** when finished.
+- **Desktop**: click directly on plain text and a text cursor appears; just type. **Phone**: tap the text, then tap **Edit text**; tap **Done** when finished. A tablet held wide enough shows the computer layout, so tap straight on the text; if a tablet shows the phone layout, look for **Edit text**.
 - **Enter** adds a line break inside the same block; it does not start a new paragraph (use **Add block below** for that).
 - Highlight some words (or press **Format**) to show the formatting buttons: **Bold (Cmd+B)**, **Italic (Cmd+I)**, **Underline (Cmd+U)**, **Strikethrough**, **Inline code**, **Font, size & color** (only if the site has style choices set up) and **Link** (**Add or edit link (Cmd+K)**). Ctrl works in place of Cmd.
 - Pasted text keeps only simple formatting (bold, italic, links, line breaks).
@@ -185,7 +185,7 @@ First check the basics: **Edit** is switched on (amber), the draft is yours to e
 The draft is view-only for you, or (on a phone) you are in a conversation that can't edit yet. In a Browse & Ask conversation on desktop, clicking **Edit** offers to start an edit first.
 
 **I changed the header on one page and it changed everywhere.**
-Pieces tagged **Shared** are used by many pages, so one edit updates them all. Use **Undo** if that wasn't intended.
+Pieces tagged **Shared** are used by many pages, so one edit updates them all. **Undo** takes the change back everywhere, including on the page where you wanted it (the **Saved** message with its **Undo** button only shows for a few seconds; after that use **Undo** in the top bar). To have one page differ from the rest, ask Halley to give that page its own version.
 
 **How do I add a person, event or card to a list of them?**
 Lists like staff, events or sermons are usually built from one template, so the **⋯** menu has no add, duplicate or move for them. Select one item, press **⋯**, then **Ask Halley to add or reorder…**, and say what to add and where.

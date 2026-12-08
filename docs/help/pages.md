@@ -114,7 +114,7 @@ Things that explain a missing or blocked control:
 
 Click the pencil icon to the right of the page name (tooltip **Rename URL**), or **Rename URL** under **Current Page**. On a phone it is next to the visibility button in the **…** menu.
 
-The **Change page URL** panel has **Section** and **URL slug**, shows old address → new address, and has **Cancel** and **Update URL**. Links elsewhere on the site that pointed to the old address are updated automatically, a restore point is saved, and the preview moves to the new address.
+The **Change page URL** panel has **Section** and **URL slug**, shows old address → new address, and has **Cancel** and **Update URL**. Links elsewhere on the site that pointed to the old address are updated automatically, a restore point is saved, and the preview moves to the new address. Nothing is left at the old address: once the draft is published, anyone using the old address (a printed bulletin, an old email, another website) gets a page-not-found error. If the old address must keep working, ask Halley to set up a redirect from it.
 
 Messages: **Enter a URL slug.**, **Enter a different path than the current URL.**, and the same address errors as for new pages. The home page's address cannot be changed. In Browse & Ask you are asked to start an edit first (**Start an edit to rename this page URL.**).
 
@@ -150,7 +150,7 @@ No. The home page must stay public, so its visibility and rename controls are no
 No. The starter page was created. Use **Retry writing content** once budget is available (the next day, or after an admin grants more), or **Delete page**.
 
 **Will renaming a URL break links?**
-Links within your site that pointed to the old address are updated for you. Links on other websites or in old emails will still point to the old address.
+Links within your site that pointed to the old address are updated for you. Links on other websites, in old emails or in print will still point to the old address, which stops working once you publish; ask Halley for a redirect if that matters.
 
 ## Technical notes (only for users who ask)
 
