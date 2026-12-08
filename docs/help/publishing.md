@@ -69,7 +69,7 @@ The window shows a progress bar, a counter such as **Step 2/5 · 14s**, and five
 4. **Publishing to your website (~1 min)** — the live site is rebuilt.
 5. **Live on your website ✓**
 
-The window says **Usually takes 1–2 minutes.** You do not have to wait: **Continue in background** closes the window while the publish carries on. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
+The window says **Usually takes 1–2 minutes.** You do not have to wait: while a publish runs, the window's close button reads **Continue in background**; it closes the window while the publish carries on. A publish that has started cannot be cancelled. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
 
 "Live" means the rebuild of the public website finished successfully. You know it is done when the title becomes **Published to Live Site**, a green line says **Your changes are now live on the website.**, and a **Visit website** link appears (it opens the changed page if only one page changed, otherwise the home page).
 
@@ -139,12 +139,13 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 - **Send for review** opens **Review & Send Proposal**, with the same screenshots and an optional **Note for reviewers**. It runs the same checks as publishing and will not send if one fails (**Couldn't send for review just yet**; use **Ask Halley to fix** or **Try again**). The button is disabled when there are no changes (**Make at least one change before submitting for review**) or Halley is working (**Wait for Halley to finish**).
 - Once sent, the draft is paused: **Submitted for review … — edits are paused so editors see a stable preview.** **Withdraw to edit** (phone: **Withdraw**) unlocks it.
-- An editor sees it as **Pending review** and can **Approve & Publish** (opens the normal publish window), **Request changes** (a note is required, then **Send back for changes**), or **Browse & edit** it themselves.
+- A draft only becomes **Pending review** when its own author clicks **Send for review**; nobody else can send it, and the author can take it back with **Withdraw to edit**.
+- An editor sees it as **Pending review** and can **Approve & Publish** (opens the normal publish window; greyed out with **No file changes to publish** when the proposal changed nothing), **Request changes** (a note is required, then **Send back for changes**), or **Browse & edit** it themselves.
 - After **Changes requested**, the contributor edits and clicks **Resubmit for review**. Both sides can talk in **Review notes**, which are **not sent to Halley AI**.
 
 ## Common questions
 
-**It has been publishing for a long time. Should I click again?** No need, and nothing breaks if you do: the top button only reopens the window. The publish carries on by itself and the window says what it is waiting for. Halley gives up waiting after about an hour, so a button still reading **Publishing…** many hours later means that attempt stalled: open the window to see where it stopped and publish again. **Check again** appears in the window, and on the dashboard card, once your changes are saved and only the live site is still catching up.
+**It has been publishing for a long time. Should I click again?** No need, and nothing breaks if you do: the top button only reopens the window. The publish carries on by itself and the window says what it is waiting for. Halley gives up waiting after about an hour, and then shows an error or the **Check again** state, so nobody needs to wait for hours. If the button still reads **Publishing…** long after that, the attempt stalled: open the window to see where it stopped and publish again. **Check again** appears in the window, and on the dashboard card, once your changes are saved and only the live site is still catching up.
 
 **How long does publishing take?** Usually 1–2 minutes. It can take much longer when GitHub is slow; Halley keeps waiting and tells you why.
 

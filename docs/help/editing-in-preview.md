@@ -92,7 +92,7 @@ The **⋯** button opens the menu below. On a phone, use **⋯** straight after 
 - **Add block below** → **Paragraph**, **Heading**, **List item** or **Image…**. Inside a list only **List item** is offered; elsewhere **Paragraph**, **Heading** and **Image…**. The new block appears with placeholder text (**New paragraph**, **New heading**, **New list item**) ready to type over.
 - **Duplicate** (Ctrl/Cmd+D)
 - **Move up** / **Move down**: swaps the piece with its neighbour. This is the only way to move things yourself; there are no handles and nothing can be dragged. To move a whole block rather than one line of it, press **Parent** until the block is outlined, then move it.
-- **Delete**
+- **Delete**: removes the whole selected piece and everything inside it. If a larger box was selected (after **Parent**, or by clicking its edge), its heading, text and pictures all go. Check the outline before deleting, and use **Undo** straight away if too much went.
 
 Greyed-out entries are not possible for this piece (see below). Choices under **Add block below** that do not fit are left out, not greyed: inside a list you will not see **Heading** at all. To put a heading after a list, press **Parent** until the whole list is selected, then use **Add block below**.
 
