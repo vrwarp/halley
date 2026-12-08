@@ -63,7 +63,7 @@ Two more cards appear only when relevant:
 
 Below the filter box are three tabs side by side: **Active Drafts**, **Browse & Ask** and **Published History**. Each is its own tab; none is inside another.
 
-The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. A date finds only published edits, by the day they were published; an unpublished draft cannot be found by the day it was started, so search for it by title, person or page. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
+The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. It does not search the wording on your pages: *page* means the pages an edit changed. A date finds only published edits, by the day they were published; an unpublished draft cannot be found by the day it was started, so search for it by title, person or page. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
 
 ### Active Drafts (contributors: Your Proposals)
 
@@ -98,7 +98,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 
 ### Published History
 
-"Live updates made in Halley and outside Halley." Each entry names who made and who published it, so this tab (with a person's name in the filter box) is where to find out who changed something on the live site. **Version history** inside a draft does not show names. Tags: **Updated outside Halley**, **Continued**, **Undo**, **Undone by <name>**.
+"Live updates made in Halley and outside Halley." Each entry names the person whose edit it was and when it went live, plus **Published by** and a name when someone else published it, so this tab (with a person's name in the filter box) is where to find out who changed something on the live site. **Version history** inside a draft does not show names. Tags: **Updated outside Halley**, **Continued**, **Undo**, **Undone by <name>**.
 
 - **View archive** opens a published edit. It shows **Before** / **After** screenshots, with **Browse this version** (opens the website exactly as it was published then, read-only, so you can read the wording of any page), **Continue editing** (mobile: **Continue**), **Undo publication** and **Review notes · N** if there were any. Older edits may say **"No before/after screenshots for this edit"** but can still be browsed.
 - **Edit again** starts a new draft from the current live site, named "Continued: <title>", carrying a summary of the earlier conversation.

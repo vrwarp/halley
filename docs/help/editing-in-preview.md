@@ -60,7 +60,7 @@ Two small tags can appear next to the label:
 - **Enter** adds a line break inside the same block; it does not start a new paragraph (use **Add block below** for that).
 - Highlight some words (or, on a computer, press **Format**; a phone has no **Format** button, the buttons appear after **Edit text**) to show the formatting buttons: **Bold (Cmd+B)**, **Italic (Cmd+I)**, **Underline (Cmd+U)**, **Strikethrough**, **Inline code**, **Font, size & color** (only if the site has style choices set up) and **Link** (**Add or edit link (Cmd+K)**). Ctrl works in place of Cmd.
 - Pasted text keeps only simple formatting (bold, italic, links, line breaks).
-- Your edit is saved when you click somewhere else, press **Esc**, press Ctrl/Cmd+S, or tap **Done**. A small message says **Saved** with an **Undo** button.
+- Your edit is saved when you click somewhere else, press **Esc**, press Ctrl/Cmd+S, or tap **Done**. A small message says **Saved** with an **Undo** button. Using a toolbar action such as **Add block below** while text is still open saves that text first; the only thing that drops an open text edit is Halley starting to work.
 
 ## Links
 

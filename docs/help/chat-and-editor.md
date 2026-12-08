@@ -65,6 +65,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 - Each attachment shows as a thumbnail or file name with an X to remove it. The button reads **Uploading…** meanwhile.
 - Other file types are skipped. Older formats such as .doc, .odt, .rtf and .pages cannot be read; save them as .docx or PDF.
 - The limit is 25 MB per file unless your administrator changed it. This is for files attached to a chat message. A photo swapped straight into the page with **Replace** in the preview has its own fixed 20 MB limit and is resized on upload; the `editing-in-preview` topic covers that.
+- An attached photo or file is for Halley to look at. It is added to the website only if you ask Halley to put it on a page; otherwise nothing is added to the site.
 - Photos are turned upright and hidden location data is removed. Halley sees images, sees the first pages of a PDF (and can open more), and reads Word text.
 
 **Screenshot preview** (**Capture & mark up the page**): computer only, in browsers that can capture a tab.
