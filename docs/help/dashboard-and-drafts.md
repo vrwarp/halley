@@ -96,7 +96,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 
 ### Published History
 
-"Live updates made in Halley and outside Halley." Tags: **Updated outside Halley**, **Continued**, **Undo**, **Undone by <name>**.
+"Live updates made in Halley and outside Halley." Each entry names who made and who published it, so this tab (with a person's name in the filter box) is where to find out who changed something on the live site. **Version history** inside a draft does not show names. Tags: **Updated outside Halley**, **Continued**, **Undo**, **Undone by <name>**.
 
 - **View archive** opens a published edit. It shows **Before** / **After** screenshots, with **Browse this version** (opens the website exactly as it was published then, read-only, so you can read the wording of any page), **Continue editing** (mobile: **Continue**), **Undo publication** and **Review notes · N** if there were any. Older edits may say **"No before/after screenshots for this edit"** but can still be browsed.
 - **Edit again** starts a new draft from the current live site, named "Continued: <title>", carrying a summary of the earlier conversation.
@@ -126,7 +126,7 @@ Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention
 
 ## Email requests (when switched on)
 
-Only email sent to the Halley address itself does anything. The first such email starts a draft by itself, owned by the person who sent it, and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. Email that had the Halley address only in Cc, or that came from someone Halley does not recognise, is not turned into a draft; it is held, and staff editors and admins find it under **Held mail** on this card. If an emailed request seems lost, that is the place to ask a staff editor to look. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
+Only email sent to the Halley address itself does anything. The first such email starts a draft by itself, owned by the person who sent it (so everyone else finds it under **Team Drafts (Read-only)**, not among their own), and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. Email that had the Halley address only in Cc, or that came from someone Halley does not recognise, is not turned into a draft; it is held, and staff editors and admins find it under **Held mail** on this card. If an emailed request seems lost, that is the place to ask a staff editor to look. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
 
 Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
 

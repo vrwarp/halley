@@ -51,11 +51,11 @@ This top button is never greyed out: it can always be clicked and only changes i
 
 - **Update title** — a short name for this update.
 - **Live vs Draft** — one picture per changed page that compares the live site with your draft. Drag across the picture to wipe between the two (**Drag to wipe**), or use **50/50** and **Diff**; with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
-- **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) throws away everything you changed in that file, not just one word.
+- **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) takes out everything you changed in that file, not just one word; it can be brought back from **Version history**.
 
 To back out without publishing, click **Close** or the X. Your changes stay in the draft.
 
-Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed**, or ask Halley in the chat to put that part back as it is on the live site. **Undo** works on a whole page or file: it discards every change in it for good, so it cannot separate two changes made on the same page; for that, ask Halley. To keep the held-back work, first close the window and use **Make a copy…** (in the **…** menu beside **Publish**, or on the dashboard card) so the copy still has it, then remove it from the draft you publish.
+Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed**, or ask Halley in the chat to put that part back as it is on the live site. **Undo** works on a whole page or file: it takes every change in it out of the draft (a restore point is saved first, so **Version history** can bring it back), so it cannot separate two changes made on the same page; for that, ask Halley. To keep the held-back work handy for later, you can first close the window and use **Make a copy…** (in the **…** menu beside **Publish**, or on the dashboard card) so the copy still has it, then remove it from the draft you publish.
 
 **Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running.
 

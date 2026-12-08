@@ -50,7 +50,7 @@ The bar above the preview holds **Page** (new page), page visibility, the page s
 
 ## Writing a message
 
-Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. **Send** is grey until there is something to send. Halley is told which page you are viewing, so "this page" works.
+Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. **Send** is grey until there is something to send. Whenever the button reads **Send**, grey or not, Halley is idle; while Halley works it is replaced by **Queue** (and **Steer** on a computer). Halley is told which page you are viewing, so "this page" works.
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 

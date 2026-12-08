@@ -98,7 +98,7 @@ Greyed-out entries are not possible for this piece (see below). Choices under **
 
 ## Ask Halley about a selection
 
-Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit**). The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message; on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean. The chip carries only the first few lines of a long piece, so for a big table or section, select the exact row, cell or line you mean. Nothing is attached by clicking in **Browse** mode. (To circle or point at something on a picture of the page instead, see **Screenshot preview** in the `chat-and-editor` topic; computer only.)
+Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit**). The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message (the chip reads the kind of piece, then its text, and has an X to remove it; if it names a section or something else than what you meant, remove it and pick again); on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean. The chip carries only the first few lines of a long piece, so for a big table or section, select the exact row, cell or line you mean. Nothing is attached by clicking in **Browse** mode. (To circle or point at something on a picture of the page instead, see **Screenshot preview** in the `chat-and-editor` topic; computer only.)
 
 ## Undo and redo
 
