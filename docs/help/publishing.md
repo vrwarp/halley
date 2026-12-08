@@ -32,6 +32,8 @@ The button is at the top right of the editor. It reads **Publish**, or **Publish
 
 Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
 
+This top button is never greyed out: it can always be clicked and only changes its wording and colour. When someone says "Publish is grey", they mean either **Publish to Live Site** inside the window (see the next section for why) or, for a contributor, **Send for review**. To tell whether a publish happened, read the top button: **Publish** or **Publish · 3** means the changes are still only in the draft; **Publishing…** or **Deploying…** means it is under way; **Published** means it is done.
+
 - *Editors and admins* see **Publish**.
 - **Contributors** can never publish, even their own drafts. They see **Send for review** (**Submit** on a phone). See "Sending for review" below.
 - In **Browse & Ask** mode there is nothing to publish; the button is **Start editing**.
@@ -41,7 +43,9 @@ Clicking it opens the **Review & Publish Changes** window. Nothing goes live unt
 
 - **Update title** — a short name for this update.
 - **Live vs Draft** — screenshots of each changed page, live site next to your draft, with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
-- **What changed (N)** — one plain-language line per change. **Undo** on a line discards your changes to that file.
+- **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) throws away everything you changed in that file, not just one word.
+
+To back out without publishing, click **Close** or the X. Your changes stay in the draft.
 
 **Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running.
 
@@ -55,7 +59,7 @@ The window shows a progress bar, a counter such as **Step 2/5 · 14s**, and five
 4. **Publishing to your website (~1 min)** — the live site is rebuilt.
 5. **Live on your website ✓**
 
-The window says **Usually takes 1–2 minutes.** You do not have to wait: **Continue in background** closes the window while the publish carries on.
+The window says **Usually takes 1–2 minutes.** You do not have to wait: **Continue in background** closes the window while the publish carries on. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
 
 "Live" means the rebuild of the public website finished successfully. You know it is done when the title becomes **Published to Live Site**, a green line says **Your changes are now live on the website.**, and a **Visit website** link appears (it opens the changed page if only one page changed, otherwise the home page).
 
@@ -70,7 +74,7 @@ Publish always runs these checks itself, so nothing unchecked can go live. A fai
 - **Found a problem with the last change. Halley will come back to it after this.** — Halley is busy and handles it when the current reply ends.
 - **Halley couldn't fix a problem with the last change on its own.** — shown after two automatic attempts, with **Try again**.
 
-*When a check fails during Publish.* Nothing is published and your draft is untouched. The window shows **Couldn't publish just yet** and a box for each failed check.
+*When a check fails during Publish.* Nothing is published and your draft is untouched. The window keeps its **Review & Publish Changes** title; inside it, an amber box is headed **Couldn't publish just yet** with a box for each failed check.
 
 - **Ask Halley to fix** — closes the window and sends the failure details to Halley in the chat. Publish again when it is done.
 - **Try publishing again** — runs everything again.
@@ -132,6 +136,8 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 **It says my changes are saved but the site looks the same. Why?** The live site's rebuild has not finished. Halley keeps checking for a day; click **Check again** to check now.
 
+**The Publish button is grey and nothing happens. Did it publish?** The top **Publish** button is never grey, so this is **Publish to Live Site** inside the window: nothing has been published by that click. If the top button reads **Published**, an earlier publish went through.
+
 **Why is Publish to Live Site greyed out?** There are no changes, a **Your choice needed** card is waiting, or a publish is already running.
 
 **Why don't I have a Publish button?** Contributors send drafts for review instead, **Browse & Ask** chats have nothing to publish, and other people's drafts are read-only.
@@ -144,7 +150,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 ## Technical notes (only for users who ask)
 
-- Publishing opens a pull request on GitHub, waits for its CI, squash-merges it, then watches the deploy workflow. **Technical details** in the window shows the branch and a **View on GitHub** link.
+- Publishing never pushes straight to the branch that deploys. It pushes the draft to its own branch, opens a pull request against the site's base branch, waits for its CI, squash-merges it, then watches the deploy workflow. If the repository requires checks or reviews that are not satisfied, the merge is refused and nothing goes live. **Technical details** in the window shows the branch and a **View on GitHub** link.
 - When GitHub ran no CI, the merge commit message records "GitHub ran no checks for this change".
 - Re-running a failed deploy from Halley needs the `HALLEY_ACTIONS_GITHUB_TOKEN` setting; without it, re-run the deploy from the Actions tab on GitHub and Halley notices.
 - A pending background-check failure can be lost if the workspace restarts; Publish still blocks on the same failure.

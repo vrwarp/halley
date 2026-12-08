@@ -69,7 +69,8 @@ Two small tags can appear next to the label:
 
 ## Images
 
-- **Replace** opens **Replace photo**: choose from the site's photo library (**Search library photos...**) or press **Upload photo**. Uploads may be up to 20 MB; a file that is too big shows **Image exceeds 20 MB limit**.
+- **Replace** opens **Replace photo**: choose from the site's photo library (**Search library photos...**) or press **Upload photo**. Uploads may be up to 20 MB; a file that is too big shows **Image exceeds 20 MB limit**. An uploaded photo is not stored exactly as sent: it is turned the right way up, converted to a web-friendly format, and made smaller if it is wider than 2,400 pixels, so large camera photos are fine to upload.
+- If clicking a picture does nothing or **Replace** is missing: check that **Edit** is switched on, that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
 - **Alt text** (on a phone: **⋯** → **Edit alt text**) sets the description read by screen readers. **Save** or **Cancel**.
 - **Style** on an image offers **Photo focus (crop protection)**: **Top**, **Center**, **Bottom**, **Left**, **Right**, which chooses the part of the photo that stays visible when it is cropped.
 
@@ -210,6 +211,8 @@ No. They change your draft only, like any other change, until you publish.
 - **Shared** means the source file is under `src/components/` or `src/layouts/`. **Repeated** means the element sits inside a `{...}` expression (loop or conditional).
 - Style changes add or remove preset utility classes; presets come from the site's `.halley.json` or are discovered from its theme. Elements using `class:list`, spread attributes or a computed `class` cannot be restyled directly.
 - Internal links are written with the site's `url()` helper where the page uses it.
+- A photo uploaded through **Replace photo** is re-encoded to WebP (quality 84), auto-rotated from its EXIF data, stripped of metadata and capped at 2400px wide; SVG and GIF files are kept as they are.
+- Hovering the toolbar label shows `file:line` followed by the classifier's reason when there is one.
 - Uploaded photos are saved under `public/images/` (next to the photo being replaced, or `public/images/uploads`) and are never written over an existing file.
 - Every save is re-compiled and structurally checked before it is written; a failing check rejects the edit.
 - Direct editing requires Astro 5.x and a matching compiler major version.

@@ -53,7 +53,7 @@ export function renderHelpResult(
       'This describes the Halley app for you. Answer the user\'s question from it in your usual short, plain style; do not paste it. ' +
       'Text in **bold** is the exact wording on screen.' +
       (doc.images.length > 0
-        ? ' The screenshots after this text show the app with a sample website, so the user\'s own pages, titles and counts will differ; use them to describe where things are on screen.'
+        ? ' The screenshots after this text show the app with a sample website, so the user\'s own pages, titles and counts will differ; use them only to describe where things are on screen, and never mention their page names, draft titles or numbers as if they were the user\'s.'
         : '') +
       '\n\n' +
       doc.body,

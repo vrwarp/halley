@@ -97,7 +97,7 @@ Being in a menu and being findable in search are separate: a Public page need no
 
 ### Changing a page's visibility
 
-- **Desktop**: click the eye icon just left of the page name in the bar above the preview (tooltip **Visibility: … — click to change**; the eye has a line through it for Unlisted and Hidden). Or click the page name and choose **Change visibility** under **Current Page**.
+- **Desktop**: click the eye icon just left of the page name in the bar above the preview (tooltip **Visibility: … — click to change**). The eye is always there on every page except the home page: a plain eye means Public, an eye with a line through it means Unlisted or Hidden. Or click the page name and choose **Change visibility** under **Current Page**.
 - **Phone**: tap **…** (top right); under **Current Page** tap the button showing the current visibility.
 - A small panel headed **This page is currently …** (or unlisted / hidden) lists the three choices. Click one to apply it, or **Cancel**.
 - Or ask Halley in chat.
