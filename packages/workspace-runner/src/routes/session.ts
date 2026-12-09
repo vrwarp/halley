@@ -134,13 +134,27 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
           undefined,
           30_000,
         );
-        const changedFilesOut = await runLockedGit(REPO_ROOT, [
+        const changedStatusOut = await runLockedGit(REPO_ROOT, [
           'diff',
-          '--name-only',
+          '--name-status',
           oldHead,
           `origin/${targetBaseBranch}`,
         ]);
-        const changedList = changedFilesOut.stdout.split(/\r?\n/).filter(Boolean);
+        const changedList: string[] = [];
+        let deletedSourceFile = false;
+        const CLAIM_SOURCE_RE = /\.(?:astro|mdx?|tsx?|jsx?|mjs|cjs|css|scss|sass|less|vue|svelte)$/i;
+        const CLAIM_CONTENT_CONFIG_RE =
+          /^src\/content(?:\.config|\/config)\.(?:mjs|mts|cjs|cts|js|ts)$/i;
+        for (const rawLine of changedStatusOut.stdout.split(/\r?\n/)) {
+          if (!rawLine) continue;
+          const parts = rawLine.split('\t');
+          const status = parts[0] ?? '';
+          const paths = parts.slice(1).filter(Boolean);
+          changedList.push(...paths);
+          if ((status === 'D' || status.startsWith('R')) && paths[0] && CLAIM_SOURCE_RE.test(paths[0])) {
+            deletedSourceFile = true;
+          }
+        }
 
         const touchedDepFiles = changedList.some(
           (f) =>
@@ -149,7 +163,9 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
             f === 'pnpm-lock.yaml' ||
             f === '.npmrc',
         );
-        const changedConfig = changedList.some((f) => f.startsWith('astro.config.'));
+        const changedConfig =
+          deletedSourceFile ||
+          changedList.some((f) => f.startsWith('astro.config.') || CLAIM_CONTENT_CONFIG_RE.test(f));
         if (changedConfig) {
           needsAstroRestart = true;
           await astroManager.pause().catch((e) => ignore(e, 'runner: pause astro dev before config change'));

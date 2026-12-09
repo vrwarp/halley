@@ -1,9 +1,12 @@
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   compileFreshViteStyles,
+  createContentConfigInvalidator,
+  halleyDevEdit,
   inspectAstroElement,
   mutateAstroElement,
   PerFileMutex,
@@ -152,10 +155,12 @@ const items = ['A', 'B', 'C'];
 
     const absPage = path.resolve(tmp, 'src/pages/index.astro');
     const absCss = path.resolve(tmp, 'src/styles/global.css');
+    const scopedStyleId = `${absPage}?astro&type=style&index=0&lang.css`;
     const virtualCssId = '\0astro:styles.css';
     const wrappedVirtualId = '/@id/__x00__astro:styles.css';
 
-    const pageMod = { url: '/src/pages/index.astro' };
+    const pageMod = { url: absPage };
+    const scopedStyleMod = { url: scopedStyleId };
     const cssMod = { url: '/src/styles/global.css' };
     const cssInlineMod = { url: '/src/styles/global.css?inline' };
     const virtMod = { url: virtualCssId };
@@ -164,6 +169,8 @@ const items = ['A', 'B', 'C'];
     const loadedUrls: string[] = [];
 
     const idToModuleMap = new Map([
+      [absPage, pageMod],
+      [scopedStyleId, scopedStyleMod],
       [absCss, cssMod],
       ['/src/styles/global.css?inline', cssInlineMod],
       [virtualCssId, virtMod],
@@ -183,6 +190,9 @@ const items = ['A', 'B', 'C'];
         if (url === '/src/styles/global.css?inline') {
           return { default: '.text-right { text-align: right; }' };
         }
+        if (url === `${scopedStyleId.replace('?', '?inline&')}`) {
+          return { default: 'p[data-astro-cid-1] { color: gold; }' };
+        }
         if (url === `${virtualCssId}?inline`) {
           return { default: 'body { margin: 0; }' };
         }
@@ -192,6 +202,7 @@ const items = ['A', 'B', 'C'];
 
     const styles = await compileFreshViteStyles(fakeVite, tmp, 'src/pages/index.astro', [
       absCss,
+      scopedStyleId,
       wrappedVirtualId,
       '/etc/passwd', // non-CSS + unknown -> ignored
       '/src/styles/not-in-graph.css', // unknown module -> ignored
@@ -201,12 +212,217 @@ const items = ['A', 'B', 'C'];
     expect(invalidated.has(cssMod)).toBe(true);
     expect(invalidated.has(cssInlineMod)).toBe(true);
     expect(invalidated.has(virtMod)).toBe(true);
-    expect(loadedUrls).toEqual(['/src/styles/global.css?inline', `${virtualCssId}?inline`]);
+    // Owning .astro module is re-evaluated BEFORE its `?inline&astro&type=style...` virtual CSS module
+    expect(loadedUrls).toEqual([
+      '/src/styles/global.css?inline',
+      absPage,
+      scopedStyleId.replace('?', '?inline&'),
+      `${virtualCssId}?inline`,
+    ]);
     expect(styles).toEqual([
       { id: absCss, css: '.text-right { text-align: right; }' },
+      { id: scopedStyleId, css: 'p[data-astro-cid-1] { color: gold; }' },
       { id: wrappedVirtualId, css: 'body { margin: 0; }' },
     ]);
   });
+
+  it('createContentConfigInvalidator invalidates content.config.ts across moduleGraph + SSR environment when stat changes on a data-file event', async () => {
+    const tmp = await makeTempSite({
+      'src/content.config.ts': 'export const collections = {};\n',
+      'src/content/sermons/s1.json': '{"title":"V1"}\n',
+    });
+    const absConfig = path.resolve(tmp, 'src/content.config.ts');
+    const absJson = path.resolve(tmp, 'src/content/sermons/s1.json');
+
+    const legacyMod = { url: '/src/content.config.ts' };
+    const ssrMod = { url: '/src/content.config.ts' };
+    const queriedMod = { url: '/src/content.config.ts?t=1' };
+    const legacyInvalidated: unknown[] = [];
+    const ssrInvalidated: unknown[] = [];
+
+    const fakeVite: ViteServerLike = {
+      moduleGraph: {
+        idToModuleMap: new Map([
+          [absConfig, legacyMod],
+          [`${absConfig}?t=1`, queriedMod],
+        ]),
+        getModulesByFile: (f) => (f === absConfig ? new Set([legacyMod]) : undefined),
+        invalidateModule: (m) => legacyInvalidated.push(m),
+      },
+      environments: {
+        ssr: {
+          moduleGraph: {
+            idToModuleMap: new Map([[absConfig, ssrMod]]),
+            getModuleById: (id) => (id === absConfig ? ssrMod : undefined),
+            invalidateModule: (m) => ssrInvalidated.push(m),
+          },
+        },
+      },
+    };
+
+    const syncConfig = createContentConfigInvalidator(fakeVite, tmp);
+    // Unchanged content.config.ts on a data-file event -> 0 invalidations
+    expect(syncConfig(absJson)).toBe(0);
+    expect(legacyInvalidated).toHaveLength(0);
+    expect(ssrInvalidated).toHaveLength(0);
+
+    // Parallel write updates content.config.ts on disk, then Chokidar fires the JSON data-file event FIRST:
+    await fs.writeFile(
+      absConfig,
+      'export const collections = { sermons: { upcoming: true } };\n',
+      'utf8',
+    );
+    expect(syncConfig(absJson)).toBe(3);
+    expect(legacyInvalidated).toEqual([legacyMod, queriedMod]);
+    expect(ssrInvalidated).toEqual([ssrMod]);
+
+    // Subsequent data-file event without further content.config.ts edits -> 0 invalidations
+    expect(syncConfig(absJson)).toBe(0);
+  });
+
+  it('prevents Astro 5 ContentLayer digest poisoning when content.config.ts and a content JSON file are written in parallel during live astro dev', async () => {
+    const { dev } = await import('astro');
+    const port = await new Promise<number>((resolve, reject) => {
+      const srv = net.createServer();
+      srv.listen(0, '127.0.0.1', () => {
+        const addr = srv.address();
+        srv.close(() => (addr && typeof addr === 'object' ? resolve(addr.port) : reject(new Error('no port'))));
+      });
+    });
+
+    const pkgNm = path.resolve(import.meta.dirname, '../node_modules');
+    const tmp = await makeTempSite({
+      'package.json': JSON.stringify({ name: 'content-race-repro', type: 'module', private: true }, null, 2),
+      'astro.config.mjs': 'export default {};\n',
+      'src/content.config.ts': `import { defineCollection, z } from 'astro:content';
+import { glob } from 'astro/loaders';
+const sermons = defineCollection({
+  loader: glob({ pattern: '*.json', base: './src/content/sermons' }),
+  schema: z.object({
+    title: z.string(),
+    episodes: z.array(z.object({
+      title: z.string(),
+      youtubeId: z.string().optional(),
+    })),
+  }),
+});
+export const collections = { sermons };
+`,
+      'src/content/sermons/kingdom-come-matthew.json': JSON.stringify(
+        {
+          title: 'Kingdom Come',
+          episodes: [{ title: 'Kingdom Hope' }],
+        },
+        null,
+        2,
+      ),
+      'src/pages/sermons/[slug].astro': `---
+import { getCollection, getEntry } from 'astro:content';
+export async function getStaticPaths() {
+  const all = await getCollection('sermons');
+  return all.map((s) => ({ params: { slug: s.id } }));
+}
+const entry = await getEntry('sermons', Astro.params.slug!);
+---
+<html><body>
+{entry?.data.episodes.map((ep) => (
+  <div data-ep={ep.title}>{ep.youtubeId ? 'VIDEO' : 'TEXT-ONLY'}</div>
+))}
+</body></html>
+`,
+    });
+    await fs.symlink(pkgNm, path.join(tmp, 'node_modules'), 'dir');
+
+    const devServer = await dev({
+      root: tmp,
+      logLevel: 'silent',
+      server: { port, host: '127.0.0.1' },
+      integrations: [
+        halleyDevEdit({
+          repoRoot: tmp,
+          previewBase: '/',
+          originalBase: '/',
+          enableLocalEndpoints: false,
+        }),
+      ],
+    });
+
+    try {
+      const url = `http://127.0.0.1:${port}/sermons/kingdom-come-matthew`;
+      const res1 = await fetch(url);
+      expect(res1.status).toBe(200);
+      expect(await res1.text()).toContain('TEXT-ONLY');
+
+      // Reproduce Turn 2 Round 4: parallel write to content JSON + content.config.ts + [slug].astro
+      await Promise.all([
+        fs.writeFile(
+          path.join(tmp, 'src/content/sermons/kingdom-come-matthew.json'),
+          JSON.stringify(
+            {
+              title: 'Kingdom Come',
+              episodes: [{ title: 'Kingdom Hope', upcoming: true }],
+            },
+            null,
+            2,
+          ),
+          'utf8',
+        ),
+        fs.writeFile(
+          path.join(tmp, 'src/content.config.ts'),
+          `import { defineCollection, z } from 'astro:content';
+import { glob } from 'astro/loaders';
+const sermons = defineCollection({
+  loader: glob({ pattern: '*.json', base: './src/content/sermons' }),
+  schema: z.object({
+    title: z.string(),
+    episodes: z.array(z.object({
+      title: z.string(),
+      youtubeId: z.string().optional(),
+      upcoming: z.boolean().optional(),
+    })),
+  }),
+});
+export const collections = { sermons };
+`,
+          'utf8',
+        ),
+        fs.writeFile(
+          path.join(tmp, 'src/pages/sermons/[slug].astro'),
+          `---
+import { getCollection, getEntry } from 'astro:content';
+export async function getStaticPaths() {
+  const all = await getCollection('sermons');
+  return all.map((s) => ({ params: { slug: s.id } }));
+}
+const entry = await getEntry('sermons', Astro.params.slug!);
+---
+<html><body>
+{entry?.data.episodes.map((ep) => (
+  <div data-ep={ep.title}>{(ep.youtubeId || ep.upcoming) ? 'UPCOMING-CARD' : 'TEXT-ONLY'}</div>
+))}
+</body></html>
+`,
+          'utf8',
+        ),
+      ]);
+
+      // Poll up to 4s (covering Astro's 500ms MutableDataStore debounce + Chokidar reload)
+      let renderedHtml = '';
+      const deadline = Date.now() + 4_000;
+      while (Date.now() < deadline) {
+        const res2 = await fetch(url);
+        renderedHtml = await res2.text();
+        if (renderedHtml.includes('UPCOMING-CARD')) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+
+      expect(renderedHtml).toContain('UPCOMING-CARD');
+      const dataStoreRaw = await fs.readFile(path.join(tmp, '.astro/data-store.json'), 'utf8');
+      expect(dataStoreRaw).toContain('"upcoming"');
+    } finally {
+      await devServer.stop();
+    }
+  }, 20_000);
 
   it('client-bridge script parses cleanly as JS and includes multi-instance, sourceMap clone, /__editor/styles, and inspect-cache/prefetch support', () => {
     const script = buildClientBridgeScript('/p/sess-1/thecrossing.website');
