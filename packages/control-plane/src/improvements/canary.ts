@@ -77,6 +77,8 @@ export class CanaryControl {
       buildId: state?.running ?? null,
       frozenReason: frozen?.reason ?? null,
       since: state?.since ?? null,
+      // Written by the orchestrator when a move drill fails (see `onDrillResult`)
+      ...(this.deps.store.getFlag('drill_failed_build') && this.deps.store.getFlag('invitations_held') ? { invitationsHeld: true } : {}),
     };
   }
 

@@ -138,6 +138,14 @@ describe('who gets the improvements area', () => {
 });
 
 describe('improvements area', () => {
+  it('overview: says when invitations are held back after a failed test move', () => {
+    server = serveApi(routes);
+    show('/?view=improvements', {
+      status: statusOf({ role: 'admin', canary: { state: 'ok', buildId: 'b1', frozenReason: null, since: null, invitationsHeld: true } }),
+    });
+    expect(screen.getByTestId('invitations-held').textContent).toContain('nobody is invited to try new changes for now');
+  });
+
   it('overview: says what the developer is doing and pauses it', async () => {
     server = serveApi({ ...routes, 'POST /api/improvements/pause': { body: { developerPaused: true, pausedUntil: null } } });
     const refreshStatus = vi.fn(async () => {});
@@ -176,6 +184,8 @@ describe('improvements area', () => {
     server = serveApi({ ...routes, 'POST /api/improvements/changes/c1/rework': { body: { change: changeOf({ state: 'reworking' }) } } });
     show('/?view=improvements&section=changes', { status: statusOf({ role: 'editor' }) });
     const card = await screen.findByTestId('change-12');
+    // The admin area asks for every change, not only the ones on the improved version
+    expect(server.calls.find((c) => c.path === '/api/improvements/changes')!.query).toBe('scope=all');
     expect(within(card).getByRole('link', { name: /Pull request #41/ }).getAttribute('href')).toBe(reviewItem.prUrl);
     const details = await within(card).findByTestId('technical-details');
     expect((details as HTMLDetailsElement).open).toBe(false);
@@ -192,6 +202,33 @@ describe('improvements area', () => {
     });
     expect(server.calls.find((c) => c.path.endsWith('/rework'))!.body).toEqual({ note: 'Make the button smaller.' });
     expect(screen.getByTestId('change-12').textContent).toContain('Being reworked');
+  });
+
+  it('changes: ones that are not on the improved version are listed in plain words, without switches', async () => {
+    server = serveApi({
+      ...routes,
+      'GET /api/improvements/changes': {
+        body: {
+          changes: [
+            changeOf({ id: 'c2', reportNumber: 13, state: 'blocked', stateLabel: 'Waiting for the maintainer', liveAt: null }),
+            changeOf({ id: 'c3', reportNumber: 14, state: 'withdrawn', stateLabel: 'Taken back for now' }),
+            changeOf({ id: 'c4', reportNumber: 15, state: 'building', stateLabel: 'Being built', liveAt: null }),
+          ],
+        },
+      },
+    });
+    show('/?view=improvements&section=changes', { status: statusOf({ role: 'editor' }) });
+    const blocked = await screen.findByTestId('change-13');
+    expect(blocked.textContent).toContain('Waiting for the maintainer');
+    expect(blocked.textContent).not.toContain('Trial, may change');
+    expect(within(blocked).queryByRole('button', { name: /Turn off/ })).toBeNull();
+    expect(within(blocked).queryByRole('button', { name: 'Ask for rework' })).toBeNull();
+    const takenBack = screen.getByTestId('change-14');
+    expect(takenBack.textContent).toContain('Taken back off');
+    expect(takenBack.textContent).not.toContain('Trial, may change');
+    const beingMade = screen.getByTestId('change-15');
+    expect(beingMade.textContent).toContain('Being prepared');
+    expect(within(beingMade).getByRole('button', { name: /Turn off/ })).toBeTruthy();
   });
 
   it('changes: an admin can offer a change upstream when a main repository is set up', async () => {

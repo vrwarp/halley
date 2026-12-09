@@ -25,7 +25,12 @@ export interface ReportAttachment {
   label: string;
   /** `draft`: session id. `email`: inbound email id. `screen_capture`: upload id. */
   ref: string;
+  /** An image only: a capture of the screen, or a picture the reporter chose from their files. */
+  source?: 'capture' | 'file';
 }
+
+/** Labels of an image attachment, by where it came from. */
+export const IMAGE_ATTACHMENT_LABEL = { capture: 'Screen capture', file: 'Picture chosen by the reporter' } as const;
 
 export interface ReportRecord {
   id: string;
@@ -138,6 +143,25 @@ export interface JobPayload {
   repair?: { reason: 'checks' | 'reviewer' | 'maintainer' | 'conflict'; detail: string };
   /** Why a rebuild was asked for (logging only). */
   why?: string;
+  /** A rebuild that tests one change of a refused build on top of what is known to run. */
+  bisect?: BisectPlan;
+}
+
+/**
+ * Finding the change that made the improved version refuse a build that held several new ones:
+ * each candidate is built on top of everything that is known to run, one at a time. A candidate
+ * whose build is kept goes live; one whose build is refused is the cause and goes back to the
+ * developer. Candidates not yet tried are held out of every other build meanwhile.
+ */
+export interface BisectPlan {
+  /** The build the improved version refused. */
+  rejectedBuildId: string;
+  /** Change ids to try, in the order they were made. */
+  candidates: string[];
+  /** The candidate this job's build adds. */
+  index: number;
+  /** Candidates already found to be a cause. */
+  culprits: string[];
 }
 
 export interface JobRecord {

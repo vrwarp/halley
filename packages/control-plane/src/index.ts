@@ -156,6 +156,8 @@ export function createControlPlane(
         ? driver.isSessionAstroReady(s.id)
         : Boolean(s.astro_url && s.status === 'running'),
       bootProgress: driver.getBootProgress?.(s.id) ?? null,
+      // An improved draft whose workspace did not start because the improved version is down
+      ...(routingDriver?.canContinueOnNormal(s.id) ? { canContinueOnNormal: true } : {}),
     };
   };
 

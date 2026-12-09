@@ -199,6 +199,89 @@ describe('keeping the status fresh', () => {
   });
 });
 
+describe('a status this page cannot read', () => {
+  const editor = { ...user, id: 'u2', role: 'editor' } as UserDto;
+  const show = (who: UserDto) =>
+    render(
+      <ImprovementsProvider user={who} uiSide="normal" onFullPageLoad={vi.fn()}>
+        <AccountMenu user={who} spend={spend} onOpenAdmin={() => {}} onLogout={() => {}} />
+        <Probe />
+      </ImprovementsProvider>,
+    );
+  const unreadable = { body: { level: 'full', somethingNew: true } };
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('tells an editor in a small note instead of hiding everything silently', async () => {
+    server = serveApi({ 'GET /api/improvements/status': unreadable });
+    show(editor);
+    await flush();
+    const note = screen.getByTestId('improvements-status-error');
+    expect(note.textContent).toContain('Reports and improvements could not be loaded');
+    expect(note.textContent).toContain('Reloading the page may help');
+    expect(screen.getByTestId('probe').textContent).toBe('off');
+    fireEvent.click(within(note).getByRole('button', { name: 'Hide' }));
+    expect(screen.queryByTestId('improvements-status-error')).toBeNull();
+  });
+
+  it('does not bother a contributor with it', async () => {
+    server = serveApi({ 'GET /api/improvements/status': unreadable });
+    show(user);
+    await flush();
+    expect(screen.queryByTestId('improvements-status-error')).toBeNull();
+  });
+
+  it('keeps the last status that could be read, in this tab and after a reload, without stale invitations', async () => {
+    const good = statusOf({
+      role: 'contributor',
+      side: 'improved',
+      unseenChanges: 2,
+      invitation: { id: 'i1', reportId: 'r1', reportNumber: 1, reportTitle: 'T', changeId: 'c1', summary: 'S', createdAt: '2026-12-01T00:00:00.000Z' },
+    });
+    server = serveApi({ 'GET /api/improvements/status': { body: good } });
+    show(user);
+    await flush();
+    expect(screen.getByTestId('probe').textContent).toBe('full/contributor');
+    // The next answer cannot be read: what is on screen stays
+    server.set('GET /api/improvements/status', unreadable);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(screen.getByTestId('probe').textContent).toBe('full/contributor');
+
+    // A reload (a new provider) with the same unreadable answer still has the menu entries
+    cleanup();
+    show(user);
+    await flush();
+    expect(screen.getByTestId('probe').textContent).toBe('full/contributor');
+    openMenu();
+    expect(items().join('|')).toContain('My reports');
+    expect(screen.queryByTestId('improvement-invitation')).toBeNull();
+    expect(screen.queryByTestId('improvements-status-error')).toBeNull();
+  });
+
+  it('forgets the remembered status once the feature is switched off', async () => {
+    server = serveApi({ 'GET /api/improvements/status': { body: statusOf({ role: 'contributor' }) } });
+    show(user);
+    await flush();
+    cleanup();
+    server.restore();
+    server = serveApi({}); // 404: off
+    show(user);
+    await flush();
+    expect(screen.getByTestId('probe').textContent).toBe('off');
+    cleanup();
+    server.restore();
+    server = serveApi({ 'GET /api/improvements/status': unreadable });
+    show(user);
+    await flush();
+    expect(screen.getByTestId('probe').textContent).toBe('off');
+  });
+});
+
 describe('after a draft came back to the normal version', () => {
   beforeEach(() => {
     server = serveApi({});
@@ -216,5 +299,24 @@ describe('after a draft came back to the normal version', () => {
     expect(screen.getByTestId('handoff-source-note').textContent).toContain('pieced together');
     expect(screen.getByTestId('handoff-source-note').textContent).toContain('may be imprecise');
     expect(screen.getByTestId('handoff-notice').textContent).toContain('cannot be shown here');
+    expect(screen.queryByTestId('handoff-summary')).toBeNull();
+  });
+  it('shows the summary itself, open, when the earlier conversation could not be read', () => {
+    render(
+      <HandoffNotice
+        handoff={{ reason: 'canary_down', source: 'git', summary: 'Saved steps, newest first:\n- Update page /harvest-supper' }}
+        hasEarlierThread={false}
+      />,
+    );
+    const summary = screen.getByTestId('handoff-summary') as HTMLDetailsElement;
+    expect(summary.open).toBe(true);
+    expect(summary.textContent).toContain('What the assistant was told');
+    expect(summary.textContent).toContain('- Update page /harvest-supper');
+    expect(screen.getByTestId('handoff-notice').textContent).toContain('the summary is below');
+    expect(screen.getByTestId('handoff-source-note').textContent).toContain('written from the saved changes');
+  });
+  it('keeps the summary folded away when the earlier conversation is shown above', () => {
+    render(<HandoffNotice handoff={{ reason: 'move', source: 'capture', summary: 'Recent conversation from the earlier thread:\nUser: hello' }} hasEarlierThread />);
+    expect((screen.getByTestId('handoff-summary') as HTMLDetailsElement).open).toBe(false);
   });
 });

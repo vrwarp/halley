@@ -11,12 +11,12 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function control() {
+async function control(flags: Record<string, string> = {}) {
   const buildsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-canary-control-'));
   cleanups.push(() => fs.rm(buildsDir, { recursive: true, force: true }));
   const canary = new CanaryControl({
     buildsDir,
-    store: { getFrozen: () => null } as unknown as ImprovementsStore,
+    store: { getFrozen: () => null, getFlag: (name: string) => flags[name] ?? null } as unknown as ImprovementsStore,
     reachability: null,
     canaryDriver: null,
     randomUUID: () => 'nonce-1',
@@ -52,5 +52,16 @@ describe('CanaryControl.buildState', () => {
     const { canary, buildsDir } = await control();
     await fs.writeFile(path.join(buildsDir, 'canary-state.json'), '{ not json');
     expect(await canary.buildState('b1')).toBe('pending');
+  });
+});
+
+describe('CanaryControl.status', () => {
+  it('says when invitations are held back after a failed test move', async () => {
+    const plain = await control();
+    await plain.write({ running: 'b1', lastGood: 'b1', failed: [], phase: 'healthy' });
+    expect(await plain.canary.status()).toEqual({ state: 'ok', buildId: 'b1', frozenReason: null, since: '2026-12-01T00:00:00Z' });
+    const held = await control({ drill_failed_build: 'b1', invitations_held: '["c1"]' });
+    await held.write({ running: 'b1', lastGood: 'b1', failed: [], phase: 'healthy' });
+    expect(await held.canary.status()).toMatchObject({ state: 'ok', invitationsHeld: true });
   });
 });

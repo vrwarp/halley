@@ -79,6 +79,27 @@ function header(
   return lines;
 }
 
+/** First lines of the parts of a note that say what happened in the earlier conversation. */
+const SUMMARY_MARKERS = [
+  'Recent conversation from the earlier thread:',
+  'Nothing had been said in the earlier thread yet.',
+  'Reconstructed summary of the earlier conversation:',
+  'Saved steps, newest first:',
+  'Files that differ from the live site:',
+  'Uploads mentioned earlier:',
+];
+
+/**
+ * The part of a handoff note a person can read as "what was said and done before": everything
+ * from the first summary paragraph on, without the note's opening lines (those are instructions
+ * for the assistant and name a commit). Empty when the note holds nothing but its opening.
+ */
+export function handoffSummaryOf(note: string): string {
+  const lines = note.split('\n');
+  const start = lines.findIndex((line) => SUMMARY_MARKERS.some((m) => line.startsWith(m)));
+  return start < 0 ? '' : lines.slice(start).join('\n').trim();
+}
+
 /**
  * Writes the handoff note from the first source that works. Never throws: the last source needs
  * nothing but the draft's row.

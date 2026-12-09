@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   CANARY_CONTROL_FILE,
   ImprovementChangeListSchema,
+  ImprovementInboundEmailListSchema,
   ImprovementReviewSchema,
   ImprovementSettingsSchema,
   ImprovementSpendSchema,
@@ -285,6 +286,58 @@ describe('improvements routes: who may do what (full)', () => {
     expect((await forDeveloper(loose.uploadId)).status).toBe(404);
   });
 
+  it('a picture the reporter chose from their files is kept as that, and the developer is told', async () => {
+    const t = await setup('full');
+    const res = await t.app.request('/api/improvements/uploads', { method: 'POST', headers: { Cookie: t.carl, 'Content-Type': 'image/png' }, body: new Uint8Array(PNG) });
+    const { uploadId } = (await res.json()) as { uploadId: string };
+    expect((await t.call(t.carl, 'POST', '/reports', { kind: 'bug', title: 'A title', body: 'x', screenCaptureId: uploadId, screenCaptureSource: 'photo' })).status).toBe(400);
+    const report = await t.file(t.carl, { screenCaptureId: uploadId, screenCaptureSource: 'file' });
+    expect(report.body).toBe('It just sits there.');
+    expect(report.attachments).toEqual([expect.objectContaining({ kind: 'screen_capture', source: 'file', label: 'Picture chosen by the reporter' })]);
+    await t.emit({ type: 'triage_result', outcome: 'ready', message: 'I can fix this.' });
+    await t.done();
+    const work = t.developer.last();
+    expect(work.type).toBe('work');
+    expect(work.attachments).toEqual([{ id: uploadId, kind: 'screen_capture', mimeType: 'image/png' }]);
+    expect(work.thread?.[0]).toMatchObject({ author: 'system', body: expect.stringContaining('chosen by the reporter from their own files') });
+
+    // A capture taken by Halley says so, and the developer gets no such line
+    const t2 = await setup('full');
+    const res2 = await t2.app.request('/api/improvements/uploads', { method: 'POST', headers: { Cookie: t2.carl, 'Content-Type': 'image/png' }, body: new Uint8Array(PNG) });
+    const captured = await t2.file(t2.carl, { screenCaptureId: ((await res2.json()) as { uploadId: string }).uploadId });
+    expect(captured.attachments).toEqual([expect.objectContaining({ source: 'capture', label: 'Screen capture' })]);
+    await t2.emit({ type: 'triage_result', outcome: 'ready', message: 'I can fix this.' });
+    await t2.done();
+    expect(JSON.stringify(t2.developer.last().thread)).not.toContain('from their own files');
+  });
+
+  it('editors get a short list of received emails to attach one to a report for someone else', async () => {
+    for (const level of ['reports', 'full'] as const) {
+      const t = await setup(level);
+      const insert = (id: string, from: string, name: string, subject: string, at: string, purged: string | null = null) =>
+        t.cp.db
+          .prepared(
+            'INSERT INTO inbound_emails (id, from_address, from_name, subject, received_at, content_purged_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .run(id, from, name, subject, at, purged, at, at);
+      insert('mail-1', 'ruth@church.example', 'Pastor Ruth', 'Re: Sunday page', '2026-12-01T09:00:00.000Z');
+      insert('mail-2', 'someone@example.org', '', 'Older', '2026-11-01T09:00:00.000Z');
+      insert('mail-3', 'gone@example.org', 'Gone', 'Removed', '2026-12-02T09:00:00.000Z', '2026-12-03T09:00:00.000Z');
+      expect((await t.call(t.carl, 'GET', '/inbound-emails')).status).toBe(403);
+      expect((await t.call('', 'GET', '/inbound-emails')).status).toBe(401);
+      const list = ImprovementInboundEmailListSchema.parse(await (await t.call(t.editor, 'GET', '/inbound-emails')).json());
+      // Newest first, the sender's name when there is one, nothing of an email whose content was removed
+      expect(list.emails).toEqual([
+        { id: 'mail-1', from: 'Pastor Ruth', subject: 'Re: Sunday page', receivedAt: '2026-12-01T09:00:00.000Z' },
+        { id: 'mail-2', from: 'someone@example.org', subject: 'Older', receivedAt: '2026-11-01T09:00:00.000Z' },
+      ]);
+      // The editor files for the sender with the email attached; a contributor cannot
+      const filed = await t.file(t.editor, { onBehalfOf: 'Pastor Ruth', inboundEmailId: 'mail-1' });
+      expect(filed.attachments).toEqual([expect.objectContaining({ kind: 'email', label: 'Re: Sunday page', ref: 'mail-1' })]);
+      expect((await t.call(t.carl, 'POST', '/reports', { kind: 'bug', title: 'A title', body: 'x', inboundEmailId: 'mail-1' })).status).toBe(403);
+    }
+  });
+
   it('the developer events endpoint takes only the developer, and only events of known jobs', async () => {
     const t = await setup('full');
     await t.file(t.carl);
@@ -314,6 +367,36 @@ describe('improvements routes: who may do what (full)', () => {
     const res = await t.app.request(url, { headers: { Authorization: `Bearer ${t.developerToken}` } });
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('refs/heads/main');
+  });
+
+  it('lists every change for editors and admins, and only what is on the improved version for everyone else', async () => {
+    const t = await setup('full');
+    const report = await t.file(t.carl);
+    await t.makeLive(report.id);
+    // Every change, also the ones that are not on the improved version: editors and admins only
+    expect((await t.call(t.dora, 'GET', '/changes?scope=all')).status).toBe(403);
+    const second = await t.file(t.dora, { title: 'The list jumps when I scroll' });
+    await t.done(); // the checks of the first change, which the developer was on
+    await t.emit({ type: 'triage_result', outcome: 'ready', message: 'I can fix this.' });
+    await t.done();
+    await t.emit({
+      type: 'change_built',
+      branch: 'halley-fix/2',
+      headSha: 'b'.repeat(40),
+      summary: 'Keep the list still.',
+      files: [{ path: 'packages/control-plane/src/x.ts', status: 'M' }],
+      slowLane: false,
+      blocked: { rule: 'control_plane', paths: ['packages/control-plane/src/x.ts'] },
+    });
+    await t.done();
+    const everything = ImprovementChangeListSchema.parse(await (await t.call(t.editor, 'GET', '/changes?scope=all')).json());
+    expect(everything.changes.map((c) => [c.reportNumber, c.state])).toEqual([
+      [second.number, 'blocked'],
+      [1, 'checking'],
+    ]);
+    // The ordinary list is unchanged by it, for an editor too
+    expect(ImprovementChangeListSchema.parse(await (await t.call(t.editor, 'GET', '/changes')).json()).changes.map((c) => c.reportNumber)).toEqual([1]);
+    expect(ImprovementChangeListSchema.parse(await (await t.call(t.dora, 'GET', '/changes')).json()).changes.map((c) => c.reportNumber)).toEqual([1]);
   });
 
   it('from a report to a live change: invitation, the changes list, turning it off and on, rework', async () => {

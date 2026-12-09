@@ -10,6 +10,7 @@ import {
   IMPROVEMENTS_API_BASE,
   ImprovementAuditListSchema,
   ImprovementChangeListSchema,
+  ImprovementInboundEmailListSchema,
   ImprovementPauseSchema,
   ImprovementReportListSchema,
   ImprovementReviewSchema,
@@ -25,6 +26,7 @@ import {
   type FileReportRequest,
   type ImprovementAuditRow,
   type ImprovementChange,
+  type ImprovementInboundEmail,
   type ImprovementPause,
   type ImprovementReport,
   type ImprovementReportDetail,
@@ -49,15 +51,19 @@ export class ImprovementsApiError extends Error {
   readonly status: number;
   /** Set on a `503` for an improved draft: its page is safe and can be continued on normal. */
   readonly canContinueOnNormal: boolean;
-  constructor(message: string, status: number, canContinueOnNormal = false) {
+  /** The server answered, but not in a shape this version of the screens understands. */
+  readonly unreadable: boolean;
+  constructor(message: string, status: number, canContinueOnNormal = false, unreadable = false) {
     super(message);
     this.name = 'ImprovementsApiError';
     this.status = status;
     this.canContinueOnNormal = canContinueOnNormal;
+    this.unreadable = unreadable;
   }
 }
 
 const GENERIC = 'Something went wrong. Please try again.';
+export const UNREADABLE = 'Halley answered in a way this screen does not understand. Reloading the page may help.';
 const UNREACHABLE = 'Halley could not be reached. Please check your connection and try again.';
 
 async function call<T = unknown>(url: string, schema: Schema<T> | null, init?: RequestInit): Promise<T> {
@@ -87,7 +93,7 @@ async function call<T = unknown>(url: string, schema: Schema<T> | null, init?: R
   const parsed = schema.safeParse(data);
   if (!parsed.success) {
     console.warn(`[halley] unexpected answer from ${url}`, parsed.error.issues);
-    throw new ImprovementsApiError('Halley answered in a way this screen does not understand. Reloading the page may help.', res.status);
+    throw new ImprovementsApiError(UNREADABLE, res.status, false, true);
   }
   return parsed.data;
 }
@@ -135,10 +141,16 @@ export const improvementsApi = {
   closeReport: async (reportId: string): Promise<ImprovementReportDetail> =>
     (await call(`${base}/reports/${id(reportId)}/close`, ReportResponseSchema, json('POST'))).report,
 
+  /** Editors and admins: the newest emails Halley received, to attach one to a report for someone else. */
+  listInboundEmails: async (): Promise<ImprovementInboundEmail[]> =>
+    (await call(`${base}/inbound-emails`, ImprovementInboundEmailListSchema)).emails,
+
   answerLinkInfo: (token: string): Promise<AnswerLinkInfo> => call(`${base}/answer/${id(token)}`, AnswerLinkInfoSchema),
   answerByLink: (token: string, body: string) => call(`${base}/answer/${id(token)}`, null, json('POST', { body })),
 
-  listChanges: async (): Promise<ImprovementChange[]> => (await call(`${base}/changes`, ImprovementChangeListSchema)).changes,
+  /** `live`: what is or was on the improved version. `all` (editors, admins): every change there is. */
+  listChanges: async (scope: 'live' | 'all' = 'live'): Promise<ImprovementChange[]> =>
+    (await call(`${base}/changes${scope === 'all' ? '?scope=all' : ''}`, ImprovementChangeListSchema)).changes,
   markChangesSeen: () => call(`${base}/changes/seen`, null, json('POST')),
   turnChangeOff: async (changeId: string): Promise<ImprovementChange> =>
     (await call(`${base}/changes/${id(changeId)}/off`, ChangeResponseSchema, json('POST'))).change,

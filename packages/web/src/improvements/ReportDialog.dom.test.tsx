@@ -3,8 +3,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { detailOf, serveApi } from './test-helpers.js';
 
-vi.mock('../api.js', () => ({ api: { emailLog: vi.fn(async () => ({ emails: [] })) } }));
-
 const { ReportDialog } = await import('./ReportDialog.js');
 
 let server: ReturnType<typeof serveApi>;
@@ -98,10 +96,15 @@ describe('report dialog', () => {
     const upload = server.calls.find((c) => c.path === '/api/improvements/uploads')!;
     expect(upload.method).toBe('POST');
     expect(upload.contentType).toBe('image/png');
-    const filed = server.calls.find((c) => c.path === '/api/improvements/reports')!.body as { screenCaptureId?: string; body: string };
+    const filed = server.calls.find((c) => c.path === '/api/improvements/reports')!.body as {
+      screenCaptureId?: string;
+      screenCaptureSource?: string;
+      body: string;
+    };
     expect(filed.screenCaptureId).toBe('up-1');
-    // A picture from the person's files is said to be that
-    expect(filed.body).toContain('chosen by the reporter from their own files');
+    // A picture from the person's files is said to be that, as data and not as words added to their text
+    expect(filed.screenCaptureSource).toBe('file');
+    expect(filed.body).toBe('It stays grey.');
   });
 
   it('with the box unticked nothing is uploaded and the report carries no picture', async () => {
@@ -144,5 +147,25 @@ describe('report dialog', () => {
     await send();
     const filed = server.calls.find((c) => c.path === '/api/improvements/reports')!.body as Record<string, unknown>;
     expect(filed.onBehalfOf).toBe('Mrs Chen');
+  });
+
+  it('lets an editor pick the email a request came in with', async () => {
+    server.set('GET /api/improvements/inbound-emails', {
+      body: { emails: [{ id: 'mail-7', from: 'Pastor Ruth', subject: 'Re: Sunday page', receivedAt: '2026-12-01T09:00:00.000Z' }] },
+    });
+    open('editor');
+    fill();
+    const pick = (await screen.findByLabelText(/The email it came in with/)) as HTMLSelectElement;
+    expect(pick.textContent).toContain('Pastor Ruth: Re: Sunday page');
+    fireEvent.change(pick, { target: { value: 'mail-7' } });
+    await send();
+    const filed = server.calls.find((c) => c.path === '/api/improvements/reports')!.body as Record<string, unknown>;
+    expect(filed.inboundEmailId).toBe('mail-7');
+  });
+
+  it('does not ask for the emails for someone who cannot file for others', async () => {
+    open('contributor');
+    await act(async () => {});
+    expect(server.calls.some((c) => c.path === '/api/improvements/inbound-emails')).toBe(false);
   });
 });

@@ -41,6 +41,7 @@ import {
   TERMINAL_REPORT_STATUSES,
   VISIBLE_CHANGE_STATES,
   parseJson,
+  type BisectPlan,
   type BlockedInfo,
   type ChangeRecord,
   type ChecksOutcome,
@@ -72,6 +73,7 @@ export const TEXT = {
   released: 'The maintainer accepted this change. It becomes part of normal Halley with the next update.',
   gaveUp: 'We could not finish this. The admin has been told and the report stays open.',
   reworking: 'This change is being reworked. It stays on the improved version meanwhile.',
+  notYet: 'The improved version did not keep running with this change, so it is not on yet. The developer is correcting it.',
 } as const;
 
 export const MAX_REPAIR_ATTEMPTS = 2;
@@ -279,10 +281,14 @@ export class ImprovementsOrchestrator {
   // ---------------------------------------------------------------------------------------------
 
   /** Every enabled outstanding change, in the order they were made. */
-  enabledBranches(): EnabledBranch[] {
+  enabledBranches(alsoChangeId?: string): EnabledBranch[] {
     const out: EnabledBranch[] = [];
+    const held = this.heldChanges();
     for (const c of this.store.listChanges()) {
       if (!c.branch || !c.head_sha || c.disabled_at) continue;
+      // Held out: a change the improved version did not keep running with, until it is corrected,
+      // or one of several new changes that are being tried one at a time (see `BisectPlan`)
+      if (held.has(c.id) && c.id !== alsoChangeId) continue;
       const outstanding = OUTSTANDING_CHANGE_STATES.includes(c.state) || (c.state === 'released' && !c.in_deployed);
       if (!outstanding) continue;
       // Slow lane: only a commit whose checks and review passed is in anyone's build. A newer
@@ -293,6 +299,45 @@ export class ImprovementsOrchestrator {
       out.push({ changeId: c.id, branch: c.branch, sha, ...(report ? { reportNumber: report.number } : {}) });
     }
     return out;
+  }
+
+  // ---- changes held out of builds, and invitations held back ----
+
+  /** Changes that no build may contain right now (see `enabledBranches`). */
+  heldChanges(): Set<string> {
+    return new Set(parseJson<string[]>(this.store.getFlag('held_changes'), []));
+  }
+
+  private setHeld(changeId: string, held: boolean): void {
+    const now = this.heldChanges();
+    if (held === now.has(changeId)) return;
+    if (held) now.add(changeId);
+    else now.delete(changeId);
+    this.store.setFlag('held_changes', now.size > 0 ? JSON.stringify([...now]) : null);
+  }
+
+  /** Changes that are live but whose people were not invited yet: the move drill has not passed. */
+  private uninvited(): string[] {
+    return parseJson<string[]>(this.store.getFlag('invitations_held'), []);
+  }
+
+  private setUninvited(ids: string[]): void {
+    this.store.setFlag('invitations_held', ids.length > 0 ? JSON.stringify([...new Set(ids)]) : null);
+  }
+
+  /** True while invitations wait for a move drill that passes (shown to admins). */
+  invitationsHeld(): boolean {
+    return this.store.getFlag('drill_failed_build') !== null && this.uninvited().length > 0;
+  }
+
+  /** "This is live, come and try it": the thread, the invitation inside Halley and the email. */
+  private announceLive(changeId: string): void {
+    const change = this.store.getChange(changeId);
+    const report = change ? this.store.getReport(change.report_id) : null;
+    if (!change || !report || !change.live_at || !VISIBLE_CHANGE_STATES.includes(change.state) || change.state === 'released') return;
+    this.system(report.id, TEXT.live);
+    for (const email of this.store.audienceOf(report)) this.store.invite(email, report.id, change.id);
+    this.background('ready email', () => this.deps.emails.readyToTry(report));
   }
 
   private openItems(exceptReportId: string): DeveloperOpenItem[] {
@@ -316,7 +361,8 @@ export class ImprovementsOrchestrator {
     const base = {
       id: job.id,
       type: job.type,
-      enabledBranches: this.enabledBranches(),
+      // A rebuild that tries one change of a refused build adds exactly that change to what runs
+      enabledBranches: this.enabledBranches(job.type === 'rebuild' ? payload.bisect?.candidates[payload.bisect.index] : undefined),
       ...(this.deps.config.deployedCommit ? { deployedCommit: this.deps.config.deployedCommit } : {}),
     };
     if (job.type === 'rebuild') return base;
@@ -324,7 +370,7 @@ export class ImprovementsOrchestrator {
     if (!report) return null;
     const change = job.type === 'triage' ? null : this.store.ensureChange(report.id);
     if ((job.type === 'repair' || job.type === 'checks') && !change?.branch) return null;
-    const attachments = parseJson<Array<{ kind: string; label: string; ref: string }>>(report.attachments_json, []);
+    const attachments = parseJson<Array<{ kind: string; label: string; ref: string; source?: string }>>(report.attachments_json, []);
     const thread = this.store.listMessages(report.id).map((m) => ({ author: m.author, kind: m.kind, body: m.body, createdAt: m.created_at }));
     // Screen captures go to the developer that changes the code (it fetches them with its token
     // and shows them to its model); triage and the checks do not need them
@@ -336,6 +382,15 @@ export class ImprovementsOrchestrator {
         if (upload && upload.report_id === report.id && mime.success && captures.length < 4) {
           captures.push({ id: upload.id, kind: 'screen_capture', mimeType: mime.data });
         }
+      }
+      if (captures.length > 0 && attachments.some((a) => a.kind === 'screen_capture' && a.source === 'file')) {
+        // The developer's model must not read a photo or an older picture as "the screen right now"
+        thread.unshift({
+          author: 'system',
+          kind: 'status',
+          body: 'The attached picture was chosen by the reporter from their own files. It is not a capture of the screen taken by Halley.',
+          createdAt: report.created_at,
+        });
       }
     } else if (attachments.some((a) => a.kind === 'screen_capture')) {
       thread.unshift({
@@ -614,7 +669,7 @@ export class ImprovementsOrchestrator {
         await this.onBuildLive(job, event);
         return;
       case 'build_frozen':
-        this.onBuildFrozen(report, event.reason);
+        this.onBuildFrozen(job, report, event.reason);
         return;
       case 'checks_result': {
         const change = job.change_id ? this.store.getChange(job.change_id) : report ? this.store.getChangeByReport(report.id) : null;
@@ -683,7 +738,8 @@ export class ImprovementsOrchestrator {
         }
         this.system(other!.id, `Report ${report.number} asks for the same thing and was joined to this one.`);
         const change = this.store.getChangeByReport(other!.id);
-        if (change?.live_at && VISIBLE_CHANGE_STATES.includes(change.state)) {
+        // (While that change's invitations are held back, these people are invited with everyone else)
+        if (change?.live_at && VISIBLE_CHANGE_STATES.includes(change.state) && !this.uninvited().includes(change.id)) {
           for (const email of this.store.audienceOf(report)) this.store.invite(email, other!.id, change.id);
         }
         return;
@@ -730,6 +786,8 @@ export class ImprovementsOrchestrator {
       state,
       ...(headChanged ? { checks_json: null, reviewer_json: null } : {}),
     });
+    // A corrected change may be built again; an unchanged one stays held
+    if (headChanged) this.setHeld(change.id, false);
     if (event.blocked) {
       // As `needs_control_plane`, but the branch is kept and becomes a pull request for the maintainer
       this.needsMaintainer(report, event.summary, TEXT.blocked);
@@ -891,6 +949,8 @@ export class ImprovementsOrchestrator {
     const wasLive = Boolean(change.live_at);
     if (wasLive) await this.deps.emails.beforeRemoval(report, reason);
     this.store.updateChange(change.id, { state: 'withdrawn' });
+    this.setHeld(change.id, false);
+    this.setUninvited(this.uninvited().filter((id) => id !== change.id));
     this.store.updateReport(report.id, { status: 'withdrawn', progress_text: null });
     this.system(
       report.id,
@@ -943,7 +1003,10 @@ export class ImprovementsOrchestrator {
 
   /** The improved version runs the build: its changes are live, the drill and the checks start. */
   private async onBuildAdopted(job: JobRecord, event: Extract<DeveloperEvent, { type: 'build_live' }>, drill: boolean): Promise<void> {
+    // What the improved version is known to run: the yardstick when a later build is refused
+    this.store.setFlag('good_build_changes', JSON.stringify(event.changes));
     const wentLive: ChangeRecord[] = [];
+    const firstTime: string[] = [];
     for (const id of event.changes) {
       const change = this.store.getChange(id);
       const report = change ? this.store.getReport(change.report_id) : null;
@@ -951,34 +1014,44 @@ export class ImprovementsOrchestrator {
       const first = !change.live_at;
       wentLive.push(this.store.updateChange(change.id, { state: 'live', ...(first ? { live_at: this.store.nowIso() } : {}) }));
       this.store.updateReport(report.id, { status: 'live', progress_text: null });
-      if (first) {
-        this.system(report.id, TEXT.live);
-        for (const email of this.store.audienceOf(report)) this.store.invite(email, report.id, change.id);
-        this.background('ready email', () => this.deps.emails.readyToTry(report));
-      }
+      if (first) firstTime.push(change.id);
       this.background('pr text', () => this.deps.prs.refresh(change.id));
     }
     if (this.deps.moveDrill && drill) {
+      // People are invited once a test draft has made the trip to the improved version and back
+      // on this build: an invitation to a version drafts cannot be moved to or from helps nobody.
+      this.setUninvited([...this.uninvited(), ...firstTime]);
       const run = this.deps.moveDrill;
       this.background('move drill', async () => {
         const result = await run(event.buildId);
-        const failed = result.steps.find((s) => !s.ok);
-        if (!result.ok) logger.error('improvements: the move drill did not pass', { buildId: event.buildId, steps: result.steps });
-        this.store.addAudit({
-          action: result.ok ? 'drill.passed' : 'drill.failed',
-          summary: result.ok
-            ? `A test draft was moved to the improved version and back on build ${event.buildId}.`
-            : `Moving a test draft to the improved version and back did not work on build ${event.buildId} (step "${failed?.name ?? 'drill'}").`,
-          detail: { buildId: event.buildId, steps: result.steps },
-        });
+        await this.serial(async () => this.onDrillResult(event.buildId, result));
       });
+    } else {
+      for (const id of firstTime) this.announceLive(id);
     }
     // Slow lane: checks and review passed before the build; going live completes the change
     for (const change of wentLive) if (change.slow_lane) await this.evaluate(change.id);
+    const plan = parseJson<JobPayload>(job.payload_json, {}).bisect;
+    if (job.type === 'rebuild' && plan) {
+      // The change this build added runs: it is cleared, checked like any new change, and the next one is tried
+      const cleared = plan.candidates[plan.index];
+      if (cleared) {
+        this.setHeld(cleared, false);
+        this.startChecks(cleared, event.changes);
+      }
+      this.continueBisect(plan, plan.index + 1);
+      return;
+    }
     // Background checks for the change this job was about
     if (job.type !== 'work' && job.type !== 'repair') return;
     const own = job.change_id ? this.store.getChange(job.change_id) : job.report_id ? this.store.getChangeByReport(job.report_id) : null;
-    if (!own || !event.changes.includes(own.id) || own.slow_lane) return;
+    if (own) this.startChecks(own.id, event.changes);
+  }
+
+  /** The full checks and the reviewer for a change that has just gone live in a build. */
+  private startChecks(changeId: string, inBuild: string[]): void {
+    const own = this.store.getChange(changeId);
+    if (!own || !inBuild.includes(own.id) || own.slow_lane) return;
     if (own.state === 'live') {
       this.store.updateChange(own.id, { state: 'checking' });
       this.store.updateReport(own.report_id, { status: 'checking' });
@@ -988,9 +1061,41 @@ export class ImprovementsOrchestrator {
   }
 
   /**
+   * The move drill of a build ended. Passed: everyone whose change went live is invited now.
+   * Failed: the invitations stay held (people already on the improved version keep working; a
+   * draft could not be moved there or back), and the admins are told once per build.
+   */
+  private onDrillResult(buildId: string, result: MoveDrillResult): void {
+    const failed = result.steps.find((s) => !s.ok);
+    this.store.addAudit({
+      action: result.ok ? 'drill.passed' : 'drill.failed',
+      summary: result.ok
+        ? `A test draft was moved to the improved version and back on build ${buildId}.`
+        : `Moving a test draft to the improved version and back did not work on build ${buildId} (step "${failed?.name ?? 'drill'}"). Invitations are held back until it works.`,
+      detail: { buildId, steps: result.steps },
+    });
+    if (result.ok) {
+      this.store.setFlag('drill_failed_build', null);
+      const waiting = this.uninvited();
+      this.setUninvited([]);
+      for (const id of waiting) this.announceLive(id);
+      return;
+    }
+    logger.error('improvements: the move drill did not pass', { buildId, steps: result.steps });
+    if (this.store.getFlag('drill_failed_build') === buildId) return;
+    this.store.setFlag('drill_failed_build', buildId);
+    this.background('drill failed email', () => this.deps.emails.moveDrillFailed(failed?.name ?? 'drill', failed?.detail ?? ''));
+  }
+
+  /**
    * The launcher gave up on the build (its supervisor did not become healthy, or kept exiting)
-   * and the improved version is back on an earlier build. Nothing of this build went live; the
-   * change the job was about is the likely cause and goes back to the developer.
+   * and the improved version is back on an earlier build. Nothing of this build went live.
+   *
+   * Who is to blame? Everything in the build that the improved version has not run before: the
+   * change the job was about and every other change that was not in the last build it kept. With
+   * one such change it goes back to the developer. With several, nobody is blamed yet: each is
+   * built on top of what runs, one at a time (`BisectPlan`), and only one whose own build is
+   * refused goes back to the developer.
    */
   private async onBuildRejected(job: JobRecord, event: Extract<DeveloperEvent, { type: 'build_live' }>): Promise<void> {
     this.store.setBuildStatus(event.buildId, 'rolled_back');
@@ -1000,18 +1105,104 @@ export class ImprovementsOrchestrator {
       reportId: job.report_id,
       detail: { buildId: event.buildId, changes: event.changes },
     });
-    if (job.type !== 'work' && job.type !== 'repair') return;
-    const own = job.change_id ? this.store.getChange(job.change_id) : job.report_id ? this.store.getChangeByReport(job.report_id) : null;
-    if (!own || !event.changes.includes(own.id) || !OUTSTANDING_CHANGE_STATES.includes(own.state)) return;
-    await this.requestRepair(
-      own,
-      'checks',
-      'With this change in place the workspaces supervisor of the improved version did not stay up: it passed the trial run, but once it was put in place it did not become healthy or kept exiting, so the improved version went back to the build before it. Look at what the change does when the supervisor starts.',
-      'The improved version did not keep running with it.',
-    );
+    const plan = parseJson<JobPayload>(job.payload_json, {}).bisect;
+    if (job.type === 'rebuild' && plan) {
+      // Everything else in this build is known to run: the one change it added is the cause
+      const culprit = plan.candidates[plan.index];
+      if (culprit) await this.blameForRefusedBuild(culprit);
+      this.continueBisect({ ...plan, culprits: culprit ? [...plan.culprits, culprit] : plan.culprits }, plan.index + 1);
+      return;
+    }
+    const good = new Set(parseJson<string[]>(this.store.getFlag('good_build_changes'), []));
+    const own =
+      job.type === 'work' || job.type === 'repair'
+        ? job.change_id
+          ? this.store.getChange(job.change_id)
+          : job.report_id
+            ? this.store.getChangeByReport(job.report_id)
+            : null
+        : null;
+    const candidates = event.changes
+      .map((id) => this.store.getChange(id))
+      .filter((c): c is ChangeRecord => c !== null && OUTSTANDING_CHANGE_STATES.includes(c.state) && !c.disabled_at)
+      // The job's own change is new even when an earlier commit of it ran before (a repair)
+      .filter((c) => c.id === own?.id || !good.has(c.id))
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    if (candidates.length === 0) return;
+    if (candidates.length === 1) {
+      await this.blameForRefusedBuild(candidates[0]!.id);
+      return;
+    }
+    for (const c of candidates) this.setHeld(c.id, true);
+    this.store.addAudit({
+      action: 'canary.bisect_started',
+      summary: `Build ${event.buildId} held ${candidates.length} new changes. Each is now tried by itself to find the one the improved version does not run with.`,
+      detail: { buildId: event.buildId, candidates: candidates.map((c) => c.id) },
+    });
+    this.continueBisect({ rejectedBuildId: event.buildId, candidates: candidates.map((c) => c.id), index: 0, culprits: [] }, 0);
   }
 
-  private onBuildFrozen(report: ReportRecord | null, reason: string): void {
+  /** Queues the build that tries candidate `index`, skipping ones that are gone; or ends the search. */
+  private continueBisect(plan: BisectPlan, index: number): void {
+    for (let i = index; i < plan.candidates.length; i++) {
+      const c = this.store.getChange(plan.candidates[i]!);
+      if (c && c.head_sha && !c.disabled_at && OUTSTANDING_CHANGE_STATES.includes(c.state)) {
+        // Not through `enqueue`: an ordinary rebuild may be waiting too, and both are needed
+        this.store.enqueueJob({ type: 'rebuild', payload: { why: 'trying one change of a refused build', bisect: { ...plan, index: i } } });
+        return;
+      }
+      // Turned off or taken back meanwhile: nothing to try, and nothing to keep out any more
+      if (c && !plan.culprits.includes(c.id)) this.setHeld(c.id, false);
+    }
+    const numbers = plan.culprits
+      .map((id) => this.store.getChange(id))
+      .map((c) => (c ? this.store.getReport(c.report_id)?.number : undefined))
+      .filter((n): n is number => n !== undefined);
+    this.store.addAudit({
+      action: 'canary.bisect_done',
+      summary:
+        numbers.length > 0
+          ? `The improved version does not run with the change${numbers.length === 1 ? '' : 's'} for Report ${numbers.join(', ')}. ${numbers.length === 1 ? 'It was' : 'They were'} given back to the developer; the other changes of build ${plan.rejectedBuildId} are live.`
+          : `Each change of build ${plan.rejectedBuildId} runs by itself and together with the ones before it; all of them are live now.`,
+      detail: { buildId: plan.rejectedBuildId, culprits: plan.culprits },
+    });
+  }
+
+  /** A change the improved version did not keep running with: kept out of builds and given back to the developer. */
+  private async blameForRefusedBuild(changeId: string, reason: 'checks' | 'conflict' = 'checks'): Promise<void> {
+    const change = this.store.getChange(changeId);
+    const report = change ? this.store.getReport(change.report_id) : null;
+    if (!change || !report || !OUTSTANDING_CHANGE_STATES.includes(change.state)) return;
+    this.setHeld(change.id, true);
+    // Slow lane: the commit that was checked is the one that does not run; nothing of it is built until a new one is checked
+    if (change.slow_lane) this.store.updateChange(change.id, { verified_sha: null });
+    const attemptsBefore = change.repair_attempts;
+    if (reason === 'conflict') {
+      await this.requestRepair(
+        change,
+        'conflict',
+        'This change could not be built together with the other changes on the improved version. Bring it in line with them.',
+        'It could not be combined with the other changes.',
+      );
+    } else {
+      await this.requestRepair(
+        change,
+        'checks',
+        'With this change in place the workspaces supervisor of the improved version did not stay up: it passed the trial run, but once it was put in place it did not become healthy or kept exiting, so the improved version went back to the build before it. Look at what the change does when the supervisor starts.',
+        'The improved version did not keep running with it.',
+      );
+    }
+    const after = this.store.getChange(change.id);
+    if (after && !after.live_at && after.repair_attempts > attemptsBefore) this.system(report.id, TEXT.notYet);
+  }
+
+  private onBuildFrozen(job: JobRecord, report: ReportRecord | null, reason: string): void {
+    const plan = parseJson<JobPayload>(job.payload_json, {}).bisect;
+    if (plan) {
+      // Nothing can be tried until Halley is updated: the search ends, and the changes that were
+      // not tried are no longer kept out (the build after the update holds them again)
+      for (const id of plan.candidates.slice(plan.index)) if (!plan.culprits.includes(id)) this.setHeld(id, false);
+    }
     const existing = this.store.getFrozen();
     if (!existing) {
       this.store.setFrozen({ reason, since: this.store.nowIso(), emailed: true });
@@ -1045,6 +1236,14 @@ export class ImprovementsOrchestrator {
     this.store.updateJob(job.id, { status: event.cancelled ? 'cancelled' : 'failed', finished_at: this.store.nowIso() });
     if (report) this.store.updateReport(report.id, { progress_text: null });
     if (event.cancelled) return;
+    const plan = parseJson<JobPayload>(job.payload_json, {}).bisect;
+    if (job.type === 'rebuild' && plan && (event.conflict || job.attempts >= MAX_JOB_SENDS)) {
+      // The one change this build added cannot be built on top of what runs: it is the cause
+      const culprit = plan.candidates[plan.index];
+      if (culprit) await this.blameForRefusedBuild(culprit, event.conflict ? 'conflict' : 'checks');
+      this.continueBisect({ ...plan, culprits: culprit ? [...plan.culprits, culprit] : plan.culprits }, plan.index + 1);
+      return;
+    }
     if (event.conflict) {
       // Two changes do not combine: the newest of them is asked to adapt
       const numbers = new Set(event.conflict.reports);

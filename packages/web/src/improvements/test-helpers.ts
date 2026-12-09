@@ -9,6 +9,8 @@ import type {
 export interface Call {
   method: string;
   path: string;
+  /** The query string, without the question mark ('' when there is none). */
+  query: string;
   body: unknown;
   contentType: string | null;
 }
@@ -34,7 +36,8 @@ export function serveApi(routes: Record<string, Answer>): { calls: Call[]; resto
       const text = body;
       if (/^\s*[\[{"]/.test(text)) body = JSON.parse(text);
     }
-    const call: Call = { method, path, body, contentType: headers.get('content-type') };
+    const query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '';
+    const call: Call = { method, path, query, body, contentType: headers.get('content-type') };
     calls.push(call);
     const route = table[`${method} ${path}`];
     const answer = typeof route === 'function' ? route(call) : route;

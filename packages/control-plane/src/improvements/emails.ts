@@ -122,6 +122,17 @@ export class ImprovementEmails {
     );
   }
 
+  moveDrillFailed(step: string, detail: string): Promise<number> {
+    return this.send(
+      'move test failed',
+      'alert',
+      this.admins(),
+      '[Halley] A test move to the improved version did not work',
+      `After its latest update, the improved version of Halley was tested by moving a test draft there and back. That did not work (step "${step}"${detail ? `: ${detail.slice(0, 300)}` : ''}).\n\nPeople who already use the improved version can keep working, and nobody's pages are affected. Until the test works again, nobody new is invited to the improved version.\n\nWhat to do: open Halley, go to Improvements, and restart the improved version or return it to its last good build. The test runs again with the next change.`,
+      null,
+    );
+  }
+
   changeRemoved(report: ReportRecord, reason: string): Promise<number> {
     return this.send(
       'change removed',

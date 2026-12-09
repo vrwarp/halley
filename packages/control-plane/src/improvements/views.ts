@@ -156,6 +156,7 @@ export class ImprovementViews {
       label: a.label,
       url: a.kind === 'screen_capture' ? `${IMPROVEMENTS_API_BASE}/reports/${report.id}/attachments/${a.id}` : null,
       ref: a.kind === 'screen_capture' ? null : a.ref,
+      ...(a.kind === 'screen_capture' ? { source: a.source ?? 'capture' } : {}),
     }));
   }
 
@@ -213,17 +214,21 @@ export class ImprovementViews {
     };
   }
 
-  /** "What changed": everything that is or was live on the improved version, newest first. */
-  listChanges(viewer: UserDto): ImprovementChange[] {
+  /**
+   * "What changed" (`scope: 'live'`): everything that is or was live on the improved version,
+   * newest first. `scope: 'all'` (editors and admins, checked by the route): every change that
+   * exists as code, also the ones still being made, blocked or taken back, newest first.
+   */
+  listChanges(viewer: UserDto, scope: 'live' | 'all' = 'live'): ImprovementChange[] {
     const seenAt = this.store.changesSeenAt(viewer.id);
     const followed = this.store.listFollowedReportIds(viewer.email);
-    const out: ImprovementChange[] = [];
-    for (const c of this.store.listChanges(VISIBLE_CHANGE_STATES)) {
-      if (!c.live_at) continue;
+    const out: Array<{ at: string; change: ImprovementChange }> = [];
+    for (const c of scope === 'all' ? this.store.listChanges() : this.store.listChanges(VISIBLE_CHANGE_STATES)) {
+      if (scope === 'all' ? !c.head_sha : !c.live_at) continue;
       const report = this.store.getReport(c.report_id);
-      if (report) out.push(this.change(c, report, viewer, seenAt, followed));
+      if (report) out.push({ at: scope === 'all' ? c.created_at : (c.live_at ?? ''), change: this.change(c, report, viewer, seenAt, followed) });
     }
-    return out.sort((a, b) => (b.liveAt ?? '').localeCompare(a.liveAt ?? ''));
+    return out.sort((a, b) => b.at.localeCompare(a.at)).map((o) => o.change);
   }
 
   unseenChanges(viewer: UserDto): number {

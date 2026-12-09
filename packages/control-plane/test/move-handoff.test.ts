@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FetchFn } from '../src/clock.js';
 import type { HalleyConfig } from '../src/config.js';
 import { createHandoffSalvager, HANDOFF_SALVAGE_CEILING_USD } from '../src/handoff-salvage.js';
-import { checkTranscript, resolveHandoffNote, SALVAGE_FRAGMENT_CHARS, type HandoffSources } from '../src/move-handoff.js';
+import { checkTranscript, handoffSummaryOf, resolveHandoffNote, SALVAGE_FRAGMENT_CHARS, type HandoffSources } from '../src/move-handoff.js';
 import type { ModelCatalogService, RuntimeModelConfigStore } from '../src/proxy/model-catalog.js';
 import { FakeClock } from './helpers/fake-clock.js';
 import { cleanupTestDbs, makeTestDb, makeTestSession } from './helpers/safety-fixtures.js';
@@ -89,6 +89,8 @@ describe('handoff note sources, in order', () => {
     expect(note.note).toMatch(/reconstructed from what could still be read and may be incomplete/);
     expect(note.note).toMatch(/could not be reached/);
     expect(note.transcriptJson).toBeNull();
+    // What a person is shown of it: the reconstructed summary, not the opening lines
+    expect(handoffSummaryOf(note.note)).toMatch(/^Reconstructed summary of the earlier conversation:\nThe person asked for new Easter times\.$/);
     expect(t.asked[0]).toBe('export');
     expect(t.asked[1]).toMatch(/^salvage:\d+$/);
     expect(t.asked).toHaveLength(2);
@@ -112,6 +114,11 @@ describe('handoff note sources, in order', () => {
     expect(note.transcriptJson).toBeNull();
     // No fragments: the model is not asked
     expect(t.asked).toEqual(['git']);
+    const summary = handoffSummaryOf(note.note);
+    expect(summary).toMatch(/^Saved steps, newest first:/);
+    expect(summary).toContain('- Added Easter times');
+    expect(summary).not.toMatch(/HANDOFF NOTE|commit /);
+    expect(handoffSummaryOf('HANDOFF NOTE: nothing else')).toBe('');
   });
 
   it('4b. falls back to git when the model has nothing to say, may not be asked, or fails', async () => {

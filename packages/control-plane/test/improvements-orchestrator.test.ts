@@ -513,10 +513,14 @@ describe('improvements orchestrator: the improved version takes or refuses a bui
     expect(h.developer.last().type).toBe('checks');
   });
 
-  it('a failed drill is written down with the step that failed', async () => {
+  it('a failed drill holds the invitations and tells the admins once; a drill that passes later sends them', async () => {
+    let drillOk = false;
     const h = makeHarness({
       canaryBuildState: async () => 'running',
-      moveDrill: async () => ({ ok: false, steps: [{ name: 'move back', ok: false, detail: 'the copy differs' }] }),
+      moveDrill: async () =>
+        drillOk
+          ? { ok: true, steps: [{ name: 'move back', ok: true, detail: '' }] }
+          : { ok: false, steps: [{ name: 'move back', ok: false, detail: 'the copy differs' }] },
     });
     const report = await h.file();
     await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
@@ -526,8 +530,31 @@ describe('improvements orchestrator: the improved version takes or refuses a bui
     await h.emit({ type: 'build_live', buildId: 'b1', commit: SHA_A, changes: [change.id] });
     const row = h.store.listAudit(50).find((a) => a.action === 'drill.failed')!;
     expect(row.summary).toContain('step "move back"');
-    // The change itself stays live: the drill is a report, not a gate
+    // The change itself runs and is checked; what waits is asking people over
     expect(h.store.getChange(change.id)!.state).toBe('checking');
+    expect(h.store.pendingInvitation('ann@example.com')).toBeNull();
+    expect(bodies(h, report.id)).not.toContain(TEXT.live);
+    expect(h.emails).not.toContain('readyToTry');
+    expect(h.emails.filter((e) => e === 'moveDrillFailed')).toHaveLength(1);
+    expect(h.orchestrator.invitationsHeld()).toBe(true);
+
+    // A second report goes live in a build whose drill passes: both reporters are invited now
+    drillOk = true;
+    await h.done();
+    await h.emit(passed);
+    await h.done();
+    const second = await h.file('bug', 'bea@example.com', 'The list is empty');
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
+    await h.done();
+    const other = h.store.getChangeByReport(second.id)!;
+    await h.emit({ type: 'change_built', branch: 'halley-fix/2', headSha: SHA_B, summary: 'Fix.', files: [], slowLane: false });
+    await h.emit({ type: 'build_live', buildId: 'b2', commit: SHA_B, changes: [change.id, other.id] });
+    expect(h.store.pendingInvitation('ann@example.com')?.change_id).toBe(change.id);
+    expect(h.store.pendingInvitation('bea@example.com')?.change_id).toBe(other.id);
+    expect(bodies(h, report.id)).toContain(TEXT.live);
+    expect(h.emails.filter((e) => e === 'readyToTry')).toHaveLength(2);
+    expect(h.emails.filter((e) => e === 'moveDrillFailed')).toHaveLength(1);
+    expect(h.orchestrator.invitationsHeld()).toBe(false);
   });
 
   it('a build the launcher gave up on is not live: nobody is invited and the developer gets it back', async () => {
@@ -554,6 +581,99 @@ describe('improvements orchestrator: the improved version takes or refuses a bui
     const repair = h.developer.last();
     expect(repair).toMatchObject({ type: 'repair', repair: { reason: 'checks' } });
     expect(repair.repair?.detail).toContain('did not stay up');
+  });
+});
+
+describe('improvements orchestrator: a refused build with several new changes', () => {
+  /** Two changes that are live, turned off (a build without them is kept), and turned on again together. */
+  async function twoTurnedOnAgain(states: Record<string, 'running' | 'failed'>) {
+    const h = makeHarness({ canaryBuildState: async (buildId) => states[buildId] ?? 'running' });
+    const first = await h.file();
+    const a = await toLive(h, first);
+    await h.emit(passed);
+    await h.done();
+    const second = await h.file('bug', 'bea@example.com', 'The list is empty');
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
+    await h.done();
+    const b = h.store.getChangeByReport(second.id)!.id;
+    await h.emit({ type: 'change_built', branch: 'halley-fix/2', headSha: SHA_B, summary: 'Fix.', files: [], slowLane: false });
+    await h.emit({ type: 'build_live', buildId: 'both', commit: SHA_B, changes: [a, b] });
+    await h.done();
+    await h.emit(passed);
+    await h.done();
+    h.db.upsertUser({ email: 'bob@example.com', name: 'Bob', picture: null });
+    await h.orchestrator.setChangeEnabled(a, false, 'bob@example.com');
+    await h.orchestrator.setChangeEnabled(b, false, 'bob@example.com');
+    // The first build still held the second change; the one after it holds neither
+    await h.emit({ type: 'build_live', buildId: 'one', commit: SHA_B, changes: [b] });
+    await h.done();
+    await h.emit({ type: 'build_live', buildId: 'none', commit: SHA_A, changes: [] });
+    // Both are turned on while the developer is still busy: one build brings both back
+    await h.orchestrator.setChangeEnabled(a, true, 'bob@example.com');
+    await h.orchestrator.setChangeEnabled(b, true, 'bob@example.com');
+    await h.done();
+    expect(h.developer.last()).toMatchObject({ type: 'rebuild' });
+    expect(h.developer.last().enabledBranches.map((e) => e.changeId)).toEqual([a, b]);
+    return { h, a, b, first, second };
+  }
+
+  it('tries each one on top of what runs, and gives only the one that is refused back to the developer', async () => {
+    const { h, a, b, second } = await twoTurnedOnAgain({ again: 'failed', 'try-b': 'failed' });
+    await h.emit({ type: 'build_live', buildId: 'again', commit: SHA_B, changes: [a, b] });
+    // Nobody is blamed yet: both are kept out of ordinary builds and tried one at a time
+    expect(h.developer.jobs.filter((j) => j.type === 'repair')).toHaveLength(0);
+    expect([...h.orchestrator.heldChanges()].sort()).toEqual([a, b].sort());
+    expect(h.store.listAudit(50).map((x) => x.action)).toContain('canary.bisect_started');
+    await h.done();
+    expect(h.developer.last()).toMatchObject({ type: 'rebuild' });
+    expect(h.developer.last().enabledBranches.map((e) => e.changeId)).toEqual([a]);
+    await h.emit({ type: 'build_live', buildId: 'try-a', commit: SHA_A, changes: [a] });
+    expect(h.orchestrator.heldChanges().has(a)).toBe(false);
+    await h.done();
+    // The second is tried together with the first, which is known to run
+    expect(h.developer.last()).toMatchObject({ type: 'rebuild' });
+    expect(h.developer.last().enabledBranches.map((e) => e.changeId)).toEqual([a, b]);
+    await h.emit({ type: 'build_live', buildId: 'try-b', commit: SHA_B, changes: [a, b] });
+    await h.done();
+    const done = h.store.listAudit(50).find((x) => x.action === 'canary.bisect_done')!;
+    expect(done.summary).toContain(`Report ${second.number}`);
+    expect(h.orchestrator.heldChanges().has(b)).toBe(true);
+    expect(h.orchestrator.enabledBranches().map((e) => e.changeId)).toEqual([a]);
+    const repairs = h.developer.jobs.filter((j) => j.type === 'repair');
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]!.repair?.detail).toContain('did not stay up');
+    expect(h.store.getChange(a)!.repair_attempts).toBe(0);
+    expect(h.store.getChange(b)!.repair_attempts).toBe(1);
+    // The corrected commit is let into builds again
+    await h.emit({ type: 'change_built', branch: 'halley-fix/2', headSha: 'd'.repeat(40), summary: 'Fix.', files: [], slowLane: false });
+    expect(h.orchestrator.heldChanges().size).toBe(0);
+  });
+
+  it('blames nobody when each of them runs by itself and with the others', async () => {
+    const { h, a, b } = await twoTurnedOnAgain({ again: 'failed' });
+    await h.emit({ type: 'build_live', buildId: 'again', commit: SHA_B, changes: [a, b] });
+    await h.done();
+    await h.emit({ type: 'build_live', buildId: 'try-a', commit: SHA_A, changes: [a] });
+    await h.done();
+    await h.emit({ type: 'build_live', buildId: 'try-b', commit: SHA_B, changes: [a, b] });
+    await h.done();
+    expect(h.store.listAudit(50).find((x) => x.action === 'canary.bisect_done')!.summary).toContain('all of them are live now');
+    expect(h.orchestrator.heldChanges().size).toBe(0);
+    expect(h.developer.jobs.filter((j) => j.type === 'repair')).toHaveLength(0);
+  });
+
+  it('a candidate that cannot be built on top of what runs is the cause', async () => {
+    const { h, a, b, first } = await twoTurnedOnAgain({ again: 'failed' });
+    await h.emit({ type: 'build_live', buildId: 'again', commit: SHA_B, changes: [a, b] });
+    await h.done();
+    const trying = h.developer.current!;
+    h.developer.current = null;
+    await h.emit({ type: 'job_failed', message: 'merge conflict', conflict: { reports: [first.number] }, jobId: trying });
+    expect(h.store.getChange(a)!.repair_attempts).toBe(1);
+    expect(h.orchestrator.heldChanges().has(a)).toBe(true);
+    // The search goes on with the next one, without the first
+    const tries = h.developer.jobs.filter((j) => j.type === 'rebuild').at(-1)!;
+    expect(tries.enabledBranches.map((e) => e.changeId)).toEqual([b]);
   });
 });
 

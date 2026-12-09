@@ -33,6 +33,19 @@ export class DraftMoveInProgressError extends Error {
   }
 }
 
+/**
+ * An improved draft's workspace could not be started because the improved version itself does not
+ * answer. The draft's page is safe in the control plane's mirror, so the person can continue it
+ * on the normal version (`POST /api/sessions/:id/continue-on-normal`).
+ */
+export class ImprovedVersionUnreachableError extends Error {
+  readonly canContinueOnNormal = true;
+  constructor(cause?: unknown) {
+    super('The improved version of Halley is not available right now. Your page is safe.', cause === undefined ? undefined : { cause });
+    this.name = 'ImprovedVersionUnreachableError';
+  }
+}
+
 /** Warm reservations remembered until their session row exists (bounded). */
 const MAX_TRACKED_WARM_RESERVATIONS = 64;
 
@@ -51,6 +64,8 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
   private readonly warmSides = new Map<string, WorkspaceSide>();
   /** Drafts being moved between hosts: nothing may start their workspace meanwhile. */
   private readonly heldSessions = new Set<string>();
+  /** Improved drafts whose last start failed while the improved version did not answer. */
+  private readonly unreachableStarts = new Set<string>();
 
   constructor(
     private readonly normal: WorkspaceDriver,
@@ -140,7 +155,37 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
 
   ensureRunning(session: SessionRecord): Promise<WorkspaceEndpoint> {
     if (this.heldSessions.has(session.id)) return Promise.reject(new DraftMoveInProgressError());
-    return this.forSession(session).ensureRunning(session);
+    return this.startOnItsSide(session, (driver) => driver.ensureRunning(session));
+  }
+
+  /**
+   * Starts a draft's workspace on its own host. When that is the improved host and the start
+   * fails while the host does not answer at all, the failure says so explicitly
+   * (`ImprovedVersionUnreachableError`, `canContinueOnNormal`) and the draft is remembered as
+   * waiting for the improved version, until a later start works.
+   */
+  private async startOnItsSide(session: SessionRecord, start: (driver: WorkspaceDriver) => Promise<WorkspaceEndpoint>): Promise<WorkspaceEndpoint> {
+    const side = this.sideOf(session);
+    try {
+      const endpoint = await start(this.driverFor(side));
+      this.unreachableStarts.delete(session.id);
+      return endpoint;
+    } catch (err) {
+      if (side !== 'improved' || (await this.getCanaryReachability()) !== 'down') {
+        this.unreachableStarts.delete(session.id);
+        throw err;
+      }
+      this.unreachableStarts.add(session.id);
+      throw new ImprovedVersionUnreachableError(err);
+    }
+  }
+
+  /**
+   * True for an improved draft whose last start failed because the improved version does not
+   * answer: the web app then offers "continue on the normal version" instead of an error.
+   */
+  canContinueOnNormal(sessionId: string): boolean {
+    return this.unreachableStarts.has(sessionId) && this.sideOfId(sessionId) === 'improved';
   }
 
   stop(session: SessionRecord): Promise<void> {
@@ -150,12 +195,12 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
   async destroy(session: SessionRecord): Promise<void> {
     await this.forSession(session).destroy(session);
     this.warmSides.delete(session.id);
+    this.unreachableStarts.delete(session.id);
   }
 
   restart(session: SessionRecord): Promise<WorkspaceEndpoint> {
     if (this.heldSessions.has(session.id)) return Promise.reject(new DraftMoveInProgressError());
-    const driver = this.forSession(session);
-    return driver.restart ? driver.restart(session) : driver.ensureRunning(session);
+    return this.startOnItsSide(session, (driver) => (driver.restart ? driver.restart(session) : driver.ensureRunning(session)));
   }
 
   async pruneNodeModules(session: SessionRecord): Promise<void> {

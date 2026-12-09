@@ -64,7 +64,7 @@ function ReworkDialog({ change, onClose, onDone }: { change: ImprovementChange; 
 export function ChangesSection() {
   const { status, openReport, refreshStatus } = useImprovements();
   const isAdmin = status?.role === 'admin';
-  const changes = useLoad(() => improvementsApi.listChanges());
+  const changes = useLoad(() => improvementsApi.listChanges('all'));
   // Technical detail comes from the review list; the page works without it
   const review = useLoad(() => improvementsApi.review());
   // Only admins may read the settings, which say whether a main repository is set up
@@ -104,7 +104,8 @@ export function ChangesSection() {
   return (
     <section>
       <p className="text-sm text-stone-600">
-        Every change that is or was on the improved version. Turning one off or asking for rework is noted with your name.
+        Every change the developer has made: on the improved version, still being prepared, waiting for the maintainer, taken back, or part of Halley now.
+        Turning one off or asking for rework is noted with your name.
       </p>
       <div className="mt-4">
         <LoadState
@@ -112,7 +113,7 @@ export function ChangesSection() {
           error={changes.error}
           onRetry={() => void changes.reload()}
           empty={list.length === 0}
-          emptyText="No change has reached the improved version yet."
+          emptyText="The developer has not made any change yet."
         >
           <ul className="space-y-3">
             {list.map((c) => {

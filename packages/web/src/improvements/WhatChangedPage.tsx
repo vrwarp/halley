@@ -8,10 +8,15 @@ import { PageShell, StatusPill } from './PageShell.js';
 import { useLoad } from './useLoad.js';
 import { REPORT_KIND_WORDS, changeStateWords, formatDate } from './wording.js';
 
+/** States in which a change is in use on the improved version. */
+const ON_IMPROVED = new Set<ImprovementChange['state']>(['live', 'checking', 'ready', 'reworking']);
+
 function stateTone(change: ImprovementChange): string {
   if (!change.enabled && change.state !== 'released') return 'border-stone-300 bg-stone-100 text-stone-700';
   if (change.state === 'reworking') return 'border-sky-200 bg-sky-50 text-sky-800';
   if (change.state === 'released') return 'border-stone-200 bg-white text-stone-700';
+  if (change.state === 'withdrawn' || change.state === 'blocked') return 'border-stone-300 bg-stone-100 text-stone-700';
+  if (change.state === 'building') return 'border-sky-200 bg-sky-50 text-sky-800';
   return 'border-emerald-200/70 bg-emerald-50 text-emerald-800';
 }
 
@@ -58,7 +63,7 @@ export function ChangeCard({ change, canTurnOn, isNew, onChanged, onOpenReport, 
       <div className="flex flex-wrap items-center gap-2">
         {isNew && <span className="rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">New</span>}
         <StatusPill tone={stateTone(change)}>{changeStateWords(change)}</StatusPill>
-        {change.trial && change.enabled && (
+        {change.trial && change.enabled && ON_IMPROVED.has(change.state) && (
           <span className="rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-stone-600">Trial, may change</span>
         )}
       </div>

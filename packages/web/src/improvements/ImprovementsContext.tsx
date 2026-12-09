@@ -1,4 +1,4 @@
-import type { EditorSessionDto, ImprovementReportDetail, ImprovementsStatus, ReportKind, UserDto } from '@halley/shared';
+import { ImprovementsStatusSchema, type EditorSessionDto, type ImprovementReportDetail, type ImprovementsStatus, type ReportKind, type UserDto } from '@halley/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getAppHistory } from '../lib/app-history.js';
 import {
@@ -12,7 +12,7 @@ import {
   type ImprovementsSection,
 } from '../lib/app-route.js';
 import { reportIgnored } from '../lib/retry.js';
-import { improvementsApi } from './api.js';
+import { ImprovementsApiError, UNREADABLE, improvementsApi } from './api.js';
 import { InvitationPrompt } from './InvitationPrompt.js';
 import { ReportDialog } from './ReportDialog.js';
 import { SwitchSideDialog } from './SwitchSideDialog.js';
@@ -72,6 +72,38 @@ export function useImprovements(): ImprovementsValue {
   return useContext(Ctx);
 }
 
+const STATUS_MEMORY_KEY = 'halley:improvements-status:';
+
+/** Remembers the last status this browser could read (null: the feature is off, forget it). */
+function rememberStatus(userId: string, status: ImprovementsStatus | null): void {
+  try {
+    if (status) window.localStorage.setItem(STATUS_MEMORY_KEY + userId, JSON.stringify(status));
+    else window.localStorage.removeItem(STATUS_MEMORY_KEY + userId);
+  } catch (err) {
+    reportIgnored(err, 'the improvements status could not be remembered in this browser');
+  }
+}
+
+/**
+ * The last status this browser could read, for when the live one cannot be. What may have
+ * changed since is left out: no invitation is shown and nothing is counted as new.
+ */
+function recallStatus(userId: string): ImprovementsStatus | null {
+  try {
+    const raw = window.localStorage.getItem(STATUS_MEMORY_KEY + userId);
+    const parsed = raw ? ImprovementsStatusSchema.safeParse(JSON.parse(raw)) : null;
+    return parsed?.success ? { ...parsed.data, invitation: null, unseenChanges: 0, openQuestions: 0, editorQuestions: 0 } : null;
+  } catch (err) {
+    reportIgnored(err, 'the remembered improvements status could not be read');
+    return null;
+  }
+}
+
+/** Editors and admins (everyone who is not a contributor) are told when the status cannot be read. */
+function isEditorOrAdmin(user: UserDto): boolean {
+  return user.isAdmin || user.isStaffEditor === true || user.role !== 'contributor';
+}
+
 /** How often the status is asked for while the tab is visible. */
 export const STATUS_POLL_MS = 45_000;
 
@@ -96,20 +128,33 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
   const [reportPrefill, setReportPrefill] = useState<ReportPrefill | null>(null);
   const [switchTo, setSwitchTo] = useState<AppSide | null>(null);
   const [turnRunning, setTurnRunning] = useState(false);
+  const [statusUnreadable, setStatusUnreadable] = useState(false);
+  const [unreadableDismissed, setUnreadableDismissed] = useState(false);
   const genRef = useRef(0);
 
   const refreshStatus = useCallback(async () => {
     const gen = ++genRef.current;
     try {
       const next = await improvementsApi.status();
-      if (gen === genRef.current) setStatus(next);
+      if (gen !== genRef.current) return;
+      setStatus(next);
+      setStatusUnreadable(false);
+      rememberStatus(user.id, next);
     } catch (err) {
       // Keep what we had: a blip must not make the feature flicker away
       reportIgnored(err, 'improvements status refresh failed; the next poll retries');
+      if (gen !== genRef.current) return;
+      if (err instanceof ImprovementsApiError && err.unreadable) {
+        // An answer these screens cannot read (the server is newer or older than this page).
+        // Nothing has been shown yet: carry on with what this browser last knew, so reports and
+        // the way back to the normal version do not vanish. Editors and admins are told.
+        setStatus((prev) => prev ?? recallStatus(user.id));
+        setStatusUnreadable(true);
+      }
     } finally {
       if (gen === genRef.current) setReady(true);
     }
-  }, []);
+  }, [user.id]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -183,6 +228,25 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
   return (
     <Ctx.Provider value={value}>
       {children}
+      {statusUnreadable && !unreadableDismissed && isEditorOrAdmin(user) && (
+        <aside
+          role="status"
+          data-testid="improvements-status-error"
+          className="fixed bottom-3 left-3 z-[60] max-w-xs rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950 shadow-lg"
+        >
+          <p className="font-semibold">Reports and improvements could not be loaded</p>
+          <p className="mt-1">{UNREADABLE}</p>
+          {status && <p className="mt-1">Until then this screen shows what it last knew, which may be out of date.</p>}
+          <div className="mt-2 flex gap-3">
+            <button type="button" className="font-semibold underline underline-offset-2" onClick={() => window.location.reload()}>
+              Reload
+            </button>
+            <button type="button" className="underline underline-offset-2" onClick={() => setUnreadableDismissed(true)}>
+              Hide
+            </button>
+          </div>
+        </aside>
+      )}
       {status && reportPrefill && (
         <ReportDialog
           role={status.role}

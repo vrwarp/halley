@@ -1407,10 +1407,12 @@ export function EditorPage({
     (session.status === 'running' && session.astroReady === false && !astroReady);
   // An improved draft that will not start while the improved version is down: the calm
   // "your page is safe" screen takes the place of the usual start-up screen.
+  // The draft itself says so once a start has failed for that reason (`canContinueOnNormal`);
+  // the status of the improved version covers the moments before that answer is in.
   const improvedUnreachable =
     session.side === 'improved' &&
     improvements.status?.level === 'full' &&
-    improvements.status.canary?.state === 'down';
+    (session.canContinueOnNormal === true || improvements.status.canary?.state === 'down');
   const effectivePublishState = publishProgress?.state ?? session.publishState;
   const isBackgroundPublishRunning = [
     'rebasing',

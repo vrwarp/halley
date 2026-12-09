@@ -19,7 +19,7 @@ import { isContributorUser, normalizeSide, type ControlPlaneDb, type SessionReco
 import type { CanaryReachability } from './drivers/routing-driver.js';
 import type { WorkspaceDriver, WorkspaceEndpoint } from './drivers/workspace-driver.js';
 import { ignore, logger } from './log.js';
-import { resolveHandoffNote, type HandoffNote } from './move-handoff.js';
+import { handoffSummaryOf, resolveHandoffNote, type HandoffNote } from './move-handoff.js';
 import { hashWorkspaceToken } from './proxy/llm-proxy.js';
 import type { RunnerClient } from './runner-client.js';
 import { isPublishInFlight } from './session-state.js';
@@ -763,8 +763,12 @@ export function priorThreadFromHandoff(
   parentStatus: string;
   parentPublishedAt: string;
   entries: unknown[];
-  /** Present for a thread that ended with a move between versions. */
-  handoff: { reason: string; source: string };
+  /**
+   * Present for a thread that ended with a move between versions. `summary` is the readable part
+   * of the note the new conversation started from (for every source, so the editor can show it
+   * when the earlier thread itself could not be read).
+   */
+  handoff: { reason: string; source: string; summary: string };
 } | null {
   const handoff = db.getLatestDraftHandoff(session.id);
   if (!handoff) return null;
@@ -783,6 +787,6 @@ export function priorThreadFromHandoff(
     parentStatus: session.status,
     parentPublishedAt: handoff.createdAt,
     entries,
-    handoff: { reason: handoff.reason, source: handoff.source },
+    handoff: { reason: handoff.reason, source: handoff.source, summary: handoffSummaryOf(handoff.note) },
   };
 }

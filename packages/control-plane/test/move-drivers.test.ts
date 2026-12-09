@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FetchFn } from '../src/clock.js';
 import { loadConfig } from '../src/config.js';
 import { ControlPlaneMirror } from '../src/drivers/control-plane-mirror.js';
-import { DraftMoveInProgressError, RoutingWorkspaceDriver } from '../src/drivers/routing-driver.js';
+import { DraftMoveInProgressError, ImprovedVersionUnreachableError, RoutingWorkspaceDriver } from '../src/drivers/routing-driver.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { WorkspaceHostDriver } from '../src/drivers/workspace-host-driver.js';
 import { priorThreadFromHandoff } from '../src/moves.js';
@@ -251,6 +251,57 @@ describe('the hold during a move', () => {
     expect(routing.isSessionHeld(s.id)).toBe(false);
     await routing.ensureRunning(s);
     expect(started.at(-1)).toBe(`normal:${s.id}`);
+  });
+});
+
+describe('an improved draft that cannot start', () => {
+  const endpoint = { runnerUrl: '', astroUrl: '', astroBase: '/', baseSha: '' };
+  function world() {
+    const clock = new FakeClock();
+    const { db } = makeTestDb(clock);
+    const state = { canaryUp: false, startFails: true };
+    const normal: WorkspaceDriver = {
+      ensureRunning: async () => Promise.reject(new Error('no space left')),
+      stop: async () => {},
+      destroy: async () => {},
+      duplicateWorkspace: async () => {},
+      pushSessionBranch: async () => {},
+      fetchIntoSession: async () => {},
+    };
+    const canary: WorkspaceDriver = {
+      ...normal,
+      ensureRunning: async () => (state.startFails ? Promise.reject(new Error('fetch failed')) : endpoint),
+      getSupervisorReadiness: async () => ({ ok: state.canaryUp }) as never,
+    };
+    return { db, state, routing: new RoutingWorkspaceDriver(normal, canary, db, { clock }) };
+  }
+
+  it('says that the draft can be continued on normal when the improved version does not answer', async () => {
+    const w = world();
+    const improved = makeTestSession(w.db, { side: 'improved' });
+    expect(w.routing.canContinueOnNormal(improved.id)).toBe(false);
+    const failure = await w.routing.ensureRunning(improved).catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(ImprovedVersionUnreachableError);
+    expect((failure as ImprovedVersionUnreachableError).canContinueOnNormal).toBe(true);
+    expect((failure as Error).message).toContain('Your page is safe');
+    expect(w.routing.canContinueOnNormal(improved.id)).toBe(true);
+    // A restart that fails the same way keeps the mark; a start that works clears it
+    await expect(w.routing.restart(improved)).rejects.toBeInstanceOf(ImprovedVersionUnreachableError);
+    w.state.startFails = false;
+    await w.routing.ensureRunning(improved);
+    expect(w.routing.canContinueOnNormal(improved.id)).toBe(false);
+  });
+
+  it('does not say so for a failure while the improved version answers, or for a normal draft', async () => {
+    const w = world();
+    w.state.canaryUp = true;
+    const improved = makeTestSession(w.db, { side: 'improved' });
+    await expect(w.routing.ensureRunning(improved)).rejects.toThrow('fetch failed');
+    expect(w.routing.canContinueOnNormal(improved.id)).toBe(false);
+    w.state.canaryUp = false;
+    const normal = makeTestSession(w.db);
+    await expect(w.routing.ensureRunning(normal)).rejects.toThrow('no space left');
+    expect(w.routing.canContinueOnNormal(normal.id)).toBe(false);
   });
 });
 

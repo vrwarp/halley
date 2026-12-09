@@ -1,12 +1,12 @@
 import type { EditorSessionDto, ImprovementReportDetail, ImprovementRole, ReportKind } from '@halley/shared';
 import { Camera, CheckCircle2, ImagePlus, Lock, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { api } from '../api.js';
 import { reportIgnored } from '../lib/retry.js';
 import { improvementsApi, plainError } from './api.js';
 import { Dialog, ErrorNote, PrimaryButton, QuietButton, SecondaryButton } from './Dialog.js';
 import type { ReportPrefill } from './ImprovementsContext.js';
 import { canCaptureScreen, captureThisScreen, imageFileForReport } from './screen-capture.js';
+import { formatDate } from './wording.js';
 
 interface Props {
   role: ImprovementRole;
@@ -70,21 +70,22 @@ export function ReportDialog({ role, prefill, drafts, onClose, onFiled, onFollow
     };
   }, []);
 
-  // Admins may attach the email a request came in with (only they can read the email log)
+  // Editors and admins may attach the email a request came in with
   useEffect(() => {
-    if (role !== 'admin') return;
+    if (role === 'contributor') return;
     let cancelled = false;
-    api
-      .emailLog(30)
-      .then((res) => {
+    improvementsApi
+      .listInboundEmails()
+      .then((list) => {
         if (cancelled) return;
         setEmails(
-          res.emails
-            .filter((m) => !m.purged)
-            .map((m) => ({ id: m.id, label: `${m.fromName || m.from}: ${m.subject || '(no subject)'}` })),
+          list.map((m) => ({
+            id: m.id,
+            label: `${m.from}: ${m.subject || '(no subject)'}${formatDate(m.receivedAt) ? ` (${formatDate(m.receivedAt)})` : ''}`,
+          })),
         );
       })
-      .catch((err) => reportIgnored(err, 'email log not available for the report dialog'));
+      .catch((err) => reportIgnored(err, 'the list of received emails is not available for the report dialog'));
     return () => {
       cancelled = true;
     };
@@ -141,16 +142,13 @@ export function ReportDialog({ role, prefill, drafts, onClose, onFiled, onFollow
       const sendPicture = picture && attachPicture ? picture : null;
       // Only a ticked picture ever leaves the browser
       const screenCaptureId = sendPicture ? await improvementsApi.uploadScreenCapture(sendPicture.blob) : undefined;
-      const text =
-        sendPicture?.from === 'file'
-          ? `${body.trim()}\n\n(The attached picture was chosen by the reporter from their own files. It is not a capture taken by Halley.)`
-          : body.trim();
       const report = await improvementsApi.fileReport({
         kind,
         title: title.trim(),
-        body: text,
+        body: body.trim(),
         ...(sessionId ? { sessionId } : {}),
-        ...(screenCaptureId ? { screenCaptureId } : {}),
+        // Whether Halley took the picture or the reporter chose it from their files travels with it
+        ...(screenCaptureId && sendPicture ? { screenCaptureId, screenCaptureSource: sendPicture.from } : {}),
         ...(canFileForOthers && onBehalfOf.trim() ? { onBehalfOf: onBehalfOf.trim() } : {}),
         ...(canFileForOthers && emailId ? { inboundEmailId: emailId } : {}),
       });

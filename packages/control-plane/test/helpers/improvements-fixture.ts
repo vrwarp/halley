@@ -98,6 +98,7 @@ export function fakeEmails(sent: string[]): ImprovementEmails {
     readyToTry: note('readyToTry'),
     question: note('question'),
     beforeRemoval: note('beforeRemoval'),
+    moveDrillFailed: note('moveDrillFailed'),
   } as unknown as ImprovementEmails;
 }
 

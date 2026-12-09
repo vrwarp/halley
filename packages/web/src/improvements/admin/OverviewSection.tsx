@@ -105,6 +105,12 @@ export function OverviewSection() {
               {canary.frozenReason || 'It takes no new changes until Halley is updated.'}
             </p>
           )}
+          {canary.invitationsHeld && canary.state !== 'down' && (
+            <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-950" data-testid="invitations-held">
+              A test move of a draft to the improved version and back did not work, so nobody is invited to try new changes for now.
+              People already there keep working. The activity log names the step that failed.
+            </p>
+          )}
           {canary.state === 'down' && (
             <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-900">
               People with drafts there are offered to continue on the normal version. Their pages are safe.

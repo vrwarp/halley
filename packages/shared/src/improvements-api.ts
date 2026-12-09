@@ -95,6 +95,8 @@ export const CanaryStatusSchema = z.object({
   frozenReason: z.string().nullable(),
   /** When the running build started. */
   since: z.string().nullable(),
+  /** True while people are not invited to try new changes because a test move of a draft there and back failed. */
+  invitationsHeld: z.boolean().optional(),
 });
 export type CanaryStatus = z.infer<typeof CanaryStatusSchema>;
 
@@ -182,6 +184,11 @@ export const ImprovementAttachmentSchema = z.object({
   url: z.string().nullable(),
   /** `draft`: its session id. `email`: the inbound email id. Null for a screen capture. */
   ref: z.string().nullable(),
+  /**
+   * For an image: `capture` when Halley took a picture of the reporter's screen, `file` when the
+   * reporter chose a picture from their own files (the label says so too). Absent otherwise.
+   */
+  source: z.enum(['capture', 'file']).nullable().optional(),
 });
 export type ImprovementAttachment = z.infer<typeof ImprovementAttachmentSchema>;
 
@@ -266,12 +273,29 @@ export const FileReportRequestSchema = z.object({
   sessionId: z.string().min(1).max(200).optional(),
   /** From `POST /uploads`. Leave out when the reporter unticked the screen capture. */
   screenCaptureId: z.string().min(1).max(200).optional(),
+  /** Where that image came from: a capture of the screen (default) or a file the reporter chose. */
+  screenCaptureSource: z.enum(['capture', 'file']).optional(),
   /** Editors and admins: the person the report is filed for (a name or an address). */
   onBehalfOf: z.string().trim().min(1).max(200).optional(),
   /** Editors and admins: the email log entry the request came in with. */
   inboundEmailId: z.string().min(1).max(200).optional(),
 });
 export type FileReportRequest = z.infer<typeof FileReportRequestSchema>;
+
+/**
+ * `GET /inbound-emails` (editors and admins, levels `reports` and `full`): the newest emails
+ * Halley received, just enough to pick the one a request came in with when filing a report on
+ * someone's behalf (`FileReportRequest.inboundEmailId`). The full email log stays admin-only.
+ */
+export const ImprovementInboundEmailSchema = z.object({
+  id: z.string(),
+  /** The sender's name when the email gave one, else the address. */
+  from: z.string(),
+  subject: z.string(),
+  receivedAt: z.string(),
+});
+export type ImprovementInboundEmail = z.infer<typeof ImprovementInboundEmailSchema>;
+export const ImprovementInboundEmailListSchema = z.object({ emails: z.array(ImprovementInboundEmailSchema) });
 
 export const ReportResponseSchema = z.object({ report: ImprovementReportDetailSchema });
 export type ReportResponse = z.infer<typeof ReportResponseSchema>;

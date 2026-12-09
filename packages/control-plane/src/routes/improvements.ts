@@ -27,6 +27,7 @@ import {
   SetSideRequestSchema,
   UpdateImprovementSettingsRequestSchema,
   type AnswerLinkInfo,
+  type ImprovementInboundEmail,
   type ImprovementSnapshot,
   type ImprovementsStatus,
   type UserDto,
@@ -39,7 +40,7 @@ import { normalizeSide } from '../db.js';
 import { createInternalGitHttpHandler } from '../git-http.js';
 import { readJsonObject } from '../http-body.js';
 import type { ImprovementsService } from '../improvements/service.js';
-import { OUTSTANDING_CHANGE_STATES, VISIBLE_CHANGE_STATES, parseJson, type ReportAttachment, type ReportRecord } from '../improvements/store.js';
+import { IMAGE_ATTACHMENT_LABEL, OUTSTANDING_CHANGE_STATES, VISIBLE_CHANGE_STATES, parseJson, type ReportAttachment, type ReportRecord } from '../improvements/store.js';
 import { isEditorOrAdmin, roleOf } from '../improvements/views.js';
 import { ignore, logger } from '../log.js';
 
@@ -192,7 +193,8 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
       if (!upload || upload.owner_email !== user.email.toLowerCase() || upload.report_id) {
         return c.json({ error: 'That screen capture was not found. Please attach it again.' }, 400);
       }
-      attachments.push({ id: ctx.randomUUID(), kind: 'screen_capture', label: 'Screen capture', ref: upload.id });
+      const source = input.screenCaptureSource ?? 'capture';
+      attachments.push({ id: ctx.randomUUID(), kind: 'screen_capture', label: IMAGE_ATTACHMENT_LABEL[source], ref: upload.id, source });
     }
     const report = store.createReport({
       kind: input.kind,
@@ -214,6 +216,23 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     });
     await orchestrator.fileReport(report);
     return c.json({ report: views.reportDetail(store.getReport(report.id)!, user) }, 201);
+  });
+
+  // The newest inbound emails, for an editor filing a report on someone's behalf. Only what is
+  // needed to recognise one (who, subject, when): the email log itself is for admins.
+  app.get(`${base}/inbound-emails`, auth.requireAuth, editorsOnly, (c) => {
+    const rows = db
+      .prepared(
+        'SELECT id, from_address, from_name, subject, received_at FROM inbound_emails WHERE content_purged_at IS NULL ORDER BY received_at DESC LIMIT 30',
+      )
+      .all() as Array<{ id: string; from_address: string; from_name: string; subject: string; received_at: string }>;
+    const emails: ImprovementInboundEmail[] = rows.map((r) => ({
+      id: r.id,
+      from: r.from_name || r.from_address,
+      subject: r.subject,
+      receivedAt: r.received_at,
+    }));
+    return c.json({ emails });
   });
 
   app.get(`${base}/reports/:id`, auth.requireAuth, (c) => {
@@ -316,7 +335,12 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     return c.json({ change: views.change(change, report, c.get('user'), store.changesSeenAt(c.get('user').id)) });
   };
 
-  app.get(`${base}/changes`, auth.requireAuth, fullOnly, (c) => c.json({ changes: views.listChanges(c.get('user')) }));
+  // `?scope=all` (editors and admins): also the changes that are being made, blocked or taken back
+  app.get(`${base}/changes`, auth.requireAuth, fullOnly, (c) => {
+    const all = c.req.query('scope') === 'all';
+    if (all && !isEditorOrAdmin(c.get('user'))) return c.json({ error: 'Only editors and admins can see every change.' }, 403);
+    return c.json({ changes: views.listChanges(c.get('user'), all ? 'all' : 'live') });
+  });
 
   app.post(`${base}/changes/seen`, auth.requireAuth, fullOnly, (c) => {
     store.markChangesSeen(c.get('user').id);

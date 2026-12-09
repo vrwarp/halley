@@ -320,7 +320,10 @@ describe('moving a draft back to the normal side', () => {
     const prior = priorThreadFromHandoff(t.db, t.db.getSession(s.id)!)!;
     expect(prior.parentSessionId).toBe(s.id);
     expect(prior.entries).toHaveLength(2);
-    expect(prior.handoff).toEqual({ reason: 'move', source: 'capture' });
+    expect(prior.handoff).toMatchObject({ reason: 'move', source: 'capture' });
+    // The readable part of the note is served too, without the opening lines meant for the assistant
+    expect(prior.handoff.summary).toContain('Easter service times');
+    expect(prior.handoff.summary).not.toMatch(/HANDOFF NOTE|commit/);
     expect(t.held.size).toBe(0);
   });
 

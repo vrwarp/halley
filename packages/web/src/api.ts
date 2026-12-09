@@ -115,7 +115,7 @@ export interface PriorThreadDto {
    * Present when the earlier thread ended with a move between the normal and the improved version:
    * why, and where the summary the new conversation starts from came from.
    */
-  handoff?: { reason: string; source: string };
+  handoff?: { reason: string; source: string; /** The readable part of the note the new conversation started from. */ summary?: string };
 }
 
 export const api = {

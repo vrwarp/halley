@@ -552,6 +552,11 @@ export interface EditorSessionDto {
   id: string;
   /** Workspaces host the draft lives on (self-improvement); absent means `normal`. */
   side?: WorkspaceSide;
+  /**
+   * Only on an improved draft whose workspace did not start because the improved version does
+   * not answer: its page is safe and it can be continued on the normal version.
+   */
+  canContinueOnNormal?: boolean;
   title: string;
   slug: string;
   kind: SessionKind;
