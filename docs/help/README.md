@@ -340,7 +340,7 @@ Read these numbers with care:
 - The graders are a model reading a large codebase quickly. A few verdicts each round were wrong
   in either direction, and twice two graders contradicted each other on the same fact.
 - Do not copy a grader's "missing" note into a document without finding it in the code yourself.
-  Three corrections made that way during this run were themselves wrong and had to be undone.
+  Several corrections made in a hurry during this run were themselves wrong and had to be undone.
 - The commonest misses that the documents cannot fix: the assistant is not told the user's role
   (contributor, editor, staff editor), so it tells contributors to click **Publish**; and users
   quote labels that do not exist, which the assistant sometimes explains instead of questioning.
