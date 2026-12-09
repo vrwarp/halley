@@ -1,0 +1,438 @@
+import { execFileSync } from 'node:child_process';
+import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  CANARY_CONTROL_FILE,
+  ImprovementChangeListSchema,
+  ImprovementReviewSchema,
+  ImprovementSettingsSchema,
+  ImprovementSpendSchema,
+  ImprovementsStatusSchema,
+  ReportResponseSchema,
+  type ImprovementsLevel,
+} from '@halley/shared';
+import { deriveDeveloperToken } from '@halley/shared/auth';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
+import { createControlPlane } from '../src/index.js';
+import { TEXT } from '../src/improvements/orchestrator.js';
+import { FakeCodeHost, FakeDeveloper, okReviewer } from './helpers/improvements-fixture.js';
+
+const tmpDirs: string[] = [];
+const planes: Array<ReturnType<typeof createControlPlane>> = [];
+const SECRET = 'test-secret-improvements-suite';
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)]);
+
+afterEach(async () => {
+  for (const cp of planes.splice(0)) {
+    await cp.improvements?.orchestrator.idle();
+    cp.dispose();
+    cp.db.close();
+  }
+  for (const dir of tmpDirs.splice(0)) await fs.rm(dir, { recursive: true, force: true });
+});
+
+function mockDriver(): WorkspaceDriver {
+  return {
+    ensureRunning: async () => ({ runnerUrl: 'http://127.0.0.1:49999', astroUrl: 'http://127.0.0.1:49998', astroBase: '/', baseSha: 'abc1234' }),
+    stop: async () => {},
+    destroy: async () => {},
+    duplicateWorkspace: async () => {},
+    pushSessionBranch: async () => {},
+    fetchIntoSession: async () => {},
+  };
+}
+
+async function setup(level: ImprovementsLevel) {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-improvements-test-'));
+  tmpDirs.push(tmp);
+  // A local code repository, so nothing reaches for GitHub
+  const origin = path.join(tmp, 'code-origin');
+  fsSync.mkdirSync(origin);
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: origin, stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+  git('init', '-q', '-b', 'main');
+  fsSync.writeFileSync(path.join(origin, 'a.txt'), 'a\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'base');
+  const developer = new FakeDeveloper();
+  const codeHost = new FakeCodeHost();
+  const cfg = {
+    ...loadConfig(),
+    dataDir: tmp,
+    buildsDir: path.join(tmp, 'builds'),
+    devLoginEnabled: true,
+    adminEmails: ['admin@church.org'],
+    allowedEmails: [],
+    allowedDomains: ['church.org'],
+    sessionSecret: SECRET,
+    dbBackupIntervalMs: 0,
+    improvementsLevel: level,
+    devLocalCodeRepo: origin,
+    developerDailyCapUsd: 10,
+  };
+  const cp = createControlPlane(cfg, mockDriver(), undefined, { improvements: { developer, codeHost, reviewer: okReviewer } });
+  planes.push(cp);
+  const app = cp.app;
+
+  const login = async (email: string, name: string) => {
+    const res = await app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name }) });
+    expect(res.status).toBe(200);
+    return (res.headers.get('set-cookie') || '').split(';')[0]!;
+  };
+  const admin = await login('admin@church.org', 'Pastor Mark');
+  const allow = await app.request('/api/admin/allowlist', {
+    method: 'POST',
+    headers: { Cookie: admin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'domain', value: 'volunteers.org', role: 'contributor' }),
+  });
+  expect(allow.status).toBe(201);
+  const editor = await login('edith@church.org', 'Edith');
+  const carl = await login('carl@volunteers.org', 'Carl');
+  const dora = await login('dora@volunteers.org', 'Dora');
+
+  const call = (cookie: string | null, method: string, url: string, body?: unknown) =>
+    app.request(`/api/improvements${url}`, {
+      method,
+      headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  const file = async (cookie: string, extra: Record<string, unknown> = {}) => {
+    const res = await call(cookie, 'POST', '/reports', { kind: 'bug', title: 'The save button does nothing', body: 'It just sits there.', ...extra });
+    expect(res.status).toBe(201);
+    return ReportResponseSchema.parse(await res.json()).report;
+  };
+  const developerToken = deriveDeveloperToken(SECRET);
+  const event = (body: unknown, token: string | null = developerToken) =>
+    app.request('/internal/developer/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  /** Sends an event for the developer's current job and waits for everything it set off. */
+  const emit = async (body: Record<string, unknown>) => {
+    const res = await event({ ...body, jobId: developer.current });
+    expect(res.status).toBe(200);
+    await cp.improvements!.orchestrator.idle();
+  };
+  const done = async () => {
+    const id = developer.current!;
+    const type = developer.jobs.find((j) => j.id === id)!.type;
+    developer.current = null;
+    expect((await event({ type: 'job_done', jobId: id, jobType: type })).status).toBe(200);
+    await cp.improvements!.orchestrator.idle();
+  };
+  /** Triage, a change, a build: the report's change is live. Returns the change id. */
+  const makeLive = async (reportId: string) => {
+    await emit({ type: 'triage_result', outcome: 'ready', message: 'I can fix this.' });
+    await done();
+    const changeId = cp.improvements!.store.getChangeByReport(reportId)!.id;
+    await emit({ type: 'change_built', branch: 'halley-fix/1', headSha: 'a'.repeat(40), summary: 'Make the save button work.', files: [{ path: 'packages/web/src/save.ts', status: 'M' }], slowLane: false });
+    await emit({ type: 'build_live', buildId: 'build-1', commit: 'c'.repeat(40), changes: [changeId] });
+    await done();
+    return changeId;
+  };
+  return { cp, app, tmp, cfg, developer, codeHost, admin, editor, carl, dora, call, file, event, emit, done, makeLive, developerToken };
+}
+
+describe('improvements routes: levels', () => {
+  it('off: nothing exists', async () => {
+    const t = await setup('off');
+    expect(t.cp.improvements).toBeNull();
+    for (const [method, url] of [
+      ['GET', '/status'],
+      ['GET', '/reports'],
+      ['POST', '/reports'],
+      ['GET', '/changes'],
+      ['GET', '/settings'],
+      ['GET', '/answer/abc'],
+    ] as const) {
+      expect((await t.call(t.admin, method, url, method === 'POST' ? {} : undefined)).status, url).toBe(404);
+    }
+    expect((await t.event({ type: 'progress', jobId: 'x', message: 'hi' })).status).toBe(404);
+    // No code repository is served (the path falls through to the web app, as any unknown path does)
+    const gitRes = await t.app.request('/git/code.git/info/refs?service=git-upload-pack', { headers: { Authorization: `Bearer ${t.developerToken}` } });
+    expect(gitRes.headers.get('content-type') ?? '').not.toContain('git');
+    expect(fsSync.existsSync(path.join(t.tmp, 'code-mirror'))).toBe(false);
+  });
+
+  it('reports: filing and reading only; no developer, no improved version', async () => {
+    const t = await setup('reports');
+    const status = ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json());
+    expect(status).toMatchObject({ level: 'reports', role: 'contributor', side: 'normal', canary: null, developer: null, invitation: null });
+    const report = await t.file(t.carl);
+    expect(report).toMatchObject({ number: 1, status: 'filed', mine: true });
+    expect(t.developer.jobs).toHaveLength(0);
+    expect((await t.call(t.carl, 'GET', `/reports/${report.id}`)).status).toBe(200);
+    expect((await t.call(t.editor, 'GET', '/audit')).status).toBe(200);
+    for (const [method, url, body] of [
+      ['GET', '/changes', undefined],
+      ['POST', '/side', { side: 'improved' }],
+      ['POST', '/pause', { developerPaused: true }],
+      ['GET', '/settings', undefined],
+      ['GET', '/review', undefined],
+      ['GET', '/spend', undefined],
+      ['POST', '/canary/restart', {}],
+      ['GET', '/snapshots', undefined],
+    ] as const) {
+      expect((await t.call(t.admin, method, url, body)).status, url).toBe(404);
+    }
+    expect((await t.event({ type: 'progress', jobId: 'x', message: 'hi' })).status).toBe(404);
+    // The admins would have been emailed; with no outbound email that is written down instead
+    await t.cp.improvements!.orchestrator.idle();
+    expect(t.cp.improvements!.store.listAudit().map((a) => a.action)).toEqual(expect.arrayContaining(['report.filed', 'email.skipped']));
+  });
+});
+
+describe('improvements routes: who may do what (full)', () => {
+  it('needs a sign-in everywhere except the answer link', async () => {
+    const t = await setup('full');
+    for (const [method, url] of [
+      ['GET', '/status'],
+      ['GET', '/reports'],
+      ['POST', '/reports'],
+      ['GET', '/changes'],
+      ['POST', '/pause'],
+      ['GET', '/settings'],
+      ['GET', '/review'],
+      ['GET', '/audit'],
+      ['POST', '/canary/rollback'],
+    ] as const) {
+      expect((await t.call(null, method, url, method === 'POST' ? {} : undefined)).status, url).toBe(401);
+    }
+    expect((await t.call(null, 'GET', '/answer/not-a-token')).status).toBe(404);
+  });
+
+  it('reports: people see their own; editors see all and may file for someone else', async () => {
+    const t = await setup('full');
+    const mine = await t.file(t.carl);
+    expect(t.developer.last()).toMatchObject({ type: 'triage', report: { id: mine.id, number: 1 } });
+    expect(mine.status).toBe('triage');
+    // Another contributor cannot see it, list it, write on it or close it
+    expect((await t.call(t.dora, 'GET', `/reports/${mine.id}`)).status).toBe(404);
+    expect((await t.call(t.dora, 'POST', `/reports/${mine.id}/messages`, { body: 'me too' })).status).toBe(404);
+    expect((await t.call(t.dora, 'POST', `/reports/${mine.id}/close`, {})).status).toBe(404);
+    expect(((await (await t.call(t.dora, 'GET', '/reports?scope=all')).json()) as { reports: unknown[] }).reports).toEqual([]);
+    expect(((await (await t.call(t.carl, 'GET', '/reports')).json()) as { reports: unknown[] }).reports).toHaveLength(1);
+    // Editors: all with scope=all, their own by default
+    expect(((await (await t.call(t.editor, 'GET', '/reports')).json()) as { reports: unknown[] }).reports).toEqual([]);
+    expect(((await (await t.call(t.editor, 'GET', '/reports?scope=all')).json()) as { reports: unknown[] }).reports).toHaveLength(1);
+    expect((await t.call(t.editor, 'GET', `/reports/${mine.id}`)).status).toBe(200);
+    // The editor may not say whether someone else's problem is fixed, but may close the report
+    expect((await t.call(t.editor, 'POST', `/reports/${mine.id}/feedback`, { fixed: true })).status).toBe(403);
+
+    expect((await t.call(t.carl, 'POST', '/reports', { kind: 'bug', title: 'For a friend', body: 'x', onBehalfOf: 'Mrs Lee' })).status).toBe(403);
+    const forLee = await t.file(t.editor, { onBehalfOf: 'Mrs Lee' });
+    expect(forLee).toMatchObject({ onBehalfOf: 'Mrs Lee', filedBy: { email: 'edith@church.org' } });
+
+    // Validation at the boundary
+    expect((await t.call(t.carl, 'POST', '/reports', { kind: 'wish', title: 'A title', body: 'x' })).status).toBe(400);
+    expect((await t.call(t.carl, 'POST', '/reports', { kind: 'bug', title: 'ab', body: 'x' })).status).toBe(400);
+    expect((await t.call(t.carl, 'POST', '/reports', { kind: 'bug', title: 'A title', body: 'x', sessionId: 'no-such-draft' })).status).toBe(400);
+    expect((await t.call(t.carl, 'POST', `/reports/${mine.id}/messages`, { body: '   ' })).status).toBe(400);
+
+    expect((await t.call(t.editor, 'POST', `/reports/${mine.id}/close`, {})).status).toBe(200);
+    expect(t.developer.cancelled).toHaveLength(1);
+  });
+
+  it('a screen capture is stored once, shown to those who may see the report, and never to others', async () => {
+    const t = await setup('full');
+    const upload = (cookie: string, type: string, bytes: Buffer) =>
+      t.app.request('/api/improvements/uploads', { method: 'POST', headers: { Cookie: cookie, 'Content-Type': type }, body: new Uint8Array(bytes) });
+    expect((await upload(t.carl, 'application/pdf', PNG)).status).toBe(415);
+    expect((await upload(t.carl, 'image/jpeg', PNG)).status).toBe(400);
+    const res = await upload(t.carl, 'image/png', PNG);
+    expect(res.status).toBe(201);
+    const { uploadId } = (await res.json()) as { uploadId: string };
+    // Someone else's upload cannot be attached
+    expect((await t.call(t.dora, 'POST', '/reports', { kind: 'bug', title: 'Mine now', body: 'x', screenCaptureId: uploadId })).status).toBe(400);
+    const report = await t.file(t.carl, { screenCaptureId: uploadId });
+    const capture = report.attachments.find((a) => a.kind === 'screen_capture')!;
+    expect(capture.url).toBe(`/api/improvements/reports/${report.id}/attachments/${capture.id}`);
+    const image = await t.app.request(capture.url!, { headers: { Cookie: t.carl } });
+    expect(image.status).toBe(200);
+    expect(image.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await image.arrayBuffer()).equals(PNG)).toBe(true);
+    expect((await t.app.request(capture.url!, { headers: { Cookie: t.dora } })).status).toBe(404);
+    expect((await t.app.request(capture.url!, { headers: { Cookie: t.editor } })).status).toBe(200);
+    // Attached once
+    expect((await t.call(t.carl, 'POST', '/reports', { kind: 'bug', title: 'Again', body: 'x', screenCaptureId: uploadId })).status).toBe(400);
+    // The developer is told there is a capture, not given it
+    expect(t.developer.last().thread?.[0]?.body).toContain('screen capture');
+  });
+
+  it('the developer events endpoint takes only the developer, and only events of known jobs', async () => {
+    const t = await setup('full');
+    await t.file(t.carl);
+    const jobId = t.developer.current!;
+    expect((await t.event({ type: 'progress', jobId, message: 'hi' }, null)).status).toBe(401);
+    expect((await t.event({ type: 'progress', jobId, message: 'hi' }, 'wrong')).status).toBe(401);
+    expect((await t.event({ type: 'progress', jobId: 'unknown', message: 'hi' })).status).toBe(404);
+    expect((await t.event({ type: 'no_such_event', jobId })).status).toBe(400);
+    expect((await t.event({ type: 'progress', jobId, message: 'Reading the report' })).status).toBe(200);
+    const mine = (await (await t.call(t.carl, 'GET', '/reports')).json()) as { reports: Array<{ progress: string | null }> };
+    expect(mine.reports[0]!.progress).toBe('Reading the report');
+    // A signed-in person is not the developer
+    const asUser = await t.app.request('/internal/developer/events', {
+      method: 'POST',
+      headers: { Cookie: t.admin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'progress', jobId, message: 'hi' }),
+    });
+    expect(asUser.status).toBe(401);
+  });
+
+  it('the code repository is served to the developer only', async () => {
+    const t = await setup('full');
+    const url = '/git/code.git/info/refs?service=git-upload-pack';
+    expect((await t.app.request(url)).status).toBe(401);
+    expect((await t.app.request(url, { headers: { Authorization: 'Bearer nope' } })).status).toBe(401);
+    expect((await t.app.request(url, { headers: { Cookie: t.admin } })).status).toBe(401);
+    const res = await t.app.request(url, { headers: { Authorization: `Bearer ${t.developerToken}` } });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('refs/heads/main');
+  });
+
+  it('from a report to a live change: invitation, the changes list, turning it off and on, rework', async () => {
+    const t = await setup('full');
+    const report = await t.file(t.carl);
+    const changeId = await t.makeLive(report.id);
+
+    const status = ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json());
+    expect(status).toMatchObject({ level: 'full', side: 'normal', unseenChanges: 1, invitation: { reportId: report.id, changeId, summary: 'Make the save button work.' } });
+    expect(status.developer?.state).toBe('working');
+    // Dora did not ask for it: no invitation, but the change is on her list as new
+    const doraStatus = ImprovementsStatusSchema.parse(await (await t.call(t.dora, 'GET', '/status')).json());
+    expect(doraStatus).toMatchObject({ invitation: null, unseenChanges: 1 });
+    expect((await t.call(t.dora, 'POST', `/invitations/${status.invitation!.id}/respond`, { accept: true })).status).toBe(404);
+    expect(await (await t.call(t.carl, 'POST', `/invitations/${status.invitation!.id}/respond`, { accept: true })).json()).toEqual({ side: 'improved' });
+    const after = ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json());
+    expect(after).toMatchObject({ side: 'improved', invitation: null });
+    expect(await (await t.call(t.carl, 'POST', '/side', { side: 'normal' })).json()).toEqual({ side: 'normal' });
+    expect((await t.call(t.carl, 'POST', '/side', { side: 'sideways' })).status).toBe(400);
+
+    const list = ImprovementChangeListSchema.parse(await (await t.call(t.dora, 'GET', '/changes')).json());
+    expect(list.changes).toHaveLength(1);
+    expect(list.changes[0]).toMatchObject({ id: changeId, reportNumber: 1, enabled: true, askedBy: { email: 'carl@volunteers.org' } });
+    expect((await t.call(t.dora, 'POST', '/changes/seen', {})).status).toBe(200);
+    expect(ImprovementsStatusSchema.parse(await (await t.call(t.dora, 'GET', '/status')).json()).unseenChanges).toBe(0);
+
+    // Anyone may turn a change off; it is logged with their name. Only editors turn it back on.
+    const off = await t.call(t.dora, 'POST', `/changes/${changeId}/off`, {});
+    expect(off.status).toBe(200);
+    expect(((await off.json()) as { change: { enabled: boolean; disabledBy: { name: string } | null } }).change).toMatchObject({ enabled: false, disabledBy: { name: 'Dora' } });
+    expect((await t.call(t.dora, 'POST', `/changes/${changeId}/on`, {})).status).toBe(403);
+    expect((await t.call(t.dora, 'POST', `/changes/${changeId}/rework`, { note: 'x' })).status).toBe(403);
+    expect((await t.call(t.editor, 'POST', `/changes/${changeId}/on`, {})).status).toBe(200);
+    expect((await t.call(t.editor, 'POST', '/changes/nope/on', {})).status).toBe(404);
+    const audit = (await (await t.call(t.editor, 'GET', '/audit')).json()) as { rows: Array<{ action: string; summary: string }> };
+    expect(audit.rows.find((r) => r.action === 'change.off')?.summary).toBe('Dora turned the change for Report 1 off.');
+    expect((await t.call(t.dora, 'GET', '/audit')).status).toBe(403);
+
+    const rework = await t.call(t.editor, 'POST', `/changes/${changeId}/rework`, { note: 'Please also save on Enter.' });
+    expect(rework.status).toBe(200);
+    expect(((await rework.json()) as { change: { state: string } }).change.state).toBe('reworking');
+    expect((await t.call(t.editor, 'POST', `/changes/${changeId}/rework`, {})).status).toBe(400);
+
+    // The reporter says it is fixed
+    const fb = await t.call(t.carl, 'POST', `/reports/${report.id}/feedback`, { fixed: true });
+    expect(ReportResponseSchema.parse(await fb.json()).report.feedback).toBe('fixed');
+
+    // Review and spend: editors and admins
+    expect((await t.call(t.carl, 'GET', '/review')).status).toBe(403);
+    expect((await t.call(t.carl, 'GET', '/spend')).status).toBe(403);
+    const review = ImprovementReviewSchema.parse(await (await t.call(t.editor, 'GET', '/review')).json());
+    expect(review.groups.flatMap((g) => g.items.map((i) => i.reportNumber))).toEqual([1]);
+    expect(review.groups[0]!.items[0]).toMatchObject({ prNumber: null, paths: ['packages/web/src/save.ts'], state: 'reworking' });
+    const spend = ImprovementSpendSchema.parse(await (await t.call(t.editor, 'GET', '/spend?month=nonsense')).json());
+    expect(spend.dailyCapUsd).toBe(10);
+    // Upstream: admins only, and there is no main repository here
+    expect((await t.call(t.editor, 'POST', `/changes/${changeId}/offer-upstream`, {})).status).toBe(403);
+    expect((await t.call(t.admin, 'POST', `/changes/${changeId}/offer-upstream`, {})).status).toBe(409);
+  });
+
+  it('a question can be answered once from the emailed link, without signing in', async () => {
+    const t = await setup('full');
+    const report = await t.file(t.carl);
+    await t.emit({ type: 'triage_result', outcome: 'cannot_reproduce', message: 'Which page were you on?' });
+    await t.done();
+    expect(ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json()).openQuestions).toBe(1);
+    expect(ImprovementsStatusSchema.parse(await (await t.call(t.dora, 'GET', '/status')).json()).openQuestions).toBe(0);
+    const token = t.cp.improvements!.store.createAnswerToken(report.id, 'carl@volunteers.org', 60_000);
+    expect(await (await t.call(null, 'GET', `/answer/${token}`)).json()).toEqual({ reportNumber: 1, reportTitle: 'The save button does nothing', question: 'Which page were you on?', open: true });
+    expect((await t.call(null, 'POST', `/answer/${token}`, { body: '' })).status).toBe(400);
+    expect((await t.call(null, 'POST', `/answer/${token}`, { body: 'The events page.' })).status).toBe(200);
+    await t.cp.improvements!.orchestrator.idle();
+    expect(t.developer.last().thread?.at(-1)).toMatchObject({ author: 'user:carl@volunteers.org', kind: 'answer', body: 'The events page.' });
+    expect((await t.call(null, 'POST', `/answer/${token}`, { body: 'Again.' })).status).toBe(410);
+    expect(((await (await t.call(null, 'GET', `/answer/${token}`)).json()) as { open: boolean }).open).toBe(false);
+  });
+
+  it('pause is for editors, settings and the improved version are for admins', async () => {
+    const t = await setup('full');
+    expect((await t.call(t.carl, 'POST', '/pause', { developerPaused: true })).status).toBe(403);
+    const paused = await t.call(t.editor, 'POST', '/pause', { developerPaused: true, pausedUntil: '2031-02-03' });
+    expect(await paused.json()).toEqual({ developerPaused: true, pausedUntil: '2031-02-03T00:00:00.000Z' });
+    expect((await t.call(t.editor, 'POST', '/pause', { pausedUntil: 'someday' })).status).toBe(400);
+    await t.file(t.carl);
+    expect(t.developer.jobs).toHaveLength(0);
+    expect(ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json()).developer).toMatchObject({ state: 'paused', queued: 1 });
+    await t.call(t.editor, 'POST', '/pause', { developerPaused: false, pausedUntil: null });
+    await t.cp.improvements!.orchestrator.idle();
+    expect(t.developer.jobs).toHaveLength(1);
+
+    for (const who of [t.carl, t.editor]) {
+      expect((await t.call(who, 'GET', '/settings')).status).toBe(403);
+      expect((await t.call(who, 'PUT', '/settings', { dailyCapUsd: 99 })).status).toBe(403);
+      expect((await t.call(who, 'POST', '/canary/restart', {})).status).toBe(403);
+      expect((await t.call(who, 'POST', '/canary/rollback', {})).status).toBe(403);
+      expect((await t.call(who, 'POST', '/canary/everyone-normal', {})).status).toBe(403);
+      expect((await t.call(who, 'GET', '/snapshots')).status).toBe(403);
+      expect((await t.call(who, 'POST', '/snapshots/b1/restore', { sessionId: 'x' })).status).toBe(403);
+    }
+    const settings = ImprovementSettingsSchema.parse(await (await t.call(t.admin, 'GET', '/settings')).json());
+    expect(settings).toMatchObject({ dailyCapUsd: 10, dailyCapDefaultUsd: 10, developerPaused: false, workingHours: null });
+    const put = await t.call(t.admin, 'PUT', '/settings', {
+      dailyCapUsd: 3,
+      workingHours: { start: '20:00', end: '06:00', timeZone: 'America/Los_Angeles' },
+      subscriptionShare: 0.25,
+      questionTimeoutDays: 3,
+      questionTimeoutAction: 'close',
+    });
+    expect(ImprovementSettingsSchema.parse(await put.json())).toMatchObject({
+      dailyCapUsd: 3,
+      workingHours: { start: '20:00', end: '06:00', timeZone: 'America/Los_Angeles' },
+      subscriptionShare: 0.25,
+      questionTimeoutDays: 3,
+      questionTimeoutAction: 'close',
+    });
+    expect((await t.call(t.admin, 'PUT', '/settings', { workingHours: { start: '20:00', end: '06:00', timeZone: 'Mars/Olympus' } })).status).toBe(400);
+    expect((await t.call(t.admin, 'PUT', '/settings', { subscriptionShare: 2 })).status).toBe(400);
+    expect(ImprovementSettingsSchema.parse(await (await t.call(t.admin, 'PUT', '/settings', { dailyCapUsd: null, workingHours: null })).json())).toMatchObject({ dailyCapUsd: 10, workingHours: null });
+
+    // Restart and rollback are requests to the launcher, written where it looks
+    expect((await t.call(t.admin, 'POST', '/canary/restart', {})).status).toBe(200);
+    const control = JSON.parse(await fs.readFile(path.join(t.cfg.buildsDir, CANARY_CONTROL_FILE), 'utf8')) as { action: string; nonce: string };
+    expect(control.action).toBe('restart');
+    expect((await t.call(t.admin, 'POST', '/canary/rollback', {})).status).toBe(200);
+    expect(JSON.parse(await fs.readFile(path.join(t.cfg.buildsDir, CANARY_CONTROL_FILE), 'utf8'))).toMatchObject({ action: 'rollback' });
+    await t.call(t.carl, 'POST', '/side', { side: 'improved' });
+    expect(await (await t.call(t.admin, 'POST', '/canary/everyone-normal', {})).json()).toEqual({ ok: true, moved: 1 });
+    expect(ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json()).side).toBe('normal');
+    const audit = (await (await t.call(t.admin, 'GET', '/audit')).json()) as { rows: Array<{ action: string }> };
+    expect(audit.rows.map((r) => r.action)).toEqual(expect.arrayContaining(['pause', 'resume', 'pause_until', 'settings', 'canary.restart', 'canary.rollback', 'canary.everyone_normal']));
+    expect((await t.call(t.admin, 'POST', '/snapshots/b1/restore', { sessionId: 'no-such-draft' })).status).toBe(404);
+  });
+
+  it('a held report reads "We will pick this up tomorrow morning."', async () => {
+    const t = await setup('full');
+    t.cp.improvements!.store.recordSpend({ reportId: null, purpose: 'developer', provider: 'anthropic', model: 'm', costUsd: 10, inputTokens: 0, outputTokens: 0 });
+    const report = await t.file(t.carl);
+    const detail = ReportResponseSchema.parse(await (await t.call(t.carl, 'GET', `/reports/${report.id}`)).json()).report;
+    expect(detail.thread.map((m) => m.body)).toContain(TEXT.tomorrow);
+    expect(JSON.stringify(detail)).not.toMatch(/budget|withdrawn|failed checks/i);
+    expect(t.developer.jobs).toHaveLength(0);
+  });
+});
