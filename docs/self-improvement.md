@@ -180,6 +180,72 @@ Work on a report:
    `HALLEY_BUILDS_DIR/current.json` atomically.
 8. Push the fix branch to `/git/code.git` and report to the control plane.
 
+Details of the implementation:
+
+- **Order.** The fix branch is pushed and `change_built` is sent as soon as the agent's commit
+  passes the instant rules, before the combined build, so the maintainer's PR does not wait for
+  a build. A blocked change is pushed and reported (`change_built.blocked`) and nothing more
+  happens. In the slow lane the checks run and `checks_result` is sent before the build; a
+  failed check ends the job without a build.
+- **Branch name.** `<slug>` is the report kind (`halley-fix/12-bug`), never text from the report,
+  so nothing a member wrote ends up in a branch name. The commit message is
+  `<subject> (Report N)` with a `Report N` body line.
+- **Slow lane** also covers `pnpm-workspace.yaml` and `.npmrc`. A test path is anything under
+  `test/`, `tests/`, `__tests__/` or `e2e/`, or named `*.test.*` / `*.spec.*`. Adding a new
+  test file is the fast lane.
+- **Builds directory.** A build is made in `HALLEY_BUILDS_DIR/.work/<id>` (a git worktree),
+  renamed to `HALLEY_BUILDS_DIR/<id>`, smoke-tested from that final location, and only then is
+  `current.json` replaced (write to a temporary file, rename). `current.json.path` is relative
+  to the builds directory, since the developer, the canary and the control plane each mount it
+  at their own path. Every build holds `halley-build.json`, a copy of its `current.json` entry.
+  The supervisor entry is `<build>/packages/workspace-runner/dist/supervisor.js` and the web
+  bundle is `<build>/packages/web/dist`, built with `HALLEY_WEB_BASE=/next/`
+  (`packages/web/vite.config.ts` reads it). Build ids look like `20261209T105927Z-1a2b3c4d`.
+  The newest three builds are kept, plus the current one and whatever `canary-state.json`
+  names as running or good. `.work/` is emptied at start-up.
+- **Build branch.** `halley-build/<id>` is pushed after the hand-over; a failed push of it is
+  logged and does not undo the build.
+- **Merge conflicts.** If a change branch does not merge, the job fails with
+  `job_failed.conflict.reports` naming the report numbers involved, and no build is handed
+  over.
+- **Compatibility.** An empty or unknown `deployedCommit` counts as incompatible (`frozen`):
+  the developer cannot prove the canary would match the control plane.
+- **Commands.** Install is `pnpm install --offline --frozen-lockfile`; then `pnpm build`,
+  `pnpm typecheck`, `pnpm test`, and `pnpm test:e2e` only when `HALLEY_DEVELOPER_RUN_E2E=1`
+  (one retry). They run with a short allowlisted environment (`PATH`, `HOME`, locale, proxy
+  settings, `CI=1`), never with the developer token. `HALLEY_DEVELOPER_COMMANDS_FILE` may name a
+  JSON file that replaces any of them (used by the tests and by unusual installs).
+- **Agent.** One durable Pi conversation per report at
+  `DATA_DIR/conversations/<reportId>/pi.sqlite`, so a repair continues the earlier work. Tools:
+  read, write, edit, bash, list_files, grep, all confined to the fix worktree. A guard refuses
+  shell commands that reach the network, push, install from a registry or leave the worktree.
+  It is a guard rail against mistakes, not a sandbox: the container's network and mounts are
+  the real boundary.
+- **One job at a time, crash-safe.** The running job is recorded in
+  `DATA_DIR/current-job.json`. On start-up an unfinished job is reported as `job_failed`, its
+  worktree locks are cleared and `.work/` is removed; `current.json` is never left half
+  written. Cancelling kills the job's whole process group and sends
+  `job_failed { cancelled: true }`.
+- **Events** are sent in order with retries and back-off. They are held in memory only: if the
+  developer restarts while the control plane is unreachable, undelivered events are lost and
+  the control plane sees the job as failed at the next start.
+
+Environment of the developer service:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `4100` | Port of the job API |
+| `HALLEY_DEVELOPER_BIND_HOST` | `0.0.0.0` | Address to listen on |
+| `DATA_DIR` | `/data/developer` | Clone, worktrees, conversations, job state |
+| `HALLEY_BUILDS_DIR` | `DATA_DIR/builds` | Builds volume shared with canary and control plane |
+| `HALLEY_CONTROL_PLANE_URL` | required | Internal address of the control plane |
+| `HALLEY_DEVELOPER_TOKEN` | none | Bearer token; if absent it is adopted from `POST /handshake` |
+| `HALLEY_CODE_GIT_URL` | `<control plane>/git/code.git` | Code repository |
+| `HALLEY_CODE_BASE_BRANCH` | `main` | Base branch |
+| `HALLEY_DEPLOYED_COMMIT` | `HALLEY_BUILD_SHA` | Fallback when a job carries no `deployedCommit` |
+| `HALLEY_DEVELOPER_RUN_E2E` | off | `1` adds the end-to-end suite to the checks |
+| `HALLEY_DEVELOPER_COMMANDS_FILE` | none | JSON file overriding install, build and check commands |
+
 ### Canary launcher (`packages/workspace-runner/src/canary-launcher.ts`)
 
 Entry point of the canary workspaces container (and of the local canary). Reads
@@ -189,28 +255,91 @@ it is running in `HALLEY_BUILDS_DIR/canary-state.json`.
 
 `current.json`: `{ "buildId", "commit", "path", "changes": [ids], "createdAt" }`.
 `canary-state.json`: `{ "running": buildId | "image", "lastGood": buildId | null,
-"failed": [buildIds], "since" }`.
+"failed": [buildIds], "since" }`, plus `phase` (`starting`, `healthy`, `stopped`),
+`goodHistory` (builds that served well, newest first) and `controlNonce` (below).
+
+Details of the implementation:
+
+- **Start.** `pnpm --filter @halley/workspace-runner start:canary`, or
+  `node dist/canary-launcher.js`. The image's own supervisor is `dist/supervisor.js` next to it.
+- **Switching.** The launcher polls `current.json`. On a new build id it stops the running
+  supervisor (SIGTERM, then SIGKILL after a grace period; the whole process group), copies the
+  conversation stores, and starts the new one. A build counts as good once `GET /health`
+  answers with the expected `WORKSPACE_HOST_PROTOCOL_VERSION` and it has stayed up for a
+  settle period. A build that fails to start, fails its health check, or crashes repeatedly
+  within a short window is added to `failed` and is not tried again; the launcher then goes to
+  `lastGood`, then to `image`.
+- **Snapshots.** Before a different build starts, each session's conversation store
+  (`pi.sqlite` and its `-wal`/`-shm` files) is copied to
+  `<WORKSPACES_DIR>/snapshots/<buildId being started>/<sessionId>/`, with a `snapshot.json`
+  saying which build was running before. The newest five snapshots are kept. A rollback does
+  not restore them on its own; they are there for the maintainer.
+- **Control.** The control plane asks for a restart or a rollback by writing
+  `HALLEY_BUILDS_DIR/canary-control.json`: `{ "action": "restart" | "rollback", "nonce" }`.
+  Each `nonce` is acted on once and recorded as `controlNonce` in the state file. `rollback`
+  marks the running build as failed and returns to the last good one. `SIGHUP` to the launcher
+  also restarts the supervisor.
+- **Child environment.** The supervisor inherits the launcher's environment plus
+  `HALLEY_CANARY_BUILD_ID`, `HALLEY_CANARY_BUILD_COMMIT` and `HALLEY_CANARY_LAUNCH_ID`.
+
+Environment of the launcher: `HALLEY_BUILDS_DIR` (default `<WORKSPACES_DIR>/builds`),
+`WORKSPACES_DIR`, `SUPERVISOR_PORT`, `WORKSPACE_HOST_SECRET`, `HALLEY_CANARY_SNAPSHOTS_DIR`,
+and the timings `HALLEY_CANARY_POLL_MS`, `HALLEY_CANARY_HEALTH_TIMEOUT_MS`,
+`HALLEY_CANARY_SETTLE_MS`, `HALLEY_CANARY_STOP_GRACE_MS`, `HALLEY_CANARY_MAX_CRASHES`.
 
 ### Contracts between control plane and developer
 
-Authentication both ways: bearer token derived from the host secret, as for the workspaces host.
+The schemas and constants of everything in this section are in
+`packages/shared/src/improvements-protocol.ts` (exported from `@halley/shared`); both sides
+parse with them.
+
+Authentication both ways: one bearer token derived from the host secret,
+`deriveDeveloperToken(sessionSecret)` in `packages/shared/src/auth.ts`. The developer takes it
+from `HALLEY_DEVELOPER_TOKEN` or, with no configuration, adopts the first token the control
+plane sends to `POST /handshake` `{ developerToken }` (a later handshake with a different token
+is refused with `401`). The control plane must accept the token, as `Authorization: Bearer`,
+on:
+
+- `POST /internal/developer/events`
+- `/git/code.git` (fetch and push of `halley-fix/*` and `halley-build/*`)
+- `/internal/llm/anthropic`, `/internal/llm/opencode-go` and `GET /internal/llm/catalog`
+
+Model calls carry `x-halley-purpose: developer`, `x-halley-report-id: <report id>` when the
+job has a report, and `x-halley-job-id: <job id>`, so spend can be recorded per report.
 
 Control plane to developer:
 
-- `GET /health` → `{ ok, protocol, busy, jobId }`
-- `POST /jobs` with `{ id, type, report, thread, change, enabledBranches, deployedCommit,
-  models }` → `202`. The control plane owns the queue and sends one job at a time.
-- `POST /jobs/:id/cancel`
+- `GET /health` → `{ ok, protocol, busy, jobId }` (no authentication)
+- `POST /handshake` `{ developerToken }`
+- `POST /jobs` → `202`; `409` while another job runs; `400` for an invalid job. Sending the
+  running job's id again is accepted and changes nothing. The control plane owns the queue and
+  sends one job at a time. Body:
+  - `id`, `type`
+  - `report` `{ id, number, kind, title, body }` (all types except `rebuild`)
+  - `thread` `[{ author, kind, body, createdAt? }]`
+  - `change` `{ id, branch?, headSha? }` (for `work`, `repair`, `checks`)
+  - `enabledBranches` `[{ changeId, branch, reportNumber? }]`: every enabled outstanding
+    change to merge into the combined build, in merge order. For `work` and `repair` the
+    developer adds the job's own change if it is missing.
+  - `deployedCommit`, `models` `{ triage, developer, review?, thinkingLevel? }`
+  - `openItems` `[{ id, number, title, summary, state }]`: for triage, to spot duplicates
+  - `repair` `{ reason: checks | reviewer | maintainer | conflict, detail }` (for `repair`)
+- `POST /jobs/:id/cancel` → `200`, or `404` if that job is not running
 
-Developer to control plane, `POST /internal/developer/events`:
+Developer to control plane, `POST /internal/developer/events`, one event per request, body
+`{ type, jobId, ... }`. A `2xx` acknowledges it; `5xx`, `408`, `425`, `429` and network errors are
+retried in order; any other `4xx` drops the event.
 
-- `triage_result` `{ jobId, outcome, message, duplicateOf? }`
+- `triage_result` `{ jobId, outcome, message, duplicateOf? }` (`duplicateOf` is a report id)
 - `question` `{ jobId, message }`
 - `progress` `{ jobId, message }`
-- `change_built` `{ jobId, branch, headSha, summary, files, slowLane, blocked?: { rule, paths } }`
+- `change_built` `{ jobId, branch, headSha, summary, problem?, files: [{ path, status,
+  oldPath? }], slowLane, changedTests?, blocked?: { rule, paths } }`
 - `build_live` `{ jobId, buildId, commit, changes }` or `build_frozen` `{ jobId, reason }`
 - `checks_result` `{ jobId, passed, steps: [{ name, ok, detail }] }`
-- `job_failed` `{ jobId, message }`
+- `job_failed` `{ jobId, message, cancelled?, conflict?: { reports } }`
+- `job_done` `{ jobId, jobType }`: always the last event of a job that did not fail, so the
+  control plane knows when to send the next one
 
 ### Public API
 
