@@ -67,8 +67,12 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
         el.textContent = 'Join us every Sunday morning at 10am — coffee at 9:30am!';
         el.dispatchEvent(new Event('input', { bubbles: true }));
       });
+      const T: Record<string, number> = {};
+      const t0 = Date.now();
+      const mark = (k: string, since: number) => { T[k] = Date.now() - since; console.log(`[timing] ${k}=${T[k]}`); };
       await pEl.evaluate((el) => el.blur());
       await patchSaved();
+      mark('patchSaved', t0);
 
       // 3b. Test redesigned Unified Dark Bar: T Format stationary morph, Style preset, More -> Add block drill-down, Duplicate, and Undo
       const initialPCount = await frameLocator.locator('p').count();
@@ -86,9 +90,23 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await frameLocator.locator('button[data-more="add-drill"]').click();
       await frameLocator.locator('button[data-add="paragraph"]').waitFor({ state: 'visible', timeout: 5_000 });
       await frameLocator.locator('button[data-more="add-back"]').click();
+      await pEl.evaluate(() => {
+        const w = window as unknown as Record<string, number>;
+        const n0 = document.querySelectorAll('p').length;
+        w.__dupT0 = 0; w.__dupT1 = 0;
+        document.addEventListener('click', (e) => { if (e.composedPath().some((n) => (n as Element).getAttribute?.('data-more') === 'duplicate') && !w.__dupT0) w.__dupT0 = performance.now(); }, true);
+        new MutationObserver(() => { if (!w.__dupT1 && w.__dupT0 && document.querySelectorAll('p').length > n0) w.__dupT1 = performance.now(); }).observe(document.documentElement, { childList: true, subtree: true });
+      });
       await frameLocator.locator('button[data-more="duplicate"]').click();
       await page.waitForTimeout(400);
-      expect(await frameLocator.locator('p').count()).toBe(initialPCount + 1);
+      const dupAt400 = await frameLocator.locator('p').count();
+      if (dupAt400 !== initialPCount + 1) {
+        console.log(`[timing] duplicate NOT done at 400ms (count ${dupAt400}, want ${initialPCount + 1})`);
+        await page.waitForTimeout(5000);
+        console.log(`[timing] duplicate after 5.4s: count ${await frameLocator.locator('p').count()} url ${page.frames()[1]?.url()}`);
+      }
+      console.log(`[timing] duplicateDom=${await pEl.evaluate(() => { const w = window as unknown as Record<string, number>; return w.__dupT1 ? Math.round(w.__dupT1 - w.__dupT0) : -1; }).catch((e: unknown) => 'ERR ' + String(e))}`);
+      expect(dupAt400).toBe(initialPCount + 1);
 
       await frameLocator.locator('button[data-act="undo"]').click();
       await page.waitForTimeout(400);
@@ -100,11 +118,18 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await page.fill('#new-page-purpose', 'Monthly coffee, prayer, and encouragement for women.');
       await page.click('button:has-text("More options")');
       await page.selectOption('select[aria-label="Page visibility"]', 'unlisted');
+      const tCreate = Date.now();
       await page.click('button:has-text("Create page")');
 
       // Preview auto-navigates immediately to /womens-gathering and Pi fills real content
       await page.waitForSelector('text=Page ready', { timeout: 30_000 });
-      await frameLocator.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 15_000 });
+      mark('pageReady', tCreate);
+      const tReady = Date.now();
+      await frameLocator.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 15_000 }).catch(async (err: unknown) => {
+        console.log(`[timing] NAV LOST: top=${page!.url()} frames=${page!.frames().map((f) => f.url()).join(' | ')} h1=${await frameLocator.locator('h1').first().textContent().catch(() => '?')}`);
+        throw err;
+      });
+      mark('newPageH1', tReady);
 
       // Verify Page Switcher lists the new unlisted page with Unlisted badge
       await page.click('button[aria-label="Switch page"]');
