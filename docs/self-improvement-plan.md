@@ -297,12 +297,97 @@ Decided: where a full install's fixes go is configurable, using forks.
 5. Background checks, repair turns, reviewer, "what changed", off switches, pause, emails.
 6. Maintainer review page, one-command update, the reports-only level for other installs.
 
-## 16. To verify in the code
+## 16. Verified in the code
 
-- That the service worker copes with a second UI bundle at its own address.
-- That the verify sandbox can check an arbitrary commit from the mirror.
-- What a Pi run does when it was mid-flight under a newer build and an older one opens it.
-- How much the mirror grows with a push per checkpoint, and how backed-up branches are pruned.
-- Measured memory and disk for the developer during a full build and test run.
-- Which kind of GitHub credential can open a pull request from a fork onto the main repository,
-  and how a fork is kept in step with it (by the admin, or by Halley).
+Checked against the code at the commit this plan was written on. Each item says what was found
+and what it changes in the build order.
+
+### Improved UI at its own address
+
+Not free, but small. The web app is built for the root address only:
+
+- `packages/web/vite.config.ts` sets no base path, and `packages/web/index.html` and the manifest
+  use root addresses for icons and the manifest.
+- `packages/web/src/lib/app-route.ts` writes links such as `/?session=…` and `/?view=admin`.
+- `packages/control-plane/src/static.ts` serves one folder and falls back to its `index.html`.
+- The service worker (`packages/control-plane/src/proxy/preview-proxy.ts`) only keeps files under
+  `/assets/`, and its version covers only the one root `index.html`
+  (`packages/control-plane/src/routes/health.ts`), so a new improved build would not raise the
+  "update available" notice.
+
+So the own-address design (section 3) stands, with this work in step 4:
+
+- Build the improved UI with its base path set to the prefix, and make the links in
+  `app-route.ts` and the icon and manifest addresses follow it.
+- Give the control plane a second folder to serve under the prefix, with its own fallback page.
+- In the service worker, keep files under the prefix's `/assets/` too, and make its version cover
+  both `index.html` files so a new improved build raises the "update available" notice.
+
+An alternative was considered and not taken: every screen lives at `/` with its state in the query
+string, so the control plane could send a different `index.html` by side with no app changes. It
+breaks the rule that a draft's link says which side it is on, and the app would have to reload
+itself whenever someone opens a draft from the other side.
+
+### Checking an exact commit on production
+
+Not available as it stands. Checks run inside a draft's own process against its working files
+(`packages/workspace-runner/src/routes/verify.ts`), and the shared sandbox borrows that draft's
+installed packages (`syncVerifySandboxToTree` in `packages/workspace-runner/src/verify.ts`). The
+pieces are there: the sandbox can check out any commit the mirror holds, and the mirror can fetch
+any branch. **Step 1 of the build order uses the simple route:** production makes a short-lived
+copy of the draft from the pushed branch (the same clone used for every draft), runs the existing
+check there, and discards it. A check with no draft at all is a later refactor.
+
+### A Pi conversation opened by an older build
+
+Safe by default. The store refuses to open when its format is newer than the code
+(`applySqliteMigrations` in `@earendil-works/chord`), so an older build cannot damage it. Halley
+defines tools only, no Pi tasks or signals of its own, so the "task definition missing" cases in
+the Pi docs do not arise from Halley's code. A run cut off mid-turn keeps its conversation and
+continues on the next message. This matters only if Pi versions differ, which the developer is
+barred from causing; the handoff note covers the rest.
+
+### Mirror growth and pruning
+
+A gap in today's code, to close in step 1. A draft's branch reaches the control plane's mirror
+only at publish (`packages/control-plane/src/routes/publish.ts`), and nothing ever removes
+`halley/*` branches from that mirror or packs it: deleting a draft removes its folder on the
+workspace host only. The workspace host's own mirror is packed
+(`packages/workspace-runner/src/supervisor/mirror.ts`); the control plane's is not. Each
+checkpoint push adds only the changed files, so growth is slow, but it never stops. Step 1 adds:
+remove a draft's branch from the mirror when the draft is deleted or its retention ends, and run
+git's own housekeeping on the control plane's mirror on the existing maintenance pass.
+
+### Memory and disk for the developer
+
+Measured on a machine with 4 processors and 15 GB of memory, packages already downloaded:
+
+| Step | Time | Peak memory |
+| --- | --- | --- |
+| Install | 5 s | 0.6 GB |
+| Build | 24 s | 1.2 GB |
+| Typecheck | 20 s | 1.2 GB |
+| Unit tests (987 passed) | 45 s | 2.0 GB |
+
+Disk: 0.5 GB for installed packages, 0.5 GB for the package store, under 10 MB of build output.
+The browser tests did not run here because their browser was not installed; CI installs it as a
+separate step, and the developer image must include it. Allow the developer about 3 GB of memory
+and 2 GB of disk per working copy plus the browser. A build and unit run takes about a minute and
+a half, which fits the "fix within minutes" target.
+
+### GitHub credential for installs that use a fork
+
+Halley signs in to GitHub either as a GitHub App or with a token
+(`packages/control-plane/src/config.ts`). For an install whose developer works in a fork:
+
+- A GitHub App installed only on the fork cannot open a pull request on the main repository; it
+  would have to be installed there as well.
+- Fine-grained tokens are reported not to work for a pull request from a fork to a repository the
+  token's owner does not own. This comes from user reports, not GitHub's documentation.
+- A classic token with the `public_repo` scope works, and is the supported route for the optional
+  "send upstream" setting.
+
+Pull requests inside the fork itself, the default, need nothing new. Keeping a fork in step with
+the main repository is one GitHub call ("sync fork") that Halley can make on the existing
+maintenance pass; it only succeeds when the fork's main branch has no changes of its own, so
+merged fixes should stay on their own branches until the admin updates.
