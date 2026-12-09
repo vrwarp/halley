@@ -747,6 +747,269 @@ Limits of the UI:
 - The window for a report on someone's behalf lists inbound emails for admins only (the email
   log is admin-only).
 - No help screenshots were taken for these screens.
+## Deployment
+
+How the feature is switched on in a Docker Compose install. The files are `docker-compose.yml`
+(build from source), `docker-compose.prod.yml` (prebuilt images), `docker/developer.Dockerfile`,
+the entrypoints in `docker/`, and `scripts/update.sh`.
+
+### The three levels and what each needs
+
+| Level | What to set | Containers | GitHub access | Extra memory |
+|---|---|---|---|---|
+| `off` (default) | nothing | control plane, workspaces | as today | none |
+| `reports` | `HALLEY_IMPROVEMENTS=reports` | the same two | as today | none |
+| `full` | `HALLEY_IMPROVEMENTS=full`, `COMPOSE_PROFILES=improvements`, `HALLEY_CODE_REPO` | plus `canary-workspaces` and `developer` | the existing credential must also cover the code repository | about 8 GB (two limits of 4 GB) |
+
+`HALLEY_IMPROVEMENTS` decides what the control plane does; `COMPOSE_PROFILES=improvements`
+decides whether the two extra containers exist. They are separate on purpose: without the
+profile an install starts exactly the containers it always did, whatever the level says. With
+the level `full` and no profile the control plane looks for a developer and a canary that are
+not there: reports are accepted and wait, and the improved version shows as unavailable. It
+does not start them inside its own container instead, because Compose always gives it their
+addresses.
+
+**Reports only.** Add one line to `.env` and restart the control plane:
+
+```bash
+HALLEY_IMPROVEMENTS=reports
+docker compose -f docker-compose.prod.yml up -d
+```
+
+People can file reports and admins read them (and get an email per report when outbound mail is
+set up). Nothing else runs: no profile, no extra container, no access to the code repository.
+
+**Full.** In `.env`:
+
+```bash
+HALLEY_IMPROVEMENTS=full
+COMPOSE_PROFILES=improvements
+HALLEY_CODE_REPO=your-org/halley   # your fork; see "An install that works from a fork"
+```
+
+then `docker compose -f docker-compose.prod.yml up -d`. The default developer model is an
+OpenCode Go model, so either `OPENCODE_API_KEY` is set or `HALLEY_DEVELOPER_MODEL` names a
+model the install has a key for. Check `GET /api/health/doctor` (it reports the canary as
+`details.canary`).
+
+### Services
+
+| Service | Image | Started | Volumes | Memory limit | Secrets |
+|---|---|---|---|---|---|
+| `control-plane` | `halley-control-plane` | always | `halley-data:/data`, `halley-builds:/builds` | `CONTROL_PLANE_MEMORY_LIMIT` (3g) | all (`.env`) |
+| `workspaces` | `halley-workspace` | always | `halley-workspaces:/workspaces` | `WORKSPACES_MEMORY_LIMIT` (8g) | none |
+| `canary-workspaces` | `halley-workspace`, same tag | profile `improvements` | `halley-canary-workspaces:/workspaces`, `halley-builds:/builds` | `CANARY_WORKSPACES_MEMORY_LIMIT` (4g) | none |
+| `developer` | `halley-developer` | profile `improvements` | `halley-developer:/data/developer`, `halley-builds:/builds` | `DEVELOPER_MEMORY_LIMIT` (4g) | none |
+
+- **`canary-workspaces`** is declared with `extends: workspaces`, so every setting of the
+  workspaces service applies to it and cannot drift. It differs in: `HALLEY_WORKSPACE_ROLE=canary`
+  (the entrypoint `docker/workspace-entrypoint.sh` then runs `dist/canary-launcher.js` instead
+  of `dist/supervisor.js`; a value other than `supervisor` or `canary` stops the container
+  with a message), `HALLEY_BUILDS_DIR=/builds`, its own workspaces volume, its own caps
+  (`CANARY_MAX_ACTIVE_WORKSPACES`, default 3; `CANARY_WARM_POOL_SIZE`, default 1) and a
+  40-second stop grace period (the launcher gives the supervisor 25 s to stop its drafts). Its
+  health check is the image's own: the supervisor's `/health` on port 4000, where any answer
+  below 500 counts. The launcher does not listen itself; while it switches builds the port is
+  closed for some seconds, and a container is only marked unhealthy after three failed checks
+  (90 s).
+- **`developer`** listens on 4100 (`GET /health`, the image's health check). It has no
+  `env_file` and no credential in its environment: it adopts the token the control plane
+  derives from `SESSION_SECRET` (`deriveDeveloperToken`) at the first `POST /handshake`, the
+  same way the workspaces host adopts its token. `HALLEY_DEVELOPER_TOKEN` exists for installs
+  that want it fixed, but it has to be that derived value, so leave it unset. The service gets
+  1 GB of shared memory (`shm_size`) for Chromium and a 40-second stop grace period (it waits
+  up to 30 s for a running job to stop).
+- **Control plane.** Compose sets `HALLEY_CANARY_WORKSPACE_HOST_URL=http://canary-workspaces:4000`,
+  `HALLEY_DEVELOPER_URL=http://developer:4100` and `HALLEY_BUILDS_DIR=/builds`, and mounts the
+  builds volume. These three variables and one mount are the only change to the existing
+  services; the control plane reads them only at level `full`. `HALLEY_DEPLOYED_COMMIT` is not
+  set by Compose: the control plane and the developer both fall back to the `HALLEY_BUILD_SHA`
+  their image was built with, which CI sets to the commit and `scripts/update.sh` sets when it
+  builds from source. An image built by hand without that build argument has no commit, and the
+  improved version then stays frozen (an unknown deployed commit counts as incompatible); set
+  `HALLEY_DEPLOYED_COMMIT` in `.env` in that case.
+- **Network.** All four are on `halley-net`, as before, and only the control plane publishes a
+  port. The developer and the canary are placed exactly like the workspaces container. They
+  need the control plane and nothing else, but `halley-net` is an ordinary bridge, so like the
+  workspaces container they can open outbound connections (the canary needs the package
+  registry for a site's packages).
+- **The builds volume is writable in all three containers.** The developer writes builds and
+  `current.json`. The canary launcher writes `canary-state.json` into the same directory, and
+  the control plane writes `canary-control.json` there (restart, roll back), each by
+  write-then-rename, which needs a writable directory. See "What is not built". Each
+  entrypoint, started as root, makes the top level of the volume belong to `node` and then
+  drops to `node` (uid 1000 in all three images).
+
+### The developer image
+
+`docker/developer.Dockerfile`: 2.9 GB on disk, about 0.7 GB to download. Node 22 and pnpm
+10.0.0 as in the other images, the same tools as the workspaces image (git, ripgrep,
+poppler-utils, python3, jq, curl), no compiler (the repository builds none of its
+dependencies from source), and:
+
+- **A warm pnpm store** at `/opt/pnpm-store` (`npm_config_store_dir`, which the developer
+  passes on to its commands) holding every package of the image's own `pnpm-lock.yaml`. The
+  image build proves it: it removes every `node_modules` and runs the developer's install
+  command, `pnpm install --offline --frozen-lockfile`, with the offline setting the developer
+  uses. A checkout on a volume is installed by copying from the store (about 0.5 GB each).
+- **Both Chromium builds** of the Playwright version in the lockfile (1.65.1), installed by
+  Playwright's own installer with their OS libraries into `/ms-playwright`
+  (`PLAYWRIGHT_BROWSERS_PATH`, also passed on): the headless shell that `chromium.launch()`
+  starts (browser tests and the screenshot service) and the full Chromium. The image build
+  starts each once as `node`.
+- The service itself (`packages/developer/dist`, its prompts, production packages only).
+
+Because the store and the browsers belong to one lockfile, **a change that alters
+`pnpm-lock.yaml` cannot be installed by this image**: the install step fails and the job with
+it. A dependency change reaches the improved version only after the maintainer has merged it
+and production (and with it the developer image) was updated. The same holds for a change of
+the Playwright version.
+
+### Variables for Compose
+
+Besides the control plane's own variables ("Configuration (control plane)" above),
+`.env.example` lists:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `COMPOSE_PROFILES` | empty | `improvements` starts `canary-workspaces` and `developer`. |
+| `DEVELOPER_MEMORY_LIMIT` | `4g` | Memory limit of the developer. |
+| `DEVELOPER_CPUSET` | empty (all) | Processors the developer may use, such as `0-1`. |
+| `HALLEY_E2E_WATCHDOG_MS` | 8 minutes | Time limit of one browser test run. |
+| `CANARY_WORKSPACES_MEMORY_LIMIT` | `4g` | Memory limit of the canary. |
+| `CANARY_MAX_ACTIVE_WORKSPACES` | `3` | Drafts awake at once on the canary. |
+| `CANARY_WARM_POOL_SIZE` | `1` | Standby workspaces on the canary. |
+| `HALLEY_DEVELOPER_TOKEN` | empty | Fixed developer token; leave unset. |
+| `HALLEY_BUILD_SHA` | empty | Build from source: commit put into the developer image. |
+| `HALLEY_UPDATE_BACKUP_DIR` | `./backups` | Where `scripts/update.sh` keeps its backups. |
+
+### Memory and disk
+
+The measurements are in the plan, section 16. What they mean for the limits:
+
+- **Developer without browser tests** (`HALLEY_DEVELOPER_RUN_E2E=false`, the default): install,
+  build, typecheck and unit tests peak at 2 GB. The default limit of 4 GB leaves room for the
+  agent and a build's smoke test; about 3 GB is the least that works.
+- **Developer with browser tests at full speed**: about 7 GB measured with four tests at once.
+  Set `DEVELOPER_MEMORY_LIMIT=8g`. Tried once in the image itself, with no network, an 8 GB
+  limit and four processors: the 64 tests took 3 minutes 26 seconds; 63 passed and one timed
+  out, and passed when its file was run again alone (the suite is sensitive to load, as the
+  plan says, and the developer retries the suite once).
+- **Developer with browser tests on a small host**: `DEVELOPER_CPUSET=0-1` makes the suite run
+  two tests at once (it runs as many as it sees processors, between 2 and 4; a processor set
+  changes what it sees, a CPU quota does not). Keep `DEVELOPER_MEMORY_LIMIT=4g` and raise
+  `HALLEY_E2E_WATCHDOG_MS` (for example `900000`). The plan expects roughly 4 GB and 4 to 5
+  minutes; this has not been measured.
+- **Canary**: 4 GB for three drafts awake at once. Each awake draft is an `astro dev` process,
+  as on the normal side, where 8 GB serve five.
+- **Disk**: the developer image 2.9 GB; the developer's volume about 1 GB plus about 0.5 GB per
+  report being worked on; the builds volume about 0.5 GB per build with the newest few kept;
+  the canary's volume like the workspaces volume, for fewer drafts.
+
+The four default limits add up to 19 GB. They are ceilings, not reservations.
+
+### An install that works from a fork
+
+Another church runs its own Halley from its own fork of the code repository.
+
+1. Fork the main repository on GitHub. Leave the fork's base branch alone: fixes live on
+   `halley-fix/*` branches and in pull requests *inside the fork*.
+2. In `.env`: `HALLEY_CODE_REPO=<their org>/halley`, and the level and profile as above.
+3. Run images built from that fork (their own CI and registry, or `docker-compose.yml` on a
+   checkout of the fork, updated with `scripts/update.sh`). The improved version runs the head
+   of the fork's base branch plus the outstanding fixes, and the compatibility rule compares
+   that with the commit production was built from, so production has to be built from the same
+   repository.
+
+Which GitHub credential is needed. The control plane uses its one credential (`GITHUB_APP_*`
+or `GITHUB_TOKEN`) for the site repository and the code repository alike.
+
+| What | Needs |
+|---|---|
+| Pull requests inside the fork (the default) | No new kind of credential. The existing one must also cover the fork, with Contents and Pull requests, read and write: add the fork to the GitHub App's installation, or to the fine-grained token's repositories. |
+| Offering a fix to the main repository (`HALLEY_CODE_UPSTREAM_REPO`, an admin's choice per change) | A classic token with the `public_repo` scope as `GITHUB_TOKEN`, or the GitHub App installed on the main repository as well. An App installed only on the fork cannot open that pull request, and fine-grained tokens are reported not to work for a pull request into a repository their owner does not own. |
+| Keeping the fork in step | The same credential. With `HALLEY_CODE_UPSTREAM_REPO` set, the control plane asks GitHub hourly to sync the fork's base branch. That only succeeds while the fork's base branch has no commits of its own; a fork that has diverged is logged and left alone. |
+
+Do not give the credential the Workflows permission. Without it GitHub itself refuses a push
+that touches `.github/`, which backs up the developer's instant rules.
+
+With `HALLEY_CODE_UPSTREAM_REPO` empty nothing ever leaves the fork. The privacy scan runs
+before a push to either place.
+
+### Updating production: `scripts/update.sh`
+
+The improved version takes no new build while production is behind the code it would run, so
+updating production is routine. One command:
+
+```bash
+scripts/update.sh                 # back up, pull or build, restart in order, wait for health
+scripts/update.sh --dry-run       # show every step, change nothing
+scripts/update.sh --tag 1a2b3c4   # an install pinned with HALLEY_TAG: move to another tag
+scripts/update.sh --rollback      # back to the images that ran before the last update
+```
+
+It needs bash and Docker with Compose v2, nothing else. It finds the install from the labels
+of the `control-plane` container (project name, folder and Compose files), so it works for
+`docker-compose.prod.yml`, a renamed copy and a build from source without options; `-f`, `-p`
+and `--project-dir` override. If the `canary-workspaces` or `developer` containers exist it
+includes the profile even when that was given on the command line and not in `.env`.
+
+1. **Note.** `<project folder>/backups/update-<UTC time>/note.txt`: for each container the
+   image name, image ID, registry digest and build commit, the value of `HALLEY_TAG`, and for a
+   source build the commit of the checkout. Each running image also gets a second local name,
+   `halley-rollback/<service>:<time>`, so it stays on the machine after `latest` has moved.
+2. **Database.** The control plane's SQLite database is copied while in use with
+   `VACUUM INTO` on a separate read-only connection, the mechanism of the daily backup
+   (`db-backup.ts`), run with the Node inside the container. The copy is written under a
+   temporary name, must pass `PRAGMA quick_check`, and is then renamed to
+   `/data/backups/pre-update-<time>.sqlite`; a second copy goes to the backup folder on the
+   host (sizes compared; `--no-host-copy` skips it). The daily backup's pruning does not touch
+   these files. If the backup fails, the script stops before anything is changed.
+3. **Images.** Prebuilt: `docker compose pull` (after writing `HALLEY_TAG` to `.env` for
+   `--tag`). From source: a fast-forward pull of the checkout (refused when it has local
+   changes; `--no-git-pull` builds it as it is), then `docker compose build --build-arg
+   HALLEY_BUILD_SHA=<commit>`.
+4. **Restart order.** Everything except the control plane first (`workspaces`,
+   `canary-workspaces`, `developer`), wait for their health checks, then the control plane,
+   and wait again. The reason is the compatibility rule: the new control plane is what
+   announces the new deployed commit and queues the rebuild that unfreezes the improved
+   version, and by then the supervisors it shakes hands with and the developer that receives
+   the rebuild must already be the new version (new protocol number, new package store). In
+   the other order the new control plane would talk to old supervisors and hand the rebuild to
+   a developer whose store may not match the new lockfile. For the seconds in between, the old
+   control plane talks to new hosts.
+5. **Summary** in plain language: what each container runs now, where the backup is, and the
+   rollback command.
+
+`--rollback [folder]` reads the note (the newest by default), puts `HALLEY_TAG` back if
+`--tag` changed it, points each image name back at the saved image (`docker image tag`;
+fetched again by digest if it is gone), and restarts in the same order. It does not touch the
+database. For the case that the older version does not start with the database as the newer
+one left it, the script prints the commands that put the backup in place; they move the
+current database aside into `/data/backups/before-restore-<time>/` first.
+
+The script never removes a volume, a container's data, an image or a backup. Old
+`backups/update-*` folders and `pre-update-*.sqlite` files are for the admin to delete.
+
+### CI
+
+- `ci.yml`, `docker-push` (pushes to `main` only): `halley-developer` is the third image of the
+  matrix and of `docker-promote-latest`, so every tag that exists for the other two images
+  exists for it, which `docker-compose.prod.yml` relies on. Its build cache is not exported:
+  the store and browser layers would take a large part of the repository's cache allowance and
+  push out the other images' caches.
+- `ci.yml`, `deployment` (pull requests): checks that both Compose files are valid, that they
+  list exactly `control-plane` and `workspaces` without the profile and all four services with
+  it, and runs `bash -n` and shellcheck on `scripts/update.sh` and the entrypoints. It builds
+  the developer image, without pushing, only when the pull request touches what the image is
+  made from (`docker/developer*`, `packages/developer/`, `packages/shared/`, any
+  `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`,
+  `.dockerignore`, `ci.yml` itself). Most pull requests cannot break the image, and building
+  2.9 GB for each of them is minutes spent for nothing. The build is itself the test: it fails
+  if the offline install or either browser does not work. The job then starts the container
+  without a network, waits for its health check, and checks that it runs as `node` and has no
+  credential in its environment.
+- The two-container Docker smoke test (`tests/docker-smoke.ts`) does not start the profile.
 
 ## What is not built
 
@@ -808,3 +1071,20 @@ Known gaps in what is built:
 - Snapshots need the routing driver (two hosts). With a custom driver (tests) the list is empty
   and a restore is refused.
 
+Deployment (see "Deployment"), not built or not tried:
+
+- A read-only builds volume for the canary and the control plane. The launcher writes
+  `canary-state.json` and the control plane writes `canary-control.json` into the builds
+  directory itself, so all three containers mount it writable. It needs a separate directory
+  for those two files, read by `canary-launcher.ts` and `improvements/canary.ts`.
+- A network without a way out for the developer. It sits on `halley-net` like the workspaces
+  container and can open outbound connections; its shell guard is a guard rail only.
+- Installing a change that alters `pnpm-lock.yaml` in the developer container: the image's
+  package store is that of the commit it was built from, and the install is offline.
+- The browser tests inside the developer container on a small host (`DEVELOPER_CPUSET`,
+  `HALLEY_E2E_WATCHDOG_MS`): the settings exist, the timings are estimates.
+- A Docker smoke test of the `improvements` profile (four containers, the handshake with the
+  developer, a build handed to the canary). `tests/docker-smoke.ts` starts two containers.
+- Restoring the database as part of `scripts/update.sh --rollback`. It prints the commands.
+- Synology Container Manager with the profile: `COMPOSE_PROFILES` in the project's `.env` is
+  expected to work as on the command line; it has not been tried there.
