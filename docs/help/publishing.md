@@ -2,7 +2,7 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: 87b4f60
+reviewed: d3bd278
 sources:
   - packages/web/src/components/PublishModal.tsx
   - packages/web/src/pages/EditorPage.tsx

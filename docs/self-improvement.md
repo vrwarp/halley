@@ -703,6 +703,51 @@ Not under `/api/improvements`:
 - The developer (developer token, *full*): `POST /internal/developer/events`, `/git/code.git`
   (built; see "Draft moves")
 
+### Web UI (`packages/web/src/improvements/`)
+
+Everything a person sees of self-improvement. The web app asks `GET /api/improvements/status`
+(a `404` means `off`) about every 45 seconds while the tab is visible and again on focus; at
+`off` nothing below is rendered and no layout changes. Wording for people lives in one file,
+`wording.ts`: people see "the improved version" and "the normal version", never the internal
+words (a test checks the lists).
+
+- `ImprovementsContext.tsx`: the provider around the signed-in app. Holds the status, opens the
+  report window, the switch confirmation and the invitation, and navigates. `useImprovements()`
+  answers "off" when there is no provider.
+- `ReportDialog.tsx`: "Report a problem or suggest an improvement" (account menu, the editor's
+  draft menus, and "Report this" on the screens that show a load error). The picture is
+  captured or chosen first, shown, and uploaded only on "Send report" with the tick box ticked.
+- `ReportsPage.tsx`, `ReportPage.tsx`: `/?view=reports[&report=ID]`. "My reports", "All reports"
+  for editors, the thread, the answer box, "Is your problem fixed?", closing, attachments, and
+  the offer to hand a `site_content` report to the site assistant (the text is placed in the
+  draft's prompt box; nothing is sent by itself).
+- `AnswerLinkPage.tsx`: `/?improvementAnswer=<token>`, rendered before the sign-in check.
+- `InvitationPrompt.tsx`: the invitation card. It appears only when no text box has focus, no
+  key was pressed in the last 4 seconds and no turn is running; it is not modal.
+- `SwitchSideDialog.tsx`, `ImprovedLabel.tsx`: the switch in the account menu (a full page load
+  to `/next/` or back) and the label "Improved version · trial, may change" on the dashboard
+  and in the editor, with the notes for a frozen or stopped canary.
+- `WhatChangedPage.tsx`: `/?view=changes`, the per-change off switch and its confirmation.
+- `DraftMove.tsx`, `HandoffNotice.tsx`: the move confirmation and progress, "Your page is safe.
+  Continue it on the normal version?", and the note above a conversation that was started from
+  a summary.
+- `admin/`: `/?view=improvements[&section=NAME]` for editors and admins (overview and pause,
+  reports, changes, review, spend, activity log; settings and the improved version's actions
+  for admins). At `reports` only the reports and the activity log exist.
+
+Limits of the UI:
+
+- The calm screen for an improved draft is shown when the status says the canary is `down`
+  while the draft's workspace does not come up; a failed wake itself carries no
+  `canContinueOnNormal`.
+- For a handoff whose source is `salvage` or `git` the earlier thread and the note text are not
+  served, so the editor shows only that the conversation was started from a summary.
+- `GET /changes` lists the changes that are on the improved version; the "Changes" tab cannot
+  show ones that are still being made, blocked or taken back.
+- The window for a report on someone's behalf lists inbound emails for admins only (the email
+  log is admin-only).
+- No help screenshots were taken for these screens.
+
 ## What is not built
 
 Listed here so nobody assumes otherwise. Update as items land.
@@ -711,7 +756,7 @@ Built: configuration, sides in the database and DTOs, the routing driver, where 
 start, the general hardening listed under "Control plane", the developer service, the canary
 launcher, and the control-plane side described under "Improvements module" (tables, queue,
 `/api/improvements`, the code mirror, the developer's model access, reviewer, privacy scan,
-pull requests, emails, snapshots, clean-up).
+pull requests, emails, snapshots, clean-up), and the web UI (see "Web UI").
 
 Not built:
 
@@ -719,9 +764,6 @@ Not built:
 - Draft moves (`/api/sessions/:id/move`, `continue-on-normal`) and any use of the transcript
   captures other than the privacy scan.
 - Publish does not use `verifyCommitOnNormal` yet: a draft is still checked in its own workspace.
-- Any UI. In particular nothing opens `<public URL>/?improvementAnswer=<token>`, the address
-  the question email links to; the web app has to read that parameter and call
-  `GET`/`POST /api/improvements/answer/:token`.
 - The move drill (a draft moved to the improved version and back on every new build).
   `OrchestratorDeps.moveDrill` is the hook; nothing passes a function in, so no drill runs.
 - Reserving a share of the OpenCode Go subscription's rolling windows. The share is a fraction
@@ -740,12 +782,8 @@ Not built:
 - The developer service and the code repository mirror at `/git/code.git`.
 - The canary launcher. Until it exists the local canary runs the same supervisor code as the
   normal side.
-- Any UI for draft moves: the routes, the `/next/` address and the redirects exist, but no
-  button calls `move` or `continue-on-normal`, and nothing shows the handoff source or
-  `canContinueOnNormal` to a person yet.
 - Nothing calls the move drill yet (the orchestrator is to call `runMoveDrill` after a build
   goes live).
-- Any other UI.
 
 Built for moves and publish, with these limits:
 
