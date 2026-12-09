@@ -31,11 +31,8 @@ export function serveApi(routes: Record<string, Answer>): { calls: Call[]; resto
     const headers = new Headers(init?.headers);
     let body: unknown = init?.body ?? null;
     if (typeof body === 'string') {
-      try {
-        body = JSON.parse(body);
-      } catch {
-        // not JSON: keep the text
-      }
+      const text = body;
+      if (/^\s*[\[{"]/.test(text)) body = JSON.parse(text);
     }
     const call: Call = { method, path, body, contentType: headers.get('content-type') };
     calls.push(call);
