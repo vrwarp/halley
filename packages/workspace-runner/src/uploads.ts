@@ -12,6 +12,10 @@ export class UploadManager {
 
   constructor(private uploadDir: string) {}
 
+  getUploadDir(): string {
+    return path.resolve(this.uploadDir);
+  }
+
   async init(): Promise<void> {
     await fs.mkdir(this.uploadDir, { recursive: true });
   }
@@ -26,6 +30,8 @@ export class UploadManager {
     let safeExt = path.extname(filename).replace(/[^a-zA-Z0-9.]/g, '').toLowerCase() || '.bin';
     let finalBytes = bytes;
     let finalMime = mimeType;
+    let finalWidth: number | undefined;
+    let finalHeight: number | undefined;
 
     // Strip EXIF/GPS/XMP metadata at upload time while applying EXIF orientation first
     // so portrait phone photos stay upright and zero location metadata persists on disk.
@@ -51,6 +57,9 @@ export class UploadManager {
           safeExt = '.webp';
           finalMime = 'image/webp';
         }
+        const finalMeta = await sharp(finalBytes).metadata();
+        if (typeof finalMeta.width === 'number' && finalMeta.width > 0) finalWidth = finalMeta.width;
+        if (typeof finalMeta.height === 'number' && finalMeta.height > 0) finalHeight = finalMeta.height;
       }
     } catch (err) {
       // Non-image or undecodable buffer — store as-is
@@ -80,6 +89,7 @@ export class UploadManager {
       filename: path.basename(filename),
       mimeType: finalMime,
       sizeBytes: finalBytes.length,
+      ...(finalWidth && finalHeight ? { width: finalWidth, height: finalHeight } : {}),
       thumbnailDataUrl,
     };
   }

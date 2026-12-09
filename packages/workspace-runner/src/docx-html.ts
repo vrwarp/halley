@@ -221,7 +221,11 @@ function extForImage(contentType: string): string {
 export interface DocxStager {
   resolveStagedFile(stagedId: string): Promise<{ path: string; bytes: Buffer } | null>;
   resolveStagedPath(stagedId: string): Promise<string | null>;
-  stageImage(filename: string, mimeType: string, bytes: Buffer): Promise<{ stagedId: string; filename: string; mimeType: string }>;
+  stageImage(
+    filename: string,
+    mimeType: string,
+    bytes: Buffer,
+  ): Promise<{ stagedId: string; filename: string; mimeType: string; width?: number; height?: number }>;
   stageFile(filename: string, mimeType: string, bytes: Buffer): Promise<{ stagedId: string; sizeBytes: number }>;
 }
 
@@ -252,7 +256,8 @@ export async function prepareDocxForAgent(
   for (const img of doc.images) {
     const staged = await stager.stageImage(`${base}-${img.ref}${extForImage(img.contentType)}`, img.contentType, img.bytes);
     html = html.replace(`data-staged-ref="${img.ref}"`, `data-staged-id="${staged.stagedId}"`);
-    imageLines.push(`[Uploaded File Detail] image stagedId=${staged.stagedId} filename=${JSON.stringify(staged.filename)}${img.alt ? ` alt=${JSON.stringify(img.alt)}` : ''}`);
+    const dims = staged.width && staged.height ? ` width=${staged.width} height=${staged.height}` : '';
+    imageLines.push(`[Uploaded File Detail] image stagedId=${staged.stagedId} filename=${JSON.stringify(staged.filename)}${dims}${img.alt ? ` alt=${JSON.stringify(img.alt)}` : ''}`);
     if (showImages.length < DOCX_IMAGES_SHOWN) {
       const bytes = (await stager.resolveStagedFile(staged.stagedId))?.bytes ?? img.bytes;
       showImages.push({ bytes, mimeType: staged.mimeType });

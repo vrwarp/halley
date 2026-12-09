@@ -26,7 +26,7 @@ import {
   type PageRequestStatus,
   type PageVisibility,
 } from '@halley/shared';
-import { detectAstroBase } from './astro-manager.js';
+import { detectAstroBase, findExistingAstroConfigFile } from './astro-manager.js';
 import { pathExists, readdirEntriesOrEmpty, writeFileAtomic } from './fs-util.js';
 import { errCode, ignore, ignoreCodes, ignoreExpected, isMissingPathError, logger, orDefault } from './log.js';
 import {
@@ -391,7 +391,7 @@ export class PageCreationService {
 
     await this.opts.fileLock.withLock(targetFileRel, async () => {
       await fs.mkdir(path.dirname(targetFileAbs), { recursive: true });
-      const tmp = `${targetFileAbs}.tmp-${Date.now()}`;
+      const tmp = `${targetFileAbs}.halley-tmp-${process.pid}-${Date.now()}`;
       const content =
         visibility === 'unlisted' ? setUnlistedMarkerInSource(skeleton.content, '.astro', true) : skeleton.content;
       await fs.writeFile(tmp, content, 'utf8');
@@ -609,7 +609,7 @@ export class PageCreationService {
       const src = await fs.readFile(found.fileAbs, 'utf8');
       const updated = await setPageVisibilityInSource(src, found.fileAbs, found.ext, visibility);
       if (updated !== src) {
-        const tmp = `${found.fileAbs}.tmp-${Date.now()}`;
+        const tmp = `${found.fileAbs}.halley-tmp-${process.pid}-${Date.now()}`;
         await fs.writeFile(tmp, updated, 'utf8');
         await fs.rename(tmp, found.fileAbs);
       }
@@ -650,20 +650,22 @@ export class PageCreationService {
       });
     }
 
-    // Check if astro.config.mjs has a sitemap filter or if scripts/verify-seo.mjs tracks non-indexable routes
+    // Check if the repo's astro.config.* has a sitemap filter or if scripts/verify-seo.mjs tracks non-indexable routes
     let needsFollowUp = false;
-    const astroCfg = await fs
-      .readFile(path.join(this.opts.repoRoot, 'astro.config.mjs'), 'utf8')
-      .catch((err) => {
-        ignoreCodes(err, ['ENOENT'], 'pages: read astro.config.mjs for sitemap filter');
-        return '';
-      });
+    const astroCfgPath = await findExistingAstroConfigFile(this.opts.repoRoot);
+    const astroCfgName = astroCfgPath ? path.basename(astroCfgPath) : 'astro.config.mjs';
+    const astroCfg = astroCfgPath
+      ? await fs.readFile(astroCfgPath, 'utf8').catch((err) => {
+          ignoreCodes(err, ['ENOENT'], 'pages: read astro config for sitemap filter');
+          return '';
+        })
+      : '';
     if (/sitemap/i.test(astroCfg) && /filter/i.test(astroCfg)) {
       needsFollowUp = true;
     }
 
     // A hidden page must lose its menu links whether or not the site has a sitemap filter.
-    const seoLists = `\`astro.config.mjs\` (sitemap filter) and \`scripts/verify-seo.mjs\` (\`NON_INDEXABLE_ROUTES\`), where present`;
+    const seoLists = `\`${astroCfgName}\` (sitemap filter) and \`scripts/verify-seo.mjs\` (\`NON_INDEXABLE_ROUTES\`), where present`;
     const followUpPrompt =
       visibility === 'hidden'
         ? `The page \`${clean}\` (${found.fileRel}) was just marked as hidden: hidden from search engines and from menus (noindex is already set on the page). Please make sure ${seoLists}, exclude \`${clean}\`, and remove any navigation menu or footer links pointing to \`${clean}\`.`
@@ -671,7 +673,7 @@ export class PageCreationService {
           ? undefined
           : visibility === 'unlisted'
             ? `The page \`${clean}\` (${found.fileRel}) was just marked as unlisted: hidden from search engines but still allowed in menus (noindex is already set on the page). Please make sure ${seoLists}, exclude \`${clean}\`. Leave any existing menu links to it in place.`
-            : `The page \`${clean}\` (${found.fileRel}) was just made public (noindex was removed from the page). If \`astro.config.mjs\` explicitly excludes \`${clean}\` from the sitemap filter or \`scripts/verify-seo.mjs\` lists it in \`NON_INDEXABLE_ROUTES\`, please remove that exclusion.`;
+            : `The page \`${clean}\` (${found.fileRel}) was just made public (noindex was removed from the page). If \`${astroCfgName}\` explicitly excludes \`${clean}\` from the sitemap filter or \`scripts/verify-seo.mjs\` lists it in \`NON_INDEXABLE_ROUTES\`, please remove that exclusion.`;
 
     return {
       ok: true,
@@ -744,7 +746,7 @@ export class PageCreationService {
           ? rewriteRelativeImportsInAstroSource(src, found.fileAbs, toFileAbs)
           : src;
       await fs.mkdir(path.dirname(toFileAbs), { recursive: true });
-      const tmp = `${toFileAbs}.tmp-${Date.now()}`;
+      const tmp = `${toFileAbs}.halley-tmp-${process.pid}-${Date.now()}`;
       await fs.writeFile(tmp, nextSrc, 'utf8');
       await fs.rename(tmp, toFileAbs);
       if (path.resolve(found.fileAbs) !== path.resolve(toFileAbs)) {
@@ -776,8 +778,8 @@ export class PageCreationService {
       }
     };
     await walkSrc(path.join(this.opts.repoRoot, 'src'));
-    const astroCfgAbs = path.join(this.opts.repoRoot, 'astro.config.mjs');
-    if (await pathExists(astroCfgAbs, 'pages: probe astro.config.mjs')) {
+    const astroCfgAbs = await findExistingAstroConfigFile(this.opts.repoRoot);
+    if (astroCfgAbs) {
       filesToUpdate.push(astroCfgAbs);
     }
     const verifySeoAbs = path.join(this.opts.repoRoot, 'scripts', 'verify-seo.mjs');
@@ -798,7 +800,7 @@ export class PageCreationService {
           for (const re of refPatterns) {
             next = next.replace(re, `$1${toRoute}$2`);
           }
-          if (abs === astroCfgAbs || abs === verifySeoAbs) {
+          if ((astroCfgAbs && abs === astroCfgAbs) || abs === verifySeoAbs) {
             if (escapedBaseFrom) {
               next = next.replace(
                 new RegExp(`(['"])${escapedBaseFrom}(\\/?['"])`, 'g'),

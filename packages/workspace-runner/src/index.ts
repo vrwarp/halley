@@ -867,6 +867,26 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       currentPreviewPauseReason = undefined;
       broadcast({ type: 'preview_paused', paused: false });
     },
+    restartAstroPreview: async () => {
+      const ownedPause = !currentPreviewPaused;
+      if (ownedPause) {
+        currentPreviewPaused = true;
+        currentPreviewPauseReason = 'Restarting preview server…';
+        broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview server…' });
+      }
+      try {
+        await astroManager.restart();
+        const astroStatus = astroManager.getStatus();
+        if (astroStatus.originalBase) originalBase = astroStatus.originalBase;
+        if (astroStatus.previewBase) previewBase = astroStatus.previewBase;
+      } finally {
+        if (ownedPause) {
+          currentPreviewPaused = false;
+          currentPreviewPauseReason = undefined;
+          broadcast({ type: 'preview_paused', paused: false });
+        }
+      }
+    },
     onTranscriptUpdate: (snapshot) => {
       latestTranscript = {
         type: 'transcript_state',
@@ -1063,6 +1083,8 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
    */
   const SOURCE_MODULE_FILE_RE =
     /\.(?:astro|mdx?|tsx?|jsx?|mjs|cjs|css|scss|sass|less|vue|svelte)$/i;
+  const CONTENT_CONFIG_FILE_RE =
+    /^src\/content(?:\.config|\/config)\.(?:mjs|mts|cjs|cts|js|ts)$/i;
 
   const reconcileAstroAfterTreeChange = async (
     prevSha: string | null | undefined,
@@ -1102,7 +1124,9 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         f === 'pnpm-lock.yaml' ||
         f === '.npmrc',
     );
-    const changedConfig = diffFiles.some((f) => f.startsWith('astro.config.'));
+    const changedConfig = diffFiles.some(
+      (f) => f.startsWith('astro.config.') || CONTENT_CONFIG_FILE_RE.test(f),
+    );
     let needsNmUpdate = false;
     let depLockChanged = false;
     if (touchedDepFiles) {

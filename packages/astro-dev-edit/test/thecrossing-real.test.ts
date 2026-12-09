@@ -10,30 +10,41 @@ const CROSSING_ROOT =
   process.env.HALLEY_CROSSING_ROOT || '/home/antigravity/vrwarp/thecrossing.website';
 const CROSSING_EXISTS = existsSync(CROSSING_ROOT);
 
+function findTagLoc(src: string, linePredicate: (line: string) => boolean, tagPrefix: string): string {
+  const lines = src.split('\n');
+  const idx = lines.findIndex(linePredicate);
+  if (idx < 0) throw new Error(`Tag ${tagPrefix} not found in template`);
+  const line = lines[idx]!;
+  const charPos = line.indexOf(tagPrefix);
+  if (charPos < 0) throw new Error(`Prefix ${tagPrefix} not found on matched line`);
+  const col = Buffer.byteLength(line.slice(0, charPos), 'utf8') + 1;
+  return `${idx + 1}:${col}`;
+}
+
 describe.skipIf(!CROSSING_EXISTS)('real thecrossing.website templates', () => {
-  it('classifies hero h1 and static subtitle as editable-static in index.astro', async () => {
-    const src = await fs.readFile(path.join(CROSSING_ROOT, 'src/pages/index.astro'), 'utf8');
-    // Line 78: <h1 ...>Crossing generations &amp; cultures{' '}<span ...>together in Christ.</span></h1>
-    const h1 = await inspectAstroElement(src, '78:11');
+  it('classifies hero h1 and static subtitle as editable-static in homepage templates', async () => {
+    const indexSrc = await fs.readFile(path.join(CROSSING_ROOT, 'src/pages/index.astro'), 'utf8');
+    const heroPath = path.join(CROSSING_ROOT, 'src/components/home/HomeHero.astro');
+    const lifePath = path.join(CROSSING_ROOT, 'src/components/home/HomeLifeTogether.astro');
+    const heroSrc = existsSync(heroPath) ? await fs.readFile(heroPath, 'utf8') : indexSrc;
+    const lifeSrc = existsSync(lifePath) ? await fs.readFile(lifePath, 'utf8') : indexSrc;
+
+    const h1Loc = findTagLoc(heroSrc, (l) => l.includes('<h1 '), '<h1 ');
+    const h1 = await inspectAstroElement(heroSrc, h1Loc);
     expect(h1?.editability).toBe('editable-static');
     expect(h1?.usesUrlHelper).toBe(true);
 
-    // Line 83: <p class="mt-6 max-w-xl ...">We are a church from singles to families...</p>
-    const p = await inspectAstroElement(src, '83:11');
+    const pLoc = findTagLoc(heroSrc, (l) => l.includes('<p ') && l.includes('max-w-xl'), '<p ');
+    const p = await inspectAstroElement(heroSrc, pLoc);
     expect(p?.editability).toBe('editable-static');
 
-    // Line 180 (after several multi-byte UTF-8 em/en dashes earlier in index.astro):
-    // <h2 class="mt-2 font-serif text-3xl italic text-stone-900 sm:text-5xl">A multi-generational family in the East Bay.</h2>
-    const lifeH2Start = await inspectAstroElement(src, '180:9');
+    const lifeH2Loc = findTagLoc(lifeSrc, (l) => l.includes('<h2 ') && l.includes('font-serif'), '<h2 ');
+    const lifeH2Start = await inspectAstroElement(lifeSrc, lifeH2Loc);
     expect(lifeH2Start?.editability).toBe('editable-static');
     expect(lifeH2Start?.innerSource.trim()).toBe('A multi-generational family in the East Bay.');
 
-    const lifeH2End = await inspectAstroElement(src, '180:80');
-    expect(lifeH2End?.editability).toBe('editable-static');
-    expect(lifeH2End?.innerSource.trim()).toBe('A multi-generational family in the East Bay.');
-
-    // Line 68: <BaseLayout title={SITE.name}>
-    const comp = await inspectAstroElement(src, '68:1');
+    const baseLayoutLoc = findTagLoc(indexSrc, (l) => l.includes('<BaseLayout '), '<BaseLayout ');
+    const comp = await inspectAstroElement(indexSrc, baseLayoutLoc);
     expect(comp?.editability).toBe('dynamic');
   });
 

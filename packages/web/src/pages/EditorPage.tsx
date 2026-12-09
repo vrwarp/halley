@@ -137,7 +137,16 @@ interface Props {
   ) => void;
 }
 
-const MUTATING_TOOLS = new Set(['edit', 'write', 'bash', 'process_image', 'create_page', 'set_page_visibility']);
+const MUTATING_TOOLS = new Set([
+  'edit',
+  'write',
+  'bash',
+  'process_image',
+  'stage_to_public',
+  'create_page',
+  'set_page_visibility',
+  'restart_preview',
+]);
 
 export function EditorPage({
   sessionId,

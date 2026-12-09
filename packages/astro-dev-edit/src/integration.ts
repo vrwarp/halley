@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { AstroIntegration } from 'astro';
@@ -10,7 +11,7 @@ import { mutateAstroElement, type ElementMutation } from './mutations.js';
 import { discoverSiteRoutes } from './routes.js';
 import { patchStaticSpan } from './serializer.js';
 import { formatAstroVersions, getAstroCompat } from './compat.js';
-import { warnUnexpected } from './diagnostics.js';
+import { isMissingPathError, warnUnexpected } from './diagnostics.js';
 import { resolveRepoStylePresets } from './style-presets.js';
 import { EditUndoStack } from './undo-stack.js';
 
@@ -52,7 +53,9 @@ export function resolveEditorRelFile(repoRoot: string, rawFile: string): string 
   return path.relative(path.resolve(repoRoot), abs).split(path.sep).join('/');
 }
 
-const TAILWIND_SCAN_FILE_RE = /\.(?:astro|mdx?|tsx?|jsx?|html|vue|svelte|json)$/i;
+const TAILWIND_SCAN_FILE_RE =
+  /\.(?:astro|mdx?|tsx?|jsx?|mjs|cjs|mts|cts|html|vue|svelte|json|css|scss|sass|less|styl|stylus|pcss|postcss|svg|ya?ml|toml)$/i;
+const ASTRO_SCOPED_STYLE_RE = /^(.*\.astro)\?(?:.*&)?astro\b/i;
 
 interface ViteModuleNodeLike {
   url?: string;
@@ -84,10 +87,12 @@ function toInlineCssModuleId(modUrl: string): string {
 }
 
 /**
- * Invalidates compiled `.css` modules (and the modified template's own module nodes) in Vite's
- * module graph (including Vite 6+ SSR/client environments) whenever a template or content file
- * is added/changed/deleted. Works around `@tailwindcss/vite`'s literal `addWatchFile("./**\/*")`
- * not triggering CSS re-scans for newly created `.astro` files in `astro dev`.
+ * Invalidates modified file module nodes (and compiled `.css` modules when Tailwind/style inputs
+ * change) across Vite's legacy `moduleGraph` and Vite 6+ SSR/client `environments`.
+ *
+ * Also compensates for `vite.server.hmr: false` in Halley's dev wrapper: Vite skips `onHMRUpdate`
+ * on `add` and `unlink` events when `hmr` is disabled, leaving `mod.importers` un-invalidated on
+ * file deletion or atomic temp-file rename unless `graph.invalidateModule(mod)` runs here.
  */
 export function invalidateCssModulesForFile(
   server: ViteServerLike,
@@ -102,32 +107,34 @@ export function invalidateCssModulesForFile(
     !rel ||
     rel.startsWith('..') ||
     rel.startsWith('node_modules/') ||
+    rel.startsWith('.node_modules.') ||
     rel.startsWith('.git/') ||
     rel.startsWith('.astro/') ||
     rel.startsWith('dist/') ||
     rel.includes('.halley-tmp-') ||
-    !TAILWIND_SCAN_FILE_RE.test(rel)
+    rel.includes('.tmp-')
   ) {
     return 0;
   }
 
+  const invalidateCss = TAILWIND_SCAN_FILE_RE.test(rel);
   let invalidated = 0;
-  const seen = new Set<unknown>();
   const invalidateGraph = (graph?: ViteModuleGraphLike) => {
     if (!graph || typeof graph.invalidateModule !== 'function') return;
+    const seenInGraph = new Set<unknown>();
     const fileMods = graph.getModulesByFile?.(abs);
     if (fileMods) {
       for (const mod of fileMods) {
-        if (seen.has(mod)) continue;
-        seen.add(mod);
+        if (seenInGraph.has(mod)) continue;
+        seenInGraph.add(mod);
         graph.invalidateModule(mod);
         invalidated += 1;
       }
     }
-    if (!graph.idToModuleMap) return;
+    if (!invalidateCss || !graph.idToModuleMap) return;
     for (const [id, mod] of graph.idToModuleMap.entries()) {
-      if (!id.includes('.css') || seen.has(mod)) continue;
-      seen.add(mod);
+      if (!id.includes('.css') || seenInGraph.has(mod)) continue;
+      seenInGraph.add(mod);
       graph.invalidateModule(mod);
       invalidated += 1;
     }
@@ -174,12 +181,36 @@ export async function compileFreshViteStyles(
 
   const out: Array<{ id: string; css: string }> = [];
   const uniqueIds = Array.from(new Set(rawIds.filter((s) => typeof s === 'string' && s.length > 0))).slice(0, 64);
+  const refreshedAstroOwners = new Set<string>();
 
   for (const rawId of uniqueIds) {
     const unwrapped = unwrapViteDevId(rawId);
     if (!CSS_MODULE_ID_RE.test(unwrapped)) continue;
     const knownMod = findKnownViteModule(server, unwrapped);
     if (!knownMod) continue;
+
+    // With `server.hmr: false`, Vite skips `astro:build`'s `handleHotUpdate` hook that clears
+    // `astroFileToCompileMetadata` on style-only `.astro` edits. Re-evaluating the owning `.astro`
+    // module first forces `compileAstro` to refresh its cached `css[]` metadata before `?inline` loads.
+    const astroOwnerMatch = (knownMod.url || unwrapped).match(ASTRO_SCOPED_STYLE_RE);
+    const astroOwnerId = astroOwnerMatch?.[1];
+    if (astroOwnerId && !refreshedAstroOwners.has(astroOwnerId)) {
+      refreshedAstroOwners.add(astroOwnerId);
+      const ownerMod = findKnownViteModule(server, astroOwnerId);
+      if (ownerMod) {
+        server.moduleGraph?.invalidateModule?.(ownerMod);
+        if (server.environments) {
+          for (const env of Object.values(server.environments)) {
+            env?.moduleGraph?.invalidateModule?.(ownerMod);
+          }
+        }
+        try {
+          await server.ssrLoadModule(astroOwnerId);
+        } catch (err) {
+          warnUnexpected(`styles: failed to refresh owning Astro module (${astroOwnerId})`, err);
+        }
+      }
+    }
 
     const inlineId = toInlineCssModuleId(knownMod.url || unwrapped);
     const cachedInline = findKnownViteModule(server, inlineId);
@@ -202,6 +233,124 @@ export async function compileFreshViteStyles(
     }
   }
   return out;
+}
+
+const CONTENT_CONFIG_CANDIDATES = [
+  'src/content.config.mjs',
+  'src/content.config.js',
+  'src/content.config.mts',
+  'src/content.config.ts',
+  'src/content.config.cjs',
+  'src/content.config.cts',
+  'src/content/config.mjs',
+  'src/content/config.js',
+  'src/content/config.mts',
+  'src/content/config.ts',
+  'src/content/config.cjs',
+  'src/content/config.cts',
+] as const;
+
+const USER_ASTRO_CONFIG_CANDIDATES = [
+  'astro.config.mjs',
+  'astro.config.mts',
+  'astro.config.ts',
+  'astro.config.js',
+  'astro.config.cjs',
+  'astro.config.cts',
+] as const;
+
+/**
+ * Prevents Astro 5's parallel `content.config.*` + content data-file race (`astro:content-imports`
+ * calling `ssrLoadModule(contentConfig)` on a data-file watcher event before Vite has processed the
+ * `change` event for `content.config.*`, pairing the stale V1 module from Vite's `moduleGraph` with
+ * the fresh V2 sha256 digest read from disk and poisoning `ContentLayer.#lastConfigDigest`).
+ *
+ * Prepended to `server.watcher`'s `'all'` event so any on-disk change to `src/content.config.*`
+ * (or `src/content/config.*`) synchronously invalidates its Vite SSR/environment module nodes
+ * before Astro's own watcher listeners execute.
+ */
+export function createContentConfigInvalidator(
+  server: ViteServerLike,
+  repoRoot: string,
+): (changedFile?: string) => number {
+  const resolvedRoot = path.resolve(repoRoot);
+  const candidateAbsPaths = CONTENT_CONFIG_CANDIDATES.map((rel) => path.resolve(resolvedRoot, rel));
+  const candidateSet = new Set<string>(candidateAbsPaths);
+
+  const readSignature = (): { absPath: string | null; signature: string } => {
+    for (const abs of candidateAbsPaths) {
+      try {
+        const st = fsSync.statSync(abs);
+        if (st.isFile()) {
+          return { absPath: abs, signature: `${abs}:${st.mtimeMs}:${st.size}` };
+        }
+      } catch (err) {
+        if (!isMissingPathError(err)) {
+          warnUnexpected(`content-config: failed to stat ${abs}`, err);
+        }
+      }
+    }
+    return { absPath: null, signature: 'none' };
+  };
+
+  let last = readSignature();
+
+  return (changedFile?: string): number => {
+    const next = readSignature();
+    const changedAbs =
+      typeof changedFile === 'string' && changedFile.length > 0
+        ? path.isAbsolute(changedFile)
+          ? path.resolve(changedFile)
+          : path.resolve(resolvedRoot, changedFile)
+        : null;
+    const directConfigEvent = changedAbs !== null && candidateSet.has(changedAbs);
+
+    if (next.signature === last.signature && !directConfigEvent) {
+      return 0;
+    }
+
+    const targets = new Set<string>();
+    if (last.absPath) targets.add(last.absPath);
+    if (next.absPath) targets.add(next.absPath);
+    if (directConfigEvent && changedAbs) targets.add(changedAbs);
+    last = next;
+
+    let invalidated = 0;
+    const invalidateGraph = (graph?: ViteModuleGraphLike) => {
+      if (!graph || typeof graph.invalidateModule !== 'function') return;
+      const seenInGraph = new Set<unknown>();
+      const mark = (mod: ViteModuleNodeLike | undefined) => {
+        if (!mod || seenInGraph.has(mod)) return;
+        seenInGraph.add(mod);
+        graph.invalidateModule!(mod);
+        invalidated += 1;
+      };
+      for (const target of targets) {
+        const byFile = graph.getModulesByFile?.(target);
+        if (byFile) {
+          for (const mod of byFile) mark(mod);
+        }
+        mark(graph.getModuleById?.(target));
+        mark(graph.idToModuleMap?.get(target));
+        if (graph.idToModuleMap) {
+          const queryPrefix = `${target}?`;
+          for (const [id, mod] of graph.idToModuleMap.entries()) {
+            if (id === target || id.startsWith(queryPrefix)) {
+              mark(mod);
+            }
+          }
+        }
+      }
+    };
+
+    invalidateGraph(server.moduleGraph);
+    if (server.environments) {
+      for (const env of Object.values(server.environments)) {
+        invalidateGraph(env?.moduleGraph);
+      }
+    }
+    return invalidated;
+  };
 }
 
 export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
@@ -232,8 +381,24 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
   return {
     name: '@halley/astro-dev-edit',
     hooks: {
-      'astro:config:setup': async ({ command, injectScript, updateConfig }) => {
+      'astro:config:setup': async ({ command, injectScript, updateConfig, addWatchFile }) => {
         if (command !== 'dev') return;
+
+        // When Halley launches `astro dev --config <wrapper.mjs>`, Astro's container restart check
+        // only watches `inlineConfig.configFile` plus `settings.watchFiles`. Register the repo's own
+        // `astro.config.*` so mid-turn edits to sitemap filters or integrations auto-reload `astro dev`.
+        for (const rel of USER_ASTRO_CONFIG_CANDIDATES) {
+          const candidateAbs = path.resolve(options.repoRoot, rel);
+          try {
+            if (fsSync.statSync(candidateAbs).isFile()) {
+              addWatchFile(candidateAbs);
+            }
+          } catch (err) {
+            if (!isMissingPathError(err)) {
+              warnUnexpected(`config-watch: failed to stat ${candidateAbs}`, err);
+            }
+          }
+        }
 
         // The site's Astro (which emits data-astro-source-loc) and the compiler bundled here
         // (which the classifier parses with) may differ: log both, and disable inline editing
@@ -246,9 +411,17 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           vite: {
             server: {
               watch: {
-                // writeFileAtomic's temp files are "<file>.halley-tmp-<pid>-<rand>": unignored, Astro's route
-                // scan sees one appear and stats it after the rename (ENOENT, unhandled rejection, error overlay)
-                ignored: ['**/dist/**', '**/.git/**', '**/*.halley-tmp-*'],
+                // Atomic writes (`writeFileAtomic`, page operations) and live `node_modules` detaches
+                // create transient `.halley-tmp-*`, `.tmp-*`, and `.node_modules.{tmp,old}-*` paths:
+                // unignored, Astro's route/file scanner stats them mid-rename (ENOENT / watch storms).
+                ignored: [
+                  '**/dist/**',
+                  '**/.git/**',
+                  '**/*.halley-tmp-*',
+                  '**/*.tmp-*',
+                  '**/.node_modules.tmp-*/**',
+                  '**/.node_modules.old-*/**',
+                ],
               },
             },
           },
@@ -261,6 +434,25 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
         );
       },
       'astro:server:setup': ({ server }) => {
+        const syncContentConfig = createContentConfigInvalidator(
+          server as unknown as ViteServerLike,
+          options.repoRoot,
+        );
+        const onPreWatcherAll = (_eventName: unknown, changedFile: unknown) => {
+          if (typeof changedFile === 'string' && changedFile.length > 0) {
+            syncContentConfig(changedFile);
+          }
+        };
+        const watcherEmitter = server.watcher as unknown as {
+          prependListener?: (event: string, listener: (...args: unknown[]) => void) => void;
+          on: (event: string, listener: (...args: unknown[]) => void) => void;
+        };
+        if (typeof watcherEmitter.prependListener === 'function') {
+          watcherEmitter.prependListener('all', onPreWatcherAll);
+        } else {
+          watcherEmitter.on('all', onPreWatcherAll);
+        }
+
         const onFsEvent = (changedFile: string) => {
           lastFsEventAt.set(path.resolve(changedFile), Date.now());
           invalidateCssModulesForFile(server as unknown as ViteServerLike, options.repoRoot, changedFile);
