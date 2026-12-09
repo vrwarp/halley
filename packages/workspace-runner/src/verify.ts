@@ -1209,6 +1209,11 @@ export function clearVerificationCache(repoRoot: string): void {
   }
 }
 
+/** Drops everything remembered about `repoRoot` (a throwaway workspace that has been removed). */
+export function forgetVerificationState(repoRoot: string): void {
+  repoStates.delete(path.resolve(repoRoot));
+}
+
 /**
  * Runs a low-priority speculative verification in the background, populating the
  * tree-SHA cache silently. Swallows abort/preemption errors cleanly.

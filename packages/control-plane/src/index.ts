@@ -21,6 +21,8 @@ import {
   isProposalLockedForUser,
 } from './db.js';
 import { type WorkspaceDriver } from './drivers/workspace-driver.js';
+import { ControlPlaneMirror } from './drivers/control-plane-mirror.js';
+import { RoutingWorkspaceDriver } from './drivers/routing-driver.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
 import { GoogleResourceService } from './google-resources.js';
@@ -45,6 +47,7 @@ import { register as registerStatic } from './static.js';
 import { register as registerWs } from './ws-bridge.js';
 import { type ControlPlaneContext, type Env } from './control-plane-context.js';
 import { PublishSnapshotService } from './publish-snapshots.js';
+import { SessionSafetyService } from './session-safety.js';
 
 export function createControlPlane(
   config: HalleyConfig,
@@ -79,15 +82,36 @@ export function createControlPlane(
   const auth = deps.auth ?? new AuthService(config, db, { clock, fetch: deps.fetch });
   const github = deps.github ?? new GitHubService(config, undefined, { clock, fetch: deps.fetch });
 
+  // With HALLEY_IMPROVEMENTS=full there are two workspaces hosts (normal and canary) behind one
+  // routing driver; they share the control plane's mirror. Otherwise: the single driver, as always.
+  const twoHosts = !customDriver && config.improvementsLevel === 'full';
+  const mirror = customDriver ? null : new ControlPlaneMirror(config, github, { clock });
+  const hostDriverDeps = { clock, fetch: deps.fetch, modelCatalog, modelConfigStore };
   const hostDriver = customDriver
     ? null
     : new WorkspaceHostDriver(config, db, github, {
-        clock,
-        fetch: deps.fetch,
-        modelCatalog,
-        modelConfigStore,
+        ...hostDriverDeps,
+        mirror: mirror!,
+        ...(twoHosts ? { side: 'normal' as const } : {}),
       });
-  const driver: WorkspaceDriver = customDriver ?? hostDriver!;
+  const routingDriver =
+    twoHosts && hostDriver
+      ? new RoutingWorkspaceDriver(
+          hostDriver,
+          new WorkspaceHostDriver(config, db, github, {
+            ...hostDriverDeps,
+            mirror: mirror!,
+            side: 'improved',
+            // Remote canary host, or (empty) a second local supervisor with its own data directory
+            hostUrl: config.canaryWorkspaceHostUrl,
+            localWorkspacesDir: path.join(config.dataDir, 'canary'),
+            supervisorEntry: deps.canarySupervisorEntry,
+          }),
+          db,
+          { clock },
+        )
+      : null;
+  const driver: WorkspaceDriver = customDriver ?? routingDriver ?? hostDriver!;
 
   const browserWsBySession = new Map<string, Set<WebSocket>>();
 
@@ -199,6 +223,8 @@ export function createControlPlane(
     clock,
   });
   publishService.setPublishSnapshots(publishSnapshots);
+
+  const sessionSafety = new SessionSafetyService({ db, driver, runnerFetch, clock });
 
   const app = new Hono<Env>();
 
@@ -363,7 +389,9 @@ export function createControlPlane(
     auth,
     github,
     hostDriver,
+    routingDriver,
     driver,
+    sessionSafety,
     browserWsBySession,
     browserWsUserBySocket,
     evictUserInaccessibleSockets,
@@ -404,6 +432,7 @@ export function createControlPlane(
   const dispose = () => {
     disposed = true;
     email.stop();
+    sessionSafety.dispose();
     clock.clearTimeout(reconcileTimer);
     reconcileTimer = null;
     // Publish CI/deploy poll loops stop at their next step; their runs resume after restart
@@ -426,6 +455,8 @@ export function createControlPlane(
     github,
     publishService,
     screenshotService,
+    sessionSafety,
+    routingDriver,
     email,
     handleWsUpgrade,
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,

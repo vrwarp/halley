@@ -1,13 +1,26 @@
 /**
  * Session creation shared by the web routes and email intake.
  */
-import type { UserDto } from '@halley/shared';
+import type { UserDto, WorkspaceSide } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
 import { slugify, type ControlPlaneContext } from './control-plane-context.js';
-import type { SessionRecord } from './db.js';
+import { normalizeSide, type SessionRecord } from './db.js';
 import { buildContinuationHandoffSummary } from './handoff.js';
 import { ignore, logger, orDefault } from './log.js';
 import { hashWorkspaceToken } from './proxy/llm-proxy.js';
+
+/**
+ * Where a new draft of `userId` starts: on the improved version only when self-improvement is
+ * fully on, the person has switched to it, and its workspaces host answers. Otherwise normal.
+ */
+export async function resolveNewDraftSide(
+  ctx: Pick<ControlPlaneContext, 'config' | 'db' | 'routingDriver'>,
+  userId: string,
+): Promise<WorkspaceSide> {
+  if (ctx.config.improvementsLevel !== 'full' || !ctx.routingDriver) return 'normal';
+  if (ctx.db.getUserSide(userId) !== 'improved') return 'normal';
+  return (await ctx.routingDriver.getCanaryReachability()) === 'ok' ? 'improved' : 'normal';
+}
 
 /** Creates a new draft owned by `user` (claims a warm workspace when one is ready) and starts booting it. */
 export async function createSessionForUser(
@@ -19,7 +32,8 @@ export async function createSessionForUser(
   const { config, db, driver, randomUUID, screenshotService } = ctx;
   const kind = opts.kind ?? 'edit';
   const title = titleInput.trim() || (kind === 'browse' ? 'Browse & Ask' : 'Website update');
-  const warm = (await driver.reserveWarmWorkspace?.()) ?? null;
+  const side = await resolveNewDraftSide(ctx, user.id);
+  const warm = (await driver.reserveWarmWorkspace?.({ side })) ?? null;
   const id = warm ? warm.id : randomUUID();
   const short = id.slice(0, 6);
   const slug = kind === 'browse' ? 'browse' : slugify(title);
@@ -40,6 +54,7 @@ export async function createSessionForUser(
       workingBranch,
       volumeName,
       workspaceTokenHash: hashWorkspaceToken(rawToken),
+      side,
     });
   } catch (err) {
     if (warm) {
@@ -113,6 +128,9 @@ export async function duplicateSessionForUser(
   const title = opts.title ?? (isFinished ? `Continued: ${src.title}` : `${src.title} (Copy)`);
   const slug = slugify(title);
   const rawToken = deriveWorkspaceToken(config.sessionSecret, id, 0);
+  // A copy shares its source's working files, so it lives on the same host. A continuation starts
+  // from the live site and follows the person's own setting, like any new draft.
+  const side = mode === 'branch-off' ? normalizeSide(src.side) : await resolveNewDraftSide(ctx, user.id);
 
   const copy = db.transaction(() => {
     const created = db.createSession({
@@ -128,6 +146,7 @@ export async function duplicateSessionForUser(
       baseSha: mode === 'branch-off' ? src.base_sha : '',
       volumeName: `halley-ws-${id}`,
       workspaceTokenHash: hashWorkspaceToken(rawToken),
+      side,
     });
     if (mode === 'branch-off' && src.changed_files_count > 0) {
       db.updateSession(created.id, {

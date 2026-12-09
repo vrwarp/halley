@@ -34,12 +34,15 @@ export function register(app: App, ctx: ControlPlaneContext) {
   const internalGitHandler = createInternalGitHttpHandler(
     config,
     db,
-    async () => {
-      if (hostDriver) {
-        await hostDriver.ensureControlPlaneMirror(config.baseBranch, { allowStaleOnError: true });
-      }
+    async (receiving) => {
+      if (!hostDriver) return;
+      // A push into the mirror (publish, or the branch backup after every checkpoint) must not
+      // cost a fetch from GitHub; whoever needs fresh history syncs the mirror itself.
+      if (receiving) await hostDriver.mirror.ensureExists(config.baseBranch);
+      else await hostDriver.ensureControlPlaneMirror(config.baseBranch, { allowStaleOnError: true });
     },
     clock,
+    hostDriver?.mirror.gate,
   );
   app.all('/internal/git/repo.git/*', internalGitHandler);
   app.all('/internal/git/repo.git', internalGitHandler);
@@ -234,6 +237,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (Object.keys(patch).length > 0) {
       db.updateSession(session.id, patch);
     }
+    // The runner sends this after every checkpoint (agent turn, inline edit, undo, sync): back the
+    // branch up to the mirror in the background.
+    ctx.sessionSafety.noteCheckpoint(session.id);
     const converted = convertAndBroadcastIfRevert(session.id);
     return c.json({ ok: true, converted: Boolean(converted), kind: converted?.kind ?? session.kind });
   });
@@ -315,5 +321,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
     }
     return c.json({ ok: true });
   });
+  // Internal hook called by workspace-runner when its agent finishes a turn: save the transcript
+  // (the last few are kept per draft) in the background.
+  app.post('/internal/session/turn-ended', (c) => {
+    const session = sessionFromWorkspaceToken(c.req.header('authorization'));
+    if (!session) return c.json({ error: 'Invalid workspace token' }, 401);
+    ctx.sessionSafety.noteTurnEnded(session.id);
+    return c.json({ ok: true });
+  });
+
   return { llmProxy };
 }

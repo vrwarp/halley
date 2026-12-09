@@ -10,6 +10,7 @@ import type { Clock, ControlPlaneDeps, IdGenerator } from './clock.js';
 import type { HalleyConfig } from './config.js';
 import type { ControlPlaneDb, SessionRecord } from './db.js';
 import type { WorkspaceDriver } from './drivers/workspace-driver.js';
+import type { RoutingWorkspaceDriver } from './drivers/routing-driver.js';
 import type { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import type { GitHubService } from './github/client.js';
 import type { EmailService } from './email/service.js';
@@ -20,6 +21,7 @@ import type { OptimizeService } from './routes/optimize.js';
 import type { PublishService } from './routes/publish.js';
 import type { RunnerClient } from './runner-client.js';
 import type { ScreenshotService } from './screenshot-service.js';
+import type { SessionSafetyService } from './session-safety.js';
 import type { PublishSnapshotService } from './publish-snapshots.js';
 
 export type Env = {
@@ -67,7 +69,14 @@ export interface ControlPlaneContext {
   github: GitHubService;
   /** The built-in supervisor driver, or null when a custom driver was injected. */
   hostDriver: WorkspaceHostDriver | null;
+  /**
+   * The normal/canary router, only when `HALLEY_IMPROVEMENTS=full` and no custom driver was
+   * injected; `driver` is then this same object.
+   */
+  routingDriver: RoutingWorkspaceDriver | null;
   driver: WorkspaceDriver;
+  /** Branch backup after checkpoints and transcript capture after agent turns. */
+  sessionSafety: SessionSafetyService;
   /** Open chat sockets per session (entries are removed with their last socket). */
   browserWsBySession: Map<string, Set<WebSocket>>;
   /** Maps each open chat socket to its authenticated userId (for mid-session role-demotion eviction). */

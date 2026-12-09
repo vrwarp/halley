@@ -36,15 +36,24 @@ unaffected.
 | `HALLEY_DEVELOPER_URL` | empty | Remote developer service. Empty in local mode: the control plane starts one under `DATA_DIR/developer`. |
 | `HALLEY_BUILDS_DIR` | `DATA_DIR/builds` | Shared volume the developer writes builds to; read by the canary and by the control plane (static files only). |
 | `HALLEY_DEVELOPER_MODEL` | `opencode-go/glm-5.3` | Model for the developer. |
-| `HALLEY_DEVELOPER_TRIAGE_MODEL` | chat default | Model for triage. |
-| `HALLEY_DEVELOPER_REVIEW_MODEL` | escalation model | Model for the reviewer and for salvage. |
+| `HALLEY_DEVELOPER_TRIAGE_MODEL` | chat default | Model for triage. Empty in the parsed config (`developerTriageModel: ''`) means "use the chat model"; the developer wiring resolves it. |
+| `HALLEY_DEVELOPER_REVIEW_MODEL` | escalation model | Model for the reviewer and for salvage. Empty (`developerReviewModel: ''`) means "use the escalation model". |
 | `HALLEY_DEVELOPER_DAILY_CAP_USD` | `5` | Daily cap across all users; editable in the admin screen. |
 | `HALLEY_DEVELOPER_RUN_E2E` | `false` | Whether background checks include the browser tests. |
 
+All of these are parsed by `loadImprovementsConfig` in `packages/control-plane/src/config.ts`
+(part of `loadConfig`), which also gives `improvementsLevel: 'off' | 'reports' | 'full'`. An
+unknown level, a repository that is not `owner/name`, a URL that is not `http(s)`, a bad model
+reference, a negative cap or an unreadable boolean stop the control plane at startup with a
+`ConfigError`. `HALLEY_DEPLOYED_COMMIT` falls back to `HALLEY_BUILD_SHA`, then to empty.
+
 ## Data (control plane SQLite)
 
-- `sessions.side` and a per-user side (`normal` or `improved`). The side belongs to the draft;
-  the user's side decides where new drafts start and which UI address they land on.
+- `editor_sessions.side` and `users.side` (`normal` or `improved`, default `normal`; migration
+  13). The side belongs to the draft; the user's side decides where new drafts start and which
+  UI address they land on. Accessors: `getUserSide`, `setUserSide`, `resetAllUserSides`. The
+  session and user DTOs carry an optional `side` that is only present when it is `improved`
+  (absent means `normal`), so nothing changes for installs with the level `off`.
 - `improvement_reports`: `id`, `number` (shown to people as "Report 12"), `kind`
   (`bug`/`feature`), `title`, `body`, `reporter_email`, `filed_by_email`, `on_behalf_of`,
   `session_id`, `attachments_json`, `status`, `triage_outcome`, `duplicate_of`, `spend_usd`,
@@ -62,7 +71,11 @@ unaffected.
 - `improvement_builds`: combined builds handed to the canary. `id`, `commit`, `changes_json`,
   `status` (`building`, `smoke`, `current`, `failed`, `retired`, `rolled_back`).
 - `improvement_audit`: who did what (turned a change off or on, paused, restarted the canary).
-- `transcript_captures`: the transcript at the end of each agent turn, last 5 per draft.
+- `transcript_captures`: the transcript at the end of each agent turn, last 5 per draft
+  (`session_id`, `transcript_json` = the runner's `/internal/transcript` body verbatim,
+  `captured_at`). Rows go when the draft's row is deleted. Accessors: `saveTranscriptCapture`
+  (skips a transcript identical to the latest one), `getLatestTranscriptCapture`,
+  `listTranscriptCaptures`.
 - Settings (pause-until date, developer paused, daily cap, working hours, subscription share)
   live in the existing settings store.
 
@@ -72,8 +85,66 @@ unaffected.
 
 - `improvements/` module: reports, queue, changes, builds, settings, privacy scan, pull
   requests on the code repository, emails, reconcile pass.
-- `drivers/routing-driver.ts`: one `WorkspaceDriver` that sends each call to the normal or the
-  canary `WorkspaceHostDriver` by `session.side`.
+- `drivers/routing-driver.ts` (`RoutingWorkspaceDriver`): one `WorkspaceDriver` that sends each
+  call to the normal or the canary `WorkspaceHostDriver` by `session.side` (read fresh from the
+  database, so a moved draft is routed correctly). Built only at level `full`; otherwise the
+  control plane uses its single driver exactly as before.
+  - Host-wide calls (health, doctor, reconcile, warm pool, model broadcast, mirror notices) go to
+    both hosts. The normal host's answer is the answer; the canary is waited for at most 3 s and
+    can only add a doctor *warning* and `details.canary` (`ok`/`down`/`unknown`). Readiness
+    (`getSupervisorReadiness`) is the normal host's alone.
+  - `getCanaryReachability()` → `ok` or `down`, for the improvements status later.
+  - `driverFor(side)` gives one host's driver (for draft moves, later).
+  - Site checks for a commit, the repository scan, mirror housekeeping and backup removal always
+    use the normal host. Copying a draft's files across hosts is refused (moves go through the
+    backed-up branch).
+  - Warm workspaces are taken from the asked side only (`reserveWarmWorkspace({ side })`).
+  - The canary driver uses `HALLEY_CANARY_WORKSPACE_HOST_URL`, or starts a second local
+    supervisor whose workspaces directory is `DATA_DIR/canary`, on its own free port. Its entry
+    script is `ControlPlaneDeps.canarySupervisorEntry` (default: the normal supervisor entry), the
+    place the canary launcher plugs in.
+  - With two hosts each `WorkspaceHostDriver` is given its `side` and only reconciles its own
+    drafts.
+- New drafts start on the creating user's side when the level is `full`, the user's side is
+  `improved` and the canary is reachable; in every other case on `normal`
+  (`resolveNewDraftSide` in `session-factory.ts`). A branched-off draft stays on its source's
+  side. Revert drafts and optimize drafts always start on `normal`.
+- `drivers/control-plane-mirror.ts` (`ControlPlaneMirror`): the site repository's bare mirror,
+  shared by both host drivers. Its `MirrorGate` lets git housekeeping run only while no push,
+  fetch or internal git request is using the mirror.
+
+General hardening that applies at every level (it does not depend on `HALLEY_IMPROVEMENTS`):
+
+- **Branch backup** (`session-safety.ts`, `SessionSafetyService.noteCheckpoint`): the runner
+  already notifies `/internal/session/diverged` after every checkpoint; that now also schedules
+  `driver.backupSessionBranch(session)`, which has the draft's host push the branch to the
+  control plane's mirror. Debounced 2 s per draft, one run at a time per draft, never on the
+  request path, failures logged and retried at the next checkpoint. A backup does not talk to
+  GitHub at all (the mirror is created if missing, never refreshed for a push into it):
+  `pushSessionBranch` (publish) is now "push to mirror" + `ControlPlaneMirror.pushBranchToOrigin`,
+  and publish pushes the verified commit itself. A backup is skipped while a publish is in
+  flight. Checkpoints the control plane itself asks for (restore, exclude paths) are backed up
+  with the next runner-notified checkpoint.
+- **Transcript capture** (`SessionSafetyService.noteTurnEnded`): the runner posts
+  `/internal/session/turn-ended` (workspace token) when its agent goes from busy to idle; the
+  control plane then fetches `/internal/transcript` and stores it in `transcript_captures`.
+- **Checks for an exact commit** (`verify-commit.ts`, `verifyCommitOnNormal(driver, session, sha)`):
+  makes sure the commit is the draft branch's head in the mirror (`backupSessionBranch` with
+  `sha`), then calls `driver.verifyCommit`, which is the supervisor's
+  `POST /api/verify-commit { branch, sha }` on the normal host
+  (`packages/workspace-runner/src/supervisor/verify-commit.ts`): a throwaway clone under
+  `<workspaces dir>/verify-commit/` at that commit, packages through the nm-cache, the same
+  checks as `/internal/verify` under the build lock, result `{ allPassed, results, headSha }`,
+  and the clone is always removed (leftovers are swept at supervisor start). Not yet called by
+  publish.
+- **Mirror housekeeping**: a draft's branch is removed from the mirror when the draft is deleted
+  or its workspace is reaped (`removeSessionBranchBackup`); the reaper's maintenance pass runs
+  `git maintenance run --auto` (falling back to `git gc --auto`) on the mirror about hourly,
+  skipped while a publish is in flight or the mirror is in use.
+- **Checkpoint messages**: an agent turn's checkpoint is named after what it changed
+  (`describeCheckpointChanges` in `checkpoints-and-git.ts`: `Update page /about and 2 files`,
+  at most 72 characters, deterministic) instead of a fixed text. The `halley-checkpoint: `
+  prefix is unchanged.
 - A second bare mirror for the code repository, served at `/git/code.git`. The developer may
   fetch anything and push only `refs/heads/halley-fix/*` and `refs/heads/halley-build/*`.
 - `/next/` serves the web bundle of the current build from `HALLEY_BUILDS_DIR`. This is static
@@ -161,4 +232,24 @@ All under `/api/improvements`, signed-in users only, `404` when the level is `of
 ## What is not built
 
 Listed here so nobody assumes otherwise. Update as items land.
+
+Built so far: configuration, sides in the database and DTOs, the routing driver, where new
+drafts start, and the general hardening listed under "Control plane" above. Everything else in
+this file is not built yet, in particular:
+
+- The `improvements/` module, its tables other than `transcript_captures`, and every
+  `/api/improvements` route (so nothing sets a user's side yet outside tests).
+- The developer service, the code repository mirror at `/git/code.git`, and `/next/`.
+- The canary launcher. Until it exists the local canary runs the same supervisor code as the
+  normal side.
+- Draft moves (`/api/sessions/:id/move`, `continue-on-normal`) and any use of the transcript
+  captures.
+- Publish does not use `verifyCommitOnNormal` yet: a draft is still checked in its own workspace.
+- Any UI.
+
+Known gaps in what is built:
+
+- If the level is lowered from `full` while drafts still have the side `improved`, those drafts
+  are handled by the single (normal) driver. Returning everyone to normal first is the job of
+  the admin routes that are not built yet.
 

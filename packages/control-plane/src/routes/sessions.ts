@@ -937,6 +937,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
       );
     }
     db.deleteSession(s.id);
+    ctx.sessionSafety.forget(s.id);
+    // The draft is gone: its backed-up branch has no further use in the control plane's mirror
+    void driver
+      .removeSessionBranchBackup?.(s)
+      .catch((err) => ignore(err, 'deleting session: removing its branch from the mirror failed', { sessionId: s.id }));
     void publishSnapshots
       .remove(s.id)
       .catch((err) => ignore(err, 'deleting session: removing publish snapshot failed', { sessionId: s.id }));

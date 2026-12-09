@@ -838,7 +838,7 @@ describe('HalleyPiRuntime end-to-end resilience (watchdogs, partial checkpoints,
     // Turn 1: triggers Stage 1 warning, finishes cleanly -> checkpoint has suppressAutoFix: true
     await h.runtime.submitUserInput({ requestId: 'req-wd-1', text: 'Edit index' });
     await until(() => h.checkpoints.length === 1 && !h.runtime.isBusy(), 20_000);
-    expect(h.checkpoints[0]).toEqual({ summary: 'Update via Halley chat', suppressAutoFix: true });
+    expect(h.checkpoints[0]).toEqual({ summary: 'Update website', suppressAutoFix: true });
 
     // Turn 2: ignores Stage 2 block for 2 consecutive rounds -> escape-hatch aborts with NO 6th LLM call
     await h.runtime.submitUserInput({ requestId: 'req-esc-1', text: 'Loop forever' });

@@ -486,6 +486,81 @@ export async function hasUnmergedGitState(
   });
 }
 
+/** One changed path of a checkpoint: git's status letter (A, M, D, ...) and the repo-relative path. */
+export interface CheckpointChange {
+  status: string;
+  path: string;
+}
+
+/** Longest summary describeCheckpointChanges produces. */
+export const CHECKPOINT_DESCRIPTION_MAX_LENGTH = 72;
+
+const PAGE_FILE_RE = /^src\/pages\/(.+)\.(?:astro|md|mdx|markdown|html)$/i;
+
+/** `src/pages/about/index.astro` -> `/about`; null for anything that is not a page file. */
+function pageRouteOf(filePath: string): string | null {
+  const m = PAGE_FILE_RE.exec(filePath);
+  if (!m?.[1]) return null;
+  const route = m[1].replace(/(^|\/)index$/i, '').replace(/\/+$/, '');
+  return `/${route}`;
+}
+
+/**
+ * A short, deterministic description of what a checkpoint changed, for its commit message:
+ * `Update page /about`, `Add pages /events, /events/picnic`, `Update page / and 3 files`,
+ * `Update src/styles/site.css, public/logo.png and 2 more`. Pages come first (as their site
+ * address), then other files; the same set of changes always gives the same text, at most
+ * CHECKPOINT_DESCRIPTION_MAX_LENGTH characters. Returns '' when there is nothing to describe.
+ *
+ * The result never starts with a prefix other code reads back from checkpoint messages
+ * (`Undo to …`, `Inline edit in …`).
+ */
+export function describeCheckpointChanges(
+  changes: readonly CheckpointChange[],
+  maxLength = CHECKPOINT_DESCRIPTION_MAX_LENGTH,
+): string {
+  const byPath = new Map<string, string>();
+  for (const c of changes) {
+    const p = c.path.replace(/[\r\n\t|]+/g, ' ').trim();
+    if (p) byPath.set(p, (c.status || 'M').charAt(0).toUpperCase());
+  }
+  if (byPath.size === 0) return '';
+  const paths = [...byPath.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const statuses = new Set(byPath.values());
+  const verb = statuses.size === 1 && statuses.has('A') ? 'Add' : statuses.size === 1 && statuses.has('D') ? 'Remove' : 'Update';
+
+  const pages: string[] = [];
+  const files: string[] = [];
+  for (const p of paths) {
+    const route = pageRouteOf(p);
+    if (route) {
+      if (!pages.includes(route)) pages.push(route);
+    } else files.push(p);
+  }
+  pages.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // Pages are named by their address; other files are named only when no page changed (next to
+  // pages a count says enough).
+  const named = pages.length > 0 ? pages : files;
+  const label = pages.length === 0 ? '' : pages.length === 1 ? 'page ' : 'pages ';
+  const otherFiles = pages.length > 0 ? files.length : 0;
+  for (let shown = named.length; shown >= 1; shown--) {
+    const hidden = named.length - shown;
+    let rest = '';
+    if (hidden > 0) rest = ` and ${hidden + otherFiles} more`;
+    else if (otherFiles > 0) rest = ` and ${plural(otherFiles, 'file')}`;
+    const text = `${verb} ${label}${named.slice(0, shown).join(', ')}${rest}`;
+    if (text.length <= maxLength) return text;
+  }
+  // Not even one name fits: counts only
+  const counts =
+    pages.length > 0
+      ? `${plural(pages.length, 'page')}${otherFiles > 0 ? ` and ${plural(otherFiles, 'file')}` : ''}`
+      : plural(files.length, 'file');
+  return `${verb} ${counts}`.slice(0, maxLength);
+}
+
 /**
  * Commits all working-tree changes as a checkpoint.
  * - Returns `null` ONLY when there is nothing to commit (or a merge/revert is in progress).
@@ -497,7 +572,11 @@ export async function createCheckpoint(
   repoRoot: string,
   summary: string,
   identity: GitIdentity,
-  opts?: { allowActiveRevert?: boolean },
+  opts?: {
+    allowActiveRevert?: boolean;
+    /** Name the checkpoint after the files it changes (`summary` is the fallback). */
+    describeChanges?: boolean;
+  },
 ): Promise<CheckpointInfo | null> {
   return withRepoGitLock(repoRoot, async () => {
     if (await readSyncIntent(repoRoot)) {
@@ -520,7 +599,20 @@ export async function createCheckpoint(
       throw new CheckpointError(`git add -A failed: ${add.stderr.trim()}`);
     }
     const id = normalizeGitIdentity(identity);
-    const cleanMsg = summary.replace(/\r?\n/g, ' ').trim() || 'Update website';
+    let described = '';
+    if (opts?.describeChanges) {
+      // What is staged is exactly what this checkpoint commits
+      const staged = await gitUnlocked(repoRoot, ['diff', '--cached', '--name-status', '--no-renames', '-z']);
+      if (staged.code === 0) {
+        described = describeCheckpointChanges(
+          parseNameStatusZ(staged.stdout).map(({ code, file }) => ({ status: code, path: file })),
+        );
+      }
+      else {
+        logger.warn('checkpoint: could not list staged changes; using the plain summary', { repoRoot, stderr: staged.stderr });
+      }
+    }
+    const cleanMsg = (described || summary).replace(/\r?\n/g, ' ').trim() || 'Update website';
     const fullMsg = `halley-checkpoint: ${cleanMsg}\n\nCo-authored-by: ${id.editorName} <${id.editorEmail}>`;
 
     const commit = await gitWithLockRetry(repoRoot, [

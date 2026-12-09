@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { AstroAuditReportDto, BootProgressDto } from '@halley/shared';
+import type { AstroAuditReportDto, BootProgressDto, VerificationCheckResult, WorkspaceSide } from '@halley/shared';
 import { realClock, type Clock } from '../clock.js';
 import type { SessionRecord } from '../db.js';
 import { ignore } from '../log.js';
@@ -205,6 +205,14 @@ export class CrashLoopTracker {
   }
 }
 
+/** Result of checking one exact commit (same shape as the runner's `/internal/verify`). */
+export interface CommitVerification {
+  allPassed: boolean;
+  results: VerificationCheckResult[];
+  /** The commit the checks ran against. */
+  headSha: string;
+}
+
 export interface DoctorCheckResult {
   ok: boolean;
   warnings: string[];
@@ -230,6 +238,20 @@ export interface WorkspaceDriver {
    */
   pushSessionBranch(session: SessionRecord, token: string, opts?: { sha?: string }): Promise<void>;
   fetchIntoSession(session: SessionRecord, token: string): Promise<void>;
+  /**
+   * Backs the draft's branch up to the control plane's own mirror. Never pushes to GitHub. With
+   * `opts.sha` the mirror must end up holding exactly that commit.
+   */
+  backupSessionBranch?(session: SessionRecord, opts?: { sha?: string }): Promise<void>;
+  /** Removes a destroyed draft's branch from the control plane's mirror. */
+  removeSessionBranchBackup?(session: SessionRecord): Promise<void>;
+  /** Git housekeeping on the control plane's mirror, serialized against pushes and fetches. */
+  runMirrorMaintenance?(): Promise<'ran' | 'skipped'>;
+  /**
+   * Runs the site checks on exactly `sha` of the draft's branch, in a throwaway workspace on the
+   * normal workspaces host. The commit must already be in the control plane's mirror.
+   */
+  verifyCommit?(session: SessionRecord, sha: string): Promise<CommitVerification>;
   setBootProgressListener?(listener: BootProgressListener): void;
   getBootProgress?(sessionId: string): BootProgressDto | null;
   getCrashInfo?(sessionId: string): WorkspaceCrashInfo | null;
@@ -242,7 +264,8 @@ export interface WorkspaceDriver {
   getSupervisorReadiness?(): Promise<{ ok: boolean; error?: string; ageMs?: number }>;
   startWarmPool?(): void;
   stopWarmPool?(): Promise<void>;
-  reserveWarmWorkspace?(): Promise<WarmReservation | null> | WarmReservation | null;
+  /** `opts.side`: which host to take the workspace from when there are two (default `normal`). */
+  reserveWarmWorkspace?(opts?: { side?: WorkspaceSide }): Promise<WarmReservation | null> | WarmReservation | null;
   releaseWarmWorkspace?(id: string): Promise<void>;
   getWarmPoolStatus?(): WarmPoolStatus;
   touchSession?(sessionId: string): void;

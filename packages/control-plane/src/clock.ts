@@ -78,4 +78,9 @@ export interface ControlPlaneDeps {
   mailDriver?: MailDriver;
   /** How often email intake polls the runner transcript while a turn runs (tests shorten it). */
   emailTurnPollMs?: number;
+  /**
+   * Entry script of the auto-spawned local canary supervisor (default: the same supervisor entry
+   * as the normal side; the canary launcher takes this place later).
+   */
+  canarySupervisorEntry?: string;
 }

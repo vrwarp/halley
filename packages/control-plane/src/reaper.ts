@@ -2,7 +2,7 @@ import path from 'node:path';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
 import { backupDatabase, latestBackupDay } from './db-backup.js';
-import type { ControlPlaneDb } from './db.js';
+import type { ControlPlaneDb, SessionRecord } from './db.js';
 import type { WorkspaceDriver } from './drivers/workspace-driver.js';
 import { ignore, logger } from './log.js';
 import { mapWithConcurrency } from './concurrency.js';
@@ -10,6 +10,13 @@ import { isPublishInFlight } from './session-state.js';
 
 /** Sessions handled in parallel by one reaper pass. */
 export const REAPER_CONCURRENCY = 4;
+
+/** After a draft's workspace is destroyed its backed-up branch is dropped from the mirror (best effort). */
+async function removeBranchBackup(driver: WorkspaceDriver, session: SessionRecord): Promise<void> {
+  await driver
+    .removeSessionBranchBackup?.(session)
+    .catch((err) => ignore(err, 'reaper: removing a destroyed draft\'s branch from the mirror failed', { sessionId: session.id }));
+}
 
 export async function runReaperPass(
   config: HalleyConfig,
@@ -57,6 +64,7 @@ export async function runReaperPass(
           try {
             await driver.destroy(fresh);
             db.deleteSession(fresh.id);
+            await removeBranchBackup(driver, fresh);
           } catch (err) {
             logger.warn('reaper: destroying Browse & Ask session failed; will retry', {
               sessionId: fresh.id,
@@ -142,6 +150,7 @@ export async function runReaperPass(
             archived_at: null,
             volume_expired_at: new Date(now).toISOString(),
           });
+          await removeBranchBackup(driver, s);
         } catch (err) {
           // Only stamp volume_expired_at once the volume is really gone; retry next pass.
           logger.warn('reaper: destroying expired published volume failed; will retry', { sessionId: s.id, err });
@@ -166,6 +175,7 @@ export async function runReaperPass(
             db.updateSession(freshBeforeExpire.id, {
               volume_expired_at: new Date(now).toISOString(),
             });
+            await removeBranchBackup(driver, freshBeforeExpire);
           } catch (err) {
             logger.warn('reaper: destroying abandoned draft volume failed; will retry', {
               sessionId: freshBeforeExpire.id,
@@ -182,6 +192,8 @@ export async function runReaperPass(
 }
 
 const RETENTION_INTERVAL_MS = 60 * 60_000;
+/** How often git housekeeping is offered to the control plane's mirror (`--auto`: usually a no-op). */
+export const MIRROR_MAINTENANCE_INTERVAL_MS = 60 * 60_000;
 const BACKUP_RETRY_AFTER_FAILURE_MS = 60 * 60_000;
 
 export interface MaintenanceState {
@@ -189,21 +201,48 @@ export interface MaintenanceState {
   /** Epoch ms of the last successful backup (or the newest backup file's day on first run). */
   lastBackupAt: number | null | undefined;
   lastBackupAttemptAt: number;
+  /** Epoch ms of the last mirror housekeeping that ran (a skipped one is offered again next pass). */
+  lastMirrorMaintenanceAt: number;
 }
 
 export function newMaintenanceState(): MaintenanceState {
-  return { lastRetentionAt: 0, lastBackupAt: undefined, lastBackupAttemptAt: 0 };
+  return { lastRetentionAt: 0, lastBackupAt: undefined, lastBackupAttemptAt: 0, lastMirrorMaintenanceAt: 0 };
 }
 
 /**
- * Housekeeping that must stay off the request path: spend_events retention (hourly) and the
- * daily online SQLite backup (VACUUM INTO in a worker thread). Never throws.
+ * Git housekeeping on the control plane's mirror, about hourly. Left for the next pass while a
+ * publish is in flight (it pushes through the mirror) or the mirror is otherwise in use.
+ */
+async function runMirrorMaintenanceIfDue(
+  db: ControlPlaneDb,
+  state: MaintenanceState,
+  now: number,
+  driver: Pick<WorkspaceDriver, 'runMirrorMaintenance'>,
+): Promise<void> {
+  if (!driver.runMirrorMaintenance) return;
+  if (now - state.lastMirrorMaintenanceAt < MIRROR_MAINTENANCE_INTERVAL_MS) return;
+  try {
+    if (db.listActivePublishRuns().length > 0) return;
+    const outcome = await driver.runMirrorMaintenance();
+    if (outcome === 'ran') state.lastMirrorMaintenanceAt = now;
+  } catch (err) {
+    // Housekeeping is optional: try again in an hour instead of on every pass
+    state.lastMirrorMaintenanceAt = now;
+    logger.error('mirror housekeeping failed; will retry later', { err });
+  }
+}
+
+/**
+ * Housekeeping that must stay off the request path: spend_events retention (hourly), git
+ * housekeeping on the control plane's mirror (hourly, when `driver` offers it) and the daily
+ * online SQLite backup (VACUUM INTO in a worker thread). Never throws.
  */
 export async function runMaintenancePass(
   config: HalleyConfig,
   db: ControlPlaneDb,
   state: MaintenanceState,
   now = realClock.now(),
+  driver?: Pick<WorkspaceDriver, 'runMirrorMaintenance'>,
 ): Promise<void> {
   if (now - state.lastRetentionAt >= RETENTION_INTERVAL_MS) {
     state.lastRetentionAt = now;
@@ -219,6 +258,8 @@ export async function runMaintenancePass(
       logger.error('retention: pruning spend events failed', { err });
     }
   }
+
+  if (driver) await runMirrorMaintenanceIfDue(db, state, now, driver);
 
   if (config.dbBackupIntervalMs <= 0) return;
   const backupDir = path.join(config.dataDir, 'backups');
@@ -264,7 +305,7 @@ export function startSessionReaper(
         hasActiveConnections: deps.hasActiveConnections,
       })
         .catch((err) => logger.error('reaper pass failed', { err }))
-        .then(() => runMaintenancePass(config, db, maintenance, clock.now()))
+        .then(() => runMaintenancePass(config, db, maintenance, clock.now(), driver))
         .then(async () => {
           for (const pass of deps.extraPasses ?? []) {
             if (stopped) return;

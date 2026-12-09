@@ -19,6 +19,7 @@ import type {
   SpendStatusDto,
   UserDto,
   UserRole,
+  WorkspaceSide,
 } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
@@ -105,6 +106,25 @@ export interface SessionRecord {
   node_modules_pruned_at: string | null;
   volume_expired_at: string | null;
   created_at: string;
+  /** Workspaces host the draft lives on (`normal` unless self-improvement moved or started it elsewhere). */
+  side?: WorkspaceSide;
+}
+
+/** A draft's transcript as saved at the end of an agent turn (the last few are kept per draft). */
+export interface TranscriptCaptureRecord {
+  id: number;
+  sessionId: string;
+  /** The runner's `/internal/transcript` response body, verbatim. */
+  transcriptJson: string;
+  capturedAt: string;
+}
+
+/** Transcript captures kept per draft. */
+export const TRANSCRIPT_CAPTURES_KEPT = 5;
+
+/** `improved` only for that exact stored value; anything else (including absent) is `normal`. */
+export function normalizeSide(raw: unknown): WorkspaceSide {
+  return raw === 'improved' ? 'improved' : 'normal';
 }
 
 export interface PublishRunRecord {
@@ -775,6 +795,29 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 13,
+    name: 'self-improvement groundwork: sides and transcript captures',
+    up: (d) => {
+      const sessCols = d.tableColumns('editor_sessions');
+      if (!sessCols.has('side')) {
+        d.db.exec("ALTER TABLE editor_sessions ADD COLUMN side TEXT NOT NULL DEFAULT 'normal'");
+      }
+      const userCols = d.tableColumns('users');
+      if (!userCols.has('side')) {
+        d.db.exec("ALTER TABLE users ADD COLUMN side TEXT NOT NULL DEFAULT 'normal'");
+      }
+      d.db.exec(`
+        CREATE TABLE IF NOT EXISTS transcript_captures (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL REFERENCES editor_sessions(id) ON DELETE CASCADE,
+          transcript_json TEXT NOT NULL,
+          captured_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_transcript_captures_session ON transcript_captures(session_id, id);
+      `);
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
@@ -1029,6 +1072,7 @@ export class ControlPlaneDb {
     is_staff_editor?: number;
     role?: string;
     persona?: string;
+    side?: string;
   }): UserDto {
     const isAdmin = row.is_admin === 1;
     const isStaffEditor = isAdmin || row.is_staff_editor === 1;
@@ -1042,6 +1086,8 @@ export class ControlPlaneDb {
       isStaffEditor,
       role,
       persona: row.persona === 'developer' ? 'developer' : 'non-technical',
+      // Only present once someone has switched, so DTOs are unchanged while self-improvement is off
+      ...(row.side === 'improved' ? { side: 'improved' as const } : {}),
     };
   }
 
@@ -1117,6 +1163,21 @@ export class ControlPlaneDb {
 
   setUserPersona(userId: string, persona: 'non-technical' | 'developer'): void {
     this.prepared('UPDATE users SET persona = ? WHERE id = ?').run(persona, userId);
+  }
+
+  /** Where this person's new drafts start (`normal` for unknown users). */
+  getUserSide(userId: string): WorkspaceSide {
+    const row = this.prepared('SELECT side FROM users WHERE id = ?').get(userId) as { side?: string } | undefined;
+    return normalizeSide(row?.side);
+  }
+
+  setUserSide(userId: string, side: WorkspaceSide): void {
+    this.prepared('UPDATE users SET side = ? WHERE id = ?').run(normalizeSide(side), userId);
+  }
+
+  /** Moves everyone back to the normal version (their existing improved drafts stay where they are). */
+  resetAllUserSides(): number {
+    return Number(this.prepared("UPDATE users SET side = 'normal' WHERE side != 'normal'").run().changes);
   }
 
   setUserStaffEditor(userId: string, isStaffEditor: boolean): void {
@@ -1351,6 +1412,8 @@ export class ControlPlaneDb {
     baseSha?: string;
     volumeName: string;
     workspaceTokenHash: string;
+    /** Workspaces host the draft starts on (default `normal`). */
+    side?: WorkspaceSide;
   }): SessionRecord {
     const now = this.nowIso();
     this.tokenMisses.clear();
@@ -1360,8 +1423,8 @@ export class ControlPlaneDb {
         `INSERT INTO editor_sessions (
            id, title, slug, kind, parent_session_id, reverts_sha, revert_reason,
            owner_user_id, repo, base_branch, working_branch, base_sha,
-           status, publish_state, volume_name, workspace_token_hash, has_messages, last_active_at, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?, ?)`,
+           status, publish_state, volume_name, workspace_token_hash, has_messages, last_active_at, created_at, side
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -1381,6 +1444,7 @@ export class ControlPlaneDb {
         hasMessages,
         now,
         now,
+        normalizeSide(input.side),
       );
     return this.getSession(input.id)!;
   }
@@ -1796,6 +1860,56 @@ export class ControlPlaneDb {
     };
   }
 
+  // ---- transcript captures (the conversation as of the end of each agent turn) ----
+
+  /**
+   * Saves a capture and keeps the newest `keep` of that draft. A transcript identical to the
+   * latest capture is not stored again. Returns the stored (or already present) capture.
+   */
+  saveTranscriptCapture(
+    sessionId: string,
+    transcriptJson: string,
+    keep = TRANSCRIPT_CAPTURES_KEPT,
+  ): TranscriptCaptureRecord {
+    return this.transaction(() => {
+      const latest = this.getLatestTranscriptCapture(sessionId);
+      if (latest && latest.transcriptJson === transcriptJson) return latest;
+      this.prepared('INSERT INTO transcript_captures (session_id, transcript_json, captured_at) VALUES (?, ?, ?)').run(
+        sessionId,
+        transcriptJson,
+        this.nowIso(),
+      );
+      this.prepared(
+        `DELETE FROM transcript_captures WHERE session_id = ? AND id NOT IN (
+           SELECT id FROM transcript_captures WHERE session_id = ? ORDER BY id DESC LIMIT ?
+         )`,
+      ).run(sessionId, sessionId, Math.max(1, Math.floor(keep)));
+      return this.getLatestTranscriptCapture(sessionId)!;
+    });
+  }
+
+  getLatestTranscriptCapture(sessionId: string): TranscriptCaptureRecord | null {
+    return this.listTranscriptCaptures(sessionId, 1)[0] ?? null;
+  }
+
+  /** Captures of a draft, newest first. */
+  listTranscriptCaptures(sessionId: string, limit = TRANSCRIPT_CAPTURES_KEPT): TranscriptCaptureRecord[] {
+    const rows = this.prepared(
+      'SELECT id, session_id, transcript_json, captured_at FROM transcript_captures WHERE session_id = ? ORDER BY id DESC LIMIT ?',
+    ).all(sessionId, Math.max(1, Math.floor(limit))) as Array<{
+      id: number;
+      session_id: string;
+      transcript_json: string;
+      captured_at: string;
+    }>;
+    return rows.map((r) => ({
+      id: Number(r.id),
+      sessionId: r.session_id,
+      transcriptJson: r.transcript_json,
+      capturedAt: r.captured_at,
+    }));
+  }
+
   setArchiveHandoffSummary(sessionId: string, handoffSummary: string): void {
     this.prepared('UPDATE session_archives SET handoff_summary = ?, updated_at = ? WHERE session_id = ?')
       .run(handoffSummary, this.nowIso(), sessionId);
@@ -1881,6 +1995,8 @@ export class ControlPlaneDb {
     }
     return {
       id: row.id,
+      // Only present for drafts on the improved version, so DTOs are unchanged while self-improvement is off
+      ...(row.side === 'improved' ? { side: 'improved' as const } : {}),
       title: row.title,
       slug: row.slug,
       kind: row.kind ?? 'edit',

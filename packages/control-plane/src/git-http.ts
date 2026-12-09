@@ -73,8 +73,14 @@ function extractGitAuthToken(authHeader?: string | null): string {
 export function createInternalGitHttpHandler(
   config: HalleyConfig,
   db: ControlPlaneDb,
-  ensureMirrorReady: () => Promise<void>,
+  /**
+   * Called before every exchange. `receiving` is true for a push into the mirror, which needs the
+   * mirror to exist but not to be fresh from GitHub.
+   */
+  ensureMirrorReady: (receiving: boolean) => Promise<void>,
   clock: Clock = realClock,
+  /** Held for the whole exchange so mirror housekeeping never runs under a push or fetch. */
+  gate?: { enter(): Promise<() => void> },
 ): (c: Context) => Promise<Response> {
   const projectRoot = path.join(config.dataDir, 'git-mirror');
   const derivedHostToken = deriveInternalHostToken(config.sessionSecret);
@@ -95,9 +101,19 @@ export function createInternalGitHttpHandler(
       });
     }
 
-    await ensureMirrorReady();
+    const requestUrl = new URL(c.req.url);
+    const receiving =
+      requestUrl.pathname.endsWith('/git-receive-pack') || requestUrl.searchParams.get('service') === 'git-receive-pack';
+    await ensureMirrorReady(receiving);
 
-    const backendPath = await resolveGitHttpBackend();
+    const releaseGate = gate ? await gate.enter() : () => {};
+    let backendPath: string;
+    try {
+      backendPath = await resolveGitHttpBackend();
+    } catch (err) {
+      releaseGate();
+      throw err;
+    }
     const url = new URL(c.req.url);
     const prefix = '/internal/git';
     const pathInfo = url.pathname.startsWith(prefix)
@@ -128,6 +144,9 @@ export function createInternalGitHttpHandler(
     if (contentEncoding) env.HTTP_CONTENT_ENCODING = contentEncoding;
 
     const child = spawn(backendPath, [], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    // 'close' follows a normal exit; 'error' alone is a failed spawn
+    child.on('close', releaseGate);
+    child.on('error', releaseGate);
     const errChunks: Buffer[] = [];
     let errBytes = 0;
     let finished = false;
