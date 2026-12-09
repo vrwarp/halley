@@ -1317,9 +1317,20 @@ export function EditorPage({
   const handleRetryPageRequestStable = useStableCallback(handleRetryPageRequest);
   const handleDeletePageStable = useStableCallback(handleDeletePage);
   const noticeText = errorNotice?.text ?? metaError;
+  // While the calm "Your page is safe" screen is up (see `improvedUnreachable` below) it says
+  // all there is to say: no red error banner on top of it.
+  const calmScreenUp =
+    !!session &&
+    session.side === 'improved' &&
+    improvements.status?.level === 'full' &&
+    (session.canContinueOnNormal === true || improvements.status.canary?.state === 'down') &&
+    (session.status === 'starting' ||
+      session.status === 'sleeping' ||
+      session.status === 'error' ||
+      (session.status === 'running' && session.astroReady === false && !astroReady));
   const overlays = (
     <>
-      {noticeText && (
+      {noticeText && !calmScreenUp && (
         <ErrorNoticeBanner
           text={noticeText}
           onDismiss={() => {
