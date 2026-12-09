@@ -32,7 +32,7 @@ You need a draft you can edit. Any of these opens the **Create a new page** form
 - The **Page** button (with a plus sign) at the far left of the bar above the preview. Tooltip: **Create a new page**.
 - Click the page name in the bar above the preview, then **New page…** at the bottom of the list. If you typed something in **Filter pages…** that matches nothing, the button reads **New page "…"…** and the form opens with that text as the title.
 - **Add a new page** under **Ready when you are.** in an empty chat.
-- On a phone: the **…** button (top right) then **New page…**; or tap the page path in the top bar and use **New page…** at the bottom of **Switch Page**; or **Add a new page** in the chat card.
+- On a phone, in a draft you can edit: the **…** button (top right) then **New page…** (this item is not shown in a **Browse & Ask** chat or a read-only draft; start an edit first); or tap the page path in the top bar and use **New page…** at the bottom of **Switch Page**; or **Add a new page** in the chat card.
 - Or ask Halley in chat ("add a page for the spring retreat").
 
 In **Browse & Ask** (read-only) chats the **Page** button's tooltip is **Start an edit to create a new page**. Clicking it opens the **Start a website edit** dialog (with the note **Start an edit to create a new page on the site.**); once you confirm, the new-page form opens.
