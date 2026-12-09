@@ -201,9 +201,17 @@ import { url } from '../../lib/url';
   await execFileAsync('git', ['commit', '-m', 'Initial fixture site'], { cwd: repoDir });
 }
 
+/** Token counts the fake model reports with an answer (what the spend figures are computed from). */
+export interface FakeAnthropicUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+const DEFAULT_FAKE_USAGE: FakeAnthropicUsage = { inputTokens: 150, outputTokens: 40 };
+
 export function sendAnthropicSse(
   res: http.ServerResponse,
   blocks: Array<{ type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }>,
+  usage: FakeAnthropicUsage = DEFAULT_FAKE_USAGE,
 ): void {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -226,7 +234,7 @@ export function sendAnthropicSse(
       stop_reason: null,
       stop_sequence: null,
       usage: {
-        input_tokens: 150,
+        input_tokens: usage.inputTokens,
         cache_creation_input_tokens: 0,
         cache_read_input_tokens: 0,
         output_tokens: 1,
@@ -274,14 +282,14 @@ export function sendAnthropicSse(
   emit('message_delta', {
     type: 'message_delta',
     delta: { stop_reason: hasToolUse ? 'tool_use' : 'end_turn', stop_sequence: null },
-    usage: { output_tokens: 40 },
+    usage: { output_tokens: usage.outputTokens },
   });
   emit('message_stop', { type: 'message_stop' });
   res.end();
 }
 
 /** The same blocks as one JSON message, for a request that did not ask for a stream. */
-export function sendAnthropicJson(res: http.ServerResponse, blocks: FakeAnthropicBlock[]): void {
+export function sendAnthropicJson(res: http.ServerResponse, blocks: FakeAnthropicBlock[], usage: FakeAnthropicUsage = DEFAULT_FAKE_USAGE): void {
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(
     JSON.stringify({
@@ -292,7 +300,7 @@ export function sendAnthropicJson(res: http.ServerResponse, blocks: FakeAnthropi
       content: blocks,
       stop_reason: blocks.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn',
       stop_sequence: null,
-      usage: { input_tokens: 150, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 40 },
+      usage: { input_tokens: usage.inputTokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: usage.outputTokens },
     }),
   );
 }
@@ -331,7 +339,8 @@ export interface FakeAnthropicRequest {
   toolNames: string[];
   /** The request carries at least one image block. */
   hasImage: boolean;
-  reply: (blocks: FakeAnthropicBlock[]) => void;
+  /** `usage`: the token counts to report with the answer (default: a few hundred). */
+  reply: (blocks: FakeAnthropicBlock[], usage?: FakeAnthropicUsage) => void;
 }
 
 /** Scripted replies for a suite; return true when the request was answered. */
@@ -416,7 +425,8 @@ export function startFakeAnthropicServer(custom?: FakeAnthropicHandler): Promise
           model: String(body.model ?? ''),
           toolNames: (body.tools ?? []).map((t) => String(t.name ?? '')),
           hasImage: JSON.stringify(msgs).includes('"type":"image"'),
-          reply: (blocks) => (body.stream === false || body.stream === undefined ? sendAnthropicJson(res, blocks) : sendAnthropicSse(res, blocks)),
+          reply: (blocks, usage) =>
+            body.stream === false || body.stream === undefined ? sendAnthropicJson(res, blocks, usage) : sendAnthropicSse(res, blocks, usage),
         });
         if (handled) return;
       }
@@ -935,7 +945,12 @@ export interface HalleyStack {
   codeRepo: { dir: string; head: string; name: string } | null;
   fakeGitHub: Awaited<ReturnType<typeof startFakeGitHubServer>>;
   logs: string[];
-  restartControlPlane: (opts?: { abrupt?: boolean }) => Promise<string>;
+  /**
+   * Stops the control plane and starts it again on the same data. `env` changes its environment
+   * from then on (what an operator does when production is updated: `HALLEY_DEPLOYED_COMMIT`, or
+   * a different `HALLEY_IMPROVEMENTS` level).
+   */
+  restartControlPlane: (opts?: { abrupt?: boolean; env?: NodeJS.ProcessEnv }) => Promise<string>;
   /**
    * Asks the control plane alone to stop (SIGTERM to its process, as a service manager would) and
    * waits until it has exited. Nothing is swept: what is still running afterwards was left behind.
@@ -1210,7 +1225,8 @@ export async function startStack(label: string, opts: StackOptions = {}): Promis
     };
     let { proc: currentProc, port: currentPort } = await startControlPlane(cpEnv, logs);
     cleanups.push(() => stopProcess(currentProc, tmpDir));
-    const restartControlPlane = async (opts?: { abrupt?: boolean }): Promise<string> => {
+    const restartControlPlane = async (opts?: { abrupt?: boolean; env?: NodeJS.ProcessEnv }): Promise<string> => {
+      if (opts?.env) Object.assign(cpEnv, opts.env);
       if (opts?.abrupt && currentProc.exitCode === null && currentProc.signalCode === null) {
         const exited = new Promise<void>((resolve) => currentProc.once('exit', () => resolve()));
         signalGroup(currentProc, 'SIGKILL');
