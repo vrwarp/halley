@@ -1,6 +1,7 @@
 import type { SpendStatusDto, UserDto } from '@halley/shared';
-import { ChevronDown, Download, LogOut, PlusSquare, Settings, Share, Zap } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Download, FlaskConical, LifeBuoy, ListChecks, LogOut, PlusSquare, Settings, Share, Wrench, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useImprovements } from '../improvements/ImprovementsContext.js';
 import { usePwaInstall } from '../pwa/usePwaInstall.js';
 
 interface AccountMenuProps {
@@ -46,6 +47,25 @@ export function AccountMenu({
   const showInstallItem = !isStandalone && (canPromptInstall || isIosSafari);
   const initials = getUserInitials(user.name, user.email);
   const totalBudget = spend.dailyCapUsd + spend.extraGrantedUsd;
+
+  // Self-improvement: nothing of this exists while the feature is off (`status` is null)
+  const improvements = useImprovements();
+  const improvementsStatus = improvements.status;
+  const fullImprovements = improvementsStatus?.level === 'full';
+  const attention = improvementsStatus
+    ? improvementsStatus.openQuestions + (fullImprovements && improvementsStatus.side === 'improved' ? improvementsStatus.unseenChanges : 0)
+    : 0;
+  const menuItemClass =
+    'flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80';
+  const countBadge = (count: number, label: string) =>
+    count > 0 ? (
+      <span
+        aria-label={label}
+        className="ml-auto inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-none text-white"
+      >
+        {count > 99 ? '99+' : count}
+      </span>
+    ) : null;
 
   useEffect(() => {
     if (!open) return;
@@ -103,6 +123,15 @@ export function AccountMenu({
           {initials}
         </span>
         <span className="hidden max-w-[140px] truncate sm:inline">{user.name}</span>
+        {attention > 0 && (
+          <span
+            data-testid="account-attention"
+            aria-label={`${attention} ${attention === 1 ? 'thing needs' : 'things need'} your attention`}
+            className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-none text-white"
+          >
+            {attention > 99 ? '99+' : attention}
+          </span>
+        )}
         <ChevronDown
           className={`h-3.5 w-3.5 text-stone-500 transition-transform duration-150 ${
             open ? 'rotate-180' : ''
@@ -114,7 +143,7 @@ export function AccountMenu({
         <div
           role="menu"
           aria-label="Account and workspace options"
-          className="absolute right-0 z-30 mt-2 w-[264px] overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white shadow-xl"
+          className="absolute right-0 z-30 mt-2 max-h-[calc(100dvh-5rem)] w-[264px] overflow-y-auto rounded-2xl border border-[#E7E5E4] bg-white shadow-xl"
         >
           {/* Identity header */}
           <div className="px-4 pt-3.5 pb-3">
@@ -161,6 +190,103 @@ export function AccountMenu({
                   >
                     <Zap className="h-4 w-4 shrink-0 text-amber-700" />
                     <span>Optimize Astro</span>
+                  </button>
+                )}
+              </div>
+              <div className="h-px bg-[#F0EEEB]" />
+            </>
+          )}
+
+          {/* Self-improvement: reporting, following reports, and the improved version */}
+          {improvementsStatus && (
+            <>
+              <div className="p-2">
+                <p className="px-2 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Help improve Halley
+                </p>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    improvements.openReportDialog();
+                  }}
+                  className={menuItemClass}
+                >
+                  <LifeBuoy className="h-4 w-4 shrink-0 text-stone-500" />
+                  <span>Report a problem or suggest an improvement</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    improvements.openMyReports();
+                  }}
+                  className={menuItemClass}
+                >
+                  <ListChecks className="h-4 w-4 shrink-0 text-stone-500" />
+                  <span>My reports</span>
+                  {countBadge(
+                    improvementsStatus.openQuestions,
+                    `${improvementsStatus.openQuestions} ${improvementsStatus.openQuestions === 1 ? 'question' : 'questions'} for you`,
+                  )}
+                </button>
+                {fullImprovements && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpen(false);
+                        improvements.openWhatChanged();
+                      }}
+                      className={menuItemClass}
+                    >
+                      <FlaskConical className="h-4 w-4 shrink-0 text-stone-500" />
+                      <span>What changed</span>
+                      {countBadge(
+                        improvementsStatus.side === 'improved' ? improvementsStatus.unseenChanges : 0,
+                        `${improvementsStatus.unseenChanges} new ${improvementsStatus.unseenChanges === 1 ? 'change' : 'changes'}`,
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpen(false);
+                        improvements.askToSwitchSide(improvementsStatus.side === 'improved' ? 'normal' : 'improved');
+                      }}
+                      className={menuItemClass}
+                    >
+                      <ArrowLeftRight className="h-4 w-4 shrink-0 text-stone-500" />
+                      <span className="min-w-0">
+                        <span className="block">
+                          {improvementsStatus.side === 'improved' ? 'Go back to the normal version' : 'Try the improved version'}
+                        </span>
+                        <span className="block text-[11px] font-normal leading-snug text-stone-500">
+                          Changes where your new drafts start
+                        </span>
+                      </span>
+                    </button>
+                  </>
+                )}
+                {improvementsStatus.role !== 'contributor' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      improvements.openImprovementsAdmin();
+                    }}
+                    className={menuItemClass}
+                  >
+                    <Wrench className="h-4 w-4 shrink-0 text-stone-500" />
+                    <span>Improvements</span>
+                    {countBadge(
+                      improvementsStatus.editorQuestions,
+                      `${improvementsStatus.editorQuestions} waiting for an editor`,
+                    )}
                   </button>
                 )}
               </div>

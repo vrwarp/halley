@@ -6,6 +6,7 @@ import { AdminModelsPanel } from '../components/AdminModelsPanel.js';
 import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
+import { AdminImprovementsPanel } from '../improvements/admin/AdminImprovementsPanel.js';
 
 interface Props {
   onBack: () => void;
@@ -105,6 +106,9 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
         />
 
         <AdminModelsPanel />
+
+        {/* Self-improvement: nothing is rendered while it is off */}
+        <AdminImprovementsPanel />
 
         {/* Allowlist */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">

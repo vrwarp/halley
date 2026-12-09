@@ -5,6 +5,10 @@
  *   /?tab=history              dashboard, published-history tab
  *   /?view=admin               admin   (/?view=optimize: admin focused on the optimizer)
  *   /?session=ID[&page=/about] editor, with the preview page
+ *   /?view=reports[&report=ID] reports of problems and ideas (the list, or one report)
+ *   /?view=changes             "What changed" on the improved version
+ *   /?view=improvements[&section=NAME]  improvements for editors and admins
+ *   /?improvementAnswer=TOKEN  answering a question from the emailed link (works signed-out)
  *
  * The base address is `/` for the normal bundle and `/next/` for the improved one (Vite's `base`,
  * set from HALLEY_WEB_BASE at build time). Only these app addresses follow it: `/api/…`, `/ws/…`,
@@ -12,13 +16,23 @@
  */
 export type DashboardTab = 'drafts' | 'chats' | 'history';
 
+export const IMPROVEMENTS_SECTIONS = ['overview', 'reports', 'changes', 'review', 'spend', 'log', 'settings', 'version'] as const;
+export type ImprovementsSection = (typeof IMPROVEMENTS_SECTIONS)[number];
+
 export interface AppRoute {
-  screen: 'dashboard' | 'admin' | 'editor';
+  /** `reports`, `changes` and `improvements` only exist when self-improvement is on. */
+  screen: 'dashboard' | 'admin' | 'editor' | 'reports' | 'changes' | 'improvements';
   sessionId: string | null;
   /** Preview route in the editor (always starts with `/`). */
   page: string;
   tab: DashboardTab;
   focusOptimize: boolean;
+  /** `/?view=reports&report=ID`: the report that is open. */
+  reportId: string | null;
+  /** `/?view=improvements&section=NAME`. */
+  section: ImprovementsSection | null;
+  /** `/?improvementAnswer=TOKEN`: the token of an emailed question. */
+  answerToken: string | null;
 }
 
 export function parseAppRoute(href: string): AppRoute {
@@ -29,12 +43,23 @@ export function parseAppRoute(href: string): AppRoute {
   const page = rawPage.startsWith('/') ? rawPage : `/${rawPage}`;
   const rawTab = params.get('tab');
   const tab: DashboardTab = rawTab === 'history' ? 'history' : rawTab === 'chats' ? 'chats' : 'drafts';
+  const rawSection = params.get('section');
+  const section = (IMPROVEMENTS_SECTIONS as readonly string[]).includes(rawSection ?? '') ? (rawSection as ImprovementsSection) : null;
   return {
-    screen: sessionId ? 'editor' : view === 'admin' || view === 'optimize' ? 'admin' : 'dashboard',
+    screen: sessionId
+      ? 'editor'
+      : view === 'admin' || view === 'optimize'
+        ? 'admin'
+        : view === 'reports' || view === 'changes' || view === 'improvements'
+          ? view
+          : 'dashboard',
     sessionId,
     page,
     tab,
     focusOptimize: view === 'optimize',
+    reportId: view === 'reports' ? params.get('report') || null : null,
+    section: view === 'improvements' ? section : null,
+    answerToken: params.get('improvementAnswer') || null,
   };
 }
 
@@ -67,6 +92,9 @@ export interface AppUrls {
   dashboardUrl: (tab?: DashboardTab) => string;
   adminUrl: (focusOptimize?: boolean) => string;
   editorUrl: (sessionId: string, page?: string) => string;
+  reportsUrl: (reportId?: string) => string;
+  changesUrl: () => string;
+  improvementsUrl: (section?: ImprovementsSection) => string;
 }
 
 /** The app's addresses under one base address (`/` or `/next/`). */
@@ -85,6 +113,15 @@ export function createAppUrls(rawBase: string): AppUrls {
       const url = `${base}?session=${encodeURIComponent(sessionId)}`;
       return page && page !== '/' ? `${url}&page=${enc(page)}` : url;
     },
+    reportsUrl(reportId) {
+      return reportId ? `${base}?view=reports&report=${encodeURIComponent(reportId)}` : `${base}?view=reports`;
+    },
+    changesUrl() {
+      return `${base}?view=changes`;
+    },
+    improvementsUrl(section) {
+      return section && section !== 'overview' ? `${base}?view=improvements&section=${section}` : `${base}?view=improvements`;
+    },
   };
 }
 
@@ -100,6 +137,18 @@ export function adminUrl(focusOptimize = false): string {
 
 export function editorUrl(sessionId: string, page = '/'): string {
   return own.editorUrl(sessionId, page);
+}
+
+export function reportsUrl(reportId?: string): string {
+  return own.reportsUrl(reportId);
+}
+
+export function changesUrl(): string {
+  return own.changesUrl();
+}
+
+export function improvementsUrl(section?: ImprovementsSection): string {
+  return own.improvementsUrl(section);
 }
 
 /**

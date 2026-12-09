@@ -111,6 +111,11 @@ export interface PriorThreadDto {
   parentStatus: string;
   parentPublishedAt: string;
   entries: TranscriptEntryDto[];
+  /**
+   * Present when the earlier thread ended with a move between the normal and the improved version:
+   * why, and where the summary the new conversation starts from came from.
+   */
+  handoff?: { reason: string; source: string };
 }
 
 export const api = {

@@ -4,6 +4,9 @@ import { api, type AuthMeResponse } from './api.js';
 import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
+import { AnswerLinkPage } from './improvements/AnswerLinkPage.js';
+import { ImprovementsProvider } from './improvements/ImprovementsContext.js';
+import { ImprovementScreens } from './improvements/ImprovementScreens.js';
 import { adminUrl, dashboardUrl, editorUrl, otherSideEditorUrl, parseAppRoute } from './lib/app-route.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
 import { AdminPage } from './pages/AdminPage.js';
@@ -163,6 +166,16 @@ export function App() {
 
   let view: ReactNode;
 
+  if (route.answerToken) {
+    // The link in a question email: works without signing in (the token is the permission)
+    return (
+      <AnswerLinkPage
+        token={route.answerToken}
+        onOpenHalley={() => getAppHistory().navigate(dashboardUrl(), { replace: true })}
+      />
+    );
+  }
+
   if (!auth && loadError) {
     view = (
       <LoadErrorScreen
@@ -221,7 +234,7 @@ export function App() {
       />
     );
   } else {
-    view = (
+    const dashboard = (
       <DashboardPage
         user={auth.user}
         repo={auth.repo}
@@ -246,12 +259,31 @@ export function App() {
         }}
       />
     );
+    // Reports, "What changed" and the improvements area exist only when self-improvement is on;
+    // otherwise these addresses show the dashboard, as any unknown address does.
+    view =
+      route.screen === 'reports' || route.screen === 'changes' || route.screen === 'improvements' ? (
+        <ImprovementScreens
+          route={route}
+          fallback={dashboard}
+          onBack={(fallbackUrl, isTarget) => getAppHistory().up(fallbackUrl ?? dashboardUrl(), isTarget ?? (() => true))}
+          onOpenSession={(id) => openSession(id)}
+        />
+      ) : (
+        dashboard
+      );
   }
 
   return (
     <>
       {loadErrorBanner}
-      {view}
+      {auth?.authenticated && auth.user ? (
+        <ImprovementsProvider user={auth.user} drafts={sessions}>
+          {view}
+        </ImprovementsProvider>
+      ) : (
+        view
+      )}
       <PwaUpdateToast />
     </>
   );

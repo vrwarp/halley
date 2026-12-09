@@ -820,6 +820,8 @@ export function PublishModal({
                 ) : (
                   <p className="text-[11px] leading-relaxed text-stone-500">
                     Usually takes 1–2 minutes. Every page and link is checked before updating the live website.
+                    {session.side === 'improved' &&
+                      ' This draft is on the improved version, so the check takes a little longer: publishing is always done by the normal version.'}
                   </p>
                 )}
               </div>

@@ -9,6 +9,9 @@ const src = (rel: string) => fileURLToPath(new URL(`../${rel}`, import.meta.url)
 export default mergeConfig(
   viteConfig,
   defineConfig({
+    test: {
+      setupFiles: [src('web/src/test-setup.ts')],
+    },
     resolve: {
       alias: [
         { find: /^@halley\/shared\/auth$/, replacement: src('shared/src/auth.ts') },
