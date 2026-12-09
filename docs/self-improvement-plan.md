@@ -7,7 +7,7 @@ How to read it:
 
 - **Decided** items were settled in discussion.
 - **New** items are proposed in this revision to close a gap. They need a yes or no.
-- **Open** items are listed at the end.
+- Section 14 records the decisions on the points that were open.
 
 Terms: the **canary** is the second workspaces container. Users see it as the **improved
 version**; production is the **normal version**. The **developer** is the AI agent that changes
@@ -273,14 +273,18 @@ Decided: where a full install's fixes go is configurable, using forks.
 | Rejecting a feature in use | "Being reworked" state, trial label (section 8) |
 | Two fixes break together | Combined smoke test (section 7) |
 
-## 14. Open decisions
+## 14. Decisions on the last open points
 
-1. The daily cap's starting value, and whether part of it is kept for bugs.
-2. Whether features need an editor's yes before going live. Four personas asked for this; the
-   current decision is no.
-3. Whether outstanding changes get a limit by count or age. The current decision is no.
-4. Whether dependency changes may go live at all, or only through the slow lane as proposed.
-5. Host capacity for two more containers.
+1. **Daily cap:** starts at 1 dollar a day for the developer, across all users, editable in the
+   admin screen. Nothing is set aside for bugs. The cap counts usage at list price, including
+   usage the subscription already covers. At this level most jobs will pause and resume over
+   several days; raise it if the "minutes" target matters more than the limit.
+2. **Features go live without an editor's approval.**
+3. **No limit on outstanding changes,** by count or age.
+4. **Dependency changes may go live,** through the slow lane in section 7: after the reviewer
+   and the full suite pass.
+5. **Host capacity:** not a concern for now. Memory and disk are still to be measured
+   (section 16).
 
 ## 15. Build order
 
