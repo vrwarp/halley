@@ -347,7 +347,16 @@ export class Walkthrough {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
-    const mine = this.journeys.map((j) => j.entry).filter((e) => e.steps.length > 0);
+    // A journey can span two groups (its steps are then shot in two stacks), so a re-run of one
+    // group keeps the earlier steps of a journey that it did not shoot again
+    const mine = this.journeys
+      .map((j) => j.entry)
+      .filter((e) => e.steps.length > 0)
+      .map((e) => {
+        const earlier = before.find((b) => b.cuj === e.cuj)?.steps ?? [];
+        const steps = [...earlier.filter((s) => !e.steps.some((m) => m.file === s.file)), ...e.steps];
+        return { ...e, steps: steps.sort((a, b) => a.file.localeCompare(b.file)) };
+      });
     const kept = before.filter((b) => !mine.some((m) => m.cuj === b.cuj));
     const all = [...kept, ...mine].sort((a, b) => a.cuj - b.cuj);
     await fs.writeFile(file, `${JSON.stringify(all, null, 2)}\n`);

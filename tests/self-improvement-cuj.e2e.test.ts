@@ -504,7 +504,10 @@ describe.skipIf(!SLOW)('self-improvement walkthrough B: when things go wrong', (
     await j16.shot(after.page, 'running-again', 'Halley is updated. At its next start it asks for a fresh build by itself, and the improved version is running normally again.', { fullPage: true });
     await openAdminSection(after.page, scene.stack, 'log');
     await after.page.getByTestId('audit-log').waitFor({ timeout: 20_000 });
-    await j16.shot(after.page, 'activity-log', 'The activity log has the whole story: frozen, the update, the new build.', { fullPage: true });
+    await j16.shot(after.page, 'activity-log', 'The activity log has the whole story: frozen, the update, the new build.', {
+      fullPage: true,
+      note: 'The earlier journeys of this stack moved time a day ahead with the development time seam, and a restart puts the clock back: that is why rows dated Dec 10 sit below newer rows dated Dec 9. The order of the rows is the real order.',
+    });
     await after.close();
     const veraSeat = await scene.seat(vera);
     await openReportPage(veraSeat.page, scene.stack, live);
