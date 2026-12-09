@@ -12,6 +12,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   AnswerByLinkRequestSchema,
+  DEVELOPER_ATTACHMENT_MAX_BYTES,
+  DEVELOPER_ATTACHMENTS_PATH,
   DEVELOPER_CODE_GIT_PATH,
   DEVELOPER_EVENTS_PATH,
   FileReportRequestSchema,
@@ -428,6 +430,13 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
 
   app.get(`${base}/review`, auth.requireAuth, fullOnly, editorsOnly, (c) => c.json(views.review()));
 
+  // Looks at the pull requests on GitHub now, instead of waiting for the next pass (every five
+  // minutes): a maintainer who has just merged one sees the change as released straight away.
+  app.post(`${base}/review/refresh`, auth.requireAuth, fullOnly, editorsOnly, async (c) => {
+    await service.reconcilePullRequests();
+    return c.json(views.review());
+  });
+
   // ---- the improved version (admins) ----
 
   app.post(`${base}/canary/restart`, auth.requireAuth, fullOnly, adminsOnly, async (c) => {
@@ -505,6 +514,26 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     if (outcome === 'invalid') return c.json({ error: 'Invalid event' }, 400);
     if (outcome === 'unknown_job') return c.json({ error: 'Unknown job' }, 404);
     return c.json({ ok: true });
+  });
+
+  // A report's screen capture, for the developer's model to look at. Only captures that belong
+  // to a report are served; the developer token is the only way in.
+  app.get(`${DEVELOPER_ATTACHMENTS_PATH}/:id`, async (c) => {
+    if (!full) return c.json({ error: 'Not found' }, 404);
+    if (!safeEqualToken(extractBearerToken(c.req.header('authorization')), developerToken)) return c.json({ error: 'Unauthorized' }, 401);
+    const upload = store.getUpload(c.req.param('id') ?? '');
+    if (!upload || !upload.report_id) return c.json({ error: 'Not found' }, 404);
+    try {
+      const bytes = await fs.readFile(path.join(service.uploadsDir, path.basename(upload.file_name)));
+      if (bytes.length > DEVELOPER_ATTACHMENT_MAX_BYTES) return c.json({ error: 'Too large' }, 413);
+      return new Response(new Uint8Array(bytes), {
+        status: 200,
+        headers: { 'Content-Type': upload.mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+      });
+    } catch (err) {
+      ignore(err, 'improvements: reading a screen capture for the developer failed', { uploadId: upload.id });
+      return c.json({ error: 'Not found' }, 404);
+    }
   });
 
   const codeGit = createInternalGitHttpHandler(

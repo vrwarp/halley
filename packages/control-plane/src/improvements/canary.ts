@@ -49,6 +49,20 @@ export class CanaryControl {
     }
   }
 
+  /**
+   * What the launcher made of `buildId`: `running` once it runs the build and has called it good
+   * (the supervisor answered and stayed up for the launcher's settle time), `failed` when it gave
+   * up on it and returned to an earlier build, `pending` until then. A supervisor that answers its
+   * first health check is not enough: one that exits a moment later would be called live.
+   */
+  async buildState(buildId: string): Promise<'running' | 'failed' | 'pending'> {
+    const state = await this.readState();
+    if (!state) return 'pending';
+    if (state.failed.includes(buildId)) return 'failed';
+    const good = state.lastGood === buildId || (state.goodHistory ?? []).includes(buildId);
+    return state.running === buildId && state.phase === 'healthy' && good ? 'running' : 'pending';
+  }
+
   /** `down` when the host does not answer; else `frozen` while a freeze is recorded; else `ok`. */
   async status(): Promise<CanaryStatus> {
     const [state, reach] = await Promise.all([

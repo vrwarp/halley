@@ -182,6 +182,8 @@ export class LocalDeveloperProcess {
         HALLEY_CODE_BASE_BRANCH: config.codeBaseBranch,
         HALLEY_DEPLOYED_COMMIT: config.deployedCommit,
         HALLEY_DEVELOPER_RUN_E2E: config.developerRunE2e ? '1' : '0',
+        // We are its parent: if this control plane dies, the developer stops its job and exits
+        HALLEY_EXIT_WITH_PARENT: '1',
         ...this.opts.env,
       },
       stdio: ['ignore', 'inherit', 'inherit'],

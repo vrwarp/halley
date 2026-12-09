@@ -99,6 +99,8 @@ export interface ChangeRecord {
   repair_attempts: number;
   checks_json: string | null;
   reviewer_json: string | null;
+  /** Slow lane: the newest commit whose checks and review both passed (what builds may contain). */
+  verified_sha: string | null;
   live_at: string | null;
   created_at: string;
   updated_at: string;

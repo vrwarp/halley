@@ -64,7 +64,7 @@ function tail(text: string, max: number): string {
 
 /** Steps whose name says they ran the new test against the old code and the new code. */
 function evidenceSteps(checks: ChecksOutcome): { without: ChecksOutcome['steps']; rest: ChecksOutcome['steps'] } {
-  const without = checks.steps.filter((s) => /without|fails?[-_ ]?first|regression|before[-_ ]?change/i.test(s.name));
+  const without = checks.steps.filter((s) => /without|with the change|fails?[-_ ]?first|regression|before[-_ ]?change/i.test(s.name));
   return { without, rest: checks.steps.filter((s) => !without.includes(s)) };
 }
 

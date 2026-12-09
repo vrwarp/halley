@@ -174,6 +174,7 @@ describe('improvements routes: levels', () => {
       ['POST', '/pause', { developerPaused: true }],
       ['GET', '/settings', undefined],
       ['GET', '/review', undefined],
+      ['POST', '/review/refresh', {}],
       ['GET', '/spend', undefined],
       ['POST', '/canary/restart', {}],
       ['GET', '/snapshots', undefined],
@@ -260,8 +261,28 @@ describe('improvements routes: who may do what (full)', () => {
     expect((await t.app.request(capture.url!, { headers: { Cookie: t.editor } })).status).toBe(200);
     // Attached once
     expect((await t.call(t.carl, 'POST', '/reports', { kind: 'bug', title: 'Again', body: 'x', screenCaptureId: uploadId })).status).toBe(400);
-    // The developer is told there is a capture, not given it
+    // Triage is only told there is a capture
+    expect(t.developer.last().type).toBe('triage');
     expect(t.developer.last().thread?.[0]?.body).toContain('screen capture');
+    expect(t.developer.last().attachments ?? []).toEqual([]);
+
+    // The job that changes the code names it, and the developer fetches it with its token
+    await t.emit({ type: 'triage_result', outcome: 'ready', message: 'I can fix this.' });
+    await t.done();
+    expect(t.developer.last().type).toBe('work');
+    expect(t.developer.last().attachments).toEqual([{ id: uploadId, kind: 'screen_capture', mimeType: 'image/png' }]);
+    const forDeveloper = (id: string, token: string | null = t.developerToken) =>
+      t.app.request(`/internal/developer/attachments/${id}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const fetched = await forDeveloper(uploadId);
+    expect(fetched.status).toBe(200);
+    expect(fetched.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await fetched.arrayBuffer()).equals(PNG)).toBe(true);
+    expect((await forDeveloper(uploadId, null)).status).toBe(401);
+    expect((await forDeveloper(uploadId, 'wrong')).status).toBe(401);
+    expect((await forDeveloper('no-such-upload')).status).toBe(404);
+    // An upload that belongs to no report is nobody's business
+    const loose = (await (await upload(t.dora, 'image/png', PNG)).json()) as { uploadId: string };
+    expect((await forDeveloper(loose.uploadId)).status).toBe(404);
   });
 
   it('the developer events endpoint takes only the developer, and only events of known jobs', async () => {
@@ -343,6 +364,11 @@ describe('improvements routes: who may do what (full)', () => {
     // Review and spend: editors and admins
     expect((await t.call(t.carl, 'GET', '/review')).status).toBe(403);
     expect((await t.call(t.carl, 'GET', '/spend')).status).toBe(403);
+    // Looking at GitHub now (instead of at the next five-minute pass) is for editors too
+    expect((await t.call(t.carl, 'POST', '/review/refresh', {})).status).toBe(403);
+    const refreshed = await t.call(t.editor, 'POST', '/review/refresh', {});
+    expect(refreshed.status).toBe(200);
+    ImprovementReviewSchema.parse(await refreshed.json());
     const review = ImprovementReviewSchema.parse(await (await t.call(t.editor, 'GET', '/review')).json());
     expect(review.groups.flatMap((g) => g.items.map((i) => i.reportNumber))).toEqual([1]);
     expect(review.groups[0]!.items[0]).toMatchObject({ prNumber: null, paths: ['packages/web/src/save.ts'], state: 'reworking' });

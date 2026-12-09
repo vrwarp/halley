@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_REPAIR_ATTEMPTS, TEXT, withinWorkingHours } from '../src/improvements/orchestrator.js';
-import { makeHarness, toLive } from './helpers/improvements-fixture.js';
+import { makeHarness, okReviewer, toLive } from './helpers/improvements-fixture.js';
 import { cleanupTestDbs } from './helpers/safety-fixtures.js';
 
 afterEach(cleanupTestDbs);
@@ -56,7 +56,8 @@ describe('improvements orchestrator: from report to ready', () => {
 
     await h.done();
     expect(h.developer.last().type).toBe('checks');
-    expect(h.developer.last().enabledBranches).toEqual([{ changeId: change.id, branch: 'halley-fix/1', reportNumber: 1 }]);
+    // The build is pinned to the commit the control plane knows, not to wherever the branch is
+    expect(h.developer.last().enabledBranches).toEqual([{ changeId: change.id, branch: 'halley-fix/1', reportNumber: 1, sha: SHA_A }]);
     await h.emit(passed);
     await h.done();
     expect(h.store.getChange(change.id)!.state).toBe('ready');
@@ -367,7 +368,7 @@ describe('improvements orchestrator: when a change does not hold up', () => {
     expect(h.orchestrator.enabledBranches()).toEqual([]);
   });
 
-  it('slow lane: reviewed when built, in the build only after its own checks, ready when live', async () => {
+  it('slow lane: reviewed when built, in a build only after its checks and the reviewer, ready when live', async () => {
     const h = makeHarness();
     const report = await h.file();
     await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
@@ -376,13 +377,73 @@ describe('improvements orchestrator: when a change does not hold up', () => {
     await h.emit({ type: 'change_built', branch: 'halley-fix/1', headSha: SHA_A, summary: 's', files: [], slowLane: true });
     expect(h.reviewerCalls.n).toBe(1);
     expect(h.orchestrator.enabledBranches()).toEqual([]);
+    // The developer checks it in the same job and does not build it
     await h.emit(passed);
-    expect(h.orchestrator.enabledBranches()).toHaveLength(1);
-    expect(h.store.getChange(change.id)!.state).toBe('building');
+    expect(h.store.getChange(change.id)).toMatchObject({ state: 'building', verified_sha: SHA_A });
+    expect(h.orchestrator.enabledBranches()).toEqual([{ changeId: change.id, branch: 'halley-fix/1', reportNumber: 1, sha: SHA_A }]);
+    await h.done();
+    // Both passed: now the control plane asks for a build that names the checked commit
+    const rebuild = h.developer.last();
+    expect(rebuild).toMatchObject({ type: 'rebuild', enabledBranches: [{ changeId: change.id, sha: SHA_A }] });
+    expect(h.store.pendingInvitation('ann@example.com')).toBeNull();
     await h.emit({ type: 'build_live', buildId: 'b1', commit: SHA_A, changes: [change.id] });
     await h.done();
     expect(h.store.getChange(change.id)!.state).toBe('ready');
+    expect(h.store.pendingInvitation('ann@example.com')?.change_id).toBe(change.id);
     expect(h.store.listJobs('queued')).toHaveLength(0);
+    // No second round of checks for a change that was checked before it went live
+    expect(h.developer.jobs.filter((j) => j.type === 'checks')).toHaveLength(0);
+  });
+
+  it('slow lane: checks alone do not put it in a build; the reviewer has to pass it too', async () => {
+    let release!: (text: string) => void;
+    const held = new Promise<string>((resolve) => (release = resolve));
+    const h = makeHarness({ reviewer: async (req) => ({ ...(await okReviewer(req)), text: await held }) });
+    const report = await h.file();
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
+    await h.done();
+    const change = h.store.getChangeByReport(report.id)!;
+    const built = h.orchestrator.handleEvent({
+      type: 'change_built',
+      jobId: h.developer.current!,
+      branch: 'halley-fix/1',
+      headSha: SHA_A,
+      summary: 's',
+      files: [],
+      slowLane: true,
+    });
+    await built;
+    await h.orchestrator.handleEvent({ ...passed, jobId: h.developer.current! });
+    // Checks passed, the reviewer has not answered: still in no build
+    expect(h.orchestrator.enabledBranches()).toEqual([]);
+    expect(h.store.getChange(change.id)!.verified_sha).toBeNull();
+    release('{"ok": true, "concerns": []}');
+    await h.orchestrator.idle();
+    expect(h.orchestrator.enabledBranches()).toEqual([{ changeId: change.id, branch: 'halley-fix/1', reportNumber: 1, sha: SHA_A }]);
+    await h.done();
+    expect(h.developer.last().type).toBe('rebuild');
+  });
+
+  it('slow lane: a later commit is not built until it has been checked and reviewed itself', async () => {
+    const h = makeHarness();
+    const report = await h.file();
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
+    await h.done();
+    const change = h.store.getChangeByReport(report.id)!;
+    await h.emit({ type: 'change_built', branch: 'halley-fix/1', headSha: SHA_A, summary: 's', files: [], slowLane: true });
+    await h.emit(passed);
+    await h.done();
+    await h.emit({ type: 'build_live', buildId: 'b1', commit: SHA_A, changes: [change.id] });
+    await h.done();
+    // The maintainer asks for more; the developer commits again on the branch
+    await h.orchestrator.requestRework(change.id, 'maintainer@example.com', 'Please rename the helper.');
+    await h.orchestrator.idle();
+    expect(h.developer.last().type).toBe('repair');
+    await h.emit({ type: 'change_built', branch: 'halley-fix/1', headSha: SHA_B, summary: 's2', files: [], slowLane: true });
+    // Until the new commit has passed, builds keep the commit that was checked
+    expect(h.orchestrator.enabledBranches()).toEqual([{ changeId: change.id, branch: 'halley-fix/1', reportNumber: 1, sha: SHA_A }]);
+    await h.emit(passed);
+    expect(h.orchestrator.enabledBranches()).toEqual([{ changeId: change.id, branch: 'halley-fix/1', reportNumber: 1, sha: SHA_B }]);
   });
 
   it('a frozen improved version: one email, the report waits, and a later build clears it', async () => {
@@ -422,6 +483,77 @@ describe('improvements orchestrator: when a change does not hold up', () => {
     h.developer.current = null;
     await h.emit({ type: 'job_failed', message: 'merge conflict', conflict: { reports: [1, 2] }, jobId: id });
     expect(h.developer.last()).toMatchObject({ type: 'repair', repair: { reason: 'conflict' }, change: { id: secondChange } });
+  });
+});
+
+describe('improvements orchestrator: the improved version takes or refuses a build', () => {
+  const built = (h: ReturnType<typeof makeHarness>) =>
+    h.emit({ type: 'change_built', branch: 'halley-fix/1', headSha: SHA_A, summary: 'Fix.', files: [], slowLane: false });
+
+  it('a build is live once the launcher runs it and calls it good; then the move drill runs', async () => {
+    const drills: string[] = [];
+    const h = makeHarness({
+      canaryBuildState: async () => 'running',
+      moveDrill: async (buildId) => {
+        drills.push(buildId);
+        return { ok: true, steps: [{ name: 'move to improved', ok: true, detail: '' }] };
+      },
+    });
+    const report = await h.file();
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
+    await h.done();
+    const change = h.store.getChangeByReport(report.id)!;
+    await built(h);
+    await h.emit({ type: 'build_live', buildId: 'b1', commit: SHA_A, changes: [change.id] });
+    expect(h.store.getChange(change.id)!.state).toBe('checking');
+    expect(h.store.pendingInvitation('ann@example.com')?.change_id).toBe(change.id);
+    expect(drills).toEqual(['b1']);
+    expect(h.store.listAudit(50).map((a) => a.action)).toContain('drill.passed');
+    await h.done();
+    expect(h.developer.last().type).toBe('checks');
+  });
+
+  it('a failed drill is written down with the step that failed', async () => {
+    const h = makeHarness({
+      canaryBuildState: async () => 'running',
+      moveDrill: async () => ({ ok: false, steps: [{ name: 'move back', ok: false, detail: 'the copy differs' }] }),
+    });
+    const report = await h.file();
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
+    await h.done();
+    const change = h.store.getChangeByReport(report.id)!;
+    await built(h);
+    await h.emit({ type: 'build_live', buildId: 'b1', commit: SHA_A, changes: [change.id] });
+    const row = h.store.listAudit(50).find((a) => a.action === 'drill.failed')!;
+    expect(row.summary).toContain('step "move back"');
+    // The change itself stays live: the drill is a report, not a gate
+    expect(h.store.getChange(change.id)!.state).toBe('checking');
+  });
+
+  it('a build the launcher gave up on is not live: nobody is invited and the developer gets it back', async () => {
+    const drills: string[] = [];
+    const h = makeHarness({
+      canaryBuildState: async () => 'failed',
+      moveDrill: async (buildId) => {
+        drills.push(buildId);
+        return { ok: true, steps: [] };
+      },
+    });
+    const report = await h.file();
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'ok' });
+    await h.done();
+    const change = h.store.getChangeByReport(report.id)!;
+    await built(h);
+    await h.emit({ type: 'build_live', buildId: 'b1', commit: SHA_A, changes: [change.id] });
+    expect(h.store.getChange(change.id)!.live_at).toBeNull();
+    expect(h.store.pendingInvitation('ann@example.com')).toBeNull();
+    expect(h.emails).not.toContain('readyToTry');
+    expect(drills).toEqual([]);
+    expect(h.store.listAudit(50).map((a) => a.action)).toContain('canary.build_rejected');
+    await h.done();
+    const repair = h.developer.last();
+    expect(repair).toMatchObject({ type: 'repair', repair: { reason: 'checks' } });
+    expect(repair.repair?.detail).toContain('did not stay up');
   });
 });
 

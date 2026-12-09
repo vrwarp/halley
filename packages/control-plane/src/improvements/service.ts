@@ -103,7 +103,14 @@ export class ImprovementsService {
         overrides.reviewer ??
         createReviewModelCaller({ config, modelCatalog: ctx.modelCatalog, modelConfigStore: ctx.modelConfigStore, fetch: ctx.deps.fetch, clock }),
       models: () => this.jobModels(),
-      // moveDrill: not wired. Draft moves are built elsewhere; see OrchestratorDeps.moveDrill.
+      // Only with a canary to watch (two hosts); with a custom driver a reported build counts as running
+      ...(ctx.routingDriver
+        ? {
+            canaryBuildState: (buildId: string) => this.canary.buildState(buildId),
+            moveDrill: async (_buildId: string) =>
+              ctx.moves ? ctx.moves.runMoveDrill() : { ok: false, steps: [{ name: 'available', ok: false, detail: 'Draft moves are not set up.' }] },
+          }
+        : {}),
     });
   }
 

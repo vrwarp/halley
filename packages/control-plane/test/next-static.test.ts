@@ -280,6 +280,44 @@ describe('/next/ static serving', () => {
     expect(await bundle.indexHtml()).toContain('TWO');
   });
 
+  it('NextBundle serves the build the launcher returned to when it refused the current one', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-next-bundle-'));
+    cleanups.push(() => fs.rm(dir, { recursive: true, force: true }));
+    const meta = (buildId: string) =>
+      fs.writeFile(
+        path.join(dir, buildId, 'halley-build.json'),
+        JSON.stringify({ buildId, commit: 'abc', path: buildId, changes: [], createdAt: '2026-12-01T00:00:00Z' }),
+      );
+    const state = (running: string, failed: string[]) =>
+      fs.writeFile(
+        path.join(dir, 'canary-state.json'),
+        JSON.stringify({ running, lastGood: running === 'image' ? null : running, failed, since: '2026-12-01T00:00:00Z', phase: 'healthy' }),
+      );
+    const bundle = new NextBundle(dir);
+    await publishBuild(dir, 'b1', 'ONE');
+    await meta('b1');
+    await state('b1', []);
+    expect((await bundle.current())?.buildId).toBe('b1');
+
+    // b2 is handed over, does not stay up, and the launcher goes back to b1
+    await publishBuild(dir, 'b2', 'TWO');
+    await meta('b2');
+    expect((await bundle.current())?.buildId).toBe('b2');
+    await state('b1', ['b2']);
+    expect((await bundle.current())?.buildId).toBe('b1');
+    expect(await bundle.indexHtml()).toContain('ONE');
+
+    // Back on the image's own code: there is no improved UI to serve
+    await state('image', ['b2']);
+    expect(await bundle.current()).toBeNull();
+
+    // The next build that holds is served again
+    await publishBuild(dir, 'b3', 'THREE');
+    await meta('b3');
+    await state('b3', ['b2']);
+    expect((await bundle.current())?.buildId).toBe('b3');
+  });
+
   it('leaves /next/ addresses of a previewed site to the preview', async () => {
     const t = await controlPlane('full');
     const { cookie } = await t.login('alice@example.com');

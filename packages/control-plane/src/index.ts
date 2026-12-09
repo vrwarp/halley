@@ -446,10 +446,13 @@ export function createControlPlane(
   const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
 
   /** Stops control-plane-owned background timers (the armed-run reconcile loop). Idempotent. */
+  let improvementsStopped: Promise<void> = Promise.resolve();
   const dispose = () => {
+    if (disposed) return;
     disposed = true;
     email.stop();
-    if (improvements) void improvements.stop().catch((err) => ignore(err, 'improvements: stopping failed'));
+    // The local developer service is a child process: `whenDisposed` lets the shutdown wait for it
+    if (improvements) improvementsStopped = improvements.stop().catch((err) => ignore(err, 'improvements: stopping failed'));
     sessionSafety.dispose();
     clock.clearTimeout(reconcileTimer);
     reconcileTimer = null;
@@ -483,6 +486,8 @@ export function createControlPlane(
     handleWsUpgrade,
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
+    /** Resolves once what `dispose` stops asynchronously (the local developer service) has stopped. */
+    whenDisposed: () => improvementsStopped,
     drainInFlight,
   };
 }
@@ -576,6 +581,8 @@ if (isMain) {
           Promise.resolve(cp.driver.stopWarmPool?.()),
           Promise.resolve(cp.driver.close?.()),
           cp.screenshotService.close(),
+          // Not before its child has gone: a developer left behind would keep building
+          cp.whenDisposed(),
         ]);
       })
       .finally(() => {
