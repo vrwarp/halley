@@ -92,6 +92,31 @@ describe('job runner', () => {
     await runner.idle();
   });
 
+  it('is free for the next job by the time the last event of a job goes out', async () => {
+    // The control plane sends the next job the moment it hears `job_done`: it must be taken
+    const job = DeveloperJobRequestSchema.parse({ id: 'j1', type: 'triage', report: REPORT, models: MODELS });
+    const taken: string[] = [];
+    const first = new JobRunner({
+      dataDir,
+      buildsDir,
+      repo: new CodeRepo({ cloneDir: path.join(dataDir, 'clone'), remoteUrl: fixture.bare, baseBranch: 'main' }),
+      agent: { complete: (r) => complete(r), runTurn: (r) => runTurn(r) },
+      emit: (e) => {
+        events.push(e);
+        if (e.type === 'job_done' && e.jobId === 'j1') taken.push(first.submit({ ...job, id: 'j2' }));
+      },
+      commands: FIXTURE_COMMANDS,
+      runE2e: false,
+      deployedCommit: fixture.initial,
+      expectedProtocol: FIXTURE_PROTOCOL,
+      activityIntervalMs: 0,
+    });
+    expect(first.submit(job)).toBe('accepted');
+    await first.idle();
+    expect(taken).toEqual(['accepted']);
+    expect(events.filter((e) => e.type === 'job_done').map((e) => e.jobId)).toEqual(['j1', 'j2']);
+  });
+
   it('triage: asks again after an unreadable answer, then takes the report on', async () => {
     const prompts: string[] = [];
     complete = async (req) => {

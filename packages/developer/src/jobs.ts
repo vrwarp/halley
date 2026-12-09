@@ -140,8 +140,13 @@ export class JobRunner {
     const controller = new AbortController();
     const running: RunningJob = { job, controller, done: Promise.resolve() };
     this.current = running;
-    running.done = this.execute(job, controller.signal).finally(() => {
+    // The terminal event goes out only once this service is free again (clone recovered, work
+    // directories gone, `current` cleared): the control plane sends the next job the moment it
+    // hears `job_done`, and a "busy" answer to that would leave the queue waiting for its next
+    // periodic pass (a minute) after every job.
+    running.done = this.execute(job, controller.signal).then((terminal) => {
       if (this.current === running) this.current = null;
+      this.emit(terminal);
     });
     return 'accepted';
   }
@@ -172,8 +177,10 @@ export class JobRunner {
     this.emit({ type: 'progress', jobId, message });
   }
 
-  private async execute(job: DeveloperJobRequest, signal: AbortSignal): Promise<void> {
+  /** Runs the job and cleans up after it. Resolves with the job's terminal event (never rejects). */
+  private async execute(job: DeveloperJobRequest, signal: AbortSignal): Promise<DeveloperEvent> {
     const startedAt = Date.now();
+    let terminal: DeveloperEvent;
     logger.info('jobs: started', { jobId: job.id, type: job.type, report: job.report?.number });
     try {
       await writeFileAtomic(this.stateFile, JSON.stringify({ id: job.id, type: job.type, startedAt: new Date().toISOString() }));
@@ -195,23 +202,23 @@ export class JobRunner {
           break;
       }
       throwIfAborted(signal);
-      this.emit({ type: 'job_done', jobId: job.id, jobType: job.type });
+      terminal = { type: 'job_done', jobId: job.id, jobType: job.type };
       logger.info('jobs: done', { jobId: job.id, type: job.type, ms: Date.now() - startedAt });
     } catch (err) {
       if (err instanceof CancelledError || signal.aborted) {
         logger.info('jobs: cancelled', { jobId: job.id, type: job.type });
-        this.emit({ type: 'job_failed', jobId: job.id, message: MSG.stopped, cancelled: true });
+        terminal = { type: 'job_failed', jobId: job.id, message: MSG.stopped, cancelled: true };
       } else if (err instanceof JobFailure) {
         logger.warn('jobs: failed', { jobId: job.id, type: job.type, detail: err.detail.slice(0, 4000) });
-        this.emit({
+        terminal = {
           type: 'job_failed',
           jobId: job.id,
           message: plainLanguage(err.plainMessage),
           ...(err.conflict ? { conflict: err.conflict } : {}),
-        });
+        };
       } else {
         logger.error('jobs: failed unexpectedly', { jobId: job.id, type: job.type, err });
-        this.emit({ type: 'job_failed', jobId: job.id, message: MSG.generic });
+        terminal = { type: 'job_failed', jobId: job.id, message: MSG.generic };
       }
     } finally {
       // Whatever happened, the next job must find a usable clone and no half-made build.
@@ -220,6 +227,7 @@ export class JobRunner {
       await this.pruneFixWorktrees().catch((e) => ignore(e, 'jobs: prune fix worktrees'));
       await fs.rm(this.stateFile, { force: true }).catch((e) => ignore(e, 'jobs: remove state file'));
     }
+    return terminal;
   }
 
   // ---------------------------------------------------------------- triage
