@@ -1,9 +1,14 @@
 /**
- * The app's screens as URLs (all on `/`, so the static server and Service Worker need no routes):
+ * The app's screens as URLs (all on the app's base address, so the static server and Service
+ * Worker need no routes):
  *   /                          dashboard (drafts tab)
  *   /?tab=history              dashboard, published-history tab
  *   /?view=admin               admin   (/?view=optimize: admin focused on the optimizer)
  *   /?session=ID[&page=/about] editor, with the preview page
+ *
+ * The base address is `/` for the normal bundle and `/next/` for the improved one (Vite's `base`,
+ * set from HALLEY_WEB_BASE at build time). Only these app addresses follow it: `/api/…`, `/ws/…`,
+ * `/p/…` and the Service Worker stay at the root of the origin for both bundles.
  */
 export type DashboardTab = 'drafts' | 'chats' | 'history';
 
@@ -35,19 +40,81 @@ export function parseAppRoute(href: string): AppRoute {
 
 const enc = (v: string) => encodeURIComponent(v).replace(/%2F/gi, '/');
 
+/** Base address of the improved bundle (the same value as `IMPROVED_WEB_BASE` in @halley/shared). */
+export const IMPROVED_APP_BASE = '/next/';
+
+/** A base address always starts and ends with `/`. */
+export function normalizeAppBase(base: string | undefined): string {
+  const trimmed = (base ?? '/').trim().replace(/^\/+|\/+$/g, '');
+  return trimmed ? `/${trimmed}/` : '/';
+}
+
+/** The base address this bundle was built for. */
+export const APP_BASE = normalizeAppBase(import.meta.env.BASE_URL);
+
+export type AppSide = 'normal' | 'improved';
+
+/** The side a bundle with this base address shows drafts of. */
+export function sideOfAppBase(base: string = APP_BASE): AppSide {
+  return normalizeAppBase(base) === IMPROVED_APP_BASE ? 'improved' : 'normal';
+}
+
+export function appBaseOfSide(side: AppSide): string {
+  return side === 'improved' ? IMPROVED_APP_BASE : '/';
+}
+
+export interface AppUrls {
+  dashboardUrl: (tab?: DashboardTab) => string;
+  adminUrl: (focusOptimize?: boolean) => string;
+  editorUrl: (sessionId: string, page?: string) => string;
+}
+
+/** The app's addresses under one base address (`/` or `/next/`). */
+export function createAppUrls(rawBase: string): AppUrls {
+  const base = normalizeAppBase(rawBase);
+  return {
+    dashboardUrl(tab = 'drafts') {
+      if (tab === 'history') return `${base}?tab=history`;
+      if (tab === 'chats') return `${base}?tab=chats`;
+      return base;
+    },
+    adminUrl(focusOptimize = false) {
+      return focusOptimize ? `${base}?view=optimize` : `${base}?view=admin`;
+    },
+    editorUrl(sessionId, page = '/') {
+      const url = `${base}?session=${encodeURIComponent(sessionId)}`;
+      return page && page !== '/' ? `${url}&page=${enc(page)}` : url;
+    },
+  };
+}
+
+const own = createAppUrls(APP_BASE);
+
 export function dashboardUrl(tab: DashboardTab = 'drafts'): string {
-  if (tab === 'history') return '/?tab=history';
-  if (tab === 'chats') return '/?tab=chats';
-  return '/';
+  return own.dashboardUrl(tab);
 }
 
 export function adminUrl(focusOptimize = false): string {
-  return focusOptimize ? '/?view=optimize' : '/?view=admin';
+  return own.adminUrl(focusOptimize);
 }
 
 export function editorUrl(sessionId: string, page = '/'): string {
-  const base = `/?session=${encodeURIComponent(sessionId)}`;
-  return page && page !== '/' ? `${base}&page=${enc(page)}` : base;
+  return own.editorUrl(sessionId, page);
+}
+
+/**
+ * Where a draft that lives on the other side must be opened: the side belongs to the draft, and
+ * each side has its own bundle, so going there is a full page load, not an in-app navigation.
+ * Null when the draft belongs to the bundle that is running (`draftSide` absent means `normal`).
+ */
+export function otherSideEditorUrl(
+  sessionId: string,
+  draftSide: AppSide | undefined,
+  base: string = APP_BASE,
+): string | null {
+  const side = draftSide ?? 'normal';
+  if (side === sideOfAppBase(base)) return null;
+  return createAppUrls(appBaseOfSide(side)).editorUrl(sessionId);
 }
 
 /** `/about/` and `/about` are the same preview page. */

@@ -23,6 +23,8 @@ import type { RunnerClient } from './runner-client.js';
 import type { ScreenshotService } from './screenshot-service.js';
 import type { SessionSafetyService } from './session-safety.js';
 import type { PublishSnapshotService } from './publish-snapshots.js';
+import type { DraftMoveService } from './moves.js';
+import type { NextBundle } from './next-static.js';
 
 export type Env = {
   Variables: {
@@ -104,6 +106,10 @@ export interface ControlPlaneContext {
   modelConfigStore: RuntimeModelConfigStore;
   /** Email intake (set right after the context is built). */
   email?: EmailService;
+  /** Draft moves between the normal and the improved side (set by routes/moves.ts). */
+  moves?: DraftMoveService;
+  /** The improved UI's web bundle under `/next/` (set by next-static.ts). */
+  nextBundle?: NextBundle;
   /** Owner/admin check for routes that change a draft (409 if contributor proposal is locked for review). */
   requireSessionEdit: (c: Context<Env>) => Promise<SessionEditCheck>;
   /** Decoupled publish check: owner (if editor), reviewer on submitted proposal, or staff editor/admin. */

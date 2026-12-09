@@ -4,7 +4,7 @@ import { api, type AuthMeResponse } from './api.js';
 import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
-import { adminUrl, dashboardUrl, editorUrl, parseAppRoute } from './lib/app-route.js';
+import { adminUrl, dashboardUrl, editorUrl, otherSideEditorUrl, parseAppRoute } from './lib/app-route.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
 import { AdminPage } from './pages/AdminPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
@@ -41,6 +41,15 @@ export function App() {
       copiedFrom?: { id: string; title: string };
     },
   ) => {
+    // A draft of the other side opens in that side's own bundle: a full page load. Only for
+    // navigation inside the app; which address a link lands on is decided by the server.
+    // A draft this list does not know is opened in place (the server sorts it out on reload).
+    const known = sessions.find((s) => s.id === id);
+    const elsewhere = known ? otherSideEditorUrl(id, known.side) : null;
+    if (elsewhere) {
+      window.location.assign(elsewhere);
+      return;
+    }
     setOpenPublishOnLoad(Boolean(opts?.openPublish));
     setOpenEmailReviewOnLoad(Boolean(opts?.openEmailReview));
     setCopiedFromOnLoad(opts?.copiedFrom ?? null);

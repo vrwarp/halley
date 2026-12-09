@@ -119,6 +119,28 @@ export interface TranscriptCaptureRecord {
   capturedAt: string;
 }
 
+/**
+ * The note a draft's conversation on the normal version starts from after the draft left the
+ * improved version (the conversation store never travels that way), with where its text came from.
+ */
+export interface DraftHandoffRecord {
+  id: number;
+  /** The draft that starts from the note. */
+  sessionId: string;
+  /** The draft whose conversation the note stands in for (the same id after a move back). */
+  fromSessionId: string;
+  fromTitle: string;
+  /** `move` (moved back on request), `canary_down` (continued while improved was down), `drill`. */
+  reason: string;
+  /** `capture`, `export`, `salvage` or `git`: which source the note's text came from. */
+  source: string;
+  note: string;
+  /** The earlier conversation, when a transcript was available (shown as the earlier thread). */
+  transcriptJson: string | null;
+  headSha: string | null;
+  createdAt: string;
+}
+
 /** Transcript captures kept per draft. */
 export const TRANSCRIPT_CAPTURES_KEPT = 5;
 
@@ -815,6 +837,29 @@ const MIGRATIONS: Migration[] = [
           captured_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_transcript_captures_session ON transcript_captures(session_id, id);
+      `);
+    },
+  },
+  // ---- draft moves (docs/self-improvement.md, "Draft moves"): its own step, nothing else ----
+  {
+    version: 14,
+    name: 'draft handoff notes',
+    up: (d) => {
+      d.db.exec(`
+        CREATE TABLE IF NOT EXISTS draft_handoffs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL REFERENCES editor_sessions(id) ON DELETE CASCADE,
+          from_session_id TEXT NOT NULL,
+          from_title TEXT NOT NULL DEFAULT '',
+          reason TEXT NOT NULL,
+          source TEXT NOT NULL,
+          note TEXT NOT NULL,
+          transcript_json TEXT,
+          head_sha TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_draft_handoffs_session ON draft_handoffs(session_id, id);
+        CREATE INDEX IF NOT EXISTS idx_draft_handoffs_from ON draft_handoffs(from_session_id, id);
       `);
     },
   },
@@ -1908,6 +1953,72 @@ export class ControlPlaneDb {
       transcriptJson: r.transcript_json,
       capturedAt: r.captured_at,
     }));
+  }
+
+  // ---- draft handoff notes (a draft that came back from the improved version) ----
+
+  saveDraftHandoff(input: {
+    sessionId: string;
+    fromSessionId: string;
+    fromTitle: string;
+    reason: string;
+    source: string;
+    note: string;
+    transcriptJson?: string | null;
+    headSha?: string | null;
+  }): DraftHandoffRecord {
+    const res = this.prepared(
+      `INSERT INTO draft_handoffs (
+         session_id, from_session_id, from_title, reason, source, note, transcript_json, head_sha, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.sessionId,
+      input.fromSessionId,
+      input.fromTitle,
+      input.reason,
+      input.source,
+      input.note,
+      input.transcriptJson ?? null,
+      input.headSha ?? null,
+      this.nowIso(),
+    );
+    return this.getDraftHandoffById(Number(res.lastInsertRowid))!;
+  }
+
+  private draftHandoffFromRow(r: Record<string, unknown>): DraftHandoffRecord {
+    return {
+      id: Number(r.id),
+      sessionId: String(r.session_id),
+      fromSessionId: String(r.from_session_id),
+      fromTitle: String(r.from_title ?? ''),
+      reason: String(r.reason),
+      source: String(r.source),
+      note: String(r.note),
+      transcriptJson: typeof r.transcript_json === 'string' ? r.transcript_json : null,
+      headSha: typeof r.head_sha === 'string' ? r.head_sha : null,
+      createdAt: String(r.created_at),
+    };
+  }
+
+  private getDraftHandoffById(id: number): DraftHandoffRecord | null {
+    const row = this.prepared('SELECT * FROM draft_handoffs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return row ? this.draftHandoffFromRow(row) : null;
+  }
+
+  /** The newest handoff note the draft starts from, if it ever came back from the improved version. */
+  getLatestDraftHandoff(sessionId: string): DraftHandoffRecord | null {
+    const row = this.prepared('SELECT * FROM draft_handoffs WHERE session_id = ? ORDER BY id DESC LIMIT 1').get(
+      sessionId,
+    ) as Record<string, unknown> | undefined;
+    return row ? this.draftHandoffFromRow(row) : null;
+  }
+
+  /** Drafts on the normal version that continue `fromSessionId` (newest first), excluding itself. */
+  listDraftHandoffsFrom(fromSessionId: string): DraftHandoffRecord[] {
+    const rows = this.prepared(
+      'SELECT * FROM draft_handoffs WHERE from_session_id = ? AND session_id != ? ORDER BY id DESC',
+    ).all(fromSessionId, fromSessionId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.draftHandoffFromRow(r));
   }
 
   setArchiveHandoffSummary(sessionId: string, handoffSummary: string): void {

@@ -5,6 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
+  CreateFromBranchResponseSchema,
+  ImportWorkspaceResponseSchema,
+  MOVE_EXPORT_HEAD_HEADER,
   WORKSPACE_HOST_PROTOCOL_VERSION,
   type AstroAuditReportDto,
   type BootProgressDto,
@@ -32,11 +35,13 @@ import {
   type CommitVerification,
   type DoctorCheckResult,
   type DuplicateMode,
+  type BackedUpBranchSummary,
   type WarmPoolStatus,
   type WarmReservation,
   type WorkspaceCrashInfo,
   type WorkspaceDriver,
   type WorkspaceEndpoint,
+  type WorkspaceExport,
 } from './workspace-driver.js';
 
 // Supervisor responses are validated at the boundary: a mis-matched/half-upgraded supervisor must
@@ -163,6 +168,9 @@ const VerifyCommitResponseSchema = z
     headSha: z.string().min(7),
   })
   .passthrough();
+
+/** Deadline for copying a draft's workspace between hosts (stop the runner, archive, unpack). */
+export const MOVE_TRANSFER_TIMEOUT_MS = 10 * 60_000;
 
 /** Deadline for checking a commit in a throwaway workspace (clone, packages, every site check). */
 export const VERIFY_COMMIT_TIMEOUT_MS = 10 * 60_000;
@@ -1338,6 +1346,138 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       throw new Error(`Workspaces host checked ${parsed.headSha.slice(0, 7)} instead of ${sha.slice(0, 7)}`);
     }
     return { allPassed: parsed.allPassed, results: parsed.results as VerificationCheckResult[], headSha: parsed.headSha };
+  }
+
+  // ---- draft moves and publish hand-off (docs/self-improvement.md, "Draft moves") ----
+
+  /** A supervisor's JSON error (`{ error }`) as plain text, or a fallback naming the status. */
+  private async supervisorError(res: Response, fallback: string): Promise<string> {
+    const body = await orDefault(res.json(), null, 'supervisor error response is not JSON', { status: res.status }, 'debug');
+    const message = (body as { error?: unknown } | null)?.error;
+    return typeof message === 'string' && message ? message : `${fallback} (HTTP ${res.status})`;
+  }
+
+  backedUpBranchHead(session: Pick<SessionRecord, 'working_branch'>): Promise<string | null> {
+    return this.mirror.branchHead(session.working_branch);
+  }
+
+  /**
+   * Publishes from the mirror alone: the commit was put there (and checked) earlier, so the
+   * draft's own workspaces host is not needed any more and may be down.
+   */
+  async pushBackedUpBranch(session: SessionRecord, token: string, opts: { sha: string }): Promise<void> {
+    if (!session.working_branch.startsWith('halley/')) {
+      throw new Error(`Refusing to push non-halley branch: ${session.working_branch}`);
+    }
+    const held = await this.mirror.branchHead(session.working_branch);
+    if (held !== opts.sha) {
+      throw new Error(
+        `The saved copy is at ${(held ?? 'nothing').slice(0, 7)} but the verified commit is ${opts.sha.slice(0, 7)}; refusing to publish unverified changes. Please click Publish again.`,
+      );
+    }
+    await this.mirror.pushBranchToOrigin(session.working_branch, token, opts);
+  }
+
+  async protectedPathsInCommit(session: SessionRecord, sha: string): Promise<string[]> {
+    const lines = await this.mirror.changedPaths(session.base_branch, sha, '.github');
+    return lines.map((l) => l.split('\t').slice(1).join('\t') || l);
+  }
+
+  async describeBackedUpBranch(session: SessionRecord, sha: string): Promise<BackedUpBranchSummary> {
+    const subjects = await this.mirror.commitSubjects(session.base_branch, sha);
+    return {
+      checkpoints: subjects.map((s) => s.replace(/^halley-checkpoint:\s*/, '')),
+      changedFiles: await this.mirror.changedPaths(session.base_branch, sha),
+    };
+  }
+
+  async exportWorkspace(sessionId: string): Promise<WorkspaceExport> {
+    const hostUrl = await this.getHostUrl();
+    const res = await this.fetchImpl(`${hostUrl}/api/sessions/${encodeURIComponent(sessionId)}/export`, {
+      headers: this.authHeaders(),
+      signal: this.clock.timeoutSignal(MOVE_TRANSFER_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(await this.supervisorError(res, 'Copying the draft out failed'));
+    const headSha = res.headers.get(MOVE_EXPORT_HEAD_HEADER) ?? '';
+    if (!res.body || !/^[0-9a-f]{40}$/.test(headSha)) {
+      await res.body?.cancel().catch((err) => ignore(err, 'export: cancelling an unusable stream failed', { sessionId }, 'debug'));
+      throw new Error('The workspaces host answered the copy request in a way this version does not understand');
+    }
+    this.cachedHealth = null;
+    return { body: res.body, headSha };
+  }
+
+  async importWorkspace(
+    sessionId: string,
+    body: ReadableStream<Uint8Array>,
+    opts: { headSha: string },
+  ): Promise<{ headSha: string; conversationStore: 'ok' | 'missing' }> {
+    const hostUrl = await this.getHostUrl();
+    const res = await this.fetchImpl(
+      `${hostUrl}/api/sessions/${encodeURIComponent(sessionId)}/import?headSha=${opts.headSha}&replace=1`,
+      {
+        method: 'POST',
+        headers: this.authHeaders({ 'Content-Type': 'application/x-tar' }),
+        body,
+        // A streamed request body (Node's fetch requires saying so)
+        duplex: 'half',
+        signal: this.clock.timeoutSignal(MOVE_TRANSFER_TIMEOUT_MS),
+      } as RequestInit,
+    );
+    if (!res.ok) throw new Error(await this.supervisorError(res, 'Copying the draft in failed'));
+    const parsed = parseSupervisorResponse(
+      ImportWorkspaceResponseSchema,
+      await orDefault(res.json(), null, 'import: response is not JSON', { sessionId }, 'debug'),
+      'import',
+    );
+    return { headSha: parsed.headSha, conversationStore: parsed.conversationStore };
+  }
+
+  async createWorkspaceFromBranch(
+    session: SessionRecord,
+    opts: { branch: string; sha: string; handoffNote?: string },
+  ): Promise<{ headSha: string }> {
+    const hostUrl = await this.getHostUrl();
+    const res = await this.fetchImpl(
+      `${hostUrl}/api/sessions/${encodeURIComponent(session.id)}/create-from-branch`,
+      {
+        method: 'POST',
+        headers: this.authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          branch: opts.branch,
+          sha: opts.sha,
+          workingBranch: session.working_branch,
+          baseBranch: session.base_branch,
+          ...(opts.handoffNote ? { handoffNote: opts.handoffNote } : {}),
+          replace: true,
+        }),
+        signal: this.clock.timeoutSignal(3 * 60_000),
+      },
+    );
+    if (!res.ok) throw new Error(await this.supervisorError(res, 'Creating the draft from its saved copy failed'));
+    const parsed = parseSupervisorResponse(
+      CreateFromBranchResponseSchema,
+      await orDefault(res.json(), null, 'create-from-branch: response is not JSON', { sessionId: session.id }, 'debug'),
+      'create-from-branch',
+    );
+    return { headSha: parsed.headSha };
+  }
+
+  /** Removes the workspace from this host; the session row and this driver's lease are not touched. */
+  async removeWorkspace(sessionId: string): Promise<void> {
+    this.bootProgress.delete(sessionId);
+    this.astroReadySet.delete(sessionId);
+    this.lastTouchedAt.delete(sessionId);
+    this.cachedHealth = null;
+    const hostUrl = await this.getHostUrl();
+    const res = await this.fetchImpl(`${hostUrl}/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      headers: this.authHeaders(),
+      signal: this.clock.timeoutSignal(30_000),
+    });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(await this.supervisorError(res, 'Removing the workspace failed'));
+    }
   }
 
   async pushSessionBranch(session: SessionRecord, token: string, opts?: { sha?: string }): Promise<void> {

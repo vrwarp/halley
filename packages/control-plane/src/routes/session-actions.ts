@@ -3,6 +3,7 @@ import { canChatSession } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, orDefault } from '../log.js';
 import { isPublishInFlight } from '../session-state.js';
+import { priorThreadFromHandoff } from '../moves.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 
 /** Registers the session action routes (publish, prompt, transcript, debug trace, fix-with-pi). */
@@ -84,7 +85,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
               }
             })(),
           }
-        : null;
+        : priorThreadFromHandoff(db, s);
 
     // If volume expired (>420d), serve archived transcript from DB without waking a deleted volume
     if (s.volume_expired_at) {

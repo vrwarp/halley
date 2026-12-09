@@ -5,3 +5,4 @@ export * from './google-url.js';
 export * from './email-text.js';
 export * from './model-ref.js';
 export * from './improvements-protocol.js';
+export * from './moves-protocol.js';

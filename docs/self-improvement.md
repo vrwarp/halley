@@ -76,6 +76,12 @@ reference, a negative cap or an unreadable boolean stop the control plane at sta
   `captured_at`). Rows go when the draft's row is deleted. Accessors: `saveTranscriptCapture`
   (skips a transcript identical to the latest one), `getLatestTranscriptCapture`,
   `listTranscriptCaptures`.
+- `draft_handoffs` (migration 14): the handoff note a draft received when it left the improved
+  side, and the earlier conversation where one could be read. `session_id` (the draft that
+  received the note; rows go with it), `from_session_id`, `from_title`, `reason` (`move`,
+  `canary_down`, `drill`), `source` (`capture`, `export`, `salvage`, `git`), `note`,
+  `transcript_json` (nullable), `head_sha` (nullable), `created_at`. Accessors:
+  `saveDraftHandoff`, `getLatestDraftHandoff`, `listDraftHandoffsFrom`.
 - Settings (pause-until date, developer paused, daily cap, working hours, subscription share)
   live in the existing settings store.
 
@@ -94,7 +100,12 @@ reference, a negative cap or an unreadable boolean stop the control plane at sta
     can only add a doctor *warning* and `details.canary` (`ok`/`down`/`unknown`). Readiness
     (`getSupervisorReadiness`) is the normal host's alone.
   - `getCanaryReachability()` → `ok` or `down`, for the improvements status later.
-  - `driverFor(side)` gives one host's driver (for draft moves, later).
+  - `driverFor(side)` gives one host's driver (used by draft moves).
+  - `holdSession(id)` / `releaseSession(id)`: while a draft is being moved, `ensureRunning` and
+    `restart` for it are refused with `DraftMoveInProgressError`.
+  - `backedUpBranchHead`, `pushBackedUpBranch`, `protectedPathsInCommit` and
+    `describeBackedUpBranch` read or push the control plane's mirror and never contact a
+    workspaces host.
   - Site checks for a commit, the repository scan, mirror housekeeping and backup removal always
     use the normal host. Copying a draft's files across hosts is refused (moves go through the
     backed-up branch).
@@ -135,8 +146,8 @@ General hardening that applies at every level (it does not depend on `HALLEY_IMP
   (`packages/workspace-runner/src/supervisor/verify-commit.ts`): a throwaway clone under
   `<workspaces dir>/verify-commit/` at that commit, packages through the nm-cache, the same
   checks as `/internal/verify` under the build lock, result `{ allPassed, results, headSha }`,
-  and the clone is always removed (leftovers are swept at supervisor start). Not yet called by
-  publish.
+  and the clone is always removed (leftovers are swept at supervisor start). Publish of an
+  improved draft calls it (see "Publish hand-off").
 - **Mirror housekeeping**: a draft's branch is removed from the mirror when the draft is deleted
   or its workspace is reaped (`removeSessionBranchBackup`); the reaper's maintenance pass runs
   `git maintenance run --auto` (falling back to `git gc --auto`) on the mirror about hourly,
@@ -148,7 +159,142 @@ General hardening that applies at every level (it does not depend on `HALLEY_IMP
 - A second bare mirror for the code repository, served at `/git/code.git`. The developer may
   fetch anything and push only `refs/heads/halley-fix/*` and `refs/heads/halley-build/*`.
 - `/next/` serves the web bundle of the current build from `HALLEY_BUILDS_DIR`. This is static
-  file serving only; no code from a build ever runs in the control plane.
+  file serving only; no code from a build ever runs in the control plane. See "The improved UI
+  at `/next/`".
+
+### Draft moves (`moves.ts`, `routes/moves.ts`)
+
+Only at level `full` (both routes answer `404` otherwise). A draft may be moved by its owner
+(also its original owner after a takeover) and by any editor, staff editor or admin
+(`canMoveSession`); not by another contributor. Browse & Ask chats, published drafts and drafts
+that are being published are refused, and so is a draft whose agent is in the middle of a turn.
+
+- `POST /api/sessions/:id/move` `{ "to": "improved" | "normal" }` → `200 { session }` (the
+  draft's DTO after the move). Errors are `{ error, canContinueOnNormal? }` with a plain-language
+  `error`: `400` bad request or a Browse & Ask chat, `403`, `404`, `409` (already there, being
+  published, agent busy, already being moved), `502` (the move failed and was undone), `503`
+  (the improved side cannot be reached; `canContinueOnNormal: true` for an improved draft).
+- `POST /api/sessions/:id/continue-on-normal` (no body) → `201 { session, continuedFrom }` where
+  `session` is the new draft and `continuedFrom` the improved draft's id.
+
+**To improved** (`DraftMoveService.moveToImproved`): the whole conversation travels.
+
+1. Checkpoint pending edits, back the branch up, stop the draft on the normal host. The routing
+   driver holds the draft for the whole move.
+2. The control plane streams `GET /api/sessions/:id/export` of the normal supervisor into
+   `POST /api/sessions/:id/import?headSha=<sha>&replace=1` of the canary supervisor. The export
+   is one tar of `workspace/` and `state/` (git repository with all checkpoints, uploads, page
+   requests and the Pi conversation store, whose write-ahead log is folded in first), without
+   `node_modules`, `nm-mode.json` and git-ignored build output. Its HEAD is in the
+   `x-halley-head-sha` response header and in an `export-complete` marker that is the last entry
+   of the tar, so a truncated stream is never accepted. The import unpacks beside the sessions
+   directory, checks the marker, that HEAD is the announced commit and its tree can be read,
+   and `PRAGMA quick_check` on the store, and only then renames it into place; it answers
+   `{ ok, headSha, conversationStore: 'ok' | 'missing' }`. Packages are installed by the next
+   start of the draft, as for any draft.
+3. If the imported HEAD equals the exported one, one `transitionSession` (epoch checked and
+   bumped) sets `side = 'improved'`, `status = 'sleeping'` and clears the runner address.
+4. Only after that the workspace on the normal host is removed (`DELETE /api/sessions/:id`), and
+   the draft is started on the canary.
+
+If anything fails before step 3, whatever reached the canary is removed, the draft stays on
+`normal` exactly as it was and is started again there, and the person gets
+"Your draft could not be moved and stays on the normal version, unchanged."
+
+**Back to normal** (`moveToNormal`, needs the canary to be reachable): only the files travel.
+The draft keeps its id, title, owner, branch and address. Its branch is backed up from the
+canary, a handoff note is written, the normal supervisor creates the workspace with
+`POST /api/sessions/:id/create-from-branch` `{ branch, sha, workingBranch, baseBranch,
+handoffNote?, replace? }` → `{ ok, headSha }` (a clone of the branch from the control plane's
+mirror at exactly `sha`, the note stored as `state/handoff-context.txt`, which the agent runtime
+reads at its first start), the side is flipped in one transition together with the
+`draft_handoffs` row, and then the canary's workspace is removed. The conversation starts new
+from the note; the old thread is served as `priorThread` of `GET /api/sessions/:id/transcript`
+(with `handoff: { reason, source }`). On failure the draft stays on `improved`.
+
+**Continue on normal** (`continueOnNormal`): works while the canary cannot be reached at all,
+and never changes the improved draft. It creates a **new** draft: kind `continuation`,
+`parent_session_id` = the improved draft, same owner and title, its own branch
+`halley/<slug>-<6 chars>` created at the head of the improved draft's backed-up branch in the
+mirror, the handoff note and a `draft_handoffs` row. When the canary still answers the backup is
+refreshed first (at most 20 s). A draft with changes but no backup is refused with `409`.
+
+**Handoff note** (`move-handoff.ts`, `resolveHandoffNote`): written from the first source that
+works; the source is recorded in `draft_handoffs.source`.
+
+1. `capture`: the newest readable row of `transcript_captures`.
+2. `export`: the runner's `/internal/transcript`, read-only (skipped when the canary is down).
+3. `salvage`: when only damaged captures exist, one call to the escalation model
+   (`handoff-salvage.ts`) reconstructs a summary from at most 24 000 characters of fragments. At
+   most $0.25, not made without an API key or when the owner's daily cap is reached, recorded as
+   spend of the draft's owner with purpose `handoff`. The note says that it was reconstructed
+   and may be imprecise.
+4. `git`: checkpoint messages and changed files of the backed-up branch.
+
+**Move drill** (`runMoveDrill(ctx)` in `routes/moves.ts`, also `createControlPlane(...).runMoveDrill()`;
+`DraftMoveService.runMoveDrill()`): for the orchestrator to run after a build goes live. Returns
+`{ ok, steps: [{ name, ok, detail }] }` and never rejects. Steps: `hosts`, `create` (a scratch
+draft from the base branch, of kind `browse`, owned by the system user
+`move-drill@halley.invalid`, so no person sees it), `move to improved` (HEAD equal, conversation
+store arrived), `open on improved` (the build's agent runtime opens the store), `move back`
+(files at the same HEAD, a handoff note written), `clean up` (both workspaces, the mirror
+branch, the row and the system user are removed whatever happened).
+
+### Publish hand-off (`routes/publish.ts`)
+
+The canary never decides a publish. For a draft whose side is `improved`
+(`PublishService.publishesFromNormal`):
+
+1. Checkpoint, excluded paths and the sync with the base branch happen in the draft's workspace
+   as for any draft.
+2. The draft's HEAD is handed to `verifyCommitOnNormal(driver, session, sha)`: the canary pushes
+   the commit to the control plane's mirror and the normal host checks exactly that commit. The
+   draft's own runner is not asked to run checks (`/internal/verify` on the canary is advisory:
+   it serves the agent and the "check" button, never a publish). A failed check fails the
+   publish with the same payload as today, so the errors go back to the draft's agent.
+3. The `.github/**` gate reads the mirror (`protectedPathsInCommit`), not the canary.
+4. The push to GitHub comes from the mirror (`pushBackedUpBranch`), and is refused unless the
+   mirror still holds exactly the checked commit. PR, CI, merge and deploy tracking continue from
+   the control plane as for any draft.
+
+If the canary stops answering after step 2, the publish goes on: nothing later needs it. The
+archive then takes the conversation from the latest transcript capture. If it stops answering
+before, the publish fails with the usual "lost connection" message and can be retried. Normal
+drafts are published exactly as before. Reviewing and proposing work through the routing driver
+unchanged; a contributor's "checks passed" mark (`proposal_verified_sha`) for an improved draft
+comes from the canary and is advisory, because the publish itself checks on normal.
+
+### The improved UI at `/next/` (`next-static.ts`)
+
+- `GET /next/*` serves `<HALLEY_BUILDS_DIR>/<path from current.json>/packages/web/dist`.
+  `current.json` is re-read when its `stat` changes, so a new build is served without a restart.
+  The build path must stay inside the builds directory and requests cannot leave the bundle
+  (encoded dot segments, backslashes, NUL and links pointing outside are refused with `404`).
+  `assets/` is immutable for a year, icons a day, everything else `no-cache`. A missing asset is
+  a `404`, any other address is the bundle's `index.html`. `manifest.webmanifest` is rewritten
+  so `id`, `start_url`, `scope` and icon addresses are under `/next/`.
+- No build, an unreadable `current.json`, or a level other than `full`: every `/next` address
+  redirects to the same address under `/`.
+- `/next` is not in the preview proxy's reserved paths on purpose: a previewed site may have its
+  own `/next/` pages. Requests whose Referer is a preview go to the preview as before; in the
+  Service Worker the preview rewrite runs before the `/next/assets/` cache.
+- **Landing.** The side belongs to the draft. For a document request with `?session=<id>` of a
+  draft the person may see, `/` redirects to `/next/` when the draft is `improved` and `/next/`
+  redirects to `/` when it is `normal`. Without a draft, the person's own side decides: `/`
+  redirects an `improved` person to `/next/` (only when a build exists and the canary answers
+  within 1.5 s), and `/next/` redirects a `normal` or signed-out person to `/`.
+- **Web bundle.** `packages/web` builds for a base address (`HALLEY_WEB_BASE=/next/`, Vite's
+  `base`). App addresses come from `lib/app-route.ts` (`APP_BASE`, `createAppUrls(base)`), and
+  Vite puts the manifest and icon links of `index.html` under the base itself. `/api`, `/ws`, `/p` and the Service
+  Worker stay at the root of the origin for both bundles. Opening a draft of the other side from
+  inside the app is a full page load to that side's address (`otherSideEditorUrl`, used in
+  `App.tsx`).
+- **Service Worker.** One worker at `/halley-preview-sw.js` with scope `/` serves both bundles.
+  Its version hashes the worker source, the root `index.html` and the improved bundle's
+  `index.html` (`renderHalleyServiceWorker(indexHtml, nextIndexHtml)`), so a new build rolls the
+  cache. It caches `/next/assets/`, treats `/next/` icons and manifest like the root ones, and
+  answers an offline navigation under `/next/` with `/next/offline.html` (precached best
+  effort; the root offline page otherwise).
 
 ### Developer (`packages/developer`)
 
@@ -357,6 +503,7 @@ All under `/api/improvements`, signed-in users only, `404` when the level is `of
 - Admins: `GET`/`PUT /settings`, `POST /canary/restart`, `POST /canary/rollback`,
   `POST /canary/everyone-normal`, `GET /snapshots`, `POST /snapshots/:id/restore`
 - Drafts: `POST /api/sessions/:id/move` `{ to }`, `POST /api/sessions/:id/continue-on-normal`
+  (built; see "Draft moves")
 
 ## What is not built
 
@@ -368,13 +515,29 @@ this file is not built yet, in particular:
 
 - The `improvements/` module, its tables other than `transcript_captures`, and every
   `/api/improvements` route (so nothing sets a user's side yet outside tests).
-- The developer service, the code repository mirror at `/git/code.git`, and `/next/`.
+- The developer service and the code repository mirror at `/git/code.git`.
 - The canary launcher. Until it exists the local canary runs the same supervisor code as the
   normal side.
-- Draft moves (`/api/sessions/:id/move`, `continue-on-normal`) and any use of the transcript
-  captures.
-- Publish does not use `verifyCommitOnNormal` yet: a draft is still checked in its own workspace.
-- Any UI.
+- Any UI for draft moves: the routes, the `/next/` address and the redirects exist, but no
+  button calls `move` or `continue-on-normal`, and nothing shows the handoff source or
+  `canContinueOnNormal` to a person yet.
+- Nothing calls the move drill yet (the orchestrator is to call `runMoveDrill` after a build
+  goes live).
+- Any other UI.
+
+Built for moves and publish, with these limits:
+
+- Moving back shows only the latest earlier thread (`getLatestDraftHandoff`); a draft that went
+  back and forth several times keeps the older notes in `draft_handoffs` but they are not served.
+- `continue-on-normal` does not copy email-thread links or co-editor state of the improved
+  draft to the new draft.
+- The conversation store is copied as files. Both hosts are assumed to mount workspaces at the
+  same path inside their containers; a store that records absolute paths from a different mount
+  has not been tried.
+- The salvage call for a handoff note is covered with a faked provider only.
+- Before the commit is handed over, publishing an improved draft still needs the canary (for the
+  checkpoint and the sync with the base branch). If it is down then, publish fails and the way
+  out is `continue-on-normal`.
 
 Known gaps in what is built:
 

@@ -44,6 +44,8 @@ import { register as registerAdmin } from './routes/admin.js';
 import { register as registerEmail } from './routes/email.js';
 import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
+import { register as registerMoves, runMoveDrill } from './routes/moves.js';
+import { register as registerNextStatic } from './next-static.js';
 import { register as registerWs } from './ws-bridge.js';
 import { type ControlPlaneContext, type Env } from './control-plane-context.js';
 import { PublishSnapshotService } from './publish-snapshots.js';
@@ -425,6 +427,9 @@ export function createControlPlane(
   registerActions(app, ctx);
   registerAdmin(app, ctx);
   registerEmail(app, ctx, email);
+  const { moves } = registerMoves(app, ctx);
+  // Before the root static files: /next/ and the landing redirects answer first
+  registerNextStatic(app, ctx);
   const { previewProxy } = registerStatic(app, ctx);
   const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
 
@@ -458,6 +463,9 @@ export function createControlPlane(
     sessionSafety,
     routingDriver,
     email,
+    moves,
+    /** The move drill for the improvements orchestrator: `{ ok, steps: [{ name, ok, detail }] }`. */
+    runMoveDrill: () => runMoveDrill(ctx),
     handleWsUpgrade,
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
