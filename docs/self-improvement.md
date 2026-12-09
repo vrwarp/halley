@@ -373,17 +373,31 @@ entry, level `full` only) prepares the code mirror, starts the local developer w
     control plane then watches `canary-state.json` (`CanaryControl.buildState`, every 500 ms,
     for at most three minutes):
     - *taken*: the launcher runs the build and has declared it the last good one (healthy for
-      the settle period). Only now do the changes in the build go `live`; the first time, the
-      thread says so, the people who asked are invited and emailed "ready to try" (no link).
-      The change the job was about then gets a `checks` job and the reviewer, and the move drill
-      runs (`runMoveDrill`: a scratch draft moved to the improved version and back); its result
-      is an audit row `drill.passed` or `drill.failed` and an error in the log, nothing more.
+      the settle period). Only now do the changes in the build go `live`. The
+      change the job was about then gets a `checks` job and the reviewer, and the move drill runs
+      (`runMoveDrill`: a scratch draft moved to the improved version and back). The thread
+      says "this is now live", and the people who asked are invited and emailed "ready to
+      try" (no link), only when the drill has passed (audit row `drill.passed`): nobody is invited to a build that
+      drafts cannot be moved to. A failed drill (`drill.failed`) keeps the invitations back
+      (flag `invitations_held`; `GET /status` and the overview say so with `invitationsHeld`),
+      emails the admins once per build ("A test move to the improved version did not work")
+      and leaves the build running for the people who are already there. The next build whose
+      drill passes sends the invitations that were kept back.
     - *refused*: the launcher marked the build failed and returned to an earlier one. Nothing
       goes live, nobody is invited, the build row becomes `rolled_back`, the audit log gets
-      `canary.build_rejected`, and the change the job was about gets a `repair` (reason
-      `checks`) saying that the supervisor did not stay up with it. Two repairs that end this
-      way take the change off like any other.
-    - no answer in three minutes: logged, and treated as taken (without the drill).
+      `canary.build_rejected`. Who is to blame is everything in the build that the improved
+      version has not kept running before (flag `good_build_changes` lists what the last
+      build it kept contained). One such change: it gets a `repair` (reason `checks`) saying
+      that the supervisor did not stay up with it, and it is kept out of builds until the
+      developer has changed it (flag `held_changes`). Several: nobody is blamed yet. All of
+      them are kept out, and one `rebuild` per change (`BisectPlan` in the job's payload,
+      audit `canary.bisect_started`) adds them back one at a time on top of what runs. A
+      change whose own build is taken goes live; one whose build is refused goes back to the
+      developer as above; `canary.bisect_done` says how it ended. A `rebuild` without a plan
+      whose build is refused is searched the same way. Two repairs that end with a refused
+      build take the change off like any other.
+    - no answer in three minutes: logged, and treated as taken (without the drill; the
+      invitations go out at once).
     With no canary to watch (a custom driver, as in unit tests) a reported build counts as taken.
   - `build_frozen`: recorded once, the admins are emailed once, the report waits. At start-up
     after production was updated a rebuild is queued, and the next `build_live` clears it.
@@ -727,9 +741,9 @@ contributor).
 
 Anyone signed in:
 
-- `GET /status` → level, role, the user's side, canary state (`ok`, `frozen`, `down`),
-  developer state, pause, a pending invitation if any, counts of unseen changes and of open
-  questions.
+- `GET /status` → level, role, the user's side, canary state (`ok`, `frozen`, `down`; with
+  `invitationsHeld: true` while a failed move drill keeps invitations back), developer state,
+  pause, a pending invitation if any, counts of unseen changes and of open questions.
 - `POST /side` `{ side }` (*full*)
 - `POST /invitations/:id/respond` `{ accept }` (*full*; one's own invitation; accepting switches
   the side)
@@ -740,7 +754,12 @@ Anyone signed in:
   visible to its reporter, its followers and editors; to anyone else it does not exist (`404`).
 - `POST /reports/:id/feedback` `{ fixed, note? }` (the reporter or a follower)
 - `POST /reports/:id/close` (the reporter, a follower, or an editor)
-- `GET /changes`, `POST /changes/seen`, `POST /changes/:id/off` (*full*)
+- `GET /changes` (what is on the improved version; `?scope=all` for editors: also changes
+  that are being made, blocked, taken back or released), `POST /changes/seen`,
+  `POST /changes/:id/off` (*full*)
+- `POST /reports` takes `screenCaptureSource` (`capture` or `file`) next to
+  `screenCaptureId`, and a picture attachment carries it: a picture chosen from the person's
+  files is labelled as a picture they chose, not as a capture of their screen.
 
 No sign-in (the token from the emailed link is the permission, once):
 
@@ -749,6 +768,9 @@ No sign-in (the token from the emailed link is the permission, once):
 Editors and admins:
 
 - `GET /audit`
+- `GET /inbound-emails` → the latest emails Halley received (id, sender, subject, date), for
+  the "The email it came in with" list of a report filed on someone's behalf. The email log
+  itself stays admin-only.
 - `POST /changes/:id/on`, `POST /changes/:id/rework` `{ note }`, `POST /pause`
   `{ developerPaused?, pausedUntil? }`, `GET /spend?month=YYYY-MM`, `GET /review` (*full*)
 - `POST /review/refresh` (*full*): runs the pull request reconcile pass now instead of waiting
@@ -763,7 +785,11 @@ Admins (*full*):
 
 Not under `/api/improvements`:
 
-- Drafts: `POST /api/sessions/:id/move` `{ to }`, `POST /api/sessions/:id/continue-on-normal`
+- Drafts: `POST /api/sessions/:id/move` `{ to }`, `POST /api/sessions/:id/continue-on-normal`.
+  A draft on the improved version that cannot start because the improved version is down
+  answers with `canContinueOnNormal: true` in the error, and the editor shows the calm screen
+  from that, not from a guess. The transcript of a draft that was started from a hand-over
+  note carries the note's `summary` for every source (`capture`, `export`, `salvage`, `git`).
 - The developer (developer token, *full*): `POST /internal/developer/events`,
   `GET /internal/developer/attachments/:id`, `/git/code.git`
 
@@ -799,18 +825,54 @@ words (a test checks the lists).
   reports, changes, review, spend, activity log; settings and the improved version's actions
   for admins). At `reports` only the reports and the activity log exist.
 
+- A status answer the page cannot read (a newer or older control plane) keeps the last good
+  one; editors and admins get a line that says so, nobody else is bothered.
+- The invitation card steps aside while the account menu is open (`ACCOUNT_MENU_EVENT`), and
+  on a phone it sits at the bottom of the screen with "What happens when I switch?" folded.
+
 Limits of the UI:
 
-- The calm screen for an improved draft is shown when the status says the canary is `down`
-  while the draft's workspace does not come up; a failed wake itself carries no
-  `canContinueOnNormal`.
-- For a handoff whose source is `salvage` or `git` the earlier thread and the note text are not
-  served, so the editor shows only that the conversation was started from a summary.
-- `GET /changes` lists the changes that are on the improved version; the "Changes" tab cannot
-  show ones that are still being made, blocked or taken back.
-- The window for a report on someone's behalf lists inbound emails for admins only (the email
-  log is admin-only).
-- No help screenshots were taken for these screens.
+- For a handoff whose source is `salvage` or `git` the earlier thread is not served; the
+  editor shows the summary and that the conversation was started from it.
+- No help screenshots were taken for these screens. The walkthrough (below) takes its own.
+
+### Seams for development and tests
+
+Each is inert in production; none changes what a request returns.
+
+- `POST /api/improvements/dev/advance-time` `{ hours }` (admins; registered only when
+  `config.devLoginEnabled`, so on a production install the route does not exist and answers
+  `404`): moves the clock of the improvements service forward (`advanceTimeForTesting`, in
+  memory, gone after a restart) and runs its periodic pass. Waiting times that are days long
+  (an unanswered question, "paused until", the next morning after the daily cap) are reached
+  with it.
+- `tests/e2e-harness.ts`: `restartControlPlane({ env })` restarts the control plane with
+  changed variables (a new `HALLEY_DEPLOYED_COMMIT` is what an update of production looks
+  like from inside); the scripted model may say how many tokens an answer used
+  (`reply(blocks, usage)`), so the spend pages show amounts from the real price list.
+- An email "from outside" is a file put into the mail directory's inbox followed by
+  `POST /api/admin/email/poll`, as the email suites do it.
+- "Halley's own code moved on" is a real commit on the base branch of the code repository
+  the stack was started with.
+
+### The walkthrough of the user journeys
+
+`tests/self-improvement-cuj.e2e.test.ts` (with `tests/self-improvement-cuj-support.ts`) drives
+eighteen journeys through the real web app in a browser, on a desktop screen (1280x800) and on
+a phone (390x844, touch), against three stacks started one after another. Nothing is answered
+by `page.route`: reports are filed in the dialog, the developer really builds each change, the
+launcher really switches builds, emails are read from the mail directory and links in them are
+opened. It is slow, so it runs only with
+
+    HALLEY_E2E_SLOW=1 HALLEY_E2E_WATCHDOG_MS=3600000 pnpm exec vitest run -c vitest.e2e.config.ts tests/self-improvement-cuj.e2e.test.ts
+
+With `HALLEY_E2E_SHOTS_DIR=<directory>` it also writes screenshots (`cuj<NN>-<step>-<slug>.png`,
+two device pixels per CSS pixel; emails and pull request bodies rendered as plain pages) and a
+`manifest.json` that lists, per journey, the persona, the steps with their captions, whether
+it was reached for real, and what was not. The always-on suite
+(`tests/self-improvement.e2e.test.ts`) does a short version of the same in the browser: the
+report dialog, "My reports", the invitation card, the improved version's label, "What
+changed", and the admin overview.
 ## Deployment
 
 How the feature is switched on in a Docker Compose install. The files are `docker-compose.yml`
@@ -1080,67 +1142,54 @@ The script never removes a volume, a container's data, an image or a backup. Old
 Listed here so nobody assumes otherwise. Update as items land.
 
 Built: configuration, sides in the database and DTOs, the routing driver, where new drafts
-start, the general hardening listed under "Control plane", the developer service, the canary
-launcher, and the control-plane side described under "Improvements module" (tables, queue,
-`/api/improvements`, the code mirror, the developer's model access, reviewer, privacy scan,
-pull requests, emails, snapshots, clean-up), and the web UI (see "Web UI").
-
-Not built:
-
-- `/next/`.
-- Draft moves (`/api/sessions/:id/move`, `continue-on-normal`) and any use of the transcript
-  captures other than the privacy scan.
-- Publish does not use `verifyCommitOnNormal` yet: a draft is still checked in its own workspace.
-- The move drill (a draft moved to the improved version and back on every new build).
-  `OrchestratorDeps.moveDrill` is the hook; nothing passes a function in, so no drill runs.
 start, the general hardening listed under "Control plane", `/next/`, draft moves, the publish
-hand-off, the developer service, the canary launcher, and the control-plane side described
-under "Improvements module" (tables, queue, `/api/improvements`, the code mirror, the
-developer's model access, reviewer, privacy scan, pull requests, emails, snapshots, clean-up,
-the move drill, screen captures for the developer, the slow-lane hold, test evidence).
+hand-off, the developer service, the canary launcher, the control-plane side described under
+"Improvements module" (tables, queue, `/api/improvements`, the code mirror, the developer's
+model access, reviewer, privacy scan, pull requests, emails, snapshots, clean-up, the move
+drill and what follows from its result, the search through a refused build, screen captures
+for the developer, the slow-lane hold, test evidence), and the web UI (see "Web UI").
 
-Proven end to end with real processes (`tests/self-improvement.e2e.test.ts`, and
-`tests/self-improvement-slow.e2e.test.ts` with `HALLEY_E2E_SLOW=1`; the model, GitHub and mail
-are scripted, everything else is the real control plane, developer, launcher and two
-supervisors working on a copy of this repository): a report with a screen capture becoming a
-live change with its pull request; the invitation and the switch of sides; drafts on both
-sides, a move there and back, `continue-on-normal` with the canary stopped; publishing an
-improved draft through a check on normal; checks, evidence and reviewer making a change
-`ready`; a blocked change; a change switched off and on; a merged pull request; the slow-lane
-hold; a build the launcher refuses, and its repair; two failed repairs taking a change off.
+Proven end to end with real processes (the model, GitHub and mail are scripted, everything
+else is the real control plane, developer, launcher and two supervisors working on a copy of
+this repository):
+
+- `tests/self-improvement.e2e.test.ts` (always on): a report filed in the dialog with a
+  picture becoming a live change with its pull request; the invitation after the move drill
+  and the switch of sides from the card; drafts on both sides, a move there and back,
+  `continue-on-normal` with the canary stopped; publishing an improved draft through a check
+  on normal; checks, evidence and reviewer making a change `ready`; a blocked change; a change
+  switched off and on; a merged pull request.
+- `tests/self-improvement-slow.e2e.test.ts` (`HALLEY_E2E_SLOW=1`): the slow-lane hold; a build
+  the launcher refuses, and its repair; two failed repairs taking a change off.
+- `tests/self-improvement-cuj.e2e.test.ts` (`HALLEY_E2E_SLOW=1`), through the web app in a
+  browser: see "The walkthrough of the user journeys". Among them what the other two suites
+  do not reach: the question email and its answer link without sign-in, the best guess after
+  the waiting time, a contradiction decided by the editors, a report filed on someone's behalf
+  with the email attached, the pause until a date, the daily cap, the frozen state through a
+  restart and its end after an update, restoring a snapshot, rework, and the levels `reports`
+  and `off`.
 
 Not built:
 
-- Any user interface in `packages/web` for reports, changes, the review page, the switch of
-  sides, moving a draft or `continue-on-normal`. The end-to-end tests drive the HTTP API; the
-  browser is only used to look at `/` and `/next/`. In particular nothing opens
-  `<public URL>/?improvementAnswer=<token>`, the address the question email links to.
 - Reserving a share of the OpenCode Go subscription's rolling windows. The share is a fraction
   of the developer's daily cap instead (see "Model proxy").
-- Sending a `site_content` report on to the draft's assistant. The report detail carries
-  `siteAgentSuggestion` for the web app to offer; nothing is sent by itself.
+- Sending a `site_content` report on to the draft's assistant by itself. The report page
+  offers it and places the text in the draft's prompt box; the person sends it.
 - Repairing a fork that has diverged from the main repository (logged only).
 - Emails to people who use a change without having asked for it. "This change is being taken
   back" goes to the reporter and the followers of the report, not to everyone on the improved
   version.
-- The `improvements/` module, its tables other than `transcript_captures`, and every
-  `/api/improvements` route (so nothing sets a user's side yet outside tests).
-- The developer service and the code repository mirror at `/git/code.git`.
-- The canary launcher. Until it exists the local canary runs the same supervisor code as the
-  normal side.
-- Nothing calls the move drill yet (the orchestrator is to call `runMoveDrill` after a build
-  goes live).
-- Acting on a failed move drill. It is logged and audited; the build stays.
-- Telling a bad change from a bad neighbour when the launcher refuses a build. The change the
-  job was about is sent back for repair; if the cause is another change in the same build, the
-  repair will not help and the change is taken off after two tries.
-- A `rebuild` whose build the launcher refuses has no change to blame: the audit log says so and
-  the improved version stays on the earlier build until the next build.
+- Undoing a build after a failed move drill. Invitations are kept back and the admins are
+  emailed; the build stays for the people already on the improved version (the launcher
+  counts it as good, so "Roll back to the last good build" does not leave it either).
+- A search through a refused build tries the new changes one at a time, oldest first. Two
+  changes that each run alone but not together are both let through one by one until the
+  build that holds both is refused, and then the later one is blamed.
 
-Not proven end to end (unit and integration tests only): the question and answer link, a
-duplicate report, a privacy finding, a merge conflict between two changes, the frozen state
-after a production update, `offerUpstream` and `syncFork`, restoring a snapshot, the developer
-running in its own container against a remote control plane, and real GitHub.
+Not proven end to end (unit and integration tests only): a duplicate report found by triage
+on its own, a privacy finding, a merge conflict between two changes, a failed move drill and a
+refused build with several new changes (the search), `offerUpstream` and `syncFork`, the
+developer running in its own container against a remote control plane, and real GitHub.
 
 Built for moves and publish, with these limits:
 
@@ -1148,6 +1197,9 @@ Built for moves and publish, with these limits:
   back and forth several times keeps the older notes in `draft_handoffs` but they are not served.
 - `continue-on-normal` does not copy email-thread links or co-editor state of the improved
   draft to the new draft.
+- The new draft and the original change the same files, so the ordinary notice about another
+  draft that touches the same file ("... also edited a file you're changing") appears in the
+  new draft and names the person's own original draft.
 - The conversation store is copied as files. Both hosts are assumed to mount workspaces at the
   same path inside their containers; a store that records absolute paths from a different mount
   has not been tried.

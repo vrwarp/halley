@@ -2,7 +2,7 @@
 topic: improving-halley
 title: Reporting problems and the improved version
 summary: Reporting a problem or idea about Halley itself, following your reports, answering questions, the improved version and its label, What changed, turning a change off, moving a draft between versions.
-reviewed: d3bd278
+reviewed: b063547
 sources:
   - packages/web/src/improvements/ReportDialog.tsx
   - packages/web/src/improvements/ReportsPage.tsx
@@ -65,6 +65,8 @@ In the window:
   the bin beside it, and no picture is sent.
 - Editors and admins also see **On behalf of (optional)**, for a report on behalf of someone who
   does not sign in to Halley. The editor then gets the questions and updates for that person.
+  If that person's request came in as an email to Halley, pick it under
+  **The email it came in with (optional)** and it is attached to the report.
 
 The report stays on your church's own Halley; it is not posted anywhere else. **Send report**
 sends it. **Cancel** closes the window without sending.
@@ -134,8 +136,9 @@ changes are a trial and may still change or be taken out again.
 
 - *When your change is ready* a small card appears in a corner: **Your change is ready to try**,
   with **Try it** and **Not now**. It waits until you are not typing and Halley is not busy
-  answering you, and it never takes over the screen. **Not now** makes it go away; you can still
-  switch later.
+  answering you, and it never takes over the screen. On a phone it sits at the bottom of the
+  screen, and **What happens when I switch?** opens the explanation. **Not now** makes it go
+  away; you can still switch later.
 - *Switching yourself:* in the account menu, **Try the improved version**. Halley explains what
   will happen and asks you to confirm. The screen reloads. To return, use
   **Go back to the normal version** in the same menu.
@@ -179,7 +182,8 @@ Halley asks first (**Move this draft to the improved version?** or
 - Moving *to* the improved version takes your page and the whole conversation along.
 - Moving *back* to the normal version takes your page exactly as it is. The conversation starts
   fresh from a summary of the earlier one, shown as **Summary of the earlier conversation**; the
-  earlier conversation stays readable above it.
+  earlier conversation stays readable above it, and **What the assistant was told** opens the
+  summary itself.
 
 ## When the improved version is not available
 
@@ -208,8 +212,10 @@ With everything switched on there are more tabs:
   version is doing, and the pause. **Pause the developer** stops new work after the current step;
   **Resume the developer** starts it again. **Pause improvements until** with
   **Pause until this date** pauses up to a day you choose, and **End the pause** lifts it.
-- **Changes**: every change on the improved version, with **Turn this change off**,
-  **Ask for rework** (you write **What should be different?**) and **Technical details**.
+- **Changes**: every change the developer has made (on the improved version, still being
+  prepared, waiting for the maintainer, taken back, or part of Halley now), with
+  **Turn this change off**, **Ask for rework** (you write **What should be different?**) and
+  **Technical details**.
 - **Review**: for the person who maintains Halley, the changes waiting to be accepted, in the
   order they are best taken.
 - **Spend**: what the developer has used today and this month, by report and by person.
