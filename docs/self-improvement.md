@@ -54,37 +54,70 @@ reference, a negative cap or an unreadable boolean stop the control plane at sta
   UI address they land on. Accessors: `getUserSide`, `setUserSide`, `resetAllUserSides`. The
   session and user DTOs carry an optional `side` that is only present when it is `improved`
   (absent means `normal`), so nothing changes for installs with the level `off`.
+- The `improvement_*` tables are created by migration 14 (`improvements/schema.ts`); all access
+  goes through `ImprovementsStore` (`improvements/store.ts`).
 - `improvement_reports`: `id`, `number` (shown to people as "Report 12"), `kind`
   (`bug`/`feature`), `title`, `body`, `reporter_email`, `filed_by_email`, `on_behalf_of`,
-  `session_id`, `attachments_json`, `status`, `triage_outcome`, `duplicate_of`, `spend_usd`,
-  timestamps.
+  `inbound_email_id`, `session_id`, `attachments_json`, `status`, `triage_outcome`,
+  `duplicate_of`, `spend_usd`, the open question (`question_stage` `triage`/`work`,
+  `question_audience` `all`/`editors`, `question_asked_at`), `best_guess`, `progress_text`,
+  `feedback` (`fixed`/`not_quite`), `hold_note_day`, `attachments_removed_at`, timestamps.
   - `status`: `filed`, `triage`, `question`, `queued`, `working`, `live`, `checking`, `ready`,
-    `reworking`, `released`, `withdrawn`, `closed`.
+    `reworking`, `released`, `withdrawn`, `closed`, and `needs_maintainer` (the developer cannot
+    fix it on a running install, or gave up; the admins were told and the report stays open for
+    the maintainer). People are never shown the word `withdrawn`; the label reads "Taken back for
+    now".
   - `triage_outcome`: `site_content`, `duplicate`, `cannot_reproduce`, `needs_control_plane`,
     `contradicts`, `ready`.
+- `improvement_followers`: people who hear about a report besides its reporter (the reporters of
+  duplicates joined to it).
 - `improvement_messages`: the report's thread. `author` is `user:<email>`, `developer` or
-  `system`; `kind` is `message`, `question`, `answer` or `status`.
+  `system`; `kind` is `message`, `question`, `answer` or `status`; `audience` is `all` or
+  `editors` (a choice between two contradicting requests is shown to editors only).
 - `improvement_changes`: one per report that produced code. `branch`, `head_sha`, `summary`,
-  `files_json`, `state` (`building`, `live`, `checking`, `ready`, `reworking`, `withdrawn`,
-  `released`), `slow_lane`, `disabled_at`, `disabled_by`, `pr_number`, `pr_url`, `pr_draft`,
-  `repair_attempts`, `checks_json`, `reviewer_json`, `live_at`.
-- `improvement_builds`: combined builds handed to the canary. `id`, `commit`, `changes_json`,
-  `status` (`building`, `smoke`, `current`, `failed`, `retired`, `rolled_back`).
-- `improvement_audit`: who did what (turned a change off or on, paused, restarted the canary).
+  `problem`, `files_json`, `changed_tests_json`, `stats_json`, `state` (`building`, `live`,
+  `checking`, `ready`, `reworking`, `withdrawn`, `released`, and `blocked`: written, but it
+  touches files a running install may not change, so it only exists as a pull request),
+  `slow_lane`, `blocked_json`, `disabled_at`, `disabled_by`, `pr_number`, `pr_url`,
+  `pr_node_id`, `pr_draft`, `pr_head_sha`, `pr_review_seen`, `upstream_pr_url`, `merge_sha`,
+  `in_deployed`, `repair_attempts`, `checks_json`, `reviewer_json`, `live_at`.
+- `improvement_builds`: combined builds the developer reported live. `id`, `commit_sha`,
+  `changes_json`, `status` (`current`, `retired`, `rolled_back`, `failed`). Rows older than 30
+  days that are not current are pruned.
+- `improvement_jobs`: the queue. `type` (`triage`, `work`, `repair`, `rebuild`, `checks`),
+  `report_id`, `change_id`, `status` (`queued`, `sent`, `done`, `failed`, `cancelled`),
+  `payload_json`, `attempts`, `events_json` (the event types already applied, which is what
+  makes a repeated event harmless), `missing_checks`. The queue is in the database so a
+  restarted control plane continues where it was.
+- `improvement_spend`: one row per developer or reviewer model call: `report_id`,
+  `reporter_email`, `utc_date`, `purpose` (`developer`, `developer-review`), `provider`,
+  `model`, `cost_usd` (list price), tokens. The daily cap is the sum for the UTC day. This is
+  separate from people's own `daily_spend`: the developer never uses a person's allowance.
+- `improvement_audit`: who did what (turned a change off or on, paused, changed settings,
+  restarted the canary, restored a snapshot), and what Halley did by itself (emails sent or
+  skipped, a change held back by the privacy scan, a change taken off).
+- `improvement_invitations` (one per person and change: "what you asked for is ready, switch to
+  the improved version?"), `improvement_user_state` (when a person last looked at the list of
+  changes), `improvement_answer_tokens` (hashed one-use tokens of the emailed "answer this
+  question" links, valid 30 days), `improvement_uploads` (screen captures; the files are in
+  `DATA_DIR/improvements/uploads`, mode 0600).
 - `transcript_captures`: the transcript at the end of each agent turn, last 5 per draft
   (`session_id`, `transcript_json` = the runner's `/internal/transcript` body verbatim,
   `captured_at`). Rows go when the draft's row is deleted. Accessors: `saveTranscriptCapture`
   (skips a transcript identical to the latest one), `getLatestTranscriptCapture`,
   `listTranscriptCaptures`.
-- Settings (pause-until date, developer paused, daily cap, working hours, subscription share)
-  live in the existing settings store.
+- Settings (pause-until date, developer paused, daily cap, working hours, subscription share,
+  how long a question waits and what happens then) live in the existing settings store under
+  `improvements.*` keys, as do the "frozen" state of the improved version and a few
+  once-a-day/once-a-week markers (`improvements.flag.*`).
 
 ## Parts
 
 ### Control plane
 
 - `improvements/` module: reports, queue, changes, builds, settings, privacy scan, pull
-  requests on the code repository, emails, reconcile pass.
+  requests on the code repository, emails, reconcile pass. Described under "Improvements
+  module" below.
 - `drivers/routing-driver.ts` (`RoutingWorkspaceDriver`): one `WorkspaceDriver` that sends each
   call to the normal or the canary `WorkspaceHostDriver` by `session.side` (read fresh from the
   database, so a moved draft is routed correctly). Built only at level `full`; otherwise the
@@ -101,8 +134,8 @@ reference, a negative cap or an unreadable boolean stop the control plane at sta
   - Warm workspaces are taken from the asked side only (`reserveWarmWorkspace({ side })`).
   - The canary driver uses `HALLEY_CANARY_WORKSPACE_HOST_URL`, or starts a second local
     supervisor whose workspaces directory is `DATA_DIR/canary`, on its own free port. Its entry
-    script is `ControlPlaneDeps.canarySupervisorEntry` (default: the normal supervisor entry), the
-    place the canary launcher plugs in.
+    script is `ControlPlaneDeps.canarySupervisorEntry`, by default the canary launcher
+    (`packages/workspace-runner/dist/canary-launcher.js`), started with `HALLEY_BUILDS_DIR`.
   - With two hosts each `WorkspaceHostDriver` is given its `side` and only reconciles its own
     drafts.
 - New drafts start on the creating user's side when the level is `full`, the user's side is
@@ -149,6 +182,140 @@ General hardening that applies at every level (it does not depend on `HALLEY_IMP
   fetch anything and push only `refs/heads/halley-fix/*` and `refs/heads/halley-build/*`.
 - `/next/` serves the web bundle of the current build from `HALLEY_BUILDS_DIR`. This is static
   file serving only; no code from a build ever runs in the control plane.
+
+### Improvements module (`packages/control-plane/src/improvements/`)
+
+Built by `ImprovementsService` (`service.ts`) when the level is not `off`; `createControlPlane`
+returns it as `improvements` (null at `off`) and puts it on the context. At `off` nothing is
+constructed, no timer runs, no directory is created and every `/api/improvements` path answers
+`404`. At `reports` only filing and reading reports work. `start()` (called by the process
+entry, level `full` only) prepares the code mirror, starts the local developer when
+`HALLEY_DEVELOPER_URL` is empty, and starts a one-minute tick. Test seams are in
+`ControlPlaneDeps.improvements` (`developer`, `codeHost`, `reviewer`).
+
+- **Queue** (`orchestrator.ts`, `ImprovementsOrchestrator`). The control plane owns the queue
+  and gives the developer one job at a time. Order: rebuilds, repairs, checks, triage, then work
+  on problems before work on features; a job in progress is never interrupted. Nothing is sent
+  while the developer is paused, improvements are paused until a date, or the daily cap is
+  reached. Outside the working hours triage and rebuilds still run; work, repairs and checks
+  wait. Every state change runs one at a time (`serial`); pull requests, the reviewer and
+  emails run in the background and re-enter to record their result.
+- **Events** (`handleEvent`). Idempotent: an event of a finished job, or one the job already
+  had (other than `progress` and `question`), changes nothing. `400` for a malformed event,
+  `404` for a job this control plane never queued.
+  - `triage_result`: `ready` queues the work; `duplicate` closes the report, makes its people
+    followers of the other one and invites them if that change is live; `cannot_reproduce` asks
+    the reporter; `site_content` closes with directions to the site's own assistant;
+    `needs_control_plane` sets `needs_maintainer` and emails the admins; `contradicts` asks the
+    editors to choose (that question never times out).
+  - `question`: the report waits, and the reporter and followers are emailed a link
+    (`<public URL>/?improvementAnswer=<token>`) that answers it once without signing in. An
+    answer in the thread or by link sends the job again. After the question timeout (7 days by
+    default) the developer goes ahead on its best guess, which the report, the list of changes
+    and the pull request say; or the report is closed, if the setting says so.
+  - `change_built`: the change is stored and the pull request published (below). With
+    `blocked` the change gets the state `blocked`, the report `needs_maintainer`, and the pull
+    request is still opened for the maintainer.
+  - `build_live`: changes in the build go `live`; the first time, the thread says so, the people
+    who asked are invited and emailed "ready to try" (no link). The change the job was about
+    then gets a `checks` job and the reviewer.
+  - `build_frozen`: recorded once, the admins are emailed once, the report waits. At start-up
+    after production was updated a rebuild is queued, and the next `build_live` clears it.
+  - `checks_result` and the reviewer's verdict are weighed for the change's current commit:
+    either one failing asks for a `repair` (the change stays on meanwhile). After two repairs
+    that did not help the change is taken off: its people are emailed first, with the reason,
+    then the admins. Both passing on a live change makes it `ready` and marks the pull request
+    ready for review.
+  - `job_failed`: with `conflict`, the newest of the clashing changes gets a `repair`
+    (`reason: conflict`); otherwise the job is sent once more, then given up on
+    (`needs_maintainer` for triage and work; a change whose repair cannot be made is taken off).
+  - Slow lane (`slowLane: true`): the developer runs the full checks before the build, so the
+    change is only listed in `enabledBranches` once its own checks passed, and the reviewer
+    starts at `change_built`. The developer builds right after its checks, so the reviewer's
+    verdict may arrive after the change is live; a "not ok" then asks for a repair like any
+    other. (The plan has the reviewer finish before a slow-lane change goes live; the job
+    protocol has no point at which the control plane could hold the build.)
+- **Restart recovery** (`recover`, every tick). A job the developer twice says it is not running
+  was lost: it is sent again, and given up on after the second loss. The events of a job whose
+  hand-over answer was lost are accepted.
+- **People**: `postMessage` (a message, or the answer to an open question), `feedback` ("not
+  quite" sends the change back as a `repair` with reason `maintainer`), `closeReport`,
+  `setChangeEnabled` (logged with the person's name, told in the thread, then a rebuild),
+  `requestRework`.
+- **Developer process** (`developer.ts`). `HttpDeveloperClient` speaks the contract below and
+  shakes hands again after a `401`. `LocalDeveloperProcess` starts
+  `packages/developer/dist/index.js` on a free loopback port with `DATA_DIR/developer`,
+  `HALLEY_BUILDS_DIR`, the control plane's URL and the developer token, starts it again the next time
+  it is needed after it exited (not more often than every ten seconds), and stops it with the
+  control plane. If `packages/developer/dist` is not built, jobs stay queued.
+- **Code mirror** (`code-mirror.ts`, `git-http.ts`). A second bare mirror under
+  `DATA_DIR/code-mirror/repo.git`, served at `/git/code.git` to the developer token only. Its
+  pre-receive hook accepts `refs/heads/halley-fix/*` and `refs/heads/halley-build/*` and nothing
+  else. It is refreshed from GitHub before work is handed out and every five minutes, and the
+  developer's branches survive a refresh. Only `pushBranchToGitHub` sends anything onward, and
+  only a developer branch at an exact commit. With `HALLEY_DEV_LOCAL_CODE_REPO` nothing goes to
+  GitHub.
+- **Model proxy** (`proxy/llm-proxy.ts`, `DeveloperProxyAccess`). A request with the developer
+  token and `x-halley-purpose: developer` is the developer's: it touches no draft and no
+  person's allowance. It may only name the developer's own models (`models` of the job: triage,
+  developer, review) and never a free OpenCode Go model. Its cost is written to
+  `improvement_spend` with the report from `x-halley-report-id`. When today's sum has reached
+  the cap the proxy answers `429` with `error.code: developer_cap_reached` and
+  `x-should-retry: false`, and the admins are emailed once that day. The developer token
+  without that purpose, and the purpose with any other token, are ordinary requests (the
+  first is refused, the second is billed to the draft's owner).
+  - **Subscription share.** The proxy has no figure for how much of the OpenCode Go
+    subscription's rolling windows is used, so the share is applied to the developer's own
+    spending: with a share of 0.4, at most 40% of the daily cap may go to `opencode-go` models
+    in a day. Default 1 (no extra limit). The plan's "reserve a share of each window" is not
+    built.
+- **Reviewer** (`reviewer.ts`). One model call from the control plane itself
+  (`HALLEY_DEVELOPER_REVIEW_MODEL`, default the escalation model), with a fixed prompt and no
+  tools: the request, the developer's summary and the diff, answered as
+  `{ ok, concerns }`. Its cost counts toward the daily cap, but the cap does not stop it (a
+  change that is already live should still be judged). If the model cannot be reached or its
+  answer cannot be read, the verdict is "could not run", which does not hold the change back
+  and is said in the pull request.
+- **Privacy scan** (`privacy-scan.ts`, pure). Compares what would be sent (the lines the diff
+  adds, the summary, the pull request text) with the report, the user's messages in its thread
+  and the draft's latest stored transcript: any run of five words that also occurs in those and
+  holds at least three words that are not everyday English is a finding, as are the email
+  addresses of the people involved or found in those texts, and their full names (two words or
+  more; a single first name is too often an ordinary word). On a finding nothing is pushed, the
+  audit log says so, and the developer gets a `repair` asking for invented test data.
+- **Pull requests** (`pull-requests.ts`, `code-github.ts`). After a clean scan the branch is
+  pushed and a draft pull request opened on `HALLEY_CODE_REPO` (found again by its head branch,
+  so a second publish updates the same one). The text is rewritten when checks, the reviewer or
+  the live state change, and scanned again each time. Template, in this order: existing tests
+  modified or deleted; the problem; what changed; files; test evidence; the reviewer's
+  concerns; whether it is live on the improved version. The developer has no step that runs the
+  new test against the code without the change, so "fails without, passes with" is only shown
+  when a check step is named that way; otherwise the text says it was not recorded.
+  - `offerUpstream` (admins, `HALLEY_CODE_UPSTREAM_REPO`): one change, scanned again, opened as
+    a pull request on the main repository from `owner:branch`.
+  - `syncFork` (hourly, only with an upstream and GitHub): GitHub's `merge-upstream` on the
+    base branch. A fork that has diverged is logged, not repaired.
+  - `reconcile` (every five minutes, from the reaper's maintenance pass): a merged pull request
+    makes the change `released` (it stays in the combined build until `HALLEY_DEPLOYED_COMMIT`
+    contains it); a closed one takes the change off; a new "changes requested" review becomes a
+    `repair` with the maintainer's text. One unreadable pull request does not stop the pass.
+- **Emails** (`emails.ts`), through the outbound mail of the email feature. Admins: a new
+  report (level `reports`), the improved version frozen, the improved version unreachable
+  (three ticks in a row, once per outage), a change taken off, the cap reached (once a day),
+  a report that needs the maintainer, a weekly digest of what is live and not merged. People:
+  "ready to try", a question with the answer link, and "this change is being taken back"
+  before it is. No report text is quoted to admins. With no outbound mail set up, nothing is
+  sent and the audit log gets an `email.skipped` row.
+- **Canary** (`canary.ts`). State is read from `canary-state.json`; restart and rollback are
+  written to `canary-control.json` for the launcher. Snapshots are listed and restored through
+  the canary supervisor (`GET /api/snapshots`, `POST /api/snapshots/restore`,
+  `workspace-runner/src/supervisor/snapshots.ts`): the draft is stopped, the store in place is
+  kept beside it as `pi.sqlite.before-restore-<time>`, and the snapshot's store is copied in.
+- **Clean-up** (hourly): screen captures of reports closed for 90 days, uploads never attached
+  to a report after a day, rows of old builds and finished jobs after 30 days, expired answer
+  links, and `git gc --auto` on the code mirror.
+- **Screen captures** are stored once on this Halley and shown to those who may see the report.
+  They are not sent to the developer; its job only says that one exists.
 
 ### Developer (`packages/developer`)
 
@@ -343,42 +510,89 @@ retried in order; any other `4xx` drops the event.
 
 ### Public API
 
-All under `/api/improvements`, signed-in users only, `404` when the level is `off`.
+All under `/api/improvements`; request and response schemas are in
+`packages/shared/src/improvements-api.ts` (exported from `@halley/shared`). Everything answers
+`404` when the level is `off`; routes marked *full* answer `404` at `reports`. A signed-in user
+is needed except where noted. "Editors" means editors and admins (everyone who is not a
+contributor).
 
-- `GET /status` → level, the user's side, canary state (`ok`, `frozen`, `down`), developer
-  state, pause, a pending invitation if any, count of unseen changes.
-- `POST /side` `{ side }`
-- `GET /reports`, `POST /reports`, `GET /reports/:id`, `POST /reports/:id/messages`,
-  `POST /reports/:id/feedback` `{ fixed }`
-- `GET /changes`, `POST /changes/seen`, `POST /changes/:id/off`, `POST /changes/:id/on`
-  (editor or admin)
-- Editors and admins: `POST /pause`, `GET /spend`, `GET /review`,
-  `POST /changes/:id/rework`
-- Admins: `GET`/`PUT /settings`, `POST /canary/restart`, `POST /canary/rollback`,
-  `POST /canary/everyone-normal`, `GET /snapshots`, `POST /snapshots/:id/restore`
+Anyone signed in:
+
+- `GET /status` → level, role, the user's side, canary state (`ok`, `frozen`, `down`),
+  developer state, pause, a pending invitation if any, counts of unseen changes and of open
+  questions.
+- `POST /side` `{ side }` (*full*)
+- `POST /invitations/:id/respond` `{ accept }` (*full*; one's own invitation; accepting switches
+  the side)
+- `POST /uploads` (the body is a PNG, JPEG or WebP image) → `{ uploadId }`
+- `GET /reports` (one's own and followed; `?scope=all` for editors), `POST /reports`
+  (`onBehalfOf` and `inboundEmailId` for editors only), `GET /reports/:id`,
+  `GET /reports/:id/attachments/:attachmentId`, `POST /reports/:id/messages`. A report is
+  visible to its reporter, its followers and editors; to anyone else it does not exist (`404`).
+- `POST /reports/:id/feedback` `{ fixed, note? }` (the reporter or a follower)
+- `POST /reports/:id/close` (the reporter, a follower, or an editor)
+- `GET /changes`, `POST /changes/seen`, `POST /changes/:id/off` (*full*)
+
+No sign-in (the token from the emailed link is the permission, once):
+
+- `GET /answer/:token` → the question; `POST /answer/:token` `{ body }`
+
+Editors and admins:
+
+- `GET /audit`
+- `POST /changes/:id/on`, `POST /changes/:id/rework` `{ note }`, `POST /pause`
+  `{ developerPaused?, pausedUntil? }`, `GET /spend?month=YYYY-MM`, `GET /review` (*full*)
+
+Admins (*full*):
+
+- `GET`/`PUT /settings`, `POST /changes/:id/offer-upstream`, `POST /canary/restart`,
+  `POST /canary/rollback`, `POST /canary/everyone-normal`, `GET /snapshots`,
+  `POST /snapshots/:id/restore` `{ sessionId }`
+
+Not under `/api/improvements`:
+
 - Drafts: `POST /api/sessions/:id/move` `{ to }`, `POST /api/sessions/:id/continue-on-normal`
+- The developer (developer token, *full*): `POST /internal/developer/events`, `/git/code.git`
 
 ## What is not built
 
 Listed here so nobody assumes otherwise. Update as items land.
 
-Built so far: configuration, sides in the database and DTOs, the routing driver, where new
-drafts start, and the general hardening listed under "Control plane" above. Everything else in
-this file is not built yet, in particular:
+Built: configuration, sides in the database and DTOs, the routing driver, where new drafts
+start, the general hardening listed under "Control plane", the developer service, the canary
+launcher, and the control-plane side described under "Improvements module" (tables, queue,
+`/api/improvements`, the code mirror, the developer's model access, reviewer, privacy scan,
+pull requests, emails, snapshots, clean-up).
 
-- The `improvements/` module, its tables other than `transcript_captures`, and every
-  `/api/improvements` route (so nothing sets a user's side yet outside tests).
-- The developer service, the code repository mirror at `/git/code.git`, and `/next/`.
-- The canary launcher. Until it exists the local canary runs the same supervisor code as the
-  normal side.
+Not built:
+
+- `/next/`.
 - Draft moves (`/api/sessions/:id/move`, `continue-on-normal`) and any use of the transcript
-  captures.
+  captures other than the privacy scan.
 - Publish does not use `verifyCommitOnNormal` yet: a draft is still checked in its own workspace.
-- Any UI.
+- Any UI. In particular nothing opens `<public URL>/?improvementAnswer=<token>`, the address
+  the question email links to; the web app has to read that parameter and call
+  `GET`/`POST /api/improvements/answer/:token`.
+- The move drill (a draft moved to the improved version and back on every new build).
+  `OrchestratorDeps.moveDrill` is the hook; nothing passes a function in, so no drill runs.
+- Reserving a share of the OpenCode Go subscription's rolling windows. The share is a fraction
+  of the developer's daily cap instead (see "Model proxy").
+- Holding a slow-lane change back until the reviewer has answered (see "Slow lane").
+- A recorded "fails without the change, passes with it" test run for the pull request.
+- Handing a screen capture to the developer. It is kept for people to look at.
+- Sending a `site_content` report on to the draft's assistant. The report detail carries
+  `siteAgentSuggestion` for the web app to offer; nothing is sent by itself.
+- Repairing a fork that has diverged from the main repository (logged only).
+- Emails to people who use a change without having asked for it. "This change is being taken
+  back" goes to the reporter and the followers of the report, not to everyone on the improved
+  version.
 
 Known gaps in what is built:
 
 - If the level is lowered from `full` while drafts still have the side `improved`, those drafts
-  are handled by the single (normal) driver. Returning everyone to normal first is the job of
-  the admin routes that are not built yet.
+  are handled by the single (normal) driver. `POST /canary/everyone-normal` sets every person's
+  side to `normal` (new drafts then start there); it does not move existing drafts, which needs
+  the draft moves that are not built yet.
+- Snapshots need the routing driver (two hosts). With a custom driver (tests) the list is empty
+  and a restore is refused.
 
