@@ -21,6 +21,25 @@ export function deriveInternalHostToken(sessionSecret: string): string {
 }
 
 /**
+ * Derives the Bearer token shared by the control plane and the developer service
+ * (`packages/developer`): both directions of their HTTP API, the developer's model-proxy
+ * requests and its access to `/git/code.git`. Distinct from the workspaces host token, so a
+ * workspaces host can never act as the developer.
+ */
+export function deriveDeveloperToken(sessionSecret: string): string {
+  const key = Buffer.from(
+    crypto.hkdfSync(
+      'sha256',
+      Buffer.from(sessionSecret || 'halley-dev-insecure-secret', 'utf8'),
+      HKDF_SALT,
+      Buffer.from('halley-developer-v1', 'utf8'),
+      32,
+    ),
+  );
+  return key.toString('base64url');
+}
+
+/**
  * Derives a deterministic, stateless per-session workspace token from SESSION_SECRET,
  * sessionId, and tokenEpoch. Survives control-plane restarts without invalidating
  * in-flight workspace-runner LLM/screenshot/callback requests; revocable by bumping tokenEpoch.
