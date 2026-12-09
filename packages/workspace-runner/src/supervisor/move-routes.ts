@@ -56,15 +56,17 @@ export class MoveRequestError extends Error {
 }
 
 /** Folds the write-ahead log into the store file so the exported copy is complete on its own. */
-function settleConversationStore(stateDir: string, sessionId: string): void {
+function settleConversationStore(stateDir: string, sessionId: string): boolean {
   const storePath = path.join(stateDir, STORE_FILE);
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(storePath);
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return true;
   } catch (err) {
     // The -wal file travels in the archive too, so the copy is still consistent
     ignore(err, 'export: settling the conversation store failed; exporting it as it is', { sessionId });
+    return false;
   } finally {
     try {
       db?.close();
@@ -164,10 +166,15 @@ export function registerMoveRoutes(app: Hono, ctx: SupervisorContext): void {
               // Runner stopped first: nothing writes the files or the conversation store any more
               await ctx.stopSessionProcess(sessionId);
               await fs.mkdir(stateDir, { recursive: true });
-              if (await fileExists(path.join(stateDir, STORE_FILE))) settleConversationStore(stateDir, sessionId);
+              const settled =
+                (await fileExists(path.join(stateDir, STORE_FILE))) && settleConversationStore(stateDir, sessionId);
               const headSha = await runGit(workspaceDir, ['rev-parse', 'HEAD']);
               await writeFileAtomic(path.join(baseDir, EXPORT_COMPLETE_FILE), headSha);
               const excludes = ['./workspace/node_modules', `./state/${NM_META_FILE}`];
+              // Once the write-ahead log is folded into the store, its side files are empty and
+              // SQLite may remove them at any moment (a last handle closing); leave them out so
+              // the archive never depends on files that vanish while it is written.
+              if (settled) excludes.push(`./state/${STORE_FILE}-wal`, `./state/${STORE_FILE}-shm`);
               for (const name of CACHE_DIR_CANDIDATES) {
                 if (!(await fileExists(path.join(workspaceDir, name)))) continue;
                 const ignored = await runGit(workspaceDir, ['check-ignore', '-q', name]).then(
