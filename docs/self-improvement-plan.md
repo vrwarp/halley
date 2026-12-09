@@ -369,11 +369,30 @@ Measured on a machine with 4 processors and 15 GB of memory, packages already do
 | Typecheck | 20 s | 1.2 GB |
 | Unit tests (987 passed) | 45 s | 2.0 GB |
 
-Disk: 0.5 GB for installed packages, 0.5 GB for the package store, under 10 MB of build output.
-The browser tests did not run here because their browser was not installed; CI installs it as a
-separate step, and the developer image must include it. Allow the developer about 3 GB of memory
-and 2 GB of disk per working copy plus the browser. A build and unit run takes about a minute and
-a half, which fits the "fix within minutes" target.
+Browser tests (64 tests; memory here is what the whole machine used above idle):
+
+| How they were run | Time | Peak memory | Result |
+| --- | --- | --- | --- |
+| As configured (up to 4 at once) | 2 min 15 s | 6.9 GB | 64 passed |
+| One at a time | over 8 min | 1.5 GB | stopped by the suite's own 8-minute limit |
+
+Disk: 0.5 GB for installed packages, 0.5 GB for the package store, under 10 MB of build output,
+plus about 0.6 GB for the browser.
+
+What this means for the developer:
+
+- Without the browser tests it needs about 3 GB of memory, and a build and unit run takes a
+  minute and a half. That fits "fix within minutes".
+- With the browser tests at full speed it needs about 8 GB. On a small host, run them two at a
+  time and raise the suite's time limit (`HALLEY_E2E_WATCHDOG_MS`); expect roughly 4 GB and 4 to 5
+  minutes, to be measured on the real host.
+- The browser tests are sensitive to load. In three runs under load, two had one or two tests
+  time out and the third passed all 64. The developer should re-run a failed browser test once
+  before treating it as a real failure, and the checks after go-live (section 4) are the place for
+  the full suite, not the path before it.
+- Two browsers are needed, not one: the tests drive one, and the screenshot feature starts its
+  own, which must match the pinned Playwright version exactly (`packages/control-plane`
+  pins 1.65.1). The image should install it with Playwright's own installer, as CI does.
 
 ### GitHub credential for installs that use a fork
 
