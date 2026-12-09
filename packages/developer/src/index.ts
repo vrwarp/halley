@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { DEVELOPER_PROTOCOL_VERSION } from '@halley/shared';
-import { loadCommandsFile } from './commands.js';
+import { configureToolEnv, loadCommandsFile, resolvePnpmStoreDir } from './commands.js';
 import { logger } from './log.js';
 import { createDeveloperService, loadConfig } from './service.js';
 
@@ -19,6 +19,8 @@ async function main(): Promise<void> {
   await fs.mkdir(config.dataDir, { recursive: true });
   await fs.mkdir(config.buildsDir, { recursive: true });
   const commands = await loadCommandsFile(config.commandsFile);
+  const pnpmStoreDir = await resolvePnpmStoreDir();
+  configureToolEnv({ pnpmStoreDir, dataDir: config.dataDir });
   const service = createDeveloperService({ config, commands });
   await service.recover();
 
@@ -31,6 +33,7 @@ async function main(): Promise<void> {
     baseBranch: config.codeBaseBranch,
     runE2e: config.runE2e,
     tokenFromEnv: Boolean(config.token),
+    pnpmStoreDir: pnpmStoreDir || '(pnpm default)',
   });
 
   let shuttingDown = false;
@@ -46,6 +49,17 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', () => shutdown(0));
   process.on('SIGTERM', () => shutdown(0));
+  // Local mode: started by the control plane; never outlive it (as the local supervisor does).
+  if (process.env.HALLEY_EXIT_WITH_PARENT === '1') {
+    const originalPpid = process.ppid;
+    const timer = setInterval(() => {
+      if (process.ppid === originalPpid) return;
+      clearInterval(timer);
+      logger.warn('developer: parent process died; stopping the running job and exiting');
+      shutdown(0);
+    }, 2_000);
+    timer.unref();
+  }
   process.on('uncaughtException', (err) => {
     logger.error('developer: uncaughtException; shutting down', { err });
     shutdown(1);

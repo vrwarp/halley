@@ -254,12 +254,13 @@ export async function combinedBuild(
     const merged: Array<{ branch: EnabledBranch; sha: string }> = [];
     for (const b of branches) {
       throwIfAborted(signal);
-      const sha = await repo.resolveBranch(b.branch);
+      // The control plane names the commit (a slow-lane change is built at its last checked one)
+      const sha = b.sha ? await repo.revParse(b.sha) : await repo.resolveBranch(b.branch);
       if (!sha) {
         throw new BuildError(
           'merge',
           `The change for ${nameOf(b)} could not be found, so the improved version stays as it was.`,
-          `branch ${b.branch} does not exist`,
+          b.sha ? `commit ${b.sha} of ${b.branch} is not in the code repository` : `branch ${b.branch} does not exist`,
         );
       }
       const r = await repo.raw(workDir, ['merge', '--no-ff', '--no-edit', '-m', `Merge ${b.branch}`, sha], { signal });

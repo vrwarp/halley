@@ -18,6 +18,7 @@ import type { CompleteRequest, TurnRequest, TurnResult } from './agent.js';
 import { TRIAGE_SYSTEM_PROMPT } from './agent.js';
 import { BuildError, combinedBuild, pruneBuilds, removeWorkDirs, runCommand } from './build.js';
 import { runChecks } from './checks.js';
+import { EVIDENCE_WITHOUT_STEP, runTestEvidence } from './evidence.js';
 import type { ProjectCommands } from './commands.js';
 import { checkCompatibility } from './compat.js';
 import type { CodeRepo } from './git.js';
@@ -68,6 +69,11 @@ export interface JobRunnerDeps {
   deployedCommit?: string;
   /** Protocol version a built supervisor must report. */
   expectedProtocol: number;
+  /**
+   * Fetches a screen capture a job names from the control plane; null when it cannot be had (the
+   * work goes on without it).
+   */
+  fetchAttachment?: (id: string, signal: AbortSignal) => Promise<Buffer | null>;
   /** Minimum time between two `progress` events caused by agent activity. */
   activityIntervalMs?: number;
 }
@@ -300,6 +306,18 @@ export class JobRunner {
     const install = await runCommand(this.deps.commands.install, dir, signal);
     if (!install.ok) logger.warn('jobs: install in the fix worktree failed', { jobId: job.id, detail: install.detail.slice(-800) });
 
+    const images = this.deps.fetchAttachment
+      ? (
+          await Promise.all(
+            job.attachments.map(async (a) => {
+              const data = await this.deps.fetchAttachment!(a.id, signal);
+              return data ? { data: data.toString('base64'), mimeType: a.mimeType } : null;
+            }),
+          )
+        ).filter((img): img is { data: string; mimeType: DeveloperJobRequest['attachments'][number]['mimeType'] } => img !== null)
+      : [];
+    throwIfAborted(signal);
+
     let lastActivity = 0;
     const turn = await agent.runTurn({
       jobId: job.id,
@@ -307,6 +325,7 @@ export class JobRunner {
       cwd: dir,
       model: models.developer,
       thinkingLevel: models.thinkingLevel,
+      images,
       message: kind === 'work' ? buildWorkMessage({ report, thread: job.thread }) : buildRepairMessage({ report, thread: job.thread, repair: job.repair }),
       signal,
       onActivity: (what) => {
@@ -361,16 +380,13 @@ export class JobRunner {
     if (built.blocked) return;
 
     if (built.slowLane) {
+      // Slow lane: the full checks run now, and the job ends without a build. The control plane
+      // holds the change until the reviewer has passed it too, then asks for a `rebuild` that
+      // names the checked commit. Nobody sees a slow-lane change before both have passed.
       this.progress(job.id, 'This change is being checked in full before anyone sees it');
-      const checks = await runChecks({
-        cwd: dir,
-        commands: this.deps.commands,
-        runE2e: this.deps.runE2e,
-        signal,
-        onProgress: (m) => this.progress(job.id, m),
-      });
+      const checks = await this.checksWithEvidence(dir, signal, (m) => this.progress(job.id, m));
       this.emit({ type: 'checks_result', jobId: job.id, passed: checks.passed, steps: checks.steps });
-      if (!checks.passed) return;
+      return;
     }
 
     const others = job.enabledBranches.filter((b) => b.branch !== branch && b.changeId !== changeId);
@@ -478,14 +494,29 @@ export class JobRunner {
     const dir = this.fixWorktreeDir(report ? String(report.number) : need(job.change, 'change').id);
     await repo.ensureBranchWorktree(dir, branch, signal);
     await touch(dir);
-    const checks = await runChecks({
-      cwd: dir,
-      commands: this.deps.commands,
-      runE2e: this.deps.runE2e,
-      signal,
-      onProgress: (m) => this.progress(job.id, m),
-    });
+    const checks = await this.checksWithEvidence(dir, signal, (m) => this.progress(job.id, m));
     this.emit({ type: 'checks_result', jobId: job.id, passed: checks.passed, steps: checks.steps });
+  }
+
+  /**
+   * The full checks of a fix worktree, followed (when they passed) by the evidence run: the
+   * tests the change adds or alters, run against the code without the change (they should fail)
+   * and with it (they must pass).
+   */
+  private async checksWithEvidence(dir: string, signal: AbortSignal, onProgress: (m: string) => void) {
+    const { repo } = this.deps;
+    const checks = await runChecks({ cwd: dir, commands: this.deps.commands, runE2e: this.deps.runE2e, signal, onProgress });
+    if (!checks.passed) return checks;
+    const head = need(await repo.revParse('HEAD', dir), 'worktree head');
+    const mergeBase = (await repo.git(dir, ['merge-base', repo.baseRef, head])).trim();
+    const files = parseNameStatusZ(await repo.git(dir, ['diff', '--name-status', '-z', '-M', mergeBase, head]));
+    onProgress('Checking that the new tests fail without the change');
+    const evidence = await runTestEvidence({ repo, dir, mergeBase, head, files, command: this.deps.commands.testFiles, signal });
+    // A new test that does not pass with the change is a failed check. One that also passes
+    // without it is not: the step says so ("NOT as expected" in the pull request) and the
+    // reviewer and the maintainer judge it; a test added next to a refactoring is no mistake.
+    const decisive = evidence.filter((s) => s.name !== EVIDENCE_WITHOUT_STEP);
+    return { passed: decisive.every((s) => s.ok), steps: [...checks.steps, ...evidence] };
   }
 
   // ---------------------------------------------------------------- housekeeping

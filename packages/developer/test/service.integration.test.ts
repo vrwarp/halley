@@ -344,6 +344,88 @@ describe('developer service', () => {
     expect(find(events, 'build_live')!.changes).toEqual(['chg-7']);
   });
 
+  it('work: a slow-lane change that passes its checks is still not built; the pinned commit is, later', async () => {
+    const deployed = fixture.branchHead('main')!;
+    const unitTest = [
+      "import { greeting } from './greeting.js';",
+      "if (greeting !== 'hello') { console.error('greeting unit test failed'); process.exit(1); }",
+      '',
+    ].join('\n');
+    cp.setModel((req) =>
+      req.toolResultsInTurn === 0
+        ? [
+            { type: 'tool_use', id: 'toolu_s1', name: 'write', input: { path: 'packages/workspace-runner/src/greeting.js', content: "export const greeting = 'hello';\n" } },
+            { type: 'tool_use', id: 'toolu_s2', name: 'write', input: { path: 'packages/workspace-runner/src/greeting.test.js', content: unitTest } },
+            // an existing test is altered: the slow lane
+            { type: 'tool_use', id: 'toolu_s3', name: 'write', input: { path: 'tests/greeting.test.js', content: '// altered\n' } },
+          ]
+        : [{ type: 'text', text: finalMessage('done', 'Spell the greeting right', 'The greeting is spelled right now.') }],
+    );
+    const before = readCurrent().buildId;
+    const events = await runJob({
+      id: 'job-work-21',
+      type: 'work',
+      report: { id: 'rep-21', number: 21, kind: 'bug', title: 'Greeting', body: 'The greeting is wrong.' },
+      change: { id: 'chg-21' },
+      enabledBranches: [],
+      deployedCommit: deployed,
+      models: MODELS,
+    });
+    // Checked in full, with the proof that the new test fails without the change; nothing built
+    expect(types(events)).toEqual(['change_built', 'checks_result', 'job_done']);
+    const change = find(events, 'change_built')!;
+    expect(change.slowLane).toBe(true);
+    const checks = find(events, 'checks_result')!;
+    expect(checks.steps.map((s) => [s.name, s.ok])).toEqual([
+      ['install', true],
+      ['build', true],
+      ['typecheck', true],
+      ['test', true],
+      ['new tests fail without the change', true],
+      ['new tests pass with the change', true],
+    ]);
+    expect(checks.steps.at(-2)!.detail).toContain('src/greeting.test.js -> failed');
+    expect(checks.passed).toBe(true);
+    expect(readCurrent().buildId).toBe(before);
+    // the evidence run left the worktree at the change's commit
+    expect(git(path.join(dataDir, 'worktrees', 'fix-21'), 'status', '--porcelain')).toBe('');
+    expect(git(path.join(dataDir, 'worktrees', 'fix-21'), 'rev-parse', 'HEAD')).toBe(change.headSha);
+
+    // The branch moves on (another commit), but the control plane names the commit it checked
+    const checked = change.headSha;
+    cp.setModel(
+      oneToolThenDone(
+        { type: 'tool_use', id: 'toolu_s4', name: 'write', input: { path: 'docs/later.md', content: '# Later\n' } },
+        finalMessage('done', 'Add a note', 'Added a note.'),
+      ),
+    );
+    const repair = await runJob({
+      id: 'job-repair-21',
+      type: 'repair',
+      report: { id: 'rep-21', number: 21, kind: 'bug', title: 'Greeting', body: 'The greeting is wrong.' },
+      change: { id: 'chg-21', branch: change.branch },
+      enabledBranches: [],
+      repair: { reason: 'reviewer', detail: 'Please add a note.' },
+      deployedCommit: deployed,
+      models: MODELS,
+    });
+    expect(types(repair)).toEqual(['change_built', 'checks_result', 'job_done']);
+    expect(find(repair, 'change_built')!.headSha).not.toBe(checked);
+
+    const rebuilt = await runJob({
+      id: 'job-rebuild-21',
+      type: 'rebuild',
+      enabledBranches: [{ changeId: 'chg-21', branch: change.branch, reportNumber: 21, sha: checked }],
+      deployedCommit: deployed,
+    });
+    expect(types(rebuilt)).toEqual(['build_live', 'job_done']);
+    const live = find(rebuilt, 'build_live')!;
+    expect(live.changes).toEqual(['chg-21']);
+    expect(fs.readFileSync(path.join(buildsDir, live.buildId, 'packages/workspace-runner/dist/greeting.js'), 'utf8')).toContain("'hello'");
+    // what came after the checked commit is not in the build
+    expect(fs.existsSync(path.join(buildsDir, live.buildId, 'docs/later.md'))).toBe(false);
+  });
+
   it('rebuild: a build without a branch excludes its change', async () => {
     const deployed = fixture.branchHead('main')!;
     const events = await runJob({ id: 'job-rebuild-1', type: 'rebuild', enabledBranches: [], deployedCommit: deployed });

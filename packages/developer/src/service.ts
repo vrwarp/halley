@@ -13,6 +13,8 @@
 import path from 'node:path';
 import { Hono } from 'hono';
 import {
+  DEVELOPER_ATTACHMENT_MAX_BYTES,
+  DEVELOPER_ATTACHMENTS_PATH,
   DEVELOPER_CODE_GIT_PATH,
   DEVELOPER_PROTOCOL_VERSION,
   DeveloperHandshakeRequestSchema,
@@ -82,6 +84,29 @@ export interface DeveloperServiceOptions {
   turnTimeoutMs?: number;
 }
 
+/** A report's screen capture from the control plane, or null (logged) when it cannot be fetched. */
+export async function fetchAttachment(controlPlaneUrl: string, token: string, id: string, signal?: AbortSignal): Promise<Buffer | null> {
+  try {
+    const res = await fetch(`${controlPlaneUrl}${DEVELOPER_ATTACHMENTS_PATH}/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      logger.warn('service: a screen capture could not be fetched; working without it', { id, status: res.status });
+      return null;
+    }
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > DEVELOPER_ATTACHMENT_MAX_BYTES) {
+      logger.warn('service: a screen capture is empty or too large; working without it', { id, bytes: bytes.length });
+      return null;
+    }
+    return bytes;
+  } catch (err) {
+    ignore(err, 'service: fetching a screen capture failed; working without it', { id });
+    return null;
+  }
+}
+
 export function createDeveloperService(opts: DeveloperServiceOptions) {
   const { config } = opts;
   let token = config.token;
@@ -108,6 +133,7 @@ export function createDeveloperService(opts: DeveloperServiceOptions) {
     repo,
     agent,
     emit: opts.emit ?? ((event) => events.emit(event)),
+    fetchAttachment: (id, signal) => fetchAttachment(config.controlPlaneUrl, getToken(), id, signal),
     commands: opts.commands ?? DEFAULT_COMMANDS,
     runE2e: config.runE2e,
     deployedCommit: config.deployedCommit,
