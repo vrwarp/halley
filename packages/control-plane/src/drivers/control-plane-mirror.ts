@@ -224,6 +224,37 @@ export class ControlPlaneMirror {
   }
 
   /**
+   * Files that differ between `baseBranch` and `sha` (three-dot diff, as a pull request shows it),
+   * as `<status>\t<path>` lines, optionally limited to `pathspec`. Both must be in the mirror.
+   */
+  async changedPaths(baseBranch: string, sha: string, pathspec?: string): Promise<string[]> {
+    return this.gate.use(async () => {
+      const out = await runGit(this.dir, [
+        'diff',
+        '--name-status',
+        '--no-renames',
+        `refs/heads/${baseBranch}...${sha}`,
+        ...(pathspec ? ['--', pathspec] : []),
+      ]);
+      return out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    });
+  }
+
+  /** Commit subjects on `sha` that are not on `baseBranch`, newest first (at most `limit`). */
+  async commitSubjects(baseBranch: string, sha: string, limit = 40): Promise<string[]> {
+    return this.gate.use(async () => {
+      const out = await runGit(this.dir, [
+        'log',
+        '--first-parent',
+        `--max-count=${Math.max(1, Math.floor(limit))}`,
+        '--format=%s',
+        `refs/heads/${baseBranch}..${sha}`,
+      ]);
+      return out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    });
+  }
+
+  /**
    * Removes a draft's `halley/*` branch from the mirror (its draft was deleted or its retention
    * ended). Returns whether a branch was removed. Never touches the base branch or GitHub.
    */

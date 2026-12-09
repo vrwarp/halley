@@ -3,6 +3,7 @@ import { realClock, type Clock } from '../clock.js';
 import { normalizeSide, type ControlPlaneDb, type SessionRecord } from '../db.js';
 import { ignore, logger } from '../log.js';
 import type {
+  BackedUpBranchSummary,
   BootProgressListener,
   CommitVerification,
   DoctorCheckResult,
@@ -23,6 +24,15 @@ export interface RoutingDriverDeps {
   canaryWaitMs?: number;
 }
 
+/** A draft that is being moved between hosts cannot be started until the move is over. */
+export class DraftMoveInProgressError extends Error {
+  readonly moveInProgress = true;
+  constructor() {
+    super('This draft is being moved to the other version of Halley. It will open again in a moment.');
+    this.name = 'DraftMoveInProgressError';
+  }
+}
+
 /** Warm reservations remembered until their session row exists (bounded). */
 const MAX_TRACKED_WARM_RESERVATIONS = 64;
 
@@ -39,6 +49,8 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
   private readonly canaryWaitMs: number;
   /** Side of warm workspaces reserved before their session row was created. */
   private readonly warmSides = new Map<string, WorkspaceSide>();
+  /** Drafts being moved between hosts: nothing may start their workspace meanwhile. */
+  private readonly heldSessions = new Set<string>();
 
   constructor(
     private readonly normal: WorkspaceDriver,
@@ -60,6 +72,25 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
     const row = this.db.getSession(sessionId);
     if (row) return normalizeSide(row.side);
     return this.warmSides.get(sessionId) ?? 'normal';
+  }
+
+  /**
+   * Keeps a draft's workspace from being started on either host while it is copied between them
+   * (a wake in the middle would let edits land in the copy that is about to be removed). Returns
+   * false when the draft is already held.
+   */
+  holdSession(sessionId: string): boolean {
+    if (this.heldSessions.has(sessionId)) return false;
+    this.heldSessions.add(sessionId);
+    return true;
+  }
+
+  releaseSession(sessionId: string): void {
+    this.heldSessions.delete(sessionId);
+  }
+
+  isSessionHeld(sessionId: string): boolean {
+    return this.heldSessions.has(sessionId);
   }
 
   private sideOf(session: SessionRecord): WorkspaceSide {
@@ -108,6 +139,7 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
   }
 
   ensureRunning(session: SessionRecord): Promise<WorkspaceEndpoint> {
+    if (this.heldSessions.has(session.id)) return Promise.reject(new DraftMoveInProgressError());
     return this.forSession(session).ensureRunning(session);
   }
 
@@ -121,6 +153,7 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
   }
 
   restart(session: SessionRecord): Promise<WorkspaceEndpoint> {
+    if (this.heldSessions.has(session.id)) return Promise.reject(new DraftMoveInProgressError());
     const driver = this.forSession(session);
     return driver.restart ? driver.restart(session) : driver.ensureRunning(session);
   }
@@ -191,6 +224,33 @@ export class RoutingWorkspaceDriver implements WorkspaceDriver {
 
   async runMirrorMaintenance(): Promise<'ran' | 'skipped'> {
     return (await this.normal.runMirrorMaintenance?.()) ?? 'skipped';
+  }
+
+  backedUpBranchHead(session: Pick<SessionRecord, 'working_branch'>): Promise<string | null> {
+    if (!this.normal.backedUpBranchHead) return Promise.resolve(null);
+    return this.normal.backedUpBranchHead(session);
+  }
+
+  /** Publishing from the mirror needs no workspaces host: it works while the canary is down. */
+  pushBackedUpBranch(session: SessionRecord, token: string, opts: { sha: string }): Promise<void> {
+    if (!this.normal.pushBackedUpBranch) {
+      return Promise.reject(new Error('Publishing from the saved copy is not available on this workspaces host'));
+    }
+    return this.normal.pushBackedUpBranch(session, token, opts);
+  }
+
+  protectedPathsInCommit(session: SessionRecord, sha: string): Promise<string[]> {
+    if (!this.normal.protectedPathsInCommit) {
+      return Promise.reject(new Error('Reading a saved commit is not available on this workspaces host'));
+    }
+    return this.normal.protectedPathsInCommit(session, sha);
+  }
+
+  describeBackedUpBranch(session: SessionRecord, sha: string): Promise<BackedUpBranchSummary> {
+    if (!this.normal.describeBackedUpBranch) {
+      return Promise.reject(new Error('Reading a saved branch is not available on this workspaces host'));
+    }
+    return this.normal.describeBackedUpBranch(session, sha);
   }
 
   // ---- work that must never run on canary code: always the normal host ----

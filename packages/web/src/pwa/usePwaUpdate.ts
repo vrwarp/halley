@@ -42,6 +42,8 @@ export function usePwaUpdate(): PwaUpdateState {
 
     const register = async () => {
       try {
+        // Always the root of the origin, also for the improved bundle under /next/: one worker
+        // isolates previews and caches both bundles (its version covers both)
         const reg = await navigator.serviceWorker.register('/halley-preview-sw.js', { scope: '/' });
         if (cancelled) return;
         registrationRef = reg;
