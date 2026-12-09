@@ -151,6 +151,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 - An **Install Halley** card ("One-tap full-screen editor") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
 - On iPhone/iPad Safari, tapping **Install** makes the card itself show the two steps: tap Safari's **Share** button, then **Add to Home Screen**. Safari does not prompt by itself. On an iPhone or iPad this works in Safari; other browsers and in-app browsers there may not offer it.
 - The browser's own menu entry (for example *Add to Home screen* or *Install app* in Chrome) installs the same app and works just as well.
+- The installed app is the same website in its own window, with the same sign-in and the same drafts; it is not a second copy. A draft open in two windows (app and browser, or two devices) is one draft: changes made in either land in the same place.
 - The installed icon opens Halley at the dashboard, never at one particular draft; open the draft from there. There is one icon for the whole app, not one per draft.
 - **New version of Halley available**: click **Reload** to update, or ✕ to do it later. It never reloads by itself.
 

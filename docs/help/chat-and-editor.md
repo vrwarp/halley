@@ -58,7 +58,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 
 ## Attaching things: the Add button
 
-**Add**, bottom left of the message box, opens a menu.
+**Add**, bottom left of the message box, opens a menu. On a phone it shows as a plus sign, and it is the only plus on the screen: it attaches things to your message, and is neither "add block" (that is **Add block below** in the preview's **⋯** menu) nor "new page" (that is **New page…** in the **…** menu at the top right).
 
 **Photo or PDF**: images, PDFs and Word .docx files. You can also drag files onto the chat.
 
