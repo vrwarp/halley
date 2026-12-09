@@ -275,10 +275,10 @@ Decided: where a full install's fixes go is configurable, using forks.
 
 ## 14. Decisions on the last open points
 
-1. **Daily cap:** starts at 1 dollar a day for the developer, across all users, editable in the
+1. **Daily cap:** starts at 5 dollars a day for the developer, across all users, editable in the
    admin screen. Nothing is set aside for bugs. The cap counts usage at list price, including
-   usage the subscription already covers. At this level most jobs will pause and resume over
-   several days; raise it if the "minutes" target matters more than the limit.
+   usage the subscription already covers. A large feature can still use a whole day's allowance,
+   so spend per report is shown from the start.
 2. **Features go live without an editor's approval.**
 3. **No limit on outstanding changes,** by count or age.
 4. **Dependency changes may go live,** through the slow lane in section 7: after the reviewer
