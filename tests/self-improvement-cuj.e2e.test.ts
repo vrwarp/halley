@@ -232,6 +232,8 @@ async function askAssistant(page: Page, text: string, expectReply: string): Prom
   await chat.fill(text);
   await chat.press('Enter');
   await page.getByText(expectReply).first().waitFor({ timeout: 90_000 });
+  // The turn is over when the assistant no longer offers to stop
+  await page.getByRole('button', { name: 'Stop', exact: true }).first().waitFor({ state: 'hidden', timeout: 60_000 });
 }
 
 /** The same on a phone, where the chat is a card that opens over the preview. */
@@ -656,7 +658,8 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
     await chat.fill('');
     await page.locator('header').first().click({ position: { x: 300, y: 10 } });
     const card = page.getByTestId('improvement-invitation');
-    await card.waitFor({ timeout: 30_000 });
+    // (her screen asks for news every 45 s, so the card can be that far behind the invitation)
+    await card.waitFor({ timeout: 60_000 });
     const words = (await card.textContent()) ?? '';
     expect(words).toContain('Your change is ready to try');
     expect(words).toContain(`Report 1, “${CUJ_REPORTS.typing.title}”`);
@@ -837,15 +840,15 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
     // The card steps aside while the menu is open
     await openAccountMenu(page);
     expect(await card.count()).toBe(0);
-    await j2.shot(page, 'phone-menu-my-reports', 'The account menu is not covered by the card. "My reports" and "What changed" are there.');
     await page.getByRole('menuitem', { name: /My reports/ }).click();
     await page.getByTestId(`report-row-${n('night')}`).waitFor({ timeout: 20_000 });
-    await j2.shot(page, 'phone-my-reports', '"My reports" lists what she reported and how far it is.');
     await page.getByTestId(`report-row-${n('night')}`).click();
     await page.getByTestId('report-thread').waitFor({ timeout: 20_000 });
     expect(await page.getByTestId('report-thread').textContent()).toContain('This is now live on the improved version');
     expect(await page.locator('body').textContent()).toContain('Picture chosen by the reporter');
-    await j2.shot(page, 'phone-report-thread', 'The report shows her words, the picture she chose and what happened since.');
+    // On the page of the report itself the card stays away: the page asks the same thing
+    expect(await card.count()).toBe(0);
+    await j2.shot(page, 'phone-report-thread', 'The report shows her words, the picture she chose and what happened since. The card stays out of the way here: the page itself asks whether it is fixed.');
 
     await openHalley(page, scene.stack, '/?view=changes');
     await page.getByTestId(`change-${n('night')}`).waitFor({ timeout: 20_000 });
@@ -909,6 +912,7 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
       await page.locator('button[title="Approve and publish to live site"]').click();
       const confirm = page.getByRole('button', { name: /Publish to Live Site/ });
       await confirm.waitFor({ timeout: 30_000 });
+      await page.getByText('Loading your changes').waitFor({ state: 'hidden', timeout: 60_000 });
       await j4.shot(page, 'review-and-publish', 'She reviews what changes on the website and publishes.');
       await confirm.click();
     });
@@ -1091,8 +1095,10 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
     await openAdminSection(page, scene.stack, 'reports', '/next/');
     await page.getByRole('button', { name: 'File a report for someone' }).click();
     const dialog = await fillReportDialog(page, { ...CUJ_REPORTS.pastor, onBehalfOf: 'Pastor Grace', emailLabel: /welcome page sunday time/ });
-    await dialog.getByLabel('On behalf of (optional)').scrollIntoViewIfNeeded();
-    await j10.shot(page, 'file-on-her-behalf', "Pastor Grace does not use Halley; she sent a hurried email. Erin files a report on her behalf and attaches the email from the list of received emails.");
+    await dialog.getByLabel('In a few words').scrollIntoViewIfNeeded();
+    await j10.shot(page, 'file-for-someone', 'Pastor Grace does not use Halley; she sent a hurried email. Erin, an editor, opens "File a report for someone" and writes down what the pastor meant.');
+    await dialog.getByLabel('The email it came in with (optional)').scrollIntoViewIfNeeded();
+    await j10.shot(page, 'on-behalf-with-the-email', 'Further down she says who it is for and picks the email from the list of emails Halley received.');
     numbers.pastor = await sendReportDialog(page);
     await page.getByRole('button', { name: 'Follow this report' }).click();
     await page.getByTestId('report-status').waitFor({ timeout: 20_000 });

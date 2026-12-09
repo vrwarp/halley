@@ -79,7 +79,7 @@ interface Props {
 
 /** One report: what was asked, what is attached, the conversation about it, and what to do next. */
 export function ReportPage({ reportId, onBack, onOpenSession }: Props) {
-  const { status, refreshStatus, askToSwitchSide } = useImprovements();
+  const { status, refreshStatus, askToSwitchSide, setReadingReport } = useImprovements();
   const { data: report, setData, loading, error, reload } = useLoad(() => improvementsApi.getReport(reportId), reportId);
   const replyId = useId();
   const [reply, setReply] = useState('');
@@ -90,6 +90,12 @@ export function ReportPage({ reportId, onBack, onOpenSession }: Props) {
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [closing, setClosing] = useState(false);
+
+  // The card "Your change is ready to try" for this very report would cover the answer buttons
+  useEffect(() => {
+    setReadingReport(reportId);
+    return () => setReadingReport(null);
+  }, [reportId, setReadingReport]);
 
   // Follow along while the page is open (the status poll is the clock)
   useEffect(() => {

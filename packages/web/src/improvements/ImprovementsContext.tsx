@@ -46,6 +46,8 @@ export interface ImprovementsValue {
   goTo: (url: string) => void;
   /** The editor says when the assistant is in the middle of a turn, so nothing interrupts it. */
   setTurnRunning: (running: boolean) => void;
+  /** The report page says which report is open, so the invitation for that same report stays out of its way. */
+  setReadingReport: (reportId: string | null) => void;
 }
 
 const noop = () => {};
@@ -64,6 +66,7 @@ const OFF: ImprovementsValue = {
   askToSwitchSide: noop,
   goTo: noop,
   setTurnRunning: noop,
+  setReadingReport: noop,
 };
 
 const Ctx = createContext<ImprovementsValue>(OFF);
@@ -128,6 +131,7 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
   const [reportPrefill, setReportPrefill] = useState<ReportPrefill | null>(null);
   const [switchTo, setSwitchTo] = useState<AppSide | null>(null);
   const [turnRunning, setTurnRunning] = useState(false);
+  const [readingReport, setReadingReport] = useState<string | null>(null);
   const [statusUnreadable, setStatusUnreadable] = useState(false);
   const [unreadableDismissed, setUnreadableDismissed] = useState(false);
   const genRef = useRef(0);
@@ -198,7 +202,7 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
   );
 
   const value = useMemo<ImprovementsValue>(() => {
-    if (!status) return { ...OFF, ready, uiSide, refreshStatus, goTo, setTurnRunning };
+    if (!status) return { ...OFF, ready, uiSide, refreshStatus, goTo, setTurnRunning, setReadingReport };
     // Each screen remembers where it was opened from, so its back arrow returns there
     const nav = (url: string) => getAppHistory().navigate(url, { fromRoot: true });
     return {
@@ -218,6 +222,7 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
       askToSwitchSide: (side) => setSwitchTo(side),
       goTo,
       setTurnRunning,
+      setReadingReport,
     };
   }, [status, ready, uiSide, refreshStatus, goTo]);
 
@@ -267,7 +272,8 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
           onSwitched={(side) => goTo(appBaseOfSide(side))}
         />
       )}
-      {status?.level === 'full' && status.invitation && !reportPrefill && !switchTo && (
+      {/* On the page of the report itself the same offer is already part of the page */}
+      {status?.level === 'full' && status.invitation && status.invitation.reportId !== readingReport && !reportPrefill && !switchTo && (
         <InvitationPrompt
           invitation={status.invitation}
           turnRunning={turnRunning}

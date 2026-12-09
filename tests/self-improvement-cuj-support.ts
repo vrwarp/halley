@@ -303,8 +303,12 @@ export class Journey {
     const out = path.join(this.dir, file);
     if ('goto' in target) {
       // A whole-page picture starts at the top (a sticky header is drawn where the page is scrolled to)
-      if (opts.fullPage) await target.evaluate(() => window.scrollTo(0, 0));
-      await target.screenshot({ path: out, fullPage: opts.fullPage ?? false, animations: 'disabled' });
+      // A card pinned to the corner of the window would be drawn in the middle of a whole-page
+      // picture, where nobody ever sees it: with the card up, the picture is of the window
+      const pinned = await target.getByTestId('improvement-invitation').count();
+      const fullPage = (opts.fullPage ?? false) && pinned === 0;
+      if (fullPage) await target.evaluate(() => window.scrollTo(0, 0));
+      await target.screenshot({ path: out, fullPage, animations: 'disabled' });
     } else await target.screenshot({ path: out, animations: 'disabled' });
     this.entry.steps.push({ file, caption, ...(opts.note ? { note: opts.note } : {}) });
   }
@@ -572,7 +576,7 @@ export function pullRequestPage(pr: { number: number; title: string; body: strin
 
 /** Shows a page made by `mailPage` or `pullRequestPage` in a window of its own and takes its picture. */
 export async function shotOfPage(browser: Browser, journey: Journey, html: string, slug: string, caption: string, note?: string): Promise<void> {
-  const context = await browser.newContext({ viewport: { width: 820, height: 800 }, deviceScaleFactor: 2 });
+  const context = await browser.newContext({ viewport: { width: 820, height: 240 }, deviceScaleFactor: 2 }); // (short: the whole-page picture is as tall as the letter)
   try {
     const page = await context.newPage();
     await page.setContent(html, { waitUntil: 'load' });
