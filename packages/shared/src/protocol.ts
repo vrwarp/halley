@@ -771,7 +771,17 @@ export interface RevertedCommitSummaryDto {
   }>;
 }
 /** `check-repair`: a turn Halley started itself to fix failed site checks; allowed past the daily cap. */
-export type SpendPurpose = 'chat' | 'conflict' | 'conflict-escalation' | 'handoff' | 'optimize' | 'check-repair';
+export type SpendPurpose =
+  | 'chat'
+  | 'conflict'
+  | 'conflict-escalation'
+  | 'handoff'
+  | 'optimize'
+  | 'check-repair'
+  /** The AI developer of the self-improvement feature (billed to the developer's own daily cap). */
+  | 'developer'
+  /** The control plane's reviewer of a developer change. */
+  | 'developer-review';
 
 export type ConflictCategory =
   | 'adjacent_disjoint'

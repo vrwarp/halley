@@ -42,6 +42,8 @@ import { register as registerReview } from './routes/review.js';
 import { register as registerActions } from './routes/session-actions.js';
 import { register as registerAdmin } from './routes/admin.js';
 import { register as registerEmail } from './routes/email.js';
+import { register as registerImprovements } from './routes/improvements.js';
+import { ImprovementsService } from './improvements/service.js';
 import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
 import { register as registerWs } from './ws-bridge.js';
@@ -105,7 +107,12 @@ export function createControlPlane(
             // Remote canary host, or (empty) a second local supervisor with its own data directory
             hostUrl: config.canaryWorkspaceHostUrl,
             localWorkspacesDir: path.join(config.dataDir, 'canary'),
-            supervisorEntry: deps.canarySupervisorEntry,
+            // The local canary runs the launcher, which starts the developer's latest build and
+            // falls back to this image's own supervisor
+            supervisorEntry:
+              deps.canarySupervisorEntry ??
+              path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../workspace-runner/dist/canary-launcher.js'),
+            localSupervisorEnv: { HALLEY_BUILDS_DIR: config.buildsDir },
           }),
           db,
           { clock },
@@ -272,6 +279,7 @@ export function createControlPlane(
   app.use('/internal/session/*', apiBodyLimit);
   app.use('/internal/workspaces/*', apiBodyLimit);
   app.use('/internal/screenshot', apiBodyLimit);
+  app.use('/internal/developer/*', apiBodyLimit);
   app.use('/internal/llm/*', llmBodyLimit);
 
   app.onError((err, c) => {
@@ -414,6 +422,9 @@ export function createControlPlane(
 
   const email = new EmailService(ctx, { driver: deps.mailDriver ?? null, turnPollMs: deps.emailTurnPollMs });
   ctx.email = email;
+  // Self-improvement: nothing is built at `off` (its routes then answer 404)
+  const improvements = config.improvementsLevel === 'off' ? null : new ImprovementsService(ctx, deps.improvements);
+  if (improvements) ctx.improvements = improvements;
 
   // Route modules, registered in the original order (Hono matches in registration order)
   registerHealth(app, ctx);
@@ -425,6 +436,7 @@ export function createControlPlane(
   registerActions(app, ctx);
   registerAdmin(app, ctx);
   registerEmail(app, ctx, email);
+  registerImprovements(app, ctx, improvements);
   const { previewProxy } = registerStatic(app, ctx);
   const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
 
@@ -432,6 +444,7 @@ export function createControlPlane(
   const dispose = () => {
     disposed = true;
     email.stop();
+    if (improvements) void improvements.stop().catch((err) => ignore(err, 'improvements: stopping failed'));
     sessionSafety.dispose();
     clock.clearTimeout(reconcileTimer);
     reconcileTimer = null;
@@ -458,6 +471,7 @@ export function createControlPlane(
     sessionSafety,
     routingDriver,
     email,
+    improvements,
     handleWsUpgrade,
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
@@ -506,8 +520,12 @@ if (isMain) {
   const stopReaper = startSessionReaper(config, cp.db, cp.driver, {
     clock,
     hasActiveConnections: cp.hasActiveConnections,
-    extraPasses: [{ name: 'manual-merge reconcile', run: () => cp.publishService.reconcileManualMerges() }],
+    extraPasses: [
+      { name: 'manual-merge reconcile', run: () => cp.publishService.reconcileManualMerges() },
+      ...(cp.improvements ? [{ name: 'improvements maintenance', run: () => cp.improvements!.maintenancePass() }] : []),
+    ],
   });
+  cp.improvements?.start();
   void fs
     .mkdir(path.join(config.dataDir, 'backups'), { recursive: true })
     .catch((err) => ignore(err, 'creating backups directory failed', { dataDir: config.dataDir }));

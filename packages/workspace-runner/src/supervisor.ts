@@ -48,6 +48,7 @@ import { createMaintenance } from './supervisor/maintenance.js';
 import { registerSessionRoutes } from './supervisor/session-routes.js';
 import { registerBuildLockRoutes } from './supervisor/build-lock-routes.js';
 import { registerVerifyCommitRoute, VERIFY_COMMIT_DIR } from './supervisor/verify-commit.js';
+import { registerSnapshotRoutes } from './supervisor/snapshots.js';
 import type { SupervisorContext } from './supervisor/context.js';
 export { WARM_SLOT_MARKER, DiskPressureError } from './supervisor/shared.js';
 export type { CrashedSessionInfo, DiskUsageInfo, StartPhaseTimings, SupervisorOptions } from './supervisor/shared.js';
@@ -661,6 +662,8 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
   registerBuildLockRoutes(app, ctx);
 
   registerVerifyCommitRoute(app, ctx);
+
+  registerSnapshotRoutes(app, ctx);
 
   app.post('/api/optimize/scan', async (c) => {
     const body = (await readJsonBodyOrEmpty(c)) as {

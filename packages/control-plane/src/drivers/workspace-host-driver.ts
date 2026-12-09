@@ -1340,6 +1340,49 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     return { allPassed: parsed.allPassed, results: parsed.results as VerificationCheckResult[], headSha: parsed.headSha };
   }
 
+  async listConversationSnapshots(): Promise<Array<{ id: string; createdAt: string; sessions: string[] }>> {
+    const hostUrl = await this.getHostUrl();
+    const res = await this.fetchImpl(`${hostUrl}/api/snapshots`, {
+      headers: this.authHeaders(),
+      signal: this.clock.timeoutSignal(15_000),
+    });
+    if (!res.ok) throw new Error(`Listing snapshots failed (HTTP ${res.status})`);
+    const body = (await res.json()) as { snapshots?: unknown };
+    const list = Array.isArray(body.snapshots) ? body.snapshots : [];
+    return list
+      .filter((s): s is { id: string; createdAt?: unknown; sessions?: unknown } => Boolean(s) && typeof (s as { id?: unknown }).id === 'string')
+      .map((s) => ({
+        id: s.id,
+        createdAt: typeof s.createdAt === 'string' ? s.createdAt : '',
+        sessions: Array.isArray(s.sessions) ? s.sessions.filter((x): x is string => typeof x === 'string') : [],
+      }));
+  }
+
+  async restoreConversationSnapshot(
+    snapshotId: string,
+    sessionId: string,
+  ): Promise<{ restoredFiles: string[]; keptAs: string | null }> {
+    const hostUrl = await this.getHostUrl();
+    const res = await this.fetchImpl(`${hostUrl}/api/snapshots/restore`, {
+      method: 'POST',
+      headers: this.authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ snapshotId, sessionId }),
+      signal: this.clock.timeoutSignal(60_000),
+    });
+    const body = (await orDefault(res.json(), null, 'restore snapshot: response is not JSON', { sessionId, status: res.status }, 'debug')) as {
+      error?: unknown;
+      restoredFiles?: unknown;
+      keptAs?: unknown;
+    } | null;
+    if (!res.ok) {
+      throw new Error(typeof body?.error === 'string' && body.error ? body.error : `Restoring the snapshot failed (HTTP ${res.status})`);
+    }
+    return {
+      restoredFiles: Array.isArray(body?.restoredFiles) ? body.restoredFiles.filter((x): x is string => typeof x === 'string') : [],
+      keptAs: typeof body?.keptAs === 'string' ? body.keptAs : null,
+    };
+  }
+
   async pushSessionBranch(session: SessionRecord, token: string, opts?: { sha?: string }): Promise<void> {
     // 1. Ensure control-plane's bare mirror is ready to receive the halley/* branch
     await this.mirror.ensure(session.base_branch, {

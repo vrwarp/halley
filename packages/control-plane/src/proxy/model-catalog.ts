@@ -36,7 +36,8 @@ const CATALOG_TTL_MS = 15 * 60_000;
 const CATALOG_FETCH_TIMEOUT_MS = 8_000;
 const GRACE_WINDOW_MS = 5 * 60_000;
 
-function isBlockedFreeGoModel(id: string): boolean {
+/** Free OpenCode Go models (their terms allow training on what is sent): never used in Halley. */
+export function isBlockedFreeGoModel(id: string): boolean {
   const lower = id.toLowerCase();
   return lower.endsWith('-free') || lower === 'big-pickle';
 }

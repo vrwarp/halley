@@ -1,11 +1,11 @@
 import { AgentRenameSessionRequestSchema, type SessionTitleSource } from '@halley/shared';
-import { deriveInternalHostToken, extractBearerToken, safeEqualToken } from '@halley/shared/auth';
+import { deriveDeveloperToken, deriveInternalHostToken, extractBearerToken, safeEqualToken } from '@halley/shared/auth';
 import { createInternalGitHttpHandler } from '../git-http.js';
 import { z } from 'zod';
 import { changedFilesPatch } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger } from '../log.js';
-import { createLlmProxyHandler } from '../proxy/llm-proxy.js';
+import { createLlmProxyHandler, type DeveloperProxyAccess } from '../proxy/llm-proxy.js';
 import { ScreenshotBusyError, type ScreenshotViewport } from '../screenshot-service.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 
@@ -52,7 +52,20 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const spend = db.getSpendStatus(userId);
     broadcastToSession(sessionId, { type: 'spend_status', ...spend });
   };
+  // With HALLEY_IMPROVEMENTS=full the AI developer calls the same proxies with its own token and cap
+  const improvements = ctx.improvements?.level === 'full' ? ctx.improvements : null;
+  const developerToken = improvements ? deriveDeveloperToken(config.sessionSecret) : '';
+  const developer: DeveloperProxyAccess | undefined = improvements
+    ? {
+        token: developerToken,
+        allowedModels: () => improvements.allowedDeveloperModels(),
+        allowance: (provider) => improvements.orchestrator.allowanceFor(provider),
+        onCapReached: () => improvements.orchestrator.noteCapReached(),
+        recordSpend: (input) => improvements.store.recordSpend({ ...input, purpose: 'developer' }),
+      }
+    : undefined;
   const anthropicProxy = createLlmProxyHandler(config, db, onSpendUpdated, {
+    developer,
     clock,
     fetch: deps.fetch,
     target: 'anthropic',
@@ -60,6 +73,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     modelCatalog: ctx.modelCatalog,
   });
   const opencodeGoProxy = createLlmProxyHandler(config, db, onSpendUpdated, {
+    developer,
     clock,
     fetch: deps.fetch,
     target: 'opencode-go',
@@ -77,7 +91,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const isHostToken =
       safeEqualToken(rawToken, catalogHostToken) ||
       (Boolean(config.workspaceHostSecret) && safeEqualToken(rawToken, config.workspaceHostSecret));
-    if (!isHostToken && !db.resolveSessionByWorkspaceToken(rawToken)) {
+    const isDeveloper = Boolean(developerToken) && safeEqualToken(rawToken, developerToken);
+    if (!isHostToken && !isDeveloper && !db.resolveSessionByWorkspaceToken(rawToken)) {
       return c.json({ error: 'Invalid token' }, 401);
     }
     const force = c.req.query('refresh') === 'true';

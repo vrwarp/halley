@@ -247,6 +247,10 @@ export interface WorkspaceDriver {
   removeSessionBranchBackup?(session: SessionRecord): Promise<void>;
   /** Git housekeeping on the control plane's mirror, serialized against pushes and fetches. */
   runMirrorMaintenance?(): Promise<'ran' | 'skipped'>;
+  /** Conversation snapshots this host keeps (the canary launcher writes them before a new build starts). */
+  listConversationSnapshots?(): Promise<Array<{ id: string; createdAt: string; sessions: string[] }>>;
+  /** Puts one draft's conversation store back from a snapshot. The draft must be stopped. */
+  restoreConversationSnapshot?(snapshotId: string, sessionId: string): Promise<{ restoredFiles: string[]; keptAs: string | null }>;
   /**
    * Runs the site checks on exactly `sha` of the draft's branch, in a throwaway workspace on the
    * normal workspaces host. The commit must already be in the control plane's mirror.

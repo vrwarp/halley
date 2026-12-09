@@ -24,6 +24,7 @@ import type {
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
+import { IMPROVEMENTS_SCHEMA_SQL } from './improvements/schema.js';
 import { ignore } from './log.js';
 import {
   ALLOWED_STATUS_SOURCES,
@@ -816,6 +817,13 @@ const MIGRATIONS: Migration[] = [
         );
         CREATE INDEX IF NOT EXISTS idx_transcript_captures_session ON transcript_captures(session_id, id);
       `);
+    },
+  },
+  {
+    version: 14,
+    name: 'self-improvement: reports, changes, builds, jobs, spend, audit',
+    up: (d) => {
+      d.db.exec(IMPROVEMENTS_SCHEMA_SQL);
     },
   },
 ];
