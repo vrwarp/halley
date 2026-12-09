@@ -13,6 +13,8 @@
  * runs in the background and re-enters `serial` to record its result.
  */
 import {
+  DeveloperJobAttachmentSchema,
+  type DeveloperJobAttachment,
   DeveloperEventSchema,
   type ChangeState,
   type DeveloperEvent,
@@ -21,6 +23,7 @@ import {
   type DeveloperOpenItem,
   type EnabledBranch,
   type ImprovementsLevel,
+  type MoveDrillResult,
   type UserDto,
   type WorkingHours,
 } from '@halley/shared';
@@ -123,12 +126,18 @@ export interface OrchestratorDeps {
   /** Models for a job, resolved from the configuration and the active model settings. */
   models: () => DeveloperJobModels;
   /**
-   * Hook for the move drill (a draft moved to the improved version and back on every new build).
-   * NOT BUILT HERE: draft moves belong to another part; until that part passes a function in,
-   * no drill runs.
+   * Whether the improved version runs `buildId` yet: `running` (its supervisor is healthy),
+   * `failed` (the launcher gave up on the build and returned to an earlier one) or `pending`.
+   * Absent (no canary to watch, as in unit tests): a build counts as running when it is reported.
    */
-  moveDrill?: (buildId: string) => Promise<void>;
+  canaryBuildState?: (buildId: string) => Promise<'running' | 'failed' | 'pending'>;
+  /** The move drill: a scratch draft moved to the improved version and back, on every new build. */
+  moveDrill?: (buildId: string) => Promise<MoveDrillResult>;
 }
+
+/** How long the improved version has to take a new build before it is assumed to have. */
+export const CANARY_ADOPTION_TIMEOUT_MS = 3 * 60_000;
+export const CANARY_ADOPTION_POLL_MS = 500;
 
 export class ImprovementsOrchestrator {
   private chain: Promise<unknown> = Promise.resolve();
@@ -276,13 +285,12 @@ export class ImprovementsOrchestrator {
       if (!c.branch || !c.head_sha || c.disabled_at) continue;
       const outstanding = OUTSTANDING_CHANGE_STATES.includes(c.state) || (c.state === 'released' && !c.in_deployed);
       if (!outstanding) continue;
-      if (c.state === 'building' && c.slow_lane) {
-        // Slow lane: not in anyone's build until its own checks passed
-        const checks = parseJson<ChecksOutcome | null>(c.checks_json, null);
-        if (!checks?.passed || checks.headSha !== c.head_sha) continue;
-      }
+      // Slow lane: only a commit whose checks and review passed is in anyone's build. A newer
+      // commit that is still being checked waits; the build keeps the last checked one.
+      const sha = c.slow_lane ? c.verified_sha : c.head_sha;
+      if (!sha) continue;
       const report = this.store.getReport(c.report_id);
-      out.push({ changeId: c.id, branch: c.branch, ...(report ? { reportNumber: report.number } : {}) });
+      out.push({ changeId: c.id, branch: c.branch, sha, ...(report ? { reportNumber: report.number } : {}) });
     }
     return out;
   }
@@ -317,13 +325,23 @@ export class ImprovementsOrchestrator {
     const change = job.type === 'triage' ? null : this.store.ensureChange(report.id);
     if ((job.type === 'repair' || job.type === 'checks') && !change?.branch) return null;
     const attachments = parseJson<Array<{ kind: string; label: string; ref: string }>>(report.attachments_json, []);
-    const capture = attachments.find((a) => a.kind === 'screen_capture');
     const thread = this.store.listMessages(report.id).map((m) => ({ author: m.author, kind: m.kind, body: m.body, createdAt: m.created_at }));
-    if (capture) {
+    // Screen captures go to the developer that changes the code (it fetches them with its token
+    // and shows them to its model); triage and the checks do not need them
+    const captures: DeveloperJobAttachment[] = [];
+    if (job.type === 'work' || job.type === 'repair') {
+      for (const a of attachments) {
+        const upload = a.kind === 'screen_capture' ? this.store.getUpload(a.ref) : null;
+        const mime = DeveloperJobAttachmentSchema.shape.mimeType.safeParse(upload?.mime);
+        if (upload && upload.report_id === report.id && mime.success && captures.length < 4) {
+          captures.push({ id: upload.id, kind: 'screen_capture', mimeType: mime.data });
+        }
+      }
+    } else if (attachments.some((a) => a.kind === 'screen_capture')) {
       thread.unshift({
         author: 'system',
         kind: 'status',
-        body: `The reporter attached a screen capture. It is kept on this Halley and is not part of this job (local reference: improvements/uploads/${capture.ref}).`,
+        body: 'The reporter attached a screen capture. The developer will see it when it works on the report.',
         createdAt: report.created_at,
       });
     }
@@ -331,6 +349,7 @@ export class ImprovementsOrchestrator {
       ...base,
       report: { id: report.id, number: report.number, kind: report.kind, title: report.title, body: report.body },
       thread,
+      ...(captures.length > 0 ? { attachments: captures } : {}),
       models: this.deps.models(),
       ...(change ? { change: { id: change.id, ...(change.branch ? { branch: change.branch } : {}), ...(change.head_sha ? { headSha: change.head_sha } : {}) } } : {}),
       ...(job.type === 'triage' ? { openItems: this.openItems(report.id) } : {}),
@@ -831,6 +850,12 @@ export class ImprovementsOrchestrator {
       return;
     }
     if (!checksNow || !reviewNow) return;
+    if (change.slow_lane && change.verified_sha !== change.head_sha) {
+      // Slow lane: this commit passed both, so now (and only now) it may be built and go live
+      this.store.updateChange(change.id, { verified_sha: change.head_sha });
+      this.queueRebuild('slow-lane change checked');
+      return;
+    }
     if (!change.live_at || change.state === 'building') return;
     this.store.updateChange(change.id, { state: 'ready' });
     this.store.updateReport(report.id, { status: 'ready' });
@@ -885,12 +910,46 @@ export class ImprovementsOrchestrator {
   private async onBuildLive(job: JobRecord, event: Extract<DeveloperEvent, { type: 'build_live' }>): Promise<void> {
     this.store.recordCurrentBuild(event.buildId, event.commit, event.changes);
     this.store.setFrozen(null);
+    const probe = this.deps.canaryBuildState;
+    if (!probe) {
+      await this.onBuildAdopted(job, event, false);
+      return;
+    }
+    // The developer handed the build over; it is live once the improved version runs it. The
+    // launcher needs a moment to switch, and returns to the last good build if the new one fails.
+    this.background('improved version takes the build', async () => {
+      const deadline = this.deps.clock.now() + CANARY_ADOPTION_TIMEOUT_MS;
+      let outcome: 'running' | 'failed' | 'pending' = 'pending';
+      for (;;) {
+        outcome = await probe(event.buildId).catch((err) => {
+          ignore(err, 'improvements: reading the state of the improved version failed', { buildId: event.buildId });
+          return 'pending' as const;
+        });
+        if (outcome !== 'pending' || this.deps.clock.now() >= deadline) break;
+        await this.deps.clock.sleep(CANARY_ADOPTION_POLL_MS);
+      }
+      await this.serial(async () => {
+        if (outcome === 'failed') await this.onBuildRejected(job, event);
+        else {
+          if (outcome === 'pending') {
+            logger.warn('improvements: the improved version did not report the new build in time; assuming it runs', { buildId: event.buildId });
+          }
+          await this.onBuildAdopted(job, event, outcome === 'running');
+        }
+        await this.pumpInner();
+      });
+    });
+  }
+
+  /** The improved version runs the build: its changes are live, the drill and the checks start. */
+  private async onBuildAdopted(job: JobRecord, event: Extract<DeveloperEvent, { type: 'build_live' }>, drill: boolean): Promise<void> {
+    const wentLive: ChangeRecord[] = [];
     for (const id of event.changes) {
       const change = this.store.getChange(id);
       const report = change ? this.store.getReport(change.report_id) : null;
       if (!change || !report || change.state !== 'building') continue;
       const first = !change.live_at;
-      this.store.updateChange(change.id, { state: 'live', ...(first ? { live_at: this.store.nowIso() } : {}) });
+      wentLive.push(this.store.updateChange(change.id, { state: 'live', ...(first ? { live_at: this.store.nowIso() } : {}) }));
       this.store.updateReport(report.id, { status: 'live', progress_text: null });
       if (first) {
         this.system(report.id, TEXT.live);
@@ -899,25 +958,57 @@ export class ImprovementsOrchestrator {
       }
       this.background('pr text', () => this.deps.prs.refresh(change.id));
     }
-    if (this.deps.moveDrill) {
-      const drill = this.deps.moveDrill;
-      this.background('move drill', () => drill(event.buildId));
+    if (this.deps.moveDrill && drill) {
+      const run = this.deps.moveDrill;
+      this.background('move drill', async () => {
+        const result = await run(event.buildId);
+        const failed = result.steps.find((s) => !s.ok);
+        if (!result.ok) logger.error('improvements: the move drill did not pass', { buildId: event.buildId, steps: result.steps });
+        this.store.addAudit({
+          action: result.ok ? 'drill.passed' : 'drill.failed',
+          summary: result.ok
+            ? `A test draft was moved to the improved version and back on build ${event.buildId}.`
+            : `Moving a test draft to the improved version and back did not work on build ${event.buildId} (step "${failed?.name ?? 'drill'}").`,
+          detail: { buildId: event.buildId, steps: result.steps },
+        });
+      });
     }
+    // Slow lane: checks and review passed before the build; going live completes the change
+    for (const change of wentLive) if (change.slow_lane) await this.evaluate(change.id);
     // Background checks for the change this job was about
     if (job.type !== 'work' && job.type !== 'repair') return;
     const own = job.change_id ? this.store.getChange(job.change_id) : job.report_id ? this.store.getChangeByReport(job.report_id) : null;
-    if (!own || !event.changes.includes(own.id)) return;
-    if (own.slow_lane) {
-      // Slow lane: its checks ran before the build and the reviewer started when the change was built
-      await this.evaluate(own.id);
-      return;
-    }
+    if (!own || !event.changes.includes(own.id) || own.slow_lane) return;
     if (own.state === 'live') {
       this.store.updateChange(own.id, { state: 'checking' });
       this.store.updateReport(own.report_id, { status: 'checking' });
     }
     this.enqueue({ type: 'checks', reportId: own.report_id, changeId: own.id });
     this.review(own.id);
+  }
+
+  /**
+   * The launcher gave up on the build (its supervisor did not become healthy, or kept exiting)
+   * and the improved version is back on an earlier build. Nothing of this build went live; the
+   * change the job was about is the likely cause and goes back to the developer.
+   */
+  private async onBuildRejected(job: JobRecord, event: Extract<DeveloperEvent, { type: 'build_live' }>): Promise<void> {
+    this.store.setBuildStatus(event.buildId, 'rolled_back');
+    this.store.addAudit({
+      action: 'canary.build_rejected',
+      summary: `The improved version did not keep running with build ${event.buildId} and went back to the build before it.`,
+      reportId: job.report_id,
+      detail: { buildId: event.buildId, changes: event.changes },
+    });
+    if (job.type !== 'work' && job.type !== 'repair') return;
+    const own = job.change_id ? this.store.getChange(job.change_id) : job.report_id ? this.store.getChangeByReport(job.report_id) : null;
+    if (!own || !event.changes.includes(own.id) || !OUTSTANDING_CHANGE_STATES.includes(own.state)) return;
+    await this.requestRepair(
+      own,
+      'checks',
+      'With this change in place the workspaces supervisor of the improved version did not stay up: it passed the trial run, but once it was put in place it did not become healthy or kept exiting, so the improved version went back to the build before it. Look at what the change does when the supervisor starts.',
+      'The improved version did not keep running with it.',
+    );
   }
 
   private onBuildFrozen(report: ReportRecord | null, reason: string): void {

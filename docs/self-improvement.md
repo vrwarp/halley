@@ -310,6 +310,11 @@ comes from the canary and is advisory, because the publish itself checks on norm
   so `id`, `start_url`, `scope` and icon addresses are under `/next/`.
 - No build, an unreadable `current.json`, or a level other than `full`: every `/next` address
   redirects to the same address under `/`.
+- The bundle follows what the improved version runs. `canary-state.json` is read the same way:
+  when the launcher has marked the build of `current.json` as failed, the bundle of the build it
+  is running instead is served (found through that build's `halley-build.json`), and none at all
+  when it is back on `image`. Otherwise a rejected build would leave people with its user
+  interface in front of the supervisor of the build before it.
 - `/next` is not in the preview proxy's reserved paths on purpose: a previewed site may have its
   own `/next/` pages. Requests whose Referer is a preview go to the preview as before; in the
   Service Worker the preview rewrite runs before the `/next/assets/` cache.
@@ -364,9 +369,22 @@ entry, level `full` only) prepares the code mirror, starts the local developer w
   - `change_built`: the change is stored and the pull request published (below). With
     `blocked` the change gets the state `blocked`, the report `needs_maintainer`, and the pull
     request is still opened for the maintainer.
-  - `build_live`: changes in the build go `live`; the first time, the thread says so, the people
-    who asked are invited and emailed "ready to try" (no link). The change the job was about
-    then gets a `checks` job and the reviewer.
+  - `build_live` means the developer handed a build over, not yet that anyone runs it. The
+    control plane then watches `canary-state.json` (`CanaryControl.buildState`, every 500 ms,
+    for at most three minutes):
+    - *taken*: the launcher runs the build and has declared it the last good one (healthy for
+      the settle period). Only now do the changes in the build go `live`; the first time, the
+      thread says so, the people who asked are invited and emailed "ready to try" (no link).
+      The change the job was about then gets a `checks` job and the reviewer, and the move drill
+      runs (`runMoveDrill`: a scratch draft moved to the improved version and back); its result
+      is an audit row `drill.passed` or `drill.failed` and an error in the log, nothing more.
+    - *refused*: the launcher marked the build failed and returned to an earlier one. Nothing
+      goes live, nobody is invited, the build row becomes `rolled_back`, the audit log gets
+      `canary.build_rejected`, and the change the job was about gets a `repair` (reason
+      `checks`) saying that the supervisor did not stay up with it. Two repairs that end this
+      way take the change off like any other.
+    - no answer in three minutes: logged, and treated as taken (without the drill).
+    With no canary to watch (a custom driver, as in unit tests) a reported build counts as taken.
   - `build_frozen`: recorded once, the admins are emailed once, the report waits. At start-up
     after production was updated a rebuild is queued, and the next `build_live` clears it.
   - `checks_result` and the reviewer's verdict are weighed for the change's current commit:
@@ -377,12 +395,14 @@ entry, level `full` only) prepares the code mirror, starts the local developer w
   - `job_failed`: with `conflict`, the newest of the clashing changes gets a `repair`
     (`reason: conflict`); otherwise the job is sent once more, then given up on
     (`needs_maintainer` for triage and work; a change whose repair cannot be made is taken off).
-  - Slow lane (`slowLane: true`): the developer runs the full checks before the build, so the
-    change is only listed in `enabledBranches` once its own checks passed, and the reviewer
-    starts at `change_built`. The developer builds right after its checks, so the reviewer's
-    verdict may arrive after the change is live; a "not ok" then asks for a repair like any
-    other. (The plan has the reviewer finish before a slow-lane change goes live; the job
-    protocol has no point at which the control plane could hold the build.)
+  - Slow lane (`slowLane: true`): nothing of the change is live before both its checks and the
+    reviewer passed. The developer's `work` or `repair` job runs the full checks and ends
+    without a build; the reviewer starts at `change_built`. When both passed for the change's
+    current commit, that commit is stored as `improvement_changes.verified_sha` and a `rebuild`
+    is queued; `enabledBranches` lists a slow-lane change only with its `verified_sha`, as
+    `sha`, and the developer merges exactly that commit. A later commit of the same change
+    (a repair) that is still being checked therefore does not replace the checked one in a
+    build. Either one failing asks for a repair, as in the fast lane, and nothing was built.
 - **Restart recovery** (`recover`, every tick). A job the developer twice says it is not running
   was lost: it is sent again, and given up on after the second loss. The events of a job whose
   hand-over answer was lost are accepted.
@@ -436,9 +456,10 @@ entry, level `full` only) prepares the code mirror, starts the local developer w
   so a second publish updates the same one). The text is rewritten when checks, the reviewer or
   the live state change, and scanned again each time. Template, in this order: existing tests
   modified or deleted; the problem; what changed; files; test evidence; the reviewer's
-  concerns; whether it is live on the improved version. The developer has no step that runs the
-  new test against the code without the change, so "fails without, passes with" is only shown
-  when a check step is named that way; otherwise the text says it was not recorded.
+  concerns; whether it is live on the improved version. "Fails without, passes with" comes from
+  the two evidence steps of the developer's checks (see "Test evidence" under "Developer"); when
+  a change adds no test, or the install has no `testFiles` command, the text says it was not
+  recorded.
   - `offerUpstream` (admins, `HALLEY_CODE_UPSTREAM_REPO`): one change, scanned again, opened as
     a pull request on the main repository from `owner:branch`.
   - `syncFork` (hourly, only with an upstream and GitHub): GitHub's `merge-upstream` on the
@@ -463,7 +484,11 @@ entry, level `full` only) prepares the code mirror, starts the local developer w
   to a report after a day, rows of old builds and finished jobs after 30 days, expired answer
   links, and `git gc --auto` on the code mirror.
 - **Screen captures** are stored once on this Halley and shown to those who may see the report.
-  They are not sent to the developer; its job only says that one exists.
+  A `work` or `repair` job names up to four of them in `attachments`; the developer fetches each
+  with its token from `GET /internal/developer/attachments/:id` (only uploads attached to a
+  report are served, at most 5 MB) and shows them to its model with the request. A model that
+  does not take images gets a line saying a capture exists. Triage and checks get that line only.
+  The capture never goes into the repository or the pull request.
 
 ### Developer (`packages/developer`)
 
@@ -500,8 +525,20 @@ Details of the implementation:
 - **Order.** The fix branch is pushed and `change_built` is sent as soon as the agent's commit
   passes the instant rules, before the combined build, so the maintainer's PR does not wait for
   a build. A blocked change is pushed and reported (`change_built.blocked`) and nothing more
-  happens. In the slow lane the checks run and `checks_result` is sent before the build; a
-  failed check ends the job without a build.
+  happens. In the slow lane the checks run, `checks_result` is sent and the job ends without a
+  build either way: the control plane asks for the build with a `rebuild` once the reviewer has
+  passed the change too.
+- **Pinned commits.** An entry of `enabledBranches` with `sha` is merged at that commit, not at
+  the branch head; a commit that is not in the code repository fails the build.
+- **Test evidence** (`evidence.ts`). After the ordinary checks, a job that ran them (`checks`,
+  and `work`/`repair` in the slow lane) looks at the test files the change adds or modifies. If
+  there are any and a `testFiles` command exists, it runs them twice: in a throwaway worktree of
+  the change with every non-test file put back to the base branch (step
+  `new tests fail without the change`, which is "ok" when the run fails), and on the change
+  itself (step `new tests pass with the change`). Only the second decides `passed`; the first is
+  advisory, since a test that also passes without the change is weak evidence but not a broken
+  change, and the pull request says "NOT as expected" for it. Both names are constants of
+  `@halley/developer` and the pull request template finds them by name.
 - **Branch name.** `<slug>` is the report kind (`halley-fix/12-bug`), never text from the report,
   so nothing a member wrote ends up in a branch name. The commit message is
   `<subject> (Report N)` with a `Report N` body line.
@@ -527,9 +564,21 @@ Details of the implementation:
   the developer cannot prove the canary would match the control plane.
 - **Commands.** Install is `pnpm install --offline --frozen-lockfile`; then `pnpm build`,
   `pnpm typecheck`, `pnpm test`, and `pnpm test:e2e` only when `HALLEY_DEVELOPER_RUN_E2E=1`
-  (one retry). They run with a short allowlisted environment (`PATH`, `HOME`, locale, proxy
+  (one retry). `testFiles` (default `pnpm exec vitest run`, the test files appended) is the
+  evidence run. They run with a short allowlisted environment (`PATH`, `HOME`, locale, proxy
   settings, `CI=1`), never with the developer token. `HALLEY_DEVELOPER_COMMANDS_FILE` may name a
   JSON file that replaces any of them (used by the tests and by unusual installs).
+- **Package store.** An offline install only works against the store that holds the packages.
+  A worktree under `DATA_DIR` is usually on another filesystem than the checkout the service
+  was installed from, and pnpm then picks a new, empty store on that filesystem, so every
+  install failed with `ERR_PNPM_NO_OFFLINE_TARBALL`. The service therefore resolves the store
+  once at start-up (`HALLEY_DEVELOPER_PNPM_STORE`; else, unless the environment already sets
+  `npm_config_store_dir`, what `pnpm store path` answers from the service's own directory,
+  which is the store its packages were installed from) and passes it to every command as
+  `npm_config_store_dir`.
+- **Lifetime.** Started by the control plane (`HALLEY_EXIT_WITH_PARENT=1`), the service exits
+  when its parent does, and the control plane waits for it when it shuts down, so no developer
+  process is left behind.
 - **Agent.** One durable Pi conversation per report at
   `DATA_DIR/conversations/<reportId>/pi.sqlite`, so a repair continues the earlier work. Tools:
   read, write, edit, bash, list_files, grep, all confined to the fix worktree. A guard refuses
@@ -560,6 +609,8 @@ Environment of the developer service:
 | `HALLEY_DEPLOYED_COMMIT` | `HALLEY_BUILD_SHA` | Fallback when a job carries no `deployedCommit` |
 | `HALLEY_DEVELOPER_RUN_E2E` | off | `1` adds the end-to-end suite to the checks |
 | `HALLEY_DEVELOPER_COMMANDS_FILE` | none | JSON file overriding install, build and check commands |
+| `HALLEY_DEVELOPER_PNPM_STORE` | found at start-up | pnpm store the offline installs use |
+| `HALLEY_EXIT_WITH_PARENT` | off | `1`: exit when the parent process is gone (set by the control plane for its local developer) |
 
 ### Canary launcher (`packages/workspace-runner/src/canary-launcher.ts`)
 
@@ -618,6 +669,9 @@ on:
 - `POST /internal/developer/events`
 - `/git/code.git` (fetch and push of `halley-fix/*` and `halley-build/*`)
 - `/internal/llm/anthropic`, `/internal/llm/opencode-go` and `GET /internal/llm/catalog`
+- `GET /internal/developer/attachments/:id` (`DEVELOPER_ATTACHMENTS_PATH`): the bytes of a
+  screen capture named in a job, with its `content-type`; `404` for anything that is not an
+  upload attached to a report
 
 Model calls carry `x-halley-purpose: developer`, `x-halley-report-id: <report id>` when the
 job has a report, and `x-halley-job-id: <job id>`, so spend can be recorded per report.
@@ -633,9 +687,13 @@ Control plane to developer:
   - `report` `{ id, number, kind, title, body }` (all types except `rebuild`)
   - `thread` `[{ author, kind, body, createdAt? }]`
   - `change` `{ id, branch?, headSha? }` (for `work`, `repair`, `checks`)
-  - `enabledBranches` `[{ changeId, branch, reportNumber? }]`: every enabled outstanding
-    change to merge into the combined build, in merge order. For `work` and `repair` the
-    developer adds the job's own change if it is missing.
+  - `enabledBranches` `[{ changeId, branch, sha?, reportNumber? }]`: every enabled outstanding
+    change to merge into the combined build, in merge order. `sha` pins the commit to merge
+    (always sent by the control plane; without it the branch head is merged). For `work` and
+    `repair` in the fast lane the developer adds the job's own change if it is missing; a
+    slow-lane job builds nothing.
+  - `attachments` `[{ id, kind: 'screen_capture', mimeType }]` (at most four; `work` and
+    `repair` only), fetched from `DEVELOPER_ATTACHMENTS_PATH/<id>`
   - `deployedCommit`, `models` `{ triage, developer, review?, thinkingLevel? }`
   - `openItems` `[{ id, number, title, summary, state }]`: for triage, to spot duplicates
   - `repair` `{ reason: checks | reviewer | maintainer | conflict, detail }` (for `repair`)
@@ -650,8 +708,11 @@ retried in order; any other `4xx` drops the event.
 - `progress` `{ jobId, message }`
 - `change_built` `{ jobId, branch, headSha, summary, problem?, files: [{ path, status,
   oldPath? }], slowLane, changedTests?, blocked?: { rule, paths } }`
-- `build_live` `{ jobId, buildId, commit, changes }` or `build_frozen` `{ jobId, reason }`
-- `checks_result` `{ jobId, passed, steps: [{ name, ok, detail }] }`
+- `build_live` `{ jobId, buildId, commit, changes }` or `build_frozen` `{ jobId, reason }`.
+  `build_live` says the build was handed over (`current.json` names it); whether the improved
+  version keeps it is the launcher's verdict, which the control plane reads itself
+- `checks_result` `{ jobId, passed, steps: [{ name, ok, detail }] }`; the steps may include the
+  two evidence steps
 - `job_failed` `{ jobId, message, cancelled?, conflict?: { reports } }`
 - `job_done` `{ jobId, jobType }`: always the last event of a job that did not fail, so the
   control plane knows when to send the next one
@@ -690,6 +751,9 @@ Editors and admins:
 - `GET /audit`
 - `POST /changes/:id/on`, `POST /changes/:id/rework` `{ note }`, `POST /pause`
   `{ developerPaused?, pausedUntil? }`, `GET /spend?month=YYYY-MM`, `GET /review` (*full*)
+- `POST /review/refresh` (*full*): runs the pull request reconcile pass now instead of waiting
+  up to five minutes (a merged pull request makes its change `released`) and answers with the
+  same body as `GET /review`
 
 Admins (*full*):
 
@@ -700,8 +764,8 @@ Admins (*full*):
 Not under `/api/improvements`:
 
 - Drafts: `POST /api/sessions/:id/move` `{ to }`, `POST /api/sessions/:id/continue-on-normal`
-- The developer (developer token, *full*): `POST /internal/developer/events`, `/git/code.git`
-  (built; see "Draft moves")
+- The developer (developer token, *full*): `POST /internal/developer/events`,
+  `GET /internal/developer/attachments/:id`, `/git/code.git`
 
 ### Web UI (`packages/web/src/improvements/`)
 
@@ -1029,11 +1093,30 @@ Not built:
 - Publish does not use `verifyCommitOnNormal` yet: a draft is still checked in its own workspace.
 - The move drill (a draft moved to the improved version and back on every new build).
   `OrchestratorDeps.moveDrill` is the hook; nothing passes a function in, so no drill runs.
+start, the general hardening listed under "Control plane", `/next/`, draft moves, the publish
+hand-off, the developer service, the canary launcher, and the control-plane side described
+under "Improvements module" (tables, queue, `/api/improvements`, the code mirror, the
+developer's model access, reviewer, privacy scan, pull requests, emails, snapshots, clean-up,
+the move drill, screen captures for the developer, the slow-lane hold, test evidence).
+
+Proven end to end with real processes (`tests/self-improvement.e2e.test.ts`, and
+`tests/self-improvement-slow.e2e.test.ts` with `HALLEY_E2E_SLOW=1`; the model, GitHub and mail
+are scripted, everything else is the real control plane, developer, launcher and two
+supervisors working on a copy of this repository): a report with a screen capture becoming a
+live change with its pull request; the invitation and the switch of sides; drafts on both
+sides, a move there and back, `continue-on-normal` with the canary stopped; publishing an
+improved draft through a check on normal; checks, evidence and reviewer making a change
+`ready`; a blocked change; a change switched off and on; a merged pull request; the slow-lane
+hold; a build the launcher refuses, and its repair; two failed repairs taking a change off.
+
+Not built:
+
+- Any user interface in `packages/web` for reports, changes, the review page, the switch of
+  sides, moving a draft or `continue-on-normal`. The end-to-end tests drive the HTTP API; the
+  browser is only used to look at `/` and `/next/`. In particular nothing opens
+  `<public URL>/?improvementAnswer=<token>`, the address the question email links to.
 - Reserving a share of the OpenCode Go subscription's rolling windows. The share is a fraction
   of the developer's daily cap instead (see "Model proxy").
-- Holding a slow-lane change back until the reviewer has answered (see "Slow lane").
-- A recorded "fails without the change, passes with it" test run for the pull request.
-- Handing a screen capture to the developer. It is kept for people to look at.
 - Sending a `site_content` report on to the draft's assistant. The report detail carries
   `siteAgentSuggestion` for the web app to offer; nothing is sent by itself.
 - Repairing a fork that has diverged from the main repository (logged only).
@@ -1047,6 +1130,17 @@ Not built:
   normal side.
 - Nothing calls the move drill yet (the orchestrator is to call `runMoveDrill` after a build
   goes live).
+- Acting on a failed move drill. It is logged and audited; the build stays.
+- Telling a bad change from a bad neighbour when the launcher refuses a build. The change the
+  job was about is sent back for repair; if the cause is another change in the same build, the
+  repair will not help and the change is taken off after two tries.
+- A `rebuild` whose build the launcher refuses has no change to blame: the audit log says so and
+  the improved version stays on the earlier build until the next build.
+
+Not proven end to end (unit and integration tests only): the question and answer link, a
+duplicate report, a privacy finding, a merge conflict between two changes, the frozen state
+after a production update, `offerUpstream` and `syncFork`, restoring a snapshot, the developer
+running in its own container against a remote control plane, and real GitHub.
 
 Built for moves and publish, with these limits:
 
@@ -1066,8 +1160,7 @@ Known gaps in what is built:
 
 - If the level is lowered from `full` while drafts still have the side `improved`, those drafts
   are handled by the single (normal) driver. `POST /canary/everyone-normal` sets every person's
-  side to `normal` (new drafts then start there); it does not move existing drafts, which needs
-  the draft moves that are not built yet.
+  side to `normal` (new drafts then start there); it does not move existing drafts.
 - Snapshots need the routing driver (two hosts). With a custom driver (tests) the list is empty
   and a restore is refused.
 

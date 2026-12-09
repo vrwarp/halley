@@ -94,6 +94,7 @@ export async function verifyCommitInThrowawayWorkspace(
       logger.info('supervisor: verified commit in throwaway workspace', {
         branch: req.branch,
         sha: req.sha,
+        workspaceDir,
         allPassed: result.allPassed,
         ms: Date.now() - t0,
       });

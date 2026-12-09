@@ -74,8 +74,44 @@ export interface TurnRequest extends Attribution {
   model: string;
   thinkingLevel?: ThinkingLevel;
   message: string;
+  /** Screen captures of the report. Shown to the model when it can look at images. */
+  images?: TurnImage[];
   signal?: AbortSignal;
   onActivity?: (what: string) => void;
+}
+
+export interface TurnImage {
+  /** Base64. */
+  data: string;
+  mimeType: string;
+}
+
+/**
+ * What goes into the turn besides the message: the images themselves for a model that takes
+ * images, otherwise a line saying that there was a screen capture it cannot see. Pure.
+ */
+export function turnContent(
+  message: string,
+  images: readonly TurnImage[],
+  modelTakesImages: boolean,
+): Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> {
+  if (images.length === 0) return [{ type: 'text', text: message }];
+  if (!modelTakesImages) {
+    return [
+      {
+        type: 'text',
+        text: `${message}\n\n(The reporter attached a screen capture. The model you run on cannot look at images, so work from the description.)`,
+      },
+    ];
+  }
+  const note =
+    images.length === 1
+      ? 'The screen capture the reporter attached follows. Look at it before you start.'
+      : `The ${images.length} screen captures the reporter attached follow. Look at them before you start.`;
+  return [
+    { type: 'text', text: `${message}\n\n${note}` },
+    ...images.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType })),
+  ];
 }
 
 export interface TurnResult {
@@ -428,7 +464,11 @@ export class DeveloperAgent {
         {
           type: 'input',
           requestId: `${req.jobId}-${Date.now()}`,
-          content: [{ type: 'text', text: req.message }],
+          content: turnContent(
+            req.message,
+            req.images ?? [],
+            ((this.models.getModel(provider, modelId) as { input?: unknown } | undefined)?.input as string[] | undefined)?.includes('image') ?? false,
+          ) as never,
         },
         BACKGROUND_CONTEXT,
       );

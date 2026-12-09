@@ -70,6 +70,14 @@ export const FIXTURE_FILES: Record<string, string> = {
     "console.log('1 test passed');",
     '',
   ].join('\n'),
+  // Runs the named test files (the evidence run): each is a module that exits non-zero when it fails
+  'scripts/test-files.mjs': [
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    'for (const f of process.argv.slice(2)) await import(pathToFileURL(path.resolve(f)).href);',
+    "console.log('test files passed');",
+    '',
+  ].join('\n'),
   'packages/shared/src/protocol.ts': `export const WORKSPACE_HOST_PROTOCOL_VERSION = ${FIXTURE_PROTOCOL};\n`,
   'packages/workspace-runner/src/runner-protocol.ts': 'export const RUNNER_PROTOCOL_VERSION = 2;\n',
   'packages/workspace-runner/src/greeting.js': "export const greeting = 'helo';\n",
@@ -97,6 +105,7 @@ export const FIXTURE_COMMANDS: ProjectCommands = {
   typecheck: { cmd: ['node', '-e', ''] },
   test: { cmd: ['node', 'scripts/test.mjs'] },
   e2e: { cmd: ['node', '-e', ''] },
+  testFiles: { cmd: ['node', 'scripts/test-files.mjs'] },
   improvedBuildEnv: { HALLEY_WEB_BASE: '/next/' },
   smoke: { entry: 'packages/workspace-runner/dist/supervisor.js', timeoutMs: 15_000 },
 };

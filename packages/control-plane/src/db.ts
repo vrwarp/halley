@@ -871,6 +871,15 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 16,
+    name: 'self-improvement: last checked commit of a slow-lane change',
+    up: (d) => {
+      if (!d.tableColumns('improvement_changes').has('verified_sha')) {
+        d.db.exec('ALTER TABLE improvement_changes ADD COLUMN verified_sha TEXT');
+      }
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

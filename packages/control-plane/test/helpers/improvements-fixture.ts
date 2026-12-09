@@ -2,7 +2,8 @@
  * Fakes for the self-improvement tests: a developer that records the jobs it is given and lets
  * the test send its events, a pull-request service that records calls, and silent emails.
  */
-import type { DeveloperEvent, DeveloperHealth, DeveloperJobRequestInput } from '@halley/shared';
+import type {
+  MoveDrillResult, DeveloperEvent, DeveloperHealth, DeveloperJobRequestInput } from '@halley/shared';
 import type { HalleyConfig } from '../../src/config.js';
 import type { ControlPlaneDb } from '../../src/db.js';
 import type { CodeHost, CodePr, CodePrReview, CodePrState } from '../../src/improvements/code-github.js';
@@ -208,7 +209,16 @@ export interface Harness {
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-export function makeHarness(opts: { level?: 'reports' | 'full'; reviewer?: ModelCaller; config?: Partial<HalleyConfig> } = {}): Harness {
+export function makeHarness(
+  opts: {
+    level?: 'reports' | 'full';
+    reviewer?: ModelCaller;
+    config?: Partial<HalleyConfig>;
+    /** What the canary launcher made of a build; without it a handed-over build counts as live at once. */
+    canaryBuildState?: (buildId: string) => Promise<'running' | 'failed' | 'pending'>;
+    moveDrill?: (buildId: string) => Promise<MoveDrillResult>;
+  } = {},
+): Harness {
   const clock = new FakeClock();
   const { db, dir } = makeTestDb(clock);
   let n = 0;
@@ -234,6 +244,8 @@ export function makeHarness(opts: { level?: 'reports' | 'full'; reviewer?: Model
       mirror: { ensure: async () => 'ok', diff: async () => 'diff --git a/x b/x\n+++ b/x\n+const a = 1;\n' },
       reviewer,
       models: () => ({ triage: 'claude-triage', developer: 'opencode-go/glm-5.3', review: 'claude-review' }),
+      canaryBuildState: opts.canaryBuildState,
+      moveDrill: opts.moveDrill,
     });
   let orchestrator = make();
   const h: Harness = {

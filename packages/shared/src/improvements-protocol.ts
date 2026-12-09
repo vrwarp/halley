@@ -19,6 +19,14 @@ export const DEVELOPER_JOB_ID_HEADER = 'x-halley-job-id';
 export const DEVELOPER_EVENTS_PATH = '/internal/developer/events';
 /** Path of the code repository on the control plane (smart HTTP git). */
 export const DEVELOPER_CODE_GIT_PATH = '/git/code.git';
+/**
+ * `GET <this>/<attachment id>` on the control plane, with the developer token: the bytes of a
+ * screen capture a job names (`DeveloperJobRequest.attachments`). Only the developer agent's
+ * model sees it; it is never written into the repository.
+ */
+export const DEVELOPER_ATTACHMENTS_PATH = '/internal/developer/attachments';
+/** A screen capture larger than this is not handed to the model. */
+export const DEVELOPER_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 
 /** Branch prefixes the developer may push. */
 export const FIX_BRANCH_PREFIX = 'halley-fix/';
@@ -49,6 +57,14 @@ export const DeveloperJobReportSchema = z.object({
 });
 export type DeveloperJobReport = z.infer<typeof DeveloperJobReportSchema>;
 
+/** Something a report carries that the developer may fetch (see `DEVELOPER_ATTACHMENTS_PATH`). */
+export const DeveloperJobAttachmentSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
+  kind: z.literal('screen_capture'),
+  mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+});
+export type DeveloperJobAttachment = z.infer<typeof DeveloperJobAttachmentSchema>;
+
 export const DeveloperJobThreadMessageSchema = z.object({
   /** `user:<email>`, `developer` or `system`. */
   author: z.string(),
@@ -71,6 +87,12 @@ export const EnabledBranchSchema = z.object({
   changeId: z.string().min(1),
   branch: z.string().min(1),
   reportNumber: z.number().int().positive().optional(),
+  /**
+   * The commit of `branch` to merge. The control plane always names it: for a slow-lane change
+   * it is the last commit whose checks and review passed, which may be older than the branch.
+   * Absent (older control plane): the head of the branch.
+   */
+  sha: z.string().regex(/^[0-9a-f]{40}$/i).optional(),
 });
 export type EnabledBranch = z.infer<typeof EnabledBranchSchema>;
 
@@ -102,6 +124,8 @@ export const DeveloperJobRequestSchema = z.object({
   /** Required for every type except `rebuild`. */
   report: DeveloperJobReportSchema.nullable().optional(),
   thread: z.array(DeveloperJobThreadMessageSchema).default([]),
+  /** `work` and `repair`: screen captures of the report, for the agent to look at. */
+  attachments: z.array(DeveloperJobAttachmentSchema).max(4).default([]),
   change: DeveloperJobChangeSchema.nullable().optional(),
   enabledBranches: z.array(EnabledBranchSchema).default([]),
   /** Commit production runs; falls back to the developer's `HALLEY_DEPLOYED_COMMIT`. */

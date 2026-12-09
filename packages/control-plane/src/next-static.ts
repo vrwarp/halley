@@ -12,10 +12,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  BUILD_META_FILE,
   BUILD_WEB_DIST,
+  CANARY_STATE_FILE,
+  CanaryStateSchema,
   CURRENT_BUILD_FILE,
   CurrentBuildSchema,
   IMPROVED_WEB_BASE,
+  type CanaryState,
   type CurrentBuild,
 } from '@halley/shared';
 import type { Context } from 'hono';
@@ -57,8 +61,11 @@ export interface NextBundleInfo {
 }
 
 /**
- * The web bundle `current.json` names. `current.json` is re-read whenever it changes on disk
- * (checked per request with one `stat`), so a new build is served without a restart.
+ * The web bundle of the build the improved version runs: the one `current.json` names, unless the
+ * canary launcher marked that build as failed and returned to an earlier one (`canary-state.json`);
+ * then the earlier build's bundle is served, so the UI and the host behind it stay the same build.
+ * Both files are re-read whenever they change on disk (checked per request with a `stat` each), so
+ * a new build is served without a restart.
  */
 export class NextBundle {
   private cached: { stamp: string; info: NextBundleInfo | null } | null = null;
@@ -70,7 +77,7 @@ export class NextBundle {
     let stamp: string;
     try {
       const st = await fs.stat(currentFile);
-      stamp = `${st.mtimeMs}:${st.size}:${st.ino}`;
+      stamp = `${st.mtimeMs}:${st.size}:${st.ino}|${await this.stateStamp()}`;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         ignore(err, 'next: reading current.json failed', { currentFile });
@@ -82,6 +89,44 @@ export class NextBundle {
     const info = await this.load(currentFile);
     this.cached = { stamp, info };
     return info;
+  }
+
+  private async stateStamp(): Promise<string> {
+    try {
+      const st = await fs.stat(path.join(this.buildsDir, CANARY_STATE_FILE));
+      return `${st.mtimeMs}:${st.size}:${st.ino}`;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') ignore(err, 'next: reading canary-state.json failed');
+      return '';
+    }
+  }
+
+  private async canaryState(): Promise<CanaryState | null> {
+    try {
+      const parsed = CanaryStateSchema.safeParse(JSON.parse(await fs.readFile(path.join(this.buildsDir, CANARY_STATE_FILE), 'utf8')));
+      return parsed.success ? parsed.data : null;
+    } catch (err) {
+      // No launcher yet, or the file is being replaced: current.json alone decides
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') ignore(err, 'next: canary-state.json could not be read', {}, 'debug');
+      return null;
+    }
+  }
+
+  /**
+   * The build to serve instead of one the launcher refused: the build it runs now, when that is a
+   * build of the developer (not the image's own code, which is the normal bundle).
+   */
+  private async fallbackBuild(state: CanaryState): Promise<CurrentBuild | null> {
+    if (!/^[A-Za-z0-9._-]+$/.test(state.running) || state.running.startsWith('.')) return null;
+    try {
+      const meta = CurrentBuildSchema.safeParse(
+        JSON.parse(await fs.readFile(path.join(this.buildsDir, state.running, BUILD_META_FILE), 'utf8')),
+      );
+      return meta.success && meta.data.buildId === state.running ? meta.data : null;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') ignore(err, 'next: the running build has no readable meta file', { buildId: state.running });
+      return null;
+    }
   }
 
   private async load(currentFile: string): Promise<NextBundleInfo | null> {
@@ -98,6 +143,17 @@ export class NextBundle {
     } catch (err) {
       ignore(err, 'next: current.json could not be read; serving no improved UI', { currentFile });
       return null;
+    }
+    const state = await this.canaryState();
+    if (state?.failed.includes(build.buildId)) {
+      const earlier = await this.fallbackBuild(state);
+      logger.warn('next: the launcher refused the current build; serving the UI of the build it runs instead', {
+        refused: build.buildId,
+        running: state.running,
+        served: earlier?.buildId ?? null,
+      });
+      if (!earlier) return null;
+      build = earlier;
     }
     // The build path is relative to the builds directory and must stay inside it
     const root = path.resolve(this.buildsDir);
