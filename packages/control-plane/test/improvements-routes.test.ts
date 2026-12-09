@@ -479,6 +479,40 @@ describe('improvements routes: who may do what (full)', () => {
     expect(((await (await t.call(null, 'GET', `/answer/${token}`)).json()) as { open: boolean }).open).toBe(false);
   });
 
+  it('the development seam moves the time forward: an unanswered question is then worked on as a best guess', async () => {
+    const t = await setup('full');
+    const report = await t.file(t.carl);
+    await t.emit({ type: 'triage_result', outcome: 'cannot_reproduce', message: 'Which button do you mean?' });
+    await t.done();
+    expect(t.cp.improvements!.store.getReport(report.id)!.status).toBe('question');
+    // Admins only, and only a sensible amount
+    expect((await t.call(t.editor, 'POST', '/dev/advance-time', { hours: 24 })).status).toBe(403);
+    expect((await t.call(t.admin, 'POST', '/dev/advance-time', { hours: -1 })).status).toBe(400);
+    const before = Date.now();
+    const res = await t.call(t.admin, 'POST', '/dev/advance-time', { hours: 24 * 8 });
+    expect(res.status).toBe(200);
+    expect(Date.parse(((await res.json()) as { now: string }).now)).toBeGreaterThanOrEqual(before + 8 * 24 * 60 * 60_000);
+    await t.cp.improvements!.orchestrator.idle();
+    const after = t.cp.improvements!.store.getReport(report.id)!;
+    expect(after.best_guess).toBe(1);
+    expect(t.developer.last().type).toBe('work');
+  });
+
+  it('the development seam does not exist without the development sign-in', async () => {
+    const t = await setup('full');
+    // With it, the route is there and asks for a sign-in
+    expect((await t.call(null, 'POST', '/dev/advance-time', { hours: 1 })).status).toBe(401);
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-improvements-test-'));
+    tmpDirs.push(dataDir);
+    const production = createControlPlane({ ...t.cfg, dataDir, buildsDir: path.join(dataDir, 'builds'), devLoginEnabled: false }, mockDriver(), undefined, {
+      improvements: { developer: new FakeDeveloper(), codeHost: new FakeCodeHost(), reviewer: okReviewer },
+    });
+    planes.push(production);
+    const res = await production.app.request('/api/improvements/dev/advance-time', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"hours":1}' });
+    expect(res.status).toBe(404);
+    await expect(production.improvements!.advanceTimeForTesting(1000)).rejects.toThrow('development seam');
+  });
+
   it('pause is for editors, settings and the improved version are for admins', async () => {
     const t = await setup('full');
     expect((await t.call(t.carl, 'POST', '/pause', { developerPaused: true })).status).toBe(403);

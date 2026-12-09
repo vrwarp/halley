@@ -58,13 +58,14 @@ function toIsoOrNull(raw: string | null): string | null | undefined {
 
 /** Registers the improvement routes. `service` is null at level `off`. */
 export function register(app: App, ctx: ControlPlaneContext, service: ImprovementsService | null): void {
-  const { auth, db, config, clock } = ctx;
+  const { auth, db, config } = ctx;
   const base = IMPROVEMENTS_API_BASE;
 
   if (!service) {
     app.all(`${base}/*`, (c) => c.json({ error: 'Not found' }, 404));
     return;
   }
+  const clock = service.clock;
 
   const { store, views, orchestrator } = service;
   const full = service.level === 'full';
@@ -88,6 +89,18 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     const report = store.getReport(c.req.param('id') ?? '');
     return report && views.canSee(report, c.get('user')) ? report : null;
   };
+
+  // ---- development seam: move the feature's time forward (never registered in production) ----
+
+  if (config.devLoginEnabled) {
+    app.post(`${base}/dev/advance-time`, auth.requireAuth, adminsOnly, async (c) => {
+      const raw = await readJsonObject(c);
+      const hours = typeof raw.hours === 'number' && Number.isFinite(raw.hours) ? raw.hours : 0;
+      if (hours <= 0 || hours > 24 * 90) return c.json({ error: 'hours: a number between 0 and 2160' }, 400);
+      const now = await service.advanceTimeForTesting(hours * 60 * 60_000);
+      return c.json({ now: new Date(now).toISOString() });
+    });
+  }
 
   // ---- status, side, invitations ----
 

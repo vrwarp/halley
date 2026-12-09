@@ -32,6 +32,10 @@ export function getUserInitials(name: string, email: string): string {
  * Keeps the sticky header calm by housing rare/admin/account actions cleanly
  * on a single vertical text axis with ≥44px touch targets.
  */
+/** Fired on `document` when the account menu opens or closes (see `isAccountMenuOpen`). */
+export const ACCOUNT_MENU_EVENT = 'halley:account-menu';
+export const isAccountMenuOpen = (doc: Document = document): boolean => doc.body.dataset.halleyAccountMenu === 'open';
+
 export function AccountMenu({
   user,
   spend,
@@ -66,6 +70,18 @@ export function AccountMenu({
         {count > 99 ? '99+' : count}
       </span>
     ) : null;
+
+  // Tells floating notices (the invitation to the improved version) that the menu is open, so
+  // they step aside instead of lying over it or under it
+  useEffect(() => {
+    if (!open) return;
+    document.body.dataset.halleyAccountMenu = 'open';
+    document.dispatchEvent(new Event(ACCOUNT_MENU_EVENT));
+    return () => {
+      delete document.body.dataset.halleyAccountMenu;
+      document.dispatchEvent(new Event(ACCOUNT_MENU_EVENT));
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

@@ -121,6 +121,11 @@ describe('improvements orchestrator: from report to ready', () => {
     await h.done();
     expect(h.store.getReport(contra.id)).toMatchObject({ status: 'question', question_audience: 'editors' });
     expect(h.store.listMessages(contra.id).find((m) => m.kind === 'question')?.audience).toBe('editors');
+    // What it goes against is either live or only asked for; the words say which
+    const question = h.store.listMessages(contra.id).find((m) => m.kind === 'question')!.body;
+    const firstIsLive = Boolean(h.store.getChangeByReport(first.id)?.live_at);
+    expect(question).toContain(firstIsLive ? 'which is already live' : 'which someone else asked for');
+    expect(bodies(h, contra.id)).toContain(firstIsLive ? TEXT.contradicts : TEXT.contradictsOpen);
 
     // A duplicate of nothing known is treated as ready
     const lone = await h.file('bug', 'bob@example.com', 'Something else');

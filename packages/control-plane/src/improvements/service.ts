@@ -9,7 +9,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { formatModelRef, parseModelRef, type DeveloperJobModels, type ImprovementSettings, type ImprovementsLevel } from '@halley/shared';
-import type { TimerHandle } from '../clock.js';
+import type { Clock, TimerHandle } from '../clock.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
 import { CanaryControl } from './canary.js';
@@ -58,12 +58,26 @@ export class ImprovementsService {
   private mirrorTimer: TimerHandle | null = null;
   private running = false;
   private canaryDownTicks = 0;
+  private timeShiftMs = 0;
+  /** The feature's time source (see the constructor). */
+  readonly clock: Clock;
 
   constructor(
     private readonly ctx: ControlPlaneContext,
     overrides: ImprovementsOverrides = {},
   ) {
-    const { config, db, clock, randomUUID } = ctx;
+    const { config, db, randomUUID } = ctx;
+    // What the feature reads the time from: the control plane's clock, plus the shift of the
+    // development-only seam (`advanceTimeForTesting`; always 0 in production). Timers are not shifted.
+    const real = ctx.clock;
+    const clock: Clock = {
+      now: () => real.now() + this.timeShiftMs,
+      setTimeout: (fn, ms) => real.setTimeout(fn, ms),
+      clearTimeout: (h) => real.clearTimeout(h),
+      sleep: (ms, signal) => real.sleep(ms, signal),
+      timeoutSignal: (ms) => real.timeoutSignal(ms),
+    };
+    this.clock = clock;
     this.level = config.improvementsLevel;
     this.store = new ImprovementsStore(db, clock, randomUUID);
     this.views = new ImprovementViews(db, this.store, { codeRepo: config.codeRepo, now: () => clock.now() });
@@ -195,6 +209,20 @@ export class ImprovementsService {
     this.tickTimer = null;
     this.mirrorTimer = null;
     await this.localDeveloper?.stop();
+  }
+
+  /**
+   * Development and test seam (reachable only through `POST /api/improvements/dev/advance-time`,
+   * which exists only with `HALLEY_DEV_LOGIN=true`): from now on the feature reads a time that is
+   * `ms` later, and the periodic pass runs once. Lets a test reach "three days later" (a question
+   * nobody answered, the day after the daily cap) without waiting. Kept in memory: a restart
+   * returns to the real time.
+   */
+  async advanceTimeForTesting(ms: number): Promise<number> {
+    if (!this.ctx.config.devLoginEnabled) throw new Error('advancing the time is a development seam');
+    this.timeShiftMs += Math.max(0, ms);
+    await this.tick();
+    return this.clock.now();
   }
 
   /** Once a minute: the queue, lost jobs, unanswered questions, and whether the improved version answers. */

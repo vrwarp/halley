@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_MENU_EVENT } from '../components/AccountMenu.js';
 import { INVITATION_QUIET_MS, InvitationPrompt, isTypingNow } from './InvitationPrompt.js';
 import { serveApi } from './test-helpers.js';
 
@@ -106,6 +107,32 @@ describe('invitation to the improved version', () => {
     });
     expect(server.calls[0]).toMatchObject({ method: 'POST', path: '/api/improvements/invitations/inv1/respond', body: { accept: true } });
     expect(onAccepted).toHaveBeenCalledTimes(1);
+  });
+
+  it('steps aside while the account menu is open, and comes back when it closes', async () => {
+    render(<InvitationPrompt invitation={invitation} turnRunning={false} onAccepted={() => {}} onDeclined={() => {}} />);
+    expect(shown()).not.toBeNull();
+    await act(async () => {
+      document.body.dataset.halleyAccountMenu = 'open';
+      document.dispatchEvent(new Event(ACCOUNT_MENU_EVENT));
+    });
+    expect(shown()).toBeNull();
+    await act(async () => {
+      delete document.body.dataset.halleyAccountMenu;
+      document.dispatchEvent(new Event(ACCOUNT_MENU_EVENT));
+    });
+    expect(shown()).not.toBeNull();
+  });
+
+  it('on a phone it sits at the bottom of the screen, with what switching means one tap away', () => {
+    render(<InvitationPrompt invitation={invitation} turnRunning={false} onAccepted={() => {}} onDeclined={() => {}} />);
+    const card = shown()!;
+    // Not under the header any more, where it covered what the person came to read
+    expect(card.className).not.toMatch(/(^|\s)top-/);
+    expect(card.className).toContain('bottom-');
+    const more = screen.getByTestId('invitation-what-it-means');
+    expect(more.querySelector('summary')!.textContent).toBe('What happens when I switch?');
+    expect(more.textContent).toContain('The screen will reload when you switch.');
   });
 
   it('"Not now" declines and the invitation goes away', async () => {

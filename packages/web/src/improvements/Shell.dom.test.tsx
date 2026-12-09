@@ -6,7 +6,7 @@ import { serveApi, statusOf } from './test-helpers.js';
 
 vi.mock('../api.js', () => ({ api: { emailLog: vi.fn(async () => ({ emails: [] })) } }));
 
-const { AccountMenu } = await import('../components/AccountMenu.js');
+const { AccountMenu, ACCOUNT_MENU_EVENT, isAccountMenuOpen } = await import('../components/AccountMenu.js');
 const { HandoffNotice } = await import('./HandoffNotice.js');
 const { ImprovedLabel, ImprovedVersionNotice } = await import('./ImprovedLabel.js');
 const { ImprovementsProvider, ImprovementsTestProvider, STATUS_POLL_MS, useImprovements } = await import('./ImprovementsContext.js');
@@ -56,6 +56,25 @@ describe('level off (the status answers 404)', () => {
     expect(screen.queryByTestId('account-attention')).toBeNull();
     expect(screen.queryByText(/improved version/i)).toBeNull();
     expect(screen.queryByText(/Report a problem/)).toBeNull();
+  });
+
+  it('says while the account menu is open, so a floating notice can step aside', async () => {
+    server = serveApi({});
+    menu();
+    await flush();
+    const heard: boolean[] = [];
+    const listen = () => heard.push(isAccountMenuOpen());
+    document.addEventListener(ACCOUNT_MENU_EVENT, listen);
+    try {
+      expect(isAccountMenuOpen()).toBe(false);
+      openMenu();
+      expect(isAccountMenuOpen()).toBe(true);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(isAccountMenuOpen()).toBe(false);
+      expect(heard).toEqual([true, false]);
+    } finally {
+      document.removeEventListener(ACCOUNT_MENU_EVENT, listen);
+    }
   });
 });
 

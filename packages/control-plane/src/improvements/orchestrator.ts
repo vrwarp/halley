@@ -68,6 +68,7 @@ export const TEXT = {
     'This is about the content of the website, not about Halley itself. You can hand it to the assistant in your draft and it will make the change there.',
   siteContentNoDraft: 'This is about the content of the website, not about Halley itself. Open a draft and ask the assistant there.',
   contradicts: 'This asks for the opposite of something that is already live. The editors have been asked to choose.',
+  contradictsOpen: 'This asks for the opposite of what another report asks for. The editors have been asked to choose.',
   bestGuess: 'No answer came in time, so the developer is going ahead on its best guess. Tell us if it guessed wrong.',
   closedNoAnswer: 'No answer came in time, so this report was closed. Answer here to open it again.',
   released: 'The maintainer accepted this change. It becomes part of normal Halley with the next update.',
@@ -756,8 +757,18 @@ export class ImprovementsOrchestrator {
         this.needsMaintainer(report, event.message, TEXT.notToday);
         return;
       case 'contradicts':
-        this.store.addMessage(report.id, 'developer', 'question', `${event.message}\n\nThis goes against Report ${other!.number} ("${other!.title}"), which is already live. Editors: which one should stay? Answer here.`, 'editors');
-        this.system(report.id, TEXT.contradicts);
+      {
+        // "Already live" only when it is: the other report may still be waiting its turn
+        const otherChange = this.store.getChangeByReport(other!.id);
+        const otherIsLive = Boolean(otherChange?.live_at && VISIBLE_CHANGE_STATES.includes(otherChange.state));
+        this.store.addMessage(
+          report.id,
+          'developer',
+          'question',
+          `${event.message}\n\nThis goes against Report ${other!.number} ("${other!.title}"), ${otherIsLive ? 'which is already live' : 'which someone else asked for'}. Editors: which one should ${otherIsLive ? 'stay' : 'be done'}? Answer here.`,
+          'editors',
+        );
+        this.system(report.id, otherIsLive ? TEXT.contradicts : TEXT.contradictsOpen);
         this.store.updateReport(report.id, {
           status: 'question',
           question_stage: 'triage',
@@ -765,6 +776,7 @@ export class ImprovementsOrchestrator {
           question_asked_at: this.store.nowIso(),
         });
         return;
+      }
     }
   }
 
