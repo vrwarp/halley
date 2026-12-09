@@ -764,6 +764,9 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
     await openReportPage(vicSeat.page, scene.stack, asked);
     expect(await vicSeat.page.getByTestId('report-status').textContent()).toBe('Waiting for the editors to choose');
     expect(await vicSeat.page.getByTestId('report-thread').textContent()).toContain('The editors have been asked to choose.');
+    // The question is for the editors: Vic is not asked to answer something he cannot see
+    expect((await vicSeat.page.locator('body').textContent()) ?? '').not.toContain('A question is waiting');
+    expect(await vicSeat.page.getByRole('button', { name: 'Send answer' }).count()).toBe(0);
     await j9.shot(vicSeat.page, 'reporter-is-told', 'Vera asked for bigger letters in the chat; Vic then asked for smaller ones. Vic is told that this is the opposite of another request and that the editors will choose.', { fullPage: true });
     await vicSeat.close();
 
@@ -913,6 +916,7 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
       const confirm = page.getByRole('button', { name: /Publish to Live Site/ });
       await confirm.waitFor({ timeout: 30_000 });
       await page.getByText('Loading your changes').waitFor({ state: 'hidden', timeout: 60_000 });
+      await page.getByText(/Capturing (desktop|mobile)/).first().waitFor({ state: 'hidden', timeout: 90_000 });
       await j4.shot(page, 'review-and-publish', 'She reviews what changes on the website and publishes.');
       await confirm.click();
     });
@@ -929,7 +933,9 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
     expect(sitePrs.length).toBe(before + 1);
     expect(sitePrs.at(-1)!.merged).toBe(true);
     await page.getByText(/Live on your website|Start new edit|Published/).first().waitFor({ timeout: 60_000 });
-    await j4.shot(page, 'published', "Noor's change is live on the website. Sam is still on the normal version.");
+    await j4.shot(page, 'published', "Noor's change passed the checks and is merged into the website. Sam is still on the normal version.", {
+      note: 'The last step, the website host putting the new pages online, has no counterpart in the test stack (the code host is a fake), so the list stops at step 4 of 5.',
+    });
     await sam.close();
   }, 600_000);
 
@@ -949,6 +955,8 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
     await page.getByText('Review & Publish Changes').waitFor({ timeout: 30_000 });
     const confirm = page.getByRole('button', { name: /Publish to Live Site/ });
     await confirm.waitFor({ timeout: 30_000 });
+    await page.getByText('Loading your changes').waitFor({ state: 'hidden', timeout: 60_000 });
+    await page.getByText(/Capturing (desktop|mobile)/).first().waitFor({ state: 'hidden', timeout: 90_000 });
     await j6.shot(page, 'publish-modal', 'Publishing looks the same as always: what changes, live next to draft.');
     await confirm.click();
     // While it runs, the modal names the steps, and says why this one takes a little longer
@@ -964,7 +972,9 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
       () => logTail(scene.stack, 60),
     );
     await page.getByText(/Live on your website/).first().waitFor({ timeout: 60_000 });
-    await j6.shot(page, 'published', 'Published. The announcement is live on the website.');
+    await j6.shot(page, 'published', 'The checks ran on the normal side and passed; the announcement is merged into the website.', {
+      note: 'The last step, the website host putting the new pages online, has no counterpart in the test stack (the code host is a fake), so the list stops at step 4 of 5.',
+    });
     // The checks ran for exactly the published commit, in a throwaway workspace of the normal host
     const verified = scene.stack.logs
       .join('')

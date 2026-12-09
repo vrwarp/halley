@@ -2,7 +2,7 @@
 topic: improving-halley
 title: Reporting problems and the improved version
 summary: Reporting a problem or idea about Halley itself, following your reports, answering questions, the improved version and its label, What changed, turning a change off, moving a draft between versions.
-reviewed: b063547
+reviewed: bf01c28
 sources:
   - packages/web/src/improvements/ReportDialog.tsx
   - packages/web/src/improvements/ReportsPage.tsx
@@ -138,7 +138,8 @@ changes are a trial and may still change or be taken out again.
   with **Try it** and **Not now**. It waits until you are not typing and Halley is not busy
   answering you, and it never takes over the screen. On a phone it sits at the bottom of the
   screen, and **What happens when I switch?** opens the explanation. **Not now** makes it go
-  away; you can still switch later.
+  away; you can still switch later. While you are reading that report under **My reports** the
+  card stays away: the report itself has **Try the improved version**.
 - *Switching yourself:* in the account menu, **Try the improved version**. Halley explains what
   will happen and asks you to confirm. The screen reloads. To return, use
   **Go back to the normal version** in the same menu.

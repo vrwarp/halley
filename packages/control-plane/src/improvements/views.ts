@@ -123,7 +123,8 @@ export class ImprovementViews {
       sessionId: report.session_id,
       duplicateOfNumber: duplicate?.number ?? null,
       mine: this.isMine(report, viewer, followed),
-      waitingForAnswer: report.status === 'question',
+      // A question meant for the editors is not the reporter's to answer (and they cannot see it)
+      waitingForAnswer: report.status === 'question' && (report.question_audience !== 'editors' || isEditorOrAdmin(viewer)),
       bestGuess: report.best_guess === 1,
       progress: report.progress_text,
       change: change && change.head_sha

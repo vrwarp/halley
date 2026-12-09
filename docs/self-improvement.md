@@ -829,6 +829,8 @@ words (a test checks the lists).
   one; editors and admins get a line that says so, nobody else is bothered.
 - The invitation card steps aside while the account menu is open (`ACCOUNT_MENU_EVENT`), and
   on a phone it sits at the bottom of the screen with "What happens when I switch?" folded.
+  It is not shown on the page of the report it is about (`setReadingReport`): that page asks
+  "Is your problem fixed?" itself and has "Try the improved version" next to the answers.
 
 Limits of the UI:
 

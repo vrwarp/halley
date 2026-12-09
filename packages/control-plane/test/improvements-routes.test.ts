@@ -462,6 +462,21 @@ describe('improvements routes: who may do what (full)', () => {
     expect((await t.call(t.admin, 'POST', `/changes/${changeId}/offer-upstream`, {})).status).toBe(409);
   });
 
+  it('a question meant for the editors is not put to the reporter', async () => {
+    const t = await setup('full');
+    const first = await t.file(t.dora);
+    await t.makeLive(first.id);
+    const report = await t.file(t.carl);
+    // (the full checks of the first change are in line before the new report is looked at)
+    while (t.developer.jobs.find((j) => j.id === t.developer.current)?.type !== 'triage') await t.done();
+    await t.emit({ type: 'triage_result', outcome: 'contradicts', message: 'This undoes report 1.', duplicateOf: first.id });
+    await t.done();
+    expect(t.cp.improvements!.store.getReport(report.id)).toMatchObject({ status: 'question', question_audience: 'editors' });
+    const seenBy = async (cookie: string) => ((await (await t.call(cookie, 'GET', `/reports/${report.id}`)).json()) as { report: { waitingForAnswer: boolean } }).report;
+    expect((await seenBy(t.carl)).waitingForAnswer).toBe(false);
+    expect((await seenBy(t.editor)).waitingForAnswer).toBe(true);
+  });
+
   it('a question can be answered once from the emailed link, without signing in', async () => {
     const t = await setup('full');
     const report = await t.file(t.carl);
