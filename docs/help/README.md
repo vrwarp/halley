@@ -316,6 +316,35 @@ topics (the agent reads one and stops), precise developer questions (the simulat
 told to avoid technical terms), and details from the sample-site screenshots repeated as if they
 were the user's.
 
+A third, much larger run used `docs/help/eval/persona-pool.json`: 32 personas, each with 8
+situations and 4 question styles (how do I, what happens if, why can't I, and "what does this
+thing on my screen mean", often with a wrong guess built in). It ran as 32 rounds of 32 questions
+(1,024 in all), with the documents corrected after every round from what the graders found.
+`docs/help/eval/persona-round.workflow.js` is the script for one round and
+`docs/help/eval/persona-rounds.json` holds every question and verdict.
+
+| Rounds, 2026-12-08 and 09 | Questions | Correct or rightly declined | Partial | Wrong or wrongly declined | Invented |
+|---|---|---|---|---|---|
+| 1 to 12 (graders also marked answers down for not knowing the user's situation) | 384 | 230 (60%) | 90 | 63 | 1 |
+| 13 to 32 (graders told the situation was hidden from the assistant) | 640 | 432 (68%) | 106 | 97 | 5 |
+
+Read these numbers with care:
+
+- The score did not climb from round to round (rounds 13 to 22: 68%; rounds 23 to 32: 67%). Each
+  round asks about different situations, so a fix made after one round is rarely tested by the
+  next. The run found and fixed about 35 real mistakes and about 100 gaps in the documents; it
+  does not show that the next unseen question is more likely to be answered well.
+- Of the 208 imperfect answers in rounds 13 to 32, graders put 99 down to something missing from
+  the documents, 74 to the assistant misreading documents that were right, and 35 to a mistake in
+  the documents.
+- The graders are a model reading a large codebase quickly. A few verdicts each round were wrong
+  in either direction, and twice two graders contradicted each other on the same fact.
+- Do not copy a grader's "missing" note into a document without finding it in the code yourself.
+  Three corrections made that way during this run were themselves wrong and had to be undone.
+- The commonest misses that the documents cannot fix: the assistant is not told the user's role
+  (contributor, editor, staff editor), so it tells contributors to click **Publish**; and users
+  quote labels that do not exist, which the assistant sometimes explains instead of questioning.
+
 Add a question whenever a real user question was answered badly, and rerun after large changes
 to the documents.
 

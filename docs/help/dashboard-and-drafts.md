@@ -121,7 +121,7 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 - Editors see everyone's unfinished drafts read-only; contributors see only their own plus published edits.
 - To build on someone's draft: **Copy to my drafts** (inside the draft: **Duplicate into my edit** on a computer, **Copy to my drafts…** in the **…** menu on a phone). **Copy to my drafts** asks you to name the copy; **Duplicate into my edit** makes it at once with a default name you can change afterwards.
-- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your Active Drafts** down to **Team Drafts (Read-only)**.
+- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner is not notified, and none of their work is removed. The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your Active Drafts** down to **Team Drafts (Read-only)**.
 - A draft title is a normal link; copy it to share. The other person must be signed in and allowed to see it.
 
 ## Sleeping, limits and clean-up

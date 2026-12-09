@@ -93,7 +93,7 @@ The app uses exactly these three labels and descriptions:
 - **Unlisted**: **Hidden from search engines and the sitemap, but it can still be linked from menus.**
 - **Hidden**: **Hidden from search engines and the sitemap, and kept out of every menu. Only people with the link can visit it.**
 
-Being in a menu and being findable in search are separate: a Public page need not be in a menu, and an Unlisted page can be. None of these password-protects a page; anyone with the address can open it, whichever of the three is chosen. The only ways to make a page unreachable are to remove it (ask Halley) or not to publish it.
+Being in a menu and being findable in search are separate: a Public page need not be in a menu, and an Unlisted page can be. These settings matter only once a page is published: an unpublished draft and its preview can be opened only by signed-in team members, so search engines and the public cannot see it whatever the setting. None of these password-protects a page; anyone with the address can open it, whichever of the three is chosen. The only ways to make a page unreachable are to remove it (ask Halley) or not to publish it.
 
 ### Changing a page's visibility
 
