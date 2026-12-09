@@ -8,6 +8,9 @@
  * developer, reviewer: see `selfImprovementModel`), GitHub and the mail server are fakes.
  *
  * The steps share the stack and run in order; each one builds on what the one before left behind.
+ * A few of them go through the browser the way a person does (the report dialog, "My reports",
+ * the invitation card, "What changed", the admin overview); the full walkthrough of the user
+ * journeys is `self-improvement-cuj.e2e.test.ts`.
  * The scenarios that need further builds of Halley (a build that breaks on start, checks that
  * keep failing) live in `self-improvement-slow.e2e.test.ts` (set HALLEY_E2E_SLOW=1).
  */
@@ -41,9 +44,10 @@ import {
   type ModelLog,
   type ReportView,
   type SessionView,
+  TINY_PNG,
   type TranscriptView,
-  uploadScreenCapture,
 } from './self-improvement-support.js';
+import { fileThroughMenu, openAccountMenu, openHalley as openInSeat, sitDown } from './self-improvement-cuj-support.js';
 
 const SITE_REPO = 'test/fixture-site';
 const REPORTER = { email: 'riley.reporter@example.org', name: 'Riley Reporter' };
@@ -122,9 +126,24 @@ describe('self-improvement, end to end', () => {
   }, 90_000);
 
   it('takes a report to a live change on the improved version, with a draft pull request', async () => {
-    // The reporter attaches a picture of what they see
-    noteReport = await fileReport(reporter, 'note', { screenCaptureId: await uploadScreenCapture(reporter) });
-    expect(noteReport.number).toBe(1);
+    // The reporter files it the way a person does: account menu, dialog, a picture of what they
+    // see, send. Then "My reports" lists it.
+    const seat = await sitDown(browser, reporter);
+    try {
+      await openInSeat(seat.page, stack);
+      expect(await fileThroughMenu(seat.page, { ...REPORTS.note, picture: TINY_PNG })).toBe(1);
+      await seat.page.getByRole('button', { name: 'Done' }).click();
+      await openAccountMenu(seat.page);
+      await seat.page.getByRole('menuitem', { name: /My reports/ }).click();
+      const row = seat.page.getByTestId('report-row-1');
+      await row.waitFor({ timeout: 20_000 });
+      expect(await row.textContent()).toContain(REPORTS.note.title);
+    } finally {
+      await seat.close();
+    }
+    const filed = (await reporter.get<{ reports: ReportView[] }>('/api/improvements/reports')).reports;
+    expect(filed.map((r) => r.number)).toEqual([1]);
+    noteReport = filed[0]!;
 
     // Triage, the developer's turn, the build, the launcher's switch: the change is live
     noteReport = await waitForReport(reporter, noteReport.id, 'the change of Report 1 to be live', (r) => ['live', 'checking', 'ready'].includes(r.change?.state ?? ''), 150_000, stack);
@@ -140,15 +159,9 @@ describe('self-improvement, end to end', () => {
     expect(await openHalley(reporter)).toEqual({ path: '/', note: false });
     expect(await openHalley(admin, '/next/')).toEqual({ path: '/', note: false });
 
-    // The reporter is invited to try it, and the thread says what happened in plain words
-    const mine = await reporter.get('/api/improvements/status');
-    expect(mine.invitation?.reportNumber).toBe(1);
-    expect(mine.side).toBe('normal');
-    const thread = noteReport.thread.map((m) => `${m.authorKind}: ${m.body}`).join('\n');
-    expect(thread).toContain('This is now live on the improved version');
+    // (The thread's "this is now live" and the invitation follow the move drill.)
+    expect((await reporter.get('/api/improvements/status')).side).toBe('normal');
     expect(noteReport.change?.summary).toBe('A short line at the bottom of the screen now says where ideas go.');
-    const invitationMail = (await readOutbox(stack)).filter((m) => m.includes(REPORTER.email) && m.includes('Ready to try'));
-    expect(invitationMail.length).toBeGreaterThan(0);
 
     // A draft pull request on GitHub: the template's sections, and nobody's name or address
     const pr = await waitFor('the draft pull request of Report 1', () => codePrs()[0], 30_000, () => logTail(stack, 40));
@@ -174,6 +187,28 @@ describe('self-improvement, end to end', () => {
     );
     const drill = rows.find((r) => r.action.startsWith('drill.'))!;
     expect(drill.action, drill.summary).toBe('drill.passed');
+
+    // Only now, with a build that drafts can be moved to, is the reporter invited to try it
+    const mine = await waitFor(
+      'the invitation of Report 1',
+      async () => {
+        const now = await reporter.get('/api/improvements/status');
+        return now.invitation ? now : null;
+      },
+      30_000,
+      () => logTail(stack, 40),
+    );
+    expect(mine.invitation.reportNumber).toBe(1);
+    expect(mine.side).toBe('normal');
+    // ...and the thread says what happened in plain words
+    const thread = (await getReport(reporter, noteReport.id)).thread.map((m) => `${m.authorKind}: ${m.body}`).join('\n');
+    expect(thread).toContain('This is now live on the improved version');
+    await waitFor(
+      'the invitation email',
+      async () => (await readOutbox(stack)).some((m) => m.includes(REPORTER.email) && m.includes('Ready to try')),
+      30_000,
+      () => logTail(stack, 40),
+    );
   }, 130_000);
 
   it('files a second report whose change touches the control plane', async () => {
@@ -183,8 +218,37 @@ describe('self-improvement, end to end', () => {
   });
 
   it('lets the reporter accept the invitation and work in a draft on the improved version', async () => {
-    const res = await reporter.post('/api/improvements/side', { side: 'improved' });
-    expect(res.side).toBe('improved');
+    // In the browser: the card, "Try it", the improved version with its label and the change,
+    // and "What changed"
+    const seat = await sitDown(browser, reporter);
+    try {
+      await openInSeat(seat.page, stack);
+      const card = seat.page.getByTestId('improvement-invitation');
+      await card.waitFor({ timeout: 30_000 });
+      expect(await card.textContent()).toContain('Report 1');
+      await card.getByRole('button', { name: 'Try it' }).click();
+      await seat.page.waitForURL(/\/next\//, { timeout: 30_000 });
+      await seat.page.locator(NOTE_SELECTOR).waitFor({ timeout: 30_000 });
+      expect(await seat.page.getByTestId('improved-label').first().textContent()).toContain('Improved version');
+      await openAccountMenu(seat.page);
+      await seat.page.getByRole('menuitem', { name: /What changed/ }).click();
+      const change = seat.page.getByTestId('change-1');
+      await change.waitFor({ timeout: 20_000 });
+      expect(await change.textContent()).toContain('A short line at the bottom of the screen now says where ideas go.');
+    } finally {
+      await seat.close();
+    }
+    // The admin's improvements area opens on the overview
+    const adminSeat = await sitDown(browser, admin);
+    try {
+      await openInSeat(adminSeat.page, stack);
+      await openAccountMenu(adminSeat.page);
+      await adminSeat.page.getByRole('menuitem', { name: /^Improvements/ }).click();
+      await adminSeat.page.getByRole('tab', { name: /Overview/ }).waitFor({ timeout: 20_000 });
+      expect(await adminSeat.page.getByTestId('canary-state').textContent()).toBe('Running');
+    } finally {
+      await adminSeat.close();
+    }
     const mine = await reporter.get('/api/improvements/status');
     expect(mine.side).toBe('improved');
     expect(mine.invitation).toBeNull();
