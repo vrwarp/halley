@@ -22,6 +22,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
       spend: db.getSpendStatus(user.id),
       repo: config.repo,
       baseBranch: config.baseBranch,
+      // shown in the dashboard and editor so their wording follows the configured retention
+      retention: { browseDays: config.browseRetentionDays, archiveDays: config.archiveRetentionDays },
     });
   });
 

@@ -195,6 +195,7 @@ export function App() {
         sessionId={activeSessionId}
         user={auth.user}
         initialSpend={spend}
+        archiveRetentionDays={auth.retention?.archiveDays}
         initialOpenPublish={openPublishOnLoad}
         initialOpenEmailReview={openEmailReviewOnLoad}
         initialCopiedFrom={copiedFromOnLoad}
@@ -217,6 +218,7 @@ export function App() {
         repo={auth.repo}
         sessions={sessions}
         spend={spend}
+        browseRetentionDays={auth.retention?.browseDays}
         tab={route.tab}
         onTabChange={(tab) => getAppHistory().navigate(dashboardUrl(tab))}
         onOpenSession={(id, opts) => openSession(id, opts)}

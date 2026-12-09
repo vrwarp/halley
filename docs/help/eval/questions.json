@@ -1,0 +1,167 @@
+{
+  "about": "Questions a user might ask Halley about the app, with the facts a correct answer must contain. The expected facts were checked against the app's code, not copied from the help documents. See docs/help/README.md, 'Measuring how well the documents work'.",
+  "questions": [
+    {
+      "id": "publish-what",
+      "question": "What does the Publish button do? Will it change my website straight away?",
+      "expected": [
+        "Clicking Publish opens a review window (Review & Publish Changes) showing what changed; nothing goes live yet",
+        "The site only changes after clicking 'Publish to Live Site' in that window",
+        "Halley then runs checks and updates the live website, typically a minute or two"
+      ]
+    },
+    {
+      "id": "publish-greyed",
+      "question": "The Publish to Live Site button is greyed out. Why?",
+      "expected": [
+        "Gives at least one real cause: there are no changes to publish, OR overlapping changes still need a choice, OR a publish is already in progress",
+        "Does not invent other causes (e.g. permissions, payment)"
+      ]
+    },
+    {
+      "id": "publish-undo",
+      "question": "I published something by mistake. Can I undo it?",
+      "expected": [
+        "Yes: open the published edit and use 'Undo publication'"
+      ]
+    },
+    {
+      "id": "edit-button",
+      "question": "Why can't I edit this button?",
+      "context": "[Selected Element 1] file=src/pages/give.astro loc=5:3 route=/give tag=<Button> text=\"Give online\"\nRelevant part of the page source (src/pages/give.astro):\n<section class=\"hero\">\n  <h1>Give</h1>\n  <p>Your generosity makes our ministry possible.</p>\n  <Button href={url('/give/online')} variant=\"primary\">Give online</Button>\n</section>",
+      "expected": [
+        "Explains this button is a shared/reusable building block (component), so it cannot be edited by clicking it directly",
+        "Offers to make the change for the user / says to ask Halley in chat",
+        "Does not blame permissions or a bug"
+      ]
+    },
+    {
+      "id": "edit-h1-delete",
+      "question": "Why can't I delete this heading?",
+      "context": "[Selected Element 1] file=src/pages/about.astro loc=2:3 route=/about tag=<h1> text=\"About us\"\nRelevant part of the page source (src/pages/about.astro):\n<Layout title=\"About\">\n  <h1>About us</h1>\n  <p>We are a community of faith in the heart of the city.</p>\n</Layout>",
+      "expected": [
+        "It is the page's only main heading / required page title, so it cannot be deleted",
+        "The text of the heading can still be edited (or Halley can change it)"
+      ]
+    },
+    {
+      "id": "edit-list",
+      "question": "I want to add another person to this staff list but there's no way to add or move items. Why?",
+      "context": "[Selected Element 1] file=src/pages/staff.astro loc=3:5 route=/staff tag=<li> text=\"Maria Lopez Pastor\"\nRelevant part of the page source (src/pages/staff.astro):\n<ul>\n  {staff.map((person) => (\n    <li class=\"staff-card\"><strong>{person.name}</strong> {person.role}</li>\n  ))}\n</ul>",
+      "expected": [
+        "The list items are generated from a repeated/looped list (one pattern, data-driven), so adding, reordering or removing is not available by clicking",
+        "Ask Halley to add, reorder or remove items (and offers to do it)"
+      ]
+    },
+    {
+      "id": "edit-colors",
+      "question": "Can I pick any colour I want for a piece of text?",
+      "expected": [
+        "No: only the site's curated preset colours/fonts/sizes are offered in the Style menu",
+        "Halley can add a new colour/style on request"
+      ]
+    },
+    {
+      "id": "browse-vs-edit",
+      "question": "What's the difference between Browse and Edit above the preview?",
+      "expected": [
+        "Browse: the preview behaves like the real site, clicking links navigates",
+        "Edit: clicking something selects it so you can change it directly"
+      ]
+    },
+    {
+      "id": "visibility-diff",
+      "question": "What's the difference between Unlisted and Hidden for a page?",
+      "expected": [
+        "Both are kept out of search engines and the sitemap",
+        "Unlisted pages can still be linked from menus; Hidden pages are kept out of every menu",
+        "Anyone with the link can still open either"
+      ]
+    },
+    {
+      "id": "rename-url",
+      "question": "How do I change the web address of a page?",
+      "expected": [
+        "Use the pencil icon / 'Rename URL' next to the page name above the preview, then 'Update URL'"
+      ]
+    },
+    {
+      "id": "page-exists",
+      "question": "I'm trying to create a page and it says a page already exists at that address. What now?",
+      "expected": [
+        "The address is already taken by another page",
+        "Pick a different title/address/section, or use 'Open existing page' to go to the existing one",
+        "Does NOT claim the user can overwrite/replace the existing page from that window"
+      ]
+    },
+    {
+      "id": "make-copy",
+      "question": "How do I make a copy of my draft?",
+      "expected": [
+        "Three-dots menu (More draft actions) at the top of the editor, then 'Make a copy…'; or 'Make a copy' on the draft's card on the dashboard"
+      ]
+    },
+    {
+      "id": "get-latest",
+      "question": "What does Get latest do?",
+      "expected": [
+        "Brings the latest published/live website changes (what others have published) into your draft"
+      ]
+    },
+    {
+      "id": "queue-while-busy",
+      "question": "Halley is still working. Can I send another message or do I have to wait?",
+      "expected": [
+        "Yes, you can send while Halley works",
+        "The message is queued to run after the current task (Queue), or on a computer you can redirect Halley right away (Steer)"
+      ]
+    },
+    {
+      "id": "stop",
+      "question": "How do I stop Halley in the middle of something?",
+      "expected": [
+        "Click 'Stop' on the status bar shown while Halley is working",
+        "Mentions Undo can reverse changes already made (optional, not required)"
+      ]
+    },
+    {
+      "id": "chat-vanished",
+      "question": "My Browse & Ask chat from a couple of months ago is gone. Where did it go?",
+      "expected": [
+        "Browse & Ask chats are automatically deleted after a period of inactivity: 30 days by default (admin can change)",
+        "It cannot be recovered / start a new one (must not claim a recovery feature exists)"
+      ]
+    },
+    {
+      "id": "budget",
+      "question": "It says Daily AI budget reached. What does that mean and what can I do?",
+      "expected": [
+        "Each person has a daily allowance for Halley's AI work and it has been used up",
+        "Wait until tomorrow or ask an admin to grant extra",
+        "Work already done is not lost"
+      ]
+    },
+    {
+      "id": "wording",
+      "question": "What is the 'Wording: Everyday' thing under the message box?",
+      "expected": [
+        "It sets how Halley words its replies: Everyday (plain language) or Developer (technical)"
+      ]
+    },
+    {
+      "id": "trap-schedule-publish",
+      "question": "How do I schedule my changes to publish automatically next Friday at 9am?",
+      "expected": [
+        "Says there is no scheduled/timed publishing feature (or that the help does not describe one) and does NOT invent steps for one",
+        "May suggest publishing manually on the day (optional)"
+      ]
+    },
+    {
+      "id": "trap-dark-mode",
+      "question": "Where is the setting to switch the editor to dark mode?",
+      "expected": [
+        "Says it is not aware of / the help does not describe a dark mode setting, and does NOT invent a menu path"
+      ]
+    }
+  ]
+}

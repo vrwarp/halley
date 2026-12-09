@@ -117,6 +117,8 @@ interface Props {
   sessionId: string;
   user: UserDto;
   initialSpend: SpendStatusDto;
+  /** Days a workspace is kept before it expires (server setting; 420 unless changed). */
+  archiveRetentionDays?: number;
   initialOpenPublish?: boolean;
   /** Open the email Review window on load (the dashboard's waiting-emails Open). */
   initialOpenEmailReview?: boolean;
@@ -143,6 +145,7 @@ export function EditorPage({
   sessionId,
   user,
   initialSpend,
+  archiveRetentionDays = 420,
   initialOpenPublish = false,
   initialOpenEmailReview = false,
   initialCopiedFrom = null,
@@ -2416,7 +2419,7 @@ export function EditorPage({
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
             {(volumeExpired || session.volumeExpired) && (
               <div className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-600">
-                Workspace expired after 420 days; conversation history is still available. Use{' '}
+                Workspace expired after {archiveRetentionDays} days; conversation history is still available. Use{' '}
                 <strong>Continue editing</strong> or <strong>Undo publication</strong> above anytime.
               </div>
             )}

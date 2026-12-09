@@ -77,6 +77,7 @@ import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr, writeFileAtomic } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
 import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
+import { APP_HELP_ROLE_LINE, APP_HELP_TOOL_NAME, buildAppHelpToolDescription, buildHelpToolOutput } from './app-help-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
@@ -2085,6 +2086,15 @@ export class HalleyPiRuntime {
       },
     });
 
+    const halleyHelpTool = defineTool({
+      name: APP_HELP_TOOL_NAME,
+      description: buildAppHelpToolDescription(),
+      parameters: obj({
+        topic: str({ description: 'Topic id from the list in this tool\'s description' }),
+      }),
+      execute: async (args) => ({ output: buildHelpToolOutput(String(args.topic ?? '')) }),
+    });
+
     const editToolDef = createEditTool();
     const writeToolDef = createWriteTool();
     const bashToolDef = createBashTool();
@@ -2227,6 +2237,7 @@ export class HalleyPiRuntime {
         setPageVisibilityTool,
         renameSessionTool,
         proposeEditTool,
+        halleyHelpTool,
       ],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
@@ -2662,6 +2673,7 @@ export class HalleyPiRuntime {
       ...browseModeLines,
       ...personaGuidance,
       ...editorCtxLines,
+      APP_HELP_ROLE_LINE,
       'Whenever you mention a page on the site or the user asks for a link to a page (including pages you just created or edited), ALWAYS format it as an internal markdown link using the page\'s route, like `[Our Staff](/im-new/our-staff)` or `[Events](/events)`. NEVER give a full live-site URL (like `https://...github.io/...`) — the editor automatically turns internal `[Page Name](/route)` links into clickable buttons that open the page directly in the live preview pane.',
       'Prefer `read`, `edit`, and `write` for inspecting and editing individual files; use `bash` (`rg`, `jq`, `python3`, `node`) for multi-file searches or bulk structured data updates.',
       'Shared server rule: this session shares a workspace container with other live editor sessions. Stay strictly inside your current working directory (`cwd`), never traverse parent directories (`..`), never run process-killing commands (`kill`, `pkill`, `killall`, `fuser`) or launch dev servers (`astro dev` is managed automatically by Halley), and always use `run_checks` instead of running `astro build` / `npm run build` / `npm run check` via `bash`.',
