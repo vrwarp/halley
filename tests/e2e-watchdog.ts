@@ -12,8 +12,17 @@ import os from 'node:os';
 import path from 'node:path';
 
 const LIMIT_MS = Number(process.env.HALLEY_E2E_WATCHDOG_MS || 8 * 60_000);
-/** Every e2e stack lives under an os.tmpdir() dir with this prefix (see startStack). */
-const STACK_MARKER = path.join(os.tmpdir(), 'halley-e2e-');
+/**
+ * Names this run. The harness puts it into the name of every stack directory (see `startStack`;
+ * the test workers inherit the variable), so the sweep below only ever reaches processes of this
+ * run: two runs on one machine (two checkouts, or one file run next to the full suite) used to
+ * kill each other's control planes when either of them finished.
+ */
+const RUN_ID = `r${process.pid.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+// Always a fresh one: a suite started from inside another run's stack must not adopt that run's id
+process.env.HALLEY_E2E_RUN_ID = RUN_ID;
+/** Every e2e stack of this run lives under an os.tmpdir() dir with this prefix. */
+const STACK_MARKER = path.join(os.tmpdir(), `halley-e2e-${RUN_ID}-`);
 
 /** Last-resort cleanup: SIGKILL any process whose environment points into an e2e stack dir. */
 function sweepStackProcesses(): number {
