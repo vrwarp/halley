@@ -37,6 +37,9 @@ export class MoveError extends Error {
   }
 }
 
+/** How long the move drill waits for the improved host to answer after a build's restart. */
+const DRILL_HOST_WAIT_MS = 20_000;
+
 /** The part of the routing driver the moves use (tests pass a fake). */
 export interface MoveHosts {
   driverFor(side: WorkspaceSide): WorkspaceDriver;
@@ -633,7 +636,14 @@ export class DraftMoveService {
       const ready = await step('hosts', async () => {
         found.normal = asMoveHost(hosts.driverFor('normal'));
         found.canary = asMoveHost(hosts.driverFor('improved'));
-        if ((await hosts.getCanaryReachability()) !== 'ok') throw new Error('the improved version is not reachable');
+        // The drill starts moments after the improved host was restarted with the new build. A
+        // health check that failed during that restart is remembered for a few seconds, so one
+        // "down" answer is not proof: it gets a short, bounded time to answer before the drill fails.
+        const deadline = this.clock.now() + DRILL_HOST_WAIT_MS;
+        while ((await hosts.getCanaryReachability()) !== 'ok') {
+          if (this.clock.now() >= deadline) throw new Error('the improved version is not reachable');
+          await this.clock.sleep(1_000);
+        }
         return 'both workspaces hosts answer';
       });
       const n = found.normal;

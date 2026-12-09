@@ -151,7 +151,7 @@ function setup(opts: { level?: 'off' | 'reports' | 'full'; reachability?: Canary
   const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
   };
-  return { clock, db, calls, mirror, normal, canary, world, held, service, draft, settle, captured, changed, runnerCalls };
+  return { clock, db, calls, mirror, normal, canary, world, hosts, held, service, draft, settle, captured, changed, runnerCalls };
 }
 
 const moveError = async (p: Promise<unknown>): Promise<MoveError> => {
@@ -486,6 +486,21 @@ describe('the move drill', () => {
     expect(t.normal.workspaces.size).toBe(0);
     expect(t.canary.workspaces.size).toBe(0);
     expect(t.mirror.size).toBe(0);
+  });
+
+  it('waits a moment for the improved side: a failed health check from the restart is not proof', async () => {
+    const t = setup({ reachability: 'down' });
+    let asked = 0;
+    const real = t.hosts.getCanaryReachability;
+    t.hosts.getCanaryReachability = async () => {
+      asked += 1;
+      if (asked === 3) t.world.reachability = 'ok';
+      return real();
+    };
+    const result = await t.service.runMoveDrill();
+    expect(result.steps[0]).toMatchObject({ name: 'hosts', ok: true });
+    expect(result.ok).toBe(true);
+    expect(asked).toBe(3);
   });
 
   it('fails at the first step when the improved side is not reachable', async () => {

@@ -273,7 +273,9 @@ draft from the base branch, of kind `browse`, owned by the system user
 `move-drill@halley.invalid`, so no person sees it), `move to improved` (HEAD equal, conversation
 store arrived), `open on improved` (the build's agent runtime opens the store), `move back`
 (files at the same HEAD, a handoff note written), `clean up` (both workspaces, the mirror
-branch, the row and the system user are removed whatever happened).
+branch, the row and the system user are removed whatever happened). `hosts` gives the improved
+host up to 20 seconds to answer: the drill starts moments after that host was restarted with the
+new build, and a health check that failed during the restart is remembered for a few seconds.
 
 ### Publish hand-off (`routes/publish.ts`)
 
