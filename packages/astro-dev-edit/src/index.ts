@@ -50,6 +50,7 @@ export {
 } from './images.js';
 export {
   compileFreshViteStyles,
+  createContentConfigInvalidator,
   halleyDevEdit,
   invalidateCssModulesForFile,
   resolveEditorRelFile,

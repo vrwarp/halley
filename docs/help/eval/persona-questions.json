@@ -1,0 +1,205 @@
+{
+  "about": "Questions written by eight simulated personas (2026-12-08) who had seen the app's screenshots but not the help documents. They have no fixed answer key: a grader checks each answer's claims against the source code. firstRun is the verdict before the documents were improved in response. See docs/help/README.md, 'Measuring how well the documents work'.",
+  "questions": [
+    {
+      "persona": "new-volunteer",
+      "question": "Hi, I'm one of the new volunteers helping with the church website. Before I click anything, what happens if I press the Publish button in the editor? Will it change the live website right away, or does it just save my work?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "new-volunteer",
+      "question": "I accidentally typed a wrong word into the Home Page while I was testing. Is there a way to undo that, or do I have to remember what it said before and type it back in myself?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "new-volunteer",
+      "question": "I want to make a new page for the women's gathering, but I'm worried that everyone who visits the website will be able to see it straight away. How do I make a page so only people with the link can find it?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "new-volunteer",
+      "question": "Why is the Publish button sometimes grey and I can't click it? I didn't do anything wrong, did I? I'm scared I've broken something.",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "new-volunteer",
+      "question": "The chat says it is checking the site in the background and I'm not sure if I should wait or type something else. If I close this window while it's still working, will I lose my changes or cause a problem on the live site?",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "busy-admin",
+      "question": "publish button is grey??? i clicked it and nothing happened. did it publish or not",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "busy-admin",
+      "question": "where do i click to change the words on the page myself. i dont want to type to halley every time",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "busy-admin",
+      "question": "i made a page for womens gathering and it says unlisted. what does that mean, will people still see it on the menu",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "busy-admin",
+      "question": "how do i get back my drafts i was working on yesterday, the dashboard only shows like 2 things",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "busy-admin",
+      "question": "i accidently changed something and the undo is greyed out now. how do i go back to how it was before??",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "older-pastor",
+      "question": "There are two boxes at the top of the first screen, one says Browse & Ask and the other says Start a new website edit. I dont understand whats the difference and if I click the Browse one will it change my website?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "older-pastor",
+      "question": "When I click on a sentence in the preview a little black bar pops up with some dots on the right side. What are those dots for and how do I make the black bar go away when I am done?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "older-pastor",
+      "question": "Theres a little crossed out eye thing next to the page name at the top. My church secretary said to make the women's page private but I dont see the word private anywhere. What do the three choices mean, Public, Unlisted and Hidden, and which one keeps people from finding it?",
+      "firstRun": "wrong"
+    },
+    {
+      "persona": "older-pastor",
+      "question": "When I push the big black Publish button a box comes up that says Review & Publish Changes and it has some writing with green in it that I cant read. Is it going to put that on the real website right away or can I still back out if its wrong?",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "older-pastor",
+      "question": "I made a mistake on my page and pushed the arrow that goes backwards and then the clock looking button and now I am confused. Also the Get latest button, do I need to push that before I start? Will I lose my work if I push the wrong one?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "developer",
+      "question": "when i hit Publish does it open a PR against main on the site repo or does it push straight to whatever branch deploys? i need to know before i merge anything, we have CI that runs the astro build and i dont want a half-done draft going live",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "developer",
+      "question": "why cant i click into the hero heading in Edit mode to change the text? it just highlights the whole section block when i click it. is that because the heading is coming from a component prop or something else in the template",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "developer",
+      "question": "is there a size limit on images i upload through the editor? my hero jpgs are like 6MB straight off the camera and i dont want them silently getting dropped or resized without me knowing",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "developer",
+      "question": "how long do old versions and drafts stay around after publish? if i publish twice in one day do i lose the first version, is there a retention window, and is it tied to git history or something separate",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "developer",
+      "question": "where do i make a page hidden from search engines but still reachable by direct link? is that the visibility toggle on the dashboard or do i have to set a noindex flag in the page frontmatter myself",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "frustrated",
+      "question": "the New edit button is all greyed out and wont let me click it. i typed in the box at the top about the christmas eve stuff and nothing happens. why is it doing this and how do i fix it??",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "frustrated",
+      "question": "i hit the Publish button and a box popped up saying Publish to Live Site but i honestly dont know if my Sunday times went live or if they are still just a draft. how do i tell which one it is, and where do i see that its done?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "frustrated",
+      "question": "i made a Women's Gathering page with halley and now it isnt showing up in the menu on the website. did i break it?? there are 3 options when i click the little eye icon (Public, Unlisted, Hidden) and i dont get what the difference is or which one lets people find it",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "frustrated",
+      "question": "when i switch to Edit and click on a sentence a black bar pops up with Text, Format, Style, and Ask Halley. where do i actually type in new words? i keep clicking and it just highlights the line and i cant change anything",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "frustrated",
+      "question": "my draft card says Editing and No changes yet even though i asked halley to change stuff. where did my changes go?? is there an undo that gets them back, and what is that Daily AI budget $0.00 / $10 thing up top, does it stop working when it hits 10?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "esl",
+      "question": "Hi, I make a new draft yesterday for the Christmas page but today I open the dashboard and I cannot find it in the list. Where is my draft go and how I get it back?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "esl",
+      "question": "I am in the editor and I switch to Edit, then I click the picture of the church in the preview but nothing happen. Why it does not let me change the picture and what I need to do first?",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "esl",
+      "question": "What is the difference between the Halley chat on the left and the Browse & Ask chat? If I ask a question in Browse & Ask, it can change my website or only answer me?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "esl",
+      "question": "I create a new page for the youth event but my pastor say the people cannot find it from the menu or from Google. Where I set who can find this page, and why it is hide now?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "esl",
+      "question": "When I press the button to send the draft to the internet, the screen show a review step and some progress. What I must check before I press it, and is the live website change right away after that?",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "phone",
+      "question": "why is there no chat on my phone?? my friend on the laptop says she sees the chat on the left and the website on the right at the same time. where did mine go and how do i get it back",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "phone",
+      "question": "i tapped the picture of the church on the preview thing and nothing happened. i think i need to click Edit but i cant find it on my phone. is edit turned off for me or am i doing it wrong",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "phone",
+      "question": "what does 'who can find this page' mean exactly? i want the youth page to only be for our group and not show up when people google us. where do i set that on the phone",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "phone",
+      "question": "i hit publish and it said something about draft and now i dont know if it worked. my website still shows the old Wednesday night time. did it not go live or do i have to press something else after",
+      "firstRun": "wrong"
+    },
+    {
+      "persona": "phone",
+      "question": "the Browse and Ask chat keeps going blank on my phone when i scroll up. where did my earlier questions go? i asked it about the sign up form yesterday and i want to find that answer again",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "feature-hunter",
+      "question": "can i schedule a page to go live on sunday morning instead of hitting publish right now? like is there a calendar or timer button somewhere",
+      "firstRun": "correctly_declined"
+    },
+    {
+      "persona": "feature-hunter",
+      "question": "Is there a way to put a password on one page so only people with the password can see it? we want to put the youth retreat info up but not make it public",
+      "firstRun": "correctly_declined"
+    },
+    {
+      "persona": "feature-hunter",
+      "question": "I accidentally messed up the homepage yesterday and it got published. is there like a version history where i can go back to the old one? where do i find that",
+      "firstRun": "correct"
+    },
+    {
+      "persona": "feature-hunter",
+      "question": "why is my Publish button grey and wont click when I'm in the editor? I didnt change anything else, did I miss a step?",
+      "firstRun": "partial"
+    },
+    {
+      "persona": "feature-hunter",
+      "question": "can i drag the menu items around to reorder them instead of typing numbers, and can I let our office admin edit the calendar page but not publish it?",
+      "firstRun": "correctly_declined"
+    }
+  ]
+}

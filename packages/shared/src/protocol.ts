@@ -204,6 +204,8 @@ export const StagedAttachmentSchema = z.object({
   filename: z.string(),
   mimeType: z.string(),
   sizeBytes: z.number(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
   thumbnailDataUrl: z.string().optional(),
 });
 export type StagedAttachment = z.infer<typeof StagedAttachmentSchema>;
@@ -713,7 +715,9 @@ export interface DebugTraceDto {
   lastEditorContext?: EditorContext | null;
   systemPrompt: {
     halleyRole: string;
+    sessionTitle?: string | null;
     googleWorkspaceSkill?: string | null;
+    emailSkill?: string | null;
     agentsMd: string | null;
     contextNotes?: string[];
   };

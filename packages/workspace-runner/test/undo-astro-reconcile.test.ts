@@ -261,4 +261,25 @@ describe('undo / bulk tree-change Astro reconciliation', () => {
     expect(undoRes.json.ok).toBe(true);
     expect(env.astro.events).toContain('restart');
   });
+
+  it('restarts astro dev when src/content.config.ts changes across a tree sync', async () => {
+    const env = await setupRunnerEnv();
+    await fs.writeFile(
+      path.join(env.upstream, 'src/content.config.ts'),
+      'export const collections = {};\n',
+      'utf8',
+    );
+    await git(env.upstream, 'add', '-A');
+    await git(env.upstream, 'commit', '-m', 'feat: add content schema');
+    await git(env.upstream, 'push', 'origin', 'main');
+
+    env.astro.events.length = 0;
+    const syncRes = await env.post<{ review: { status: string } }>('/internal/sync/start', {
+      baseBranch: 'main',
+      kind: 'sync',
+    });
+    expect(syncRes.status).toBe(200);
+    expect(syncRes.json.review.status).toBe('applied');
+    expect(env.astro.events).toContain('restart');
+  });
 });

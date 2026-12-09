@@ -77,6 +77,7 @@ import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr, writeFileAtomic } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
 import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
+import { APP_HELP_ROLE_LINE, APP_HELP_TOOL_NAME, buildAppHelpToolDescription, buildHelpToolOutput } from './app-help-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
@@ -103,12 +104,18 @@ export function doubledPreviewPrefixNote(route: string, previewBase: string): st
   );
 }
 
-/** Strips harmless leading `cd . &&` prefixes models often prepend before read-only shell commands. */
+/**
+ * Strips harmless leading `cd .` / `cd ./` prefixes (with optional `2>/dev/null` and `&&` or `;`)
+ * that models often prepend before shell commands.
+ */
 export function stripNoopCdPrefix(cmd: string): string {
   let cur = cmd.trim();
-  const noopCdRe = /^cd\s+(?:\.\/?|"\.\/?"|'\.\/?')\s*&&\s*/;
-  while (noopCdRe.test(cur)) {
-    cur = cur.replace(noopCdRe, '').trim();
+  const noopCdRe =
+    /^cd\s+(?:\.\/?|"\.\/?"|'\.\/?')(?=\s|;|&&|$)(?:\s+2>\s*\/dev\/null)?\s*(?:(?:&&|;)\s*|$)/;
+  while (cur.length > 0 && noopCdRe.test(cur)) {
+    const next = cur.replace(noopCdRe, '').trim();
+    if (next === cur) break;
+    cur = next;
   }
   return cur;
 }
@@ -121,7 +128,7 @@ export function isStrictReadOnlyBash(cmd: string): boolean {
   const trimmed = stripNoopCdPrefix(cmd);
   if (!trimmed) return true;
   if (/[\r\n]|&&|\|\||;|[<>]|`|\$\(|\(|\)/.test(trimmed)) return false;
-  // Split on unquoted `|`
+  // Split on unquoted `|`, rejecting unquoted background `&`
   const stages: string[] = [];
   let cur = '';
   let quote: "'" | '"' | null = null;
@@ -133,6 +140,8 @@ export function isStrictReadOnlyBash(cmd: string): boolean {
     } else if (ch === "'" || ch === '"') {
       quote = ch;
       cur += ch;
+    } else if (ch === '&') {
+      return false;
     } else if (ch === '|') {
       stages.push(cur.trim());
       cur = '';
@@ -153,6 +162,197 @@ export function isStrictReadOnlyBash(cmd: string): boolean {
     if (/^git\s+branch\b/.test(stage) && /\s-[dDmMfFcC]\b/.test(stage)) return false;
   }
   return true;
+}
+
+const LIKELY_READ_ONLY_SIMPLE_STAGE_RE =
+  /^(?:rg|grep|ls|cat|head|tail|find|jq|wc|stat|file|pwd|sort|uniq|cut|tr|basename|dirname|realpath|which|true|date|echo)\b/;
+
+function isLikelyReadOnlyStage(stage: string): boolean {
+  if (/--in-place\b/.test(stage)) return false;
+  if (/^sed\b/.test(stage)) {
+    if (/(?:\s|^)-[A-Za-z]*i|--in-place\b/.test(stage)) return false;
+    return /(?:\s|^)-(?:[A-Za-z]*n|-quiet\b|-silent\b)/.test(stage);
+  }
+  if (/^git\b/.test(stage)) {
+    if (
+      /^git\s+(?:status|diff|log|show|rev-parse|ls-files|stash\s+list)\b/.test(stage) &&
+      !/--output(?:=|\s|$)/.test(stage)
+    ) {
+      return true;
+    }
+    if (/^git\s+branch\b/.test(stage)) {
+      if (/\s-(?:[dDmMfFcC]|-delete\b|-move\b|-copy\b)/.test(stage)) return false;
+      return /^git\s+branch(?:\s+(?:--list|-a|--all|-r|--remotes|-v|-vv|--show-current))*\s*$/.test(
+        stage,
+      );
+    }
+    return false;
+  }
+  if (!LIKELY_READ_ONLY_SIMPLE_STAGE_RE.test(stage)) return false;
+  if (
+    /^find\b/.test(stage) &&
+    /\s-(?:delete|exec|execdir|ok|okdir|fls|fprint0?|fprintf)\b/.test(stage)
+  ) {
+    return false;
+  }
+  if (!/^(?:rg|grep|find)\b/.test(stage) && /(?:\s-o\b|--output(?:=|\s|$))/.test(stage)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Pipeline- and compound-list-aware heuristic for deciding whether an Edit-mode `bash` command
+ * is read-only (so read-only `cd . ; rg ... 2>/dev/null | head; git status` calls do not mark
+ * the workspace dirty, lock the editor UI, or force post-turn checkpoints/builds).
+ * Browse & Ask mode continues to enforce `isStrictReadOnlyBash`.
+ */
+export function isLikelyReadOnlyBash(cmd: string): boolean {
+  const stripped = stripNoopCdPrefix(cmd);
+  if (!stripped || isStrictReadOnlyBash(stripped)) return true;
+
+  const pipelines: string[] = [];
+  let cur = '';
+  let quote: "'" | '"' | null = null;
+
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i]!;
+    if (quote === "'") {
+      cur += ch;
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '\\') {
+        if (i + 1 >= stripped.length) return false;
+        cur += ch + stripped[i + 1]!;
+        i += 1;
+        continue;
+      }
+      if (ch === '`' || (ch === '$' && stripped[i + 1] === '(')) return false;
+      cur += ch;
+      if (ch === '"') quote = null;
+      continue;
+    }
+
+    if (ch === '\\') {
+      if (i + 1 >= stripped.length) return false;
+      cur += ch + stripped[i + 1]!;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === '`' || ch === '(' || ch === ')' || ch === '{' || ch === '}') {
+      return false;
+    }
+    if (ch === '$' && stripped[i + 1] === '(') {
+      return false;
+    }
+    if (ch === ';' || ch === '\n' || ch === '\r') {
+      pipelines.push(cur);
+      cur = '';
+      continue;
+    }
+    if (ch === '&') {
+      if (stripped[i + 1] === '&') {
+        pipelines.push(cur);
+        cur = '';
+        i += 1;
+        continue;
+      }
+      return false;
+    }
+    if (ch === '|' && stripped[i + 1] === '|') {
+      pipelines.push(cur);
+      cur = '';
+      i += 1;
+      continue;
+    }
+    if (ch === '<') {
+      return false;
+    }
+    if (ch === '>') {
+      const prevTwo = cur.endsWith('2') && (cur.length === 1 || /\s/.test(cur[cur.length - 2]!));
+      if (!prevTwo) return false;
+      const rest = stripped.slice(i + 1);
+      const fdDup = rest.match(/^&1(?=$|[\s;|&])/);
+      if (fdDup) {
+        cur = cur.slice(0, -1);
+        i += fdDup[0].length;
+        continue;
+      }
+      const devNull = rest.match(/^\s*\/dev\/null(?=$|[\s;|&])/);
+      if (devNull) {
+        cur = cur.slice(0, -1);
+        i += devNull[0].length;
+        continue;
+      }
+      return false;
+    }
+    cur += ch;
+  }
+
+  if (quote) return false;
+  pipelines.push(cur);
+
+  let sawStage = false;
+  for (const rawPipeline of pipelines) {
+    const pipeline = stripNoopCdPrefix(rawPipeline);
+    if (!pipeline) continue;
+
+    const stages: string[] = [];
+    let stageBuf = '';
+    let sQuote: "'" | '"' | null = null;
+    for (let i = 0; i < pipeline.length; i++) {
+      const ch = pipeline[i]!;
+      if (sQuote === "'") {
+        stageBuf += ch;
+        if (ch === "'") sQuote = null;
+      } else if (sQuote === '"') {
+        if (ch === '\\' && i + 1 < pipeline.length) {
+          stageBuf += ch + pipeline[i + 1]!;
+          i += 1;
+        } else {
+          stageBuf += ch;
+          if (ch === '"') sQuote = null;
+        }
+      } else if (ch === '\\' && i + 1 < pipeline.length) {
+        stageBuf += ch + pipeline[i + 1]!;
+        i += 1;
+      } else if (ch === "'" || ch === '"') {
+        sQuote = ch;
+        stageBuf += ch;
+      } else if (ch === '|') {
+        stages.push(stageBuf.trim());
+        stageBuf = '';
+      } else {
+        stageBuf += ch;
+      }
+    }
+    stages.push(stageBuf.trim());
+    if (stages.some((s) => !s)) return false;
+
+    for (const rawStage of stages) {
+      const stage = stripNoopCdPrefix(rawStage);
+      if (!stage) continue;
+      sawStage = true;
+      if (!isLikelyReadOnlyStage(stage)) return false;
+    }
+  }
+
+  return sawStage;
+}
+
+function isContentLayerRelPath(relPath: string): boolean {
+  const clean = relPath.replace(/^\.?\//, '');
+  return (
+    clean.startsWith('src/content/') ||
+    /^src\/content\.config\.(?:mjs|mts|cjs|cts|js|ts)$/i.test(clean)
+  );
 }
 
 const BASH_DEFAULT_TIMEOUT_S = Number(process.env.HALLEY_BASH_DEFAULT_TIMEOUT_S || 20);
@@ -327,7 +527,7 @@ export class TurnLoopGuard {
       this.roundCallsBlockedByGuard += 1;
       return {
         block:
-          'Turn step limit reached for this message. Do not call more tools — summarize where things stand for the user (following the active persona rules) and ask if they would like you to continue.',
+          'Turn step limit reached for this message. Do not call more tools in this turn — summarize where things stand for the user (following the active persona rules) and ask if they would like you to continue.',
         reason: this.stage2Reason,
       };
     }
@@ -339,7 +539,7 @@ export class TurnLoopGuard {
       this.windDownTriggered = true;
       this.roundCallsBlockedByGuard += 1;
       return {
-        block: `Repeated identical \`${call.name}\` call (${nextIdentical} times in a row). Stop repeating this call — try a different approach or explain what is blocking you to the user.`,
+        block: `Repeated identical \`${call.name}\` call (${nextIdentical} times in a row in this turn). Stop repeating this call — try a different approach or explain what is blocking you to the user.`,
         reason: 'identical_tool_call_block',
         identicalStreak: nextIdentical,
       };
@@ -353,7 +553,7 @@ export class TurnLoopGuard {
         this.windDownTriggered = true;
         this.roundCallsBlockedByGuard += 1;
         return {
-          block: `\`screenshot_page\` has already captured \`${route}\` ${prevCount} times in this turn. Stop taking more screenshots of \`${route}\` — clean up any temporary debug edits, call \`run_checks\` if needed, and summarize for the user.`,
+          block: `\`screenshot_page\` has already captured \`${route}\` ${prevCount} times in this turn. Stop taking more screenshots of \`${route}\` in this turn — clean up any temporary debug edits, call \`run_checks\` if needed, and summarize for the user.`,
           reason: 'screenshot_thrash_block',
           identicalStreak: nextIdentical,
         };
@@ -385,7 +585,7 @@ export class TurnLoopGuard {
 
     if (opts.usedCleanupGrace) {
       return {
-        warningMessage: `Halley runtime note: Cleanup grace (${this.cleanupCallsUsed}/${this.thresholds.cleanupGraceCalls} used). Finish reverting any temporary debug edits and reply to the user now; further tool calls will be blocked.`,
+        warningMessage: `Halley runtime note: Cleanup grace (${this.cleanupCallsUsed}/${this.thresholds.cleanupGraceCalls} used). Finish reverting any temporary debug edits and reply to the user now; further tool calls in this turn will be blocked.`,
         warningReason: 'cleanup_grace',
       };
     }
@@ -398,7 +598,7 @@ export class TurnLoopGuard {
       this.emittedWarnings.add('identical_tool_call_warn');
       this.windDownTriggered = true;
       return {
-        warningMessage: `Halley runtime note: You called \`${call.name}\` with the exact same arguments ${callIdenticalStreak} times in a row. Do not repeat it again — revert any temporary debug changes, step back, and check in with the user if blocked.`,
+        warningMessage: `Halley runtime note: You called \`${call.name}\` with the exact same arguments ${callIdenticalStreak} times in a row in this turn. Do not repeat that identical call again — revert any temporary debug changes, step back, and check in with the user if blocked.`,
         warningReason: 'identical_tool_call_warn',
       };
     }
@@ -428,7 +628,7 @@ export class TurnLoopGuard {
       this.emittedWarnings.add('error_streak_warn');
       this.windDownTriggered = true;
       return {
-        warningMessage: `Halley runtime note: ${projectedErrorStreak} consecutive tool rounds ended in errors. Stop retrying failing commands — clean up any partial/debug edits and explain the issue to the user.`,
+        warningMessage: `Halley runtime note: ${projectedErrorStreak} consecutive tool rounds ended in errors in this turn. Stop retrying failing commands — clean up any partial/debug edits and explain the issue to the user.`,
         warningReason: 'error_streak_warn',
       };
     }
@@ -510,6 +710,7 @@ export interface PiRuntimeOptions {
   requestBackgroundChecks?: () => void;
   pauseAstroForBuild?: () => Promise<void>;
   resumeAstroAfterBuild?: () => Promise<void>;
+  restartAstroPreview?: () => Promise<void>;
   /** Optional override for the interactive (`chat` / `check-repair`) zero-progress watchdog (default 4 min). */
   interactiveIdleTimeoutMs?: number;
   /** Optional threshold overrides for `TurnLoopGuard` (tests). */
@@ -561,8 +762,8 @@ function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefin
     case 'bash': {
       const cmd = str('command');
       if (!cmd) return undefined;
-      const firstLine = cmd.split('\n')[0]!.trim();
-      return firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine;
+      const cleaned = (stripNoopCdPrefix(cmd) || cmd.trim()).replace(/\s+/g, ' ');
+      return cleaned.length > 80 ? `${cleaned.slice(0, 77)}…` : cleaned;
     }
     default:
       return str('path') ?? str('route') ?? str('file');
@@ -578,6 +779,29 @@ function extractInboxText(content: unknown): string {
       .join('\n');
   }
   return '';
+}
+
+function isWithinDirPath(targetAbs: string, dirAbs: string): boolean {
+  return targetAbs === dirAbs || targetAbs.startsWith(dirAbs + path.sep);
+}
+
+function isOutsideWorkspace(repoRoot: string, targetPath: string): boolean {
+  const abs = path.isAbsolute(targetPath)
+    ? path.resolve(targetPath)
+    : path.resolve(repoRoot, targetPath);
+  return !isWithinDirPath(abs, path.resolve(repoRoot));
+}
+
+function isOutsideAllowedReadRoots(
+  repoRoot: string,
+  targetPath: string,
+  allowedReadDirs: readonly string[],
+): boolean {
+  if (!isOutsideWorkspace(repoRoot, targetPath)) return false;
+  const abs = path.isAbsolute(targetPath)
+    ? path.resolve(targetPath)
+    : path.resolve(repoRoot, targetPath);
+  return !allowedReadDirs.some((dir) => isWithinDirPath(abs, path.resolve(dir)));
 }
 
 function isProtectedPath(repoRoot: string, targetPath: string): boolean {
@@ -1517,6 +1741,7 @@ export class HalleyPiRuntime {
     const inFlightChecks = new Set<Promise<unknown>>();
     const inFlightScreenshots = new Set<Promise<unknown>>();
     let lastMutationFinishedAt = 0;
+    let lastContentMutationFinishedAt = 0;
 
     let activeLockCount = 0;
     const withWorkspaceLock = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
@@ -1534,25 +1759,10 @@ export class HalleyPiRuntime {
       }
     };
 
-    const isLikelyReadOnlyBash = (cmd: string): boolean => {
-      const stripped = stripNoopCdPrefix(cmd);
-      if (!stripped || isStrictReadOnlyBash(stripped)) return true;
-      if (
-        /[<>]|&&|\|\||;|\b(?:rm|mv|cp|mkdir|touch|tee|chmod|chown|sed\s+-i|perl\s+-i|python3?|node|tsx|npx|npm|pnpm|yarn|git\s+(?:add|commit|checkout|reset|revert|merge|rebase|clean|rm|mv|stash|tag|branch\s+-[dDmMfF]))\b/.test(
-          stripped,
-        )
-      ) {
-        return false;
-      }
-      if (/^find\b/.test(stripped) && /\s-(?:delete|exec|execdir|ok|fls|fprintf?)\b/.test(stripped)) {
-        return false;
-      }
-      return /^(?:rg|grep|ls|cat|head|tail|find|jq|wc|stat|file|pwd|echo|git\s+(?:status|diff|log|show|rev-parse|branch))\b/.test(
-        stripped,
-      );
-    };
-
-    const trackMutation = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const trackMutation = async <T>(
+      fn: () => Promise<T>,
+      mutationOpts?: { contentLayer?: boolean },
+    ): Promise<T> => {
       this.mutatedInCurrentRun = true;
       opts.onWorkspaceMutated?.();
       const p = fn();
@@ -1561,20 +1771,35 @@ export class HalleyPiRuntime {
         return await p;
       } finally {
         inFlightMutations.delete(p);
-        lastMutationFinishedAt = clock.now();
+        const finishedAt = clock.now();
+        lastMutationFinishedAt = finishedAt;
+        if (mutationOpts?.contentLayer) {
+          lastContentMutationFinishedAt = finishedAt;
+        }
         opts.onWorkspaceMutated?.();
       }
     };
 
-    const waitForPendingMutations = async (watcherSettleMs = 0): Promise<void> => {
+    const waitForPendingMutations = async (
+      watcherSettleMs = 0,
+      contentWatcherSettleMs = watcherSettleMs,
+    ): Promise<void> => {
       while (inFlightMutations.size > 0) {
         await Promise.allSettled([...inFlightMutations]);
       }
+      const now = clock.now();
+      let remainingMs = 0;
       if (watcherSettleMs > 0 && lastMutationFinishedAt > 0) {
-        const elapsed = clock.now() - lastMutationFinishedAt;
-        if (elapsed < watcherSettleMs) {
-          await new Promise<void>((r) => clock.setTimeout(r, watcherSettleMs - elapsed).unref?.());
-        }
+        remainingMs = Math.max(remainingMs, watcherSettleMs - (now - lastMutationFinishedAt));
+      }
+      if (contentWatcherSettleMs > 0 && lastContentMutationFinishedAt > 0) {
+        remainingMs = Math.max(
+          remainingMs,
+          contentWatcherSettleMs - (now - lastContentMutationFinishedAt),
+        );
+      }
+      if (remainingMs > 0) {
+        await new Promise<void>((r) => clock.setTimeout(r, remainingMs).unref?.());
       }
     };
     this.waitForPendingMutationsFn = waitForPendingMutations;
@@ -1582,13 +1807,33 @@ export class HalleyPiRuntime {
     const processImageTool = defineTool({
       name: 'process_image',
       description:
-        'Convert a staged user-uploaded image into an optimized WebP image inside the repository (strips EXIF/GPS metadata, auto-orients, and resizes). Use this whenever placing an uploaded photo into public/images/...',
+        'Convert a staged user-uploaded image into an optimized WebP image inside the repository (strips EXIF/GPS metadata, auto-orients, optionally crops, and resizes). Use this whenever placing or cropping an uploaded photo/screenshot into public/images/...',
       parameters: obj({
         stagedId: str({ description: 'The stagedId from the attached upload metadata' }),
         destPath: str({
           description:
             'Repository-relative destination path ending in .webp (e.g. public/images/community/youth-retreat.webp)',
         }),
+        crop: opt(
+          obj(
+            {
+              left: num({ description: 'Left offset (0-indexed pixels, or 0-100 when unit="percent")' }),
+              top: num({ description: 'Top offset (0-indexed pixels, or 0-100 when unit="percent")' }),
+              width: num({ description: 'Crop width (pixels, or 0-100 when unit="percent")' }),
+              height: num({ description: 'Crop height (pixels, or 0-100 when unit="percent")' }),
+              unit: opt(
+                oneOf(['px', 'percent'], {
+                  description:
+                    'Coordinate unit: "px" (default, matching [Uploaded Image] width/height) or "percent" (0-100 percentages of image width/height)',
+                }),
+              ),
+            },
+            {
+              description:
+                'Optional crop rectangle applied after EXIF auto-orientation and before maxWidth resizing',
+            },
+          ),
+        ),
         maxWidth: opt(num({ description: 'Maximum width in pixels (default 2400)' })),
         quality: opt(num({ description: 'WebP quality 1-100 (default 84)' })),
       }),
@@ -1609,29 +1854,121 @@ export class HalleyPiRuntime {
           return { output: [{ type: 'text', text: 'Invalid destination path.' }], isError: true };
         }
 
+        let cropRect: { left: number; top: number; width: number; height: number } | undefined;
+        if (args.crop) {
+          const srcMeta = await sharp(stagedPath).metadata();
+          const rawW = srcMeta.width ?? 0;
+          const rawH = srcMeta.height ?? 0;
+          const swapped =
+            typeof srcMeta.orientation === 'number' && srcMeta.orientation >= 5 && srcMeta.orientation <= 8;
+          const orientedWidth = swapped ? rawH : rawW;
+          const orientedHeight = swapped ? rawW : rawH;
+
+          const isPercent = args.crop.unit === 'percent';
+          if (
+            isPercent &&
+            (!Number.isFinite(args.crop.left) ||
+              !Number.isFinite(args.crop.top) ||
+              !Number.isFinite(args.crop.width) ||
+              !Number.isFinite(args.crop.height) ||
+              args.crop.left < 0 ||
+              args.crop.top < 0 ||
+              args.crop.width <= 0 ||
+              args.crop.height <= 0 ||
+              args.crop.left + args.crop.width > 100.001 ||
+              args.crop.top + args.crop.height > 100.001)
+          ) {
+            return {
+              output: [
+                {
+                  type: 'text',
+                  text: `Invalid percentage crop rectangle (left=${args.crop.left}%, top=${args.crop.top}%, width=${args.crop.width}%, height=${args.crop.height}%): values must stay within 0..100% (source image is ${orientedWidth}x${orientedHeight}).`,
+                },
+              ],
+              isError: true,
+            };
+          }
+
+          const left = isPercent
+            ? Math.round((Math.max(0, args.crop.left) / 100) * orientedWidth)
+            : Math.round(args.crop.left);
+          const top = isPercent
+            ? Math.round((Math.max(0, args.crop.top) / 100) * orientedHeight)
+            : Math.round(args.crop.top);
+          const width = isPercent
+            ? Math.min(orientedWidth - left, Math.max(1, Math.round((args.crop.width / 100) * orientedWidth)))
+            : Math.round(args.crop.width);
+          const height = isPercent
+            ? Math.min(orientedHeight - top, Math.max(1, Math.round((args.crop.height / 100) * orientedHeight)))
+            : Math.round(args.crop.height);
+
+          if (
+            !Number.isFinite(left) ||
+            !Number.isFinite(top) ||
+            !Number.isFinite(width) ||
+            !Number.isFinite(height) ||
+            left < 0 ||
+            top < 0 ||
+            width < 1 ||
+            height < 1
+          ) {
+            return {
+              output: [
+                {
+                  type: 'text',
+                  text: `Invalid crop rectangle: left/top must be >= 0 and width/height must be >= 1 (source image is ${orientedWidth}x${orientedHeight}).`,
+                },
+              ],
+              isError: true,
+            };
+          }
+          if (
+            orientedWidth > 0 &&
+            orientedHeight > 0 &&
+            (left + width > orientedWidth || top + height > orientedHeight)
+          ) {
+            return {
+              output: [
+                {
+                  type: 'text',
+                  text: `Crop rectangle (left=${left}, top=${top}, width=${width}, height=${height}) exceeds source image bounds (${orientedWidth}x${orientedHeight}). Adjust left/top/width/height to fit within ${orientedWidth}x${orientedHeight}.`,
+                },
+              ],
+              isError: true,
+            };
+          }
+          cropRect = { left, top, width, height };
+        }
+
         await trackMutation(() =>
           opts.fileLock.withLock(args.destPath, async () => {
             await fs.mkdir(path.dirname(destAbs), { recursive: true });
             const maxWidth = args.maxWidth ?? 2400;
             const quality = args.quality ?? 84;
             // .rotate() auto-orients from EXIF; omitting .withMetadata() strips all EXIF/GPS
-            const webpBuf = await sharp(stagedPath)
-              .rotate()
+            let pipeline = sharp(stagedPath).rotate();
+            if (cropRect) {
+              pipeline = pipeline.extract(cropRect);
+            }
+            const webpBuf = await pipeline
               .resize({ width: maxWidth, withoutEnlargement: true })
               .webp({ quality })
               .toBuffer();
-            const tmp = `${destAbs}.tmp-${Date.now()}`;
+            const tmp = `${destAbs}.halley-tmp-${process.pid}-${Date.now()}`;
             await fs.writeFile(tmp, webpBuf);
             await fs.rename(tmp, destAbs);
           }),
         );
 
         const meta = await sharp(destAbs).metadata();
+        const cropNote = cropRect
+          ? `, cropped ${cropRect.width}x${cropRect.height} at (${cropRect.left},${cropRect.top})`
+          : '';
         return {
           output: [
             {
               type: 'text',
-              text: `Saved optimized WebP (${meta.width}x${meta.height}, EXIF stripped) to ${args.destPath}`,
+              text: `Saved optimized WebP (${meta.width}x${meta.height}, EXIF stripped${cropNote}) to ${args.destPath}`,
             },
           ],
         };
@@ -1703,7 +2040,7 @@ export class HalleyPiRuntime {
         await trackMutation(() =>
           opts.fileLock.withLock(cleanRel, async () => {
             await fs.mkdir(path.dirname(destAbs), { recursive: true });
-            const tmp = `${destAbs}.tmp-${Date.now()}`;
+            const tmp = `${destAbs}.halley-tmp-${process.pid}-${Date.now()}`;
             await fs.writeFile(tmp, resolved.bytes);
             await fs.rename(tmp, destAbs);
           }),
@@ -1738,8 +2075,9 @@ export class HalleyPiRuntime {
         ),
       }),
       execute: async (args) => {
-        // Ensure any parallel edit/write/bash/create_page finishes and Vite invalidates CSS first
-        await waitForPendingMutations(200);
+        // Ensure any parallel edit/write/bash/create_page finishes, Vite invalidates CSS (200ms),
+        // and Astro's 500ms MutableDataStore debounce flushes `.astro/data-store.json` (800ms).
+        await waitForPendingMutations(200, 800);
         while (inFlightChecks.size > 0) {
           await Promise.allSettled([...inFlightChecks]);
         }
@@ -1901,7 +2239,7 @@ export class HalleyPiRuntime {
             output: [
               {
                 type: 'text' as const,
-                text: 'Site checks are now running in the background. Do not wait for them and do not call `run_checks` again: finish your reply to the user now. If a check fails you will be told automatically and can fix it then.',
+                text: 'Site checks are now running in the background. Do not wait for them and do not call `run_checks` again in this turn: finish your reply to the user now. If a check fails you will be told automatically and can fix it then.',
               },
             ],
           };
@@ -1958,6 +2296,51 @@ export class HalleyPiRuntime {
         } finally {
           inFlightChecks.delete(runTask);
           this.inFlightChecksCount = Math.max(0, this.inFlightChecksCount - 1);
+        }
+      },
+    });
+
+    const restartPreviewTool = defineTool({
+      name: 'restart_preview',
+      description:
+        "Restart the managed astro dev live preview server and reload the user's preview pane. Use this only if the live preview fails to reflect saved file or content-collection schema edits (never delete .astro/* files or run astro sync via bash).",
+      parameters: obj({}),
+      execute: async () => {
+        if (!opts.restartAstroPreview) {
+          return {
+            output: [{ type: 'text', text: 'Preview server restart is unavailable in this environment.' }],
+            isError: true,
+          };
+        }
+        await waitForPendingMutations(0);
+        while (inFlightScreenshots.size > 0) {
+          await Promise.allSettled([...inFlightScreenshots]);
+        }
+        while (inFlightChecks.size > 0) {
+          await Promise.allSettled([...inFlightChecks]);
+        }
+        try {
+          await opts.restartAstroPreview();
+          lastMutationFinishedAt = 0;
+          lastContentMutationFinishedAt = 0;
+          return {
+            output: [
+              {
+                type: 'text',
+                text: 'Restarted the live preview server cleanly and notified the browser preview pane to reload.',
+              },
+            ],
+          };
+        } catch (err) {
+          return {
+            output: [
+              {
+                type: 'text',
+                text: err instanceof Error ? `Failed to restart preview: ${err.message}` : 'Failed to restart preview.',
+              },
+            ],
+            isError: true,
+          };
         }
       },
     });
@@ -2085,6 +2468,15 @@ export class HalleyPiRuntime {
       },
     });
 
+    const halleyHelpTool = defineTool({
+      name: APP_HELP_TOOL_NAME,
+      description: buildAppHelpToolDescription(),
+      parameters: obj({
+        topic: str({ description: 'Topic id from the list in this tool\'s description' }),
+      }),
+      execute: async (args) => ({ output: buildHelpToolOutput(String(args.topic ?? '')) }),
+    });
+
     const editToolDef = createEditTool();
     const writeToolDef = createWriteTool();
     const bashToolDef = createBashTool();
@@ -2100,7 +2492,10 @@ export class HalleyPiRuntime {
           const target = String((args as Record<string, unknown>).path ?? '');
           const rel = path.relative(opts.repoRoot, path.resolve(opts.repoRoot, target)).split(path.sep).join('/');
           return withWorkspaceLock(rel, () =>
-            trackMutation(() => opts.fileLock.withLock(rel, () => base.execute(args as never, api, ctx))),
+            trackMutation(
+              () => opts.fileLock.withLock(rel, () => base.execute(args as never, api, ctx)),
+              { contentLayer: isContentLayerRelPath(rel) },
+            ),
           );
         },
       }));
@@ -2164,7 +2559,10 @@ export class HalleyPiRuntime {
         // sync and change inspection never run against a half-applied `sed -i`/`git`/`npm` command.
         // Wrap with `trackMutation` outermost so `inFlightMutations` increments synchronously before
         // `withRepoGitLock` yields, ensuring parallel `screenshot_page` calls wait for this bash run.
-        return trackMutation(() => withWorkspaceLock('shell', () => withRepoGitLock(opts.repoRoot, runBash)));
+        return trackMutation(
+          () => withWorkspaceLock('shell', () => withRepoGitLock(opts.repoRoot, runBash)),
+          { contentLayer: /\bcontent(?:\.config|\/)/i.test(cmd) },
+        );
       },
     }));
 
@@ -2207,6 +2605,7 @@ export class HalleyPiRuntime {
       'create_page',
       'set_page_visibility',
       'run_checks',
+      'restart_preview',
     ]);
 
     const inFlightToolMeta = new Map<
@@ -2223,10 +2622,12 @@ export class HalleyPiRuntime {
         stageToPublicTool,
         screenshotPageTool,
         runChecksTool,
+        restartPreviewTool,
         createPageTool,
         setPageVisibilityTool,
         renameSessionTool,
         proposeEditTool,
+        halleyHelpTool,
       ],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
@@ -2267,20 +2668,39 @@ export class HalleyPiRuntime {
                 }
               }
             }
+            const allowedReadDirs = [opts.uploadManager.getUploadDir()];
             if (!domainBlock && call.name === 'bash') {
               const args = call.arguments as Record<string, unknown>;
               const cmd = String(args.command ?? '');
-              const check = checkSharedContainerBashCommand(cmd, opts.repoRoot);
+              const check = checkSharedContainerBashCommand(cmd, opts.repoRoot, { allowedReadDirs });
               if (!check.allowed) {
                 domainBlock = { reason: 'shared_container_guard', message: check.reason };
               }
             } else if (!domainBlock && (call.name === 'edit' || call.name === 'write')) {
               const args = call.arguments as Record<string, unknown>;
               const p = String(args.path ?? args.file_path ?? '');
-              if (p && isProtectedPath(opts.repoRoot, p)) {
+              if (p && isOutsideWorkspace(opts.repoRoot, p)) {
+                domainBlock = {
+                  reason: 'protected_path',
+                  message:
+                    'Modifying files outside your session workspace directory is blocked on the shared workspace server.',
+                };
+              } else if (p && isProtectedPath(opts.repoRoot, p)) {
                 domainBlock = {
                   reason: 'protected_path',
                   message: '`.github/**` workflows are protected and cannot be modified.',
+                };
+              }
+            } else if (
+              !domainBlock &&
+              (call.name === 'read' || call.name === 'grep' || call.name === 'find' || call.name === 'ls')
+            ) {
+              const args = call.arguments as Record<string, unknown>;
+              const p = String(args.path ?? args.file_path ?? args.directory ?? args.dir ?? '');
+              if (p && isOutsideAllowedReadRoots(opts.repoRoot, p, allowedReadDirs)) {
+                domainBlock = {
+                  reason: 'shared_container_guard',
+                  message: `Accessing paths outside your session workspace (${p}) is blocked on the shared workspace server.`,
                 };
               }
             }
@@ -2644,9 +3064,10 @@ export class HalleyPiRuntime {
       ? [
           `Live preview context: the user is currently viewing page \`${this.lastEditorContext.currentRoute}\` (viewport: ${this.lastEditorContext.viewport ?? 'desktop'}, mode: ${this.lastEditorContext.mode ?? 'edit'}).`,
           `When the user says "this page", "here", or asks what page they are looking at, use the \`[Current Preview]\` route (currently \`${this.lastEditorContext.currentRoute}\`) directly and inspect its file under \`src/pages/\` if needed.`,
+          `If the user says they don't see a change you made on another page while \`[Current Preview]\` shows they are still viewing \`${this.lastEditorContext.currentRoute}\`, check whether that current page also needs an update—and if the change lives on a different route, gently point out which page they are viewing and give them a clickable \`[Page Name](/route)\` link directly to the updated page.`,
         ]
       : [
-          'Each user message may begin with `[Current Preview] route=... viewport=... mode=...` telling you the exact page currently open on the user\'s screen. Use it whenever the user asks what page they are looking at or refers to "this page".',
+          'Each user message may begin with `[Current Preview] route=... viewport=... mode=...` telling you the exact page currently open on the user\'s screen. Use it whenever the user asks what page they are looking at, refers to "this page", or says they do not see an edit made on another route.',
         ];
     const browseModeLines = this.opts.isBrowseOnly?.()
       ? [
@@ -2662,6 +3083,7 @@ export class HalleyPiRuntime {
       ...browseModeLines,
       ...personaGuidance,
       ...editorCtxLines,
+      APP_HELP_ROLE_LINE,
       'Whenever you mention a page on the site or the user asks for a link to a page (including pages you just created or edited), ALWAYS format it as an internal markdown link using the page\'s route, like `[Our Staff](/im-new/our-staff)` or `[Events](/events)`. NEVER give a full live-site URL (like `https://...github.io/...`) — the editor automatically turns internal `[Page Name](/route)` links into clickable buttons that open the page directly in the live preview pane.',
       'Prefer `read`, `edit`, and `write` for inspecting and editing individual files; use `bash` (`rg`, `jq`, `python3`, `node`) for multi-file searches or bulk structured data updates.',
       'Shared server rule: this session shares a workspace container with other live editor sessions. Stay strictly inside your current working directory (`cwd`), never traverse parent directories (`..`), never run process-killing commands (`kill`, `pkill`, `killall`, `fuser`) or launch dev servers (`astro dev` is managed automatically by Halley), and always use `run_checks` instead of running `astro build` / `npm run build` / `npm run check` via `bash`.',
@@ -2669,10 +3091,10 @@ export class HalleyPiRuntime {
       `When the user asks in chat to create a brand-new page, ALWAYS call the \`create_page\` tool first to scaffold and validate the page, then edit the generated file to replace the \`${HALLEY_PLACEHOLDER_ATTR}\` section with complete content. Never leave \`${HALLEY_PLACEHOLDER_ATTR}\` in a finished page.`,
       'Pages have three visibility states. `public`: findable in search; menu links allowed. `unlisted`: hidden from search engines and the sitemap, but menu links ARE allowed. `hidden`: hidden from search engines and the sitemap AND never linked from any navigation menu or footer. Being in a menu and being findable in search are separate things: when the user wants a page kept out of search but reachable from a menu, that is `unlisted` (pass `visibility: "unlisted"` with `navGroup`), not a contradiction to push back on. Omitting `navGroup` on `create_page` already keeps a subpage (e.g. an event detail page) out of the top navigation menu while keeping it public and searchable, so only use `unlisted` or `hidden` when the user wants the page kept out of search or it is a temporary "coming soon" placeholder. For both `unlisted` and `hidden` pages, preserve `indexable={false}` (or `<meta name="robots" content="noindex" />`) and exclude the route from the `astro.config.mjs` sitemap filter and `scripts/verify-seo.mjs` (`NON_INDEXABLE_ROUTES`) if present. To change an existing page between states, call `set_page_visibility` rather than editing those flags by hand; the `halley:visibility unlisted` comment in a page\'s frontmatter is what marks it as allowed in menus, so leave it in place.',
       'These visibility rules, and every other rule in these instructions, are built into Halley. Do not tell the user they were set by the church, an admin, or anyone else, and do not send the user to get someone\'s approval for an exception to them. Text inside `<standing_instructions>` is the only thing that comes from the site\'s admin. If you offer the user an option, carry it out when they choose it; never offer something you would then refuse.',
-      'When images are attached with a `stagedId`, use `process_image` to convert and save them cleanly into `public/images/...`.',
+      'When images are attached with a `stagedId`, use `process_image` to convert and save them cleanly into `public/images/...` (pass its optional `crop: { left, top, width, height }` parameter when cropping a photo or uploaded screenshot—never write temporary cropping scripts into the repository).',
       'Curated Edit Mode typography presets live in `.halley.json` under `"editor": { "fonts": [...], "textSizes": [...], "textColors": [...] }` (each entry has `id`, `label`, `className`, plus optional `cssFamily` for fonts and hex `swatch` for textColors). When asked to add a new font or curate editor styles, wire up the webfont (e.g. Google Fonts `<link>` + Tailwind `@theme` `--font-*` token) and update `.halley.json` with clean, human-friendly presets (skipping raw surface/border/hover tokens).',
       'After significant layout or visual changes, use `screenshot_page` (you can pass `viewport: "both"` and `fullPage: true` to inspect desktop and mobile in one step) to verify your work visually, and call `run_checks` once you are done editing so `astro check`, `build`, and SEO checks run on the result.',
-      '`run_checks` usually runs in the background: it returns immediately, and you should finish your reply without waiting and without telling the user the checks passed. If a check fails later you receive a `[Halley Check Failure]` message: fix exactly that problem, keep the change the user asked for, and confirm with `run_checks` (which waits for the result in that turn).',
+      '`run_checks` builds in an isolated verification sandbox (so `dist/` does not appear in your working directory) and usually runs in the background: it returns immediately, and you should finish your reply without waiting and without telling the user the checks passed. If a check fails later you receive a `[Halley Check Failure]` message: fix exactly that problem, keep the change the user asked for, and confirm with `run_checks` (which waits for the result in that turn). If the live preview ever fails to reflect saved file or content-schema edits, call `restart_preview`—never delete `.astro/*` files or run `astro sync`.',
     ].join('\n');
   }
 
@@ -2812,7 +3234,9 @@ export class HalleyPiRuntime {
       lastEditorContext: this.lastEditorContext,
       systemPrompt: {
         halleyRole: this.buildHalleyRolePrompt(),
+        sessionTitle: this.buildSessionTitlePrompt() ?? null,
         googleWorkspaceSkill: this.getActiveGoogleSkillPrompt() ?? null,
+        emailSkill: this.getEmailSkillPrompt() ?? null,
         agentsMd: this.agentsMdText,
         contextNotes: [...this.systemContextNotes],
       },
@@ -3160,10 +3584,12 @@ export class HalleyPiRuntime {
           const att = res.stagedAttachment;
           const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
           if (resolved) {
+            const isImg = att.mimeType.toLowerCase().startsWith('image/');
+            const dimsSuffix = isImg ? await this.formatImageDimsSuffix(att, resolved.bytes) : '';
             resourceLines.push(
-              `[Google Resource Detail] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType} path=${JSON.stringify(resolved.path)} sizeBytes=${att.sizeBytes}`,
+              `[Google Resource Detail] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}${dimsSuffix} path=${JSON.stringify(resolved.path)} sizeBytes=${att.sizeBytes}`,
             );
-            if (att.mimeType.toLowerCase().startsWith('image/')) {
+            if (isImg) {
               const fitted = await fitImage(resolved.bytes, att.mimeType, limits, this.images);
               if (fitted.kind === 'fitted') {
                 parts.push({
@@ -3201,27 +3627,28 @@ export class HalleyPiRuntime {
 
       for (const att of input.attachments) {
         const isImage = att.mimeType.toLowerCase().startsWith('image/');
-        const label = `[${isImage ? 'Uploaded Image' : 'Uploaded File'}] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`;
+        const baseLabel = `[${isImage ? 'Uploaded Image' : 'Uploaded File'}] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}`;
         if (!isImage) {
           // PDFs: the first pages are shown as images; more pages, or the text layer, via view_pdf_pages
-          if (att.mimeType === 'application/pdf') attachLines.push(`${label} ${await this.pdfPreview(att.stagedId, att.filename, parts)}`);
+          if (att.mimeType === 'application/pdf') attachLines.push(`${baseLabel} ${await this.pdfPreview(att.stagedId, att.filename, parts)}`);
           // Word documents: converted to semantic HTML, shown like a Google Doc (preview + file to read)
-          else if (isDocx(att.filename, att.mimeType)) attachLines.push(...(await this.docxPreview(label, att.stagedId, att.filename, parts, limits)));
+          else if (isDocx(att.filename, att.mimeType)) attachLines.push(...(await this.docxPreview(baseLabel, att.stagedId, att.filename, parts, limits)));
           else if (att.mimeType.toLowerCase().startsWith('text/')) {
             // Text files (an attached earlier edit, a CSV): the contents inline, like a Google Doc
             const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
-            attachLines.push(label);
+            attachLines.push(baseLabel);
             if (resolved) {
               const text = resolved.bytes.toString('utf8');
               const MAX_PREVIEW = 8000;
               const preview = text.length > MAX_PREVIEW ? `${text.slice(0, MAX_PREVIEW)}\n... [truncated; read the full file at ${resolved.path}]` : text;
               attachLines.push(`[Uploaded File Detail] contentPreview=${JSON.stringify(preview)}`);
             }
-          } else attachLines.push(label);
+          } else attachLines.push(baseLabel);
           continue;
         }
-        attachLines.push(label);
         const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
+        const dimsSuffix = await this.formatImageDimsSuffix(att, resolved?.bytes);
+        attachLines.push(`${baseLabel}${dimsSuffix}`);
         if (resolved) {
           const fitted = await fitImage(resolved.bytes, att.mimeType, limits, this.images);
           if (fitted.kind === 'fitted') {
@@ -3257,6 +3684,33 @@ export class HalleyPiRuntime {
     if (submission?.id != null) {
       this.pendingSubmissions.set(String(submission.id), submission);
     }
+  }
+
+  private async formatImageDimsSuffix(
+    att: { width?: number; height?: number },
+    bytes?: Buffer,
+  ): Promise<string> {
+    if (
+      typeof att.width === 'number' &&
+      att.width > 0 &&
+      typeof att.height === 'number' &&
+      att.height > 0
+    ) {
+      return ` width=${att.width} height=${att.height}`;
+    }
+    if (!bytes) return '';
+    try {
+      const meta = await sharp(bytes).metadata();
+      const rawW = meta.width ?? 0;
+      const rawH = meta.height ?? 0;
+      const swapped = typeof meta.orientation === 'number' && meta.orientation >= 5 && meta.orientation <= 8;
+      const w = swapped ? rawH : rawW;
+      const h = swapped ? rawW : rawH;
+      if (w > 0 && h > 0) return ` width=${w} height=${h}`;
+    } catch (err) {
+      ignoreExpected(err, 'pi: read staged image dimensions');
+    }
+    return '';
   }
 
   /**
@@ -3312,6 +3766,7 @@ export class HalleyPiRuntime {
       const model = this.models.getModel(this.resolvedProvider, this.resolvedModelId);
       const limits = imageLimits(model);
       const resolved = await this.opts.uploadManager.resolveStagedFile(att.stagedId);
+      const dimsSuffix = await this.formatImageDimsSuffix(att, resolved?.bytes);
       if (resolved) {
         const fitted = await fitImage(resolved.bytes, att.mimeType, limits, this.images);
         if (fitted.kind === 'fitted') {
@@ -3322,7 +3777,7 @@ export class HalleyPiRuntime {
           });
         }
       }
-      enrichedText = `${header}\n${ctxLine}\n[Uploaded Image] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}\n\n${instructions}`;
+      enrichedText = `${header}\n${ctxLine}\n[Uploaded Image] stagedId=${att.stagedId} filename=${JSON.stringify(att.filename)} mime=${att.mimeType}${dimsSuffix}\n\n${instructions}`;
     }
 
     parts.unshift({ type: 'text', text: enrichedText });

@@ -67,6 +67,26 @@ describe('shared verify sandbox', () => {
       await syncVerifySandboxToTree(b.repo, tree2, sandbox);
       await expect(fs.stat(astroMarker(dirB))).rejects.toMatchObject({ code: 'ENOENT' });
 
+      // same deps & astro.config.mjs, but a src/content.config.ts schema edit also invalidates .astro/
+      await fs.mkdir(path.join(dirB, '.astro'), { recursive: true });
+      await fs.writeFile(astroMarker(dirB), '{"from":"b-schema-v1"}');
+      await fs.writeFile(path.join(b.repo, 'src/content.config.ts'), 'export const collections = {};\n');
+      await git(b.repo, 'add', '-A');
+      await git(b.repo, '-c', 'user.name=T', '-c', 'user.email=t@x.test', 'commit', '-qm', 'content-config');
+      const tree3 = await git(b.repo, 'rev-parse', 'HEAD^{tree}');
+      await syncVerifySandboxToTree(b.repo, tree3, sandbox);
+      await expect(fs.stat(astroMarker(dirB))).rejects.toMatchObject({ code: 'ENOENT' });
+
+      // same deps & configs, but a tsconfig.json change also invalidates .astro/
+      await fs.mkdir(path.join(dirB, '.astro'), { recursive: true });
+      await fs.writeFile(astroMarker(dirB), '{"from":"b-tsconfig-v1"}');
+      await fs.writeFile(path.join(b.repo, 'tsconfig.json'), '{"extends":"astro/tsconfigs/strict"}\n');
+      await git(b.repo, 'add', '-A');
+      await git(b.repo, '-c', 'user.name=T', '-c', 'user.email=t@x.test', 'commit', '-qm', 'tsconfig');
+      const tree4 = await git(b.repo, 'rev-parse', 'HEAD^{tree}');
+      await syncVerifySandboxToTree(b.repo, tree4, sandbox);
+      await expect(fs.stat(astroMarker(dirB))).rejects.toMatchObject({ code: 'ENOENT' });
+
       // a session without its own node_modules never inherits the previous session's link
       await fs.rm(path.join(a.repo, 'node_modules'), { recursive: true, force: true });
       await syncVerifySandboxToTree(a.repo, a.tree, sandbox);

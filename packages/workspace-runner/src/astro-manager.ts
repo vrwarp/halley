@@ -7,14 +7,36 @@ import { writeFileAtomic } from './fs-util.js';
 import { errCode, ignore, ignoreCodes, ignoreExpected, orDefault } from './log.js';
 import { envInt, getProcessRunner, killProcessGroup, withMaxOldSpace } from './proc.js';
 
+export const ASTRO_CONFIG_CANDIDATES = [
+  'astro.config.mjs',
+  'astro.config.mts',
+  'astro.config.ts',
+  'astro.config.js',
+  'astro.config.cjs',
+  'astro.config.cts',
+] as const;
+
 function stripJsComments(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 }
 
+export async function findExistingAstroConfigFile(repoRoot: string): Promise<string | null> {
+  for (const name of ASTRO_CONFIG_CANDIDATES) {
+    const full = path.join(repoRoot, name);
+    try {
+      await fs.access(full);
+      return full;
+    } catch (err) {
+      if (errCode(err) !== 'ENOENT') ignore(err, 'astro: access config file', { full });
+    }
+  }
+  return null;
+}
+
 export async function detectAstroBase(repoRoot: string): Promise<string> {
-  for (const name of ['astro.config.mjs', 'astro.config.ts', 'astro.config.js']) {
+  for (const name of ASTRO_CONFIG_CANDIDATES) {
     try {
       const content = stripJsComments(await fs.readFile(path.join(repoRoot, name), 'utf8'));
       const m = content.match(/\bbase\s*:\s*(['"`])([^'"`]+)\1/);
@@ -31,7 +53,7 @@ export async function detectAstroBase(repoRoot: string): Promise<string> {
 }
 
 export async function detectAstroSiteUrl(repoRoot: string): Promise<string | null> {
-  for (const name of ['astro.config.mjs', 'astro.config.ts', 'astro.config.js']) {
+  for (const name of ASTRO_CONFIG_CANDIDATES) {
     try {
       const content = stripJsComments(await fs.readFile(path.join(repoRoot, name), 'utf8'));
       const siteMatch = content.match(/\bsite\s*:\s*(['"`])(https?:\/\/[^'"`]+)\1/);
@@ -57,16 +79,9 @@ export function computePreviewBase(sessionId: string, originalBase: string): str
 }
 
 export async function findAstroConfigFile(repoRoot: string): Promise<string> {
-  for (const name of ['astro.config.mjs', 'astro.config.ts', 'astro.config.js']) {
-    const full = path.join(repoRoot, name);
-    try {
-      await fs.access(full);
-      return full;
-    } catch (err) {
-      if (errCode(err) !== 'ENOENT') ignore(err, 'astro: access config file', { full });
-    }
-  }
-  throw new Error('No astro.config.{mjs,ts,js} found in repository');
+  const found = await findExistingAstroConfigFile(repoRoot);
+  if (found) return found;
+  throw new Error('No astro.config.{mjs,mts,ts,js,cjs,cts} found in repository');
 }
 
 function ignoreExpectedProbe(err: unknown): void {
@@ -492,6 +507,12 @@ export default {
       this.crashCount = 0;
       this.crashTimestamps = [];
       await this.killCurrentProc();
+      // Astro 5's glob-loader skips re-parsing entries whose file digest matches `.astro/data-store.json`
+      // when `content-config-digest` also matches. Clearing `data-store.json` on explicit restart
+      // guarantees a fresh ContentLayer sync from disk after schema races, undos, or syncs.
+      await fs
+        .rm(path.join(this.opts.repoRoot, '.astro', 'data-store.json'), { force: true })
+        .catch((e) => ignore(e, 'astro: clear content data-store on restart'));
       await this.ensureWrapperConfig();
       await this.spawnAndWait();
     });

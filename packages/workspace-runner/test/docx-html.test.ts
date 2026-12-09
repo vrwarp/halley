@@ -100,7 +100,11 @@ describe('Word documents as semantic HTML', () => {
       const html = htmlFile!.bytes.toString('utf8');
       expect(html.startsWith('<!-- Converted from bulletin.docx by Halley')).toBe(true);
       const imgId = /data-staged-id="([0-9a-f-]{36})"/.exec(html)![1]!;
-      expect(lines).toContain(`[Uploaded File Detail] image stagedId=${imgId} filename="bulletin-img1.png" alt="Youth group photo"`);
+      expect(lines[2]).toMatch(
+        new RegExp(
+          `^\\[Uploaded File Detail\\] image stagedId=${imgId} filename="bulletin-img1\\.png" width=\\d+ height=\\d+ alt="Youth group photo"$`,
+        ),
+      );
       expect((await uploads.resolveStagedFile(imgId))!.bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
       expect(JSON.parse(lines[1]!.replace('[Uploaded File Detail] contentPreview=', ''))).toContain('<h1>Weekly Bulletin</h1>');
       expect(showImages).toHaveLength(1);

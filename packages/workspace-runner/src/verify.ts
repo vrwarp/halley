@@ -126,7 +126,13 @@ export async function ensureBuildArtifactsExcluded(repoRoot: string): Promise<vo
     }
     const existingLines = new Set(content.split(/\r?\n/).map((l) => l.trim()));
     const toAdd: string[] = [];
-    for (const pattern of ['.astro/', 'dist/']) {
+    for (const pattern of [
+      '.astro/',
+      'dist/',
+      '.node_modules.tmp-*/',
+      '.node_modules.old-*/',
+      '*.halley-tmp-*',
+    ]) {
       if (!existingLines.has(pattern) && !existingLines.has(pattern.replace(/\/$/, ''))) {
         toAdd.push(pattern);
       }
@@ -748,14 +754,37 @@ export interface BuildLockClientOptions {
   clock?: Clock;
 }
 
-const ASTRO_CONFIG_NAMES = ['astro.config.mjs', 'astro.config.ts', 'astro.config.js', 'astro.config.mts', 'astro.config.cjs'];
+const ASTRO_CONFIG_NAMES = [
+  'astro.config.mjs',
+  'astro.config.mts',
+  'astro.config.ts',
+  'astro.config.js',
+  'astro.config.cjs',
+  'astro.config.cts',
+];
 
-/** sha256 over the dependency hash and the astro config of the checked-out sandbox tree. */
+const SANDBOX_SCHEMA_AND_TS_CONFIG_NAMES = [
+  'src/content.config.mjs',
+  'src/content.config.js',
+  'src/content.config.mts',
+  'src/content.config.ts',
+  'src/content.config.cjs',
+  'src/content.config.cts',
+  'src/content/config.mjs',
+  'src/content/config.js',
+  'src/content/config.mts',
+  'src/content/config.ts',
+  'src/content/config.cjs',
+  'src/content/config.cts',
+  'tsconfig.json',
+];
+
+/** sha256 over the dependency hash, astro config, content collection schema, and tsconfig of the checked-out sandbox tree. */
 async function sandboxAstroCacheKey(sandboxRepoDir: string): Promise<string> {
   const h = crypto.createHash('sha256');
   h.update(`deps\0${(await computeDependencyHash(sandboxRepoDir)) ?? 'none'}`);
-  for (const name of ASTRO_CONFIG_NAMES) {
-    const content = await readFileOr(path.join(sandboxRepoDir, name), null, 'verify: read astro config for cache key');
+  for (const name of [...ASTRO_CONFIG_NAMES, ...SANDBOX_SCHEMA_AND_TS_CONFIG_NAMES]) {
+    const content = await readFileOr(path.join(sandboxRepoDir, name), null, 'verify: read config for cache key');
     if (content !== null) h.update(`\0${name}\0${content}`);
   }
   return h.digest('hex').slice(0, 32);
