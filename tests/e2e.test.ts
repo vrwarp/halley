@@ -79,20 +79,19 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
 
       await frameLocator.locator('button[data-act="style"]').click();
       await frameLocator.locator('button[data-align="center"]').click();
-      await page.waitForTimeout(400);
-      expect(await pEl.getAttribute('class')).toContain('text-center');
+      // Toolbar actions apply asynchronously (a round-trip through the bridge): wait for the result
+      // rather than a fixed delay, which a busy machine can outrun.
+      await expect.poll(() => pEl.getAttribute('class'), { timeout: 5_000 }).toContain('text-center');
 
       await frameLocator.locator('button[data-act="more"]').click();
       await frameLocator.locator('button[data-more="add-drill"]').click();
       await frameLocator.locator('button[data-add="paragraph"]').waitFor({ state: 'visible', timeout: 5_000 });
       await frameLocator.locator('button[data-more="add-back"]').click();
       await frameLocator.locator('button[data-more="duplicate"]').click();
-      await page.waitForTimeout(400);
-      expect(await frameLocator.locator('p').count()).toBe(initialPCount + 1);
+      await expect.poll(() => frameLocator.locator('p').count(), { timeout: 5_000 }).toBe(initialPCount + 1);
 
       await frameLocator.locator('button[data-act="undo"]').click();
-      await page.waitForTimeout(400);
-      expect(await frameLocator.locator('p').count()).toBe(initialPCount);
+      await expect.poll(() => frameLocator.locator('p').count(), { timeout: 5_000 }).toBe(initialPCount);
 
       // 4. Open New Page wizard via toolbar "+ New page" button and create an unlisted page
       await page.click('button[title="Create a new page"]');
@@ -452,8 +451,10 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await bgBtn.or(doneBtn).first().waitFor({ timeout: 30_000 });
       if (await bgBtn.isVisible()) {
         await bgBtn.click();
+        // The site checks alone take ~7 s here and ~30 s on a CI runner (its Astro dev servers start
+        // 4-5x slower too), so 30 s left no room for the rest of the publish.
         await pageA.waitForSelector('header:has-text("Published"), button:has-text("Undo publication")', {
-          timeout: 30_000,
+          timeout: 90_000,
         });
       } else {
         await doneBtn.waitFor({ timeout: 30_000 });
