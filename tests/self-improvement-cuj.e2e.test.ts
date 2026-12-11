@@ -989,7 +989,9 @@ describe.skipIf(!SLOW)('self-improvement walkthrough A: from a report to a relea
     expect(line).toContain(sitePr!.headSha);
     expect(line).toContain(path.join(scene.stack.dataDir, 'workspaces'));
     expect(line).not.toContain(path.join(scene.stack.dataDir, 'canary'));
-    j6.entry.steps.at(-1)!.note = `Evidence from the log of the run: the normal workspaces host verified the published commit ${sitePr!.headSha.slice(0, 10)} in a throwaway workspace under data/workspaces (not under data/canary).`;
+    // Steps are only recorded when screenshots are taken (HALLEY_E2E_SHOTS_DIR)
+    const lastStep = j6.entry.steps.at(-1);
+    if (lastStep) lastStep.note = `Evidence from the log of the run: the normal workspaces host verified the published commit ${sitePr!.headSha.slice(0, 10)} in a throwaway workspace under data/workspaces (not under data/canary).`;
     await seat.close();
   }, 600_000);
 
