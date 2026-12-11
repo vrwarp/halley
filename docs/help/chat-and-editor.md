@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: b063547
+reviewed: 771d29d
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
