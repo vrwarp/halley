@@ -107,7 +107,7 @@ import { ImageLightbox } from '../components/ImageLightbox.js';
 import { UserMessageAttachments, type LightboxImageTarget } from '../components/UserMessageAttachments.js';
 import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
-import { useBackDismiss } from '../lib/app-history.js';
+import { getAppHistory, useBackDismiss } from '../lib/app-history.js';
 import { samePreviewPage } from '../lib/app-route.js';
 import { entryVisibility, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import {
@@ -175,6 +175,8 @@ export function EditorPage({
   const autoNavigatedRouteRef = useRef<string | null>(null);
   /** A page the editor asked for whose URL change is still in flight (see onRouteReport). */
   const pendingUrlPageRef = useRef<{ page: string; at: number } | null>(null);
+  /** The page shown when the app last went Back to close an overlay (see onRouteReport). */
+  const overlayPopRef = useRef<{ page: string; at: number } | null>(null);
   /** Page the preview iframe first loads (frozen so React never re-navigates the iframe itself). */
   const previewStartPageRef = useRef(urlPage);
   const [publishProgress, setPublishProgress] = useState<PublishProgressPayload | null>(null);
@@ -452,6 +454,22 @@ export function EditorPage({
     onRouteReport: (route, shellInitiated) => {
       // The preview never adds its own history entries (the bridge replaces in-frame navigations);
       // the editor URL carries the page instead, so Back/Forward and reload follow the preview.
+      // Closing an overlay in-app goes Back over its history entry, and browsers then restore the
+      // preview to the page it showed when that entry was made: a navigation made while the overlay
+      // was open (e.g. to a page just created) is undone. The first report after such a pop that
+      // disagrees with the URL is that restore: put the preview back on the URL's page.
+      const popped = overlayPopRef.current;
+      overlayPopRef.current = null;
+      if (
+        popped &&
+        Date.now() - popped.at < 5_000 &&
+        samePreviewPage(popped.page, urlPageRef.current) &&
+        !samePreviewPage(route, popped.page)
+      ) {
+        pendingUrlPageRef.current = { page: popped.page, at: Date.now() };
+        navigateBridge(popped.page);
+        return;
+      }
       // While the editor's own navigation is on its way (URL first, preview second), a report from
       // the page being left (e.g. the old page reloading as Astro picks up a new file) is stale:
       // following it would send the URL back and drop the navigation.
@@ -491,6 +509,14 @@ export function EditorPage({
     if (samePreviewPage(urlPage, currentRouteRef.current)) return;
     navigateBridge(urlPage);
   }, [urlPage]);
+
+  useEffect(
+    () =>
+      getAppHistory().onOverlayPop(() => {
+        overlayPopRef.current = { page: urlPageRef.current, at: Date.now() };
+      }),
+    [],
+  );
 
   // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app.
   useBackDismiss(isMobile && mobileChatOpen && 'chat', () => setMobileChatOpen(false));

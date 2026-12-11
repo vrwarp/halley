@@ -1,4 +1,3 @@
-import fsSync from 'node:fs';
 /**
  * Shared harness of the E2E suites: a fixture Astro site, a scripted fake of the Anthropic API, a
  * fake GitHub, and a real control plane (with its supervisor, runners and Astro dev servers).
@@ -1075,7 +1074,6 @@ export async function startControlPlane(
     const onData = (d: Buffer) => {
       const text = d.toString();
       logs.push(text);
-      if (process.env.HALLEY_E2E_LOG_DIR) fsSync.appendFileSync(path.join(process.env.HALLEY_E2E_LOG_DIR, `cp-${path.basename(String(env.DATA_DIR ? path.dirname(env.DATA_DIR) : 'x'))}.log`), text);
       attemptLogs.push(text);
     };
     proc.stdout?.on('data', onData);
