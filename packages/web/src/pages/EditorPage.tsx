@@ -1061,12 +1061,13 @@ export function EditorPage({
         refreshRoutes();
       } else if (pr.status === 'done') {
         refreshRoutes();
-        if (pr.route === currentRouteRef.current) {
-          reloadPreview(true);
-        } else if (autoNavigatedRouteRef.current === pr.route) {
+        if (autoNavigatedRouteRef.current === pr.route) {
           // We navigated here while the page was still being written: the preview can land back on
-          // the previous page (the new file didn't exist yet). Now that it does, show it.
+          // the previous page (the new file didn't exist yet), or still be on its way. Load it afresh
+          // now that it is finished, rather than reloading whatever document the frame holds.
           navigatePreview(pr.route);
+        } else if (pr.route === currentRouteRef.current) {
+          reloadPreview(true);
         }
         if (autoNavigatedRouteRef.current === pr.route) autoNavigatedRouteRef.current = null;
       }

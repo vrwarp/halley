@@ -132,6 +132,60 @@ describe('usePreviewBridge reloadPreview', () => {
     expect(postSpy).toHaveBeenCalledWith({ type: 'halley:reload', force: true }, window.location.origin);
   });
 
+  it('a forced reload during a navigation loads the target instead of reloading the page being left', () => {
+    let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
+    function Harness() {
+      apiRef = usePreviewBridge({
+        session: baseSession,
+        mode: 'browse',
+        persona: 'non-technical',
+        isMobile: false,
+        onElementContext: () => {},
+        onPreviewPointerDown: () => {},
+        onPatchSaved: () => {},
+      });
+      return null;
+    }
+
+    render(<Harness />);
+
+    const reloadSpy = vi.fn();
+    const replaceSpy = vi.fn();
+    const postSpy = vi.fn();
+    // The frame still holds the old (bridged) page while the new one loads.
+    const oldDoc = document.implementation.createHTMLDocument('Home');
+    const hostEl = oldDoc.createElement('div');
+    hostEl.id = '__halley-bridge-host';
+    oldDoc.documentElement.appendChild(hostEl);
+    (apiRef!.iframeRef as { current: unknown }).current = {
+      src: '',
+      contentDocument: oldDoc,
+      contentWindow: {
+        location: {
+          href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
+          reload: reloadSpy,
+          replace: replaceSpy,
+        },
+        postMessage: postSpy,
+      },
+    };
+
+    act(() => {
+      apiRef!.navigatePreview('/new-page');
+    });
+    const target = `${window.location.origin}/p/${baseSession.id}/thecrossing.website/new-page`;
+    expect(replaceSpy).toHaveBeenLastCalledWith(target);
+
+    act(() => {
+      apiRef!.reloadPreview(true);
+    });
+
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(postSpy).not.toHaveBeenCalledWith({ type: 'halley:reload', force: true }, window.location.origin);
+    expect(replaceSpy).toHaveBeenCalledTimes(2);
+    expect(replaceSpy).toHaveBeenLastCalledWith(target);
+  });
+
   it('self-heals via handlePreviewLoad when Vite SSR aborts mid-render ("transport was disconnected"), without looping on real code errors', async () => {
     vi.useFakeTimers();
     let astroReady = false;
