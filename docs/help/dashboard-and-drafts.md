@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 87b4f60
+reviewed: b063547
 sources:
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/SignInPage.tsx
@@ -144,7 +144,7 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); where it is switched on, a group **Help improve Halley** with **Report a problem or suggest an improvement**, **My reports** and more (see the help topic on reporting problems and the improved version); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 

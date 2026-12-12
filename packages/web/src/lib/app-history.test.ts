@@ -129,6 +129,32 @@ describe('AppHistory overlays', () => {
     expect(order).toEqual(['checkpoints', 'menu']);
   });
 
+  it('reports the traversal it makes to close an overlay in-app, not a Back the person pressed', async () => {
+    const { t, ctl } = start('https://app.test/?session=s1');
+    let pops = 0;
+    const off = ctl.onOverlayPop(() => pops++);
+    const tok = ctl.openOverlay(() => {}, 'new-page');
+    await settle();
+    ctl.closeOverlays([tok]);
+    await settle();
+    expect(t.index).toBe(0);
+    expect(pops).toBe(1);
+
+    // The person's own Back closes the overlay too, but that traversal is theirs
+    ctl.openOverlay(() => {}, 'sheet');
+    await settle();
+    t.history.go(-1);
+    await settle();
+    expect(pops).toBe(1);
+
+    off();
+    const again = ctl.openOverlay(() => {}, 'modal');
+    await settle();
+    ctl.closeOverlays([again]);
+    await settle();
+    expect(pops).toBe(1);
+  });
+
   it('a navigation while an overlay is open reuses its entry instead of traversing', async () => {
     const { t, ctl } = start('https://app.test/?session=s1');
     const tok = ctl.openOverlay(() => {}, 'pages');

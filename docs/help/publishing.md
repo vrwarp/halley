@@ -2,7 +2,7 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: 87b4f60
+reviewed: 771d29d
 sources:
   - packages/web/src/components/PublishModal.tsx
   - packages/web/src/pages/EditorPage.tsx
@@ -69,7 +69,7 @@ The window shows a progress bar, a counter such as **Step 2/5 · 14s**, and five
 4. **Publishing to your website (~1 min)** — the live site is rebuilt.
 5. **Live on your website ✓**
 
-The window says **Usually takes 1–2 minutes.** You do not have to wait: while a publish runs, the window's close button reads **Continue in background**; it closes the window while the publish carries on. A publish that has started cannot be cancelled. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
+The window says **Usually takes 1–2 minutes.** For a draft that is on the improved version (see the help topic on reporting problems and the improved version) it adds that the check takes a little longer, because publishing is always done by the normal version. You do not have to wait: while a publish runs, the window's close button reads **Continue in background**; it closes the window while the publish carries on. A publish that has started cannot be cancelled. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
 
 "Live" means the rebuild of the public website finished successfully. You know it is done when the title becomes **Published to Live Site**, a green line says **Your changes are now live on the website.**, and a **Visit website** link appears (it opens the changed page if only one page changed, otherwise the home page).
 

@@ -1,9 +1,10 @@
 import os from 'node:os';
 import { defineConfig } from 'vitest/config';
 
+const SELF_IMPROVEMENT = 'tests/self-improvement*.e2e.test.ts';
+
 export default defineConfig({
   test: {
-    include: ['tests/**/*.test.ts'],
     testTimeout: 120_000,
     hookTimeout: 60_000,
     // Each E2E test boots control-plane + supervisor + 1-2 Astro dev servers + sandboxed astro builds;
@@ -12,5 +13,27 @@ export default defineConfig({
     // a worker that does not exit after its tests is a leak, not a slow test: fail fast with diagnostics
     teardownTimeout: 30_000,
     globalSetup: ['tests/e2e-watchdog.ts'],
+    // Two groups, one after the other. The self-improvement suite installs and builds all of Halley
+    // several times (every core busy for a minute at a time); next to the browser suites that
+    // starved their 15-second waits, so it runs once they are done.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'e2e',
+          include: ['tests/**/*.test.ts'],
+          exclude: [SELF_IMPROVEMENT],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'self-improvement',
+          include: [SELF_IMPROVEMENT],
+          sequence: { groupOrder: 1 },
+        },
+      },
+    ],
   },
 });

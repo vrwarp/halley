@@ -135,6 +135,94 @@ jobs:
       - name: Run 2-container Docker smoke test
         run: pnpm test:docker-smoke
 
+  # Deployment files, and the developer image of the self-improvement feature
+  # (docs/self-improvement.md, "Deployment"). The image is 2.9 GB (a warm pnpm store and two
+  # Chromium builds), so pull requests build it only when they touch what it is made from; pushes
+  # to main always build it in docker-push below. The image build is itself the test: it fails if
+  # the offline install or either browser does not work.
+  deployment:
+    name: Compose Files, Scripts & Developer Image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Validate Compose files (default and with the improvements profile)
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          for file in docker-compose.yml docker-compose.prod.yml; do
+            docker compose -f "$file" config --quiet
+            docker compose -f "$file" --profile improvements config --quiet
+            # Without the profile an install must start exactly the two containers it always did.
+            test "$(docker compose -f "$file" config --services | sort | tr '\n' ' ')" = "control-plane workspaces "
+            test "$(docker compose -f "$file" --profile improvements config --services | sort | tr '\n' ' ')" = "canary-workspaces control-plane developer workspaces "
+          done
+
+      - name: Check shell scripts
+        run: |
+          set -euo pipefail
+          bash -n scripts/update.sh
+          shellcheck scripts/update.sh docker/*.sh
+          scripts/update.sh --help >/dev/null
+
+      - name: Does this pull request touch what the developer image is made from?
+        id: inputs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          pattern='^(docker/developer|packages/developer/|packages/shared/|packages/[^/]+/package\.json$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$|\.dockerignore$|\.github/workflows/ci\.yml$)'
+          changed="$(git diff --name-only "${BASE_SHA}...HEAD")"
+          if printf '%s\n' "$changed" | grep -E "$pattern"; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "No input of the developer image changed; not building it."
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.inputs.outputs.build == 'true'
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      # No cache export: the store and browser layers would crowd the other images out of the
+      # repository's Actions cache.
+      - name: Build halley-developer image
+        if: steps.inputs.outputs.build == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: docker/developer.Dockerfile
+          load: true
+          tags: halley-developer:ci
+          build-args: HALLEY_BUILD_SHA=${{ github.sha }}
+
+      - name: Start the developer container and wait for its health check
+        if: steps.inputs.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          docker image ls halley-developer:ci
+          docker run -d --name halley-developer-ci --network none halley-developer:ci
+          for _ in $(seq 1 30); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' halley-developer-ci)"
+            if [ "$status" = healthy ]; then break; fi
+            sleep 2
+          done
+          docker logs halley-developer-ci
+          test "$status" = healthy
+          # runs as the unprivileged user, and carries no credential
+          test "$(docker exec halley-developer-ci stat -c '%U' /proc/1)" = node
+          if docker exec halley-developer-ci env | grep -Ei '(_KEY|_SECRET|_TOKEN|PASSWORD)=.'; then
+            echo "The developer image must not carry credentials in its environment." >&2
+            exit 1
+          fi
+          docker rm -f halley-developer-ci
+
   setup-script:
     name: setup-mail.ps1 (Pester against a fake Microsoft 365 tenant)
     runs-on: ubuntu-24.04
@@ -194,14 +282,22 @@ jobs:
       group: dockerhub-push-${{ matrix.image.name }}
       cancel-in-progress: false
     strategy:
-      # Either both images get their sha tag or the run fails (and `latest` is not moved).
+      # Either every image gets its sha tag or the run fails (and `latest` is not moved).
+      # docker-compose.prod.yml uses one tag for all of them.
       fail-fast: true
       matrix:
         image:
           - name: halley-control-plane
             dockerfile: docker/control-plane.Dockerfile
+            cache_to: type=gha,mode=max,scope=halley-control-plane
           - name: halley-workspace
             dockerfile: docker/workspace.Dockerfile
+            cache_to: type=gha,mode=max,scope=halley-workspace
+          # Self-improvement's developer image (2.9 GB). Its cache is not exported: the pnpm store
+          # and browser layers would crowd the other images out of the repository's Actions cache.
+          - name: halley-developer
+            dockerfile: docker/developer.Dockerfile
+            cache_to: ''
 
     steps:
       - name: Checkout repository
@@ -235,10 +331,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: HALLEY_BUILD_SHA=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.image.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}
+          cache-to: ${{ matrix.image.cache_to }}
 
   docker-promote-latest:
-    name: Move Docker Hub `latest` to this SHA (both images)
+    name: Move Docker Hub `latest` to this SHA (all images)
     needs: [docker-push]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -270,10 +366,10 @@ jobs:
             echo "main has moved on to ${head_sha}; leaving latest for the newer run to promote."
             exit 0
           fi
-          for image in halley-control-plane halley-workspace; do
+          for image in halley-control-plane halley-workspace halley-developer; do
             docker buildx imagetools inspect "${DOCKERHUB_USERNAME}/${image}:${short_sha}" >/dev/null
           done
-          for image in halley-control-plane halley-workspace; do
+          for image in halley-control-plane halley-workspace halley-developer; do
             docker buildx imagetools create \
               --tag "${DOCKERHUB_USERNAME}/${image}:latest" \
               "${DOCKERHUB_USERNAME}/${image}:${short_sha}"

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { AstroAuditReportDto, BootProgressDto } from '@halley/shared';
+import type { AstroAuditReportDto, BootProgressDto, VerificationCheckResult, WorkspaceSide } from '@halley/shared';
 import { realClock, type Clock } from '../clock.js';
 import type { SessionRecord } from '../db.js';
 import { ignore } from '../log.js';
@@ -205,6 +205,29 @@ export class CrashLoopTracker {
   }
 }
 
+/** Result of checking one exact commit (same shape as the runner's `/internal/verify`). */
+export interface CommitVerification {
+  allPassed: boolean;
+  results: VerificationCheckResult[];
+  /** The commit the checks ran against. */
+  headSha: string;
+}
+
+/** A draft's workspace and state as a tar stream (see the supervisor's `/export`). */
+export interface WorkspaceExport {
+  body: ReadableStream<Uint8Array>;
+  /** HEAD of the exported workspace. */
+  headSha: string;
+}
+
+/** What git says about a draft's backed-up branch (the last-resort source of a handoff note). */
+export interface BackedUpBranchSummary {
+  /** Checkpoint messages, newest first, without the `halley-checkpoint: ` prefix. */
+  checkpoints: string[];
+  /** Files that differ from the base branch (`<status>\t<path>`). */
+  changedFiles: string[];
+}
+
 export interface DoctorCheckResult {
   ok: boolean;
   warnings: string[];
@@ -230,6 +253,53 @@ export interface WorkspaceDriver {
    */
   pushSessionBranch(session: SessionRecord, token: string, opts?: { sha?: string }): Promise<void>;
   fetchIntoSession(session: SessionRecord, token: string): Promise<void>;
+  /**
+   * Backs the draft's branch up to the control plane's own mirror. Never pushes to GitHub. With
+   * `opts.sha` the mirror must end up holding exactly that commit.
+   */
+  backupSessionBranch?(session: SessionRecord, opts?: { sha?: string }): Promise<void>;
+  /** Removes a destroyed draft's branch from the control plane's mirror. */
+  removeSessionBranchBackup?(session: SessionRecord): Promise<void>;
+  /** Git housekeeping on the control plane's mirror, serialized against pushes and fetches. */
+  runMirrorMaintenance?(): Promise<'ran' | 'skipped'>;
+  /** Conversation snapshots this host keeps (the canary launcher writes them before a new build starts). */
+  listConversationSnapshots?(): Promise<Array<{ id: string; createdAt: string; sessions: string[] }>>;
+  /** Puts one draft's conversation store back from a snapshot. The draft must be stopped. */
+  restoreConversationSnapshot?(snapshotId: string, sessionId: string): Promise<{ restoredFiles: string[]; keptAs: string | null }>;
+  /**
+   * Runs the site checks on exactly `sha` of the draft's branch, in a throwaway workspace on the
+   * normal workspaces host. The commit must already be in the control plane's mirror.
+   */
+  verifyCommit?(session: SessionRecord, sha: string): Promise<CommitVerification>;
+
+  // ---- draft moves and publish hand-off (docs/self-improvement.md, "Draft moves") ----
+
+  /** Commit the draft's branch points at in the control plane's mirror (null: never backed up). */
+  backedUpBranchHead?(session: Pick<SessionRecord, 'working_branch'>): Promise<string | null>;
+  /**
+   * Pushes exactly `sha` of the draft's branch from the control plane's mirror to GitHub, without
+   * contacting any workspaces host. The mirror's branch must point at `sha`.
+   */
+  pushBackedUpBranch?(session: SessionRecord, token: string, opts: { sha: string }): Promise<void>;
+  /** `.github/**` paths that differ between the base branch and `sha`, read from the mirror. */
+  protectedPathsInCommit?(session: SessionRecord, sha: string): Promise<string[]>;
+  /** Checkpoint subjects and changed files of the draft's branch, read from the mirror. */
+  describeBackedUpBranch?(session: SessionRecord, sha: string): Promise<BackedUpBranchSummary>;
+  /** Stops the runner and streams the draft's workspace and state from this host. */
+  exportWorkspace?(sessionId: string): Promise<WorkspaceExport>;
+  /** Creates the draft on this host from an export stream; a workspace already there is replaced. */
+  importWorkspace?(
+    sessionId: string,
+    body: ReadableStream<Uint8Array>,
+    opts: { headSha: string },
+  ): Promise<{ headSha: string; conversationStore: 'ok' | 'missing' }>;
+  /** Creates the draft on this host from a backed-up branch; a workspace already there is replaced. */
+  createWorkspaceFromBranch?(
+    session: SessionRecord,
+    opts: { branch: string; sha: string; handoffNote?: string },
+  ): Promise<{ headSha: string }>;
+  /** Removes the draft's workspace from this host only; the session row is not touched. */
+  removeWorkspace?(sessionId: string): Promise<void>;
   setBootProgressListener?(listener: BootProgressListener): void;
   getBootProgress?(sessionId: string): BootProgressDto | null;
   getCrashInfo?(sessionId: string): WorkspaceCrashInfo | null;
@@ -242,7 +312,8 @@ export interface WorkspaceDriver {
   getSupervisorReadiness?(): Promise<{ ok: boolean; error?: string; ageMs?: number }>;
   startWarmPool?(): void;
   stopWarmPool?(): Promise<void>;
-  reserveWarmWorkspace?(): Promise<WarmReservation | null> | WarmReservation | null;
+  /** `opts.side`: which host to take the workspace from when there are two (default `normal`). */
+  reserveWarmWorkspace?(opts?: { side?: WorkspaceSide }): Promise<WarmReservation | null> | WarmReservation | null;
   releaseWarmWorkspace?(id: string): Promise<void>;
   getWarmPoolStatus?(): WarmPoolStatus;
   touchSession?(sessionId: string): void;

@@ -150,6 +150,13 @@ export function usePreviewBridge({
     lastPreviewReloadAtRef.current = now;
     const frame = iframeRef.current;
     if (!frame) return;
+    if (session && pendingRouteRef.current !== null) {
+      // A navigation is still on its way: the frame may still hold the page being left, and
+      // reloading that page would cancel the navigation (the preview then stays on the old page).
+      // Loading the target afresh is the reload that was asked for.
+      replaceFrameLocation(frame, previewPath(session, pendingRouteRef.current));
+      return;
+    }
     if (session) {
       try {
         const win = frame.contentWindow;

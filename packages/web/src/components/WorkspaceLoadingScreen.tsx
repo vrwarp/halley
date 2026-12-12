@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
 
 interface Props {
   session: EditorSessionDto;
@@ -182,6 +183,16 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
               </button>
             </div>
 
+            {/* Only appears when reporting is on */}
+            <ReportThisButton
+                wrapperClassName="text-center"
+                className="text-xs font-medium text-stone-500 underline underline-offset-2 hover:text-stone-800"
+                prefill={errorReportPrefill(
+                  'A draft would not start',
+                  [bootProgress?.detail || session.publishError || 'Preview paused', technicalSummary].filter(Boolean).join(' '),
+                  { id: session.id, title: session.title },
+                )}
+              />
             {errorDetail && (
               <div className="border-t border-stone-100 pt-3 text-center">
                 <button

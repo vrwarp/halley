@@ -700,7 +700,14 @@ export interface PiRuntimeOptions {
   pageService?: PageCreationService;
   onLockChange: (locked: boolean, file?: string) => void;
   onRunAborted?: () => void;
-  onRunFinishedWithEdits: (summary: string, opts?: { suppressAutoFix?: boolean }) => Promise<void>;
+  /**
+   * `describeChanges`: name the checkpoint after what changed (pages and files); `summary` is
+   * then only the fallback for when that cannot be worked out.
+   */
+  onRunFinishedWithEdits: (
+    summary: string,
+    opts?: { suppressAutoFix?: boolean; describeChanges?: boolean },
+  ) => Promise<void>;
   /** A tool is changing files in the workspace (called before and after each mutation). */
   onWorkspaceMutated?: () => void;
   /**
@@ -977,6 +984,8 @@ export class LatestWinsThrottle<T> {
 
 /** First line of the input that starts a turn fixing failed background site checks. */
 const CHECK_FAILURE_MARKER = '[Halley Check Failure]';
+/** Checkpoint summary of an agent turn when its changes cannot be described (see describeCheckpointChanges). */
+export const AGENT_TURN_CHECKPOINT_FALLBACK = 'Update website';
 const TRANSCRIPT_BROADCAST_INTERVAL_MS = Number(process.env.HALLEY_TRANSCRIPT_INTERVAL_MS || 100);
 /** Deadline for one screenshot request to the control plane (it may queue behind other captures). */
 const SCREENSHOT_TIMEOUT_MS = Number(process.env.HALLEY_SCREENSHOT_TIMEOUT_MS || 90_000);
@@ -2958,10 +2967,11 @@ export class HalleyPiRuntime {
               return ['edit', 'write', 'process_image', 'stage_to_public'].includes(msg.toolName);
             });
             if (didMutate || nonBashMutated) {
-              await opts.onRunFinishedWithEdits(
-                'Update via Halley chat',
-                woundDown ? { suppressAutoFix: true } : undefined,
-              );
+              // The checkpoint is named after the pages and files this turn changed
+              await opts.onRunFinishedWithEdits(AGENT_TURN_CHECKPOINT_FALLBACK, {
+                describeChanges: true,
+                ...(woundDown ? { suppressAutoFix: true } : {}),
+              });
             }
             if (opts.pageService && this.trackedPageRequestIds.size > 0) {
               for (const id of Array.from(this.trackedPageRequestIds)) {

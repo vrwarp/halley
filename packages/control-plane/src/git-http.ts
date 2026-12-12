@@ -35,10 +35,25 @@ done
 exit 0
 `;
 
+/** Pre-receive rule of the code repository mirror: the developer may only push its own branches. */
+export const CODE_MIRROR_PRE_RECEIVE_HOOK = `#!/bin/sh
+while read oldrev newrev refname; do
+  case "$refname" in
+    refs/heads/halley-fix/*|refs/heads/halley-build/*) ;;
+    *)
+      echo "Rejected push to $refname: only halley-fix/* and halley-build/* may be pushed" >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0
+`;
+
 /**
- * Ensures the bare mirror at `mirrorDir` allows smart-HTTP receive-pack for `refs/heads/halley/*` only.
+ * Ensures the bare mirror at `mirrorDir` allows smart-HTTP receive-pack for `refs/heads/halley/*` only
+ * (or, with `hook`, for whatever that pre-receive script lets through).
  */
-export async function configureBareMirrorForHttp(mirrorDir: string): Promise<void> {
+export async function configureBareMirrorForHttp(mirrorDir: string, hook: string = PRE_RECEIVE_HOOK): Promise<void> {
   await execFileAsync('git', ['-c', 'safe.directory=*', 'config', 'http.receivepack', 'true'], {
     cwd: mirrorDir,
   }).catch((err) => {
@@ -48,7 +63,7 @@ export async function configureBareMirrorForHttp(mirrorDir: string): Promise<voi
   const hooksDir = path.join(mirrorDir, 'hooks');
   await fs.mkdir(hooksDir, { recursive: true });
   const hookPath = path.join(hooksDir, 'pre-receive');
-  await fs.writeFile(hookPath, PRE_RECEIVE_HOOK, { mode: 0o755 });
+  await fs.writeFile(hookPath, hook, { mode: 0o755 });
 }
 
 function extractGitAuthToken(authHeader?: string | null): string {
@@ -73,10 +88,26 @@ function extractGitAuthToken(authHeader?: string | null): string {
 export function createInternalGitHttpHandler(
   config: HalleyConfig,
   db: ControlPlaneDb,
-  ensureMirrorReady: () => Promise<void>,
+  /**
+   * Called before every exchange. `receiving` is true for a push into the mirror, which needs the
+   * mirror to exist but not to be fresh from GitHub.
+   */
+  ensureMirrorReady: (receiving: boolean) => Promise<void>,
   clock: Clock = realClock,
+  /** Held for the whole exchange so mirror housekeeping never runs under a push or fetch. */
+  gate?: { enter(): Promise<() => void> },
+  /** A second repository behind the same machinery (the code repository at `/git/code.git`). */
+  alt?: {
+    /** Directory holding `repo.git`. */
+    projectRoot: string;
+    /** URL prefix that stands for `/repo.git` (for example `/git/code.git`). */
+    mountPath: string;
+    /** Replaces the workspace-token check. */
+    authorize: (token: string) => boolean;
+    remoteUser?: string;
+  },
 ): (c: Context) => Promise<Response> {
-  const projectRoot = path.join(config.dataDir, 'git-mirror');
+  const projectRoot = alt?.projectRoot ?? path.join(config.dataDir, 'git-mirror');
   const derivedHostToken = deriveInternalHostToken(config.sessionSecret);
 
   return async (c: Context): Promise<Response> => {
@@ -86,8 +117,9 @@ export function createInternalGitHttpHandler(
       ? safeEqualToken(token, config.workspaceHostSecret)
       : false;
     // The host token is the common case: only fall back to the per-session lookup when it didn't match
-    const ok =
-      okDerived || okExplicit || Boolean(token && db.resolveSessionByWorkspaceToken(token));
+    const ok = alt
+      ? alt.authorize(token)
+      : okDerived || okExplicit || Boolean(token && db.resolveSessionByWorkspaceToken(token));
     if (!ok) {
       return new Response('Unauthorized', {
         status: 401,
@@ -95,14 +127,26 @@ export function createInternalGitHttpHandler(
       });
     }
 
-    await ensureMirrorReady();
+    const requestUrl = new URL(c.req.url);
+    const receiving =
+      requestUrl.pathname.endsWith('/git-receive-pack') || requestUrl.searchParams.get('service') === 'git-receive-pack';
+    await ensureMirrorReady(receiving);
 
-    const backendPath = await resolveGitHttpBackend();
+    const releaseGate = gate ? await gate.enter() : () => {};
+    let backendPath: string;
+    try {
+      backendPath = await resolveGitHttpBackend();
+    } catch (err) {
+      releaseGate();
+      throw err;
+    }
     const url = new URL(c.req.url);
     const prefix = '/internal/git';
-    const pathInfo = url.pathname.startsWith(prefix)
-      ? url.pathname.slice(prefix.length)
-      : url.pathname;
+    const pathInfo = alt
+      ? `/repo.git${url.pathname.startsWith(alt.mountPath) ? url.pathname.slice(alt.mountPath.length) : ''}`
+      : url.pathname.startsWith(prefix)
+        ? url.pathname.slice(prefix.length)
+        : url.pathname;
     const queryString = url.search.startsWith('?') ? url.search.slice(1) : '';
     const contentType = c.req.header('content-type') || '';
 
@@ -118,7 +162,7 @@ export function createInternalGitHttpHandler(
       PATH_INFO: pathInfo,
       QUERY_STRING: queryString,
       REQUEST_METHOD: c.req.method,
-      REMOTE_USER: 'halley-workspaces',
+      REMOTE_USER: alt?.remoteUser ?? 'halley-workspaces',
       CONTENT_TYPE: contentType,
     };
     if (contentLength !== undefined) env.CONTENT_LENGTH = contentLength;
@@ -128,6 +172,9 @@ export function createInternalGitHttpHandler(
     if (contentEncoding) env.HTTP_CONTENT_ENCODING = contentEncoding;
 
     const child = spawn(backendPath, [], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    // 'close' follows a normal exit; 'error' alone is a failed spawn
+    child.on('close', releaseGate);
+    child.on('error', releaseGate);
     const errChunks: Buffer[] = [];
     let errBytes = 0;
     let finished = false;

@@ -2,7 +2,7 @@
 topic: editing-in-preview
 title: Editing directly in the preview
 summary: Clicking things in the preview to edit text, links, images, style and blocks; Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
-reviewed: 87b4f60
+reviewed: 771d29d
 sources:
   - packages/astro-dev-edit/src/client-bridge.ts
   - packages/astro-dev-edit/src/ast-classifier.ts

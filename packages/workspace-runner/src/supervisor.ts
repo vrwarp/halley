@@ -47,6 +47,9 @@ import { createWarmPool } from './supervisor/warm-pool.js';
 import { createMaintenance } from './supervisor/maintenance.js';
 import { registerSessionRoutes } from './supervisor/session-routes.js';
 import { registerBuildLockRoutes } from './supervisor/build-lock-routes.js';
+import { registerVerifyCommitRoute, VERIFY_COMMIT_DIR } from './supervisor/verify-commit.js';
+import { registerSnapshotRoutes } from './supervisor/snapshots.js';
+import { MOVE_IMPORT_DIR, registerMoveRoutes } from './supervisor/move-routes.js';
 import type { SupervisorContext } from './supervisor/context.js';
 export { WARM_SLOT_MARKER, DiskPressureError } from './supervisor/shared.js';
 export type { CrashedSessionInfo, DiskUsageInfo, StartPhaseTimings, SupervisorOptions } from './supervisor/shared.js';
@@ -509,6 +512,14 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
         await fs.rm(path.join(nmCacheDir, name), { recursive: true, force: true }).catch((err) => ignore(err, 'sweep: nm-cache tmp'));
       }
     }
+    // Throwaway workspaces of /api/verify-commit never outlive the request that made them
+    await fs
+      .rm(path.join(workspacesDir, VERIFY_COMMIT_DIR), { recursive: true, force: true })
+      .catch((err) => ignore(err, 'sweep: verify-commit workspaces'));
+    // Neither does a draft import that was cut off before it became a session directory
+    await fs
+      .rm(path.join(workspacesDir, MOVE_IMPORT_DIR), { recursive: true, force: true })
+      .catch((err) => ignore(err, 'sweep: partial draft imports'));
     if (removedSlots > 0) {
       logger.info('supervisor: swept leftover warm-slot dirs from a previous run', { removedSlots });
     }
@@ -654,6 +665,11 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
   registerSessionRoutes(app, ctx);
 
   registerBuildLockRoutes(app, ctx);
+
+  registerVerifyCommitRoute(app, ctx);
+
+  registerSnapshotRoutes(app, ctx);
+  registerMoveRoutes(app, ctx);
 
   app.post('/api/optimize/scan', async (c) => {
     const body = (await readJsonBodyOrEmpty(c)) as {

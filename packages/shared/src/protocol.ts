@@ -181,6 +181,28 @@ export type VerificationCheckResult = z.infer<typeof VerificationCheckResultSche
 /** Internal protocol version negotiated between control-plane and workspaces supervisor. */
 export const WORKSPACE_HOST_PROTOCOL_VERSION = 2;
 
+/**
+ * Which workspaces host a draft lives on (docs/self-improvement.md): `normal` is production,
+ * `improved` is the canary running the developer's latest build. Absent means `normal`.
+ */
+export const WorkspaceSideSchema = z.enum(['normal', 'improved']);
+export type WorkspaceSide = z.infer<typeof WorkspaceSideSchema>;
+
+/** How much of the self-improvement feature is on (`HALLEY_IMPROVEMENTS`). */
+export const ImprovementsLevelSchema = z.enum(['off', 'reports', 'full']);
+export type ImprovementsLevel = z.infer<typeof ImprovementsLevelSchema>;
+
+/**
+ * Control plane -> workspaces supervisor `POST /api/verify-commit`: run the site checks on exactly
+ * `sha` of a draft branch in a throwaway workspace. The answer has the shape of the runner's
+ * `/internal/verify` (`allPassed`, `results`, `headSha`).
+ */
+export const VerifyCommitRequestSchema = z.object({
+  branch: z.string().regex(/^halley\/[A-Za-z0-9][A-Za-z0-9._-]*$/, 'expected a halley/* branch'),
+  sha: z.string().regex(/^[0-9a-f]{40}$/, 'expected a full commit id'),
+});
+export type VerifyCommitRequest = z.infer<typeof VerifyCommitRequestSchema>;
+
 export const PublishProgressPayloadSchema = z.object({
   state: PublishStateSchema,
   prNumber: z.number().nullable().optional(),
@@ -522,10 +544,19 @@ export interface UserDto {
   /** Access level: 'contributor' can only propose changes and see own/published sessions; 'editor' can publish. */
   role?: UserRole;
   persona: AgentPersona;
+  /** Where this person's new drafts start (self-improvement); absent means `normal`. */
+  side?: WorkspaceSide;
 }
 
 export interface EditorSessionDto {
   id: string;
+  /** Workspaces host the draft lives on (self-improvement); absent means `normal`. */
+  side?: WorkspaceSide;
+  /**
+   * Only on an improved draft whose workspace did not start because the improved version does
+   * not answer: its page is safe and it can be continued on the normal version.
+   */
+  canContinueOnNormal?: boolean;
   title: string;
   slug: string;
   kind: SessionKind;
@@ -745,7 +776,17 @@ export interface RevertedCommitSummaryDto {
   }>;
 }
 /** `check-repair`: a turn Halley started itself to fix failed site checks; allowed past the daily cap. */
-export type SpendPurpose = 'chat' | 'conflict' | 'conflict-escalation' | 'handoff' | 'optimize' | 'check-repair';
+export type SpendPurpose =
+  | 'chat'
+  | 'conflict'
+  | 'conflict-escalation'
+  | 'handoff'
+  | 'optimize'
+  | 'check-repair'
+  /** The AI developer of the self-improvement feature (billed to the developer's own daily cap). */
+  | 'developer'
+  /** The control plane's reviewer of a developer change. */
+  | 'developer-review';
 
 export type ConflictCategory =
   | 'adjacent_disjoint'

@@ -3,10 +3,11 @@ import type { PublishProgressPayload, PublishState, UserDto } from '@halley/shar
 import { realClock, type Clock, type FetchFn, type IdGenerator } from '../clock.js';
 import { mapWithConcurrency } from '../concurrency.js';
 import { resolveLiveSiteUrl, type HalleyConfig } from '../config.js';
-import { changedFilesPatch, type ControlPlaneDb, type PublishRunRecord, type SessionRecord } from '../db.js';
+import { changedFilesPatch, normalizeSide, type ControlPlaneDb, type PublishRunRecord, type SessionRecord } from '../db.js';
 import type { WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { GitHubApiError, isTransientGitHubError, type GitHubService } from '../github/client.js';
 import { ignore, logger } from '../log.js';
+import { verifyCommitOnNormal } from '../verify-commit.js';
 import { runWithContext } from '../request-context.js';
 import {
   AnyJsonSchema,
@@ -807,6 +808,17 @@ export class PublishService {
   }
 
   /**
+   * An improved draft's publish is decided on the normal side: checks for the exact commit on the
+   * normal host, protected-path gate and push from the control plane's mirror.
+   */
+  private publishesFromNormal(session: SessionRecord): boolean {
+    return (
+      normalizeSide(session.side) === 'improved' &&
+      Boolean(this.driver.verifyCommit && this.driver.backupSessionBranch && this.driver.pushBackedUpBranch && this.driver.protectedPathsInCommit)
+    );
+  }
+
+  /**
    * Reads the runner's current HEAD commit. Prefers an explicit `headSha` field (newer runners) and
    * falls back to the newest first-parent checkpoint listed by /internal/git/changes.
    */
@@ -1083,10 +1095,30 @@ export class PublishService {
       this.setState(session.id, 'verifying');
       // Pin the exact commit being verified: whatever is pushed later must be this commit.
       const headBeforeVerify = await this.readRunnerHead(runnerUrl, session.base_branch);
-      const verifyData = await this.runner.callRunner(runnerUrl, '/internal/verify', VerifyResponseSchema, {
-        body: { pausePreview: false },
-        timeoutMs: 180_000,
-      });
+      // An improved draft is never published on the canary's word: its commit goes to the control
+      // plane's mirror, the normal host checks exactly that commit, and the push comes from the
+      // mirror (docs/self-improvement.md, "Publish hand-off"). Checks on the canary are advisory.
+      const handedOff = this.publishesFromNormal(session);
+      let verifyData: { allPassed: boolean; results: Array<{ name: string; passed: boolean; [key: string]: unknown }>; headSha?: string | null };
+      if (handedOff) {
+        if (!headBeforeVerify) {
+          throw new UnverifiedHeadError('Could not determine which draft commit to check. Please try again.');
+        }
+        logger.info('publish: handing an improved draft to the normal side for checks', {
+          sessionId: session.id,
+          runId,
+          sha: headBeforeVerify,
+        });
+        verifyData = await verifyCommitOnNormal(this.driver, session, headBeforeVerify);
+        if (verifyData.headSha !== headBeforeVerify) {
+          throw new UnverifiedHeadError('The publish checks ran on a different version of the draft. Please click Publish again.');
+        }
+      } else {
+        verifyData = await this.runner.callRunner(runnerUrl, '/internal/verify', VerifyResponseSchema, {
+          body: { pausePreview: false },
+          timeoutMs: 180_000,
+        });
+      }
       if (!verifyData.allPassed) {
         const failed = verifyData.results.filter((r) => !r.passed);
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_checks', {
@@ -1098,12 +1130,19 @@ export class PublishService {
       }
 
       // 3. Layer-3 .github/** hard gate before pushing
-      const protData = await this.runner.callRunner(
-        runnerUrl,
-        `/internal/git/protected-diff?baseRef=${encodeURIComponent(`origin/${session.base_branch}`)}`,
-        ProtectedDiffResponseSchema,
-        { method: 'GET', timeoutMs: 15_000 },
-      );
+      let protData: { clean: boolean; protectedFiles: string[] };
+      if (handedOff) {
+        // Read from the mirror's copy of the checked commit, not from the canary
+        const protectedFiles = await this.driver.protectedPathsInCommit!(session, headBeforeVerify!);
+        protData = { clean: protectedFiles.length === 0, protectedFiles };
+      } else {
+        protData = await this.runner.callRunner(
+          runnerUrl,
+          `/internal/git/protected-diff?baseRef=${encodeURIComponent(`origin/${session.base_branch}`)}`,
+          ProtectedDiffResponseSchema,
+          { method: 'GET', timeoutMs: 15_000 },
+        );
+      }
       if (!protData.clean) {
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_checks', {
           error: `Blocked: protected .github/** files were modified (${protData.protectedFiles.join(', ')}).`,
@@ -1114,12 +1153,26 @@ export class PublishService {
 
       // Edits made while checks ran must not ship unverified. Commit anything pending: if that
       // creates a checkpoint, or HEAD moved, the verified tree is no longer what would be pushed.
-      const postVerifyCkpt = await this.runner.callRunner(runnerUrl, '/internal/git/checkpoint', CheckpointResponseSchema, {
-        body: { summary: 'Edits made during publish checks' },
-        timeoutMs: 20_000,
-      });
-      const headAfterVerify = await this.readRunnerHead(runnerUrl, session.base_branch);
       const verifiedSha = verifyData.headSha || headBeforeVerify;
+      // For a handed-off draft the canary may have gone away while the normal host ran the checks:
+      // the checked commit is safe in the mirror and is the only thing that can be pushed, so the
+      // publish goes on without asking the canary again.
+      const afterVerify = await (async () => {
+        const ckpt = await this.runner.callRunner(runnerUrl!, '/internal/git/checkpoint', CheckpointResponseSchema, {
+          body: { summary: 'Edits made during publish checks' },
+          timeoutMs: 20_000,
+        });
+        return { ckpt, head: await this.readRunnerHead(runnerUrl!, session.base_branch) };
+      })().catch((err: unknown) => {
+        if (!handedOff) throw err;
+        ignore(err, 'publish: the improved side stopped answering after the checks; publishing the checked commit from the saved copy', {
+          sessionId: session.id,
+          runId,
+        });
+        return { ckpt: { checkpoint: null }, head: verifiedSha };
+      });
+      const postVerifyCkpt = afterVerify.ckpt;
+      const headAfterVerify = afterVerify.head;
       if (!verifiedSha) {
         throw new UnverifiedHeadError('Could not determine which draft commit the publish checks verified. Please try again.');
       }
@@ -1153,7 +1206,12 @@ export class PublishService {
         throw new Error('GitHub credentials are not configured for pushing');
       }
       // The driver pushes exactly `verifiedSha` and refuses if the branch it received differs
-      await this.driver.pushSessionBranch(session, ghToken, { sha: verifiedSha });
+      if (handedOff) {
+        // From the mirror alone; refused unless the mirror still holds exactly the checked commit
+        await this.driver.pushBackedUpBranch!(session, ghToken, { sha: verifiedSha });
+      } else {
+        await this.driver.pushSessionBranch(session, ghToken, { sha: verifiedSha });
+      }
       preExcludeSha = null; // Branch pushed cleanly; do not roll back exclude commit anymore
       this.recordStep({
         sessionId: session.id,
@@ -1418,6 +1476,16 @@ export class PublishService {
         }
       } catch (err) {
         ignore(err, 'publish: fetching diff summary for archive failed', { sessionId });
+      }
+    }
+    if (runnerUrl && !fetchedAny && !existingArchive) {
+      // An improved draft whose host went away after its commit was handed over: keep the
+      // conversation from the latest capture rather than archiving an empty one
+      const session = this.db.getSession(sessionId);
+      const capture = session && normalizeSide(session.side) === 'improved' ? this.db.getLatestTranscriptCapture(sessionId) : null;
+      if (capture) {
+        transcriptJson = capture.transcriptJson;
+        fetchedAny = true;
       }
     }
     if (runnerUrl && !fetchedAny && (existingArchive || !mergedSha)) {

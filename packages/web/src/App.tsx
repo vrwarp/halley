@@ -4,7 +4,10 @@ import { api, type AuthMeResponse } from './api.js';
 import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
-import { adminUrl, dashboardUrl, editorUrl, parseAppRoute } from './lib/app-route.js';
+import { AnswerLinkPage } from './improvements/AnswerLinkPage.js';
+import { ImprovementsProvider } from './improvements/ImprovementsContext.js';
+import { ImprovementScreens } from './improvements/ImprovementScreens.js';
+import { adminUrl, dashboardUrl, editorUrl, otherSideEditorUrl, parseAppRoute } from './lib/app-route.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
 import { AdminPage } from './pages/AdminPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
@@ -41,6 +44,15 @@ export function App() {
       copiedFrom?: { id: string; title: string };
     },
   ) => {
+    // A draft of the other side opens in that side's own bundle: a full page load. Only for
+    // navigation inside the app; which address a link lands on is decided by the server.
+    // A draft this list does not know is opened in place (the server sorts it out on reload).
+    const known = sessions.find((s) => s.id === id);
+    const elsewhere = known ? otherSideEditorUrl(id, known.side) : null;
+    if (elsewhere) {
+      window.location.assign(elsewhere);
+      return;
+    }
     setOpenPublishOnLoad(Boolean(opts?.openPublish));
     setOpenEmailReviewOnLoad(Boolean(opts?.openEmailReview));
     setCopiedFromOnLoad(opts?.copiedFrom ?? null);
@@ -154,6 +166,16 @@ export function App() {
 
   let view: ReactNode;
 
+  if (route.answerToken) {
+    // The link in a question email: works without signing in (the token is the permission)
+    return (
+      <AnswerLinkPage
+        token={route.answerToken}
+        onOpenHalley={() => getAppHistory().navigate(dashboardUrl(), { replace: true })}
+      />
+    );
+  }
+
   if (!auth && loadError) {
     view = (
       <LoadErrorScreen
@@ -212,7 +234,7 @@ export function App() {
       />
     );
   } else {
-    view = (
+    const dashboard = (
       <DashboardPage
         user={auth.user}
         repo={auth.repo}
@@ -237,12 +259,31 @@ export function App() {
         }}
       />
     );
+    // Reports, "What changed" and the improvements area exist only when self-improvement is on;
+    // otherwise these addresses show the dashboard, as any unknown address does.
+    view =
+      route.screen === 'reports' || route.screen === 'changes' || route.screen === 'improvements' ? (
+        <ImprovementScreens
+          route={route}
+          fallback={dashboard}
+          onBack={(fallbackUrl, isTarget) => getAppHistory().up(fallbackUrl ?? dashboardUrl(), isTarget ?? (() => true))}
+          onOpenSession={(id) => openSession(id)}
+        />
+      ) : (
+        dashboard
+      );
   }
 
   return (
     <>
       {loadErrorBanner}
-      {view}
+      {auth?.authenticated && auth.user ? (
+        <ImprovementsProvider user={auth.user} drafts={sessions}>
+          {view}
+        </ImprovementsProvider>
+      ) : (
+        view
+      )}
       <PwaUpdateToast />
     </>
   );

@@ -86,6 +86,7 @@ export class AppHistory {
   private flushTimer: unknown = null;
   private nextToken = 1;
   private listeners = new Set<() => void>();
+  private overlayPopListeners = new Set<() => void>();
 
   constructor(win: HistoryWindow) {
     this.win = win;
@@ -159,6 +160,18 @@ export class AppHistory {
     const before = this.open.length;
     this.open = this.open.filter((o) => !drop.has(o.token));
     if (this.open.length !== before) this.scheduleFlush();
+  }
+
+  /**
+   * Runs `fn` after each traversal this layer makes to pop the entries of overlays closed in-app.
+   * The traversal keeps the screen's URL, but browsers also restore every iframe to the URL it had
+   * at the entry landed on: a preview navigated while the overlay was open is put back on the page
+   * it showed before. Screens that host such a frame use this to tell that restore apart from the
+   * person's own navigation.
+   */
+  onOverlayPop(fn: () => void): () => void {
+    this.overlayPopListeners.add(fn);
+    return () => this.overlayPopListeners.delete(fn);
   }
 
   /** Test/diagnostic view of the internal stacks. */
@@ -267,7 +280,15 @@ export class AppHistory {
       const top = this.pushed[this.pushed.length - 1];
       this.pushed.length = keep;
       if (this.current().overlay === top) {
-        this.goAndWait(-extra);
+        this.goAndWait(-extra, () => {
+          for (const fn of [...this.overlayPopListeners]) {
+            try {
+              fn();
+            } catch (err) {
+              reportIgnored(err, 'overlay pop listener threw');
+            }
+          }
+        });
         return;
       }
       // Desynced (e.g. the entry was replaced): forget it rather than traverse blindly.

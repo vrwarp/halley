@@ -17,6 +17,7 @@ import {
   revokeObjectUrls,
 } from '../lib/perceptual-diff-client.js';
 import { reportIgnored } from '../lib/retry.js';
+import { ImprovedLabel } from '../improvements/ImprovedLabel.js';
 import { ProposalThread } from './ProposalThread.js';
 import { VisualReview } from './VisualReview.js';
 
@@ -265,6 +266,8 @@ export function ProposalReviewView({
                 <Check className="h-3 w-3" />
                 Checks passed
               </span>
+              {/* Renders only in the improved app: a reviewer who opened this from the normal version sees where they are */}
+              <ImprovedLabel variant="pill" />
             </div>
             <p className="truncate text-xs text-stone-500">{meta.join(' · ')}</p>
           </div>

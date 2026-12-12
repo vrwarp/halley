@@ -11,8 +11,16 @@ services:
     environment:
       - CONTROL_PLANE_INTERNAL_URL=http://control-plane:3000
       - WORKSPACE_HOST_URL=http://workspaces:4000
+      # Self-improvement (docs/self-improvement.md, "Deployment"). Read only when
+      # HALLEY_IMPROVEMENTS=full; with the default (off) and with `reports` they do nothing.
+      - HALLEY_CANARY_WORKSPACE_HOST_URL=${HALLEY_CANARY_WORKSPACE_HOST_URL:-http://canary-workspaces:4000}
+      - HALLEY_DEVELOPER_URL=${HALLEY_DEVELOPER_URL:-http://developer:4100}
+      - HALLEY_BUILDS_DIR=/builds
     volumes:
       - halley-data:/data
+      # Builds the developer hands to the improved version (empty unless self-improvement is on).
+      # Not read-only: the control plane writes canary-control.json here (restart / roll back).
+      - halley-builds:/builds
     networks:
       - halley-net
     depends_on:
@@ -45,9 +53,74 @@ services:
       - halley-net
     restart: unless-stopped
 
+  # ----------------------------------------------------------------------------------------------
+  # Self-improvement, level `full` (docs/self-improvement.md, "Deployment"). Both services are
+  # behind the `improvements` profile: without COMPOSE_PROFILES=improvements (or
+  # `--profile improvements`) they are not created, pulled or built.
+  # ----------------------------------------------------------------------------------------------
+
+  # The improved version's workspaces host: the workspaces image and settings (kept in step by
+  # `extends`), started as the canary launcher, which runs the supervisor of the developer's
+  # latest build and returns to the last good build, then to the image's own code, by itself.
+  canary-workspaces:
+    extends:
+      service: workspaces
+    profiles: ["improvements"]
+    mem_limit: ${CANARY_WORKSPACES_MEMORY_LIMIT:-4g}
+    environment:
+      - HALLEY_WORKSPACE_ROLE=canary
+      - HALLEY_BUILDS_DIR=/builds
+      - HALLEY_WARM_POOL_SIZE=${CANARY_WARM_POOL_SIZE:-1}
+      - MAX_ACTIVE_WORKSPACES=${CANARY_MAX_ACTIVE_WORKSPACES:-3}
+    volumes:
+      - halley-canary-workspaces:/workspaces
+      # Not read-only: the launcher writes canary-state.json into the builds directory itself.
+      - halley-builds:/builds
+    # The launcher gives the supervisor up to 25 s to stop its drafts cleanly.
+    stop_grace_period: 40s
+
+  # The developer agent: clone of the code repository, builds, tests. No secrets: no env_file, and
+  # models, code and events go through the control plane with a token handed over at the handshake.
+  developer:
+    build:
+      context: .
+      dockerfile: docker/developer.Dockerfile
+      args:
+        HALLEY_BUILD_SHA: ${HALLEY_BUILD_SHA:-}
+    profiles: ["improvements"]
+    mem_limit: ${DEVELOPER_MEMORY_LIMIT:-4g}
+    # Empty = every processor. The browser tests run as many at once as they see processors
+    # (2 to 4), so "0-1" halves their memory use: see HALLEY_DEVELOPER_RUN_E2E in .env.example.
+    cpuset: ${DEVELOPER_CPUSET:-}
+    # Chromium (browser tests) needs more shared memory than Docker's 64 MB default.
+    shm_size: 1gb
+    environment:
+      - PORT=4100
+      - DATA_DIR=/data/developer
+      - HALLEY_BUILDS_DIR=/builds
+      - HALLEY_CONTROL_PLANE_URL=http://control-plane:3000
+      - HALLEY_CODE_BASE_BRANCH=${HALLEY_CODE_BASE_BRANCH:-main}
+      # Empty = the image's own build SHA. Jobs carry the control plane's value anyway.
+      - HALLEY_DEPLOYED_COMMIT=${HALLEY_DEPLOYED_COMMIT:-}
+      - HALLEY_DEVELOPER_RUN_E2E=${HALLEY_DEVELOPER_RUN_E2E:-false}
+      - HALLEY_E2E_WATCHDOG_MS=${HALLEY_E2E_WATCHDOG_MS:-}
+      # Optional. Empty = adopt the token the control plane sends at its first handshake.
+      - HALLEY_DEVELOPER_TOKEN=${HALLEY_DEVELOPER_TOKEN:-}
+    volumes:
+      - halley-developer:/data/developer
+      - halley-builds:/builds
+    networks:
+      - halley-net
+    # The service waits up to 30 s for a running job to stop.
+    stop_grace_period: 40s
+    restart: unless-stopped
+
 volumes:
   halley-data:
   halley-workspaces:
+  halley-builds:
+  halley-canary-workspaces:
+  halley-developer:
 
 networks:
   halley-net:

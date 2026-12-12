@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
 
 interface Props {
   children: ReactNode;
@@ -48,6 +49,8 @@ export class ErrorBoundary extends Component<Props, State> {
           >
             Try again
           </button>
+          {/* Only appears when reporting is on and the person is signed in */}
+          <ReportThisButton standalone prefill={errorReportPrefill('Halley stopped with “Something went wrong”', error.message)} />
         </div>
       </div>
     );

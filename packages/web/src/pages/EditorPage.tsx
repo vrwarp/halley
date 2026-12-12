@@ -27,6 +27,7 @@ import {
   FilePlus,
   History,
   LayoutGrid,
+  LifeBuoy,
   Loader2,
   Lock,
   MessageSquare,
@@ -42,6 +43,11 @@ import { elementKey } from '@halley/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
+import { ImprovedUnavailableScreen, MoveDraftDialog, MoveDraftMenuItem } from '../improvements/DraftMove.js';
+import { HandoffNotice } from '../improvements/HandoffNotice.js';
+import { ImprovedLabel } from '../improvements/ImprovedLabel.js';
+import { useImprovements } from '../improvements/ImprovementsContext.js';
+import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
 import { ErrorNoticeBanner, WsConnectionIndicator } from '../components/EditorStatusOverlays.js';
 import { errorMessage, reportIgnored, useStableCallback } from '../lib/retry.js';
 import { errorFrameText } from '../lib/client-frames.js';
@@ -101,7 +107,7 @@ import { ImageLightbox } from '../components/ImageLightbox.js';
 import { UserMessageAttachments, type LightboxImageTarget } from '../components/UserMessageAttachments.js';
 import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
-import { useBackDismiss } from '../lib/app-history.js';
+import { getAppHistory, useBackDismiss } from '../lib/app-history.js';
 import { samePreviewPage } from '../lib/app-route.js';
 import { entryVisibility, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import {
@@ -169,6 +175,8 @@ export function EditorPage({
   const autoNavigatedRouteRef = useRef<string | null>(null);
   /** A page the editor asked for whose URL change is still in flight (see onRouteReport). */
   const pendingUrlPageRef = useRef<{ page: string; at: number } | null>(null);
+  /** The page shown when the app last went Back to close an overlay (see onRouteReport). */
+  const overlayPopRef = useRef<{ page: string; at: number } | null>(null);
   /** Page the preview iframe first loads (frozen so React never re-navigates the iframe itself). */
   const previewStartPageRef = useRef(urlPage);
   const [publishProgress, setPublishProgress] = useState<PublishProgressPayload | null>(null);
@@ -446,6 +454,22 @@ export function EditorPage({
     onRouteReport: (route, shellInitiated) => {
       // The preview never adds its own history entries (the bridge replaces in-frame navigations);
       // the editor URL carries the page instead, so Back/Forward and reload follow the preview.
+      // Closing an overlay in-app goes Back over its history entry, and browsers then restore the
+      // preview to the page it showed when that entry was made: a navigation made while the overlay
+      // was open (e.g. to a page just created) is undone. The first report after such a pop that
+      // disagrees with the URL is that restore: put the preview back on the URL's page.
+      const popped = overlayPopRef.current;
+      overlayPopRef.current = null;
+      if (
+        popped &&
+        Date.now() - popped.at < 5_000 &&
+        samePreviewPage(popped.page, urlPageRef.current) &&
+        !samePreviewPage(route, popped.page)
+      ) {
+        pendingUrlPageRef.current = { page: popped.page, at: Date.now() };
+        navigateBridge(popped.page);
+        return;
+      }
       // While the editor's own navigation is on its way (URL first, preview second), a report from
       // the page being left (e.g. the old page reloading as Astro picks up a new file) is stale:
       // following it would send the URL back and drop the navigation.
@@ -485,6 +509,14 @@ export function EditorPage({
     if (samePreviewPage(urlPage, currentRouteRef.current)) return;
     navigateBridge(urlPage);
   }, [urlPage]);
+
+  useEffect(
+    () =>
+      getAppHistory().onOverlayPop(() => {
+        overlayPopRef.current = { page: urlPageRef.current, at: Date.now() };
+      }),
+    [],
+  );
 
   // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app.
   useBackDismiss(isMobile && mobileChatOpen && 'chat', () => setMobileChatOpen(false));
@@ -587,6 +619,22 @@ export function EditorPage({
   });
 
   const isBrowseOnly = session?.kind === 'browse';
+
+  // Self-improvement (all of it renders nothing while the feature is off)
+  const improvements = useImprovements();
+  const [showMoveDraft, setShowMoveDraft] = useState(false);
+  const setTurnRunning = improvements.setTurnRunning;
+  useEffect(() => {
+    // The invitation to the improved version waits while the assistant is in the middle of a turn
+    setTurnRunning(live.busy);
+    return () => setTurnRunning(false);
+  }, [live.busy, setTurnRunning]);
+  const refreshImprovementsStatus = improvements.refreshStatus;
+  useEffect(() => {
+    // An improved draft that fails to start may mean the improved version is down: ask now
+    // instead of waiting for the next regular check.
+    if (session?.side === 'improved' && session.status === 'error') void refreshImprovementsStatus();
+  }, [session?.side, session?.status, refreshImprovementsStatus]);
   const canChat = Boolean(session?.canChat ?? session?.canEdit);
   const [continuingRun, setContinuingRun] = useState(false);
   useEffect(() => {
@@ -1039,12 +1087,13 @@ export function EditorPage({
         refreshRoutes();
       } else if (pr.status === 'done') {
         refreshRoutes();
-        if (pr.route === currentRouteRef.current) {
-          reloadPreview(true);
-        } else if (autoNavigatedRouteRef.current === pr.route) {
+        if (autoNavigatedRouteRef.current === pr.route) {
           // We navigated here while the page was still being written: the preview can land back on
-          // the previous page (the new file didn't exist yet). Now that it does, show it.
+          // the previous page (the new file didn't exist yet), or still be on its way. Load it afresh
+          // now that it is finished, rather than reloading whatever document the frame holds.
           navigatePreview(pr.route);
+        } else if (pr.route === currentRouteRef.current) {
+          reloadPreview(true);
         }
         if (autoNavigatedRouteRef.current === pr.route) autoNavigatedRouteRef.current = null;
       }
@@ -1295,9 +1344,20 @@ export function EditorPage({
   const handleRetryPageRequestStable = useStableCallback(handleRetryPageRequest);
   const handleDeletePageStable = useStableCallback(handleDeletePage);
   const noticeText = errorNotice?.text ?? metaError;
+  // While the calm "Your page is safe" screen is up (see `improvedUnreachable` below) it says
+  // all there is to say: no red error banner on top of it.
+  const calmScreenUp =
+    !!session &&
+    session.side === 'improved' &&
+    improvements.status?.level === 'full' &&
+    (session.canContinueOnNormal === true || improvements.status.canary?.state === 'down') &&
+    (session.status === 'starting' ||
+      session.status === 'sleeping' ||
+      session.status === 'error' ||
+      (session.status === 'running' && session.astroReady === false && !astroReady));
   const overlays = (
     <>
-      {noticeText && (
+      {noticeText && !calmScreenUp && (
         <ErrorNoticeBanner
           text={noticeText}
           onDismiss={() => {
@@ -1352,13 +1412,16 @@ export function EditorPage({
             retryInMs={initialLoadError.retryInMs}
             onRetry={retryInitialLoad}
             extra={
-              <button
-                type="button"
-                onClick={onBack}
-                className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-              >
-                Back to dashboard
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                >
+                  Back to dashboard
+                </button>
+                <ReportThisButton prefill={errorReportPrefill('A draft would not open', initialLoadError.message)} />
+              </>
             }
           />
         </>
@@ -1380,6 +1443,14 @@ export function EditorPage({
     session.status === 'sleeping' ||
     session.status === 'error' ||
     (session.status === 'running' && session.astroReady === false && !astroReady);
+  // An improved draft that will not start while the improved version is down: the calm
+  // "your page is safe" screen takes the place of the usual start-up screen.
+  // The draft itself says so once a start has failed for that reason (`canContinueOnNormal`);
+  // the status of the improved version covers the moments before that answer is in.
+  const improvedUnreachable =
+    session.side === 'improved' &&
+    improvements.status?.level === 'full' &&
+    (session.canContinueOnNormal === true || improvements.status.canary?.state === 'down');
   const effectivePublishState = publishProgress?.state ?? session.publishState;
   const isBackgroundPublishRunning = [
     'rebasing',
@@ -1857,6 +1928,7 @@ export function EditorPage({
             onRename={renameSession}
             onError={(err) => showErrorNotice(`Couldn't rename this thread: ${errorMessage(err)}`)}
           />
+          <ImprovedLabel variant="pill" />
           {isBrowseOnly && (
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
               <Eye className="h-3.5 w-3.5 text-stone-500" />
@@ -2132,6 +2204,35 @@ export function EditorPage({
                     <div className="my-1.5 h-px bg-stone-100" />
                   </>
                 )}
+                {improvements.status && (
+                  <>
+                    <MoveDraftMenuItem
+                      draft={session}
+                      variant="desktop"
+                      disabled={live.busy}
+                      onPick={() => {
+                        setShowMoreMenu(false);
+                        setShowMoveDraft(true);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        improvements.openReportDialog({ sessionId: session.id, sessionTitle: session.title });
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100"
+                    >
+                      <LifeBuoy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-stone-900">Report a problem or suggest an improvement</span>
+                        <span className="mt-0.5 block text-[11px] text-stone-500">About Halley itself, not the website</span>
+                      </span>
+                    </button>
+                    <div className="my-1.5 h-px bg-stone-100" />
+                  </>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -2269,6 +2370,7 @@ export function EditorPage({
         </div>
       </header>
       )}
+      {isMobile && <ImprovedLabel variant="strip" />}
 
       {/* Slim single-row collapsed context strip (hidden while the right-side Review notes panel is open) */}
       {hasAnyProposalThread && !showProposalThread && (
@@ -2398,7 +2500,9 @@ export function EditorPage({
       )}
 
       {/* Workspace Loading or Split Workspace */}
-      {isWorkspaceBooting ? (
+      {isWorkspaceBooting && improvedUnreachable ? (
+        <ImprovedUnavailableScreen draft={session} onRetry={handleRetryBoot} onBack={onBack} backLabel="Back to all edits" />
+      ) : isWorkspaceBooting ? (
         <WorkspaceLoadingScreen
           session={session}
           bootProgress={bootProgress}
@@ -2527,6 +2631,9 @@ export function EditorPage({
               )}
 
             {/* Q2 / Q18: Unified Hybrid carry-over — read-only prior conversation above divider */}
+            {priorThread?.handoff && priorThread.entries.length === 0 && (
+              <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread={false} />
+            )}
             {priorThread && priorThread.entries.length > 0 && (
               <div className="space-y-3 opacity-75">
                 {priorThread.entries.map((entry) => {
@@ -2552,6 +2659,9 @@ export function EditorPage({
                   }
                   return null;
                 })}
+                {priorThread.handoff ? (
+                  <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread />
+                ) : (
                 <div className="flex items-center gap-2 py-1 text-[11px] font-medium text-stone-500">
                   <div className="h-px flex-1 bg-stone-200" />
                   <span className="truncate max-w-[85%]">
@@ -2569,6 +2679,7 @@ export function EditorPage({
                   </span>
                   <div className="h-px flex-1 bg-stone-200" />
                 </div>
+                )}
               </div>
             )}
 
@@ -3334,6 +3445,9 @@ export function EditorPage({
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
+            {priorThread?.handoff && priorThread.entries.length === 0 && (
+              <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread={false} />
+            )}
             {priorThread && priorThread.entries.length > 0 && (
               <div className="space-y-3 opacity-75">
                 {priorThread.entries.map((entry) => {
@@ -3367,6 +3481,9 @@ export function EditorPage({
                   }
                   return null;
                 })}
+                {priorThread.handoff ? (
+                  <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread />
+                ) : (
                 <div className="flex items-center gap-2 py-1 text-[11px] font-medium text-stone-500">
                   <div className="h-px flex-1 bg-stone-200" />
                   <span className="truncate max-w-[85%]">
@@ -3376,6 +3493,7 @@ export function EditorPage({
                   </span>
                   <div className="h-px flex-1 bg-stone-200" />
                 </div>
+                )}
               </div>
             )}
 
@@ -3649,6 +3767,7 @@ export function EditorPage({
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
+            <ImprovedLabel variant="pill" />
             {session.canEdit && (
               <div className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
@@ -3778,6 +3897,34 @@ export function EditorPage({
                     <span>Editor wording</span>
                     <span className="text-xs text-stone-500">
                       {persona === 'non-technical' ? 'Everyday' : 'Developer'}
+                    </span>
+                  </button>
+                </>
+              )}
+
+              {improvements.status && (
+                <>
+                  <MoveDraftMenuItem
+                    draft={session}
+                    variant="mobile"
+                    disabled={live.busy}
+                    onPick={() => {
+                      setMobileSheet(null);
+                      setShowMoveDraft(true);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileSheet(null);
+                      improvements.openReportDialog({ sessionId: session.id, sessionTitle: session.title });
+                    }}
+                    className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-stone-800"
+                  >
+                    <LifeBuoy className="h-4 w-4 shrink-0 text-stone-600" />
+                    <span className="min-w-0">
+                      <span className="block leading-tight">Report a problem or suggest an improvement</span>
+                      <span className="mt-0.5 block text-xs font-normal text-stone-500">About Halley itself, not the website</span>
                     </span>
                   </button>
                 </>
@@ -4126,6 +4273,14 @@ export function EditorPage({
             </button>
           </div>
         </div>
+      )}
+
+      {showMoveDraft && (
+        <MoveDraftDialog
+          draft={session}
+          onClose={() => setShowMoveDraft(false)}
+          onMovedHere={() => void loadSessionMeta()}
+        />
       )}
 
       {showBranchOffModal && (

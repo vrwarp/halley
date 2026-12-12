@@ -2,9 +2,11 @@ import path from 'node:path';
 import {
   DEFAULT_ESCALATION_MODEL_ID,
   DEFAULT_MODEL_ID,
+  ImprovementsLevelSchema,
   isLlmProvider,
   isThinkingLevel,
   parseModelRef,
+  type ImprovementsLevel,
   type LlmProvider,
   type ThinkingLevel,
 } from '@halley/shared';
@@ -82,6 +84,33 @@ export interface HalleyConfig {
   devLoginEnabled: boolean;
   devLocalRepo: string;
   webDistDir: string;
+  // ---- Self-improvement (docs/self-improvement.md). Everything is inert while the level is `off`. ----
+  /** `HALLEY_IMPROVEMENTS`: `off` (default), `reports` (reports only) or `full` (developer + canary). */
+  improvementsLevel: ImprovementsLevel;
+  /** Code repository (`owner/name`) the developer pushes branches to and opens pull requests on. */
+  codeRepo: string;
+  codeBaseBranch: string;
+  /** Optional main repository a fix may also be offered to; empty = never. */
+  codeUpstreamRepo: string;
+  /** Tests and local development: a local git repository used in place of GitHub for the code repository. */
+  devLocalCodeRepo: string;
+  /** Commit of the code repository production runs (default: the image's build SHA; empty when unknown). */
+  deployedCommit: string;
+  /** Remote canary workspaces host; empty = a second local supervisor under `<dataDir>/canary`. */
+  canaryWorkspaceHostUrl: string;
+  /** Remote developer service; empty = a local one under `<dataDir>/developer`. */
+  developerUrl: string;
+  /** Shared volume the developer writes builds to (the control plane serves static files from it only). */
+  buildsDir: string;
+  developerModel: string;
+  /** Empty = the chat model in use when triage runs. */
+  developerTriageModel: string;
+  /** Empty = the escalation model in use when the reviewer runs. */
+  developerReviewModel: string;
+  /** Daily cap for the developer across all users (the admin screen can change it later). */
+  developerDailyCapUsd: number;
+  /** Whether the developer's background checks include the browser tests. */
+  developerRunE2e: boolean;
 }
 
 /**
@@ -180,6 +209,99 @@ function validateHttpUrl(name: string, raw: string): string {
   return cleaned;
 }
 
+const TRUTHY = ['1', 'true', 'yes', 'on'];
+const FALSY = ['0', 'false', 'no', 'off'];
+
+/** Reads a boolean env var. Unset/empty → `fallback`; anything unrecognised fails loudly. */
+export function envBoolean(name: string, fallback: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = (env[name] ?? '').trim().toLowerCase();
+  if (!raw) return fallback;
+  if (TRUTHY.includes(raw)) return true;
+  if (FALSY.includes(raw)) return false;
+  throw new ConfigError(`Invalid ${name}=${JSON.stringify(env[name])}: expected true or false`);
+}
+
+const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+function validateRepoSlug(name: string, raw: string): string {
+  const cleaned = raw.trim();
+  if (!REPO_SLUG_RE.test(cleaned)) {
+    throw new ConfigError(`Invalid ${name}=${JSON.stringify(raw)}: expected owner/name`);
+  }
+  return cleaned;
+}
+
+/**
+ * The self-improvement settings (docs/self-improvement.md, "Configuration"). `fallbackProvider`
+ * resolves bare model ids; `dataDir` anchors the default builds directory.
+ */
+export function loadImprovementsConfig(
+  env: NodeJS.ProcessEnv,
+  opts: { dataDir: string; fallbackProvider: LlmProvider },
+): Pick<
+  HalleyConfig,
+  | 'improvementsLevel'
+  | 'codeRepo'
+  | 'codeBaseBranch'
+  | 'codeUpstreamRepo'
+  | 'devLocalCodeRepo'
+  | 'deployedCommit'
+  | 'canaryWorkspaceHostUrl'
+  | 'developerUrl'
+  | 'buildsDir'
+  | 'developerModel'
+  | 'developerTriageModel'
+  | 'developerReviewModel'
+  | 'developerDailyCapUsd'
+  | 'developerRunE2e'
+> {
+  const rawLevel = (env.HALLEY_IMPROVEMENTS || 'off').trim().toLowerCase();
+  const level = ImprovementsLevelSchema.safeParse(rawLevel);
+  if (!level.success) {
+    throw new ConfigError(
+      `Invalid HALLEY_IMPROVEMENTS=${JSON.stringify(env.HALLEY_IMPROVEMENTS)}: expected off, reports, or full`,
+    );
+  }
+  const optionalUrl = (name: string) => {
+    const raw = (env[name] || '').trim();
+    return raw ? validateHttpUrl(name, raw) : '';
+  };
+  const upstream = (env.HALLEY_CODE_UPSTREAM_REPO || '').trim();
+  const developerModel = (env.HALLEY_DEVELOPER_MODEL || 'opencode-go/glm-5.3').trim();
+  const developerTriageModel = (env.HALLEY_DEVELOPER_TRIAGE_MODEL || '').trim();
+  const developerReviewModel = (env.HALLEY_DEVELOPER_REVIEW_MODEL || '').trim();
+  for (const [envName, val] of [
+    ['HALLEY_DEVELOPER_MODEL', developerModel],
+    ['HALLEY_DEVELOPER_TRIAGE_MODEL', developerTriageModel],
+    ['HALLEY_DEVELOPER_REVIEW_MODEL', developerReviewModel],
+  ] as const) {
+    if (!val) continue;
+    try {
+      parseModelRef(val, opts.fallbackProvider);
+    } catch (err) {
+      throw new ConfigError(
+        `Invalid ${envName}=${JSON.stringify(val)}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return {
+    improvementsLevel: level.data,
+    codeRepo: validateRepoSlug('HALLEY_CODE_REPO', env.HALLEY_CODE_REPO || 'vrwarp/halley'),
+    codeBaseBranch: (env.HALLEY_CODE_BASE_BRANCH || 'main').trim(),
+    codeUpstreamRepo: upstream ? validateRepoSlug('HALLEY_CODE_UPSTREAM_REPO', upstream) : '',
+    devLocalCodeRepo: (env.HALLEY_DEV_LOCAL_CODE_REPO || '').trim(),
+    deployedCommit: (env.HALLEY_DEPLOYED_COMMIT || env.HALLEY_BUILD_SHA || '').trim(),
+    canaryWorkspaceHostUrl: optionalUrl('HALLEY_CANARY_WORKSPACE_HOST_URL'),
+    developerUrl: optionalUrl('HALLEY_DEVELOPER_URL'),
+    buildsDir: path.resolve((env.HALLEY_BUILDS_DIR || '').trim() || path.join(opts.dataDir, 'builds')),
+    developerModel,
+    developerTriageModel,
+    developerReviewModel,
+    developerDailyCapUsd: envNumber('HALLEY_DEVELOPER_DAILY_CAP_USD', 5, { min: 0 }, env),
+    developerRunE2e: envBoolean('HALLEY_DEVELOPER_RUN_E2E', false, env),
+  };
+}
+
 export function loadConfig(): HalleyConfig {
   const port = envNumber('PORT', 3000, { min: 0, max: 65535, integer: true });
   const workspaceHostUrl = (process.env.WORKSPACE_HOST_URL || '').trim().replace(/\/+$/, '');
@@ -235,10 +357,12 @@ export function loadConfig(): HalleyConfig {
     }
   }
 
+  const dataDir = path.resolve(process.env.DATA_DIR || './data');
+
   return {
     port,
     publicUrl: (process.env.HALLEY_PUBLIC_URL || `http://localhost:${port}`).replace(/\/$/, ''),
-    dataDir: path.resolve(process.env.DATA_DIR || './data'),
+    dataDir,
     repo: process.env.HALLEY_REPO || 'vrwarp/thecrossing.website',
     baseBranch: process.env.HALLEY_BASE_BRANCH || 'main',
     deployWorkflow: (process.env.HALLEY_DEPLOY_WORKFLOW || '').trim(),
@@ -294,5 +418,6 @@ export function loadConfig(): HalleyConfig {
     devLoginEnabled: process.env.HALLEY_DEV_LOGIN === 'true',
     devLocalRepo: process.env.HALLEY_DEV_LOCAL_REPO || '',
     webDistDir: path.resolve(process.env.HALLEY_WEB_DIST || '../web/dist'),
+    ...loadImprovementsConfig(process.env, { dataDir, fallbackProvider: modelProvider }),
   };
 }
