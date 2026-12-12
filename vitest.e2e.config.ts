@@ -2,6 +2,7 @@ import os from 'node:os';
 import { defineConfig } from 'vitest/config';
 
 const SELF_IMPROVEMENT = 'tests/self-improvement*.e2e.test.ts';
+const BACKGROUND_CHECKS = 'tests/background-checks.e2e.test.ts';
 
 export default defineConfig({
   test: {
@@ -22,7 +23,19 @@ export default defineConfig({
         test: {
           name: 'e2e',
           include: ['tests/**/*.test.ts'],
-          exclude: [SELF_IMPROVEMENT],
+          exclude: [SELF_IMPROVEMENT, BACKGROUND_CHECKS],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'background-checks',
+          include: [BACKGROUND_CHECKS],
+          // Every journey here boots a whole stack and runs a full site build; four at once next to
+          // the browser suites took 56-58 s of a 60 s wait on a CI runner, and over it on a slower one
+          // (every package's tests 1.6x slower). Two at a time keeps the same waits honest.
+          maxConcurrency: 2,
           sequence: { groupOrder: 0 },
         },
       },
