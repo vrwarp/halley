@@ -1022,7 +1022,7 @@ Besides the control plane's own variables ("Configuration (control plane)" above
 | `COMPOSE_PROFILES` | empty | `improvements` starts `canary-workspaces` and `developer`. |
 | `DEVELOPER_MEMORY_LIMIT` | `4g` | Memory limit of the developer. |
 | `DEVELOPER_CPUSET` | empty (all) | Processors the developer may use, such as `0-1`. |
-| `HALLEY_E2E_WATCHDOG_MS` | 8 minutes | Time limit of one browser test run. |
+| `HALLEY_E2E_WATCHDOG_MS` | 12 minutes | Time limit of one browser test run. |
 | `CANARY_WORKSPACES_MEMORY_LIMIT` | `4g` | Memory limit of the canary. |
 | `CANARY_MAX_ACTIVE_WORKSPACES` | `3` | Drafts awake at once on the canary. |
 | `CANARY_WARM_POOL_SIZE` | `1` | Standby workspaces on the canary. |

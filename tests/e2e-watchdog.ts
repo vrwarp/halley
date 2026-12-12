@@ -11,7 +11,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const LIMIT_MS = Number(process.env.HALLEY_E2E_WATCHDOG_MS || 8 * 60_000);
+// A whole run, not one test: about 5-8 minutes on a CI runner (the site-check journeys run two at
+// a time, then the self-improvement group). 12 minutes still catches a hang well inside the
+// 20 minutes CI allows the job.
+const LIMIT_MS = Number(process.env.HALLEY_E2E_WATCHDOG_MS || 12 * 60_000);
 /**
  * Names this run. The harness puts it into the name of every stack directory (see `startStack`;
  * the test workers inherit the variable), so the sweep below only ever reaches processes of this
