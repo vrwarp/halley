@@ -15,7 +15,7 @@ import {
   type ImprovementsLevel,
 } from '@halley/shared';
 import { deriveDeveloperToken } from '@halley/shared/auth';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { createControlPlane } from '../src/index.js';
@@ -582,6 +582,114 @@ describe('improvements routes: who may do what (full)', () => {
     const audit = (await (await t.call(t.admin, 'GET', '/audit')).json()) as { rows: Array<{ action: string }> };
     expect(audit.rows.map((r) => r.action)).toEqual(expect.arrayContaining(['pause', 'resume', 'pause_until', 'settings', 'canary.restart', 'canary.rollback', 'canary.everyone_normal']));
     expect((await t.call(t.admin, 'POST', '/snapshots/b1/restore', { sessionId: 'no-such-draft' })).status).toBe(404);
+  });
+
+  it('an admin switches improvements off: no work, nobody on the improved version, announcements wait until it is on again', async () => {
+    const t = await setup('full');
+    const report = await t.file(t.carl);
+    await t.call(t.carl, 'POST', '/side', { side: 'improved' });
+    for (const who of [t.carl, t.editor]) expect((await t.call(who, 'POST', '/switch', { off: true })).status).toBe(403);
+    expect((await t.call(t.admin, 'POST', '/switch', {})).status).toBe(400);
+
+    // The developer finished triage and built the change when the admin switched off
+    await t.emit({ type: 'triage_result', outcome: 'ready', message: 'I can fix this.' });
+    await t.done();
+    const changeId = t.cp.improvements!.store.getChangeByReport(report.id)!.id;
+    await t.emit({ type: 'change_built', branch: 'halley-fix/1', headSha: 'a'.repeat(40), summary: 'Make the save button work.', files: [{ path: 'packages/web/src/save.ts', status: 'M' }], slowLane: false });
+    const off = await t.call(t.admin, 'POST', '/switch', { off: true });
+    expect(off.status).toBe(200);
+    expect(await off.json()).toMatchObject({ switchedOff: { byName: 'Pastor Mark', draftsLeft: 0 } });
+    // The job in progress finishes; nothing more is sent, and nobody is invited
+    await t.emit({ type: 'build_live', buildId: 'build-1', commit: 'c'.repeat(40), changes: [changeId] });
+    await t.done();
+    const jobsWhileOff = t.developer.jobs.length;
+    await t.file(t.dora);
+    expect(t.developer.jobs).toHaveLength(jobsWhileOff);
+    const carl = ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json());
+    expect(carl).toMatchObject({ side: 'normal', invitation: null, switchedOff: { byName: 'Pastor Mark' } });
+    expect(carl.developer).toMatchObject({ state: 'paused', message: 'Improvements are switched off.' });
+    expect(t.cp.improvements!.store.pendingInvitation('carl@volunteers.org')).toBeNull();
+    // Nobody can go to the improved version meanwhile
+    const side = await t.call(t.carl, 'POST', '/side', { side: 'improved' });
+    expect(side.status).toBe(409);
+    expect(((await side.json()) as { error: string }).error).toMatch(/switched off/);
+    expect(await (await t.call(t.carl, 'POST', '/side', { side: 'normal' })).json()).toEqual({ side: 'normal' });
+    // Reports are still taken
+    expect((await t.call(t.carl, 'GET', `/reports/${report.id}`)).status).toBe(200);
+    // Switching off twice changes nothing
+    expect((await t.call(t.admin, 'POST', '/switch', { off: true })).status).toBe(200);
+
+    const on = await t.call(t.admin, 'POST', '/switch', { off: false });
+    expect(await on.json()).toEqual({ switchedOff: null });
+    await t.cp.improvements!.orchestrator.idle();
+    const after = ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json());
+    expect(after).toMatchObject({ switchedOff: null, invitation: { reportId: report.id, changeId } });
+    // The report filed while it was off is now sent to the developer
+    expect(t.developer.jobs.length).toBeGreaterThan(jobsWhileOff);
+    const audit = (await (await t.call(t.admin, 'GET', '/audit')).json()) as { rows: Array<{ action: string; summary: string }> };
+    expect(audit.rows.find((r) => r.action === 'switch.off')?.summary).toBe(
+      'Pastor Mark switched improvements off. 1 person was set to the normal version; 0 drafts are being moved back.',
+    );
+    expect(audit.rows.filter((r) => r.action === 'switch.off')).toHaveLength(1);
+    expect(audit.rows.find((r) => r.action === 'switch.on')?.summary).toBe('Pastor Mark switched improvements on again.');
+  });
+
+  it('switched off, the drafts on the improved version are moved back; the ones that cannot go yet are tried again', async () => {
+    const t = await setup('full');
+    const carl = t.cp.db.getUserByEmail('carl@volunteers.org')!;
+    const draft = (id: string, extra: { side?: 'improved' | 'normal'; kind?: 'edit' | 'browse' } = {}) =>
+      t.cp.db.createSession({
+        id,
+        title: id,
+        slug: id,
+        ownerUserId: carl.id,
+        repo: 'church/site',
+        baseBranch: 'main',
+        workingBranch: `halley/${id}`,
+        volumeName: id,
+        workspaceTokenHash: 'x',
+        side: extra.side ?? 'improved',
+        kind: extra.kind,
+      });
+    draft('busy');
+    draft('ready');
+    draft('already-normal', { side: 'normal' });
+    draft('chat', { kind: 'browse' });
+    // The routing driver is not part of this test: stand in for the moves
+    const moves = t.cp.moves!;
+    Object.defineProperty(moves, 'enabled', { get: () => true });
+    let busy = true;
+    const moveToNormal = vi.fn(async (s: { id: string }, reason?: string) => {
+      expect(reason).toBe('switched_off');
+      if (s.id === 'busy' && busy) {
+        const { MoveError } = await import('../src/moves.js');
+        throw new MoveError('Halley is still working on this draft.', 409);
+      }
+      t.cp.db.transitionSession(s.id, { patch: { side: 'normal' } });
+      return t.cp.db.getSession(s.id)!;
+    });
+    moves.moveToNormal = moveToNormal as unknown as typeof moves.moveToNormal;
+
+    expect(t.cp.improvements!.switchedOff()).toBeNull();
+    // Switching off starts moving the drafts at once (the answer does not wait for the moves)
+    expect((await t.call(t.admin, 'POST', '/switch', { off: true })).status).toBe(200);
+    await t.cp.improvements!.sweepSwitchedOff();
+    expect([...new Set(moveToNormal.mock.calls.map((c) => (c[0] as { id: string }).id))].sort()).toEqual(['busy', 'ready']);
+    expect(t.cp.db.getSession('ready')!.side).toBe('normal');
+    expect(ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json()).switchedOff?.draftsLeft).toBe(1);
+
+    // The next minute's pass moves the one that was busy
+    busy = false;
+    await t.cp.improvements!.tick();
+    expect(t.cp.db.getSession('busy')!.side).toBe('normal');
+    expect(ImprovementsStatusSchema.parse(await (await t.call(t.carl, 'GET', '/status')).json()).switchedOff?.draftsLeft).toBe(0);
+    expect(t.cp.db.getSession('chat')!.side).toBe('improved');
+    // Once on again, nothing is moved any more
+    await t.call(t.admin, 'POST', '/switch', { off: false });
+    draft('later');
+    moveToNormal.mockClear();
+    await t.cp.improvements!.tick();
+    expect(moveToNormal).not.toHaveBeenCalled();
   });
 
   it('a held report reads "We will pick this up tomorrow morning."', async () => {

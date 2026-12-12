@@ -123,6 +123,20 @@ export const ImprovementPauseSchema = z.object({
 });
 export type ImprovementPause = z.infer<typeof ImprovementPauseSchema>;
 
+/**
+ * Improvements switched off by an admin (`POST /switch`): the developer gets no work, nobody can
+ * switch to the improved version, and drafts on it are moved back to the normal version.
+ */
+export const ImprovementSwitchedOffSchema = z.object({
+  /** ISO date-time. */
+  since: z.string(),
+  /** Who switched it off; null when the name is no longer known. */
+  byName: z.string().nullable(),
+  /** Unpublished drafts still on the improved version, waiting to be moved back (retried every minute). */
+  draftsLeft: z.number().int(),
+});
+export type ImprovementSwitchedOff = z.infer<typeof ImprovementSwitchedOffSchema>;
+
 /** `GET /status`. */
 export const ImprovementsStatusSchema = z.object({
   level: z.enum(['reports', 'full']),
@@ -134,6 +148,8 @@ export const ImprovementsStatusSchema = z.object({
   /** Null at level `reports`. */
   developer: DeveloperStatusSchema.nullable(),
   pause: ImprovementPauseSchema,
+  /** Null unless an admin switched improvements off. Always null at level `reports`. */
+  switchedOff: ImprovementSwitchedOffSchema.nullable(),
   /** The oldest invitation the person has not answered. */
   invitation: ImprovementInvitationSchema.nullable(),
   /** Changes on the improved version the person has not seen in "What changed". */
@@ -550,6 +566,17 @@ export const ImprovementAuditRowSchema = z.object({
 });
 export type ImprovementAuditRow = z.infer<typeof ImprovementAuditRowSchema>;
 export const ImprovementAuditListSchema = z.object({ rows: z.array(ImprovementAuditRowSchema) });
+
+/**
+ * `POST /switch` (admins, level `full`). `off: true` switches improvements off: the developer is
+ * given no work, everyone is set to the normal version, and drafts on the improved version are
+ * moved back. `off: false` switches them on again (pauses set separately stay as they were).
+ * Answers `SwitchResponse`.
+ */
+export const SwitchRequestSchema = z.object({ off: z.boolean() });
+export type SwitchRequest = z.infer<typeof SwitchRequestSchema>;
+export const SwitchResponseSchema = z.object({ switchedOff: ImprovementSwitchedOffSchema.nullable() });
+export type SwitchResponse = z.infer<typeof SwitchResponseSchema>;
 
 /** `POST /canary/restart`, `/canary/rollback`, `/canary/everyone-normal` (admins). */
 export const CanaryActionResponseSchema = z.object({

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { improvementsApi, plainError } from '../api.js';
-import { ErrorNote, PrimaryButton, SecondaryButton } from '../Dialog.js';
+import { ConfirmDialog, ErrorNote, PrimaryButton, SecondaryButton } from '../Dialog.js';
 import { useImprovements } from '../ImprovementsContext.js';
 import { Card } from '../PageShell.js';
 import { DEVELOPER_STATE_WORDS, developerSentence, formatDate, formatDateTime } from '../wording.js';
@@ -33,7 +33,116 @@ function tomorrow(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** What the developer and the improved version are doing right now, and the pause controls. */
+/**
+ * The one switch for all of it. Off: the developer starts nothing, nobody is offered the improved
+ * version, everyone is set to the normal version and the drafts there are moved back. Everyone sees
+ * that it is off; only admins can flip it.
+ */
+function SwitchCard() {
+  const { status, refreshStatus } = useImprovements();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!status) return null;
+  const off = status.switchedOff;
+  const admin = status.role === 'admin';
+  if (!off && !admin) return null;
+
+  const flip = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await improvementsApi.switchImprovements(!off);
+      setConfirm(false);
+      await refreshStatus();
+    } catch (err) {
+      setError(plainError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      {off ? (
+        <Card>
+          <div className="rounded-xl bg-amber-50 px-4 py-3" data-testid="switched-off">
+            <h2 className="text-base font-semibold text-amber-950">Improvements are switched off</h2>
+            <p className="mt-1 text-xs leading-relaxed text-amber-950">
+              {off.byName ? `${off.byName} switched them off` : 'They were switched off'} on {formatDateTime(off.since)}. The developer starts no
+              new work, and nobody is offered the improved version. Reports can still be filed; they wait.
+            </p>
+            {off.draftsLeft > 0 && (
+              <p className="mt-2 text-xs leading-relaxed text-amber-950" data-testid="switched-off-drafts">
+                {off.draftsLeft} {off.draftsLeft === 1 ? 'draft is' : 'drafts are'} still being moved back to the normal version. A draft that
+                is busy right now is tried again every minute.
+              </p>
+            )}
+          </div>
+          {admin && (
+            <div className="mt-4">
+              <PrimaryButton
+                onClick={() => {
+                  setError(null);
+                  setConfirm(true);
+                }}
+              >
+                Switch improvements on again
+              </PrimaryButton>
+            </div>
+          )}
+        </Card>
+      ) : (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-stone-900">Improvements are on</h2>
+              <p className="mt-1 text-xs leading-relaxed text-stone-600">
+                To stop everything at once, switch them off. Everyone goes back to the normal version, drafts included.
+              </p>
+            </div>
+            <SecondaryButton
+              onClick={() => {
+                setError(null);
+                setConfirm(true);
+              }}
+            >
+              Switch improvements off
+            </SecondaryButton>
+          </div>
+        </Card>
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title={off ? 'Switch improvements on again?' : 'Switch improvements off?'}
+          confirmLabel={off ? 'Switch on' : 'Switch off'}
+          danger={!off}
+          busy={busy}
+          error={error}
+          onConfirm={() => void flip()}
+          onCancel={() => setConfirm(false)}
+        >
+          {off ? (
+            <p>
+              The developer picks up the waiting reports again, and people are invited to try changes again. Nobody is moved to the improved
+              version; people choose it again themselves.
+            </p>
+          ) : (
+            <ul className="list-disc space-y-1 pl-5">
+              <li>The developer starts no new work. A step that is already running finishes.</li>
+              <li>Everyone is set to the normal version, and every draft on the improved version is moved back to it. Its page is kept; its chat starts fresh with a note of what happened.</li>
+              <li>Nobody is offered the improved version until it is switched on again.</li>
+              <li>Reports can still be filed. They wait.</li>
+            </ul>
+          )}
+          <p className="text-xs text-stone-500">This is noted in the activity log with your name.</p>
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}
+
+/** What the developer and the improved version are doing right now, and the switch and pause controls. */
 export function OverviewSection() {
   const { status, refreshStatus, openImprovementsAdmin } = useImprovements();
   const [busy, setBusy] = useState<string | null>(null);
@@ -62,6 +171,7 @@ export function OverviewSection() {
 
   return (
     <>
+      <SwitchCard />
       <div className="grid gap-5 md:grid-cols-2">
         <Card>
           <h2 className="text-base font-semibold text-stone-900">The developer</h2>

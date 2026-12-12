@@ -8,10 +8,20 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { formatModelRef, parseModelRef, type DeveloperJobModels, type ImprovementSettings, type ImprovementsLevel } from '@halley/shared';
+import {
+  formatModelRef,
+  parseModelRef,
+  type DeveloperJobModels,
+  type ImprovementSettings,
+  type ImprovementsLevel,
+  type ImprovementSwitchedOff,
+  type UserDto,
+} from '@halley/shared';
 import type { Clock, TimerHandle } from '../clock.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
+import { normalizeSide, type SessionRecord } from '../db.js';
 import { ignore, logger } from '../log.js';
+import { MoveError } from '../moves.js';
 import { CanaryControl } from './canary.js';
 import { CodeGitHub, type CodeHost } from './code-github.js';
 import { CODE_MIRROR_REFRESH_MS, CodeMirror } from './code-mirror.js';
@@ -58,6 +68,7 @@ export class ImprovementsService {
   private mirrorTimer: TimerHandle | null = null;
   private running = false;
   private canaryDownTicks = 0;
+  private sweeping: Promise<void> | null = null;
   private timeShiftMs = 0;
   /** The feature's time source (see the constructor). */
   readonly clock: Clock;
@@ -229,6 +240,92 @@ export class ImprovementsService {
   async tick(): Promise<void> {
     await this.orchestrator.tick();
     await this.watchCanary();
+    if (this.store.getSwitchedOff()) await this.sweepSwitchedOff();
+  }
+
+  // ---- the switch (admins) ----
+
+  /** Null unless an admin switched improvements off (and always at level `reports`). */
+  switchedOff(): ImprovementSwitchedOff | null {
+    const state = this.level === 'full' ? this.store.getSwitchedOff() : null;
+    if (!state) return null;
+    return { since: state.since, byName: state.byName, draftsLeft: this.draftsOnImproved().length };
+  }
+
+  /** Unpublished drafts that are on the improved version. */
+  private draftsOnImproved(): SessionRecord[] {
+    return this.ctx.db
+      .listSessions()
+      .filter(
+        (s) =>
+          normalizeSide(s.side) === 'improved' &&
+          s.kind !== 'browse' &&
+          s.status !== 'published' &&
+          s.status !== 'merged' &&
+          !s.volume_expired_at,
+      );
+  }
+
+  /**
+   * Switches improvements off: the developer is given no work, everyone's new drafts start on the
+   * normal version, announcements wait, and the drafts on the improved version are moved back (in
+   * the background; the ones that cannot go yet are tried again every minute).
+   */
+  async switchOff(user: Pick<UserDto, 'email' | 'name'>): Promise<void> {
+    if (this.level !== 'full' || this.store.getSwitchedOff()) return;
+    this.store.setSwitchedOff({ since: this.store.nowIso(), byEmail: user.email, byName: user.name });
+    const people = this.ctx.db.resetAllUserSides();
+    const drafts = this.draftsOnImproved().length;
+    this.store.addAudit({
+      actorEmail: user.email,
+      action: 'switch.off',
+      summary: `${user.name} switched improvements off. ${people} ${people === 1 ? 'person was' : 'people were'} set to the normal version; ${drafts} ${drafts === 1 ? 'draft is' : 'drafts are'} being moved back.`,
+    });
+    logger.info('improvements: switched off', { people, drafts });
+    await this.orchestrator.settingsChanged();
+    void this.sweepSwitchedOff().catch((err) => ignore(err, 'improvements: moving drafts back after the switch failed'));
+  }
+
+  /** Switches improvements on again. Pauses set separately stay as they were. */
+  async switchOn(user: Pick<UserDto, 'email' | 'name'>): Promise<void> {
+    if (this.level !== 'full' || !this.store.getSwitchedOff()) return;
+    this.store.setSwitchedOff(null);
+    this.store.addAudit({ actorEmail: user.email, action: 'switch.on', summary: `${user.name} switched improvements on again.` });
+    logger.info('improvements: switched on');
+    await this.orchestrator.switchedOn();
+  }
+
+  /**
+   * Moves the drafts still on the improved version back to the normal version, one at a time.
+   * A draft that cannot go now (being published, Halley still working on it, the improved version
+   * not answering) is tried again at the next tick. Only one pass runs at a time.
+   */
+  sweepSwitchedOff(): Promise<void> {
+    if (this.sweeping) return this.sweeping;
+    const run = async () => {
+      const moves = this.ctx.moves;
+      if (!moves?.enabled) return;
+      for (const draft of this.draftsOnImproved()) {
+        if (!this.store.getSwitchedOff()) return;
+        try {
+          await moves.moveToNormal(draft, 'switched_off');
+          logger.info('improvements: draft moved back because improvements are switched off', { sessionId: draft.id });
+        } catch (err) {
+          if (err instanceof MoveError) {
+            logger.info('improvements: a draft could not be moved back yet; trying again in a minute', {
+              sessionId: draft.id,
+              reason: err.message,
+            });
+          } else {
+            ignore(err, 'improvements: moving a draft back after the switch failed', { sessionId: draft.id });
+          }
+        }
+      }
+    };
+    this.sweeping = run().finally(() => {
+      this.sweeping = null;
+    });
+    return this.sweeping;
   }
 
   /** Emails the admins once per outage, after the improved version has been unreachable for a few ticks. */

@@ -24,6 +24,17 @@ const changes = [
 ];
 
 describe('what changed', () => {
+  it('on the normal version it offers the improved one, unless an admin has switched improvements off', async () => {
+    server = serveApi({ 'GET /api/improvements/changes': { body: { changes } }, 'POST /api/improvements/changes/seen': { body: { ok: true } } });
+    show({ status: statusOf({ side: 'normal' }), uiSide: 'normal' });
+    await screen.findByTestId('change-14');
+    expect(screen.getByRole('button', { name: 'Try the improved version' })).toBeTruthy();
+    cleanup();
+    show({ status: statusOf({ side: 'normal', switchedOff: { since: '2026-12-10T09:00:00.000Z', byName: 'Sam Lee', draftsLeft: 0 } }), uiSide: 'normal' });
+    await screen.findByTestId('change-14');
+    expect(screen.queryByRole('button', { name: 'Try the improved version' })).toBeNull();
+  });
+
   it('highlights what is new since the last visit, says who asked and when, and marks the list as seen', async () => {
     server = serveApi({ 'GET /api/improvements/changes': { body: { changes } }, 'POST /api/improvements/changes/seen': { body: { ok: true } } });
     const refreshStatus = vi.fn(async () => {});

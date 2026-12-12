@@ -108,12 +108,13 @@ reference, a negative cap or an unreadable boolean stop the control plane at sta
   `listTranscriptCaptures`.
 - Settings (pause-until date, developer paused, daily cap, working hours, subscription share,
   how long a question waits and what happens then) live in the existing settings store under
-  `improvements.*` keys, as do the "frozen" state of the improved version and a few
+  `improvements.*` keys, as do the "frozen" state of the improved version, the admin's
+  switch (`improvements.switched_off`: since when and by whom, absent while on) and a few
   once-a-day/once-a-week markers (`improvements.flag.*`).
 - `draft_handoffs` (migration 15): the handoff note a draft received when it left the improved
   side, and the earlier conversation where one could be read. `session_id` (the draft that
   received the note; rows go with it), `from_session_id`, `from_title`, `reason` (`move`,
-  `canary_down`, `drill`), `source` (`capture`, `export`, `salvage`, `git`), `note`,
+  `canary_down`, `drill`, `switched_off`), `source` (`capture`, `export`, `salvage`, `git`), `note`,
   `transcript_json` (nullable), `head_sha` (nullable), `created_at`. Accessors:
   `saveDraftHandoff`, `getLatestDraftHandoff`, `listDraftHandoffsFrom`.
 - Settings (pause-until date, developer paused, daily cap, working hours, subscription share)
@@ -351,10 +352,23 @@ entry, level `full` only) prepares the code mirror, starts the local developer w
 - **Queue** (`orchestrator.ts`, `ImprovementsOrchestrator`). The control plane owns the queue
   and gives the developer one job at a time. Order: rebuilds, repairs, checks, triage, then work
   on problems before work on features; a job in progress is never interrupted. Nothing is sent
-  while the developer is paused, improvements are paused until a date, or the daily cap is
+  while an admin has switched improvements off, the developer is paused, improvements are paused until a date, or the daily cap is
   reached. Outside the working hours triage and rebuilds still run; work, repairs and checks
   wait. Every state change runs one at a time (`serial`); pull requests, the reviewer and
   emails run in the background and re-enter to record their result.
+- **The switch** (`service.ts` `switchOff`/`switchOn`, `POST /switch`). One admin control for
+  everything at level *full*. Off: the queue's gate is closed (a job in progress finishes),
+  every person's side is reset to `normal`, announcements of new changes are held (the same
+  `uninvited` list a failed move drill uses) and `GET /status` carries no invitation. Every
+  draft still on the improved side (not Browse & Ask, not published or merged) is moved back
+  with `moveToNormal(…, 'switched_off')`; the first pass starts at once in the background and
+  the one-minute tick repeats it while the switch is off, so a draft that is busy now
+  (`MoveError`) is tried again. `POST /side` to `improved`, accepting an invitation and
+  `POST /api/sessions/:id/move` to `improved` answer `409`; the move drill is not refused, so
+  it keeps checking the route. Reports can still be filed. On again: the held announcements
+  are sent unless a failed drill holds them, the queue resumes, and nobody's side changes.
+  Pauses set separately stay as they are. Both directions are in the audit log
+  (`switch.off`, `switch.on`).
 - **Events** (`handleEvent`). Idempotent: an event of a finished job, or one the job already
   had (other than `progress` and `question`), changes nothing. `400` for a malformed event,
   `404` for a job this control plane never queued.
@@ -745,7 +759,9 @@ Anyone signed in:
 
 - `GET /status` → level, role, the user's side, canary state (`ok`, `frozen`, `down`; with
   `invitationsHeld: true` while a failed move drill keeps invitations back), developer state,
-  pause, a pending invitation if any, counts of unseen changes and of open questions.
+  pause, `switchedOff` (`{ since, byName, draftsLeft }` while an admin has switched
+  improvements off, else `null`), a pending invitation if any, counts of unseen changes and of
+  open questions.
 - `POST /side` `{ side }` (*full*)
 - `POST /invitations/:id/respond` `{ accept }` (*full*; one's own invitation; accepting switches
   the side)
@@ -783,7 +799,8 @@ Admins (*full*):
 
 - `GET`/`PUT /settings`, `POST /changes/:id/offer-upstream`, `POST /canary/restart`,
   `POST /canary/rollback`, `POST /canary/everyone-normal`, `GET /snapshots`,
-  `POST /snapshots/:id/restore` `{ sessionId }`
+  `POST /snapshots/:id/restore` `{ sessionId }`, `POST /switch` `{ off }` →
+  `{ switchedOff }` (see "The switch")
 
 Not under `/api/improvements`:
 
@@ -1217,6 +1234,7 @@ Known gaps in what is built:
 - If the level is lowered from `full` while drafts still have the side `improved`, those drafts
   are handled by the single (normal) driver. `POST /canary/everyone-normal` sets every person's
   side to `normal` (new drafts then start there); it does not move existing drafts.
+  `POST /switch` `{ off: true }` does both.
 - Snapshots need the routing driver (two hosts). With a custom driver (tests) the list is empty
   and a restore is refused.
 

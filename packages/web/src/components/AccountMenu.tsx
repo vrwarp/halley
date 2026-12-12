@@ -266,25 +266,28 @@ export function AccountMenu({
                         `${improvementsStatus.unseenChanges} new ${improvementsStatus.unseenChanges === 1 ? 'change' : 'changes'}`,
                       )}
                     </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpen(false);
-                        improvements.askToSwitchSide(improvementsStatus.side === 'improved' ? 'normal' : 'improved');
-                      }}
-                      className={menuItemClass}
-                    >
-                      <ArrowLeftRight className="h-4 w-4 shrink-0 text-stone-500" />
-                      <span className="min-w-0">
-                        <span className="block">
-                          {improvementsStatus.side === 'improved' ? 'Go back to the normal version' : 'Try the improved version'}
+                    {/* While an admin has switched improvements off, nobody is offered the improved version */}
+                    {!(improvementsStatus.switchedOff && improvementsStatus.side !== 'improved') && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpen(false);
+                          improvements.askToSwitchSide(improvementsStatus.side === 'improved' ? 'normal' : 'improved');
+                        }}
+                        className={menuItemClass}
+                      >
+                        <ArrowLeftRight className="h-4 w-4 shrink-0 text-stone-500" />
+                        <span className="min-w-0">
+                          <span className="block">
+                            {improvementsStatus.side === 'improved' ? 'Go back to the normal version' : 'Try the improved version'}
+                          </span>
+                          <span className="block text-[11px] font-normal leading-snug text-stone-500">
+                            Changes where your new drafts start
+                          </span>
                         </span>
-                        <span className="block text-[11px] font-normal leading-snug text-stone-500">
-                          Changes where your new drafts start
-                        </span>
-                      </span>
-                    </button>
+                      </button>
+                    )}
                   </>
                 )}
                 {improvementsStatus.role !== 'contributor' && (

@@ -87,7 +87,7 @@ const JOB_PRIORITY: Record<string, number> = { rebuild: 0, repair: 1, checks: 2,
 
 export type Gate =
   | { open: true }
-  | { open: false; reason: 'paused' | 'paused_until' | 'cap'; message: string }
+  | { open: false; reason: 'switched_off' | 'paused' | 'paused_until' | 'cap'; message: string }
   /** Outside working hours: triage and rebuilds still run. */
   | { open: 'light'; reason: 'hours'; message: string };
 
@@ -247,6 +247,7 @@ export class ImprovementsOrchestrator {
   gate(): Gate {
     const settings = this.store.getSettings();
     const now = this.deps.clock.now();
+    if (this.store.getSwitchedOff()) return { open: false, reason: 'switched_off', message: 'Improvements are switched off.' };
     if (settings.developerPaused) return { open: false, reason: 'paused', message: 'The developer is paused.' };
     if (settings.pausedUntil) {
       const until = Date.parse(settings.pausedUntil);
@@ -326,6 +327,20 @@ export class ImprovementsOrchestrator {
     this.store.setFlag('invitations_held', ids.length > 0 ? JSON.stringify([...new Set(ids)]) : null);
   }
 
+  /**
+   * Improvements were switched on again: the announcements held while they were off go out now,
+   * unless they also wait for a move drill that passes.
+   */
+  async switchedOn(): Promise<void> {
+    await this.serial(async () => {
+      if (this.store.getFlag('drill_failed_build') !== null) return;
+      const waiting = this.uninvited();
+      this.setUninvited([]);
+      for (const id of waiting) this.announceLive(id);
+    });
+    await this.pump();
+  }
+
   /** True while invitations wait for a move drill that passes (shown to admins). */
   invitationsHeld(): boolean {
     return this.store.getFlag('drill_failed_build') !== null && this.uninvited().length > 0;
@@ -336,6 +351,11 @@ export class ImprovementsOrchestrator {
     const change = this.store.getChange(changeId);
     const report = change ? this.store.getReport(change.report_id) : null;
     if (!change || !report || !change.live_at || !VISIBLE_CHANGE_STATES.includes(change.state) || change.state === 'released') return;
+    if (this.store.getSwitchedOff()) {
+      // Nobody can try it while improvements are switched off: announced when they are on again
+      this.setUninvited([...this.uninvited(), change.id]);
+      return;
+    }
     this.system(report.id, TEXT.live);
     for (const email of this.store.audienceOf(report)) this.store.invite(email, report.id, change.id);
     this.background('ready email', () => this.deps.emails.readyToTry(report));

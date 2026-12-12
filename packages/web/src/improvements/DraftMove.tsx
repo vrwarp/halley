@@ -19,6 +19,8 @@ export function useCanMoveDraft(draft: Pick<EditorSessionDto, 'kind' | 'status' 
   const { status } = useImprovements();
   if (!draft || !status || status.level !== 'full') return false;
   if (draft.kind === 'browse' || draft.status === 'published' || draft.status === 'merged') return false;
+  // Switched off by an admin: drafts can still come back from the improved version, but none go there
+  if (status.switchedOff && sideOf(draft) !== 'improved') return false;
   return Boolean(draft.isOwner) || status.role !== 'contributor';
 }
 

@@ -4,6 +4,7 @@ import { createHandoffSalvager } from '../handoff-salvage.js';
 import { readJsonObject } from '../http-body.js';
 import { logger } from '../log.js';
 import { canMoveSession, DraftMoveService, MoveError } from '../moves.js';
+import { SWITCHED_OFF } from './improvements.js';
 
 /** Builds the move service over the composition root's parts. */
 export function createDraftMoveService(ctx: ControlPlaneContext): DraftMoveService {
@@ -89,6 +90,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if ('error' in found) return c.json({ error: found.error }, found.status);
     const parsed = MoveSessionRequestSchema.safeParse(await readJsonObject(c));
     if (!parsed.success) return c.json({ error: 'Say where the draft should go: "improved" or "normal".' }, 400);
+    if (parsed.data.to === 'improved' && ctx.improvements?.store.getSwitchedOff()) {
+      return c.json({ error: SWITCHED_OFF }, 409);
+    }
     try {
       const moved =
         parsed.data.to === 'improved'

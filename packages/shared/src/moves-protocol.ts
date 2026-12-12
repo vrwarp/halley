@@ -60,7 +60,7 @@ export const HandoffSourceSchema = z.enum(HANDOFF_SOURCES);
 export type HandoffSource = z.infer<typeof HandoffSourceSchema>;
 
 /** Why a handoff note was written. */
-export const HandoffReasonSchema = z.enum(['move', 'canary_down', 'drill']);
+export const HandoffReasonSchema = z.enum(['move', 'canary_down', 'drill', 'switched_off']);
 export type HandoffReason = z.infer<typeof HandoffReasonSchema>;
 
 /** Result of the move drill run after a build goes live. */

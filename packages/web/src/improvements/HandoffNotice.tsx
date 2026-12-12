@@ -12,6 +12,7 @@ const REASON_WORDS: Record<HandoffReason, string> = {
   move: 'This draft was moved back from the improved version',
   canary_down: 'This draft continues one from the improved version',
   drill: 'This draft was moved between versions',
+  switched_off: 'This draft was moved back from the improved version when improvements were switched off',
 };
 
 /**

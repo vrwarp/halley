@@ -310,7 +310,7 @@ export function ReportPage({ reportId, onBack, onOpenSession }: Props) {
                     </h3>
                     <p className="mt-1 text-xs leading-relaxed text-stone-600">
                       {/[.!?]$/.test(report.change.summary.trim()) ? report.change.summary.trim() : `${report.change.summary.trim()}.`}
-                      {report.status !== 'released' && status?.level === 'full' && status.side !== 'improved'
+                      {report.status !== 'released' && status?.level === 'full' && !status.switchedOff && status.side !== 'improved'
                         ? ' You can try it on the improved version of Halley.'
                         : ''}
                     </p>
@@ -344,7 +344,7 @@ export function ReportPage({ reportId, onBack, onOpenSession }: Props) {
                         <SecondaryButton disabled={feedbackBusy} onClick={() => setNotQuite(true)}>
                           Not quite
                         </SecondaryButton>
-                        {report.status !== 'released' && status?.level === 'full' && status.side !== 'improved' && (
+                        {report.status !== 'released' && status?.level === 'full' && !status.switchedOff && status.side !== 'improved' && (
                           <QuietButton onClick={() => askToSwitchSide('improved')}>Try the improved version</QuietButton>
                         )}
                       </div>

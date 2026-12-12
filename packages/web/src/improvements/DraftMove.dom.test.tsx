@@ -145,4 +145,10 @@ describe('"move" in the draft menus', () => {
     expect(item(draft({}), { status: statusOf({ level: 'reports', canary: null, developer: null }) })).toBeNull();
     expect(item(draft({}), { status: null })).toBeNull();
   });
+
+  it('while an admin has switched improvements off, drafts can only come back from the improved version', () => {
+    const switchedOff = { since: '2026-12-10T09:00:00.000Z', byName: 'Sam Lee', draftsLeft: 1 };
+    expect(item(draft({}), { status: statusOf({ switchedOff }) })).toBeNull();
+    expect(item(draft({ side: 'improved' }), { status: statusOf({ switchedOff }) })!.textContent).toContain('Move back to the normal version');
+  });
 });
