@@ -2,7 +2,7 @@
 topic: improving-halley
 title: Reporting problems and the improved version
 summary: Reporting a problem or idea about Halley itself, following your reports, answering questions, the improved version and its label, What changed, turning a change off, moving a draft between versions.
-reviewed: 771d29d
+reviewed: 30a3bd6
 sources:
   - packages/web/src/improvements/ReportDialog.tsx
   - packages/web/src/improvements/ReportsPage.tsx
@@ -18,6 +18,7 @@ sources:
   - packages/web/src/improvements/wording.ts
   - packages/web/src/improvements/ImprovementScreens.tsx
   - packages/web/src/improvements/admin/ImprovementsAdminPage.tsx
+  - packages/web/src/improvements/admin/OverviewSection.tsx
   - packages/web/src/components/AccountMenu.tsx
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/EditorPage.tsx
@@ -209,8 +210,15 @@ Editors and admins have **Improvements** in the account menu. With reports only 
 
 With everything switched on there are more tabs:
 
-- **Overview**: what the developer (the AI that works on reports) is doing, how the improved
-  version is doing, and the pause. **Pause the developer** stops new work after the current step;
+- **Overview**: the switch for everything, what the developer (the AI that works on reports) is
+  doing, how the improved version is doing, and the pause. Admins see **Improvements are on** with
+  **Switch improvements off**; after a confirmation (**Switch off**) the developer starts no new
+  work, everyone is set to the normal version, every draft on the improved version is moved back
+  to it, and nobody is offered the improved version. While it is off, editors and admins see
+  **Improvements are switched off** with who did it and when, and how many drafts are still being
+  moved back (a busy draft is tried again every minute). Reports can still be filed; they wait.
+  **Switch improvements on again** (then **Switch on**) undoes it, but moves nobody back to the
+  improved version. **Pause the developer** stops new work after the current step;
   **Resume the developer** starts it again. **Pause improvements until** with
   **Pause until this date** pauses up to a day you choose, and **End the pause** lifts it.
 - **Changes**: every change the developer has made (on the improved version, still being
@@ -259,6 +267,11 @@ from inside the app. Take a screenshot the way your phone does it and attach it 
 **Choose a picture**.
 
 **Who can turn a change back on?** Editors and admins.
+
+**"Try the improved version" is gone from my menu, and my draft came back to the normal
+version.** An admin has switched improvements off for everyone. Your page is kept; the
+conversation starts fresh with a note saying why. Your reports are kept and wait until
+improvements are switched on again.
 
 ## Technical notes (only for users who ask)
 

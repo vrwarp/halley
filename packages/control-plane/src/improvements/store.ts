@@ -219,6 +219,13 @@ export interface FrozenState {
   emailed: boolean;
 }
 
+/** An admin switched improvements off (`POST /switch`). */
+export interface SwitchedOffState {
+  since: string;
+  byEmail: string | null;
+  byName: string | null;
+}
+
 export interface StoredSettings {
   developerPaused: boolean;
   pausedUntil: string | null;
@@ -239,6 +246,7 @@ const KEY = {
   questionTimeoutDays: 'improvements.question_timeout_days',
   questionTimeoutAction: 'improvements.question_timeout_action',
   frozen: 'improvements.frozen',
+  switchedOff: 'improvements.switched_off',
 } as const;
 
 /** States in which a change is (or is about to be) part of the improved version. */
@@ -338,6 +346,14 @@ export class ImprovementsStore {
     if (patch.questionTimeoutDays !== undefined) this.setSetting(KEY.questionTimeoutDays, String(patch.questionTimeoutDays));
     if (patch.questionTimeoutAction !== undefined) this.setSetting(KEY.questionTimeoutAction, patch.questionTimeoutAction);
     return this.getSettings();
+  }
+
+  getSwitchedOff(): SwitchedOffState | null {
+    return parseJson<SwitchedOffState | null>(this.getSetting(KEY.switchedOff), null);
+  }
+
+  setSwitchedOff(state: SwitchedOffState | null): void {
+    this.setSetting(KEY.switchedOff, state ? JSON.stringify(state) : null);
   }
 
   getFrozen(): FrozenState | null {

@@ -21,6 +21,7 @@ import {
   ImprovementsStatusSchema,
   ReportResponseSchema,
   SetSideResponseSchema,
+  SwitchResponseSchema,
   type AnswerLinkInfo,
   type EditorSessionDto,
   type FileReportRequest,
@@ -35,6 +36,7 @@ import {
   type ImprovementSnapshot,
   type ImprovementSpend,
   type ImprovementsStatus,
+  type ImprovementSwitchedOff,
   type PauseRequest,
   type UpdateImprovementSettingsRequest,
 } from '@halley/shared';
@@ -161,6 +163,9 @@ export const improvementsApi = {
   offerUpstream: async (changeId: string): Promise<ImprovementChange> =>
     (await call(`${base}/changes/${id(changeId)}/offer-upstream`, ChangeResponseSchema, json('POST'))).change,
 
+  /** Admins: switch improvements off for everyone (`true`), or on again. Answers the new state. */
+  switchImprovements: async (off: boolean): Promise<ImprovementSwitchedOff | null> =>
+    (await call(`${base}/switch`, SwitchResponseSchema, json('POST', { off }))).switchedOff,
   pause: (req: PauseRequest): Promise<ImprovementPause> => call(`${base}/pause`, ImprovementPauseSchema, json('POST', req)),
   getSettings: (): Promise<ImprovementSettings> => call(`${base}/settings`, ImprovementSettingsSchema),
   updateSettings: (req: UpdateImprovementSettingsRequest): Promise<ImprovementSettings> =>

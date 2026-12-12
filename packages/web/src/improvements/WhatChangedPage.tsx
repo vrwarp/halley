@@ -180,7 +180,7 @@ export function WhatChangedPage({ onBack }: Props) {
         These are the changes people here have asked for that are on the improved version of Halley. Each one is a trial until it becomes part of
         normal Halley. If one gets in your way, you can turn it off.
       </p>
-      {status?.level === 'full' && uiSide !== 'improved' && (
+      {status?.level === 'full' && !status.switchedOff && uiSide !== 'improved' && (
         <p className="mt-3 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs leading-relaxed text-stone-700">
           You are on the normal version, so you do not have these changes yet.{' '}
           <button type="button" onClick={() => askToSwitchSide('improved')} className="font-semibold underline underline-offset-2">

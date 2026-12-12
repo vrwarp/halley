@@ -146,6 +146,47 @@ describe('improvements area', () => {
     expect(screen.getByTestId('invitations-held').textContent).toContain('nobody is invited to try new changes for now');
   });
 
+  it('overview: an admin switches improvements off after confirming, and can switch them on again', async () => {
+    const switchedOff = { since: '2026-12-10T09:00:00.000Z', byName: 'Sam Lee', draftsLeft: 2 };
+    server = serveApi({ ...routes, 'POST /api/improvements/switch': (c) => ({ body: { switchedOff: (c.body as { off: boolean }).off ? switchedOff : null } }) });
+    const refreshStatus = vi.fn(async () => {});
+    show('/?view=improvements', { status: statusOf({ role: 'admin' }), refreshStatus });
+    fireEvent.click(screen.getByRole('button', { name: 'Switch improvements off' }));
+    const dialog = screen.getByRole('dialog', { name: 'Switch improvements off?' });
+    expect(dialog.textContent).toContain('every draft on the improved version is moved back to it');
+    expect(dialog.textContent).toContain('noted in the activity log with your name');
+    // Nothing happens before the confirmation
+    expect(server.calls.some((c) => c.path === '/api/improvements/switch')).toBe(false);
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Switch off' }));
+    });
+    expect(server.calls.find((c) => c.path === '/api/improvements/switch')!.body).toEqual({ off: true });
+    expect(refreshStatus).toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    cleanup();
+    show('/?view=improvements', { status: statusOf({ role: 'admin', switchedOff }), refreshStatus });
+    const note = screen.getByTestId('switched-off');
+    expect(note.textContent).toContain('Sam Lee switched them off');
+    expect(screen.getByTestId('switched-off-drafts').textContent).toContain('2 drafts are still being moved back');
+    fireEvent.click(screen.getByRole('button', { name: 'Switch improvements on again' }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Switch improvements on again?' })).getByRole('button', { name: 'Switch on' }));
+    });
+    expect(server.calls.filter((c) => c.path === '/api/improvements/switch')[1]!.body).toEqual({ off: false });
+  });
+
+  it('overview: an editor sees that improvements are switched off but has no switch', () => {
+    server = serveApi(routes);
+    show('/?view=improvements', { status: statusOf({ role: 'editor' }) });
+    expect(screen.queryByRole('button', { name: 'Switch improvements off' })).toBeNull();
+    cleanup();
+    show('/?view=improvements', { status: statusOf({ role: 'editor', switchedOff: { since: '2026-12-10T09:00:00.000Z', byName: 'Sam Lee', draftsLeft: 0 } }) });
+    expect(screen.getByTestId('switched-off').textContent).toContain('Improvements are switched off');
+    expect(screen.queryByTestId('switched-off-drafts')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Switch improvements on again' })).toBeNull();
+  });
+
   it('overview: says what the developer is doing and pauses it', async () => {
     server = serveApi({ ...routes, 'POST /api/improvements/pause': { body: { developerPaused: true, pausedUntil: null } } });
     const refreshStatus = vi.fn(async () => {});

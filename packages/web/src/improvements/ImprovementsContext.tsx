@@ -265,7 +265,7 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
           }}
         />
       )}
-      {status?.level === 'full' && switchTo && (
+      {status?.level === 'full' && switchTo && !(switchTo === 'improved' && status.switchedOff) && (
         <SwitchSideDialog
           to={switchTo}
           onCancel={() => setSwitchTo(null)}

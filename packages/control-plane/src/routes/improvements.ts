@@ -25,6 +25,7 @@ import {
   RestoreSnapshotRequestSchema,
   ReworkRequestSchema,
   SetSideRequestSchema,
+  SwitchRequestSchema,
   UpdateImprovementSettingsRequestSchema,
   type AnswerLinkInfo,
   type ImprovementInboundEmail,
@@ -55,6 +56,9 @@ function toIsoOrNull(raw: string | null): string | null | undefined {
   const ms = Date.parse(raw);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 }
+
+/** Answer to anything that would put someone on the improved version while improvements are off. */
+export const SWITCHED_OFF = 'Improvements are switched off by an admin for now, so the improved version cannot be used.';
 
 /** Registers the improvement routes. `service` is null at level `off`. */
 export function register(app: App, ctx: ControlPlaneContext, service: ImprovementsService | null): void {
@@ -109,7 +113,9 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     const email = user.email.toLowerCase();
     const followed = store.listFollowedReportIds(email);
     const questions = store.listReportsByStatus(['question']);
-    const invitation = full ? store.pendingInvitation(email) : null;
+    const switchedOff = full ? service.switchedOff() : null;
+    // Nobody can try the improved version while improvements are switched off
+    const invitation = full && !switchedOff ? store.pendingInvitation(email) : null;
     const invited = invitation ? { report: store.getReport(invitation.report_id), change: store.getChange(invitation.change_id) } : null;
     const settings = store.getSettings();
     const status: ImprovementsStatus = {
@@ -119,6 +125,7 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
       canary: full ? await service.canary.status() : null,
       developer: full ? orchestrator.developerStatus() : null,
       pause: { developerPaused: settings.developerPaused, pausedUntil: settings.pausedUntil },
+      switchedOff,
       invitation:
         invitation && invited?.report && invited.change && VISIBLE_CHANGE_STATES.includes(invited.change.state)
           ? {
@@ -142,6 +149,7 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     const parsed = await body(c, SetSideRequestSchema);
     if (!parsed.ok) return parsed.res;
     const user = c.get('user');
+    if (parsed.data.side === 'improved' && store.getSwitchedOff()) return c.json({ error: SWITCHED_OFF }, 409);
     db.setUserSide(user.id, parsed.data.side);
     if (parsed.data.side === 'improved') store.answerAllInvitations(user.email, true);
     return c.json({ side: parsed.data.side });
@@ -153,6 +161,7 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     const user = c.get('user');
     const invitation = store.getInvitation(c.req.param('id')!);
     if (!invitation || invitation.email !== user.email.toLowerCase()) return notFound(c);
+    if (parsed.data.accept && store.getSwitchedOff()) return c.json({ error: SWITCHED_OFF }, 409);
     store.answerInvitation(invitation.id, parsed.data.accept);
     if (parsed.data.accept) {
       db.setUserSide(user.id, 'improved');
@@ -490,6 +499,15 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     if (current) store.setBuildStatus(current.id, 'rolled_back');
     store.addAudit({ actorEmail: user.email, action: 'canary.rollback', summary: `${user.name} returned the improved version to its last good build.` });
     return c.json({ ok: true });
+  });
+
+  app.post(`${base}/switch`, auth.requireAuth, fullOnly, adminsOnly, async (c) => {
+    const parsed = await body(c, SwitchRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    const user = c.get('user');
+    if (parsed.data.off) await service.switchOff(user);
+    else await service.switchOn(user);
+    return c.json({ switchedOff: service.switchedOff() });
   });
 
   app.post(`${base}/canary/everyone-normal`, auth.requireAuth, fullOnly, adminsOnly, (c) => {

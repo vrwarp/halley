@@ -69,6 +69,7 @@ export function statusOf(over: Partial<ImprovementsStatus> = {}): ImprovementsSt
     canary: { state: 'ok', buildId: 'b-12', frozenReason: null, since: '2026-12-01T08:00:00.000Z' },
     developer: { state: 'idle', currentReportNumber: null, queued: 0, message: null },
     pause: { developerPaused: false, pausedUntil: null },
+    switchedOff: null,
     invitation: null,
     unseenChanges: 0,
     openQuestions: 0,

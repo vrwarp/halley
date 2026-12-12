@@ -66,7 +66,9 @@ function header(
   lines.push(
     opts.reason === 'canary_down'
       ? `HANDOFF NOTE: This draft continues "${session.title}", which was being edited on the improved version of Halley. The improved version could not be reached, so this draft was started on the normal version from the last saved state of the page. The original draft and its conversation are still on the improved version.`
-      : `HANDOFF NOTE: This draft ("${session.title}") was being edited on the improved version of Halley and has been moved back to the normal version.`,
+      : opts.reason === 'switched_off'
+        ? `HANDOFF NOTE: This draft ("${session.title}") was being edited on the improved version of Halley. An admin switched improvements off, so it has been moved back to the normal version.`
+        : `HANDOFF NOTE: This draft ("${session.title}") was being edited on the improved version of Halley and has been moved back to the normal version.`,
   );
   lines.push(
     opts.headSha
