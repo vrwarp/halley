@@ -111,6 +111,7 @@ docker compose up -d
   scripts/update.sh --rollback      # return to the images that ran before the last update
   ```
   It needs only bash and Docker, never removes a volume or an image, and stops before changing anything if the backup fails. The script is self-contained: an install that has only the Compose file and `.env` (a NAS, for example) can copy that one file next to them. People who are editing are interrupted for about a minute; their drafts are kept.
+- **Hearing about new releases:** on GitHub, click **Watch → Custom → Releases** on this repository to get an email for each new release (see [`docs/releasing.md`](docs/releasing.md)).
 - **Updating by hand:** All services share `${HALLEY_TAG:-latest}`. Always pull and recreate them together (`docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d`). If only one image is updated across a protocol change, `/api/health/doctor` reports a clear version mismatch error.
 
 ## Self-improvement (optional)

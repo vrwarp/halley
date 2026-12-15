@@ -1,0 +1,5 @@
+# Who owns what. With one maintainer this documents ownership; it is not a review gate.
+* @vrwarp
+
+# Workflows hold the release process and its credentials (docs/releasing.md).
+/.github/workflows/** @vrwarp

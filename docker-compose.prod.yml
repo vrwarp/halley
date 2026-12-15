@@ -3,8 +3,8 @@
 # Usage:
 #   1. Copy .env.example to .env and fill in secrets
 #   2. docker compose -f docker-compose.prod.yml up -d
-# Pin HALLEY_TAG in .env to an immutable git-sha tag (see .env.example); the `latest` default moves
-# on every main build. All services must always use the same tag.
+# Pin HALLEY_TAG in .env to a release tag such as v1.2.3 (see .env.example); the `latest` default
+# moves to each new release (docs/releasing.md). All services must always use the same tag.
 # Two more containers (canary-workspaces, developer) belong to the optional self-improvement
 # feature and only exist with COMPOSE_PROFILES=improvements: see docs/self-improvement.md.
 # Updating: scripts/update.sh (backup first, restart in order, rollback).
