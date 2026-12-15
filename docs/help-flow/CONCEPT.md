@@ -26,10 +26,38 @@ server logs live only in memory today and the browser half of the request id doe
 (one 3, because "Do it for me" contradicts "never edits the website"). §4, §7 and owner question 13
 answer those.
 
+## Owner decisions (round 1)
+
+The owner answered all twenty questions on 2026-12-15. These decisions override anything below that
+says otherwise; passages they change are marked **(owner: …)**.
+
+| # | Decision |
+|---|---|
+| 1 | The button says **Help**; the feature is "Halley Help". Whether messages name the developer by first name or say "the developer" is an **admin setting**. |
+| 2 | Pulse gently, never a pop-up; always file the quiet note; **one nudge about a half-finished draft at the next visit**. |
+| 3 | All the listed repairs, with the §2 rules. **Restarts get one confirm card**; other repairs are one tap. A repair that worked is **always reported, folded quietly** into the matching issue (or opens one). |
+| 4 | **Not yet**: the agent does not reproduce problems itself. Issues carry the replay-derived reproduction script (`pnpm repro --case N`) for the developer to run. |
+| 5 | Step strip first, then medium fidelity **B (rebuilt from state)**, then A. The full replay stays in Halley; the issue gets the masked step strip and an admin-only link; unmasked viewing by the person, Joy and admins; Halley's own fixed labels may show. |
+| 6 | The flight recorder is **always on**, kept on the device. |
+| 7 | Issues go to **vrwarp/halley**, one per fingerprint with +1 comments. |
+| 8 | Yes, the phone may go around a dead server. **The contacts shown (offline page, office card, "Text …") are admin-configurable**, with no built-in default. |
+| 9 | Progress and fixes are told **in Halley only** (badges and the parcel tracker); no notification emails, no daily digest. |
+| 10 | Retention and the disk cap are **admin settings**, with the panel's numbers as defaults (device 10 min / 5 MB, frozen cases 7 days; logs 14 days, ~200 MB; cases 90 days or 30 days after close; replays 90 days; 2 GB cap, oldest replays first). |
+| 11 | The **practice switch**, with a **comprehensive Playwright end-to-end test for every broken state it can produce**. No weekly summary for Joy; stuck moments do not open usability issues (they stay as in-Halley "hard to find" notes). |
+| 12 | The agent drafts the "fixed" message; **the developer approves** with one tap (in Halley or `/fixed-message ok`). |
+| 13 | **Point, prepare, hand over.** Help highlights the button and prepares the step; the person presses the final button. Help never edits the site. |
+| 14 | Memories about a person are **used quietly**, never said aloud. |
+| 15 | **No shake-to-open.** |
+| 16 | **One reference code** per problem, made on the device; the GitHub number is shown only to the developer. |
+| 17 | Help **may always read what was typed to the assistant**, and has broad read access inside Halley to minimise friction, since the person asked for help. (Nothing typed leaves the church; the export gate is unchanged.) |
+| 18 | **No watchdog.** Outages are known from the reports people make (and the device evidence they carry). |
+| 19 | **No third container.** Intake stays in the control plane and writes case files first. |
+| 20 | **Live from the start**: no dry-run mode. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap
-away (a lifebuoy on every screen, a shake or long-press, and every error screen), and it is
+away (a Help button on every screen, a long-press, and every error screen), and it is
 **already listening**: a **flight recorder** on the device and **correlated logs** on the server
 mean that by the time someone asks for help, Halley already knows what they were doing and what
 broke. An **agent walks alongside** them through **guided cards, not a chat**: it guesses their
@@ -47,7 +75,7 @@ the AI, email or GitHub are down, and keeps the evidence across crashes.
 - **The lifebuoy**: a soft, always-present button on every screen, including error screens, the
   sign-in page and the offline page, with its own small error boundary. Label options: "I'm
   stuck" (Ruth), "Something's not right" (Expander), "Help" (owner question).
-- **Other ways in**: shake the phone or long-press the Halley logo (Tomás); **long-press anything →
+- **Other ways in** (owner: no shake-to-open): long-press the Halley logo (Tomás); **long-press anything →
   "This isn't working"**, which records that control as the report's subject (Expander); a "That
   didn't work" mini-button next to key actions that marks the moment (Tomás).
 - **Every error is a doorway**: "Something went wrong" disappears from Halley. Each failure shows a
@@ -360,7 +388,7 @@ All of these are kept; the owner chooses which medium-fidelity options to build 
   529 → retry → runner exit 137, on **one scrubber with the person's replay**, joined by request id.
 - **Replay → reproduction**: the replay exports as a Playwright script (`pnpm repro --case N`) the
   developer's coding agent runs against a local Halley; and the agent can **try to reproduce it in
-  a throwaway draft** first, so the issue says **"Reproduced ✓"** or **"Could not reproduce:
+  a throwaway draft** first (owner: not yet; decision 4), so the issue says **"Reproduced ✓"** or **"Could not reproduce:
   probably depends on X"**.
 - **People watch their own replay**: "Here's what happened" for Ruth, inside the church, unmasked;
   it settles "was it me?". Joy can watch replays with words inside the church.
@@ -437,7 +465,7 @@ All of these are kept; the owner chooses which medium-fidelity options to build 
   through Joy.
 - **Joy hears first** (Joy): Joy sees "fixed" at or before the moment it goes out, so she isn't caught
   out when Ruth rings. "Fixed" takes the person back to the exact draft and step (Tomás).
-- **Dry run before live** (developer): issues are composed and shown inside Halley but not sent, until
+- **Dry run before live** (owner: not built; decision 20) (developer): issues are composed and shown inside Halley but not sent, until
   the developer switches to live.
 - **The reconnect storm** (Blackout): after an outage, phones send their waiting trays with random
   jitter (0 to 60 s); the server writes files first, folds by fingerprint and outage window **before
@@ -460,7 +488,7 @@ Help in **layers**, each working without the ones below it:
    **one-tap call or pre-written text to Joy**, **Copy report** / **QR digest** codes that email
    intake links back to the full case later;
 4. **help using the server**: the lights, the incident snapshot, filing; a **separate tiny help
-   receiver** (or intake route that writes files first) that keeps accepting reports when the main
+   receiver** (owner: an intake route inside the control plane that writes files first; decision 19) that keeps accepting reports when the main
    control plane is struggling;
 5. **help using the AI**: understanding, wording, the brief;
 6. **help using GitHub**: the issue.
@@ -468,7 +496,7 @@ Help in **layers**, each working without the ones below it:
 Plus: the help code is a **small separate bundle** that opens from the error boundary and
 `offline.html` even if the main app fails; **email covers the app, the app covers email**; an email
 "Halley is broken" becomes a help incident with the server's snapshot from that time; a
-**watchdog** outside the control plane files "Control plane unreachable since 21:04" when it is
+**watchdog** (owner: no watchdog; decision 18) outside the control plane files "Control plane unreachable since 21:04" when it is
 down for long (owner question); queued reports after an outage fold into **one outage issue**, and
 everyone gets one message ("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");
 an admin-only **practice switch** ("break it on purpose": kill the preview, block the AI, fake an
@@ -501,9 +529,9 @@ raw error message).
 - **Honest about sending** (Blackout): iPhone has no background sync, so the tray says "I'll send this
   next time you open Halley" and offers Text Joy now; if sign-in expired while the server was down,
   the phone files under the last known identity and confirms it later.
-- **A never-seen device can still report** (Expander): the help receiver serves a tiny help page at a
+- **A never-seen device can still report** (Expander; owner: served by the control plane, decision 19): the help receiver serves a tiny help page at a
   plain, memorable address.
-- **The help receiver as a third container** (Blackout; owner question 19): it only writes case files
+- **The help receiver as a third container** (owner: not built; decision 19) (Blackout): it only writes case files
   to its own volume, keeps accepting reports while the control plane crash-loops or the main disk is
   full, and the control plane imports them.
 - **Joy's broken-day kit** (Joy): an **office log** on her computer that works offline (same fields as a
@@ -524,7 +552,7 @@ raw error message).
 
 Immediately: what Halley found, whether it was them (almost never), a workaround. Then the parcel
 tracker moves on its own, and updates reach people in **their own channel** (in Halley, a badge on
-the lifebuoy, and email for people who emailed in or chose it); Joy gets a copy for people like
+the lifebuoy; owner: in Halley only, decision 9); Joy gets a copy for people like
 Ruth. When fixed: plain words and **Try again**. If it won't be fixed soon: honestly, with the
 workaround kept handy. Never "works as intended"; for odd usage, "Here's an easier way".
 
@@ -562,9 +590,9 @@ answer can arrive before a report is even needed; Joy hears before Ruth does; an
   an upload named after a seeded person, an error message containing a seeded email, a church
   member's name typed into a form; none may appear in the issue, the bundle, the replay or the
   reproduction script.
-- **Dry-run mode** (developer): watch exactly what would be sent before switching to live (§6).
+- **Dry-run mode** (owner: not built; decision 20) (developer): watch exactly what would be sent before switching to live (§6).
 
-## 10. Questions for the owner, with the panel's recommendations
+## 10. Questions for the owner, with the panel's recommendations (answered: see Owner decisions)
 
 Every reviewer answered these. Where the panel agrees, its recommendation is the default unless the
 owner says otherwise; where it splits, both sides are given. Nothing is cut by any answer here.
@@ -596,4 +624,4 @@ owner says otherwise; where it splits, both sides are given. Nothing is cut by a
 
 Update and release notices; rolling back a bad version; uptime monitoring and alerting outside a help
 request; database backups; preview isolation of a throwaway reproduction draft (the reproduction
-idea itself stays); publishing changes; a watchdog that files issues with nobody reporting (owner question 18).
+idea itself stays); publishing changes; any watchdog (decision 18); a separate help-receiver container (decision 19); notification emails and digests (decision 9); the agent reproducing problems itself (decision 4, not yet).
