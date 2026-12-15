@@ -7,7 +7,8 @@ wrong and should be reported.
 ## In one paragraph
 
 When something in Halley goes wrong, Halley checks itself and says what is wrong in plain words.
-If a person needs help, they can tell the church's own editors and admins, who are chosen by name.
+If a person needs help, they can tell the church's own editors and admins (all of them, or the
+ones an admin has chosen).
 Nothing about that report goes anywhere else unless one of the church's admins decides to send a
 short technical summary to Halley's developer. That summary is built only from codes, page types and
 timings, never from names, email addresses, page content or what anyone typed. Support can be
@@ -30,8 +31,10 @@ after 30 days.
 Only a church admin can send anything, and only by pressing a button on one report, each time.
 There are two ways:
 
-- **Email the developer** (the church's way): it opens the admin's own email program with the text
-  filled in. The admin reads it and sends it, or not. Halley itself sends nothing.
+- **Email the developer** (the church's way): Halley shows the address and the text, with buttons to
+  copy them (or to open an email program). The admin reads it and sends it from their own email,
+  or not. Halley itself sends nothing. A copy stays in that admin's own "sent" folder, which is the
+  church's.
 - **Open a GitHub issue**: Halley first says that the issue will be **public** and under the
   admin's own GitHub name. This is for admins who choose it deliberately.
 
@@ -39,10 +42,10 @@ A real example of the text, exactly as it would be sent (Halley's tests build th
 the same code that writes the real text, so the two cannot drift apart):
 
 ```text
-Code: E_UPLOAD_TOO_LARGE
-Signature: sig:E_UPLOAD_TOO_LARGE
+Code: E_DRAFT_START_TIMEOUT
+Signature: sig:E_DRAFT_START_TIMEOUT
 Halley 1.9.0 (official build), workspace runner 1.9.0
-Checks: server ✓, draft workspace ✓, storage ✓, AI model ✓, GitHub ✓
+Checks: server ✓, draft workspace ✗ (did not start within 60 s), storage ✓, AI model ✓, GitHub ✓
 Device: phone, Safari
 Bundle id: 7f3c9a
 ```
@@ -65,8 +68,9 @@ none), passwords or keys.
 - They see the email address (or GitHub name) of the admin who sent it.
 - An emailed text stays in the maintainer's mailbox until they delete it; on request they delete
   it, and any bundle, at once.
-- Bundles are kept for 90 days at most and are not pasted into AI tools. These rules are in
-  `docs/support-bundles.md`.
+- Bundles are kept for 90 days at most. The developer opens them on their own computer, where they
+  use AI coding tools, so those tools may read a bundle; that is why a bundle is built to contain
+  nothing about the church's people or content. These rules are in `docs/support-bundles.md`.
 - GitHub issues are public and stay public; that is why they are a deliberate choice.
 
 ## The developer's replay
@@ -89,8 +93,9 @@ never contains the church's pages, names or text, because the bundle does not co
 
 To check that it works, Halley regularly contacts the services it already uses: GitHub (where the
 website lives), the AI service the church has set up, and the church's email server. It also asks
-GitHub, once a day, whether a newer version of Halley exists; an admin can switch that off. None
-of these carry anything about the church's people or reports.
+GitHub, once a day, whether a newer version of Halley exists; an admin can switch that off. The
+other checks are part of Halley working, run whether support reports are on or off, and have no
+off switch of their own. None of these carry anything about the church's people or reports.
 
 ## Things Halley does not do
 
@@ -101,5 +106,6 @@ of these carry anything about the church's people or reports.
 ## Cost
 
 Support costs nothing to run: no new service, no subscription. The outside uptime check that the
-runbook recommends uses a free service, set up under the church's own email address; if it ever
-starts charging, that is a decision for the church.
+runbook recommends uses a free service, set up under the church's own email address. No church
+money is spent on it without the board or council agreeing; whoever reads that mailbox would see
+any bill.

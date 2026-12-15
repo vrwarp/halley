@@ -1,6 +1,6 @@
 # Halley support: critical user journeys
 
-Companion to `docs/support-plan.md` (revision 6). Each journey names the person, the situation,
+Companion to `docs/support-plan.md` (revision 7). Each journey names the person, the situation,
 what Halley does, and what counts as failure. The six marked **[browser test]** are tests on the
 real stack with the failure injected; the rest are checked by unit tests or by hand.
 
@@ -40,14 +40,26 @@ Failure: the cause only in a log; the whole publish blocked by one link; a build
 be overridden.
 
 **J3b. Marcus: Friday publish, a change that breaks the build.** The **Production build** fails
-on `sign-up.astro`, changed in this draft by the change *Add the retreat sign-up form* (Thursday
-8:12pm). The screen names the file and the change and offers **Publish without this file**, saying
-"*sign-up.astro* will not be published. Its changes stay in this draft for next time." and naming
-the page that links to it. He confirms; the checks run again and the rest goes live. Dana, who
-made that change, gets a notice that it was left out and is still in the draft.
+on the *Retreat sign-up* page (`sign-up.astro`), changed in this draft by *Add the retreat sign-up
+form* (Thursday 8:12pm). The screen names the change, then the page and file, and offers **Publish
+without this page**: "The *Retreat sign-up* page will not be published. Its changes move to a new
+draft, *Continued: Retreat*, for next time." It names the page that links to it. He confirms; the
+checks run again and the rest goes live; *Continued: Retreat* exists with the sign-up form in it.
+Dana gets a notice naming the page and the new draft: "You don't need to do anything now; Marcus
+will sort it out, or text him if it's urgent."
 
 Failure: later changes thrown away; the left-out change gone; Dana finding out from a parent; a
-screen that says who "broke" the site.
+screen that says who "broke" the site; an existing page left at last week's version without a
+loud warning.
+
+**J3c. Helen: a photo that must never go out.** A photo of children without permission is in
+Dana's draft. Marcus uses **Delete from this draft for good** on it. The draft's history no longer
+contains it, nor does the backup mirror; the confirmation said Undo cannot go back past this
+point. Had the draft already been sent to GitHub, the screen would have said where the earlier
+copy is and to ask Sam to delete it.
+
+Failure: the photo still in a commit, the backup, or published "next time"; a claim that a GitHub
+copy was removed when it was not.
 
 **J4. A draft will not start. [browser test]** Dana's draft's workspace fails to start.
 - After 60 s the waiting state says it is taking longer than it should.
@@ -121,7 +133,8 @@ Failure: he hears it from Marcus; a mailbox full of blips.
 Failure: the plan promising an email from a dead process.
 
 **J13. Sam (or Priya) updates.** Status shows a newer release, and from its `release.json`:
-- one new required setting she does not have ("Before you update: this needs `X`");
+- one new required setting she does not have ("Before you update: this needs `X`"), and two
+  lines to add to her compose file, shown exactly;
 - that the database changes;
 - how to go back: `scripts/update.sh --rollback`, or the Container Manager clicks with the previous
   tag filled in; and that putting the pre-update database backup back loses what was recorded in
@@ -137,6 +150,9 @@ promise that nothing at all is lost.
 old containers, delete the profile and keys, prune images, delete the bind-mounted folders and the
 `/next/` rule in DSM, and check. There is nothing to revoke: the old feature used the install's own
 model key and GitHub credential.
+
+The note names the volumes (`halley-developer`, `halley-canary-workspaces`, `halley-builds`) and
+gives the SSH command to remove them, since Container Manager may have no screen for it.
 
 Failure: old containers left running and spending; a step he cannot find in Container Manager.
 
@@ -224,7 +240,7 @@ Failure: any hit.
 **J26. Helen and the board.** Marcus shows Helen `docs/support-privacy.md`:
 - what is collected and what stays;
 - what can go, with a real example;
-- who decides, by name;
+- who decides (any admin, one report at a time) and who receives (all editors and admins, or those chosen);
 - who receives it, and for how long;
 - that support can be switched off.
 
@@ -239,15 +255,20 @@ Failure: anything else changes.
 **J28. The preview cannot act as you. [browser test]** A site's script tries to call Halley's API
 from the preview frame, and from the preview opened in its own tab. Both are refused: the frame is
 sandboxed, every preview response carries a sandbox policy, the API refuses `Origin: null`, and
-preview routes ignore the session cookie that the browser still sends; they accept only the
-draft's read-only preview key in the address. The same test checks that a root-relative image
-(`/images/x.png`) still renders, live reload works, and an inline edit saves (through the app).
+everything under `/p/` accepts only the draft's read-only preview key in the address. A script in
+the preview in its own tab that runs `location = '/x'` gets a sandboxed preview or a fresh app
+page, never draft content at the app's own address. On an ordinary assistant-written site, the
+same test checks that `/images/x.png` renders (rewritten by the server), a CSS background loads,
+live reload works, and an inline edit saves (through the app).
 
 Failure: a site's code acting as the admin viewing it; the test still passing with the sandbox
 removed.
 
 **J29. Back up before an update.** Priya updates through Container Manager, where `update.sh` does
-not run. Status → **Back up now** makes a consistent copy of the database and says where it is.
+not run. Status → **Back up now** makes a consistent copy of the database. Her data is in a NAS
+folder, so Status names it as File Station shows it; on an install using a Docker volume, it
+would say that File Station cannot show it and point to the runbook's SSH steps. After the update,
+that copy is kept as the pre-update copy, however often she presses the button.
 The runbook gives the clicks to go back, and says what is lost if the backup is put back.
 
 Failure: an update with no backup; a promise that nothing is lost.
