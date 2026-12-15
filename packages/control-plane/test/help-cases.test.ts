@@ -368,12 +368,14 @@ describe('Halley Help: lenses', () => {
 
   it('github reads the client’s last answer; email is not applicable when not set up', async () => {
     const t = await setup();
-    expect(HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/github')).json())).toMatchObject({ state: 'unknown', code: 'no_calls_yet' });
+    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/github')).json())).toMatchObject({ state: 'unknown', code: 'no_calls_yet' });
     noteServiceOutcome('github', 401);
-    expect(HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/github')).json())).toMatchObject({ state: 'down', code: 'token_rejected' });
+    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/github')).json())).toMatchObject({ state: 'down', code: 'token_rejected' });
     noteServiceOutcome('github', 200);
-    expect(HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/github')).json())).toMatchObject({ state: 'ok' });
-    expect(HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/email')).json())).toMatchObject({ state: 'not_applicable' });
+    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/github')).json())).toMatchObject({ state: 'ok' });
+    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/email')).json())).toMatchObject({ state: 'not_applicable', code: 'email_not_set_up' });
+    // Signed out, only Halley's health is checked; the rest says so instead of looking down
+    expect(HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/github')).json())).toMatchObject({ state: 'not_applicable', code: 'signed_out' });
   });
 
   it('recent errors counts other people’s cases in the last hour', async () => {

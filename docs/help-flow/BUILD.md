@@ -244,7 +244,8 @@ themselves, struggle detection and nudges, My help and a basic admin list. Voice
 - Routes under `/api/help`: `GET /status`; `POST /cases` (also signed out: 30 anonymous intake
   steps per 10 minutes in total); `POST /cases/:code/enrich` (the code is the key for signed-out
   cases); `GET /cases[?scope=all]` (all: editors/admins); `GET /cases/:id|:code`;
-  `POST /cases/:id/messages`; `GET /lens/:name[?session=]`; `GET /lens/assistant-chat?session=`
+  `POST /cases/:id/messages`; `GET /lens/:name[?session=]` (signed out: only `health`, the rest
+  answer `not_applicable` / `signed_out`); `GET /lens/assistant-chat?session=`
   (what the person typed to the assistant, read-only, decision 17); `GET /allowance`;
   `GET|PUT /settings` (admins); `POST /notes`, `GET /notes` (editors/admins);
   `GET /inbound-emails` (editors/admins). Intake bodies may be 8 MB.

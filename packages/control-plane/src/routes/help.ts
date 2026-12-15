@@ -174,7 +174,12 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
   app.get(`${base}/lens/:name`, async (c) => {
     const name = c.req.param('name') as HelpServerLens;
     if (!(HELP_SERVER_LENSES as readonly string[]).includes(name)) return c.json({ error: 'Not found' }, 404);
-    const result = await help.lens(name, { user: viewer(c), sessionId: c.req.query('session') || null });
+    const user = viewer(c);
+    // Signed out (the sign-in screen): only Halley's own health; the rest is for people inside
+    if (!user && name !== 'health') {
+      return c.json({ lens: name, state: 'not_applicable', code: 'signed_out', ms: 0, checkedAt: new Date(ctx.clock.now()).toISOString(), facts: {} });
+    }
+    const result = await help.lens(name, { user, sessionId: c.req.query('session') || null });
     return c.json(result);
   });
 
