@@ -677,3 +677,202 @@ the issue; the admin approves it on the case page; the person sees **Fixed, try 
   already evict them first); set `caseFlags().replayAttached` so issues get `help:replay-attached`;
   the bundle's `reproduction.steps` (typed text as placeholders) is the input for
   `pnpm repro --case <code>`; masked step strips go through `stepStrip(f, gate)`.
+
+## Slice 5: broken days
+
+Help when most things are broken (R8; concept §7 and its review additions, plus the R8 parts of
+§1, §2 and §4). Owner decisions 8 (admin-configured contacts, no built-in default), 11 (the
+practice switch, with an end-to-end test for every state), 18 (no watchdog) and 19 (no third
+container) hold throughout.
+
+### The slice-4 fix
+
+- **Won't fix → "Here's an easier way" pinned to the goal card**: `HelpMe.easierWays`
+  (`{code, goalId, text}` for the person's `wont_fix` cases with a workaround) and
+  `HelpMe.activeGoal.easierWay`; the sheet shows `help-goal-easier` under the goal card when the
+  case's code or the goal matches (`easierWayText(workaround)` in `help/service.ts`).
+
+### Shared (`packages/shared/src/help-broken.ts`, additions to `help-api.ts`)
+
+- `HALLEY_MARK_HEADER` (`X-Halley`), `HALLEY_PRACTICE_HEADER` (`X-Halley-Practice`),
+  `HELP_LITE_SCRIPT` (`/help-lite/help.js`), `HELP_LITE_CONFIG` (`/help-lite/config.json`),
+  `HELP_OFFLINE_PAGE`, `HELP_PAGE_PATH` (`/help`), `HELP_TRAY_JITTER_MS` (60 s).
+- Verdicts `HELP_VERDICTS` (`phone_offline`, `halley_unreachable`, `halley_not_answering`,
+  `halley_slow`, `halley_answering`, `preview_stopped`, `app_failed`, `help_failed`),
+  `verdictLine()`, `verdictIsOutage()`.
+- The digest: `encodeHelpDigest()` / `parseHelpDigest()` — `HLPD1 <code> <yyyymmddThhmmZ>
+  <situation> <verdict> <route template|-> <phone|tablet|desktop|unknown>`; anything not in
+  Halley's own shape is dropped (it is non-personal by construction).
+- `HelpQueuedSchema` on `CreateHelpCaseRequest.queued` (`trayId`, device `at`, `sentAt`,
+  `clockOffsetMs`, `verdict`, `identity` = the person the device last knew); `trayId` and
+  `helpFailedAt` on enrich. Sources `help_page`, `office_log`.
+- `HelpContact.phone` and `.hours`; `phoneOf()`; `HelpLiteConfigSchema` (contacts, developer name,
+  repo, public URL, jitter, practice). `HelpStatus.me` and `.practice`. `HelpMe.unconfirmed`.
+- `HelpCaseDetail.queued` (`happenedAt` on Halley's clock, `arrivedAt`, `verdict`), `.claimed`,
+  `.deviceStorage` (`deviceStorageLine(recorderStatus)`: evicted / memory-only / off),
+  `.helpFailedAt`, `.outage`.
+- Outages: `HelpOutageSchema`, `outageMessage(from, to)` ("Halley was down from 9:10 to 9:40. It's
+  fixed. Your report helped."), `clockTime()`. Practice: `HELP_PRACTICE_STATES`,
+  `HELP_PRACTICE_LABELS`, `HelpPracticeSchema`, `PutHelpPracticeRequestSchema`, `practiceLine()`.
+  `HelpOfficeCardSchema`.
+
+### Control plane
+
+- **Halley's mark**: the access middleware sets `X-Halley: 1` on every answer (cloning immutable
+  proxied responses), so the Service Worker can tell Halley from a NAS or router page.
+- **Practice switch** (`help/practice.ts`, process-global, in memory: a restart turns it off):
+  `startPractice(state, minutes, by)`, `stopPractice()`, `practiceNow()` (auto-off at `until`),
+  `practiceFault(state)`, `practiceMiddleware()` (first middleware: `server_502` answers a plain nginx
+  502 page **without** Halley's mark; `server_hang` holds requests 60 s then a plain 504, released at
+  once when turned off). Exempt: `/api/help/practice`, `/api/health*` (orchestrator health checks),
+  `/internal/*` (runners). Faults: `ai_529` in `openHelpConversation` (wrapped `turn`) and the LLM
+  proxy (529 `overloaded_error`); `email_refused` in the mailer's `send` and the mailbox poll, and
+  the email lens; `github_401` in `HelpGitHub.request` (and the GitHub lens via
+  `noteServiceOutcome`); `disk_full` in `HelpService.appendIntake` (→ `HelpDiskFullError` → 507,
+  `HELP_DISK_FULL`) and the health lens (`disk_full`); `preview_down` in the preview proxy
+  (`PREVIEW_STOPPED_HTML`, Halley's own 503 page with **Get help** to
+  `/offline.html#preview=<sid>`) and the preview lens. Routes (admins): `GET|PUT|DELETE
+  /api/help/practice`. Every status carries `practice`, so every screen is labelled.
+- **Intake** (`help/service.ts`): the waiting tray's `trayId` is remembered per case
+  (`tray_ids_json`): a step sent twice (page and Background Sync) is taken once. `queued` fills
+  `queued_json` (happened at = device time + measured clock offset, capped at arrival).
+  Signed out with `queued.identity` → `claimed_email` (filed under them; `POST
+  /cases/:code/claim` confirms; `/me.unconfirmed` lists them). A code that came in by email first
+  becomes the device's person's case when the device files it ("the full case arrived from the
+  device that made this code"). `helpFailedAt` → `help_failed_at`, a log line
+  `HELP_FAILED_ON_DEVICE` and a thread note. Server evidence for a queued (or emailed) case is
+  collected around when it happened. Migration **21**: `help_outages`; case columns `queued_json`,
+  `tray_ids_json`, `claimed_email`, `help_failed_at`, `outage_id`.
+- **Outages** (`help/outage.ts`, `help.outages`): `noteQueued(row)` at intake (before any AI work):
+  a queued case whose verdict says Halley's server was the problem joins the open outage within
+  30 minutes, or starts one (an email can join one, never start one). The window starts at the
+  earliest corrected device time and ends at the first control-plane start after it (the restart
+  counter) or the first arrival. Every case of an outage shares `outageFingerprint(id)`, so the first
+  opens the issue (one brief) and the rest fold in as +1s; `autoSend` sends outage cases at once.
+  The opening issue carries `outageLines()`: the window, cases and people, restarts, **the server
+  snapshot taken after recovery** (lines, error codes, crash notes) and the outbox history.
+  `settle(force)` (in `tick`; `HALLEY_HELP_OUTAGE_SETTLE_MS`, 10 min quiet) adds one message per
+  person and stores it for Joy (`GET /api/help/outages`).
+- **The reconnect storm**: files first (unchanged), folded by fingerprint and outage window at
+  intake, one brief per fold. Fixed on the way: the outbox now drains `open_issue` before an
+  issue's comments (a +1 queued while the opening was still being written used to block the issue
+  for good).
+- **Email covers the app** (`help/email-intake.ts`, `EmailService.dispatch`): outside a thread, an
+  email with a digest, a reference code, or "Halley … broken / down / not working / won't open …"
+  becomes a case (`help.caseFromEmail`: source `email`, the digest's or the email's time as
+  `queued.happenedAt`, the numbered questions as before) or joins the case with that code; inbound
+  status `help_case`.
+- **The help bundle's settings** `GET /help-lite/config.json` (public; contacts, developer name,
+  repo, public URL, `HALLEY_HELP_TRAY_JITTER_MS`, practice). **The standalone page** `GET|POST
+  /help`: plain HTML, no script, a form that files a case (`help_page`, device id `WP` codes, 20
+  posts / 10 min), the contacts with `tel:` / `sms:`. **The office card**: `GET /api/help/office-card`
+  (`stale` when the contacts hash differs from the one printed), `POST /api/help/office-card/printed`.
+  `GET /api/help/ping` is the help page's "Halley answering?" check. `/offline.html`, `/help` and
+  `/help-lite/*` are never routed into a preview by the Referer fallback.
+- Storage honesty: the issue's evidence says "Device notes: …" (`deviceStorageLine`, gate-fixed
+  wording); the case detail and the case page say it too.
+- Tests: `control-plane/test/help-broken.test.ts` (18).
+
+### The Service Worker (`HALLEY_PREVIEW_SW_JS` in `proxy/preview-proxy.ts`)
+
+- Help's own cache `halley-help-<help version>` (the version is a hash of `help-lite/help.js` and
+  `offline.html`, `renderHalleyServiceWorker(indexHtml, helpFiles)`), filled at install with
+  `cache: 'reload'` (only answers with Halley's mark); old help caches are deleted at activation only
+  when the new one holds the bundle. `HELP_CONFIG` messages from the app refresh the kept settings.
+- Navigations: `navigate(event, 'app'|'preview', sid)` races the fetch against 8 s (30 s for a
+  preview); a throw (`offline`/`unreachable`), no answer (`hang`), a 5xx for the app (`5xx`), or an
+  answer without Halley's mark that is HTML (`not_halley`) gets the help page, with meta tags
+  `halley-reason`, `halley-where`, `halley-practice`, `halley-session`. Redirects and Halley's own
+  answers pass through (the preview's starting, crash-loop and stopped pages, and the site's own
+  errors). Preview navigations are now answered (the routing test changed by design).
+- `/help-lite/*` and `/offline.html` are served from Help's cache (settings network-first) and never
+  rewritten into a preview. Background Sync (`sync` tag `halley-help-tray`) sends the IndexedDB tray
+  in order, stops at the first step Halley can't take, and tells pages `HELP_TRAY_SENT`.
+- Tests: `web/src/pwa/service-worker-help.test.ts` (10), routing test updated.
+
+### Web
+
+- **The help bundle** (`src/help-lite/`, built by `vite.help.config.ts` into `dist/help-lite/help.js`
+  after the main build; one IIFE, no React; ~210 KB, ~62 KB gzipped). `window.HalleyHelpLite.open`
+  / `close`. `page.ts`: the layer-2 help page (checks one link at a time with `help/broken/checks.ts`:
+  `navigator.onLine`, a no-cors probe to `https://www.gstatic.com/generate_204`, then `/api/help/ping`
+  with Halley's mark; a dead preview checks `/p/<sid>/__editor/health` → `preview_stopped`), Leave it
+  with Halley (biggest; tray item with the verdict; "What were you doing?" picks enrich it), the
+  ways to tell someone (`parts.ts`: Text / Call the first contact, Copy report, QR digest via `uqr`,
+  the contacts with hours or neutral words, the admin's GitHub link with the digest only), the
+  waiting tray, the status line, the practice label, the office links; `#office-log`, `#call-sheet`,
+  `#office-card`. `overlay.ts`: `app_failed` (the error card in plain DOM, then the scripted brain's
+  cards; files or keeps in the tray) and `help_failed` (logs `helpFailedAt` into the case, or files a
+  new one). `office-log.ts`: Joy's office log (same fields as a case, `office_log` with `onBehalfOf`,
+  kept in the tray, waits for a staff sign-in without holding other steps).
+- `public/offline.html` is the help page's shell (plain words and kept contacts without the bundle);
+  `index.html`'s boot check opens the bundle when an `/assets/` script fails or the app hasn't
+  started (`window.__halleyApp`, set first thing in `main.tsx`) 4 s after load (15 s at most).
+- **The waiting tray** (`help/tray.ts`) is now IndexedDB `halley-help-tray` (local storage or memory
+  when it can't be), async: `addToTray`, `trayItems`, `flushTray({send})`, `flushTrayAfterJitter`,
+  `fetchSender` (plain fetch: 2xx sent, no mark / 5xx / 429 wait, 401/403 for `onBehalfOf` →
+  `signin`, other 4xx dropped), `hasBackgroundSync`, `requestBackgroundSync`, `expectedSendLine`,
+  `waitingLine`, `rememberIdentity`, `rememberClockOffset`. The old local-storage tray moves over.
+- `help/broken/`: `checks.ts`, `report.ts` (Copy report text, `smsHref`, `telHref`,
+  `githubIssueHref`, `deviceKind`), `config.ts` (`refreshConfig`, `cachedConfig`, kept in
+  `halley.help.config` and sent to the Service Worker), `office.ts` (`officeCardHtml`,
+  `callSheetHtml`, `qrSvg`, `printHtml` from a hidden frame).
+- App: `HelpProvider` keeps the identity, the clock offset and the help settings, flushes the tray
+  with jitter when Halley answers or the phone is back online, shows the practice banner (admins:
+  **Turn it off**), and its `HelpBoundary` falls to the bundle (`lite-loader.ts`: `openLiteHelp`,
+  `setHelpStep`/`helpStep`). `ErrorBoundary` opens the bundle when no Help is there. The sheet:
+  `simpleModeLine` (status line), `TellSomeone` (tray + Text / Call / Copy report), the easier way,
+  `waitingWords('full')` for a full disk. Admin: contacts' phone and hours, `OfficeCard`,
+  `PracticeSwitch` (`pages/BrokenDays.tsx`). Joy's board: `BrokenDayKit` (office log, call sheet,
+  the digest note, outages with the drafted message). My help: "Was this you?". Lights: the device
+  cleared its notes / storage full lines.
+- Error card words moved to `error-card/words.ts` (the bundle uses them without React).
+
+### End to end
+
+`tests/help-broken.e2e.test.ts` (9, one stack, ~40 s): server 502 (two people, the dead preview
+tab, one outage issue, one message each, Joy's draft), server hang, phone offline (bundle and page
+from the phone's own copy; Background Sync sends it), main bundle failing (the boot check opens the
+bundle), AI 529 (simple mode, scripted brain, the issue after clearing), email refused (the lights),
+GitHub 401 (the outbox reason, the issue after **Try now**), disk full (507 → the tray → filed on the
+next visit), preview stopped (Halley's page, the help page's verdict, filed at once). Each checks a
+verdict, Text / Call with the code, Copy report, the contacts' hours, and the case filed.
+`HALLEY_HELP_TRAY_JITTER_MS=300` keeps it quick; the probe outside Halley is routed.
+
+### Readings and open points
+
+- "A tiny no-cors probe": `https://www.gstatic.com/generate_204` (no personal data; only whether it
+  answers). It only decides between "your internet" and "Halley's server" when Halley can't be
+  reached; a phone that reaches Halley's address is online whatever the probe says.
+- "Answered, but wrong" for the **preview tab**: an answer with Halley's mark passes (the preview
+  proxy's own pages and the site's own errors are not hidden); only failures and answers without the
+  mark get the help page. For the app, Halley's own 5xx also gets it.
+- "Server hangs 60 s": the page gives up after 8 s (help page) and the check after 5 s; requests
+  held by the practice switch are let go the moment it is turned off.
+- **Practice "kill the preview / runner"** pretends in the preview proxy and the preview lens rather
+  than killing the runner (killing it would restart by itself and touch real drafts); "GitHub 401"
+  covers Help's own GitHub calls, not publishing.
+- **Background Sync** exists in Chromium; on iPhone the tray says "I'll send this next time you open
+  Halley" and offers Text … now. Both may send the same step: the server takes it once (`trayId`).
+- Sign-in expired meanwhile: the case is filed under the identity the device last knew
+  (`claimed_email`, proportionate in a high-trust install), confirmed by the person in My help.
+- The outage window's end uses the control plane's restart counter when Halley restarted, otherwise
+  the first arrival ("Halley answered again"). "It's fixed" in the message means Halley answered again.
+- The help bundle is ~62 KB gzipped (the shared schemas come with the scripted brain); the main app
+  is ~316 KB.
+- In `pnpm dev` the bundle is not built (the boot check then shows its plainest words); build once
+  to try it.
+
+## Slice 5 handover: what slice 6 builds on
+
+- **Replay** files go in the case folder as `replay*` (retention and the cap evict them first); set
+  `caseFlags().replayAttached` so issues get `help:replay-attached`. Cases that waited on a device
+  have `queued_json` (`happenedAt` on Halley's clock, `deviceAt`, `clockOffsetMs`): line the replay
+  up with it. Outage cases share `outage_id`; an outage issue's replay is per case (link them from
+  the +1s).
+- The help bundle (`src/help-lite/`) must stay free of React; if the replay viewer is needed on
+  broken days, give it its own plain-DOM renderer there, or keep it in the app only.
+- `deviceStorageLine()` says when the trail is partial (evicted / memory-only): the replay should
+  say so too.
+- The digest (`HLPD1 …`) is the only thing that leaves the church by hand; don't add replay data to
+  it.
