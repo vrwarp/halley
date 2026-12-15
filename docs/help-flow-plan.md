@@ -1,8 +1,32 @@
 # Plan: the help flow
 
-Status: **final** (draft 4). Round 3 (the last): Dana, Priya, Jordan, Helen, Marcus and the author
-ready to build; the critic, Sam and Riley each had one condition, answered here (see "What changed
-in draft 4"). Building starts from this version.
+Status: draft 5. Draft 4 passed three review rounds, but the reviews had cut things the owner asked
+for (an agent that walks alongside, automatic GitHub issues, the medium-fidelity replay). Draft 5
+restores them under "The owner's requirements", which no review may cut.
+
+## The owner's requirements (fixed; reviewers may shape them, never remove them)
+
+In the owner's words, from the pivot:
+
+1. "a simpler idea around filling feedback and making sure that enough information is gathered.
+   then maybe a **GitHub issue could be automatically opened and tracked** that way for a dev to
+   pick up." → stage 9.
+2. "having an **agent** could still be useful to **help clarify the issue and bring the best
+   request to the developer**." → stage 4.
+3. "the agent could **walk alongside** the user to really try to **understand what they're trying
+   to do** … help with **crafting feedback** and maybe also **helping the user along**." → stage 4.
+4. "**tech support on top of everything** but with **access to more than just the website** and
+   without the goal of building one." → stage 4 (the agent's tools).
+5. "**not a chat bot** but more **guided** to get all the instrumentation needed … designed for
+   **when most things are broken**." → stages 3 and 4 (guided, with a deterministic path when the
+   AI or more is down).
+6. "it needs to be able to **pass logs and telemetry**." → stages 2, 8, 9 and "Instrumentation and
+   replay".
+7. "ideally maybe even recreate a **low or medium fidelity replay**." → the steps timeline (low)
+   and the replay spikes in "Instrumentation and replay" (medium and masked visual).
+
+Reviews may change how these are done, and record risks, but may not drop them. Anything a reviewer
+wants to cut from this list goes to the owner as a question.
 
 ## The one rule
 
@@ -12,7 +36,7 @@ the developer getting what they need to fix it (logs, telemetry and a replay of 
 
 **Out of scope, whatever a reviewer raises** (recorded on the parked list, never a condition): the
 preview sandbox; releases and update notices; repository settings; backups and updates; publishing
-changes; deleting content for good; alerts and uptime monitoring; a GitHub issue flow.
+changes; deleting content for good; alerts and uptime monitoring.
 
 ## Setting
 
@@ -116,9 +140,50 @@ honest error, the stall message and the crash screen. It is **one screen**:
 - **When the admin is the one stuck** and nobody else can receive: "This one is yours to fix." with
   **Admin → Check Halley**, the developer line (stage 9) and **Save this for later**.
 
-Every **Tell** carries the current tab's steps, error or not.
+Every **Tell** carries the current tab's steps, error or not. When the AI service works, the screen
+is led by the support guide (stage 4), with **Tell** and **Recently** always visible beside it.
 
-### 4. The check (no AI)
+### 4. The support guide: an agent that walks alongside (owner's requirements 2 to 5)
+
+When the AI service works, **Get help** is led by the **support guide**: an agent whose job is tech
+support for Halley, not building the website. It is **guided, not a chat**: each step is a short
+question with tap answers ("Were you adding a photo or replacing one?", "Did this work last week?"),
+with an optional line of free text, and a visible **What I know so far** panel that fills in as it
+goes. It walks alongside the person:
+
+- **Understands what they are trying to do.** It starts from what Halley already knows (the error,
+  the failure records, the steps, the draft and page they are on) and asks only what it cannot see.
+  It restates the goal in plain words ("You're trying to put the retreat photo on the Retreat page")
+  and lets them correct it.
+- **Helps them along.** When there is a way forward, it offers it: a workaround ("Try a smaller
+  photo; here's how"), the right help topic, or handing the exact request to the draft's assistant
+  ("Ask the assistant to add this photo to the Retreat page" with one tap). It never edits the
+  website itself.
+- **Gathers the instrumentation.** It runs the checks (stage 4b) and reads, with tools, more than
+  the website: the failure records and their server lines, the steps, the per-draft timeline and
+  traces (when built), the health checks, the help documents, the draft's state, recent publish
+  runs, and whether others reported the same thing. Its tools are read-only and allowlisted.
+- **Clarifies the issue and crafts the feedback.** It writes the report for them: what they were
+  trying to do, what happened, what they expected, what was tried, and what Halley found, in plain
+  words, shown for them to check and edit before **Tell Marcus and Grace**. It also writes a separate,
+  **technical summary for the developer** (stage 9) from the allowlisted evidence only: likely
+  cause, the code, the hops, how to reproduce, with no names, page text or titles.
+- **Knows when it's a problem, a question or an idea**, and routes it: a question gets an answer or
+  goes to Marcus and Grace as a question; an idea becomes **An idea**; a fault becomes a report.
+
+**When most things are broken** (requirement 5): the guide depends on the AI service, so the flow
+never does. When the AI check fails, or the guide does not answer within a few seconds, **Get help**
+falls back to the deterministic flow below (the check, the fixed sentences, **Tell**), which needs
+only the server, and works from the Service Worker page when even that is down. Telling a person is
+never behind the guide: **Tell Marcus and Grace** is on the screen from the first moment.
+
+**Cost and privacy.** The guide uses the church's own AI service, the same way the draft's
+assistant does, so what the person types goes where the assistant's messages already go; it is
+counted against a small separate daily allowance set in **Admin → Help**, so help never fails
+because the website work used the day's allowance. What it sends to the developer is only the
+allowlisted technical summary, covered by the leak test.
+
+### 4b. The check (no AI)
 
 Built on the existing health checks, each with a timeout, cached about a minute, costing no AI
 money (the AI check only lists models): the server, this draft, storage space, the AI service and
@@ -241,20 +306,34 @@ key-shaped literals in the repository), including an emailed request with privat
 setup values that reach the logs, runs the journeys, and checks every output; a control case routes
 one seeded value into one output on purpose and must be caught.
 
-### 9. To the developer
+### 9. To the developer: issues opened and tracked automatically (owner's requirement 1)
 
-The developer is the owner. On a report, admins have:
+The developer is the owner. When a report needs the developer (an admin taps **Send to the
+developer**, or, if the admin turns it on in **Admin → Help**, automatically for any new code that
+is not explained by a known cause), Halley **opens a GitHub issue** in the project's repository with
+its own GitHub access, and **tracks it**:
 
-- **Copy for the developer**: a short text (code, version with commit and whether it is a modified
-  build, findings, steps, allowlisted server details), for a note or a coding agent.
-- **Download the details**: the same as a small readable file (`details.json`, `steps.txt`).
-- Beside both: "No names, passwords or church details are in this. It's safe to send." Both start
-  with a fixed first line ("Halley details, version X, commit Y"). Stack frames are relative to the
-  repository, never absolute install paths. When the admin is the one stuck, one marked button,
-  **Send this to whoever set up Halley**, replaces the choice.
-- The **developer line**, filled in by Halley: "Halley is made by the Halley project
-  (github.com/vrwarp/halley). If you don't have a GitHub account, ask the person who set up Halley
-  for you."
+- the issue carries the guide's technical summary, the code, the version and commit (and whether it
+  is a modified build), the findings, the steps, the per-draft timeline and the allowlisted server
+  lines; built only from allowlisted fields, never from what people typed, never names, titles or
+  the church's setup; the leak test covers the issue body;
+- the title is `[CODE] plain sentence`; before opening, Halley searches its own repository's open
+  issues for that code and, when one exists, adds a comment with the new occurrence instead of a
+  new issue (one issue per code and cause);
+- labels `from-halley` and `needs-triage`; the issue links back to nothing inside the church;
+- **tracking**: the report shows "Sent to the developer: issue #123, open"; Halley checks the issue
+  periodically and updates the report when it is closed ("Fixed in version X" when a fix is linked)
+  or when the developer asks a question in the issue (the admin sees it on the report); the
+  reporter sees "The developer has it" and, when fixed, "This was fixed; update Halley to get it";
+- the repository is public, so the page says "This goes to the public Halley project on GitHub,
+  without names or church details." The admin can see exactly what will be sent first (and turn
+  automatic sending off).
+
+Also on a report: **Copy for the developer** and **Download the details** (the same content, for a
+note or a coding agent), with "No names, passwords or church details are in this. It's safe to
+send." Both start with a fixed first line ("Halley details, version X, commit Y"). Stack frames are
+relative to the repository. The **developer line**, filled in by Halley, says who makes Halley
+(github.com/vrwarp/halley) and, for someone without GitHub, to ask the person who set up Halley.
 
 ### 10. When most things are broken
 
@@ -290,7 +369,7 @@ or not, each with its privacy rule (nothing personal leaves the church; allowlis
 - **Check Halley**'s last-worked times and recent failures; **Copy for the developer** and
   **Download the details**.
 
-**Slice F: exploration, after B.** Each item starts as a short spike with a written result
+**Slice F: exploration, running now.** Each item starts as a short spike with a written result
 (what it shows, what it costs, what it could leak), and is built only if the spike shows it helps:
 
 1. **Telemetry fields dropped from the earlier plan**: live-connection drops and reconnects, how
@@ -337,7 +416,12 @@ Something useful exists after each one; **A and B are the help flow**, and C to 
 - **D**: the full **Get help** screen (**How do I…?**, the help viewer, **Ask Marcus and Grace**), the
   check, **This happened to me too**.
 - **E**: **Admin → Check Halley**, the server-not-answering page.
-- **F**: instrumentation and replay exploration (see that section); spikes may start after B.
+- **G**: the support guide (stage 4): guided questions, **What I know so far**, its read-only tools,
+  the crafted report and the developer summary, the fallback to the deterministic flow. A design
+  spike starts now.
+- **H**: GitHub issues opened and tracked automatically (stage 9). A spike starts now.
+- **F**: instrumentation and replay (see that section): spikes running now; what they recommend is
+  built, including the medium-fidelity or masked replay.
 
 Each ships with its help documents and browser tests that inject a real failure and assert the
 exact sentence and buttons.
