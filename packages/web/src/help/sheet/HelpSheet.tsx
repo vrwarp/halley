@@ -591,7 +591,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       .then(async (p) => {
         // When Help is genuinely unsure, the agent writes the first card (or the scripted brain does)
         const agent = agentRef.current;
-        if (agent && agentStarts(p.ctx)) await agent.next(p.ctx.code, p.ctx, null, getRecorder().snapshot().events, 'start', 8_000);
+        if (agent && agentStarts(p.ctx)) await agent.next(p.ctx.code, p.ctx, null, getRecorder().snapshot().events, 'start', 4_000);
         return p;
       })
       .then((p) => {

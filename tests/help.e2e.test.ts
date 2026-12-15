@@ -36,7 +36,8 @@ describe.concurrent('Halley Help (E2E)', () => {
       await page.getByTestId('help-button').click();
       const sheet = page.getByTestId('help-sheet');
       await sheet.waitFor();
-      expect(await sheet.getByText('What were you hoping to do?').isVisible()).toBe(true);
+      // Signed in, Help first asks its agent (here the fake AI answers with prose, so the scripted brain goes on)
+      await sheet.getByText('What were you hoping to do?').waitFor();
       // The dashboard is still there under the sheet
       expect(await page.locator('input[placeholder*="Easter service times"]').count()).toBe(1);
       expect(await page.getByTestId('help-sheet-code').textContent()).toMatch(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);
