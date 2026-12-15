@@ -13,3 +13,7 @@ coverage/
 
 # local before/after benchmark build copies
 .dist-base/
+
+# pnpm repro: generated scripts and local case bundles
+/repro/out/
+/repro/cases/

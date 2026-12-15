@@ -82,7 +82,7 @@ export class FakeHelpRepo {
     this.calls.push({ method, path, body });
     const fail = this.failNext.shift();
     if (fail) return { status: fail.status, json: { message: fail.message } };
-    const view = (i: FakeIssue) => ({ number: i.number, html_url: `https://github.com/${this.repo}/issues/${i.number}`, state: i.state, state_reason: i.state_reason, title: i.title, labels: i.labels.map((name) => ({ name })), closed_at: i.state === 'closed' ? this.ts() : null });
+    const view = (i: FakeIssue) => ({ number: i.number, html_url: `https://github.com/${this.repo}/issues/${i.number}`, state: i.state, state_reason: i.state_reason, title: i.title, body: i.body, labels: i.labels.map((name) => ({ name })), closed_at: i.state === 'closed' ? this.ts() : null });
     let m: RegExpExecArray | null;
     if (method === 'POST' && path === '/issues') {
       const b = body as { title: string; body: string; labels?: string[] };
@@ -90,6 +90,8 @@ export class FakeHelpRepo {
       this.issues.set(i.number, i);
       return { status: 201, json: view(i) };
     }
+    // The issue list (`pnpm repro` looks for its case's issue): every issue with the `help` label
+    if (method === 'GET' && path === '/issues') return { status: 200, json: [...this.issues.values()].filter((i) => i.labels.includes('help')).map(view) };
     if ((m = /^\/issues\/(\d+)$/.exec(path))) {
       const i = this.issues.get(Number(m[1]));
       if (!i) return { status: 404, json: { message: 'Not Found' } };
