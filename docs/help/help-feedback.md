@@ -2,8 +2,12 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
-reviewed: 6680b4a
+reviewed: 9a624da
 sources:
+  - packages/web/src/help/replay/ReplayView.tsx
+  - packages/control-plane/src/help/replay.ts
+  - packages/shared/src/help-replay.ts
+  - repro/repro.mjs
   - packages/web/src/help/sheet/Receipt.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
   - packages/web/src/help/sheet/GoalOffer.tsx
@@ -60,7 +64,9 @@ it straight away, without asking you to check it first.
 The developer works on GitHub, outside your church's Halley. Only a careful, nameless version goes
 there: the steps as Halley's own names for screens and buttons, codes, timings and versions, under
 a number such as *Person #7 (volunteer, iPad)* instead of your name. Your words, your voice note,
-your screenshot, names, email addresses and what is on your pages stay in Halley. Halley checks
+your screenshot, the replay of what was on your screen, names, email addresses and what is on your
+pages stay in Halley. GitHub only gets the list of steps with every word left out, and a link to the
+replay that works only for admins, inside Halley. Halley checks
 everything that would leave against the names and addresses of everyone it knows, and holds it back
 if anything matches.
 
@@ -69,6 +75,30 @@ The last line of **Here's what I'll send** says this in one sentence. Tap it
 shows exactly what went.
 
 The developer sees your problem by its code and its number on GitHub. You only ever need your code.
+
+## Watching what happened: the replay
+
+Each case keeps a replay of what was on the screen, so nobody has to guess "was it me?". Open the
+case in **My help** and find **What happened (replay)**: a strip of pictures of the last steps, with
+a red ring where a button was tapped and **It went wrong here** at the step that failed. **Watch it**
+opens the whole replay (**Hide** closes it):
+
+- a slider with **‹** and **›** to go step by step, and the list of steps with their times;
+- *What they saw (rebuilt from Halley's state)*: the screen as Halley knew it at that step (which
+  screen, the draft's state, which buttons were greyed out, the Help card shown and the last
+  messages with the assistant);
+- *The Halley page (masked recording)*: the page's layout with every word shown as a grey block.
+  **Show words** shows the words (**Hide words** hides them again). The site's preview inside the
+  editor can't be recorded; it shows as a grey box marked *Site preview (can't be recorded)*;
+- *Halley's server at this moment*: the server's own notes for that step, lined up on the same clock.
+
+Only the person the case is about, editors (the office) and admins can watch a replay. Other
+volunteers can't.
+
+A replay can be partly missing. It then says why, for example *Halley's server was out of room, so
+only the steps and the logs were kept.*, *The detailed recording was trimmed to fit the size kept for
+one case.* or *Removed after 90 days (Help's retention setting).* The list of steps and the server's
+notes are always kept.
 
 ## The steps, in My help
 
@@ -170,9 +200,12 @@ Admins also see, on every case, **The brief** (the problem written for the devel
 first line that sums it up, the steps, the evidence, what was tried, the likely cause and how sure
 Help is, open questions, and how serious it is), the issue's number on GitHub, **The stitched
 trace** (the device's steps and Halley's own notes on one timeline), everything the person did and
-said, and **Copy everything for my coding agent**. When a fix has reached Halley, the drafted
-"fixed" message waits there: **Approve and send** sends it to everyone with that problem (in Halley;
-by email to people who emailed in). It can also be approved from GitHub.
+said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
+problem on the developer's own copy of Halley (the typed words are left out). When a fix has reached
+Halley, the drafted "fixed" message waits there, with a line above **Approve and send** saying
+whether the replay was run again on the fix: *Replay now passes ✓*, *Replay still fails*, or
+*Replay not rerun since the fix.* **Approve and send** sends the message to everyone with that
+problem (in Halley; by email to people who emailed in). It can also be approved from GitHub.
 
 Below the board, admins have **Help issues on GitHub** (every problem with its step, how many
 people, when it was last seen and whether it is still happening), **Check GitHub now**,
@@ -180,8 +213,12 @@ people, when it was last seen and whether it is still happening), **Check GitHub
 **Help's disk and retention**: how much space Help uses and how long it keeps things, saved with
 **Save retention**. By default the device keeps 10 minutes or 5 MB and problems frozen on the device
 for 7 days; Halley keeps logs 14 days (about 200 MB), cases 90 days or 30 days after the problem is
-closed (always while it is open), recordings of what happened 90 days, and at most 2 GB for Help,
-removing the oldest recordings first.
+closed (always while it is open), replays 90 days with at most 4 MB for one replay
+(**One replay: MB at most**), and at most 2 GB for Help, removing the oldest replays first (the
+masked recordings before the rebuilt screens; the steps and server notes stay). When Help is nearly
+out of room, or many reports arrive at once, new replays keep less for a while, and the board says
+so: *New replays keep the steps and rebuilt screens, not the masked recording, until there is room
+again.*
 
 On the **Admin** screen, **Halley Help** also has where help issues go on GitHub, and the AI
 models section has **Halley Help Model**: the AI Help's own agent uses, from any provider Halley is
@@ -202,7 +239,24 @@ note about what is hard to find.
 
 **I emailed instead. Will I hear back?** Yes, on the same email thread, when it is fixed.
 
+**Who can watch my replay?** You, the office (editors) and admins, inside Halley. GitHub never gets
+the replay, only the list of steps with no words.
+
+**Does the replay show what I typed?** The masked recording shows every word as a grey block until
+someone allowed to watch taps **Show words**. What you type into a box is never recorded, only that
+something was there.
+
+**Why does the replay show a grey box where my page was?** The site's preview inside the editor
+can't be recorded, so it shows as a grey box.
+
 ## Technical notes (only for users who ask)
+
+- Replays are built from the same event log as the steps: replay B (Halley's own state, rebuilt)
+  and replay A (a masked recording of the Halley page). Under pressure A is dropped first, then B.
+  Issues with a replay get the label `help:replay-attached`.
+- `pnpm repro --case <code>` (in Halley's code) writes a Playwright script from the issue's JSON
+  bundle and runs it against a local Halley; `--report` comments `/replay passes` on the issue,
+  which Halley shows as *Replay now passes ✓*.
 
 - Issues open in Halley's own code repository (by default `vrwarp/halley`), one per problem
   "fingerprint" (the error code, Halley's own code locations, the screen and the step), with

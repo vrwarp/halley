@@ -2,8 +2,9 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 6680b4a
+reviewed: 9a624da
 sources:
+  - packages/web/src/help/replay/OwnReplay.tsx
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
   - packages/web/src/help/sheet/LightsView.tsx
@@ -143,11 +144,16 @@ after your first answer. Later answers are added to it. Before sending, Help sho
 **Sent. Your code is …** with the code, and **Open My help**.
 
 Your case keeps your answers and words, what your device noticed in the last minutes (screens,
-which buttons were tapped, which requests failed, not what you typed into pages), and the result of
-the quick check. Halley adds its own server notes for the same moment. All of that stays in your
+which buttons were tapped, which requests failed, not what you typed into pages), a replay of what
+was on your screen, and the result of the quick check. Halley adds its own server notes for the same moment. All of that stays in your
 church's Halley. The developer gets a careful, nameless version on GitHub: no names, email
 addresses or words. The help topic "After you send" explains what is sent, the steps up to
 **Fixed, try again**, and the Help board.
+
+When Help says what it found, **Want to see what happened?** under the card shows a short strip of
+pictures of your last steps, with a red arrow and **It went wrong here** at the step that failed.
+It is made on your device, so it works even when Halley's server doesn't answer. Once the case is
+filed, **See the full replay** opens the case in **My help** at its replay.
 
 If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
 it's back.* and keeps it on your device until it can, with **Tell someone now** (**Text …**,
@@ -191,7 +197,8 @@ Help may ask once: *You were working on "…". Pick up where you left off?* with
 code and where it is: **Received**, **Understood**, **Sent to the developer**, **Being worked on**,
 **Fixed**, **Fixed, try again**, **You've been told**. A new case shows **Received**; a case with
 news shows **Something new**. Open one to see what was sent, where it is and its conversation;
-**Send message** adds to it.
+**Send message** adds to it. **What happened (replay)** on the case shows the pictures of your steps;
+**Watch it** steps through the whole replay (the help topic "After you send" explains it).
 
 ## For editors and admins: Help cases
 
