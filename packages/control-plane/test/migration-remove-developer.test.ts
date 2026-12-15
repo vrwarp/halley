@@ -84,8 +84,9 @@ describe('migration 17: the AI developer, the improved version and draft moves a
     // now turned into help cases and dropped, so this checks where everything ended up.
     const { dbPath, cfg } = await databaseBeforeMigration17();
     const db = new ControlPlaneDb(dbPath, cfg);
-    expect(LATEST_SCHEMA_VERSION).toBe(18);
-    expect(db.schemaVersion()).toBe(18);
+    // Later migrations (19: Help walking alongside) only add to the help tables
+    expect(LATEST_SCHEMA_VERSION).toBeGreaterThanOrEqual(18);
+    expect(db.schemaVersion()).toBe(LATEST_SCHEMA_VERSION);
 
     const have = tables(db);
     for (const gone of [
@@ -136,7 +137,7 @@ describe('migration 17: the AI developer, the improved version and draft moves a
 
     // Opening it again changes nothing
     const again = new ControlPlaneDb(dbPath, cfg);
-    expect(again.schemaVersion()).toBe(18);
+    expect(again.schemaVersion()).toBe(LATEST_SCHEMA_VERSION);
     expect((again.db.prepare('SELECT COUNT(*) AS n FROM help_cases').get() as { n: number }).n).toBe(7);
     again.close();
   });

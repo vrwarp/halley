@@ -67,3 +67,33 @@ export const HELP_SCHEMA_SQL = `
     requests INTEGER NOT NULL DEFAULT 0
   );
 `;
+
+/**
+ * Migration 19 (walking alongside): columns added to `help_cases`.
+ *
+ * - `fingerprint`: the fingerprint-lite (`code|route|step`) of the case's failure, for the
+ *   known-problems shelf.
+ * - `goal_state_json`: the goal card (`HelpGoalState`); a paused one is the badge on the Help
+ *   button, resumable on any device.
+ * - `repairs_json`: every repair with its probes ("Already tried").
+ * - `asked_person_at`, `asked_person_name`: "Ask Joy now".
+ * - `last_card_json`: the card the person last saw (Joy opens the same goal card).
+ * - `brain`: `agent`, `scripted` or `mixed`; `after_recovery` = 1 when the agent's write-up is to
+ *   be completed after the AI is back.
+ * - `clarify_json`: what the person thinks happened beside what the evidence shows.
+ * - `workaround`: the workaround Help gave.
+ * - `watch_json`: "Try it while I watch" (`later`, `running`, `done`, the request-id prefix).
+ */
+export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
+  ['fingerprint', 'TEXT'],
+  ['goal_state_json', 'TEXT'],
+  ['repairs_json', "TEXT NOT NULL DEFAULT '[]'"],
+  ['asked_person_at', 'TEXT'],
+  ['asked_person_name', 'TEXT'],
+  ['last_card_json', 'TEXT'],
+  ['brain', 'TEXT'],
+  ['after_recovery', 'INTEGER NOT NULL DEFAULT 0'],
+  ['clarify_json', 'TEXT'],
+  ['workaround', 'TEXT'],
+  ['watch_json', 'TEXT'],
+];

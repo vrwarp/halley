@@ -28,12 +28,32 @@ import {
   type HelpStuckNote,
   type HelpSubject,
   type UserDto,
+  HELP_GOALS,
+  HELP_WATCH_MS,
+  HelpContactSchema,
+  HelpListenSchema,
+  fingerprintKey,
+  goalProgress,
+  isHelpGoalId,
+  type HelpAskPersonResponse,
+  type HelpCaseSteps,
+  type HelpClarify,
+  type HelpContact,
+  type HelpGoalState,
+  type HelpKnown,
+  type HelpListen,
+  type HelpLiveLines,
+  type HelpMe,
+  type HelpRepairRecord,
+  type HelpSeenCard,
+  type HelpSettingsInput,
 } from '@halley/shared';
 import type { z } from 'zod';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { resolveLogDir } from '../config.js';
 import { isContributorUser } from '../db.js';
-import { ignore, logFilesStatus, logger } from '../log.js';
+import { ignore, logFilesStatus, logger, recentLogLines } from '../log.js';
+import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, type IntakeLine } from './case-files.js';
 import { collectEvidence } from './evidence.js';
 import { runServerLens, type LensDeps, type LensQuery } from './lenses.js';
@@ -155,6 +175,7 @@ export class HelpService {
         sent_by_person: body.sentByPerson ? 1 : 0,
         intake_seq: line.seq,
         created_at: line.at,
+        fingerprint: frozen && frozen.trigger.kind !== 'manual' ? fingerprintKey(frozen.trigger) : null,
       });
     }
     const body = b as unknown as EnrichBody;
@@ -172,6 +193,17 @@ export class HelpService {
       device_events: existing.device_events + newEvents.length,
       sent_by_person: body.sentByPerson ? 1 : existing.sent_by_person,
       intake_seq: line.seq,
+      ...(body.card ? { last_card_json: JSON.stringify(body.card) } : {}),
+      ...(body.brain
+        ? {
+            brain: existing.brain && existing.brain !== body.brain ? 'mixed' : body.brain,
+            // Cards ran on the scripted brain (the AI away or the allowance used): the agent's
+            // write-up is completed after recovery
+            after_recovery: body.brain === 'agent' ? existing.after_recovery : 1,
+          }
+        : {}),
+      ...(body.clarify ? { clarify_json: JSON.stringify(body.clarify) } : {}),
+      ...(body.workaround ? { workaround: body.workaround } : {}),
     });
   }
 
@@ -286,13 +318,32 @@ export class HelpService {
     return {
       helpDailyCapUsd: Number.isFinite(cap) && this.store.getSetting('daily_cap_usd') !== null ? cap : DEFAULT_HELP_DAILY_CAP_USD,
       developerName: this.store.getSetting('developer_name'),
+      contacts: this.contacts(),
     };
   }
 
-  updateSettings(next: HelpSettings): HelpSettings {
+  updateSettings(next: HelpSettingsInput): HelpSettings {
     this.store.setSetting('daily_cap_usd', String(next.helpDailyCapUsd));
     this.store.setSetting('developer_name', next.developerName ? next.developerName : null);
+    if (next.contacts !== undefined) {
+      const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));
+      this.store.setSetting('contacts', contacts.length > 0 ? JSON.stringify(contacts) : null);
+    }
     return this.settings();
+  }
+
+  /** The people "Ask … now" hands a case to (decision 8: set by admins; none by default). */
+  contacts(): HelpContact[] {
+    const raw = parseJson<unknown[]>(this.store.getSetting('contacts'), []);
+    return raw.flatMap((c) => {
+      const parsed = HelpContactSchema.safeParse(c);
+      return parsed.success ? [parsed.data] : [];
+    });
+  }
+
+  /** The first contact's name, or null (cards then say "the office"). */
+  contactName(): string | null {
+    return this.contacts()[0]?.name ?? null;
   }
 
   /** "the developer", or the first name an admin set (decision 1). */
@@ -376,6 +427,8 @@ export class HelpService {
       sessionId: row.session_id,
       sentByPerson: row.sent_by_person === 1,
       mine: this.isMine(row, viewer),
+      askedPerson: row.asked_person_at ? { name: row.asked_person_name || 'the office', at: row.asked_person_at } : null,
+      brain: row.brain === 'agent' || row.brain === 'scripted' || row.brain === 'mixed' ? row.brain : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -398,6 +451,14 @@ export class HelpService {
       device: { events: row.device_events, trigger: row.device_trigger, recorder: parseJson<HelpRecorderStatus | null>(row.recorder_json, null) },
       server: parseJson<HelpServerEvidenceSummary | null>(row.server_json, null),
       thread: this.store.listMessages(row.id).map((m) => this.message(m)),
+      goalState: this.goalState(row),
+      repairs: this.repairs(row),
+      lastCard: parseJson<HelpSeenCard | null>(row.last_card_json, null),
+      clarify: parseJson<HelpClarify | null>(row.clarify_json, null),
+      workaround: row.workaround,
+      fingerprint: row.fingerprint,
+      afterRecovery: row.after_recovery === 1,
+      watch: parseJson<HelpCaseDetail['watch']>(row.watch_json, null),
     };
   }
 
@@ -418,5 +479,194 @@ export class HelpService {
       people: parseJson<string[]>(n.people_json, []).length,
       lastAt: n.last_at,
     }));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Walking alongside: the goal card, memory, the known-problems shelf, a person, watching
+  // ---------------------------------------------------------------------------------------------
+
+  goalState(row: HelpCaseRecord): HelpGoalState | null {
+    const g = parseJson<HelpGoalState | null>(row.goal_state_json, null);
+    return g && isHelpGoalId(g.goalId) ? g : null;
+  }
+
+  /** Keeps the goal card on the case (so it resumes on any device), and the goal's confidence. */
+  setGoal(row: HelpCaseRecord, state: HelpGoalState | null): HelpCaseRecord {
+    if (!state) return this.store.updateCase(row.id, { goal_state_json: null });
+    const goal: HelpGoal = { words: state.words, confirmed: state.confidence === 'confirmed' };
+    return this.store.updateCase(row.id, { goal_state_json: JSON.stringify(state), goal_json: JSON.stringify(goal) });
+  }
+
+  /**
+   * The person's paused goal (newest, not achieved, from the last 14 days), what they saved for
+   * later, and what Help remembers to guess better. The memory is used quietly (decision 14).
+   */
+  me(user: UserDto): HelpMe {
+    const rows = this.store.listCasesFor(user.email);
+    const since = this.ctx.clock.now() - 14 * 24 * 60 * 60_000;
+    let activeGoal: HelpMe['activeGoal'] = null;
+    const goals = new Map<string, number>();
+    const halfFinished = new Set<string>();
+    const situations = new Map<string, number>();
+    const watchLater: HelpMe['watchLater'] = [];
+    for (const row of rows) {
+      const g = this.goalState(row);
+      if (g) {
+        goals.set(g.goalId, (goals.get(g.goalId) ?? 0) + 1);
+        if (!g.achievedAt) halfFinished.add(g.goalId);
+        if (!activeGoal && g.paused && !g.achievedAt && Date.parse(row.updated_at) >= since) activeGoal = { code: row.code, state: g };
+      }
+      if (row.situation && row.situation !== 'general') situations.set(row.situation, (situations.get(row.situation) ?? 0) + 1);
+      const w = parseJson<{ state?: string } | null>(row.watch_json, null);
+      if (w?.state === 'later' && watchLater.length < 5 && !['fixed', 'told'].includes(row.stage)) watchLater.push({ code: row.code, situation: row.situation });
+    }
+    const top = <K extends string>(m: Map<K, number>) => [...m].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    return {
+      activeGoal,
+      watchLater,
+      memory: {
+        goals: top(goals).flatMap(([goalId, count]) => (isHelpGoalId(goalId) ? [{ goalId, count }] : [])),
+        halfFinished: [...halfFinished].filter(isHelpGoalId).slice(0, 10),
+        situations: top(situations).map(([situation, count]) => ({ situation, count })),
+      },
+    };
+  }
+
+  /**
+   * The known-problems shelf: open cases sharing this fingerprint-lite (how many, and this case's
+   * place among them: "you're the 5th"; never names), and closed ones like it with their fix note.
+   */
+  known(fingerprint: string | null, code: string | null, situation: string | null = null): HelpKnown {
+    const closed = (r: HelpCaseRecord) => r.stage === 'fixed' || r.stage === 'told';
+    const same = fingerprint ? this.store.listCasesByFingerprint(fingerprint) : [];
+    const open = same.filter((r) => !closed(r));
+    const at = code ? open.findIndex((r) => r.code === code) : -1;
+    const fixedRows = [...same.filter(closed), ...(situation ? this.store.listCasesBySituation(situation).filter(closed) : [])];
+    const seen = new Set<string>();
+    const fixed = fixedRows
+      .filter((r) => (seen.has(r.code) ? false : (seen.add(r.code), true)))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .slice(0, 3)
+      .map((r) => {
+        const last = this.store.listMessages(r.id).at(-1);
+        return { code: r.code, closedAt: r.updated_at, note: last ? last.body.slice(0, 300) : null };
+      });
+    // A problem is known once a second person has it (or it was fixed before)
+    return { known: open.length >= 2 || fixed.length > 0, count: open.length, position: at >= 0 ? at + 1 : null, fixed };
+  }
+
+  /** "Ask Joy now": hands the case to the first contact (or "the office" when none is set). */
+  askPerson(row: HelpCaseRecord, user: UserDto | null): HelpAskPersonResponse {
+    const contact = this.contacts()[0] ?? null;
+    const name = contact?.name ?? 'the office';
+    this.store.updateCase(row.id, { asked_person_at: this.store.nowIso(), asked_person_name: name, sent_by_person: 1 });
+    const who = user?.name || user?.email || 'Someone';
+    this.store.addMessage(row.id, 'system', `${who} asked for a person. ${contact ? `${contact.name} has it.` : 'It is with the office.'}`);
+    logger.info('help: a person was asked', { code: 'HELP_PERSON_ASKED', caseCode: row.code, named: Boolean(contact) });
+    return { name, how: contact?.how ?? '', named: Boolean(contact) };
+  }
+
+  /** "Try it while I watch": later, running (debug logging for the device's request ids for 2 minutes), done. */
+  setWatch(row: HelpCaseRecord, state: 'later' | 'running' | 'done', prefix: string | null): HelpCaseRecord {
+    const now = this.ctx.clock.now();
+    const prev = parseJson<HelpCaseDetail['watch']>(row.watch_json, null);
+    const p = prefix ?? prev?.prefix ?? null;
+    if (state === 'running' && p) startWatch(row.code, p, now + HELP_WATCH_MS);
+    if (state === 'done' && p) stopWatch(p);
+    const watch: NonNullable<HelpCaseDetail['watch']> = {
+      state,
+      startedAt: state === 'running' ? new Date(now).toISOString() : (prev?.startedAt ?? null),
+      until: state === 'running' ? new Date(now + HELP_WATCH_MS).toISOString() : (prev?.until ?? null),
+      prefix: p,
+    };
+    if (state === 'running') logger.info('help: watching closely', { code: 'HELP_WATCH_STARTED', caseCode: row.code, prefix: p });
+    return this.store.updateCase(row.id, { watch_json: JSON.stringify(watch) });
+  }
+
+  /** Admins: the server's lines for the case's watched request ids, as they arrive. */
+  liveLines(row: HelpCaseRecord): HelpLiveLines {
+    const watch = parseJson<HelpCaseDetail['watch']>(row.watch_json, null);
+    const prefix = watch?.prefix;
+    if (!prefix) return { watching: false, lines: [] };
+    const since = watch.startedAt ?? row.created_at;
+    const lines: HelpLiveLines['lines'] = [];
+    for (const raw of recentLogLines()) {
+      let l: { ts?: string; level?: string; code?: string; requestId?: string; msg?: string; method?: string; path?: string; status?: number };
+      try {
+        l = JSON.parse(raw);
+      } catch (err) {
+        ignore(err, 'help: a log line could not be read for the live view', {}, 'debug');
+        continue;
+      }
+      if (!l.requestId?.startsWith(prefix) || (l.ts ?? '') < since) continue;
+      const detail = l.method && l.path ? ` ${l.method} ${l.path}${l.status ? ` → ${l.status}` : ''}` : '';
+      lines.push({ ts: l.ts ?? '', level: l.level ?? 'info', code: l.code ?? null, requestId: l.requestId, msg: `${l.msg ?? ''}${detail}`.slice(0, 300) });
+    }
+    return { watching: Boolean(watchOfCase(row.code, this.ctx.clock.now())), lines: lines.slice(-200) };
+  }
+
+  // ---- listening closer (admins) ----
+
+  listens(): HelpListen[] {
+    const raw = parseJson<unknown[]>(this.store.getSetting('listen'), []);
+    const now = this.ctx.clock.now();
+    const list = raw.flatMap((l) => {
+      const parsed = HelpListenSchema.safeParse(l);
+      return parsed.success && Date.parse(parsed.data.until) >= now ? [parsed.data] : [];
+    });
+    setListens(list);
+    return list;
+  }
+
+  listen(kind: 'person' | 'draft', target: string, hours: number): HelpListen[] {
+    const until = new Date(this.ctx.clock.now() + hours * 60 * 60_000).toISOString();
+    const t = kind === 'person' ? target.toLowerCase() : target;
+    const next = [...this.listens().filter((l) => !(l.kind === kind && l.target === t)), { kind, target: t, until }];
+    this.store.setSetting('listen', JSON.stringify(next));
+    logger.info('help: listening closer', { code: 'HELP_LISTEN_ON', kind, hours });
+    return this.listens();
+  }
+
+  stopListening(kind: 'person' | 'draft', target: string): HelpListen[] {
+    const t = kind === 'person' ? target.toLowerCase() : target;
+    this.store.setSetting('listen', JSON.stringify(this.listens().filter((l) => !(l.kind === kind && l.target === t))));
+    return this.listens();
+  }
+
+  /** Until when the device should capture in high detail for this person (or draft), or null. */
+  highDetailUntil(user: UserDto | null, sessionId: string | null): string | null {
+    if (activeListens(this.ctx.clock.now()).length === 0) return null;
+    return listeningUntil({ email: user?.email ?? null, sessionId }, this.ctx.clock.now());
+  }
+
+  /** Helping someone: the goal's steps as lines to say, ticked from the person's live events. */
+  async steps(row: HelpCaseRecord): Promise<HelpCaseSteps> {
+    const goal = this.goalState(row);
+    if (!goal) return { goal: null, steps: [], lastHeardAt: null };
+    const lines = await this.files.readIntake(row.code);
+    const events = lines.flatMap((l) => eventsOf(l.body));
+    const progress = goalProgress(goal.goalId, events, goal.since, goal.step);
+    const last = lines.filter((l) => eventsOf(l.body).length > 0).at(-1);
+    return {
+      goal,
+      steps: HELP_GOALS[goal.goalId].steps.map((st, i) => ({ id: st.id, say: st.say, done: progress.done[i] ?? false })),
+      lastHeardAt: last?.at ?? null,
+    };
+  }
+
+  // ---- repairs ("Already tried") ----
+
+  repairs(row: HelpCaseRecord): HelpRepairRecord[] {
+    return parseJson<HelpRepairRecord[]>(row.repairs_json, []);
+  }
+
+  /** Adds or replaces (same repair, still running) a repair record on the case. */
+  recordRepair(code: string, rec: HelpRepairRecord): HelpRepairRecord {
+    const row = this.store.getCaseByCode(code);
+    if (!row) return rec;
+    const list = this.repairs(row).filter((r) => !(r.repair === rec.repair && r.outcome === 'running'));
+    list.push(rec);
+    this.store.updateCase(row.id, { repairs_json: JSON.stringify(list.slice(-20)) });
+    return rec;
   }
 }

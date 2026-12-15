@@ -24,7 +24,7 @@ import { makeReferenceCode } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
-import { HELP_SCHEMA_SQL } from './help/schema.js';
+import { HELP_CASE_COLUMNS_V19, HELP_SCHEMA_SQL } from './help/schema.js';
 import { IMPROVEMENTS_SCHEMA_SQL } from './help/legacy-improvements-schema.js';
 import { ignore } from './log.js';
 import {
@@ -942,6 +942,18 @@ const MIGRATIONS: Migration[] = [
         DROP TABLE IF EXISTS improvement_audit;
       `);
       d.db.exec("DELETE FROM settings WHERE key LIKE 'improvements.%'");
+    },
+  },
+  // ---- Halley Help, walking alongside: goals, repairs, a person, watching, the agent ----
+  {
+    version: 19,
+    name: 'Halley Help: goals, repairs, asking a person, watching, the agent',
+    up: (d) => {
+      const have = d.tableColumns('help_cases');
+      for (const [column, type] of HELP_CASE_COLUMNS_V19) {
+        if (!have.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
+      }
+      d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_fingerprint ON help_cases(fingerprint)');
     },
   },
 ];

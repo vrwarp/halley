@@ -132,9 +132,10 @@ export function recentLogLines(): string[] {
 }
 
 export function log(level: LogLevel, msg: string, ctx: LogContext & { err?: unknown } = {}): void {
-  if (LEVEL_ORDER[level] < minLevel()) return;
-  const { err, ...rest } = ctx;
   const rc = getRequestContext();
+  // A request Halley Help is watching closely is logged at debug level whatever the setting
+  if (LEVEL_ORDER[level] < minLevel() && !(rc?.debug && level === 'debug')) return;
+  const { err, ...rest } = ctx;
   const line = JSON.stringify({
     ts: new Date().toISOString(),
     level,

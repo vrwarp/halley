@@ -34,6 +34,18 @@ export interface HelpCaseRecord {
   intake_seq: number;
   created_at: string;
   updated_at: string;
+  // migration 19
+  fingerprint: string | null;
+  goal_state_json: string | null;
+  repairs_json: string;
+  asked_person_at: string | null;
+  asked_person_name: string | null;
+  last_card_json: string | null;
+  brain: string | null;
+  after_recovery: number;
+  clarify_json: string | null;
+  workaround: string | null;
+  watch_json: string | null;
 }
 
 export interface HelpMessageRecord {
@@ -67,6 +79,19 @@ export function parseJson<T>(raw: string | null | undefined, fallback: T): T {
 
 type CasePatch = Partial<Omit<HelpCaseRecord, 'id' | 'code' | 'created_at' | 'updated_at'>>;
 
+type V19Columns =
+  | 'fingerprint'
+  | 'goal_state_json'
+  | 'repairs_json'
+  | 'asked_person_at'
+  | 'asked_person_name'
+  | 'last_card_json'
+  | 'brain'
+  | 'after_recovery'
+  | 'clarify_json'
+  | 'workaround'
+  | 'watch_json';
+
 export class HelpStore {
   constructor(
     private readonly db: ControlPlaneDb,
@@ -80,7 +105,9 @@ export class HelpStore {
 
   // ---- cases ----
 
-  insertCase(row: Omit<HelpCaseRecord, 'id' | 'updated_at' | 'stage'> & { id?: string; stage?: HelpStage }): HelpCaseRecord {
+  insertCase(
+    row: Omit<HelpCaseRecord, 'id' | 'updated_at' | 'stage' | V19Columns> & Partial<Pick<HelpCaseRecord, V19Columns>> & { id?: string; stage?: HelpStage },
+  ): HelpCaseRecord {
     const id = row.id ?? this.randomUUID();
     const cols: Record<string, string | number | null> = {
       id,
@@ -108,6 +135,9 @@ export class HelpStore {
       intake_seq: row.intake_seq,
       created_at: row.created_at,
       updated_at: this.nowIso(),
+      fingerprint: row.fingerprint ?? null,
+      goal_state_json: row.goal_state_json ?? null,
+      brain: row.brain ?? null,
     };
     const keys = Object.keys(cols);
     this.db
@@ -137,13 +167,26 @@ export class HelpStore {
   }
 
   listCases(limit = 500): HelpCaseRecord[] {
-    return this.db.prepared('SELECT * FROM help_cases ORDER BY created_at DESC LIMIT ?').all(limit) as unknown as HelpCaseRecord[];
+    // Cases where someone asked for a person come first ("Ask Joy now"), newest ask first
+    return this.db
+      .prepared('SELECT * FROM help_cases ORDER BY (asked_person_at IS NOT NULL) DESC, asked_person_at DESC, created_at DESC LIMIT ?')
+      .all(limit) as unknown as HelpCaseRecord[];
   }
 
   listCasesFor(email: string): HelpCaseRecord[] {
     return this.db
       .prepared('SELECT * FROM help_cases WHERE person_email = ? OR filed_by_email = ? ORDER BY created_at DESC LIMIT 500')
       .all(email.toLowerCase(), email.toLowerCase()) as unknown as HelpCaseRecord[];
+  }
+
+  /** Cases with this fingerprint-lite, oldest first (the known-problems shelf). */
+  listCasesByFingerprint(fingerprint: string): HelpCaseRecord[] {
+    return this.db.prepared('SELECT * FROM help_cases WHERE fingerprint = ? ORDER BY created_at ASC LIMIT 500').all(fingerprint) as unknown as HelpCaseRecord[];
+  }
+
+  /** Cases with this situation, newest first. */
+  listCasesBySituation(situation: string, limit = 50): HelpCaseRecord[] {
+    return this.db.prepared('SELECT * FROM help_cases WHERE situation = ? ORDER BY created_at DESC LIMIT ?').all(situation, limit) as unknown as HelpCaseRecord[];
   }
 
   /** Cases from everyone since `sinceIso` (for "two others had preview trouble in the last hour"). */

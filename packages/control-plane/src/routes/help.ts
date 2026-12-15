@@ -11,10 +11,17 @@ import {
   HELP_API_BASE,
   HELP_LENS_TIMEOUT_MS,
   HELP_SERVER_LENSES,
-  HelpSettingsSchema,
+  PutHelpSettingsRequestSchema,
   HelpStuckNoteRequestSchema,
   PostHelpMessageRequestSchema,
   normalizeReferenceCode,
+  HELP_REPAIRS,
+  HelpAgentRequestSchema,
+  HelpListenRequestSchema,
+  HelpRepairRequestSchema,
+  HelpWatchRequestSchema,
+  PutHelpGoalRequestSchema,
+  type HelpRepairId,
   type HelpAssistantChatLens,
   type HelpServerLens,
   type HelpStatus,
@@ -28,6 +35,8 @@ import { HelpCaseConflictError, helpRoleOf, isHelpEditorOrAdmin, type HelpServic
 import type { HelpCaseRecord } from '../help/store.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore } from '../log.js';
+import { runHelpAgent } from '../help/agent.js';
+import { RepairRefusedError, startRepair } from '../help/repairs.js';
 
 /** Intake steps from people who are not signed in: at most this many per 10 minutes, together. */
 export const ANONYMOUS_INTAKE_LIMIT = 30;
@@ -64,13 +73,30 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return row && help.canSee(row, user) ? row : null;
   };
 
+  /** The person's own case by its code (or one filed while signed out: the code is the key), or any case for editors and admins. */
+  const ownCase = (c: C, user: UserDto | null): HelpCaseRecord | null => {
+    const code = normalizeReferenceCode(c.req.param('id') ?? '');
+    const row = code ? help.store.getCaseByCode(code) : null;
+    if (!row || (row.person_email && !help.isMine(row, user) && !(user && isHelpEditorOrAdmin(user)))) return null;
+    return row;
+  };
+
+  // An admin's "listen closer" switches survive a restart (kept in settings)
+  help.listens();
+
   const tooBusy = (c: C) => c.json({ error: 'Halley is taking a lot of help requests right now. Please try again in a few minutes.' }, 429);
 
   // ---- who you are to Help ----
 
   app.get(`${base}/status`, (c) => {
     const user = viewer(c);
-    const status: HelpStatus = { signedIn: Boolean(user), role: user ? helpRoleOf(user) : null, developerName: help.developerName() };
+    const status: HelpStatus = {
+      signedIn: Boolean(user),
+      role: user ? helpRoleOf(user) : null,
+      developerName: help.developerName(),
+      contactName: help.contactName(),
+      highDetailUntil: user ? help.highDetailUntil(user, c.req.query('session') || null) : null,
+    };
     return c.json(status);
   });
 
@@ -138,6 +164,120 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return c.json({ case: help.toDetail(help.store.getCase(row.id)!, user) }, 201);
   });
 
+  // ---- walking alongside: the goal card, memory, the known-problems shelf ----
+
+  app.get(`${base}/me`, auth.requireAuth, (c) => c.json(help.me(c.get('user'))));
+
+  app.put(`${base}/cases/:id/goal`, async (c) => {
+    const user = viewer(c);
+    const row = ownCase(c, user);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    if (!user && !allowAnonymous()) return tooBusy(c);
+    const parsed = await body(c, PutHelpGoalRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    const next = help.setGoal(row, parsed.data.state);
+    return c.json({ case: help.toDetail(next, user) });
+  });
+
+  app.get(`${base}/known`, auth.requireAuth, (c) => {
+    const code = normalizeReferenceCode(c.req.query('code') ?? '');
+    const row = code ? help.store.getCaseByCode(code) : null;
+    const fingerprint = c.req.query('fingerprint') || row?.fingerprint || null;
+    return c.json(help.known(fingerprint ? fingerprint.slice(0, 300) : null, code, c.req.query('situation') || row?.situation || null));
+  });
+
+  // ---- a person at every layer: "Ask Joy now" ----
+
+  app.post(`${base}/cases/:id/ask-person`, async (c) => {
+    const user = viewer(c);
+    const row = ownCase(c, user);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    if (!user && !allowAnonymous()) return tooBusy(c);
+    return c.json(help.askPerson(row, user));
+  });
+
+  /** Helping someone: the goal's steps as lines to say, ticked from the person's live events. */
+  app.get(`${base}/cases/:id/steps`, auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const row = caseFor(c, user);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    return c.json(await help.steps(row));
+  });
+
+  // ---- try it while I watch ----
+
+  app.post(`${base}/cases/:id/watch`, async (c) => {
+    const user = viewer(c);
+    const row = ownCase(c, user);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    if (!user && !allowAnonymous()) return tooBusy(c);
+    const parsed = await body(c, HelpWatchRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    const next = help.setWatch(row, parsed.data.state, parsed.data.prefix ?? null);
+    return c.json({ case: help.toDetail(next, user) });
+  });
+
+  /** The developer watches the case's request ids arrive, live (admins). */
+  app.get(`${base}/cases/:id/live`, auth.requireAdmin, (c) => {
+    const user = c.get('user');
+    const row = caseFor(c, user);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    return c.json(help.liveLines(row));
+  });
+
+  // ---- safe repairs that prove themselves ----
+
+  app.post(`${base}/cases/:id/repairs/:repair`, async (c) => {
+    const user = viewer(c);
+    const row = ownCase(c, user);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    const repair = c.req.param('repair') as HelpRepairId;
+    if (!(HELP_REPAIRS as readonly string[]).includes(repair)) return c.json({ error: 'Not found' }, 404);
+    if (!user && !allowAnonymous()) return tooBusy(c);
+    const parsed = await body(c, HelpRepairRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    try {
+      const rec = await startRepair({ ctx, help }, row, user, repair, parsed.data);
+      return c.json({ repair: rec }, rec.outcome === 'running' ? 202 : 200);
+    } catch (err) {
+      if (err instanceof RepairRefusedError) return c.json({ error: err.message }, err.status);
+      throw err;
+    }
+  });
+
+  app.get(`${base}/cases/:id/repairs`, (c) => {
+    const user = viewer(c);
+    const row = ownCase(c, user);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    return c.json({ repairs: help.repairs(row) });
+  });
+
+  // ---- the agent: one card at a time, on Help's own allowance ----
+
+  app.post(`${base}/agent`, async (c) => {
+    const user = viewer(c);
+    if (!user) return c.json({ ok: false, reason: 'signed_out' });
+    const parsed = await body(c, HelpAgentRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    return c.json(await runHelpAgent({ ctx, help }, parsed.data, user));
+  });
+
+  // ---- the developer listens closer (admins) ----
+
+  app.get(`${base}/listen`, auth.requireAdmin, (c) => c.json({ listening: help.listens() }));
+
+  app.post(`${base}/listen`, auth.requireAdmin, async (c) => {
+    const parsed = await body(c, HelpListenRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    return c.json({ listening: help.listen(parsed.data.kind, parsed.data.target, parsed.data.hours) });
+  });
+
+  app.delete(`${base}/listen`, auth.requireAdmin, async (c) => {
+    const parsed = await body(c, HelpListenRequestSchema.pick({ kind: true, target: true }));
+    if (!parsed.ok) return parsed.res;
+    return c.json({ listening: help.stopListening(parsed.data.kind, parsed.data.target) });
+  });
+
   // ---- the lights: one read-only endpoint per lens ----
 
   app.get(`${base}/lens/assistant-chat`, auth.requireAuth, async (c) => {
@@ -188,7 +328,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
   app.get(`${base}/settings`, auth.requireAdmin, (c) => c.json(help.settings()));
 
   app.put(`${base}/settings`, auth.requireAdmin, async (c) => {
-    const parsed = await body(c, HelpSettingsSchema);
+    const parsed = await body(c, PutHelpSettingsRequestSchema);
     if (!parsed.ok) return parsed.res;
     return c.json(help.updateSettings(parsed.data));
   });
