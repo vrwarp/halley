@@ -1,6 +1,6 @@
 # Halley support: critical user journeys
 
-Companion to `docs/support-plan.md` (revision 5). Each journey names the person, the situation,
+Companion to `docs/support-plan.md` (revision 6). Each journey names the person, the situation,
 what Halley does, and what counts as failure. The six marked **[browser test]** are tests on the
 real stack with the failure injected; the rest are checked by unit tests or by hand.
 
@@ -21,7 +21,7 @@ retreat page. The upload fails with a server error.
 - The error says in one sentence what failed, with **Try again**, **Get help with this** and
   **Copy details**.
 - It also carries the two lines: "This is not something you did." / "Your changes to *Retreat* are
-  saved (9:38pm)."
+  saved (9:38pm). You can close this."
 
 Failure: a generic message; a guess about her work; no way forward.
 
@@ -38,6 +38,16 @@ saying "3 links will lead nowhere until fixed". He publishes, and the activity l
 
 Failure: the cause only in a log; the whole publish blocked by one link; a build failure that can
 be overridden.
+
+**J3b. Marcus: Friday publish, a change that breaks the build.** The **Production build** fails
+on `sign-up.astro`, changed in this draft by the change *Add the retreat sign-up form* (Thursday
+8:12pm). The screen names the file and the change and offers **Publish without this file**, saying
+"*sign-up.astro* will not be published. Its changes stay in this draft for next time." and naming
+the page that links to it. He confirms; the checks run again and the rest goes live. Dana, who
+made that change, gets a notice that it was left out and is still in the draft.
+
+Failure: later changes thrown away; the left-out change gone; Dana finding out from a parent; a
+screen that says who "broke" the site.
 
 **J4. A draft will not start. [browser test]** Dana's draft's workspace fails to start.
 - After 60 s the waiting state says it is taking longer than it should.
@@ -134,8 +144,8 @@ Failure: old containers left running and spending; a step he cannot find in Cont
 
 **J15. The server does not answer.** The reverse proxy returns 502. Dana's browser has Halley's
 Service Worker, so it shows the offline page: "Halley's server is not answering. It is not you.
-Halley can't check your work right now." Because her browser had confirmed a save at 9:38pm, it
-adds "Last save confirmed: 9:38pm". It offers **Copy a message for your admin** (a fixed text) and
+Halley can't check your work right now." Because the server had last told her browser that her
+draft was backed up at 9:38pm, it adds "Last backup confirmed: 9:38pm". It offers **Copy a message for your admin** (a fixed text) and
 reloads by itself when Halley answers again. A site preview that returns 502 is never replaced by
 this page, nor is any error Halley itself sent.
 
@@ -157,17 +167,20 @@ top built frame and the steps before it, which survived in `sessionStorage`.
 
 Failure: a white screen; evidence lost.
 
-**J19. "Can't check right now."** Neither the workspace nor the backup can be reached. The two
-lines say that Halley can't check, what is kept, what may not be, and to try again in a few minutes.
+**J19. "Can't check right now."** Neither the workspace nor the server can be reached. The line
+says "Halley can't check right now. Your draft was last backed up at 9:38pm; if this page closes,
+it reopens from there. Try again in a few minutes. If it still says this, tell your editors or text
+them."
 
-Failure: "don't close this page" with no way out; a guess.
+Failure: "don't close this page" with no way out; a guess; a "try again" with no next step.
 
 ## D. To the developer
 
 **J20. Sending it on.** Priya, the only admin, opens a report and decides to send it on.
-- She chooses **Email the developer**, which needs no GitHub account. It opens her own email
-  program with the fixed text (code, versions, failing checks, bundle id) to the support address;
-  she reads it and sends it herself.
+- She chooses **Email the developer**, which needs no GitHub account. The page shows the support
+  address and the fixed text (code, signature, versions, failing checks, device, bundle id), each
+  with **Copy**, so she pastes them into Gmail in her browser. (**Open in my email program** would
+  open a desktop email program instead.) She sends it herself.
 - Sam would choose **Open a GitHub issue**. The page first says the issue will be public under his
   account, searches for the signature, then opens the issue form, filled in.
 - On a modified build of Halley, neither button is shown.
@@ -226,8 +239,9 @@ Failure: anything else changes.
 **J28. The preview cannot act as you. [browser test]** A site's script tries to call Halley's API
 from the preview frame, and from the preview opened in its own tab. Both are refused: the frame is
 sandboxed, every preview response carries a sandbox policy, the API refuses `Origin: null`, and
-preview routes ignore the session cookie that the browser still sends; they accept only a
-short-lived, read-only preview token for one draft. Live preview and inline editing still work.
+preview routes ignore the session cookie that the browser still sends; they accept only the
+draft's read-only preview key in the address. The same test checks that a root-relative image
+(`/images/x.png`) still renders, live reload works, and an inline edit saves (through the app).
 
 Failure: a site's code acting as the admin viewing it; the test still passing with the sandbox
 removed.
@@ -238,8 +252,10 @@ The runbook gives the clicks to go back, and says what is lost if the backup is 
 
 Failure: an update with no backup; a promise that nothing is lost.
 
-**J30. Nobody to tell.** Every recipient is away. Dana's **Tell…** button is replaced by "Reports
-are off here. You can text your editor instead." with **Also send a text**. On an install where
-alerts have no recipients yet, Status asks the admin to choose.
+**J30. Nobody to tell.** Every recipient is away. Dana's **Tell…** button is replaced by "Nobody
+can receive reports right now." with **Also send a text**, the message filled in. On Priya's
+install, the only admin, she is the alert recipient by default. On an install with several admins
+and no alert recipients chosen, every admin's dashboard asks who should be told.
 
-Failure: a report sent into nothing; alerts going to whoever installed Halley.
+Failure: a report sent into nothing; alerts going to whoever installed Halley; a question only on a
+page nobody opens.

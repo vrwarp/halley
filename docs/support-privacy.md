@@ -35,14 +35,14 @@ There are two ways:
 - **Open a GitHub issue**: Halley first says that the issue will be **public** and under the
   admin's own GitHub name. This is for admins who choose it deliberately.
 
-A real example of the text, exactly as it would be sent:
+A real example of the text, exactly as it would be sent (Halley's tests build this example from
+the same code that writes the real text, so the two cannot drift apart):
 
 ```text
-Code: UPLOAD-TOO-LARGE
-Signature: UPLOAD-TOO-LARGE
+Code: E_UPLOAD_TOO_LARGE
+Signature: sig:E_UPLOAD_TOO_LARGE
 Halley 1.9.0 (official build), workspace runner 1.9.0
 Checks: server ✓, draft workspace ✓, storage ✓, AI model ✓, GitHub ✓
-Steps: opened a draft → editor → pressed "Add photo" → upload failed (413) after 2.1 s
 Device: phone, Safari
 Bundle id: 7f3c9a
 ```
@@ -59,10 +59,14 @@ none), passwords or keys.
 
 ## Who receives it, and for how long
 
-- The developer of Halley, and only them, reads what is sent.
+- One person: the maintainer of the Halley project, who owns its repository on GitHub
+  (`github.com/vrwarp/halley`). If that ever changes to more than one person, or to someone
+  else, this page and the release notes will say so before it happens.
 - They see the email address (or GitHub name) of the admin who sent it.
-- Bundles are kept for 90 days, deleted earlier on request, and are not pasted into AI tools.
-  These rules are in `docs/support-bundles.md`.
+- An emailed text stays in the maintainer's mailbox until they delete it; on request they delete
+  it, and any bundle, at once.
+- Bundles are kept for 90 days at most and are not pasted into AI tools. These rules are in
+  `docs/support-bundles.md`.
 - GitHub issues are public and stay public; that is why they are a deliberate choice.
 
 ## The developer's replay
@@ -73,14 +77,29 @@ never contains the church's pages, names or text, because the bundle does not co
 
 ## Who decides
 
-- The church's admins decide who receives reports and alerts, by name, in **Admin → Support
-  settings**. Until they choose, alerts appear only as a banner for admins.
-- Only an admin can send anything to the developer, one report at a time.
+- Reports go to all of the church's editors and admins unless an admin chooses, by name in
+  **Admin → Support settings**, who receives them. Alerts go to the only admin on an install with
+  one; with more admins, to whoever the admins choose.
+- Any of the church's admins can send something to the developer, one report at a time, and
+  only by pressing the button on that report.
 - An admin can switch **Support reports** off, and **Alerts** off. The website, publishing and
   editing are unaffected; Halley's honest error messages and its self-check remain.
+
+## What Halley contacts by itself
+
+To check that it works, Halley regularly contacts the services it already uses: GitHub (where the
+website lives), the AI service the church has set up, and the church's email server. It also asks
+GitHub, once a day, whether a newer version of Halley exists; an admin can switch that off. None
+of these carry anything about the church's people or reports.
 
 ## Things Halley does not do
 
 - No AI reads reports or decides anything about them.
-- Nothing is sent automatically.
+- Nothing about a report is sent anywhere automatically.
 - No tracking or analytics service is involved.
+
+## Cost
+
+Support costs nothing to run: no new service, no subscription. The outside uptime check that the
+runbook recommends uses a free service, set up under the church's own email address; if it ever
+starts charging, that is a decision for the church.

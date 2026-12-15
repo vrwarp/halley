@@ -1,6 +1,6 @@
 # Plan: Halley support (a guided check that still works when things are broken)
 
-Status: revision 5, for implementation. Reviewed over four rounds by the panel:
+Status: revision 6, for implementation. Reviewed over five rounds by the panel:
 
 - Dana, volunteer;
 - Marcus, office administrator;
@@ -12,8 +12,8 @@ Status: revision 5, for implementation. Reviewed over four rounds by the panel:
 - Riley, contrarian;
 - a security, privacy and product critic.
 
-Round 4 ended with the volunteer at "ready to build" and eight at "ready with conditions". This
-revision answers those conditions; see "Gap to resolution (round 4)". The journeys are in
+Round 5 ended with Dana and Marcus at "ready to build" and seven at "ready with conditions". This
+revision answers those conditions; see "Gap to resolution (round 5)". The journeys are in
 `docs/support-cujs.md`; the statement for church boards is `docs/support-privacy.md`.
 
 ## Setting
@@ -103,25 +103,33 @@ Errors about a draft carry the two lines directly, so most people never need mor
   - "This is not something you did."
   - "This looks like a setting on your church's Halley."
   - "Nothing wrong found."
-- **Is your work saved?** The server compares three things:
-  - the time of the last **branch backup**: the copy of the draft's branch in the control
-    plane's own git mirror, a bare repository in the control plane's data volume on the server.
-    It survives the draft's workspace being lost. The server records this time per draft (new
-    column).
-  - the workspace's latest change: its last checkpoint, and whether it holds uncommitted files.
-    This covers the assistant's edits and inline edits that were already sent.
+- **Is your work saved?** The answer is about one question: can she close this now without losing
+  anything? The server compares three things:
+  - the **branch backup**: the copy of the draft's branch in the control plane's own git mirror, a
+    bare repository in the control plane's data volume. It survives the draft's workspace being
+    lost. It is already pushed **after every checkpoint** (every assistant change, inline edit and
+    undo), 2 seconds after it, and paused only while a publish runs (`session-safety.ts`). So
+    "saved" is the normal case. The server compares the backed-up commit with the workspace's
+    current commit and whether the workspace has uncommitted files; it records the backup time per
+    draft (new column).
+  - the workspace's latest change: as above.
   - whether the browser holds inline edits that have not been sent yet.
 
   What it says:
-  - All three agree: "Your changes to *Retreat* are saved (9:38pm)."
-  - The workspace or the browser is ahead of the backup: "Saved up to 9:38pm. Later changes
-    are in the draft but not backed up yet." When the browser itself holds unsent edits, it adds
-    "Your last edit is still being saved."
+  - All three agree: "Your changes to *Retreat* are saved (9:38pm). You can close this."
+  - The backup is a few seconds behind: "Your latest change is being backed up. Keep this page
+    open a minute." It turns into the first line by itself.
+  - The backup is behind for longer (the mirror failed): "Saved up to 9:38pm. Your changes after
+    that are in the draft but not in its backup yet. Keep this page open; if this does not change
+    in a few minutes, tell your editors." (**Tell…** is right there.)
   - The server cannot be asked, or the workspace does not answer: "Halley can't check right now.
-    Try **Get help** again in a few minutes. If this page closes, your draft reopens from its
-    last save."
+    Your draft was last backed up at 9:38pm; if this page closes, it reopens from there." When the
+    browser does not know a backup time, it says so: "Halley can't check when your draft was last
+    backed up." It adds: "Try again in a few minutes. If it still says this, tell your editors or
+    text them."
 
-  The time is always shown.
+  The time is always shown when known. Every "try again" in support comes with what to do if it
+  fails a second time.
 
 ### Stalls get help by themselves
 
@@ -147,10 +155,16 @@ Opened from an error, a stall, the account menu (**Get help**) or the app's cras
      a fixed message ("I sent a Halley report about adding a photo: <link>"). Where there is no
      share sheet (a computer), it is **Copy a message** instead. The link shows nothing to anyone
      who is not signed in to Halley with access to the report.
-   - **Take back** for 10 minutes after sending, whether or not anyone has looked at it.
-   - With **Support reports** switched off, or with nobody able to receive a report (every
-     recipient away), the **Tell…** button is replaced by "Reports are off here. You can text your
-     editor instead." and **Also send a text**.
+   - **Take back** for 10 minutes after sending, whether or not anyone has looked at it. It
+     removes the report from Halley; emails already sent stay in mailboxes, and the button says
+     so ("Take back (emails already sent can't be recalled)"). A reply already written stays
+     visible to the person who wrote it, marked "taken back".
+   - With **Support reports** switched off, the **Tell…** button is replaced by "Reports are off
+     here." and **Also send a text**, with the message filled in. With reports on but every
+     recipient away, it says "Nobody can receive reports right now." with the same button.
+   - After one working day with no reply, the reporter gets one in-app notice: "Nobody has
+     answered your report yet." with **Also send a text**. Nothing else is ever sent to her about
+     it.
 
 ### Answers
 
@@ -169,13 +183,20 @@ Opened from an error, a stall, the account menu (**Get help**) or the app's cras
   editors. Admins may narrow the list.
 - **Away until**: each editor or admin can set this on their own account. Reports skip them
   meanwhile.
+- **Working days**: Monday to Friday by default; admins can tick the days their office works
+  (many churches work Sundays and not Mondays).
 - **Reminders**: on by default. A report without a reply by the working day before its **needed
-  by** date (or after 3 working days, Monday to Friday, when it has none) is shown again on the
-  recipients' dashboard and in one reminder email. They never go to the reporter. An install with a
-  single admin can switch reminders off.
+  by** date (or after 3 working days when it has none) is shown again on the recipients'
+  dashboard and in one reminder email. They never go to the reporter. If every recipient has gone
+  away since the report was filed, the reminder goes to all admins. An install with a single admin
+  can switch reminders off.
+- **Emailed-in requests** (people like Helen who email the office instead of signing in) get one
+  email back when someone replies, with the reply.
 - **Alerts on/off, alert recipients, and the delay**: recipients are chosen by name from editors
-  and admins. **Nobody is chosen by default**: until an admin chooses, alerts show only as the
-  banner, and Status asks the first admin who opens it to choose. The delay before an alert is 15
+  and admins. On an install with **one admin**, that admin is the recipient by default. With more
+  than one admin, nobody is chosen by default (so it is never just "whoever installed Halley"):
+  the alerts show as the banner, and every admin's dashboard asks "Who should be told when
+  Halley breaks?" until someone chooses. The delay before an alert is 15
   minutes by default, and can be 30 or 60 (for NAS updates at night).
 - Report and reminder emails carry a one-line summary, the note and the link; never log lines.
 
@@ -198,14 +219,27 @@ Plain, copyable text, with times shown in their time zone.
 - **Last successes**: the last publish, the last sign-in, the last draft start.
 - **Recent errors**: filtered by part and level, with request ids. **Download logs** (this
   exists already).
+- **Email**: when email is set up, the check says what it proved ("the mail server accepted a
+  sign-in at 9:12pm"), not only that settings are present. When Halley cannot send email, Status
+  and every admin's dashboard say plainly: "Halley can't send email. You will not get report
+  emails, alerts or update notices." Without email set up at all, Status says the same once, so an
+  admin knows those emails will never come.
 - **Back up now**: makes the same consistent copy of the database that the daily backup and
-  `scripts/update.sh` make (`VACUUM INTO`, then an integrity check) and says where it is. This is
-  for people who update through Container Manager, where `update.sh` does not run.
+  `scripts/update.sh` make (`VACUUM INTO`, then an integrity check). It shows where it is as a
+  folder on the NAS, for File Station: compose passes the host path of the data folder to the
+  control plane (`HALLEY_DATA_HOST_DIR`, filled in by the compose files from the project folder,
+  not a setting anyone types); when it is unknown, Status says "the `data` folder in your Halley
+  project folder". It says "This does not include your `.env` settings file." The 3 most recent
+  are kept. This is for people who update through Container Manager, where `update.sh` does not
+  run.
+- The admin pages are sent with `Cache-Control: no-store`.
 - **Updates**:
   - The running version and the newest release, read from the project's public releases
     (`/releases/latest` only, never pre-releases; cached; rendered as plain text; can be switched
     off). When a new release needs a setting this install does not have, admins also get one email
-    saying so, and the release notes say it at the top.
+    saying so (sent once per release; that it was sent is stored, so restarts do not repeat it;
+    the same switch turns it off). The email and the release notes say, at the top: "Before
+    updating, press **Back up now** on Status", and link straight to the going-back clicks.
   - From the newest release's `release.json`, for each release in between:
     - settings added (required or optional) and removed;
     - whether the database changes, and the oldest version you can go back to without
@@ -220,9 +254,11 @@ Plain, copyable text, with times shown in their time zone.
     settings are in `.env`. Going back keeps both. If the database backup is put back, everything
     recorded in Halley since the update is lost: reports and replies, the activity log, people
     added, new drafts' records."
-  - These steps have not been tried on a real Synology NAS during development. The first real
-    update with them is done together with the owner's own Synology install, and the runbook is
-    corrected from it.
+  - These steps are run once on a real Synology (DSM 7.2, the owner's own install) **before** the
+    first release whose notes tell admins to rely on them; that run is phase 0's own release. Until
+    it has been done, Status labels the going-back steps "not yet tried on a real NAS".
+  - The runbook adds: after putting a database backup back, check whether anyone was added since
+    the update, and tell the editors which reports and replies are gone so people can resend them.
 
 `release.json` is assembled by the release workflow from **changesets** and attached to the
 release; it is never committed. A changeset is a small file each pull request adds when it changes
@@ -233,8 +269,14 @@ something an admin must know about. It records:
   without restoring the backup;
 - whether the change is breaking.
 
-CI fails when `.env.example` or the migrations change without a changeset. `.env.example` marks
-required settings with `# required`, which CI checks against the changesets.
+A changeset is a YAML file in `.changes/`, checked against a Zod schema in `packages/shared`
+(no outside tool). CI fails when `.env.example` or the migrations change without one.
+`.env.example` marks required settings with `# required`, which CI checks against the changesets.
+
+**There is no release process today**: no tags, no GitHub releases, and images are pushed to
+Docker Hub by hand. Phase R (below) builds one before anything relies on it. Until the first
+release exists, Status's update section says "No published releases yet" and shows the running
+version only.
 
 **Probes run on a timer and cost nothing.** Every minute they check the control plane, the
 workspace hosts, the database and the disk. Every 15 minutes they check the model service
@@ -262,10 +304,15 @@ an outage elsewhere cannot cause a restart loop.
 Halley is the runbook's first step, not an option:
 
 - **an external uptime check** (a free service that checks the site's public address and
-  notifies a phone). Only something outside the NAS notices that the NAS itself is off;
-- as well, Synology's own notification when a container stops unexpectedly. DSM's support for
-  notifying on "unhealthy" is unconfirmed; the runbook says so until it is checked on a real DSM
-  7.2;
+  notifies a phone). Only something outside the NAS notices that the NAS itself is off. It is set
+  up under the church's own email address, not a volunteer's, and the runbook has a short table
+  "Outside accounts: what, whose email, who can sign in" to fill in, printed with the one-page
+  version. If a free service starts charging, that goes to the church, not paid quietly by a
+  volunteer. It notifies the tech admin's phone; the runbook gives the editors one sentence for a
+  Sunday morning ("Halley is down; the website itself is still up; call <name>");
+- as well, Synology's own notification when a container stops unexpectedly. Both that and
+  notifying on "unhealthy" are unconfirmed; the runbook says so until they are checked on a real
+  DSM 7.2;
 - a checker running on the same NAS (such as Uptime Kuma) catches a dead container but not a dead
   NAS; the runbook says that too.
 
@@ -286,8 +333,13 @@ A **printable one-page version** is meant for the office drawer. The runbook als
 - it backs up the database only (a consistent copy, with an integrity check) to
   `/data/backups/pre-update-<time>.sqlite` in the data volume, and copies it to
   `<project folder>/backups/<time>/` on the host;
-- it also copies `.env` there (new);
-- it keeps the 5 most recent update backups (new, `--keep N`);
+- it also copies `.env` there (new), with permissions 600 like the database copy; `--no-env-copy`
+  skips it;
+- it keeps the 5 most recent update backups in **both** places, `.env` copies included (new,
+  `--keep N`); the daily backups keep their own count as today;
+- the runbook says in bold: **this folder holds your keys and passwords. Do not put the Halley
+  project folder in a shared folder others can browse, or in one that is synced or backed up
+  anywhere you would not put `.env`.**
 - the size is the size of the database, a few MB for a typical church.
 
 **Logs and retention on the NAS**:
@@ -300,7 +352,7 @@ A **printable one-page version** is meant for the office drawer. The runbook als
 | What is broken | What still works |
 |---|---|
 | The React app crashes | The crash screen shows the error type and offers **Get help with this** and **Copy details**. `/support` is a small static page with a little JavaScript. It runs the browser checks and the server checks, and sends reports. |
-| The server does not answer, or the reverse proxy returns 502, 503 or 504 | The existing root-scoped Service Worker (`halley-preview-sw.js`) already serves `offline.html` for offline page loads of the app. It will also serve it on a 502, 503 or 504 page load of the app, never for `/p/` preview pages, and never when the response carries Halley's own `X-Halley` header (so Halley's own errors are not masked). The page says: "Halley's server is not answering. It is not you. Halley can't check your work right now." When the browser knows the last save time it had confirmed, the page shows it as that ("Last save confirmed: 9:38pm"), and nothing else about her work. It offers **Copy a message for your admin** (a fixed text: what failed, the app version, the time) and a link to the runbook. It reloads by itself once Halley answers again. It never caches app HTML. The Service Worker's version can be bumped to switch this off. Before building, check that the worker really controls app page loads; the preview fix must keep this working. |
+| The server does not answer, or the reverse proxy returns 502, 503 or 504 | The existing root-scoped Service Worker (`halley-preview-sw.js`) already serves `offline.html` for offline page loads of the app. It will also serve it on a 502, 503 or 504 page load of the app, never for `/p/` preview pages, and never when the response carries Halley's own `X-Halley` header (so Halley's own errors are not masked). The page says: "Halley's server is not answering. It is not you. Halley can't check your work right now." When the browser knows the branch-backup time the server last reported, the page shows it ("Last backup confirmed: 9:38pm"), and nothing else about her work. It offers **Copy a message for your admin** (a fixed text: what failed, the app version, the time) and a link to the runbook. It reloads by itself once Halley answers again. It never caches app HTML. The Service Worker's version can be bumped to switch this off. Before building, check that the worker really controls app page loads; the preview fix must keep this working. |
 | Signed out, cannot sign in | The sign-in page says why to the person who just tried ("this Google account is not on your church's list; ask your admin" or "Halley's sign-in is not answering"). `/support` without a session shows browser checks and up/down only. |
 | A draft's workspace will not start | The draft check says so and says what is saved (from the branch backup). It offers **Try again**. The report carries the workspace's error code. |
 | The model is down | Nothing in support needs it. Status names the setting. **Ask the draft's assistant** is hidden while the model check is ✗. |
@@ -316,15 +368,27 @@ Within the draft being published:
   editors and admins get **Publish anyway** with the list of broken links, by page and target
   ("the link to the rota on *Events* will lead nowhere until fixed"), and a confirmation. It is
   recorded in the activity log. **Open the page with the broken link** goes to that page.
-- **A change that breaks the site.** When **Production build** or **Type & Astro check** fails, the
-  publish screen names, in plain words, the page or file the failure points to and, when that file
-  was changed in this draft, **which change** it was and who made it (from the draft's checkpoints:
-  "the change *Add the retreat sign-up form* by Dana, Thursday 8:12pm"). It offers **Leave that
-  change out**, which undoes that checkpoint (the existing undo) and runs the checks again, so the
-  rest of the draft can be published. The change is not lost: it stays in the draft's history and
-  can be restored. When the failing file was not changed in this draft, the screen says: "This
-  problem is already on the live site, not in your draft," and offers **Get help with this**.
-  These checks still block publishing; nothing that fails to build goes live.
+- **A change that breaks the site.** When **Production build** or **Type & Astro check** fails,
+  the publish screen names, in plain words, the page or file the failure points to, where Halley
+  can tell from the check's output (Astro, Vite and TypeScript each name a file; when none is
+  named, it says so).
+  - When that file was changed in this draft, it names the change by its checkpoint title and
+    time ("*Add the retreat sign-up form*, Thursday 8:12pm"), not by person: the assistant usually
+    wrote the code. It offers **Publish without this file**, which uses the leave-out mechanism
+    publishing already has (`excludePaths`, as in **Publish Selected Changes**): every change to
+    that file in this draft is left out of this publish, and stays in the draft. The screen says
+    exactly that: "*sign-up.astro* will not be published. Its changes stay in this draft for next
+    time." Then the checks run again. When the file was new in this draft, any page that links to
+    it is named too, because leaving it out can break that link.
+  - Everyone who made a checkpoint touching that file gets one in-app notice: "*sign-up.astro* was
+    left out of Friday's publish because the site would not build with it. It is still in the
+    draft." Nobody is told they broke anything.
+  - To remove such a change from the draft for good (for example, something that must never be
+    published), use **Undo** in the draft as today; leaving it out of a publish only keeps it off
+    the site.
+  - When the failing file was not changed in this draft: "This problem is already on the live site,
+    not in your draft. Tell your admin," with **Get help with this**.
+  - These checks still block publishing; nothing that fails to build goes live.
 
 ## The evidence
 
@@ -379,10 +443,13 @@ No screenshots and no screen recording.
   admin sees all of it and sends it as it is.
 - **To the developer**, chosen by an admin on the report page, each time on purpose:
   - **Email the developer** (the recommended way, and what `docs/support-privacy.md` names as the
-    church's way): a `mailto:` link that opens the admin's own email program with the fixed text
-    filled in, to the support address. The admin sees it and sends it; Halley sends nothing.
+    church's way): the page shows the support address and the fixed text, each with **Copy**, for
+    people who use email in a browser, and an **Open in my email program** link (`mailto:`). The
+    admin sends it; Halley sends nothing. The text is the same as the example in
+    `docs/support-privacy.md`; a test builds that example from a fixture and fails when the two
+    differ.
   - **Open a GitHub issue**: the page first says "This will be public, and opened under your GitHub
-    account." It then opens a GitHub search for the report's signature among `from-support` issues.
+    account." It then opens a GitHub search for the exact text `sig:<signature>` among `from-support` issues.
     If one matches, the admin adds a 👍, and a comment only when the version differs. If none
     matches, **Open a new issue** opens the project's issue form
     (`.github/ISSUE_TEMPLATE/from-support.yml`) filled in.
@@ -405,19 +472,22 @@ No screenshots and no screen recording.
 ## The repository side (Jordan)
 
 - **The issue form** `from-support.yml` has these fields:
-  - code, signature, version and commit;
+  - code, version and commit;
+  - signature, in its own field, written as `sig:<signature>` so a GitHub search for that exact
+    text finds it;
   - area, failing checks, device class and browser family, bundle id;
-  - build (filled in from the image label, not chosen by the reporter);
+  - build (filled in from the image label; it is editable text, so triage trusts it, nothing
+    else does);
   - a required confirmation that the text contains no names or church details;
   - a notice never to attach bundles.
 - **Labels**: `from-support`, `needs-triage`, `type:bug`, `type:confusing`, `type:feature`,
   `type:support`, `area:*`, `needs-bundle`, `waiting-on-reporter`, `old-version`, `fork`,
-  `duplicate`, `security`.
+  `unknown-code`, `duplicate`, `security`.
 - **A small Action, with no AI**, applies these rules:
   - versions older than latest minus one get `old-version` and one canned comment;
   - modified builds get `fork`;
-  - codes not in the catalog get `needs-triage`;
-  - codes not in the catalog get `unknown-code`;
+  - every issue from the form arrives with `from-support` and `needs-triage`;
+  - codes not in the catalog also get `unknown-code`;
   - issues labelled `waiting-on-reporter` close after 21 days (`needs-bundle` never closes by
     itself, because bundles arrive privately).
 - **Triage**: one open issue per signature; repeats are 👍s. No promised cadence.
@@ -425,7 +495,10 @@ No screenshots and no screen recording.
 - **`release.json`**: from changesets (see Status). CI also runs a migration test that upgrades a
   database from the previous release.
 - **Pull requests stay reviewable**: about 800 changed lines at most, excluding generated files,
-  with their help documents in the same pull request.
+  lock files and fixtures, with their help documents in the same pull request. A CI check
+  enforces it; the maintainer can override it with the `large-pr` label.
+- **`CODEOWNERS`** (new) and branch protection on `main` requiring code-owner review, set up in
+  phase R. Branch protection is a repository setting the owner turns on.
 - **The new browser tests** may add at most about 3 minutes to pull-request CI (today 20 to 25
   minutes); beyond that they run nightly.
 - **Documents outside `help:stale`** (`runbook.md`, `upgrading.md`, `support-privacy.md`,
@@ -437,28 +510,63 @@ No screenshots and no screen recording.
 The site preview runs on the app's own address (`/p/<draft>/…`) in an iframe without a sandbox. A
 site's scripts and packages, including AI-written page code, can therefore read the app's storage
 and call Halley's API as the person looking at the preview, including an admin. That is outside
-code acting as a member, which is the boundary this plan guards. It predates support, and the plan
-describing it is in a public repository, so it is fixed **first**: right after phase 0, as a patch
-release, before any phase 1 release.
+code acting as a member, which is the boundary this plan guards. It predates support. This plan,
+which describes it, is in a public repository, so the fix (phase P) **starts now, in parallel with
+phase 0, and ships as soon as it is ready**, without waiting for phase 0.
 
-- **The iframe** gets `sandbox` without `allow-same-origin`, and **every `/p/` response** carries a
-  `Content-Security-Policy: sandbox …` header, so a preview opened as its own tab is sandboxed too.
-- **The preview authenticates with a preview token** in its path: it covers one draft, is
-  read-only and lasts minutes. It is refreshed by the editor through the bridge (`postMessage`)
-  before it expires; a preview whose token has expired asks the editor for a fresh one, and reloads.
-  Preview routes ignore the session cookie even though the browser sends it.
-- **The API rejects requests with `Origin: null` or a foreign origin.** The session cookie stays
-  `SameSite=Lax` (as today).
-- **Preview responses send `Referrer-Policy: no-referrer`**, so the token does not leak to the
-  site's third-party scripts and fonts. The log scrubber removes preview tokens.
-- **A spike first** checks what this breaks: live reload, the preview's Service Worker routing,
-  inline editing through the bridge. **Decided now**: if inline editing breaks, it moves to
-  `postMessage` through the bridge, or is switched off until it does; the fix does not wait.
-- **J28 is an automated browser test** that fails when the sandbox, the header or the token check
-  is removed.
-- **`SECURITY.md`** and private vulnerability reporting are turned on with it. A GitHub security
-  advisory, published with the patch release, is the owner's decision; the panel recommends it,
-  because that is how other installs learn the patch matters.
+**The design, decided before the spike** (the spike confirms it; it does not discover it):
+
+- **A preview key in the path.** Each draft's preview lives at `/p/<draft>-<key>/`, where the key
+  is random, read-only, for one draft. It is made when the draft's workspace starts and is
+  Astro's `base` for that workspace's life, so links, assets and the live-reload WebSocket carry
+  it with no extra work, and a preview opened in its own tab keeps working. It changes whenever the
+  workspace restarts, and the workspace is restarted when someone loses access to the draft.
+  For a small church this is enough: a copied preview address gives read access to one draft,
+  which is usually about to be public anyway. (This replaces the short-lived, refreshed token of
+  revision 5, which the base path cannot carry.)
+- **Preview routes check the key and ignore the session cookie** even though the browser sends it.
+  A wrong or old key gets "This preview has expired. Open the draft again."
+- **Sandbox.** The iframe gets `sandbox="allow-scripts allow-forms allow-popups allow-modals"`
+  without `allow-same-origin`, and every `/p/` response carries `Content-Security-Policy: sandbox
+  allow-scripts allow-forms allow-popups allow-modals`, so a preview in its own tab is sandboxed
+  too.
+- **Root-relative requests** (`/images/x.png`, `/@vite/…`, `/src/…`, CSS `url()` that Astro does
+  not rewrite) can no longer be routed by the Service Worker, which does not control a sandboxed
+  frame. The control plane already routes them by the `Referer` header (`static.ts`). Preview
+  responses send `Referrer-Policy: same-origin`, so the browser sends the full preview address,
+  key included, to Halley's own server and nothing to other sites. The Referer routing reads the
+  draft and the key from it, and checks the key. The Service Worker drops its preview routing and
+  keeps only the app shell and offline page. **Fallback**, written now: if browsers do not send the
+  Referer from a sandboxed frame, root-relative paths that Astro does not rewrite stop working in
+  the preview only (never on the published site); the preview shows a one-line notice and the
+  help documents say to use the site's base-aware paths.
+- **Live reload**: the WebSocket upgrade accepts `Origin: null` on preview paths with a valid key
+  (`isAllowedWsOrigin` today throws on it).
+- **The bridge** (`usePreviewBridge.ts` and the preview's script) is rewritten to messages only:
+  the app posts to that frame's window with target `*` and never puts anything secret in a
+  message; it accepts a message only when its source is that frame's window. The preview accepts
+  messages only from its parent. The app no longer reads the frame's document or window
+  directly; load state and history come as messages.
+- **Writes go through the app.** Inline-edit saves (today `POST /p/<draft>/__editor/*` with the
+  cookie) and the restart button on the starting and crash pages (today `POST
+  /api/sessions/:id/restart` from inside `/p/`) become messages to the app, which makes the call
+  with the session cookie. The preview's own routes become read-only.
+- **The API rejects `Origin: null` and foreign origins.** The session cookie stays
+  `SameSite=Lax`.
+- **The log scrubber removes preview keys.**
+- **Fallback for everything else**: anything the spike finds broken that is not listed above is
+  degraded or switched off in the preview. Nothing it finds delays the patch.
+- **J28 is an automated browser test**: a site script cannot call the API from the frame or from
+  the preview in its own tab; and the same test checks that `/images/x.png` renders, live reload
+  works, and an inline edit saves. It fails when the sandbox, the CSP header or the key check is
+  removed.
+- **Pull requests**, each shippable: (1) bridge rewrite, with writes and restart going through the
+  app (works without the sandbox too); (2) the preview key in the base path, routes ignoring the
+  cookie, Referer routing with the key, the WebSocket rule; (3) the sandbox, the CSP header,
+  `Origin: null` refused, the Service Worker change, J28.
+- **`SECURITY.md`** and private vulnerability reporting are turned on now, before any code. A
+  GitHub security advisory, published with the patch release, is the owner's decision; the panel
+  recommends it.
 
 ## Board statement (`docs/support-privacy.md`, written now)
 
@@ -467,7 +575,7 @@ One page in plain words for a church board (written with this revision, before b
 - what support collects;
 - what stays in the church;
 - what can be sent to Halley's developer, with a real example;
-- who decides to send it (the church's admins, by name in Admin → Support settings);
+- who decides to send it (any of the church's admins, one report at a time);
 - who receives it, and how long it is kept;
 - that the developer's replay uses made-up content, never the church's;
 - that support can be switched off without affecting the website.
@@ -477,9 +585,21 @@ One page in plain words for a church board (written with this revision, before b
 Every step below is one pull request of about 800 changed lines at most (excluding generated
 files), with its help documents, shippable on its own.
 
+R. **A release process**, before anything relies on one (there is none today):
+   - a workflow on a version tag that builds both images, labels them as official, stamps the
+     build-time support settings (issue-form and support addresses), pushes them to Docker Hub,
+     and creates the GitHub release; later it attaches `release.json` and keeps the source maps
+     in the image;
+   - `.changes/` with its schema and CI check;
+   - `CODEOWNERS`, the pull-request size check, and (by the owner) branch protection;
+   - `SECURITY.md` (with private reporting turned on by the owner).
+   The migration test seeds its database from the first tagged release.
 0. **Remove level `full`.**
-   - First, tag and publish a final release that still contains it. That release is the rollback
-     target, and its images stay published. Stop building the developer image.
+   - First, tag and publish (with phase R) a final release that still contains it. That release
+     is the rollback target. `docs/upgrading.md` pins its images by digest. Stop building the
+     developer image.
+   - The branch backup stays: `session-safety.ts` and `backupSessionBranch` are kept, and the
+     removal only takes out the canary's own callers.
    - Pull requests:
      1. compose services, profiles and `.env` keys, with a warning in `update.sh` when
         `COMPOSE_PROFILES` still names the old profile;
@@ -494,8 +614,9 @@ files), with its help documents, shippable on its own.
    - Reports (filing, threads, My reports, on behalf of someone, email intake), uploads and the
      activity log stay.
    - **Removal note**, in the release notes and in `docs/upgrading.md`:
-     - the containers, images, volumes and network that go away, and on Synology the bind-mounted
-       folders to delete by hand if the install used them;
+     - the containers, images, volumes and network that go away, and on Synology the
+       bind-mounted folders to delete by hand, by name (the developer's and the canary's
+       workspace folders, as in the old compose files);
      - the steps in order: back up, pull the new version, stop and remove the old containers;
      - `COMPOSE_PROFILES` and the `.env` keys to delete;
      - that the developer used the install's own model key and GitHub credential through the
@@ -505,11 +626,13 @@ files), with its help documents, shippable on its own.
      - that nothing in those volumes is needed;
      - how to check the result, and the memory and disk freed;
      - what happens if the note is skipped (the old containers keep running and should be stopped).
-P. **The same-origin preview fix**, as a patch release (see its section).
+P. **The same-origin preview fix**, in parallel with phase 0, as its own patch release as soon as
+   it is ready (see its section; three pull requests).
 1. **Honest errors and Status**, in this order:
    1. structured logs with request ids, scrubbed when written; **Copy details**; Docker
       healthchecks; log caps in compose; the runbook with the independent alert as its first step;
-   2. **Publish anyway** for broken links, and **Leave that change out**;
+   2. **Publish anyway** for broken links; naming the failing file and change, **Publish without
+      this file**, the notice to whoever made it, and "already on the live site";
    3. the catalog with its CI rules (lock file, unions, lint rule, ratchet);
    4. honest errors on upload, draft start, publish and sign-in;
    5. the save line (branch-backup time) and stall detection;
@@ -518,10 +641,18 @@ P. **The same-origin preview fix**, as a patch release (see its section).
    8. changesets, `release.json` and the update section; `update.sh` keeping 5 backups and `.env`;
    9. the offline page on 502, 503 and 504;
    10. the repository side: the issue form, the labels, the Action.
-2. **The guided check and reports**, in this order: `/support` and the checks; **Tell the
-   editors/admins** with note, needed-by date, **Also send a text** and **Take back**; replies and
-   "No reply yet"; recipients, away and reminders; the evidence and telemetry; server log entries by
-   request id; the storyboard and the report page; **Download the details**; retention.
+2. **The guided check and reports**, one pull request each, in this order:
+   1. `/support` and the checks, including an editor or admin running the check on a draft they
+      can open (the existing draft permission; it shows checks and codes, never the chat);
+   2. **Tell the editors/admins** with note, needed-by date, **Also send a text** and **Take
+      back**;
+   3. replies, "No reply yet", and the one-day notice;
+   4. recipients, working days, away and reminders; email replies to emailed-in requests;
+   5. the evidence and telemetry;
+   6. server log entries by request id;
+   7. the storyboard and the report page;
+   8. **Download the details**;
+   9. retention.
 3. **To the developer**: **Email the developer** and **Open a GitHub issue** (signature search),
    issue state, forks, `docs/support-bundles.md`; then the synthesized replay.
 
@@ -530,8 +661,13 @@ recording, screenshots, bundles in git or in issues, relayed GitHub comments, a 
 URL, Docker socket access, read receipts. The help documents tell people they can use their
 phone's own screen recorder and send the video to their editor.
 
-**Usage review after 6 months**, written now: Reply, reminders and **Away until** are kept if they
-were used; if not, they are removed. The replay follows its deletion rule.
+**Usage review after 6 months**, written now: nothing leaves an install, so "used" is measured
+from the owner's own church's database and by asking the other admins (Sam, Priya). A feature
+counts as used when it was used on more than one occasion. Reply, reminders and **Away until** are
+kept if they were used; if not, they are removed, and editors and admins are told in the release
+notes and the update email before they go. The replay follows its deletion rule. The review is
+run honestly against the simplest alternative: **Also send a text** with the code and the check
+result, and no reports subsystem at all.
 
 ## Testing
 
@@ -548,7 +684,7 @@ were used; if not, they are removed. The replay follows its deletion rule.
   - `release.json` generation.
 - **A canary test**: unique strings in member names, emails, draft and page titles, slugs, file
   names, page content and the note. One journey is run end to end. Then every part that can leave
-  (the bundle, the issue text, Copy details, the copy-for-admin text) is searched for them in
+  (the bundle, the issue text, the email-the-developer text, Copy details, the copy-for-admin text) is searched for them in
   plain, slug, URL-encoded and base64 forms.
 - **Six browser tests**, each shown to fail when its fix is reverted (checked by hand once):
   - the upload fails (J1);
@@ -558,6 +694,31 @@ were used; if not, they are removed. The replay follows its deletion rule.
   - the app crashes (J18);
 
   plus J28, the preview cannot act as you, with the preview fix.
+
+## Gap to resolution (round 5)
+
+| Condition (who) | Resolution |
+|---|---|
+| Preview design undecided: Service Worker and Referer routing, live reload, bridge, starting pages, inline edits, token vs Astro base (author, critic, Riley) | Decided now: per-draft key in the base path; Referer routing with `Referrer-Policy: same-origin`; WebSocket accepts null origin with key; message-only bridge; writes through the app; widened fallback; J28 checks `/images/x.png`, live reload and inline edit; three pull requests |
+| Preview fix in parallel, `SECURITY.md` and private reporting now (Jordan, Riley) | Phase P starts now beside phase 0; `SECURITY.md` and private reporting before any code (owner's action) |
+| No release process exists; changesets undefined (Jordan) | Phase R: tagged release workflow, labels, build-time settings, Docker Hub, GitHub release; `.changes/` YAML with a Zod schema; Status says "No published releases yet" until then |
+| CODEOWNERS, branch protection, size limit enforced (Jordan) | In phase R; size check with `large-pr` override |
+| "Leave that change out" used undo, which drops later changes (author, critic, Riley) | **Publish without this file** using publishing's existing `excludePaths`; named by change, not person; notice to whoever touched it; new-file links named |
+| Backup cadence unstated (Riley, author) | Stated: after every checkpoint, 2 s debounce, as the code does today; save lines answer "can I close this?" |
+| `.env` copies; retention of every backup; host path; untried rollback (Sam) | Mode 600, keep 5 in both places, `--no-env-copy`, bold warning; **Back up now** keeps 3; host path from compose; Status labels steps untried until the DSM 7.2 run, which is phase 0's release |
+| Update email says back up first; email failure visible (Priya) | Email and notes start with **Back up now** and link the clicks; "Halley can't send email" on Status and dashboards |
+| Statement: who receives, email retention (Helen) | Named role and single person; email kept in that inbox until deleted, deleted on request; cost line |
+| Statement contradictions (Riley, critic, author, Jordan) | Any admin can send; recipients default; outbound checks listed; code spelling; example generated by a test |
+| Alerts default (Riley, Marcus) | One admin: that admin; several: dashboard asks every admin until chosen |
+| "Reports are off" when everyone is away (Riley, critic, Dana) | "Nobody can receive reports right now."; real **Also send a text** button; reminders go to all admins if all recipients went away |
+| Reporter forgets (Dana) | One in-app notice after a working day without reply |
+| Working days in churches (Priya) | Admins tick the office's days |
+| Mail in the browser (Priya) | Address and text with **Copy**; `mailto:` as a link |
+| Take back cannot recall email (critic) | Said on the button |
+| Phase 0 keeps the branch backup (critic) | Stated |
+| Usage review measure (author, Riley) | Owner's database plus asking; more than one occasion; told before removal |
+| Action rules, `unknown-code`, signature search (Jordan, author) | Fixed; `sig:` field |
+| Outside accounts in the church's name (Helen) | Runbook table; church email; costs go to the church |
 
 ## Gap to resolution (round 4)
 
