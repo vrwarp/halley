@@ -21,7 +21,7 @@ describe('route templates for Halley Help', () => {
       const src = fs.readFileSync(file, 'utf8');
       for (const m of src.matchAll(/\.(?:get|post|put|patch|delete|all)\(\s*'(\/(?:api|internal|ws)[^']*)'/g)) routes.push(m[1]!);
       // Route groups built from a base path: `${base}/reports/:id`
-      for (const m of src.matchAll(/\.(?:get|post|put|patch|delete|all)\(\s*`\$\{base\}([^`]*)`/g)) routes.push(`/api/improvements${m[1]!}`);
+      for (const m of src.matchAll(/\.(?:get|post|put|patch|delete|all)\(\s*`\$\{base\}([^`]*)`/g)) routes.push(`/api/help${m[1]!}`);
     }
     expect(routes.length).toBeGreaterThan(50);
     const missing = new Set<string>();

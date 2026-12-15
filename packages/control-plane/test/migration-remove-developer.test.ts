@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { normalizeReferenceCode } from '@halley/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { ControlPlaneDb, LATEST_SCHEMA_VERSION } from '../src/db.js';
-import { IMPROVEMENTS_SCHEMA_SQL } from '../src/improvements/schema.js';
+import { IMPROVEMENTS_SCHEMA_SQL } from '../src/help/legacy-improvements-schema.js';
 
 const tmpDirs: string[] = [];
 afterEach(async () => {
@@ -43,8 +44,8 @@ async function databaseBeforeMigration17(): Promise<{ dbPath: string; cfg: Retur
     CREATE TABLE draft_handoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, from_session_id TEXT NOT NULL,
       from_title TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, source TEXT NOT NULL, note TEXT NOT NULL, transcript_json TEXT,
       head_sha TEXT, created_at TEXT NOT NULL);
-    DROP TABLE improvement_reports;
-    DROP TABLE improvement_messages;
+    DROP TABLE IF EXISTS improvement_reports;
+    DROP TABLE IF EXISTS improvement_messages;
   `);
   db.db.exec(IMPROVEMENTS_SCHEMA_SQL);
   db.db.exec(`
@@ -71,18 +72,20 @@ async function databaseBeforeMigration17(): Promise<{ dbPath: string; cfg: Retur
     INSERT INTO improvement_audit (id, seq, action, summary, created_at) VALUES ('a1', 1, 'report.filed', 'Ann filed Report 1.', '2026-12-01');
     INSERT INTO improvement_spend (utc_date, purpose, cost_usd, created_at) VALUES ('2026-12-01', 'developer', 1, '2026-12-01');
     INSERT INTO settings (key, value) VALUES ('improvements.daily_cap_usd', '5'), ('improvements.flag.cleanup_at', '1'), ('daily_cost_cap_usd_keep', 'x');
-    DELETE FROM schema_version WHERE version = 17;
+    DELETE FROM schema_version WHERE version >= 17;
   `);
   db.close();
   return { dbPath, cfg };
 }
 
 describe('migration 17: the AI developer, the improved version and draft moves are removed', () => {
-  it('drops their tables and columns and keeps the reports, their threads, uploads and the activity log', async () => {
+  it('drops their tables and columns; migration 18 then turns the reports into help cases', async () => {
+    // Changed by design with Halley Help (migration 18): the report tables migration 17 kept are
+    // now turned into help cases and dropped, so this checks where everything ended up.
     const { dbPath, cfg } = await databaseBeforeMigration17();
     const db = new ControlPlaneDb(dbPath, cfg);
-    expect(LATEST_SCHEMA_VERSION).toBe(17);
-    expect(db.schemaVersion()).toBe(17);
+    expect(LATEST_SCHEMA_VERSION).toBe(18);
+    expect(db.schemaVersion()).toBe(18);
 
     const have = tables(db);
     for (const gone of [
@@ -95,49 +98,34 @@ describe('migration 17: the AI developer, the improved version and draft moves a
       'improvement_answer_tokens',
       'transcript_captures',
       'draft_handoffs',
+      'improvement_reports',
+      'improvement_messages',
+      'improvement_followers',
+      'improvement_uploads',
+      'improvement_audit',
     ]) {
       expect(have.has(gone), gone).toBe(false);
     }
-    for (const kept of ['improvement_reports', 'improvement_messages', 'improvement_followers', 'improvement_uploads', 'improvement_audit']) {
+    for (const kept of ['help_cases', 'help_case_messages', 'help_stuck_notes', 'help_spend']) {
       expect(have.has(kept), kept).toBe(true);
     }
     expect(db.tableColumns('editor_sessions').has('side')).toBe(false);
     expect(db.tableColumns('users').has('side')).toBe(false);
-    expect([...db.tableColumns('improvement_reports')].sort()).toEqual(
-      [
-        'attachments_json',
-        'attachments_removed_at',
-        'body',
-        'created_at',
-        'filed_by_email',
-        'id',
-        'inbound_email_id',
-        'kind',
-        'number',
-        'on_behalf_of',
-        'reporter_email',
-        'session_id',
-        'status',
-        'title',
-        'updated_at',
-      ].sort(),
-    );
-    expect(db.tableColumns('improvement_messages').has('audience')).toBe(false);
 
-    // Every report is open or closed now
-    const statuses = Object.fromEntries(
-      (db.db.prepare('SELECT id, status FROM improvement_reports').all() as Array<{ id: string; status: string }>).map((r) => [r.id, r.status]),
-    );
-    expect(statuses).toEqual({ r1: 'filed', r2: 'filed', r3: 'closed', r4: 'closed', r5: 'filed', r6: 'closed', r7: 'filed' });
-    // The thread keeps everything but the question meant for the editors only; questions and answers are messages
-    expect(db.db.prepare('SELECT id, kind FROM improvement_messages ORDER BY seq').all()).toEqual([
-      { id: 'm1', kind: 'message' },
-      { id: 'm2', kind: 'message' },
-      { id: 'm4', kind: 'status' },
+    // Every report is a case now, each with its own valid code; ideas stay ideas
+    const cases = db.db.prepare('SELECT id, code, moment, source, person_email, words FROM help_cases ORDER BY created_at, id').all() as Array<Record<string, string>>;
+    expect(cases.map((c) => c.id).sort()).toEqual(['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7']);
+    expect(new Set(cases.map((c) => c.code)).size).toBe(7);
+    for (const c of cases) expect(normalizeReferenceCode(c.code)).toBe(c.code);
+    expect(Object.fromEntries(cases.map((c) => [c.id, c.moment]))).toMatchObject({ r1: 'broken', r3: 'idea', r4: 'idea' });
+    expect(cases.every((c) => c.source === 'migrated' && c.person_email === 'ann@church.org')).toBe(true);
+    expect(cases.find((c) => c.id === 'r6')!.words).toMatch(/^Closed\n\nx\n\n\(This report was closed\.\)$/);
+    // The thread keeps everything but the question meant for the editors only (dropped by 17)
+    expect(db.db.prepare('SELECT id, case_id FROM help_case_messages ORDER BY seq').all()).toEqual([
+      { id: 'm1', case_id: 'r1' },
+      { id: 'm2', case_id: 'r1' },
+      { id: 'm4', case_id: 'r1' },
     ]);
-    expect((db.db.prepare('SELECT COUNT(*) AS n FROM improvement_followers').get() as { n: number }).n).toBe(1);
-    expect((db.db.prepare('SELECT COUNT(*) AS n FROM improvement_uploads').get() as { n: number }).n).toBe(1);
-    expect((db.db.prepare('SELECT COUNT(*) AS n FROM improvement_audit').get() as { n: number }).n).toBe(1);
     // The developer's settings are gone, nothing else
     expect(db.db.prepare("SELECT key FROM settings WHERE key LIKE 'improvements.%'").all()).toEqual([]);
     expect(db.db.prepare("SELECT value FROM settings WHERE key = 'daily_cost_cap_usd_keep'").get()).toEqual({ value: 'x' });
@@ -148,7 +136,8 @@ describe('migration 17: the AI developer, the improved version and draft moves a
 
     // Opening it again changes nothing
     const again = new ControlPlaneDb(dbPath, cfg);
-    expect(again.schemaVersion()).toBe(17);
+    expect(again.schemaVersion()).toBe(18);
+    expect((again.db.prepare('SELECT COUNT(*) AS n FROM help_cases').get() as { n: number }).n).toBe(7);
     again.close();
   });
 
@@ -157,7 +146,8 @@ describe('migration 17: the AI developer, the improved version and draft moves a
     tmpDirs.push(tmp);
     const db = new ControlPlaneDb(path.join(tmp, 'halley.sqlite'), { ...loadConfig(), dataDir: tmp });
     expect(tables(db).has('improvement_jobs')).toBe(false);
-    expect(tables(db).has('improvement_reports')).toBe(true);
+    expect(tables(db).has('improvement_reports')).toBe(false);
+    expect(tables(db).has('help_cases')).toBe(true);
     expect(db.tableColumns('editor_sessions').has('side')).toBe(false);
     db.close();
   });

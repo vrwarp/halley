@@ -20,10 +20,12 @@ import type {
   UserDto,
   UserRole,
 } from '@halley/shared';
+import { makeReferenceCode } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
-import { IMPROVEMENTS_SCHEMA_SQL } from './improvements/schema.js';
+import { HELP_SCHEMA_SQL } from './help/schema.js';
+import { IMPROVEMENTS_SCHEMA_SQL } from './help/legacy-improvements-schema.js';
 import { ignore } from './log.js';
 import {
   ALLOWED_STATUS_SOURCES,
@@ -895,6 +897,50 @@ const MIGRATIONS: Migration[] = [
       }
       // The developer's settings (pause, daily cap, working hours, models, the admin's switch) and
       // the module's markers; the clean-up marker is written again at its next run.
+      d.db.exec("DELETE FROM settings WHERE key LIKE 'improvements.%'");
+    },
+  },
+  // ---- Halley Help replaces the reports: reports become help cases, the old tables go ----
+  {
+    version: 18,
+    name: 'Halley Help: help cases replace reports',
+    up: (d) => {
+      d.db.exec(HELP_SCHEMA_SQL);
+      if (d.tableColumns('improvement_reports').size > 0) {
+        // Every report becomes a case with a code of its own (made here, from its date), so
+        // nothing anyone filed is lost. Pictures attached to reports are not kept.
+        const reports = d.db
+          .prepare('SELECT id, kind, title, body, reporter_email, filed_by_email, on_behalf_of, inbound_email_id, session_id, status, created_at, updated_at FROM improvement_reports ORDER BY number')
+          .all() as Array<Record<string, string | null>>;
+        const taken = new Set<string>();
+        const insert = d.db.prepare(
+          `INSERT INTO help_cases (id, code, moment, source, stage, person_email, filed_by_email, on_behalf_of, inbound_email_id, session_id, words, created_at, updated_at)
+           VALUES (?, ?, ?, 'migrated', 'received', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        let n = 0;
+        for (const r of reports) {
+          const at = Date.parse(r.created_at ?? '') || 0;
+          const code = makeReferenceCode({ atMs: at, deviceId: 'MM', random: () => (n++ % 576) / 576, taken });
+          taken.add(code);
+          const words = `${r.title ?? ''}\n\n${r.body ?? ''}${r.status === 'closed' ? '\n\n(This report was closed.)' : ''}`.trim();
+          const v = (k: string) => r[k] ?? null;
+          insert.run(v('id'), code, r.kind === 'feature' ? 'idea' : 'broken', v('reporter_email'), v('filed_by_email'), v('on_behalf_of'), v('inbound_email_id'), v('session_id'), words, v('created_at'), v('updated_at'));
+        }
+        if (d.tableColumns('improvement_messages').size > 0) {
+          d.db.exec(`
+            INSERT INTO help_case_messages (id, seq, case_id, author, body, created_at)
+              SELECT m.id, m.seq, m.report_id, m.author, m.body, m.created_at FROM improvement_messages m
+              WHERE m.report_id IN (SELECT id FROM help_cases);
+          `);
+        }
+      }
+      d.db.exec(`
+        DROP TABLE IF EXISTS improvement_reports;
+        DROP TABLE IF EXISTS improvement_messages;
+        DROP TABLE IF EXISTS improvement_followers;
+        DROP TABLE IF EXISTS improvement_uploads;
+        DROP TABLE IF EXISTS improvement_audit;
+      `);
       d.db.exec("DELETE FROM settings WHERE key LIKE 'improvements.%'");
     },
   },

@@ -1,3 +1,4 @@
+import { noteServiceOutcome } from '../help/outcomes.js';
 import {
   OPENCODE_GO_QUOTA_EXCEEDED_TEXT,
   RUN_CEILING_REACHED_MARKER,
@@ -511,6 +512,7 @@ export function createLlmProxyHandler(
       headersSignal?.removeEventListener('abort', onHeadersTimeout);
       releaseReservation();
       c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      if (!c.req.raw.signal?.aborted) noteServiceOutcome('ai', 0, clock.now());
       if (headersSignal?.aborted && !c.req.raw.signal?.aborted) {
         logger.warn('llm-proxy: upstream response headers timed out', {
           sessionId: session.id,
@@ -531,6 +533,8 @@ export function createLlmProxyHandler(
       throw err;
     }
     headersSignal?.removeEventListener('abort', onHeadersTimeout);
+    // Halley Help's assistant light: the provider's last answer
+    noteServiceOutcome('ai', upstream.status, clock.now());
 
     const recordRunCost = (cost: number) => {
       if (!effectiveRunKey || cost <= 0) return priorRunSpent;

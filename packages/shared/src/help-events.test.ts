@@ -90,7 +90,7 @@ describe('help events', () => {
     );
     expect(routeTemplate('/p/abc123/staff/ruth-smith/')).toBe('/p/:x/*');
     expect(routeTemplate('/api/health')).toBe('/api/health');
-    expect(routeTemplate('/api/improvements/reports/42/messages')).toBe('/api/improvements/reports/:x/messages');
+    expect(routeTemplate('/api/help/cases/42/messages')).toBe('/api/help/cases/:x/messages');
   });
 
   it('normalises browser and server stacks to Halley frames only', () => {

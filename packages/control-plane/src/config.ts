@@ -2,11 +2,9 @@ import path from 'node:path';
 import {
   DEFAULT_ESCALATION_MODEL_ID,
   DEFAULT_MODEL_ID,
-  ImprovementsLevelSchema,
   isLlmProvider,
   isThinkingLevel,
   parseModelRef,
-  type ImprovementsLevel,
   type LlmProvider,
   type ThinkingLevel,
 } from '@halley/shared';
@@ -85,8 +83,6 @@ export interface HalleyConfig {
   devLoginEnabled: boolean;
   devLocalRepo: string;
   webDistDir: string;
-  /** `HALLEY_IMPROVEMENTS`: `off` (default) or `reports` (people can report problems with Halley). */
-  improvementsLevel: ImprovementsLevel;
   /**
    * `HALLEY_LOG_DIR` (default `<dataDir>/logs`): durable evidence for Halley Help, shared by the
    * control plane, the supervisor and its runners (in Docker a volume both containers mount).
@@ -204,23 +200,15 @@ function validateHttpUrl(name: string, raw: string): string {
 }
 
 /**
- * `HALLEY_IMPROVEMENTS`: `off` (default) or `reports`. The former level `full` (the AI developer
- * and the improved version) was removed; an install that still names it must change it, so the
- * control plane refuses to start with a message that says how.
+ * Settings Halley no longer reads, with what to say about them at start. `HALLEY_IMPROVEMENTS`
+ * switched the old reports on and off; Halley Help, which replaced them, is always on.
  */
-export function loadImprovementsConfig(env: NodeJS.ProcessEnv): Pick<HalleyConfig, 'improvementsLevel'> {
-  const rawLevel = (env.HALLEY_IMPROVEMENTS || 'off').trim().toLowerCase();
-  if (rawLevel === 'full') {
-    throw new ConfigError(
-      'HALLEY_IMPROVEMENTS=full is no longer supported: the AI developer and the improved version were removed. ' +
-        'Set HALLEY_IMPROVEMENTS=reports to keep reports (or off), and see docs/upgrading.md.',
-    );
+export function retiredSettingsWarnings(env: NodeJS.ProcessEnv): string[] {
+  const out: string[] = [];
+  if ((env.HALLEY_IMPROVEMENTS ?? '').trim() !== '') {
+    out.push('HALLEY_IMPROVEMENTS is no longer used: Halley Help replaced reports and is always on. You can remove the line from .env.');
   }
-  const level = ImprovementsLevelSchema.safeParse(rawLevel);
-  if (!level.success) {
-    throw new ConfigError(`Invalid HALLEY_IMPROVEMENTS=${JSON.stringify(env.HALLEY_IMPROVEMENTS)}: expected off or reports`);
-  }
-  return { improvementsLevel: level.data };
+  return out;
 }
 
 export function loadConfig(): HalleyConfig {
@@ -339,7 +327,6 @@ export function loadConfig(): HalleyConfig {
     devLoginEnabled: process.env.HALLEY_DEV_LOGIN === 'true',
     devLocalRepo: process.env.HALLEY_DEV_LOCAL_REPO || '',
     webDistDir: path.resolve(process.env.HALLEY_WEB_DIST || '../web/dist'),
-    ...loadImprovementsConfig(process.env),
     logDir: path.resolve(process.env.HALLEY_LOG_DIR || path.join(dataDir, 'logs')),
     logRetention: logRetentionFromEnv(process.env),
     helpRecorderEnabled: !['off', '0', 'false', 'no'].includes((process.env.HALLEY_HELP_RECORDER || '').trim().toLowerCase()),

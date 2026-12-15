@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveGitHubPagesUrl, loadConfig, loadImprovementsConfig, resolveLiveSiteUrl } from './config.js';
+import { deriveGitHubPagesUrl, loadConfig, retiredSettingsWarnings, resolveLiveSiteUrl } from './config.js';
 
 describe('deriveGitHubPagesUrl', () => {
   it('derives https://<owner>.github.io/<repo> for project repositories', () => {
@@ -65,34 +65,10 @@ describe('resolveLiveSiteUrl', () => {
   });
 });
 
-describe('reports configuration (HALLEY_IMPROVEMENTS)', () => {
-  it('is off by default', () => {
-    expect(loadImprovementsConfig({})).toEqual({ improvementsLevel: 'off' });
-  });
-
-  it('accepts off and reports in any case and spacing', () => {
-    expect(loadImprovementsConfig({ HALLEY_IMPROVEMENTS: ' Reports ' })).toEqual({ improvementsLevel: 'reports' });
-    expect(loadImprovementsConfig({ HALLEY_IMPROVEMENTS: 'OFF' })).toEqual({ improvementsLevel: 'off' });
-  });
-
-  it('refuses the removed level full with a message that says what to do', () => {
-    expect(() => loadImprovementsConfig({ HALLEY_IMPROVEMENTS: 'full' })).toThrow(/no longer supported.*HALLEY_IMPROVEMENTS=reports.*docs\/upgrading\.md/);
-  });
-
-  it('fails loudly on values it does not understand', () => {
-    expect(() => loadImprovementsConfig({ HALLEY_IMPROVEMENTS: 'on' })).toThrow(/HALLEY_IMPROVEMENTS.*off or reports/);
-  });
-
-  it('loadConfig carries the level (off unless HALLEY_IMPROVEMENTS is set)', () => {
-    const prev = process.env.HALLEY_IMPROVEMENTS;
-    try {
-      delete process.env.HALLEY_IMPROVEMENTS;
-      expect(loadConfig().improvementsLevel).toBe('off');
-      process.env.HALLEY_IMPROVEMENTS = 'reports';
-      expect(loadConfig().improvementsLevel).toBe('reports');
-    } finally {
-      if (prev === undefined) delete process.env.HALLEY_IMPROVEMENTS;
-      else process.env.HALLEY_IMPROVEMENTS = prev;
-    }
+describe('retired settings', () => {
+  it('says HALLEY_IMPROVEMENTS is no longer used (Halley Help is always on)', () => {
+    expect(retiredSettingsWarnings({})).toEqual([]);
+    expect(retiredSettingsWarnings({ HALLEY_IMPROVEMENTS: 'reports' })).toEqual([expect.stringMatching(/HALLEY_IMPROVEMENTS is no longer used.*Halley Help/)]);
+    expect(retiredSettingsWarnings({ HALLEY_IMPROVEMENTS: 'full' })).toHaveLength(1);
   });
 });

@@ -1,8 +1,8 @@
 /**
- * Tables as migration 14 in db.ts created them (applied migrations are never edited). Migration 17
- * drops the ones only the removed AI developer and improved version used, and their columns: what
- * remains is described by `improvements/store.ts`. Kept here, without imports, so db.ts can run it
- * without pulling the improvements module in. Every statement is idempotent.
+ * The old reports' tables, as migration 14 in db.ts created them (applied migrations are never
+ * edited). Migration 17 dropped the ones only the removed AI developer used; migration 18 turns the
+ * reports into Halley Help cases and drops the rest. Kept only so migration 14 still runs on a new
+ * database. Every statement is idempotent.
  */
 export const IMPROVEMENTS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS improvement_reports (

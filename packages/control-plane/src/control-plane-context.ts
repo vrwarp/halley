@@ -13,7 +13,7 @@ import type { WorkspaceDriver } from './drivers/workspace-driver.js';
 import type { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import type { GitHubService } from './github/client.js';
 import type { EmailService } from './email/service.js';
-import type { ImprovementsService } from './improvements/service.js';
+import type { HelpService } from './help/service.js';
 import type { GoogleResourceService } from './google-resources.js';
 import type { createPreviewProxy } from './proxy/preview-proxy.js';
 import type { ModelCatalogService, RuntimeModelConfigStore } from './proxy/model-catalog.js';
@@ -99,8 +99,8 @@ export interface ControlPlaneContext {
   modelConfigStore: RuntimeModelConfigStore;
   /** Email intake (set right after the context is built). */
   email?: EmailService;
-  /** Reports about Halley; absent when `HALLEY_IMPROVEMENTS=off`. */
-  improvements?: ImprovementsService;
+  /** Halley Help (set right after the context is built). */
+  help?: HelpService;
   /** Owner/admin check for routes that change a draft (409 if contributor proposal is locked for review). */
   requireSessionEdit: (c: Context<Env>) => Promise<SessionEditCheck>;
   /** Decoupled publish check: owner (if editor), reviewer on submitted proposal, or staff editor/admin. */

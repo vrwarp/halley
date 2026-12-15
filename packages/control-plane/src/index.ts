@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { WebSocket, WebSocketServer } from 'ws';
 import { AuthService } from './auth/google.js';
-import { ConfigError, loadConfig, resolveLiveSiteUrl, resolveLogDir, type HalleyConfig } from './config.js';
+import { ConfigError, loadConfig, resolveLiveSiteUrl, resolveLogDir, retiredSettingsWarnings, type HalleyConfig } from './config.js';
 import { realClock, type Clock, type ControlPlaneDeps } from './clock.js';
 import { ModelCatalogService, RuntimeModelConfigStore } from './proxy/model-catalog.js';
 import {
@@ -49,8 +49,8 @@ import { register as registerReview } from './routes/review.js';
 import { register as registerActions } from './routes/session-actions.js';
 import { register as registerAdmin } from './routes/admin.js';
 import { register as registerEmail } from './routes/email.js';
-import { register as registerImprovements } from './routes/improvements.js';
-import { ImprovementsService } from './improvements/service.js';
+import { register as registerHelp } from './routes/help.js';
+import { HelpService } from './help/service.js';
 import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
 import { register as registerWs } from './ws-bridge.js';
@@ -265,7 +265,15 @@ export function createControlPlane(
     maxSize: Math.max(config.uploadBodyLimitBytes, 32 * 1024 * 1024),
     onError: payloadTooLarge,
   });
-  app.use('/api/*', (c, next) => (c.req.path.endsWith('/uploads') ? uploadBodyLimit(c, next) : apiBodyLimit(c, next)));
+  // Halley Help's intake carries the device's evidence (a frozen case and recent events): 8 MB
+  const helpBodyLimit = bodyLimit({ maxSize: Math.max(config.apiBodyLimitBytes, 8 * 1024 * 1024), onError: payloadTooLarge });
+  app.use('/api/*', (c, next) =>
+    c.req.path.endsWith('/uploads')
+      ? uploadBodyLimit(c, next)
+      : c.req.path.startsWith('/api/help/cases')
+        ? helpBodyLimit(c, next)
+        : apiBodyLimit(c, next),
+  );
   app.use('/internal/session/*', apiBodyLimit);
   app.use('/internal/workspaces/*', apiBodyLimit);
   app.use('/internal/screenshot', apiBodyLimit);
@@ -410,9 +418,10 @@ export function createControlPlane(
 
   const email = new EmailService(ctx, { driver: deps.mailDriver ?? null, turnPollMs: deps.emailTurnPollMs });
   ctx.email = email;
-  // Reports about Halley: nothing is built at `off` (their routes then answer 404)
-  const improvements = config.improvementsLevel === 'off' ? null : new ImprovementsService(ctx);
-  if (improvements) ctx.improvements = improvements;
+  // Halley Help: case intake (file first, then the database), lenses and allowances
+  const help = new HelpService(ctx);
+  ctx.help = help;
+  void help.recover().catch((err) => logger.error('help: recovering case files failed', { code: 'HELP_RECOVER_FAILED', err }));
 
   // Route modules, registered in the original order (Hono matches in registration order)
   registerHealth(app, ctx);
@@ -424,7 +433,7 @@ export function createControlPlane(
   registerActions(app, ctx);
   registerAdmin(app, ctx);
   registerEmail(app, ctx, email);
-  registerImprovements(app, ctx, improvements);
+  registerHelp(app, ctx, help);
   const { previewProxy } = registerStatic(app, ctx);
   const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
 
@@ -433,6 +442,7 @@ export function createControlPlane(
     if (disposed) return;
     disposed = true;
     email.stop();
+    help.close();
     sessionSafety.dispose();
     clock.clearTimeout(reconcileTimer);
     reconcileTimer = null;
@@ -458,7 +468,7 @@ export function createControlPlane(
     screenshotService,
     sessionSafety,
     email,
-    improvements,
+    help,
     handleWsUpgrade,
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
@@ -507,6 +517,7 @@ if (isMain) {
 
   const config = loadConfig();
   const restarts = startLogFiles(resolveLogDir(config), config.logRetention);
+  for (const warning of retiredSettingsWarnings(process.env)) logger.warn(warning);
   logger.info('control plane starting', {
     code: 'CP_START',
     logDir: resolveLogDir(config),
@@ -523,7 +534,6 @@ if (isMain) {
     hasActiveConnections: cp.hasActiveConnections,
     extraPasses: [
       { name: 'manual-merge reconcile', run: () => cp.publishService.reconcileManualMerges() },
-      ...(cp.improvements ? [{ name: 'improvements maintenance', run: () => cp.improvements!.maintenancePass() }] : []),
     ],
   });
   void fs

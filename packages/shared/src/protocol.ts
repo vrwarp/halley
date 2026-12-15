@@ -181,10 +181,6 @@ export type VerificationCheckResult = z.infer<typeof VerificationCheckResultSche
 /** Internal protocol version negotiated between control-plane and workspaces supervisor. */
 export const WORKSPACE_HOST_PROTOCOL_VERSION = 2;
 
-/** Whether people can report problems with Halley itself (`HALLEY_IMPROVEMENTS`). */
-export const ImprovementsLevelSchema = z.enum(['off', 'reports']);
-export type ImprovementsLevel = z.infer<typeof ImprovementsLevelSchema>;
-
 export const PublishProgressPayloadSchema = z.object({
   state: PublishStateSchema,
   prNumber: z.number().nullable().optional(),

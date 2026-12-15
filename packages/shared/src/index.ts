@@ -4,6 +4,7 @@ export * from './google-url.js';
 
 export * from './email-text.js';
 export * from './model-ref.js';
-export * from './improvements-api.js';
+export * from './help-api.js';
 export * from './help-events.js';
 export * from './reference-code.js';
+export * from './help-situations.js';
