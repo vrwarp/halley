@@ -708,7 +708,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const now = () => Date.now();
   const phase = card ? RHYTHM_PHASE[card.rhythm] : 'gathering';
   // One look in every layer, with an honest status line when Help runs without its AI
-  const simple = simpleModeLine({ agentScripted: agentRef.current?.mode === 'scripted', assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: delivery === 'sent', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
+  const simple = simpleModeLine({ agentScripted: agentRef.current?.mode === 'scripted', assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: sendResult === 'sent' || sendResult === 'folded' || sendResult === 'already', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
   // Won't fix: "Here's an easier way", pinned to the goal card
   const easierWay = (alongside.me?.easierWays ?? []).find((e) => e.code === cardCtx?.code || (goal && e.goalId === goal.goalId))?.text ?? (alongside.me?.activeGoal && goal && alongside.me.activeGoal.state.goalId === goal.goalId ? alongside.me.activeGoal.easierWay : null);
   const known = cardCtx && engine ? knownSoFar(cardCtx, frozen?.events ?? getRecorder().snapshot().events, engine.goal) : [];
