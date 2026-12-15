@@ -1,6 +1,6 @@
 # Plan: Halley support (a guided check that still works when things are broken)
 
-Status: revision 11, for implementation. Reviewed over ten rounds by the panel:
+Status: revision 11, for implementation; all nine reviewers ready to build. Reviewed over eleven rounds by the panel:
 
 - Dana, volunteer;
 - Marcus, office administrator;
@@ -252,27 +252,32 @@ Plain, copyable text, with times shown in their time zone.
   It says "This does not include your `.env` settings file." The 3 most recent are kept. Status
   can also check the folder it names: the control plane writes `HALLEY-DATA-<install id>.txt` in
   `/data`, and Status says "you should see this file there".
-- **The pre-update copy is automatic.** When the control plane starts on a version different from
-  the one that last ran, it makes its own consistent copy of the database **before running any
-  migration**, named with both versions (`pre-update-1.10.0-to-1.11.0-<time>.sqlite`). If a copy
-  for the same pair of versions exists **and no start on the new version has finished its
-  migrations since that copy was made**, it keeps that copy and makes no new one, so a migration
-  that fails halfway and a container restarting in a loop never push out the good copy. Once an
-  update has finished (or after going back), the next attempt at the same pair makes a fresh copy,
-  so a retried update never relies on a weeks-old copy. A second test updates, goes back by putting
-  the copy back, updates again, and finds a new copy.
-  "The version that last ran" is stored in the database (`app_version`) and updated only after
-  every migration has succeeded. A test fails a migration partway, restarts three times, and finds
-  the original copy still the one for that pair. The two most recent pairs are kept, outside every other count, so going back (which is also a version change)
-  never removes the copy it is going back to. `edge` builds compare by build time. If making the
-  copy fails (a full disk, a failed integrity check), the half-written file is deleted and
-  **nothing is migrated**: the control plane
-  stops with one log line, `pre-update backup failed: <reason>; not migrating`, which the
-  runbook's restart-loop section names. So an update through Container Manager never goes ahead
-  without a backup; pressing **Back up now** first is a good habit, not the only safety. Status
-  shows each copy's date and versions. The going-back steps name the **one** file to put back for
-  each way of updating. On `edge`, each pull counts, so the copies cover only the last two pulls;
-  the runbook says so.
+- **The pre-update copy is automatic.** In order:
+  - **When**: the control plane starts on a version different from the one that last ran. Before
+    running any migration, it makes a consistent copy of the database, named with both versions
+    (`pre-update-1.10.0-to-1.11.0-<time>.sqlite`).
+  - **Where the facts live**: "the version that last ran" is in the database (`app_version`),
+    updated only after every migration has succeeded. The record of each copy, and whether a start
+    on its new version has since finished its migrations, is kept **outside the database**, in
+    `pre-update/state.json` next to the copies, because going back replaces the database file.
+  - **Reuse**: if a copy for the same pair of versions exists and the state file says no start on
+    the new version has finished since it was made, that copy is kept and no new one is made, so a
+    migration that fails halfway and a container restarting in a loop never push out the good copy.
+    Once an update has finished (or after going back), the next attempt at the same pair makes a
+    fresh copy.
+  - **Which are kept**: the two most recent pairs, outside every other count, so going back never
+    removes the copy it needs. `edge` builds compare by build time, so on `edge` the copies cover
+    only the last two pulls; the runbook says so.
+  - **On failure**: if the copy cannot be made (a full disk, a failed integrity check), the
+    half-written file is deleted and **nothing is migrated**: the control plane stops with one log
+    line, `pre-update backup failed: <reason>; not migrating`, which the runbook's restart-loop
+    section names. So an update through Container Manager never goes ahead without a backup;
+    pressing **Back up now** first is a good habit, not the only safety.
+  - **Status** shows each copy's date and versions. The going-back steps name the **one** file to
+    put back for each way of updating.
+  - **Tests**: a migration fails partway and the container restarts three times: the original copy
+    is still the one for that pair. And: update, go back by putting the copy back, make an edit,
+    update again: there is a new copy, and it contains that edit.
 - **One list of backups on Status**: every kind (daily, **Back up now**, pre-update, `update.sh`),
   how many it keeps, the date of the oldest, and the space they use. Putting a database back does not bring back a photo
   deleted for good from the drafts (it lives in the drafts, not the database); the runbook says

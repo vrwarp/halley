@@ -3,6 +3,12 @@
 How each round's conditions were resolved. These tables are a record, not the design: many rows
 describe designs that later rounds replaced. The current design is `docs/support-plan.md`.
 
+## Round 11 (confirmation)
+
+Sam and Helen: ready to build. All nine reviewers are ready. Sam's last point (where the
+"update finished" marker lives, since going back replaces the database) is answered: a state
+file next to the copies, and a test that makes an edit between going back and updating again.
+
 ## Round 10
 
 Ready to build: Dana, Marcus (since round 8), Priya, Jordan, Riley, the author, the critic.
