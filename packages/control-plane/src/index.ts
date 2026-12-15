@@ -446,8 +446,8 @@ export function createControlPlane(
   const { moves } = registerMoves(app, ctx);
   // Before the root static files: /next/ and the landing redirects answer first
   registerNextStatic(app, ctx);
-  const { previewProxy } = registerStatic(app, ctx);
-  const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
+  registerStatic(app, ctx);
+  const { handleWsUpgrade } = registerWs(app, ctx, { resumePendingRevert });
 
   /** Stops control-plane-owned background timers (the armed-run reconcile loop). Idempotent. */
   let improvementsStopped: Promise<void> = Promise.resolve();

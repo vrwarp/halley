@@ -271,6 +271,8 @@ export function createProcessManager(ctx: SupervisorContext) {
     baseBranch: string;
     baseSha: string;
     workspaceToken: string;
+    /** Key of the preview address (baked into Astro's base); '' gives the keyless base. */
+    previewKey: string;
     persona: 'non-technical' | 'developer';
     editorName: string;
     editorEmail: string;
@@ -307,6 +309,7 @@ export function createProcessManager(ctx: SupervisorContext) {
         HALLEY_WORKSPACE_DIR: params.workspaceDir,
         HALLEY_STATE_DIR: params.stateDir,
         HALLEY_SESSION_ID: params.sessionId,
+        HALLEY_PREVIEW_KEY: params.previewKey,
         HALLEY_BASE_BRANCH: params.baseBranch,
         HALLEY_BASE_SHA: params.baseSha,
         HALLEY_MIRROR_PATH: mirrorDir,
@@ -343,6 +346,7 @@ export function createProcessManager(ctx: SupervisorContext) {
       astroBase: '/',
       baseSha: params.baseSha,
       workspaceToken: params.workspaceToken,
+      previewKey: params.previewKey,
       lastActiveAt: clock.now(),
       isWarmStandby: params.isWarmStandby,
       booted: false,

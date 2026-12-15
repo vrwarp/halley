@@ -55,9 +55,10 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
           headers: { 'Content-Type': 'application/json', Cookie: cookie },
           body: JSON.stringify({ title: 'mobile' }),
         });
-        const { session } = (await createRes.json()) as { session: { id: string } };
+        const { session } = (await createRes.json()) as { session: { id: string; previewKey: string } };
+        const seg = `${session.id}~${session.previewKey}`;
 
-        const previewRes = await cp.app.request(`/p/${session.id}/thecrossing.website/`, {
+        const previewRes = await cp.app.request(`/p/${seg}/thecrossing.website/`, {
           headers: { Accept: 'text/html', Cookie: cookie },
         });
         expect(previewRes.status).toBe(503);
@@ -75,8 +76,8 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
         const ctx1 = vm.createContext({
           location: {
             origin: 'https://halley.example.com',
-            pathname: `/p/${session.id}/thecrossing.website/`,
-            href: `https://halley.example.com/p/${session.id}/thecrossing.website/`,
+            pathname: `/p/${seg}/thecrossing.website/`,
+            href: `https://halley.example.com/p/${seg}/thecrossing.website/`,
             reload: reload1,
           },
           document: { getElementById: () => null, createElement: () => ({ addEventListener: () => {}, appendChild: () => {} }) },
@@ -111,7 +112,7 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
         let astroState = 'starting';
         let headStatus = 503;
         const fetchMock = vi.fn(async (url: string, init?: { method?: string }) => {
-          if (url === `/p/${session.id}/__editor/health`) {
+          if (url === `/p/${seg}/__editor/health`) {
             return {
               ok: true,
               status: 200,
@@ -127,8 +128,8 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
         const ctx2 = vm.createContext({
           location: {
             origin: 'https://halley.example.com',
-            pathname: `/p/${session.id}/thecrossing.website/`,
-            href: `https://halley.example.com/p/${session.id}/thecrossing.website/`,
+            pathname: `/p/${seg}/thecrossing.website/`,
+            href: `https://halley.example.com/p/${seg}/thecrossing.website/`,
             reload: reload2,
           },
           document: { getElementById: () => null, createElement: () => ({ addEventListener: () => {}, appendChild: () => {} }) },
@@ -184,7 +185,7 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
           addEventListener: (ev: string, cb: () => void) => void;
         };
         const fetchCrash = vi.fn(async (url: string) => {
-          if (url === `/p/${session.id}/__editor/health`) {
+          if (url === `/p/${seg}/__editor/health`) {
             return {
               ok: true,
               status: 200,
@@ -213,8 +214,8 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
           const ctx = vm.createContext({
             location: {
               origin: 'https://halley.example.com',
-              pathname: `/p/${session.id}/thecrossing.website/`,
-              href: `https://halley.example.com/p/${session.id}/thecrossing.website/`,
+              pathname: `/p/${seg}/thecrossing.website/`,
+              href: `https://halley.example.com/p/${seg}/thecrossing.website/`,
               reload: vi.fn(),
             },
             document: {

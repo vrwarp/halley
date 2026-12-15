@@ -23,6 +23,8 @@ export interface WarmReservation {
   volumeName: string;
   rawToken: string;
   adoptedWarming: boolean;
+  /** Preview key the standby workspace started with; the draft that claims it keeps it. */
+  previewKey?: string;
 }
 
 export interface WarmPoolStatus {

@@ -17,6 +17,7 @@ import {
   canSteerSession,
   canViewSession,
   changedFilesPatch,
+  type SessionRecord,
   isContributorUser,
   isProposalLockedForUser,
 } from '../db.js';
@@ -213,14 +214,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     return c.json({ session: enrichSessionDto(updated, user) });
   });
 
-  app.post('/api/sessions/:id/restart', auth.requireAuth, async (c) => {
-    const user = c.get('user');
-    const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
-    if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canSteerSession(s, user)) {
-      return c.json({ error: 'Only the session owner or a staff editor can restart this workspace.' }, 403);
-    }
-
+  /** Stops the draft's workspace and starts it again in the background; returns the updated row. */
+  const restartWorkspace = (s: SessionRecord): SessionRecord => {
     const isFrozen = s.status === 'published' || s.status === 'merged';
     db.transitionSession(s.id, {
       allowUnfreeze: isFrozen,
@@ -244,7 +239,31 @@ export function register(app: App, ctx: ControlPlaneContext) {
         logger.error('recording workspace restart failure failed', { sessionId: s.id, err: dbErr });
       }
     });
-    return c.json({ session: enrichSessionDto(updated, user) });
+    return updated;
+  };
+
+  app.post('/api/sessions/:id/restart', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canSteerSession(s, user)) {
+      return c.json({ error: 'Only the session owner or a staff editor can restart this workspace.' }, 403);
+    }
+    return c.json({ session: enrichSessionDto(restartWorkspace(s), user) });
+  });
+
+  // New preview link: the draft gets a new preview key (its old preview address stops working)
+  // and its workspace restarts, since Astro's base carries the key. Editors and admins only.
+  app.post('/api/sessions/:id/preview-link', auth.requireAuth, async (c) => {
+    const user = c.get('user');
+    const s = db.getVisibleSession(c.req.param('id')!, user);
+    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (isContributorUser(user) || s.kind === 'browse') {
+      return c.json({ error: 'Only editors and admins can make a new preview link.' }, 403);
+    }
+    db.rotatePreviewKey(s.id);
+    logger.info('preview link renewed', { sessionId: s.id, userId: user.id });
+    return c.json({ session: enrichSessionDto(restartWorkspace(db.getSession(s.id) ?? s), user) });
   });
 
   app.post('/api/sessions/:id/duplicate', auth.requireAuth, async (c) => {

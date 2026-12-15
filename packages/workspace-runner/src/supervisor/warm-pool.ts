@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { type BootStage } from '@halley/shared';
+import { generatePreviewKey } from '@halley/shared/auth';
 import { computePreviewBase } from '../astro-manager.js';
 import { ignore, ignoreExpected, logger } from '../log.js';
 import { writeFileAtomic } from '../fs-util.js';
@@ -133,6 +134,7 @@ export function createWarmPool(ctx: SupervisorContext) {
         baseBranch: opts.baseBranch,
         baseSha: slot.baseSha,
         workspaceToken: slot.rawToken,
+        previewKey: slot.previewKey,
         persona: 'non-technical',
         editorName: 'Editor',
         editorEmail: 'editor@example.com',
@@ -142,7 +144,7 @@ export function createWarmPool(ctx: SupervisorContext) {
       });
 
       // Pre-render `/` once so Vite + Tailwind v4 JIT + Astro Content Layer are already hot in RAM!
-      const previewBase = computePreviewBase(slot.id, managed.astroBase);
+      const previewBase = computePreviewBase(slot.id, slot.previewKey, managed.astroBase);
       await phase('prerender', () =>
         runnerFetch(`http://127.0.0.1:${managed.astroPort}${previewBase}/`, {
           signal: clock.timeoutSignal(25_000),
@@ -203,10 +205,13 @@ export function createWarmPool(ctx: SupervisorContext) {
     while (ctx.warmPool.length < targetSlots) {
       const id = crypto.randomUUID();
       const rawToken = crypto.randomBytes(24).toString('hex');
+      // The slot's preview address is fixed when Astro starts, so the key is minted now
+      const previewKey = generatePreviewKey();
       const now = new Date().toISOString();
       const slot: WarmSlot = {
         id,
         rawToken,
+        previewKey,
         state: 'warming',
         runnerPort: 0,
         astroPort: 0,

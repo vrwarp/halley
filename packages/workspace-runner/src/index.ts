@@ -81,6 +81,8 @@ export interface RunnerConfig {
   repoRoot: string;
   stateDir: string;
   sessionId: string;
+  /** Key of the preview address `/p/<sessionId>~<previewKey>/` ('' when run on its own). */
+  previewKey: string;
   baseBranch: string;
   baseSha: string;
   runnerPort: number;
@@ -133,6 +135,7 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
     repoRoot: env.HALLEY_WORKSPACE_DIR || '/workspace',
     stateDir,
     sessionId: env.HALLEY_SESSION_ID || 'local',
+    previewKey: env.HALLEY_PREVIEW_KEY || '',
     baseBranch: env.HALLEY_BASE_BRANCH || 'main',
     baseSha: env.HALLEY_BASE_SHA || '',
     runnerPort: Number(env.RUNNER_PORT || 4100),
@@ -666,6 +669,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     repoRoot: REPO_ROOT,
     stateDir: STATE_DIR,
     sessionId: SESSION_ID,
+    previewKey: config.previewKey,
     astroPort: ASTRO_PORT,
     runnerPort: RUNNER_PORT,
     isReadOnly: () => readOnly || browseOnly,
@@ -780,7 +784,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
 
   // Same derivation astro-manager uses for its wrapper config; refreshed from astroManager.start()
   let originalBase = await detectAstroBase(REPO_ROOT);
-  let previewBase = computePreviewBase(SESSION_ID, originalBase);
+  let previewBase = computePreviewBase(SESSION_ID, config.previewKey, originalBase);
 
   const pageService = new PageCreationService({
     repoRoot: REPO_ROOT,

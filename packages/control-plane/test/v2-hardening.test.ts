@@ -392,14 +392,18 @@ describe('v2 control-plane hardening invariants', () => {
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({ title: 'Session A' }),
       });
-      const sA = ((await cA.json()) as { session: { id: string } }).session.id;
+      const dA = ((await cA.json()) as { session: { id: string; previewKey: string } }).session;
+      const sA = dA.id;
+      const pA = `${sA}~${dA.previewKey}`;
 
       const cB = await cp.app.request('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({ title: 'Session B' }),
       });
-      const sB = ((await cB.json()) as { session: { id: string } }).session.id;
+      const dB = ((await cB.json()) as { session: { id: string; previewKey: string } }).session;
+      const sB = dB.id;
+      const pB = `${sB}~${dB.previewKey}`;
 
       // 1. Service Worker endpoint serves JS with Service-Worker-Allowed: /
       const swRes = await cp.app.request('/halley-preview-sw.js');
@@ -410,9 +414,9 @@ describe('v2 control-plane hardening invariants', () => {
       expect(swBody).not.toContain('__HALLEY_SW_VERSION__');
       expect(swBody).toMatch(/const SW_VERSION = '[0-9a-f]{12}';/);
 
-      // 2. Navigating /p/:sessionId/* sets ZERO halley_preview_session cookies!
-      const navA = await cp.app.request(`/p/${sA}/site/`, { headers: { Cookie: cookie } });
-      const navB = await cp.app.request(`/p/${sB}/site/`, { headers: { Cookie: cookie } });
+      // 2. Navigating /p/<draft>~<key>/* sets ZERO halley_preview_session cookies!
+      const navA = await cp.app.request(`/p/${pA}/site/`, { headers: { Cookie: cookie } });
+      const navB = await cp.app.request(`/p/${pB}/site/`, { headers: { Cookie: cookie } });
       expect(navA.headers.get('set-cookie') ?? '').not.toContain('halley_preview_session');
       expect(navB.headers.get('set-cookie') ?? '').not.toContain('halley_preview_session');
       expect(await navA.text()).toContain('session=ALPHA');
@@ -420,19 +424,31 @@ describe('v2 control-plane hardening invariants', () => {
 
       // 3. Concurrent Service-Worker `/__halley_p/:id/*` and Referer subresource fetches never bleed across tabs!
       const [subSwA, subSwB, subRefA, subRefB] = await Promise.all([
-        cp.app.request(`/__halley_p/${sA}/images/hero.webp`, { headers: { Cookie: cookie } }),
-        cp.app.request(`/__halley_p/${sB}/images/hero.webp`, { headers: { Cookie: cookie } }),
+        cp.app.request(`/__halley_p/${pA}/images/hero.webp`, { headers: { Cookie: cookie } }),
+        cp.app.request(`/__halley_p/${pB}/images/hero.webp`, { headers: { Cookie: cookie } }),
         cp.app.request('/site/_astro/app.css', {
-          headers: { Cookie: cookie, Referer: `http://localhost:3000/p/${sA}/site/` },
+          headers: { Referer: `http://localhost:3000/p/${pA}/site/` },
         }),
         cp.app.request('/site/_astro/app.css', {
-          headers: { Cookie: cookie, Referer: `http://localhost:3000/p/${sB}/site/` },
+          headers: { Referer: `http://localhost:3000/p/${pB}/site/` },
         }),
       ]);
-      expect(await subSwA.text()).toContain(`session=ALPHA;url=/p/${sA}/site/images/hero.webp`);
-      expect(await subSwB.text()).toContain(`session=BETA;url=/p/${sB}/site/images/hero.webp`);
-      expect(await subRefA.text()).toContain(`session=ALPHA;url=/p/${sA}/site/_astro/app.css`);
-      expect(await subRefB.text()).toContain(`session=BETA;url=/p/${sB}/site/_astro/app.css`);
+      expect(await subSwA.text()).toContain(`session=ALPHA;url=/p/${pA}/site/images/hero.webp`);
+      expect(await subSwB.text()).toContain(`session=BETA;url=/p/${pB}/site/images/hero.webp`);
+      expect(await subRefA.text()).toContain(`session=ALPHA;url=/p/${pA}/site/_astro/app.css`);
+      expect(await subRefB.text()).toContain(`session=BETA;url=/p/${pB}/site/_astro/app.css`);
+
+      // The Referer routing checks the key too: a wrong key gets the expired page, a keyless
+      // (old) address is not routed to any draft
+      const wrongRef = await cp.app.request('/site/_astro/app.css', {
+        headers: { Cookie: cookie, Referer: `http://localhost:3000/p/${sA}~${dB.previewKey}/site/` },
+      });
+      expect(wrongRef.status).toBe(404);
+      expect(await wrongRef.text()).toContain('This preview has expired. Open the draft again.');
+      const keylessRef = await cp.app.request('/site/_astro/app.css', {
+        headers: { Cookie: cookie, Referer: `http://localhost:3000/p/${sA}/site/` },
+      });
+      expect(await keylessRef.text()).not.toContain('session=ALPHA');
 
       // 4. The app's inline-edit save routes strictly to single-writer `runnerUrl`, NEVER `astroUrl`!
       const patchRes = await cp.app.request(`/api/sessions/${sA}/editor/patch`, {
@@ -447,7 +463,7 @@ describe('v2 control-plane hardening invariants', () => {
       expect(runnerEditorCalls).toBe(1);
       expect(astroEditorCalls).toBe(0);
       // The preview itself can no longer write
-      const oldRoute = await cp.app.request(`/p/${sA}/site/__editor/patch`, {
+      const oldRoute = await cp.app.request(`/p/${pA}/site/__editor/patch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({ file: 'src/pages/index.astro', loc: '1:1', expectedHash: 'x', html: 'y' }),

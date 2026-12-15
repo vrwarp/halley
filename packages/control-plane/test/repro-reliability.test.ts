@@ -592,7 +592,8 @@ describe('control-plane reliability regressions', () => {
     });
     const cj = (await created.json()) as { session?: { id: string }; id?: string };
     const id = cj.session?.id ?? cj.id!;
-    const warm = await cp.app.request(`/p/${id}/src/a.js`, { headers: { Cookie: cookie } });
+    const seg = `${id}~${cp.db.getSession(id)!.preview_key}`;
+    const warm = await cp.app.request(`/p/${seg}/src/a.js`, { headers: { Cookie: cookie } });
     expect(warm.status).toBe(200);
 
     const raw = cp.db.db;
@@ -610,7 +611,7 @@ describe('control-plane reliability regressions', () => {
     }) as typeof cp.db.prepared;
     const N = 20;
     for (let i = 0; i < N; i++) {
-      const r = await cp.app.request(`/p/${id}/src/a${i}.js`, { headers: { Cookie: cookie } });
+      const r = await cp.app.request(`/p/${seg}/src/a${i}.js`, { headers: { Cookie: cookie } });
       expect(r.status).toBe(200);
       await r.arrayBuffer();
     }
@@ -1155,7 +1156,7 @@ describe('control-plane reliability regressions', () => {
     const id = ((await created.json()) as { session: { id: string } }).session.id;
     await waitFor(() => cp.db.getSession(id)!.status !== 'starting' || true, 100);
     const payload = 'y'.repeat(2 * 1024 * 1024);
-    const res = await cp.app.request(`/p/${id}/api/form`, {
+    const res = await cp.app.request(`/p/${id}~${cp.db.getSession(id)!.preview_key}/api/form`, {
       method: 'POST',
       headers: { Cookie: cookie, 'Content-Type': 'text/plain' },
       body: payload,

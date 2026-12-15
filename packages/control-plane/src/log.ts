@@ -2,6 +2,7 @@
  * Tiny structured JSON logger. One line per event so `docker logs` / log shippers can parse it.
  * Debug lines are only emitted when HALLEY_LOG_LEVEL=debug.
  */
+import { redactPreviewKeys } from '@halley/shared';
 import { getRequestContext } from './request-context.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -44,10 +45,11 @@ const recent: string[] = [];
 
 /**
  * Blanks what looks like a credential before a line is kept for download: GitHub and API tokens,
- * `Bearer …` values, and JSON fields named like a key, token, secret or password.
+ * `Bearer …` values, JSON fields named like a key, token, secret or password, and the key in a
+ * draft's preview address (`/p/<draft>~<key>`).
  */
 export function redactSecrets(line: string): string {
-  return line
+  return redactPreviewKeys(line)
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{20,})/g, '[redacted]')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
     .replace(/("[A-Za-z_]*(?:token|Token|apiKey|api_key|ApiKey|secret|Secret|password|Password|authorization|Authorization)"\s*:\s*")(?:[^"\\]|\\.)*"/g, '$1[redacted]"');
@@ -67,7 +69,8 @@ export function log(level: LogLevel, msg: string, ctx: LogContext & { err?: unkn
   if (LEVEL_ORDER[level] < minLevel()) return;
   const { err, ...rest } = ctx;
   const rc = getRequestContext();
-  const line = JSON.stringify({
+  // Preview keys never reach the logs (request paths under /p/ carry them)
+  const line = redactPreviewKeys(JSON.stringify({
     ts: new Date().toISOString(),
     level,
     msg,
@@ -75,7 +78,7 @@ export function log(level: LogLevel, msg: string, ctx: LogContext & { err?: unkn
     ...(rc?.runId ? { runId: rc.runId } : {}),
     ...rest,
     ...(err !== undefined ? { err: serializeError(err) } : {}),
-  });
+  }));
   remember(line);
   if (level === 'error' || level === 'warn') console.error(line);
   else console.log(line);

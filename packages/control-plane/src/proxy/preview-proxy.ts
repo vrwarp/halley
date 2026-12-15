@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { Readable, type Duplex } from 'node:stream';
+import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
-import type { Context } from 'hono';
-import { PREVIEW_EDITOR_ACTIONS, type UserDto } from '@halley/shared';
+import type { Context, MiddlewareHandler } from 'hono';
+import { PREVIEW_EDITOR_ACTIONS, parsePreviewSegment, previewBasePath, type UserDto } from '@halley/shared';
+import { safeEqualToken } from '@halley/shared/auth';
 import type { AuthService } from '../auth/google.js';
 import {
   canSteerSession,
@@ -50,6 +51,79 @@ const PREVIEW_PAGE_MESSAGING_JS = `
       setTimeout(finish, 15000);
     }
 `;
+
+/** The base of a draft's preview: `/p/<id>~<key>` (internal callers that go straight to Astro use it too). */
+export function sessionPreviewBase(session: Pick<SessionRecord, 'id' | 'preview_key'>): string {
+  return previewBasePath(session.id, session.preview_key);
+}
+
+export const PREVIEW_EXPIRED_MESSAGE = 'This preview has expired. Open the draft again.';
+
+const PREVIEW_EXPIRED_HTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Preview expired</title>
+  <style>
+    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:#FAF9F7; color:#57534E; display:flex; align-items:center; justify-content:center; height:100vh; padding:24px; box-sizing:border-box; font-size:14px; }
+  </style>
+</head>
+<body><p>${PREVIEW_EXPIRED_MESSAGE}</p></body>
+</html>`;
+
+/** What a wrong, old or missing preview key gets (pages, assets and the editor's reads alike). */
+function previewExpiredResponse(): Response {
+  return new Response(PREVIEW_EXPIRED_HTML, {
+    status: 404,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+/**
+ * Headers on every preview response: anyone may read it cross-origin, never with credentials
+ * (nothing under /p/ is secret beyond the key in its address), and the address, key included, is
+ * never sent to other sites as a Referer.
+ */
+const PREVIEW_RESPONSE_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Referrer-Policy': 'same-origin',
+};
+
+function withPreviewHeaders(res: Response): Response {
+  let out = res;
+  try {
+    for (const [k, v] of Object.entries(PREVIEW_RESPONSE_HEADERS)) out.headers.set(k, v);
+  } catch (err) {
+    // Immutable headers (a Response passed through from fetch): copy instead
+    ignore(err, 'preview proxy: response headers immutable; cloning response', {}, 'debug');
+    out = new Response(res.body, res);
+    for (const [k, v] of Object.entries(PREVIEW_RESPONSE_HEADERS)) out.headers.set(k, v);
+  }
+  out.headers.delete('Access-Control-Allow-Credentials');
+  return out;
+}
+
+/**
+ * Middleware for `/p/*`: answers CORS preflight for the editor's JSON reads and puts the preview
+ * headers on every response, whatever produced it.
+ */
+export const previewHeadersMiddleware: MiddlewareHandler = async (c, next) => {
+  if (c.req.method === 'OPTIONS') {
+    return withPreviewHeaders(
+      new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Accept, Content-Type',
+          'Access-Control-Max-Age': '600',
+        },
+      }),
+    );
+  }
+  await next();
+  c.res = withPreviewHeaders(c.res);
+};
 
 function crashLoopHtml(err: WorkspaceCrashLoopError): string {
   const title = err.oom
@@ -555,17 +629,50 @@ export function createPreviewProxy(
   auth: AuthService,
   db: ControlPlaneDb,
   driver: WorkspaceDriver,
-  publicUrl?: string,
   opts: { coldBootResponseWaitMs?: number } = {},
 ) {
   const coldBootResponseWaitMs = opts.coldBootResponseWaitMs ?? COLD_BOOT_RESPONSE_WAIT_MS;
+  /**
+   * The draft a preview request is for. Reads (`/p/<id>~<key>/…` and the `Referer` routing)
+   * authenticate by the key in the address alone and never look at the session cookie; the
+   * app's editor writes (`/api/sessions/:id/editor/*`) and the Service Worker's rewrite use the cookie.
+   */
+  const resolvePreviewSession = (
+    c: Context,
+    target: string,
+    opts?: { editorWrite?: string; withCookie?: boolean },
+  ): { session: SessionRecord; user: UserDto | null } | Response => {
+    if (opts?.editorWrite) {
+      const user = auth.getUserFromContext(c);
+      if (!user) return c.json({ error: 'Unauthorized' }, 401);
+      const session = db.getSession(target);
+      if (!session || !canViewSession(session, user)) return c.json({ error: 'Not found' }, 404);
+      // Not owner/staff, browse-only, locked for review, or published/merged
+      const refusal = previewWriteRefusal(session, user);
+      if (refusal) return c.json({ error: refusal.error }, refusal.status);
+      return { session, user };
+    }
+    const parsed = parsePreviewSegment(target);
+    const session = parsed ? db.getSession(parsed.draftId) : null;
+    if (!parsed || !session || !safeEqualToken(parsed.key, session.preview_key)) return previewExpiredResponse();
+    if (opts?.withCookie) {
+      const user = auth.getUserFromContext(c);
+      if (!user) return c.text('Unauthorized', 401);
+      if (!canViewSession(session, user)) return c.text('Session not found', 404);
+      return { session, user };
+    }
+    return { session, user: null };
+  };
+
   const proxyHttpRequest = async (
     c: Context,
-    sessionId: string,
-    opts?: { escapedRootSubPath?: string; editorWrite?: string },
+    target: string,
+    opts?: { escapedRootSubPath?: string; editorWrite?: string; withCookie?: boolean },
   ) => {
-    const user = auth.getUserFromContext(c);
-    if (!user) return opts?.editorWrite ? c.json({ error: 'Unauthorized' }, 401) : c.text('Unauthorized', 401);
+    const resolved = resolvePreviewSession(c, target, opts);
+    if (resolved instanceof Response) return resolved;
+    const { session } = resolved;
+    const sessionId = session.id;
 
     const incomingUrl = new URL(c.req.url);
     const effectivePathname = opts?.escapedRootSubPath ?? incomingUrl.pathname;
@@ -584,18 +691,9 @@ export function createPreviewProxy(
       });
     }
 
-    const session = db.getSession(sessionId);
-    if (!session || !canViewSession(session, user)) {
-      return opts?.editorWrite ? c.json({ error: 'Not found' }, 404) : c.text('Session not found', 404);
-    }
-
     const editorAction = opts?.editorWrite ?? isEditorRunnerEndpoint(effectivePathname);
 
-    if (opts?.editorWrite) {
-      // Not owner/staff, browse-only, locked for review, or published/merged
-      const refusal = previewWriteRefusal(session, user);
-      if (refusal) return c.json({ error: refusal.error }, refusal.status);
-    } else if (editorAction && MUTATING_EDITOR_ENDPOINTS.has(editorAction)) {
+    if (!opts?.editorWrite && editorAction && MUTATING_EDITOR_ENDPOINTS.has(editorAction)) {
       // The preview's own routes are read-only: its writes go through the app
       // (`POST /api/sessions/:id/editor/<action>`), never straight from the preview.
       return c.json({ error: 'Editor changes are saved through the app' }, 405);
@@ -670,10 +768,11 @@ export function createPreviewProxy(
         !endpoint.astroBase || endpoint.astroBase === '/'
           ? ''
           : `/${endpoint.astroBase.replace(/^\/+|\/+$/g, '')}`;
+      const keyedBase = sessionPreviewBase(session);
       if (cleanAstroBase && (sub === cleanAstroBase || sub.startsWith(`${cleanAstroBase}/`))) {
-        upstreamPath = `/p/${sessionId}${sub}`;
+        upstreamPath = `${keyedBase}${sub}`;
       } else {
-        upstreamPath = `/p/${sessionId}${cleanAstroBase}${sub}`;
+        upstreamPath = `${keyedBase}${cleanAstroBase}${sub}`;
       }
     }
 
@@ -769,22 +868,23 @@ export function createPreviewProxy(
     }
   };
 
-  const handleHttpForSession = async (c: Context, sessionId: string) => {
+  /** A root-relative request routed by its `Referer` (`<draft>~<key>` from the preview's address). */
+  const handleHttpForSession = async (c: Context, previewSegment: string) => {
     const escapedRootSubPath = c.req.path.startsWith('/p/') ? undefined : c.req.path;
-    return proxyHttpRequest(c, sessionId, { escapedRootSubPath });
+    return withPreviewHeaders(await proxyHttpRequest(c, previewSegment, { escapedRootSubPath }));
   };
 
   const handleServiceWorkerRewrite = async (c: Context) => {
-    const sessionId = c.req.param('sessionId') || '';
-    const prefix = `/__halley_p/${encodeURIComponent(sessionId)}`;
+    const previewSegment = c.req.param('sessionId') || '';
+    const prefix = `/__halley_p/${encodeURIComponent(previewSegment)}`;
     const rawPath = new URL(c.req.url).pathname;
     const subPath = rawPath.startsWith(prefix) ? rawPath.slice(prefix.length) || '/' : '/';
-    return proxyHttpRequest(c, sessionId, { escapedRootSubPath: subPath });
+    return proxyHttpRequest(c, previewSegment, { escapedRootSubPath: subPath, withCookie: true });
   };
 
+  /** `/p/<draft>~<key>/…`: authenticated by the key in the address alone. */
   const handleHttp = async (c: Context) => {
-    const sessionId = c.req.param('sessionId') || '';
-    return proxyHttpRequest(c, sessionId);
+    return proxyHttpRequest(c, c.req.param('sessionId') || '');
   };
 
   /** `POST /api/sessions/:id/editor/:action`: an inline-edit write the app makes for the preview. */
@@ -796,104 +896,5 @@ export function createPreviewProxy(
     return proxyHttpRequest(c, c.req.param('id') || '', { editorWrite: `/__editor/${action}` });
   };
 
-  const handleUpgrade = async (
-    req: http.IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
-  ) => {
-    // A client reset (ECONNRESET/EPIPE) on a raw upgrade socket with no 'error' listener is an
-    // uncaught exception that kills the whole control-plane: attach one before any await.
-    socket.on('error', (err) => {
-      ignore(err, 'preview upgrade socket error', { url: req.url }, 'debug');
-      socket.destroy();
-    });
-    if (!isAllowedWsOrigin(req, publicUrl)) {
-      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-
-    const user = auth.getUserFromCookieHeader(req.headers.cookie);
-    if (!user) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-
-    let sessionId = '';
-    const match = (req.url ?? '').match(/^\/p\/([^/?]+)/);
-    if (match?.[1]) {
-      sessionId = decodeURIComponent(match[1]);
-    } else {
-      const ref = req.headers.referer || '';
-      const refMatch = ref.match(/\/p\/([^/?#]+)/);
-      if (refMatch?.[1]) sessionId = decodeURIComponent(refMatch[1]);
-    }
-    if (!sessionId) {
-      socket.destroy();
-      return;
-    }
-    const session = db.getSession(sessionId);
-    if (!session || !canViewSession(session, user) || !session.astro_url) {
-      socket.destroy();
-      return;
-    }
-
-    let astroUrl = session.astro_url;
-    try {
-      const ep = await driver.ensureRunning(session);
-      astroUrl = ep.astroUrl;
-    } catch (err) {
-      ignore(err, 'preview upgrade: workspace not running', { sessionId }, 'debug');
-      socket.destroy();
-      return;
-    }
-    if (socket.destroyed) return;
-
-    driver.touchSession?.(sessionId);
-
-    const target = new URL(astroUrl);
-    const proxyReq = http.request({
-      hostname: target.hostname,
-      port: Number(target.port || 80),
-      path: req.url,
-      method: req.method,
-      timeout: 15_000,
-      headers: {
-        ...req.headers,
-        host: `localhost:${target.port || '4321'}`,
-      },
-    });
-
-    proxyReq.on('upgrade', (proxyRes, proxySocket, proxyHead) => {
-      socket.write(
-        `HTTP/1.1 101 Switching Protocols\r\n` +
-          Object.entries(proxyRes.headers)
-            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
-            .join('\r\n') +
-          '\r\n\r\n',
-      );
-      if (proxyHead.length) socket.write(proxyHead);
-      proxySocket.pipe(socket);
-      socket.pipe(proxySocket);
-      proxySocket.on('error', () => socket.destroy());
-      socket.on('error', () => proxySocket.destroy());
-      socket.on('close', () => proxySocket.destroy());
-      proxySocket.on('close', () => socket.destroy());
-    });
-
-    proxyReq.on('response', (proxyRes) => {
-      proxyRes.resume();
-      socket.destroy();
-    });
-    proxyReq.on('timeout', () => {
-      proxyReq.destroy();
-      socket.destroy();
-    });
-    proxyReq.on('error', () => socket.destroy());
-    if (head.length) proxyReq.write(head);
-    proxyReq.end();
-  };
-
-  return { handleHttp, handleHttpForSession, handleServiceWorkerRewrite, handleEditorWrite, handleUpgrade };
+  return { handleHttp, handleHttpForSession, handleServiceWorkerRewrite, handleEditorWrite };
 }

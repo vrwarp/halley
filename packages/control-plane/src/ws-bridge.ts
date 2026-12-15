@@ -13,16 +13,17 @@ import {
 } from './control-plane-context.js';
 
 /**
- * Chat WebSocket bridge (browser <-> workspace runner) and the upgrade router (preview HMR goes to
- * the preview proxy). Returns the upgrade handler the HTTP server wires to its 'upgrade' event.
+ * Chat WebSocket bridge (browser <-> workspace runner) and the upgrade router. Returns the upgrade
+ * handler the HTTP server wires to its 'upgrade' event. The preview takes no WebSockets: Astro runs
+ * with `hmr: false` and live reload is driven by the app (`halley:reload`).
  */
 export function register(
   _app: App,
   ctx: ControlPlaneContext,
-  extra: Pick<ControlPlaneExtras, 'previewProxy' | 'resumePendingRevert'>,
+  extra: Pick<ControlPlaneExtras, 'resumePendingRevert'>,
 ) {
   const { config, clock, nowIso, db, auth, driver, browserWsBySession, browserWsUserBySocket } = ctx;
-  const { previewProxy, resumePendingRevert } = extra;
+  const { resumePendingRevert } = extra;
   const MAX_PENDING_WS_MESSAGES = 50;
   const WS_PING_INTERVAL_MS = 20_000;
 
@@ -33,17 +34,19 @@ export function register(
     wss: WebSocketServer,
   ) => {
     const urlPath = (req.url ?? '').split('?')[0] ?? '';
-    const wsProto = req.headers['sec-websocket-protocol'] || '';
-    if (urlPath.startsWith('/p/') || wsProto.includes('vite-hmr')) {
-      void previewProxy.handleUpgrade(req, socket, head);
-      return;
-    }
 
     // Without an 'error' listener a client reset on the raw socket is an uncaught exception
     socket.on('error', (err) => {
       ignore(err, 'chat ws upgrade socket error', { url: req.url }, 'debug');
       socket.destroy();
     });
+
+    // Anything else (a preview page, a site script) is refused before any cookie is looked at
+    if (!/^\/ws\/sessions\/[^/]+$/.test(urlPath)) {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
 
     if (!isAllowedWsOrigin(req, config.publicUrl)) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');

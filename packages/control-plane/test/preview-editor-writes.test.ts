@@ -67,6 +67,7 @@ describe('editor writes through the app', () => {
       original_owner_user_id: null,
       proposal_status: 'none',
       owner_role: 'editor',
+      preview_key: 'k'.repeat(22),
       ...sessionPatch,
     } as unknown as SessionRecord;
     const auth = { getUserFromContext: () => as } as unknown as AuthService;
@@ -164,11 +165,11 @@ describe('editor writes through the app', () => {
   it('the preview’s own write routes are gone; its reads still work', async () => {
     const { app } = setup(owner);
     for (const action of ['patch', 'mutate', 'undo', 'redo', 'upload-image']) {
-      const res = await post(app, `/p/sess_1/site/__editor/${action}`);
+      const res = await post(app, `/p/sess_1~${'k'.repeat(22)}/site/__editor/${action}`);
       expect(res.status, action).toBe(405);
     }
     expect(runnerCalls).toHaveLength(0);
-    const inspect = await post(app, '/p/sess_1/site/__editor/inspect');
+    const inspect = await post(app, `/p/sess_1~${'k'.repeat(22)}/site/__editor/inspect`);
     expect(inspect.status).toBe(200);
     expect(runnerCalls.map((c) => c.url)).toEqual(['/__editor/inspect']);
   });

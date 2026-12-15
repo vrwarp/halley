@@ -28,6 +28,7 @@ import {
   History,
   LayoutGrid,
   LifeBuoy,
+  Link2,
   Loader2,
   Lock,
   MessageSquare,
@@ -39,7 +40,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { elementKey } from '@halley/shared';
+import { elementKey, previewBasePath } from '@halley/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
@@ -802,6 +803,19 @@ export function EditorPage({
     }
   };
 
+  /** New preview link: the old preview address stops working and the preview restarts on the new one. */
+  const handleNewPreviewLink = async () => {
+    let renewed: EditorSessionDto;
+    try {
+      ({ session: renewed } = await api.newPreviewLink(sessionId));
+    } catch (err) {
+      showErrorNotice(`Couldn't make a new preview link: ${errorMessage(err)}`);
+      return;
+    }
+    applyWokenSession(renewed);
+    reconnect();
+  };
+
   const handleRetryBoot = async () => {
     crashLoopHaltedRef.current = false;
     setBootProgress(null);
@@ -1468,7 +1482,7 @@ export function EditorPage({
     'failed_deploy',
   ].includes(effectivePublishState);
   const baseSuffix = session.astroBase === '/' ? '' : session.astroBase.replace(/\/$/, '');
-  const previewSrc = `/p/${session.id}${baseSuffix}${previewStartPageRef.current === '/' ? '/' : previewStartPageRef.current}`;
+  const previewSrc = `${previewBasePath(session.id, session.previewKey ?? '')}${baseSuffix}${previewStartPageRef.current === '/' ? '/' : previewStartPageRef.current}`;
   const spendPct = Math.min(100, (spend.spentTodayUsd / Math.max(0.01, spend.dailyCapUsd + spend.extraGrantedUsd)) * 100);
   const failedPageRequest = Object.values(pageRequestsMap).find(
     (pr) => pr.status === 'failed' || pr.status === 'capped',
@@ -2233,6 +2247,25 @@ export function EditorPage({
                     </button>
                     <div className="my-1.5 h-px bg-stone-100" />
                   </>
+                )}
+                {!isContributorViewer && session.kind !== 'browse' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      void handleNewPreviewLink();
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100"
+                  >
+                    <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-stone-900">New preview link</span>
+                      <span className="mt-0.5 block text-[11px] text-stone-500">
+                        Old preview links stop working; the preview restarts
+                      </span>
+                    </span>
+                  </button>
                 )}
                 <button
                   type="button"

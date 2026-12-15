@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { previewBasePath } from '@halley/shared';
 import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { writeFileAtomic } from './fs-util.js';
 import { errCode, ignore, ignoreCodes, ignoreExpected, orDefault } from './log.js';
@@ -73,9 +74,10 @@ export async function detectAstroSiteUrl(repoRoot: string): Promise<string | nul
   return null;
 }
 
-export function computePreviewBase(sessionId: string, originalBase: string): string {
+/** Astro's base in the preview: `/p/<draftId>~<previewKey>` plus the site's own base. */
+export function computePreviewBase(sessionId: string, previewKey: string, originalBase: string): string {
   const suffix = originalBase === '/' ? '' : originalBase;
-  return `/p/${sessionId}${suffix}`;
+  return `${previewBasePath(sessionId, previewKey)}${suffix}`;
 }
 
 export async function findAstroConfigFile(repoRoot: string): Promise<string> {
@@ -95,6 +97,8 @@ export interface AstroDevManagerOptions {
   repoRoot: string;
   stateDir?: string;
   sessionId: string;
+  /** Key of the preview address (see computePreviewBase); omitted in tests. */
+  previewKey?: string;
   astroPort: number;
   runnerPort: number;
   isReadOnly: () => boolean;
@@ -168,7 +172,7 @@ export class AstroDevManager {
   private async ensureWrapperConfig(): Promise<void> {
     if (this.opts.spawnAstro) return;
     this.originalBase = await detectAstroBase(this.opts.repoRoot);
-    this.previewBase = computePreviewBase(this.opts.sessionId, this.originalBase);
+    this.previewBase = computePreviewBase(this.opts.sessionId, this.opts.previewKey ?? '', this.originalBase);
     const userConfigPath = await findAstroConfigFile(this.opts.repoRoot);
     const devEditEntry = import.meta.resolve('@halley/astro-dev-edit');
 

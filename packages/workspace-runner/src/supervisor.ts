@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WORKSPACE_HOST_PROTOCOL_VERSION, type BootProgressDto, type BootStage } from '@halley/shared';
+import { redactPreviewKeys, WORKSPACE_HOST_PROTOCOL_VERSION, type BootProgressDto, type BootStage } from '@halley/shared';
 import { extractBearerToken, safeEqualToken } from '@halley/shared/auth';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
@@ -212,7 +212,8 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
   }
 
   function appendLog(sessionId: string, chunk: Buffer | string, isErr: boolean): void {
-    const text = chunk.toString();
+    // A runner's and Astro's output can carry the preview address: its key never reaches the logs
+    const text = redactPreviewKeys(chunk.toString());
     const prefix = `[ws:${sessionId.slice(0, 6)}] `;
     const lines = text.split(/\r?\n/);
     let buf = logsBySession.get(sessionId);

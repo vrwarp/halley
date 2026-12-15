@@ -97,6 +97,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
         id: slot.id,
         volumeName: `halley-ws-${slot.id}`,
         rawToken: slot.rawToken,
+        previewKey: slot.previewKey,
         adoptedWarming,
       },
     });
@@ -121,6 +122,8 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
       workingBranch: string;
       baseSha?: string;
       workspaceToken: string;
+      /** Key of the draft's preview address; a runner started with another key is restarted. */
+      previewKey?: string;
       persona?: 'non-technical' | 'developer';
       editorName?: string;
       editorEmail?: string;
@@ -135,6 +138,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
     }
 
     const protectedSet = new Set(body.protectedSessionIds ?? []);
+    const previewKey = body.previewKey ?? '';
 
     // Deduplicate concurrent boots for the same session
     const inflight = bootingSessions.get(sessionId);
@@ -151,7 +155,10 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
 
     // Fast path: already running & healthy (non-warm)
     const existing = activeSessions.get(sessionId);
-    if (existing && !existing.isWarmStandby && existing.proc.exitCode === null) {
+    if (existing && !existing.isWarmStandby && existing.proc.exitCode === null && existing.previewKey !== previewKey) {
+      // A new preview link: Astro's base carries the key, so the runner starts again with the new one
+      await ctx.stopSessionProcess(sessionId);
+    } else if (existing && !existing.isWarmStandby && existing.proc.exitCode === null) {
       if (body.workspaceToken && body.workspaceToken !== existing.workspaceToken) {
         try {
           const tokRes = await runnerFetch(`http://127.0.0.1:${existing.runnerPort}/internal/token`, {
@@ -225,7 +232,9 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
           if (reservedSlot.state === 'warming') {
             await phase('warmSlotBoot', () => reservedSlot.bootPromise);
           }
-          if (reservedSlot.state === 'ready') {
+          if (reservedSlot.state === 'ready' && reservedSlot.previewKey !== previewKey) {
+            logger.warn('supervisor: warm slot preview key differs from the draft; cold booting instead', { sessionId });
+          } else if (reservedSlot.state === 'ready') {
             const managed = activeSessions.get(sessionId);
             if (managed && managed.proc.exitCode === null) {
               await phase('lruEvict', () => ctx.admitSession(sessionId, protectedSet));
@@ -362,6 +371,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
           baseBranch: body.baseBranch,
           baseSha,
           workspaceToken: body.workspaceToken,
+          previewKey,
           persona: body.persona || 'non-technical',
           editorName: body.editorName || 'Editor',
           editorEmail: body.editorEmail || 'editor@example.com',

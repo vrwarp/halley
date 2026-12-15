@@ -8,6 +8,7 @@ import { ignore, logger } from '../log.js';
 import { createLlmProxyHandler, type DeveloperProxyAccess } from '../proxy/llm-proxy.js';
 import { ScreenshotBusyError, type ScreenshotViewport } from '../screenshot-service.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
+import { sessionPreviewBase } from '../proxy/preview-proxy.js';
 
 /**
  * Whether the agent may replace the current title. A title the user typed is theirs: the agent
@@ -159,7 +160,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
       cleanRoute = cleanRoute.slice(baseSuffix.length) || '/';
     }
 
-    const sessionPrefix = `/p/${session.id}`;
+    // Straight to Astro, whose base carries the draft's preview key
+    const sessionPrefix = sessionPreviewBase(session);
     const previewPath = `${sessionPrefix}${baseSuffix}${cleanRoute}`;
     const targetUrl = new URL(previewPath, astroOrigin);
     if (

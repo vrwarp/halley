@@ -102,6 +102,8 @@ export interface ManagedSession {
   astroBase: string;
   baseSha: string;
   workspaceToken: string;
+  /** Key of the preview address the runner's Astro base carries (`/p/<id>~<key>/`). */
+  previewKey: string;
   lastActiveAt: number;
   isWarmStandby: boolean;
   /** True once runner `/health` reported `astroReady` (middleware no longer returns 503). */
@@ -128,6 +130,8 @@ export const MAX_CRASH_RECORDS = 50;
 export interface WarmSlot {
   id: string;
   rawToken: string;
+  /** Minted when the slot starts; the draft that claims the slot adopts it. */
+  previewKey: string;
   state: 'warming' | 'ready' | 'failed';
   runnerPort: number;
   astroPort: number;

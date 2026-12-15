@@ -21,7 +21,8 @@ import type {
   UserRole,
   WorkspaceSide,
 } from '@halley/shared';
-import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
+import { isPreviewKey } from '@halley/shared';
+import { deriveWorkspaceToken, generatePreviewKey, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
 import { IMPROVEMENTS_SCHEMA_SQL } from './improvements/schema.js';
@@ -88,6 +89,8 @@ export interface SessionRecord {
   runner_url: string | null;
   astro_url: string | null;
   workspace_token_hash: string;
+  /** The preview's key: the draft's preview lives at `/p/<id>~<preview_key>/` (see preview-key.ts). */
+  preview_key: string;
   astro_base: string;
   changed_files_count: number;
   changed_files_json: string | null;
@@ -880,6 +883,18 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 17,
+    name: 'preview keys: each draft keeps the key of its preview address',
+    up: (d) => {
+      if (!d.tableColumns('editor_sessions').has('preview_key')) {
+        d.db.exec("ALTER TABLE editor_sessions ADD COLUMN preview_key TEXT NOT NULL DEFAULT ''");
+      }
+      const missing = d.db.prepare("SELECT id FROM editor_sessions WHERE preview_key = ''").all() as Array<{ id: string }>;
+      const set = d.db.prepare('UPDATE editor_sessions SET preview_key = ? WHERE id = ?');
+      for (const row of missing) set.run(generatePreviewKey(), row.id);
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
@@ -896,14 +911,17 @@ export class ControlPlaneDb {
 
   private readonly clock: Clock;
   private readonly randomUUID: () => string;
+  /** Mints preview keys (injectable so tests built from fakes stay deterministic). */
+  private readonly newPreviewKey: () => string;
 
   constructor(
     dbPath: string,
     private config: HalleyConfig,
-    deps: { clock?: Clock; randomUUID?: () => string } = {},
+    deps: { clock?: Clock; randomUUID?: () => string; newPreviewKey?: () => string } = {},
   ) {
     this.clock = deps.clock ?? realClock;
     this.randomUUID = deps.randomUUID ?? (() => crypto.randomUUID());
+    this.newPreviewKey = deps.newPreviewKey ?? generatePreviewKey;
     this.path = dbPath;
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
@@ -1476,6 +1494,8 @@ export class ControlPlaneDb {
     workspaceTokenHash: string;
     /** Workspaces host the draft starts on (default `normal`). */
     side?: WorkspaceSide;
+    /** Key of the preview address (a claimed warm workspace's own key); a new one by default. */
+    previewKey?: string;
   }): SessionRecord {
     const now = this.nowIso();
     this.tokenMisses.clear();
@@ -1485,8 +1505,9 @@ export class ControlPlaneDb {
         `INSERT INTO editor_sessions (
            id, title, slug, kind, parent_session_id, reverts_sha, revert_reason,
            owner_user_id, repo, base_branch, working_branch, base_sha,
-           status, publish_state, volume_name, workspace_token_hash, has_messages, last_active_at, created_at, side
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?, ?, ?)`,
+           status, publish_state, volume_name, workspace_token_hash, has_messages, last_active_at, created_at, side,
+           preview_key
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -1507,8 +1528,16 @@ export class ControlPlaneDb {
         now,
         now,
         normalizeSide(input.side),
+        isPreviewKey(input.previewKey) ? input.previewKey : this.newPreviewKey(),
       );
     return this.getSession(input.id)!;
+  }
+
+  /** Gives the draft a new preview key (its old preview address stops working) and returns it. */
+  rotatePreviewKey(id: string): string {
+    const key = this.newPreviewKey();
+    this.updateSession(id, { preview_key: key });
+    return key;
   }
 
   getSession(id: string): SessionRecord | null {
@@ -2180,6 +2209,7 @@ export class ControlPlaneDb {
       archivedAt: row.archived_at ?? null,
       volumeExpired: Boolean(row.volume_expired_at),
       astroBase: row.astro_base,
+      previewKey: row.preview_key,
       changedFilesCount: row.changed_files_count,
       activeModelLabel: row.active_model_label ?? null,
       titleSource: row.title_source ?? 'auto',

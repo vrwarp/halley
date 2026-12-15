@@ -55,6 +55,7 @@ export async function createSessionForUser(
       volumeName,
       workspaceTokenHash: hashWorkspaceToken(rawToken),
       side,
+      previewKey: warm?.previewKey,
     });
   } catch (err) {
     if (warm) {

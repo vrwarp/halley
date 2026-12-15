@@ -7,6 +7,7 @@ import type { ControlPlaneDb } from './db.js';
 import type { WorkspaceDriver } from './drivers/workspace-driver.js';
 import { ignore, logger } from './log.js';
 import type { ScreenshotService, ScreenshotViewport } from './screenshot-service.js';
+import { sessionPreviewBase } from './proxy/preview-proxy.js';
 
 /**
  * Durable "before vs after" screenshots of a publication.
@@ -136,7 +137,7 @@ export class PublishSnapshotService {
         ? meta.targetRoutes.slice(0, 4)
         : [...new Set([...cards.map((c) => c.route || '/'), ...(cards.length === 0 ? ['/'] : [])])].slice(0, 4);
     const baseSuffix = ep.astroBase === '/' ? '' : ep.astroBase.replace(/\/$/, '');
-    const previewBase = meta.previewBase || `/p/${session.id}${baseSuffix}`;
+    const previewBase = meta.previewBase || `${sessionPreviewBase(session)}${baseSuffix}`;
     const draftBaseUrl = `${ep.astroUrl.replace(/\/$/, '')}${previewBase}`;
     const liveBaseUrl = resolveLiveSiteUrl(this.deps.config, meta.liveSiteUrl);
     const baseSha = meta.baseSha ?? session.base_sha ?? null;

@@ -6,6 +6,7 @@ import type {
   PreviewMode,
   PreviewRect,
 } from '@halley/shared';
+import { previewBasePath } from '@halley/shared';
 import { useEffect, useRef, useState } from 'react';
 import { planPreviewRequest, runPreviewRequest } from '../lib/preview-requests.js';
 import { reportIgnored, useStableCallback } from '../lib/retry.js';
@@ -64,7 +65,7 @@ function replaceFrameLocation(frame: HTMLIFrameElement, url: string): void {
 function previewPath(session: EditorSessionDto, route: string): string {
   const baseSuffix = session.astroBase === '/' ? '' : session.astroBase.replace(/\/$/, '');
   const clean = route.startsWith('/') ? route : `/${route}`;
-  return `/p/${session.id}${baseSuffix}${clean}`;
+  return `${previewBasePath(session.id, session.previewKey ?? '')}${baseSuffix}${clean}`;
 }
 
 function measureSafeAreaBottom(): number {
@@ -226,11 +227,11 @@ export function usePreviewBridge({
         return;
       }
       if (frameExternalRef.current) return;
-      void probeSilentPage(session.id, previewPath(session, frameRouteRef.current));
+      void probeSilentPage(previewBasePath(session.id, session.previewKey ?? ''), previewPath(session, frameRouteRef.current));
     }, LOAD_REPORT_GRACE_MS);
   };
 
-  const probeSilentPage = async (sid: string, url: string) => {
+  const probeSilentPage = async (previewBase: string, url: string) => {
     let html = '';
     try {
       const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'text/html' } });
@@ -250,7 +251,7 @@ export function usePreviewBridge({
         if (recoveryAttemptsRef.current >= 20) return;
         recoveryAttemptsRef.current += 1;
         try {
-          const res = await fetch(`/p/${encodeURIComponent(sid)}/__editor/health`, {
+          const res = await fetch(`${previewBase}/__editor/health`, {
             cache: 'no-store',
             headers: { Accept: 'application/json' },
           });

@@ -16,7 +16,6 @@ import type { GitHubService } from './github/client.js';
 import type { EmailService } from './email/service.js';
 import type { ImprovementsService } from './improvements/service.js';
 import type { GoogleResourceService } from './google-resources.js';
-import type { createPreviewProxy } from './proxy/preview-proxy.js';
 import type { ModelCatalogService, RuntimeModelConfigStore } from './proxy/model-catalog.js';
 import type { OptimizeService } from './routes/optimize.js';
 import type { PublishService } from './routes/publish.js';
@@ -126,6 +125,5 @@ export interface ControlPlaneContext {
 
 /** Values one route module produces for another (wired explicitly by the composition root). */
 export interface ControlPlaneExtras {
-  previewProxy: ReturnType<typeof createPreviewProxy>;
   resumePendingRevert: (sessionId: string) => Promise<string | null>;
 }

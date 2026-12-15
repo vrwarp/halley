@@ -109,7 +109,7 @@ describe('control-plane auth, allowlist, spend caps & session permissions', () =
         body: JSON.stringify({ title: 'Update Easter Times' }),
       });
       expect(createRes.status).toBe(201);
-      const { session } = (await createRes.json()) as { session: { id: string } };
+      const { session } = (await createRes.json()) as { session: { id: string; previewKey: string } };
       const wsToken = tokens.get(session.id)!;
       expect(wsToken).toBeTruthy();
 
@@ -148,7 +148,7 @@ describe('control-plane auth, allowlist, spend caps & session permissions', () =
       expect(jpegBytes[0]).toBe(0xff);
       expect(jpegBytes[1]).toBe(0xd8);
       expect(capturedUrls).toEqual([
-        `http://127.0.0.1:49998/p/${session.id}/thecrossing.website/im-new`,
+        `http://127.0.0.1:49998/p/${session.id}~${session.previewKey}/thecrossing.website/im-new`,
       ]);
 
       // Teammate signs in

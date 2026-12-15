@@ -4,6 +4,7 @@ import { ignore, orDefault } from '../log.js';
 import { ScreenshotBusyError, type ScreenshotViewport } from '../screenshot-service.js';
 import { externalizeDataUrls, ScreenshotStore } from '../screenshot-store.js';
 import { type App, type ControlPlaneContext, type Env } from '../control-plane-context.js';
+import { sessionPreviewBase } from '../proxy/preview-proxy.js';
 
 /** Registers the review routes (visual review, per-route screenshots served by id, upstream status). */
 export function register(app: App, ctx: ControlPlaneContext) {
@@ -172,7 +173,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (includeScreenshots && res.ok && data.astroReady !== false && ep.astroUrl) {
       driver.deferSpeculativeBuilds?.(15_000);
       const baseSuffix = ep.astroBase === '/' ? '' : ep.astroBase.replace(/\/$/, '');
-      const previewBase = data.previewBase || `/p/${s.id}${baseSuffix}`;
+      const previewBase = data.previewBase || `${sessionPreviewBase(s)}${baseSuffix}`;
       const draftBaseUrl = `${ep.astroUrl.replace(/\/$/, '')}${previewBase}`;
       const liveBaseUrl = resolveLiveSiteUrl(config, data.liveSiteUrl);
       data.pages = await screenshotService
@@ -224,7 +225,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
     driver.deferSpeculativeBuilds?.(15_000);
     const baseSuffix = ep.astroBase === '/' ? '' : ep.astroBase.replace(/\/$/, '');
-    const previewBase = data.previewBase || `/p/${s.id}${baseSuffix}`;
+    const previewBase = data.previewBase || `${sessionPreviewBase(s)}${baseSuffix}`;
     const draftBaseUrl = `${ep.astroUrl.replace(/\/$/, '')}${previewBase}`;
     const liveBaseUrl = resolveLiveSiteUrl(config, data.liveSiteUrl);
 

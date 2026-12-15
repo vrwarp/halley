@@ -393,8 +393,10 @@ async function main() {
       body: JSON.stringify({ title: '2-Container Smoke Session' }),
     });
     if (!createRes.ok) throw new Error(`Create session failed: ${createRes.status}`);
-    const { session } = (await createRes.json()) as { session: { id: string } };
+    const { session } = (await createRes.json()) as { session: { id: string; previewKey: string } };
     const sessionId = session.id;
+    // The preview lives at /p/<draft>~<key>/ and is read by its key alone
+    const previewSeg = `${sessionId}~${session.previewKey}`;
 
     console.log(`[docker-smoke] 7. Waiting for session ${sessionId.slice(0, 8)} Astro preview…`);
     let previewHtml = '';
@@ -406,8 +408,8 @@ async function main() {
         throw new Error(`Session entered error state: ${sData.session.publishError}`);
       }
       if (sData.session.status === 'running' && sData.session.astroReady !== false) {
-        const prevRes = await fetch(`${cpUrl}/p/${sessionId}/docker-site/`, {
-          headers: { Cookie: cookie },
+        const prevRes = await fetch(`${cpUrl}/p/${previewSeg}/docker-site/`, {
+          headers: {},
         });
         const text = await prevRes.text();
         if (prevRes.status === 200 && text.includes('Docker Workspace Alive')) {
@@ -429,7 +431,7 @@ async function main() {
     console.log('[docker-smoke] 8. Verified live preview HTML + real /@vite/client + single-writer /__editor/inspect!');
 
     const viteClientRes = await fetch(`${cpUrl}/@vite/client`, {
-      headers: { Cookie: cookie, Referer: `${cpUrl}/p/${sessionId}/docker-site/` },
+      headers: { Cookie: cookie, Referer: `${cpUrl}/p/${previewSeg}/docker-site/` },
     });
     const viteClientCt = viteClientRes.headers.get('content-type') || '';
     const viteClientText = await viteClientRes.text();
@@ -437,7 +439,7 @@ async function main() {
       throw new Error(`Expected real /@vite/client JS, got status=${viteClientRes.status} ct=${viteClientCt}`);
     }
 
-    const inspectRes = await fetch(`${cpUrl}/p/${sessionId}/docker-site/__editor/inspect`, {
+    const inspectRes = await fetch(`${cpUrl}/p/${previewSeg}/docker-site/__editor/inspect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ file: 'src/pages/index.astro', loc: '7:7' }),

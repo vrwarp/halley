@@ -667,6 +667,8 @@ export interface EditorSessionDto {
   archivedAt: string | null;
   volumeExpired: boolean;
   astroBase: string;
+  /** Key of the draft's preview address `/p/<id>~<previewKey>/` (see preview-key.ts). */
+  previewKey?: string;
   changedFilesCount: number;
   activeModelLabel?: string | null;
   /** Who last set the title: `auto` (generated), `user` (renamed by a person) or `agent`. */

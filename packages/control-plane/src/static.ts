@@ -2,14 +2,18 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { ignore } from './log.js';
-import { createPreviewProxy } from './proxy/preview-proxy.js';
+import { createPreviewProxy, previewHeadersMiddleware } from './proxy/preview-proxy.js';
 import { type App, type ControlPlaneContext } from './control-plane-context.js';
 
 /** Registers the preview proxy, the cookie-free preview fallback and the built web UI (registered last). */
 export function register(app: App, ctx: ControlPlaneContext) {
   const { config, db, auth, driver } = ctx;
-  // Preview Proxy (/p/:sessionId/* + Service Worker /__halley_p/:sessionId/* + cookie-free Referer fallback)
-  const previewProxy = createPreviewProxy(auth, db, driver, config.publicUrl);
+  // Preview Proxy (/p/<draft>~<key>/* + Service Worker /__halley_p/<draft>~<key>/* + Referer fallback).
+  // Everything under /p/ authenticates by the key in its address alone, answers CORS preflight and
+  // carries Access-Control-Allow-Origin: * and Referrer-Policy: same-origin.
+  const previewProxy = createPreviewProxy(auth, db, driver);
+  app.use('/p/*', previewHeadersMiddleware);
+  app.use('/p', previewHeadersMiddleware);
   app.all('/p/:sessionId/*', previewProxy.handleHttp);
   app.all('/p/:sessionId', previewProxy.handleHttp);
   app.all('/__halley_p/:sessionId/*', previewProxy.handleServiceWorkerRewrite);
@@ -28,11 +32,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
     ) {
       return next();
     }
+    // A root-relative request from a preview page (a stylesheet's url(), an escaped module): its
+    // Referer carries `<draft>~<key>`, and the key is checked like any /p/ request. A Referer
+    // without a key (an old keyless address) is not routed to any draft.
     const ref = c.req.header('referer') || '';
     const refMatch = ref.match(/\/(?:p|__halley_p)\/([^/?#]+)/);
-    const targetSessionId = refMatch?.[1] ? decodeURIComponent(refMatch[1]) : '';
-    if (targetSessionId) {
-      return previewProxy.handleHttpForSession(c, targetSessionId);
+    const previewSegment = refMatch?.[1] ?? '';
+    if (previewSegment && /~|%7e/i.test(previewSegment)) {
+      return previewProxy.handleHttpForSession(c, previewSegment);
     }
     const isEscapedDevModule =
       p.startsWith('/@vite/') ||

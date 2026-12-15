@@ -178,6 +178,9 @@ export const api = {
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/wake`, { method: 'POST' }),
   restartSession: (id: string) =>
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/restart`, { method: 'POST' }),
+  /** New preview link: a new preview key for the draft (the old address stops working); restarts it. */
+  newPreviewLink: (id: string) =>
+    apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/preview-link`, { method: 'POST' }),
   duplicateSession: (id: string, opts?: { title?: string }) =>
     apiFetch<{ session: EditorSessionDto }>(`/api/sessions/${id}/duplicate`, {
       method: 'POST',

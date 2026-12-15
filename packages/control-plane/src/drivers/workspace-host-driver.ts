@@ -967,6 +967,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
               workingBranch: currentRow.working_branch,
               baseSha: currentRow.base_sha,
               workspaceToken,
+              previewKey: currentRow.preview_key,
               persona,
               editorName: currentRow.owner_name || 'Editor',
               editorEmail: currentRow.owner_email || 'editor@example.com',

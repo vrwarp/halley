@@ -368,6 +368,35 @@ async function walkFiles(dir: string, extFilter?: Set<string>): Promise<string[]
   return out;
 }
 
+/** A draft's private preview address (`/p/<draft id>~<key>`), e.g. copied from `import.meta.env.BASE_URL`. */
+const PREVIEW_ADDRESS_GREP = '/p/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}~';
+
+/**
+ * Files that would be published with a preview address in them: it only works inside Halley and
+ * carries the draft's preview key. Searches what git would commit (tracked and new, not ignored).
+ */
+export async function findPreviewAddresses(repoRoot: string): Promise<string[]> {
+  const runner = getProcessRunner();
+  const opts = { cwd: repoRoot, timeoutMs: 60_000, maxBuffer: 4 * 1024 * 1024 };
+  const pathspec = ['--', '.', ':(exclude)node_modules', ':(exclude)**/node_modules/**'];
+  let r = await runner.exec('git', ['grep', '-I', '-l', '--untracked', '-E', PREVIEW_ADDRESS_GREP, ...pathspec], opts);
+  if (r.code === 128) {
+    // Not a git repository (a bare folder in tests): search the folder itself, honouring .gitignore
+    r = await runner.exec('git', ['grep', '--no-index', '--exclude-standard', '-I', '-l', '-E', PREVIEW_ADDRESS_GREP, '--', '.'], opts);
+  }
+  if (r.timedOut || r.signal) return ['Could not search the files for Halley preview addresses (the search was stopped)'];
+  if (r.code === 1) return []; // git grep: no match
+  if (r.code !== 0) return [`Could not search the files for Halley preview addresses: ${r.stderr.trim() || `exit ${r.code}`}`];
+  return r.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map(
+      (file) =>
+        `${file}: contains a Halley preview address (/p/…~…). It only works inside Halley and would break on the live site — use a normal link to the page instead`,
+    );
+}
+
 export async function runAstroHygieneGuard(
   repoRoot: string,
   originalBase: string,
@@ -430,6 +459,8 @@ export async function runAstroHygieneGuard(
       }
     }
   }
+
+  issues.push(...(await findPreviewAddresses(repoRoot)));
 
   return {
     name: 'Astro hygiene & assets',

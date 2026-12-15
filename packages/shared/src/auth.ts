@@ -83,3 +83,8 @@ export function extractBearerToken(authHeader?: string | null): string {
   }
   return '';
 }
+
+/** A new preview key: 16 random bytes, 22 URL-safe characters (see `preview-key.ts`). */
+export function generatePreviewKey(): string {
+  return crypto.randomBytes(16).toString('base64url');
+}

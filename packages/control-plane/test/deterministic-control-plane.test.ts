@@ -167,7 +167,9 @@ async function runScenario(tmpRoot: string) {
   // Guard only (calls through): proves no control-plane code path falls back to the global fetch
   const globalFetchSpy = vi.spyOn(globalThis, 'fetch');
 
-  const db = new ControlPlaneDb(path.join(dataDir, 'cp.sqlite'), cfg, { clock, randomUUID });
+  let previewKeys = 0;
+  const newPreviewKey = () => `previewkey${String(++previewKeys).padStart(12, '0')}`;
+  const db = new ControlPlaneDb(path.join(dataDir, 'cp.sqlite'), cfg, { clock, randomUUID, newPreviewKey });
   // publish_runs rows are deleted once a publish completes: record every run id as it is written
   const runIds: string[] = [];
   const upsertPublishRun = db.upsertPublishRun.bind(db);
