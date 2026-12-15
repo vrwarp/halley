@@ -15,6 +15,7 @@ import {
   HELP_CONFIDENCE_WORDS,
   HELP_GOALS,
   isHelpGoalId,
+  replayCheckLine,
   type HelpCaseDetail,
   type HelpDeveloperCase,
   type HelpJoyCard,
@@ -356,6 +357,9 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
           {row('Since last good', b.sinceLastGood ?? 'Not known')}
           {row('Completeness', dev.completeness.line)}
         </dl>
+        <p className="mt-3 text-xs" style={{ color: C.soft }} data-testid="help-dev-repro">
+          Reproduce it: <code>pnpm repro --case {detail.code}</code> (typed text becomes placeholders; nothing personal is in it).
+        </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button testId="help-copy-for-agent" onClick={() => void copy(dev.forCodingAgent).then(() => setNotice('Copied. Paste it to your coding agent.'))}>
             Copy everything for my coding agent
@@ -379,6 +383,9 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
                 <p className="font-medium">The "fixed" message:</p>
                 <p className="mt-1">{fixed.text} {fixed.thanks}</p>
+                <p data-testid="help-dev-replay-check" className="mt-2 font-medium" style={{ color: dev.issue.replayCheck?.state === 'fails' ? '#B42318' : C.ink }}>
+                  {replayCheckLine(dev.issue.replayCheck ?? null, detail.code)}
+                </p>
                 {fixed.approvedAt ? (
                   <p className="mt-1 text-xs" style={{ color: C.soft }}>Approved by {fixed.approvedBy}; it went out.</p>
                 ) : (

@@ -155,6 +155,8 @@ export const HelpRecorderStatusSchema = z
     dropped: z.number().int().min(0),
     overhead: z.number().min(0),
     frozenCases: z.number().int().min(0),
+    /** Replay's medium layers on the device (slice 6): shed first under pressure, A then B. */
+    medium: z.object({ a: z.enum(['on', 'shed']), b: z.enum(['on', 'shed']) }).strict().optional(),
   })
   .strict();
 export type HelpRecorderStatus = z.infer<typeof HelpRecorderStatusSchema>;

@@ -5,6 +5,7 @@ import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
 import { useHelp, useHelpPlace } from './help/HelpProvider.js';
+import { openReplayNext } from './help/replay/ReplayView.js';
 import { HelpAdminPage, HelpCasePage, MyHelpPage } from './help/pages/HelpPages.js';
 import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, myHelpUrl, parseAppRoute } from './lib/app-route.js';
 import { getRecorder } from './help/instance.js';
@@ -138,6 +139,10 @@ export function App() {
   useEffect(() => {
     help.setNavigator({
       openMyHelp: () => getAppHistory().navigate(myHelpUrl(), { fromRoot: true }),
+      openCase: (idOrCode) => {
+        openReplayNext(idOrCode);
+        getAppHistory().navigate(myHelpUrl(idOrCode), { fromRoot: true });
+      },
       openDashboard: () => getAppHistory().navigate(dashboardUrl()),
       openDraft: (id) => getAppHistory().navigate(editorUrl(id), { fromRoot: true }),
     });

@@ -7,6 +7,7 @@
 import { normalizeStack, type FrozenCase, type HelpEventInput } from '@halley/shared';
 import { getRecorder, setRecorder } from './instance.js';
 import { FlightRecorder, type FlightRecorderOptions } from './recorder.js';
+import { installReplayCapture } from './replay/capture.js';
 
 let installed = false;
 
@@ -27,6 +28,8 @@ export function installHelpRecorder(opts: FlightRecorderOptions = {}): FlightRec
     recordError(e.reason, 'unhandled_rejection');
   });
   patchConsoleError(recorder);
+  // Replay's medium layers (B rebuilt screens, A masked frames), shed first under pressure
+  installReplayCapture(recorder);
   watchFreezes(recorder);
   watchTaps(recorder);
   watchNetwork(recorder);

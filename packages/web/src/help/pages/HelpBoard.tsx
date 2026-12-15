@@ -316,6 +316,11 @@ export function IssueHealthBoard() {
             Help uses {mb(board.usage.bytes)} of {mb(board.usage.capBytes)} ({board.usage.cases} cases, logs {mb(board.usage.logsBytes)}, replays {mb(board.usage.replaysBytes)}).
           </p>
         )}
+        {board && board.replayShedding !== 'none' && (
+          <p data-testid="help-replay-shedding" className="mt-1" style={{ color: '#7A4B00' }}>
+            {board.replayShedding === 'a' ? 'New replays keep the steps and rebuilt screens, not the masked recording, until there is room again.' : 'New replays keep only the steps and the logs until there is room again.'}
+          </p>
+        )}
         {ret && (
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             {field('deviceMinutes', 'Device: minutes kept')}
@@ -326,6 +331,7 @@ export function IssueHealthBoard() {
             {field('caseDays', 'Cases: days')}
             {field('caseDaysAfterClose', 'Cases: days after the issue closes')}
             {field('replayDays', 'Replays: days')}
+            {field('replayCaseMb', 'One replay: MB at most')}
             {field('helpCapMb', 'Help cap: MB (oldest replays go first)')}
           </div>
         )}

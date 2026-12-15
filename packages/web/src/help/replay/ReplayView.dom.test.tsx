@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+/**
+ * The replay in Halley: the scrubber over the step strip, the storyboard with a ring and the failure,
+ * replay B rebuilt from state, replay A masked until "Show words", the server's lines joined to the
+ * step, the note that the site preview can't be recorded, and why a layer is missing.
+ */
+import { HELP_EVENT_SCHEMA_VERSION, buildHelpReplay, maskReplay, parseHelpEvent, type HelpEvent } from '@halley/shared';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ReplayView, Storyboard } from './ReplayView.js';
+
+afterEach(cleanup);
+
+const T = Date.parse('2026-12-15T10:00:00Z');
+let seq = 0;
+const ev = (e: Record<string, unknown>) => parseHelpEvent({ v: HELP_EVENT_SCHEMA_VERSION, seq: seq++, ...e }) as HelpEvent;
+
+function replay() {
+  return buildHelpReplay({
+    code: 'HLP-7K2Q-M4XA',
+    events: [
+      ev({ t: T, kind: 'screen', screen: 'editor', route: '/?session=:x' }),
+      ev({ t: T + 50, kind: 'state', screen: 'editor', route: '/?session=:x', draft: { status: 'running', preview: 'ready', publish: 'idle' }, controls: [{ label: 'editor.publish', disabled: true }], turns: 1, inside: { title: 'Harvest Supper', turns: [{ who: 'person', text: 'Add Cornelius please' }] } }),
+      ev({ t: T + 60, kind: 'dom', cause: 'screen', vw: 1000, vh: 600, scrollY: 0, nodes: [{ p: -1, tag: 'body', x: 0, y: 0, w: 1000, h: 600 }, { p: 0, tag: 'h1', x: 10, y: 10, w: 300, h: 30, text: 14, ti: 0 }, { p: 0, tag: 'button', x: 10, y: 50, w: 90, h: 30, label: 'editor.publish', role: 'button' }, { p: 0, tag: 'iframe', x: 400, y: 0, w: 600, h: 600, frame: 'preview' }], inside: { texts: ['Harvest Supper'] } }),
+      ev({ t: T + 1000, kind: 'tap', role: 'button', label: 'editor.publish' }),
+      ev({ t: T + 1010, kind: 'request', requestId: 'b-aa-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502, ms: 30, clockOffsetMs: 2000 }),
+    ],
+    server: [{ ts: new Date(T + 3000).toISOString(), component: 'control-plane', level: 'error', code: 'PUBLISH_FAILED', requestId: 'b-aa-1', status: 502, msg: 'failed for Cornelius' }],
+  });
+}
+
+describe('ReplayView', () => {
+  it('starts at the failure, with the server’s line joined to it and the rebuilt screen', () => {
+    render(<ReplayView replay={replay()} />);
+    expect(screen.getByTestId('replay-current').textContent).toContain('It failed (502).');
+    const server = screen.getByTestId('replay-server');
+    expect(server.textContent).toContain('PUBLISH_FAILED');
+    expect(server.querySelector('[data-joined="true"]')).not.toBeNull();
+    expect(screen.getByTestId('replay-state').textContent).toContain('Harvest Supper');
+    expect(screen.getByTestId('replay-state').textContent).toContain('Publish (greyed out)');
+    expect(screen.getByTestId('replay-preview-note').textContent).toContain("can't be recorded");
+    expect(screen.getByTestId('replay-layers').textContent).toContain('Rebuilt screens ✓ (1)');
+  });
+
+  it('masks the recording until Show words; the scrubber steps through', () => {
+    render(<ReplayView replay={replay()} />);
+    expect(screen.getByTestId('replay-frame').textContent).not.toContain('Harvest Supper');
+    fireEvent.click(screen.getByTestId('replay-show-words'));
+    expect(screen.getByTestId('replay-frame').textContent).toContain('Harvest Supper');
+    fireEvent.change(screen.getByTestId('replay-scrubber'), { target: { value: '0' } });
+    expect(screen.getByTestId('replay-current').textContent).toContain('Opened the editor.');
+    fireEvent.click(screen.getByTestId('replay-next'));
+    expect(screen.getByTestId('replay-current').textContent).toContain('Tapped Publish.');
+    expect(screen.getByTestId('replay-ring')).toBeTruthy();
+  });
+
+  it('a masked replay has no words anywhere and no Show words', () => {
+    const { container } = render(<ReplayView replay={maskReplay(replay())} />);
+    expect(container.textContent).not.toMatch(/Harvest|Cornelius/);
+    expect(screen.queryByTestId('replay-show-words')).toBeNull();
+  });
+
+  it('says why a layer is missing', () => {
+    const r = buildHelpReplay({ code: 'HLP-7K2Q-M4XA', events: [ev({ t: T, kind: 'screen', screen: 'editor', route: '/' })], layers: { a: { state: 'shed', why: "Halley's server was out of room, so only the steps and the logs were kept." } } });
+    render(<ReplayView replay={r} />);
+    expect(screen.getAllByTestId('replay-note').map((n) => n.textContent)).toContain("Halley's server was out of room, so only the steps and the logs were kept.");
+    expect(screen.getByTestId('replay-layers').textContent).toContain('Masked recording: not kept');
+  });
+
+  it('the storyboard puts a big arrow at the failure', () => {
+    render(<Storyboard replay={replay()} words bigArrow />);
+    const failing = screen.getAllByTestId('replay-panel').filter((p) => p.getAttribute('data-failure') === 'true');
+    expect(failing).toHaveLength(1);
+    expect(screen.getByTestId('replay-failure-arrow')).toBeTruthy();
+    expect(screen.getByText(/It went wrong here/)).toBeTruthy();
+  });
+});

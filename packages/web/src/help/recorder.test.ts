@@ -250,3 +250,50 @@ describe('FlightRecorder', () => {
     expect(r.nextMessageId()).toMatch(/^m-[a-z0-9]{6}-1$/);
   });
 });
+
+describe('FlightRecorder: replay’s medium layers (slice 6)', () => {
+  const state = (n: number) => ({ kind: 'state' as const, screen: 'editor', route: '/?session=:x', controls: [{ label: `c-${n}` }], inside: { title: 'x'.repeat(200) } });
+  const frame = () => ({ kind: 'dom' as const, cause: 'change' as const, vw: 100, vh: 100, scrollY: 0, nodes: Array.from({ length: 50 }, (_, i) => ({ p: -1, tag: 'div', x: i, y: i, w: 10, h: 10, text: 5 })) });
+
+  it('keeps the medium layers within their share, dropping masked frames before states, never the core events', async () => {
+    const { r } = setup({ limits: { maxBytes: 60_000, mediumShare: 0.5 } });
+    await r.start();
+    r.record({ kind: 'tap', role: 'button', label: 'editor.publish' });
+    for (let i = 0; i < 5; i++) r.record(state(i));
+    for (let i = 0; i < 20; i++) r.record(frame());
+    const events = r.snapshot().events;
+    const bytes = (k: string) => events.filter((e) => e.kind === k).reduce((n, e) => n + JSON.stringify(e).length, 0);
+    expect(bytes('dom') + bytes('state')).toBeLessThanOrEqual(30_000);
+    expect(events.filter((e) => e.kind === 'state')).toHaveLength(5);
+    expect(events.some((e) => e.kind === 'tap')).toBe(true);
+  });
+
+  it('sheds the masked recording first, then the rebuilt screens, under pressure; the step strip goes on', async () => {
+    const { r } = setup();
+    await r.start();
+    expect(r.mediumAllowed('a')).toBe(true);
+    r.checkMediumPressure(0.8);
+    expect(r.status().medium).toEqual({ a: 'shed', b: 'on' });
+    expect(r.record(frame())).toBe(false);
+    expect(r.record(state(1))).toBe(true);
+    r.checkMediumPressure(0.9);
+    expect(r.status().medium).toEqual({ a: 'shed', b: 'shed' });
+    expect(r.record(state(2))).toBe(false);
+    expect(r.record({ kind: 'tap', role: 'button' })).toBe(true);
+    const reasons = r.snapshot().events.filter((e) => e.kind === 'recorder').map((e) => (e as { reason: string }).reason);
+    expect(reasons).toEqual(expect.arrayContaining(['medium_shed_a', 'medium_shed_b']));
+  });
+
+  it('a frozen case keeps its steps first and the medium layers within their own budget', async () => {
+    const { r } = setup({ limits: { maxCaseMediumBytes: 4_000 } });
+    await r.start();
+    for (let i = 0; i < 10; i++) r.record(frame());
+    r.record(state(1));
+    r.record({ kind: 'tap', role: 'button', label: 'editor.publish' });
+    const c = r.freezeCase({ kind: 'http_5xx', route: '/api/x', status: 502 })!;
+    const medium = c.events.filter((e) => e.kind === 'dom' || e.kind === 'state');
+    expect(medium.reduce((n, e) => n + JSON.stringify(e).length, 0)).toBeLessThanOrEqual(4_000);
+    expect(c.events.some((e) => e.kind === 'tap')).toBe(true);
+    expect(medium.some((e) => e.kind === 'state')).toBe(true);
+  });
+});

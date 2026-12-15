@@ -53,6 +53,7 @@ import { useChatSocket } from '../hooks/useChatSocket.js';
 import { usePreviewBridge } from '../hooks/usePreviewBridge.js';
 import { useSessionMeta } from '../hooks/useSessionMeta.js';
 import { useTranscript } from '../hooks/useTranscript.js';
+import { setReplayState } from '../help/replay/capture.js';
 import { flyToChip } from '../components/attachFlight.js';
 import { ArchiveChangesView } from '../components/ArchiveChangesView.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
@@ -615,6 +616,31 @@ export function EditorPage({
   });
 
   const isBrowseOnly = session?.kind === 'browse';
+
+  // Halley Help replay B: the draft's state as the person sees it (words stay inside the church)
+  const replayTurns = useMemo(
+    () =>
+      entries
+        .filter((e) => (e.role === 'user' || e.role === 'assistant') && !e.isIntermediate && e.text)
+        .slice(-6)
+        .map((e) => ({ who: e.role === 'user' ? ('person' as const) : ('assistant' as const), text: e.text.slice(0, 1000) })),
+    [entries],
+  );
+  useEffect(() => {
+    setReplayState({
+      draft: {
+        status: session?.status ?? null,
+        preview: !session ? 'unknown' : session.status !== 'running' ? 'stopped' : astroReady || session.astroReady ? 'ready' : 'starting',
+        changes: changedCount ?? undefined,
+        publish: publishProgress?.state ?? null,
+        busy: live.busy,
+        mode,
+      },
+      title: session?.title ?? null,
+      turns: replayTurns,
+    });
+  }, [session?.status, session?.astroReady, session?.title, astroReady, changedCount, publishProgress?.state, live.busy, mode, replayTurns, session]);
+  useEffect(() => () => setReplayState({ draft: null, title: null, turns: null }), []);
 
   // Halley Help (Get help from the draft's menus)
   const help = useHelp();

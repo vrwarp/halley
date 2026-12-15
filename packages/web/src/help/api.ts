@@ -4,6 +4,11 @@
  * their own (a failing Help request is evidence, not a new problem to report).
  */
 import {
+  HelpReplaySchema,
+  HelpReplayUploadResponseSchema,
+  type HelpEvent,
+  type HelpReplay,
+  type HelpReplayUploadResponse,
   HELP_API_BASE,
   HELP_LENS_TIMEOUT_MS,
   HelpAllowanceSchema,
@@ -222,6 +227,9 @@ export const helpApi = {
   officeCard: (): Promise<HelpOfficeCard> => call(`${base}/office-card`, HelpOfficeCardSchema),
   officeCardPrinted: (): Promise<HelpOfficeCard> => call(`${base}/office-card/printed`, HelpOfficeCardSchema, json('POST', {})),
   /** "Yes, this was mine": a case filed under this person while their sign-in had expired. */
+  // Replay (slice 6)
+  uploadReplay: (code: string, events: HelpEvent[]): Promise<HelpReplayUploadResponse> => call(`${base}/cases/${enc(code)}/replay`, HelpReplayUploadResponseSchema, json('POST', { events })),
+  replay: async (idOrCode: string, masked = false): Promise<HelpReplay> => (await call(`${base}/cases/${enc(idOrCode)}/replay${masked ? '?masked=1' : ''}`, HelpReplaySchema)) as HelpReplay,
   claim: async (code: string): Promise<HelpCaseDetail> => (await call(`${base}/cases/${enc(code)}/claim`, HelpCaseResponseSchema, json('POST', {}))).case,
 };
 

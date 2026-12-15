@@ -249,8 +249,11 @@ export class HelpReplays {
     const notes: string[] = [];
     const partial = f.server?.partial.length ? 'Some of the server’s notes from that time are missing (the log was partial).' : null;
     if (partial) notes.push(partial);
-    const storage = deviceStorageLine(parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null));
+    const recorder = parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null);
+    const storage = deviceStorageLine(recorder);
     if (storage) notes.push(storage);
+    if (recorder?.medium?.b === 'shed') notes.push('The device stopped keeping the detailed replay to stay light; the steps were kept.');
+    else if (recorder?.medium?.a === 'shed') notes.push('The device stopped keeping the masked recording to stay light; the steps and screens were kept.');
     return buildHelpReplay({
       code,
       events: [...f.events, ...medium],

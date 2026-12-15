@@ -31,6 +31,7 @@ import { helpApi, plainHelpError } from '../api.js';
 import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
+import { ReplaySection } from '../replay/ReplayView.js';
 import { IssueHealthBoard, JoyBoard } from './HelpBoard.js';
 
 function useHelpDeveloper(): string {
@@ -300,6 +301,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               </button>
             )}
           </section>
+          <ReplaySection code={detail.code} />
           <WhatTheySaw detail={detail} />
           {staff && <HelpingSomeone detail={detail} />}
           {admin && <WatchLive detail={detail} />}

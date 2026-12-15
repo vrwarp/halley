@@ -20,6 +20,7 @@
  */
 import {
   HELP_EVENT_SCHEMA_VERSION,
+  isMediumEvent,
   isReferenceDeviceId,
   makeReferenceCode,
   newReferenceDeviceId,
@@ -64,6 +65,17 @@ export const RECORDER_LIMITS = {
   flushMs: 1_000,
   /** A repeated failure that stays quiet this long is summarised. */
   repeatQuietMs: 30_000,
+  /**
+   * Replay's medium layers (B states, A masked frames) may use at most this share of `maxBytes`;
+   * past it the oldest A frames go first, then the oldest B states (the core events stay).
+   */
+  mediumShare: 0.4,
+  /** A frozen case keeps at most this much of the medium layers, on top of `maxCaseBytes`. */
+  maxCaseMediumBytes: 384 * 1024,
+  /** Pressure that sheds the masked recording (A) for the rest of the page load: overhead (share of budget), kept bytes (share of max), heap. */
+  shedA: { overhead: 0.6, bytes: 0.85, memory: 0.75 },
+  /** … and then the rebuilt screens (B). */
+  shedB: { overhead: 0.85, bytes: 0.95, memory: 0.85 },
 };
 export type RecorderLimits = typeof RECORDER_LIMITS;
 
@@ -94,6 +106,8 @@ export interface RecorderStatus {
   /** Share of wall time spent recording in the last window (0..1). */
   overhead: number;
   frozenCases: number;
+  /** Replay's medium layers on this device: A (masked frames) and B (rebuilt screens), on or shed. */
+  medium?: { a: 'on' | 'shed'; b: 'on' | 'shed' };
 }
 
 export interface RecorderSnapshot {
@@ -158,6 +172,9 @@ export class FlightRecorder {
   private storeReady: Promise<void> | null = null;
   private ring: HelpEvent[] = [];
   private ringBytes = 0;
+  /** Bytes of medium events (`state`, `dom`) in the ring. */
+  private mediumBytes = 0;
+  private medium: { a: 'on' | 'shed'; b: 'on' | 'shed' } = { a: 'on', b: 'on' };
   private pendingWrite: HelpEvent[] = [];
   private seq = 0;
   private state: RecorderState = 'on';
@@ -250,6 +267,7 @@ export class FlightRecorder {
       const valid = loaded.filter((e) => parseHelpEvent(e) !== null);
       this.ring = [...valid, ...this.ring];
       this.ringBytes = this.ring.reduce((s, e) => s + approxSize(e), 0);
+      this.mediumBytes = this.ring.reduce((s, e) => s + (isMediumEvent(e) ? approxSize(e) : 0), 0);
       for (const c of await store.listCases()) this.cases.set(c.code, c);
       await this.dropExpiredCases(store);
       this.persisted = await (this.opts.persistStorage ?? defaultPersistStorage)();
@@ -275,6 +293,8 @@ export class FlightRecorder {
     const t0 = this.perfNow();
     try {
       if (this.state === 'off' && !force) return false;
+      if (input.kind === 'dom' && this.medium.a === 'shed') return false;
+      if (input.kind === 'state' && this.medium.b === 'shed') return false;
       const t = input.t ?? this.now();
       const key = force ? null : repeatKey(input);
       if (key) {
@@ -311,7 +331,9 @@ export class FlightRecorder {
 
   private push(ev: HelpEvent): void {
     this.ring.push(ev);
-    this.ringBytes += approxSize(ev);
+    const size = approxSize(ev);
+    this.ringBytes += size;
+    if (isMediumEvent(ev)) this.mediumBytes += size;
     this.pendingWrite.push(ev);
     this.trimRing();
     for (const fn of this.eventListeners) {
@@ -330,17 +352,76 @@ export class FlightRecorder {
   }
 
   private trimRing(): void {
+    // The medium layers stay within their share: the oldest masked frames (A) go first, then states (B)
+    const mediumCap = this.limits.maxBytes * this.limits.mediumShare;
+    if (this.mediumBytes > mediumCap) {
+      for (const kind of ['dom', 'state'] as const) {
+        for (let i = 0; i < this.ring.length && this.mediumBytes > mediumCap; ) {
+          const e = this.ring[i]!;
+          if (e.kind !== kind) {
+            i++;
+            continue;
+          }
+          const size = approxSize(e);
+          this.ring.splice(i, 1);
+          this.ringBytes -= size;
+          this.mediumBytes -= size;
+        }
+      }
+    }
     const cutoff = this.now() - this.limits.windowMs;
     let drop = 0;
     let bytes = this.ringBytes;
+    let medium = this.mediumBytes;
     while (drop < this.ring.length && (this.ring[drop]!.t < cutoff || bytes > this.limits.maxBytes)) {
-      bytes -= approxSize(this.ring[drop]!);
+      const size = approxSize(this.ring[drop]!);
+      bytes -= size;
+      if (isMediumEvent(this.ring[drop]!)) medium -= size;
       drop++;
     }
     if (drop > 0) {
       this.ring.splice(0, drop);
       this.ringBytes = Math.max(0, bytes);
+      this.mediumBytes = Math.max(0, medium);
     }
+  }
+
+  /** Whether a medium layer may record now (`a`: the masked recording, `b`: the rebuilt screens). */
+  mediumAllowed(layer: 'a' | 'b'): boolean {
+    return this.state !== 'off' && this.medium[layer] === 'on';
+  }
+
+  /**
+   * Sheds a medium layer for the rest of the page load (A always before B), recording why. The core
+   * events (the step strip) keep going.
+   */
+  shedMedium(layer: 'a' | 'b'): void {
+    const layers: Array<'a' | 'b'> = layer === 'b' ? ['a', 'b'] : ['a'];
+    for (const l of layers) {
+      if (this.medium[l] === 'shed') continue;
+      this.medium = { ...this.medium, [l]: 'shed' };
+      this.record({ kind: 'recorder', state: this.state === 'off' ? 'off' : this.storage === 'memory' ? 'memory_only' : 'on', reason: l === 'a' ? 'medium_shed_a' : 'medium_shed_b', dropped: this.dropped }, true);
+      // What is already kept of the layer stays (it may be what Help needs); nothing new is added
+    }
+    this.emit();
+  }
+
+  /** Work done for the recorder outside `record` (the replay's capture walking the page) counts toward its budget. */
+  noteWork(ms: number): void {
+    try {
+      this.spend(ms);
+    } catch (err) {
+      this.ownError(err);
+    }
+  }
+
+  /** Checks the pressure that sheds the medium layers (called each tick, and by tests). */
+  checkMediumPressure(memory: number | null = null): void {
+    const budget = this.limits.overheadBudget;
+    const bytesShare = this.ringBytes / this.limits.maxBytes;
+    const over = (p: RecorderLimits['shedA']) => this.lastOverhead > budget * p.overhead || bytesShare > p.bytes || (memory !== null && memory > p.memory);
+    if (this.medium.a === 'on' && (over(this.limits.shedA) || this.storage === 'memory')) this.shedMedium('a');
+    if (this.medium.b === 'on' && over(this.limits.shedB)) this.shedMedium('b');
   }
 
   /** A new browser request id: `b-<session>-<counter>`. */
@@ -439,15 +520,32 @@ export class FlightRecorder {
     }
   }
 
-  /** The newest events within the window, up to `maxCaseBytes`. */
+  /**
+   * The newest events within the window: core events up to `maxCaseBytes`, and the replay's medium
+   * layers up to `maxCaseMediumBytes` on top (states before frames), so a case always has its steps.
+   */
   private caseEvents(now: number): HelpEvent[] {
     const out: HelpEvent[] = [];
     let bytes = 0;
+    let mediumBytes = 0;
+    let coreFull = false;
     for (let i = this.ring.length - 1; i >= 0; i--) {
       const e = this.ring[i]!;
       if (e.t < now - this.limits.windowMs) break;
-      bytes += approxSize(e);
-      if (bytes > this.limits.maxCaseBytes) break;
+      const size = approxSize(e);
+      if (isMediumEvent(e)) {
+        // Frames take only what states leave over: keep the newest few
+        if (mediumBytes + size > this.limits.maxCaseMediumBytes || (e.kind === 'dom' && mediumBytes + size > this.limits.maxCaseMediumBytes * 0.75)) continue;
+        mediumBytes += size;
+        out.push(e);
+        continue;
+      }
+      if (coreFull) continue;
+      if (bytes + size > this.limits.maxCaseBytes) {
+        coreFull = true;
+        continue;
+      }
+      bytes += size;
       out.push(e);
     }
     return out.reverse();
@@ -541,6 +639,7 @@ export class FlightRecorder {
       dropped: this.dropped,
       overhead: this.lastOverhead,
       frozenCases: this.cases.size,
+      medium: this.medium,
     };
   }
 
@@ -640,6 +739,8 @@ export class FlightRecorder {
       this.flushRepeats(false);
       const usage = (this.opts.memoryUsage ?? defaultMemoryUsage)();
       if (usage !== null && usage > this.limits.memoryPressureRatio) this.turnOff('memory_pressure');
+      // Before the recorder turns itself off, the replay's medium layers go (A, then B)
+      this.checkMediumPressure(usage);
       void this.flush();
     } catch (err) {
       this.ownError(err);

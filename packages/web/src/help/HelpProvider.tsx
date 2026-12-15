@@ -103,6 +103,8 @@ export interface HelpApi {
 
 export interface HelpNavigator {
   openMyHelp: () => void;
+  /** Opens one case's page (the person's own replay is a tap away from Help). */
+  openCase?: (idOrCode: string) => void;
   openDashboard: () => void;
   openDraft: (sessionId: string) => void;
 }

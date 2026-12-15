@@ -59,6 +59,9 @@ import { forgetRescued, rescueToOffer } from '../rescue.js';
 import { Thumb } from './Thumb.js';
 import { SITUATIONS } from '../brain/situations.js';
 import { deviceEvidence } from '../case-payload.js';
+import { setReplayState } from '../replay/capture.js';
+import { sendReplay } from '../replay/send.js';
+import { OwnReplay } from '../replay/OwnReplay.js';
 import { answersOf, ASK_PERSON_ID, currentCard, MYSELF_ID, startEngine, step, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
 import { PHASES, PHASE_LABELS, RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
@@ -294,8 +297,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       queue.current = queue.current.then(async () => {
         setDelivery('sending');
         try {
-          if (kind === 'file') await helpApi.fileCase(body as CreateHelpCaseRequest);
-          else await helpApi.enrichCase(code, body as EnrichHelpCaseRequest);
+          if (kind === 'file') {
+            await helpApi.fileCase(body as CreateHelpCaseRequest);
+            // The replay's medium layers follow the core case
+            void sendReplay(code, frozenRef.current);
+          } else await helpApi.enrichCase(code, body as EnrichHelpCaseRequest);
           setDelivery('sent');
         } catch (err) {
           console.warn('[halley] help: Halley could not take this now; it waits on this device', err);
@@ -699,6 +705,21 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const cardLine = card && cardCtx ? card.line(cardCtx) : null;
   cardLineRef.current = cardLine;
 
+  // Replay B: the Help card on screen is part of what the person saw
+  useEffect(() => {
+    if (card) setReplayState({ help: { card: card.id.slice(0, 80), rhythm: card.rhythm, line: cardLine } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card?.id, cardLine]);
+  // When Help closes: the screen no longer shows a card, and the replay of this Help goes with the case
+  useEffect(
+    () => () => {
+      setReplayState({ help: null });
+      const c = ctxRef.current;
+      if (c && filedRef.current) void queue.current.then(() => sendReplay(c.code, frozenRef.current));
+    },
+    [],
+  );
+
   // What the person thinks happened, beside what the evidence shows, once clarifying is over
   useEffect(() => {
     if (!engine || engine.cardId !== 'send' || clarify.asked.length === 0 || !cardCtx) return;
@@ -829,6 +850,10 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   <LightsView lights={lights} checking={checking} onCheckAgain={() => void checkLights()} />
                 </div>
               )}
+              {card.rhythm === 'found' && <OwnReplay code={cardCtx.code} frozen={frozen} onOpenFull={filedRef.current && navigator()?.openCase ? () => {
+                navigator()?.openCase?.(cardCtx.code);
+                onClose();
+              } : null} />}
               {card.special === 'disabled' && cardCtx.disabled?.doc && (
                 <p className="mt-2 text-sm" style={{ color: C.soft }}>
                   From the help page “{cardCtx.disabled.doc.title}”.
