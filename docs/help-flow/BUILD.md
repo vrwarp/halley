@@ -939,8 +939,9 @@ gets the masked step strip and an admin-only link; unmasked viewing by the perso
   the waiting tray's offset, the layers' states, "the log was partial", `deviceStorageLine`, and the
   device's own shedding.
 - **On GitHub** (`brief.ts`): the masked step strip (shared `stepStripLine` + the gate), a **Replay**
-  section with counts and the admin path `/?view=help&case=<code>#replay` (a path, because the
-  church's own address is a gate needle), `help:replay-attached` from `caseFlags` (`CaseFile.replay`),
+  section with counts and the full admin link `<HALLEY_PUBLIC_URL>/?view=help&case=<code>#replay`
+  (owner decision: the path is sealed by the gate, then `withFullReplayLink` adds Halley's own address
+  there and in the bundle's `inHalley`; the address stays a gate needle everywhere else), `help:replay-attached` from `caseFlags` (`CaseFile.replay`),
   and the bundle's `replay {strip, rebuilt, masked, inHalley}`. Medium events never go in the bundle.
   **Reproduction** (`reproductionOf`): `open` (route templates), `tap` (fixed labels), `type`
   (`<typed text n>` for actions that type), `intent`, `request` (method, route, outcome, status), up
@@ -1027,9 +1028,9 @@ developer's case page shows "Replay now passes ✓" above **Approve and send** �
   second.
 - "Text masked by default": A starts masked for everyone, with **Show words** for the people allowed
   to watch; B shows words to them by default (it holds only titles, chat turns and Help's lines).
-- **The admin link** is a path (`/?view=help&case=<code>#replay`), not a full address: the church's
-  own address is one of the export gate's needles, so a full link would hold the issue back. Owner
-  question below.
+- **The admin link** is a full link (owner decision after slice 6): `HALLEY_PUBLIC_URL` plus
+  `/?view=help&case=<code>#replay`, added after the gate seals the issue, and only there and in the
+  bundle's `inHalley`. Halley's address is still held back anywhere else.
 - **"Replay now passes ✓" does not block approval**: it shows above **Approve and send** and on the
   drafted comment. Owner question below. Decision 4 holds: Halley never runs the reproduction; the
   developer's `pnpm repro --report` (or a hand-written `/replay passes`) is the signal.

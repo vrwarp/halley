@@ -54,6 +54,7 @@ says otherwise; passages they change are marked **(owner: …)**.
 | 19 | **No third container.** Intake stays in the control plane and writes case files first. |
 | 20 | **Live from the start**: no dry-run mode. |
 | 21 | (Build follow-up.) The layer-2 help page checks whether the phone is online with **gstatic.com** (`generate_204`); it stays fixed, with no admin setting. |
+| 22 | (Build follow-up.) The GitHub issue carries the **full replay link** with Halley's own address; the gate seals the issue first and the address is added only to that link. |
 
 ## The idea in one paragraph
 

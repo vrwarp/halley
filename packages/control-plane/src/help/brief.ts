@@ -466,6 +466,12 @@ export interface IssueContext {
   groupedByRootCause: boolean;
   /** An outage issue: the server snapshot taken after recovery, restart counts and the outbox's history. */
   outage?: OutageSection | null;
+  /**
+   * Halley's own public address (`HALLEY_PUBLIC_URL`). The owner chose a full replay link in the
+   * issue, so this one address is added after the gate has sealed the issue, and only as the
+   * replay link: the gate still holds back the address anywhere else.
+   */
+  appUrl?: string | null;
 }
 
 /** What an outage issue adds (exportable only: times, counts, codes). */
@@ -609,9 +615,21 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
   };
 }
 
-/** Where admins open the full replay inside Halley (a path: the church's own address never leaves). */
+/** Where admins open the full replay inside Halley: the path the gate checks. */
 export function replayLink(code: string): string {
   return `/?view=help&case=${code}#replay`;
+}
+
+/** The full replay link (owner decision): Halley's own address + the replay path. */
+export function replayUrl(code: string, appUrl: string | null | undefined): string {
+  const base = (appUrl ?? '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(base) ? `${base}${replayLink(code)}` : replayLink(code);
+}
+
+/** After sealing: the replay path becomes the full link (the one place Halley's address may appear). */
+function withFullReplayLink(text: string, code: string, appUrl: string | null | undefined): string {
+  const full = replayUrl(code, appUrl);
+  return full === replayLink(code) ? text : text.split(replayLink(code)).join(full);
 }
 
 /** Actions that typed text the person wrote (replaced by placeholders in the reproduction). */
@@ -732,7 +750,7 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
     stepStrip(f, gate).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_',
     '### Replay',
     `The full replay stays in Halley: the steps, ${f.replay?.b ? `${f.replay.b} rebuilt ${f.replay.b === 1 ? 'screen' : 'screens'}` : 'no rebuilt screens'}, ${f.replay?.a ? `${f.replay.a} masked ${f.replay.a === 1 ? 'frame' : 'frames'}` : 'no masked recording'} and the server's lines on one scrubber.`,
-    `Admins open it in Halley at \`${replayLink(code)}\` (only the reporter, the office and admins can see it there).`,
+    `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office and admins can see it there).`,
     '### Evidence',
     `- Request ids: ${ev.requests.slice(-8).map((r) => `\`${r.requestId as string}\``).join(', ') || '_none_'} → \`evidence.requests\``,
     `- Server lines (${f.server?.matchedBy ?? 'not collected'}${f.server?.partial.length ? ', partial' : ''}): ${ev.serverLines.length} → \`evidence.serverLines\``,
@@ -789,7 +807,13 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
   ].join('\n');
   const title = issueTitle(f, gate, ctx.times);
   const sealed = gate.seal({ title, body, labels: ctx.labels });
-  return { title: sealed.title, body: sealed.body, labels: sealed.labels, bundle };
+  const replay = bundle.replay as Record<string, unknown> | undefined;
+  return {
+    title: sealed.title,
+    body: withFullReplayLink(sealed.body, code, ctx.appUrl),
+    labels: sealed.labels,
+    bundle: replay ? { ...bundle, replay: { ...replay, inHalley: replayUrl(code, ctx.appUrl) } } : bundle,
+  };
 }
 
 /** Device requests (on the server's clock) and the server's lines, by time, exportable fields only. */

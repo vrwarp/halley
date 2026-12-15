@@ -604,6 +604,7 @@ export class HelpIssues {
         sameCauseTraces: 1,
         groupedByRootCause: false,
         outage,
+        appUrl: this.ctx.config.publicUrl,
       });
       return { title: c.title, body: c.body, labels: c.labels };
     } catch (err) {
@@ -1246,6 +1247,7 @@ export class HelpIssues {
         summary: null,
         sameCauseTraces: 1,
         groupedByRootCause: false,
+        appUrl: this.ctx.config.publicUrl,
       });
       return { line, title: c.title, labels: c.labels, body: c.body, state: 'will_send' };
     } catch (err) {

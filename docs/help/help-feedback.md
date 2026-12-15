@@ -66,9 +66,9 @@ there: the steps as Halley's own names for screens and buttons, codes, timings a
 a number such as *Person #7 (volunteer, iPad)* instead of your name. Your words, your voice note,
 your screenshot, the replay of what was on your screen, names, email addresses and what is on your
 pages stay in Halley. GitHub only gets the list of steps with every word left out, and a link to the
-replay that works only for admins, inside Halley. Halley checks
-everything that would leave against the names and addresses of everyone it knows, and holds it back
-if anything matches.
+replay. The link carries your Halley's web address, but it only opens for people signed in to Halley
+who are allowed to watch it. Apart from that one link, Halley checks everything that would leave
+against the names and addresses of everyone it knows, and holds it back if anything matches.
 
 The last line of **Here's what I'll send** says this in one sentence. Tap it
 (**See exactly what goes**) to read exactly what will go; on your case in **My help** the same line

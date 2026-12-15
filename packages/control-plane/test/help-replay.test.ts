@@ -113,6 +113,7 @@ async function setup() {
     githubToken: 'tok',
     githubAppId: '',
     githubApiBaseUrl: 'http://gh.test',
+    publicUrl: 'https://halley.gracechapel.example',
     anthropicApiKey: '',
     opencodeApiKey: '',
     repo: 'stmarks/thecrossing.website',
@@ -165,7 +166,7 @@ async function setup() {
     const res = await call(cookie, 'GET', `/cases/${code}/replay${masked ? '?masked=1' : ''}`);
     return { status: res.status, replay: res.status === 200 ? (HelpReplaySchema.parse(await res.json()) as HelpReplay) : null };
   };
-  return { cp, gh, admin, person, other, joy, call, file, replayOf, tmp };
+  return { cp, gh, admin, person, other, joy, call, file, replayOf, tmp, publicUrl: cfg.publicUrl };
 }
 
 const seedsIn = (text: string) => SEEDS.filter((s) => text.toLowerCase().includes(s));
@@ -251,7 +252,9 @@ describe('replay on GitHub', () => {
     expect(issue.labels).toContain('help:replay-attached');
     expect(issue.body).toContain('### Steps (masked step strip)');
     expect(issue.body).toContain('tap button `editor.publish`');
-    expect(issue.body).toContain(`/?view=help&case=${code}#replay`);
+    // Owner decision: the full link, with Halley's own address, and only there
+    expect(issue.body).toContain(`Admins open it in Halley at ${t.publicUrl}/?view=help&case=${code}#replay (only`);
+    expect(issue.body.split(new URL(t.publicUrl).host).length - 1).toBe(2); // the replay line and the bundle's inHalley
     expect(issue.body).toContain(`pnpm repro --case ${code} --report`);
     expect(seedsIn(t.gh.outwardText())).toEqual([]);
     const json = /```json\n([\s\S]+?)\n```/.exec(issue.body)![1]!;
