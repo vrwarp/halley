@@ -97,7 +97,7 @@ export function createMaintenance(ctx: SupervisorContext) {
         try {
           report[name] = await fn();
         } catch (err) {
-          logger.error('supervisor: maintenance step failed', { step: name, err });
+          logger.error('supervisor: maintenance step failed', { code: 'SUPERVISOR_MAINTENANCE_STEP_FAILED', step: name, err });
           report[name] = 'error';
         }
       };

@@ -262,6 +262,7 @@ export class PublishService {
       logger.info('publish: restored excluded paths', { ...ctx, preExcludeSha });
     } catch (err) {
       logger.error('publish: failed to restore excluded paths; draft may still be missing unchecked files', {
+        code: 'PUBLISH_RESTORE_EXCLUDED_FAILED',
         ...ctx,
         preExcludeSha,
         err,
@@ -282,7 +283,7 @@ export class PublishService {
       try {
         this.resumeRun(run);
       } catch (err) {
-        logger.error('publish resume: failed to resume run', { sessionId: run.session_id, runId: run.run_id, err });
+        logger.error('publish resume: failed to resume run', { code: 'PUBLISH_RESUME_FAILED', sessionId: run.session_id, runId: run.run_id, err });
       }
     }
 
@@ -513,6 +514,7 @@ export class PublishService {
             return;
           }
           logger.error('publish resume: giving up restoring excluded paths; draft may be missing unchecked files', {
+            code: 'PUBLISH_RESUME_RESTORE_EXCLUDED_GAVE_UP',
             ...ctx,
             ageMs,
             err,
@@ -566,6 +568,7 @@ export class PublishService {
       }
     } catch (err) {
       logger.error('publish resume: could not look up PR for interrupted run; resetting to idle', {
+        code: 'PUBLISH_RESUME_PR_LOOKUP_FAILED',
         sessionId: session.id,
         runId: run.run_id,
         err,
@@ -581,7 +584,7 @@ export class PublishService {
       }
       await this.resetInterruptedPrePrRun(this.db.getSession(session.id) ?? session, run);
     } catch (err) {
-      logger.error('publish resume: reset failed', { sessionId: session.id, runId: run.run_id, err });
+      logger.error('publish resume: reset failed', { code: 'PUBLISH_RESUME_RESET_FAILED', sessionId: session.id, runId: run.run_id, err });
     }
   }
 
@@ -737,7 +740,7 @@ export class PublishService {
         ...(failure.retryable ? { retryable: true } : {}),
       });
     } catch (err) {
-      logger.error('publish: recording CI failure failed', { sessionId, runId: pr.runId, err });
+      logger.error('publish: recording CI failure failed', { code: 'PUBLISH_CI_FAILURE_RECORD_FAILED', sessionId, runId: pr.runId, err });
     }
   }
 
@@ -1336,7 +1339,7 @@ export class PublishService {
           });
           return;
         }
-        logger.error('publish failed', { sessionId: sessionInput.id, runId, err });
+        logger.error('publish failed', { code: 'PUBLISH_FAILED', sessionId: sessionInput.id, runId, err });
         await this.rollbackExcludedPathsIfNeeded(runnerUrl, preExcludeSha, { sessionId: sessionInput.id, runId });
         this.db.deletePublishRun(sessionInput.id);
         const crashInfo = this.driver.getCrashInfo?.(sessionInput.id);
@@ -1363,6 +1366,7 @@ export class PublishService {
       } catch (handlerErr) {
         // e.g. the DB was closed during shutdown: never let publish() reject (callers void it)
         logger.error('publish: failure handling itself failed', {
+          code: 'PUBLISH_FAILURE_HANDLING_FAILED',
           sessionId: sessionInput.id,
           runId,
           err: handlerErr,
@@ -2082,7 +2086,7 @@ export class PublishService {
     } catch (err) {
       // Never allow post-merge polling errors to escape into failed_checks (or reject: callers void us)
       const detail = err instanceof Error ? err.message : 'unexpected error';
-      logger.error('publish: deploy check crashed', { sessionId, prNumber, err });
+      logger.error('publish: deploy check crashed', { code: 'PUBLISH_DEPLOY_CHECK_CRASHED', sessionId, prNumber, err });
       try {
         this.failDeploy(
           sessionId,
@@ -2093,7 +2097,7 @@ export class PublishService {
           autoRetry,
         );
       } catch (failErr) {
-        logger.error('publish: recording deploy failure failed', { sessionId, prNumber, err: failErr });
+        logger.error('publish: recording deploy failure failed', { code: 'PUBLISH_DEPLOY_FAILURE_RECORD_FAILED', sessionId, prNumber, err: failErr });
       }
     } finally {
       this.activeDeployChecks.delete(sessionId);

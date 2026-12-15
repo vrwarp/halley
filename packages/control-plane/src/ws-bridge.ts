@@ -172,7 +172,7 @@ export function register(
         try {
           onBrowserMessage(data);
         } catch (err) {
-          logger.error('chat ws message handling failed', { sessionId, err });
+          logger.error('chat ws message handling failed', { code: 'WS_MESSAGE_HANDLING_FAILED', sessionId, err });
         }
       });
       const onBrowserMessage = (data: import('ws').RawData) => {
@@ -244,7 +244,7 @@ export function register(
                 browserWs.send(JSON.stringify({ type: 'error', message } satisfies ChatServerMessage));
               }
             })
-            .catch((err) => logger.error('revert: resuming pending revert failed', { sessionId, err }));
+            .catch((err) => logger.error('revert: resuming pending revert failed', { code: 'REVERT_RESUME_FAILED', sessionId, err }));
         }
         const wsUrl = ep.runnerUrl.replace(/^http/, 'ws') + '/ws';
         runnerWs = new WebSocket(wsUrl);
@@ -339,7 +339,7 @@ export function register(
 
     wss.handleUpgrade(req, socket, head, (browserWs) => {
       void handleBrowserSocket(browserWs).catch((err) => {
-        logger.error('chat ws handler failed', { sessionId, err });
+        logger.error('chat ws handler failed', { code: 'WS_HANDLER_FAILED', sessionId, err });
         try {
           browserWs.close(1011, 'Internal error');
         } catch (closeErr) {

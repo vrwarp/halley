@@ -269,7 +269,7 @@ export function createControlPlane(
   app.use('/internal/llm/*', llmBodyLimit);
 
   app.onError((err, c) => {
-    logger.error('unhandled error in request handler', { method: c.req.method, path: c.req.path, err });
+    logger.error('unhandled error in request handler', { code: 'CP_REQUEST_HANDLER_FAILED', method: c.req.method, path: c.req.path, err });
     if (err instanceof ScreenshotBusyError) {
       return c.json({ error: err.message, retryable: true }, 503);
     }

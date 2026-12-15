@@ -111,7 +111,7 @@ async function clearStaleGitLocks(repoRoot: string, maxAgeMs = staleGitLockMs())
       });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        logger.error('git: failed to remove stale lock file', { repoRoot, lock: name, err });
+        logger.error('git: failed to remove stale lock file', { code: 'GIT_STALE_LOCK_REMOVE_FAILED', repoRoot, lock: name, err });
       }
     }
   }
@@ -304,7 +304,7 @@ export async function readSyncIntent(repoRoot: string): Promise<SyncIntent | nul
     // corrupt (torn writes are impossible with tmp+rename, but be defensive): logged + removed below
     ignore(err, 'git: parse sync intent journal', { repoRoot });
   }
-  logger.error('git: unreadable sync intent journal; removing it', { repoRoot });
+  logger.error('git: unreadable sync intent journal; removing it', { code: 'GIT_SYNC_JOURNAL_UNREADABLE', repoRoot });
   await clearSyncIntent(repoRoot).catch((e) => ignore(e, 'git: remove corrupt sync intent'));
   return null;
 }
@@ -334,6 +334,7 @@ async function recoverInterruptedSyncUnlocked(repoRoot: string): Promise<SyncRec
   if (exists2.code !== 0) {
     await clearSyncIntent(repoRoot);
     logger.error('git: interrupted sync references a missing merge commit; discarding intent', {
+      code: 'GIT_SYNC_MERGE_COMMIT_MISSING',
       repoRoot,
       intent,
     });
@@ -354,18 +355,18 @@ async function recoverInterruptedSyncUnlocked(repoRoot: string): Promise<SyncRec
       );
       await gitUnlocked(repoRoot, ['update-ref', `${AUTOSAVE_REF_PREFIX}${Date.now()}-recovery`, pinned]);
     } catch (err) {
-      logger.error('git: could not snapshot working tree before sync recovery; leaving journal', { repoRoot, err });
+      logger.error('git: could not snapshot working tree before sync recovery; leaving journal', { code: 'GIT_SYNC_RECOVERY_SNAPSHOT_FAILED', repoRoot, err });
       return { action: 'failed', intent, error: err instanceof Error ? err.message : String(err) };
     }
     readTree = await gitWithLockRetry(repoRoot, ['read-tree', '--reset', '-u', intent.mergeCommitSha]);
   }
   if (readTree.code !== 0) {
-    logger.error('git: failed to re-apply interrupted sync tree', { repoRoot, intent, stderr: readTree.stderr });
+    logger.error('git: failed to re-apply interrupted sync tree', { code: 'GIT_SYNC_REAPPLY_TREE_FAILED', repoRoot, intent, stderr: readTree.stderr });
     return { action: 'failed', intent, error: readTree.stderr };
   }
   const upd = await gitWithLockRetry(repoRoot, ['update-ref', 'HEAD', intent.mergeCommitSha, intent.preSyncSha]);
   if (upd.code !== 0) {
-    logger.error('git: failed to advance HEAD for interrupted sync', { repoRoot, intent, stderr: upd.stderr });
+    logger.error('git: failed to advance HEAD for interrupted sync', { code: 'GIT_SYNC_ADVANCE_HEAD_FAILED', repoRoot, intent, stderr: upd.stderr });
     return { action: 'failed', intent, error: upd.stderr };
   }
   await clearSyncIntent(repoRoot);
@@ -407,6 +408,7 @@ async function applyMergeCommitUnlocked(
     } else {
       // Leave the journal: the next lock acquisition will complete the merge consistently
       logger.error('git: rollback after failed merge apply failed; journal kept for recovery', {
+        code: 'GIT_MERGE_ROLLBACK_FAILED',
         repoRoot,
         why,
         stderr: back.stderr,
@@ -595,7 +597,7 @@ export async function createCheckpoint(
 
     const add = await gitWithLockRetry(repoRoot, ['add', '-A']);
     if (add.code !== 0) {
-      logger.error('checkpoint: git add -A failed', { repoRoot, stderr: add.stderr });
+      logger.error('checkpoint: git add -A failed', { code: 'CHECKPOINT_GIT_ADD_FAILED', repoRoot, stderr: add.stderr });
       throw new CheckpointError(`git add -A failed: ${add.stderr.trim()}`);
     }
     const id = normalizeGitIdentity(identity);
@@ -628,7 +630,7 @@ export async function createCheckpoint(
       if (/nothing (?:added )?to commit|no changes added to commit/i.test(`${commit.stdout}\n${commit.stderr}`)) {
         return null;
       }
-      logger.error('checkpoint: git commit failed', { repoRoot, stderr: commit.stderr, stdout: commit.stdout });
+      logger.error('checkpoint: git commit failed', { code: 'CHECKPOINT_GIT_COMMIT_FAILED', repoRoot, stderr: commit.stderr, stdout: commit.stdout });
       throw new CheckpointError(`git commit failed: ${(commit.stderr || commit.stdout).trim()}`);
     }
 
@@ -1566,7 +1568,7 @@ export async function startRevertCommits(
           }
           const applied = await gitWithLockRetry(repoRoot, ['read-tree', '--reset', '-u', treeSha]);
           if (applied.code !== 0) {
-            logger.error('git: failed to apply revert tree', { repoRoot, stderr: applied.stderr });
+            logger.error('git: failed to apply revert tree', { code: 'GIT_REVERT_TREE_APPLY_FAILED', repoRoot, stderr: applied.stderr });
             return {
               status: 'conflict',
               revertedCommits,
@@ -1663,13 +1665,13 @@ export async function resetToRef(
     if (readTree.code !== 0) {
       const hard = await gitWithLockRetry(repoRoot, ['reset', '--hard', targetSha]);
       if (hard.code !== 0) {
-        logger.error('git: resetToRef failed', { repoRoot, targetSha, stderr: hard.stderr });
+        logger.error('git: resetToRef failed', { code: 'GIT_RESET_TO_REF_FAILED', repoRoot, targetSha, stderr: hard.stderr });
         return false;
       }
     } else {
       const upd = await gitWithLockRetry(repoRoot, ['update-ref', 'HEAD', targetSha]);
       if (upd.code !== 0) {
-        logger.error('git: resetToRef update-ref failed', { repoRoot, targetSha, stderr: upd.stderr });
+        logger.error('git: resetToRef update-ref failed', { code: 'GIT_RESET_TO_REF_UPDATE_REF_FAILED', repoRoot, targetSha, stderr: upd.stderr });
         return false;
       }
     }

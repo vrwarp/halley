@@ -160,7 +160,7 @@ export class EmailService {
       ignore(err, 'email: recording diagnostics event failed');
     }
     const fields = { kind, ...(detail ?? {}) };
-    if (level === 'error') logger.error(`email: ${summary}`, fields);
+    if (level === 'error') logger.error(`email: ${summary}`, { code: `EMAIL_${kind.toUpperCase()}_ERROR`, ...fields });
     else if (level === 'warn') logger.warn(`email: ${summary}`, fields);
     else logger.info(`email: ${summary}`, fields);
   }

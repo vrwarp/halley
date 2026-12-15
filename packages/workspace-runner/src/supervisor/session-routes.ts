@@ -47,7 +47,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
     const body = (await readJsonBodyOrEmpty(c)) as { baseBranch?: string };
     void ctx.syncLocalMirror(body.baseBranch || opts.baseBranch).catch((err) =>
       // A failing mirror sync means every new session boots from a stale live site
-      logger.error('supervisor: mirror sync after notify-updated failed', { err }),
+      logger.error('supervisor: mirror sync after notify-updated failed', { code: 'MIRROR_SYNC_FAILED', err }),
     );
     return c.json({ ok: true });
   });
@@ -402,7 +402,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       publishPhases(true);
-      logger.error('supervisor: session start failed', { sessionId, err });
+      logger.error('supervisor: session start failed', { code: 'SESSION_START_FAILED', sessionId, err });
       emitProgress(sessionId, 'error', 'Workspace failed to start', { detail: msg });
       if (err instanceof DiskPressureError) return c.json({ error: msg, diskPressure: true }, 507);
       return c.json({ error: msg }, 500);
@@ -559,7 +559,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
         logger.warn('supervisor: session git remote operation rejected', { op, sessionId, status: err.status, err });
         return c.json({ error: err.message }, err.status);
       }
-      logger.error('supervisor: session git operation failed', { op, sessionId, err });
+      logger.error('supervisor: session git operation failed', { code: 'SESSION_GIT_OP_FAILED', op, sessionId, err });
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
     }
   }

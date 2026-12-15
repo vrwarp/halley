@@ -43,7 +43,7 @@ export async function configureBareMirrorForHttp(mirrorDir: string): Promise<voi
     cwd: mirrorDir,
   }).catch((err) => {
     // Without receivepack, workspace pushes are refused with 403: make that diagnosable
-    logger.error('git-http: enabling http.receivepack on the mirror failed', { mirrorDir, err });
+    logger.error('git-http: enabling http.receivepack on the mirror failed', { code: 'GIT_HTTP_RECEIVEPACK_ENABLE_FAILED', mirrorDir, err });
   });
   const hooksDir = path.join(mirrorDir, 'hooks');
   await fs.mkdir(hooksDir, { recursive: true });

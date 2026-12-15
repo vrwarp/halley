@@ -808,7 +808,7 @@ export class OptimizeService {
           });
           this.onSessionMetaUpdated?.(session.id);
         } catch (dbErr) {
-          logger.error('optimize: recording start failure failed', { sessionId: session.id, err: dbErr });
+          logger.error('optimize: recording start failure failed', { code: 'OPTIMIZE_START_FAILURE_RECORD_FAILED', sessionId: session.id, err: dbErr });
         }
       }
     })();

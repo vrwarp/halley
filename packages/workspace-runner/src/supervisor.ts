@@ -154,6 +154,7 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
     if (now - lastDiskPressureLogAt > 10_000) {
       lastDiskPressureLogAt = now;
       logger.error('supervisor: refusing operation under disk pressure', {
+        code: 'DISK_PRESSURE_REFUSED',
         operation,
         freeBytes: usage.freeBytes,
         thresholdBytes: threshold,

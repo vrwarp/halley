@@ -93,7 +93,7 @@ export class PageCreationService {
       });
     } catch (err) {
       // non-fatal for the request, but page-request state would be lost on wake
-      logger.error('pages: failed to persist page requests', { err, path: this.storePath });
+      logger.error('pages: failed to persist page requests', { code: 'PAGE_REQUESTS_PERSIST_FAILED', err, path: this.storePath });
     }
   }
 

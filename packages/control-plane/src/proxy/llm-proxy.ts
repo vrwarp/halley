@@ -619,7 +619,7 @@ export function createLlmProxyHandler(
         }
       } catch (err) {
         // Losing a spend record weakens the daily cap: make it loud.
-        logger.error('llm-proxy: failed to record spend', { sessionId: session.id, purpose, err });
+        logger.error('llm-proxy: failed to record spend', { code: 'LLM_SPEND_RECORD_FAILED', sessionId: session.id, purpose, err });
       } finally {
         releaseReservation();
       }
@@ -674,7 +674,7 @@ export function createLlmProxyHandler(
           onSpendUpdated?.(session.owner_user_id, session.id);
         }
       } catch (err) {
-        logger.error('llm-proxy: failed to record streamed spend', { sessionId: session.id, purpose, err });
+        logger.error('llm-proxy: failed to record streamed spend', { code: 'LLM_STREAM_SPEND_RECORD_FAILED', sessionId: session.id, purpose, err });
       } finally {
         releaseReservation();
       }

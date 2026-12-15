@@ -19,7 +19,7 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
     astroManager,
   } = ctx;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
-  wss.on('error', (err) => logger.error('ws: server error', { err }));
+  wss.on('error', (err) => logger.error('ws: server error', { code: 'WS_SERVER_ERROR', err }));
 
   function handleConnection(ws: WebSocket): void {
     const state: WsClientState = { missedPongs: 0, queue: [], pendingTranscript: null, seq: 0 };
