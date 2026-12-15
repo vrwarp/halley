@@ -263,6 +263,12 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     return c.json({ card: await issues.joyCard(help.store.getCase(row.id)!) });
   });
 
+  /** New case for…: the people Joy can pick from (names and addresses, inside only). */
+  app.get(`${base}/board/people`, (c) => {
+    if (!staff(c)) return forbidden(c);
+    return c.json({ people: ctx.db.listUsers().map((u) => ({ email: u.email, name: u.name || u.email })) });
+  });
+
   /** New case for…: a person's recent cases and the failures Halley's server saw for them. */
   app.get(`${base}/board/person`, async (c) => {
     if (!staff(c)) return forbidden(c);

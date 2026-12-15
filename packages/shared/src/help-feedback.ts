@@ -480,3 +480,10 @@ export const HELP_ISSUE_AREAS: Record<string, string> = {
   idea: 'idea',
   general: 'app',
 };
+
+// Responses of the slice-4 routes (the app checks every answer against these)
+export const HelpSendResponseSchema = z.object({ result: z.string(), receipt: HelpReceiptSchema, tracker: HelpTrackerSchema });
+export const HelpAttachmentResponseSchema = z.object({ attachment: HelpAttachmentSchema });
+export const HelpAskResponseSchema = z.object({ ask: HelpAskSchema });
+export const HelpPeopleSchema = z.object({ people: z.array(z.object({ email: z.string(), name: z.string() })) });
+export const HelpFixedApproveResponseSchema = z.object({ fixedMessage: HelpFixedMessageSchema });

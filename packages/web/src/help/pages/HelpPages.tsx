@@ -7,6 +7,7 @@
  */
 import {
   HELP_MOMENT_LABELS,
+  HELP_OUTCOME_LABELS,
   HELP_STAGES,
   HELP_STAGE_LABELS,
   goalCardLine,
@@ -26,6 +27,12 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
+import { DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
+import { IssueHealthBoard, JoyBoard } from './HelpBoard.js';
+
+function useHelpDeveloper(): string {
+  return useHelp().status?.developerName ?? 'the developer';
+}
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A', accentSoft: '#E3EEE7' };
 
@@ -63,8 +70,8 @@ function Shell({ title, onBack, children, wide = false }: { title: string; onBac
   );
 }
 
-/** The parcel tracker strip. Only "Received" is set today; the later stages come with GitHub tracking. */
-export function ParcelTracker({ stage }: { stage: HelpStage }) {
+/** The parcel tracker strip: Received → Understood → Sent to the developer → … → You've been told. */
+export function ParcelTracker({ stage, developer = 'the developer' }: { stage: HelpStage; developer?: string }) {
   const at = HELP_STAGES.indexOf(stage);
   return (
     <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
@@ -72,7 +79,7 @@ export function ParcelTracker({ stage }: { stage: HelpStage }) {
         <li key={s} aria-current={s === stage ? 'step' : undefined} className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="h-1.5 rounded-full" style={{ background: i <= at ? C.accent : C.border }} />
           <span className="truncate text-[10px] leading-tight sm:text-[11px]" style={{ color: i === at ? C.ink : C.soft, fontWeight: i === at ? 600 : 400 }}>
-            {HELP_STAGE_LABELS[s]}
+            {s === 'sent' ? `Sent to ${developer}` : HELP_STAGE_LABELS[s]}
           </span>
         </li>
       ))}
@@ -86,6 +93,7 @@ function when(iso: string): string {
 }
 
 function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; showPerson?: boolean }) {
+  const developer = useHelp().status?.developerName ?? 'the developer';
   return (
     <li>
       <button type="button" data-testid="help-case-row" onClick={onOpen} className="w-full rounded-2xl border bg-white p-4 text-left hover:bg-stone-50" style={{ borderColor: C.border }}>
@@ -97,6 +105,16 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
             {c.code}
           </span>
         </div>
+        {c.news && (
+          <p data-testid="help-case-news" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: C.accentSoft, color: C.accent }}>
+            Something new
+          </p>
+        )}
+        {c.outcome && (
+          <p className="mt-1 text-xs" style={{ color: C.soft }}>
+            {HELP_OUTCOME_LABELS[c.outcome]}
+          </p>
+        )}
         {c.askedPerson && (
           <p data-testid="help-case-asked" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: '#FCEFD6', color: '#7A4B00' }}>
             Asked for a person · {c.askedPerson.name}
@@ -108,7 +126,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           {c.brain === 'scripted' || c.brain === 'mixed' ? ' · write-up to finish after recovery' : ''}
         </p>
         <div className="mt-3">
-          <ParcelTracker stage={c.stage} />
+          <ParcelTracker stage={c.stage} developer={developer} />
         </div>
       </button>
     </li>
@@ -143,6 +161,7 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
 
 export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string; onBack: () => void; onOpenSession: (id: string) => void }) {
   const role = useHelp().status?.role ?? null;
+  const developer = useHelpDeveloper();
   const staff = role === 'editor' || role === 'admin';
   const admin = role === 'admin';
   const [detail, setDetail] = useState<HelpCaseDetail | null>(null);
@@ -184,14 +203,16 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               {detail.person ? ` · ${detail.person.name}` : detail.onBehalfOf ? ` · for ${detail.onBehalfOf}` : ''}
             </p>
             <div className="mt-4">
-              <ParcelTracker stage={detail.stage} />
+              <ParcelTracker stage={detail.stage} developer={developer} />
             </div>
-            <p className="mt-3 text-sm" style={{ color: C.soft }}>
-              {detail.stage === 'received' ? "Received. It's with the developer inside Halley. This page shows when it moves." : detail.stageLabel}
-            </p>
+            <div className="mt-3 flex flex-col gap-3">
+              <PersonPanel detail={detail} onOpenSession={onOpenSession} onChanged={load} />
+            </div>
           </section>
+          {staff && <JoyPanel detail={detail} onChanged={load} />}
+          {admin && <DeveloperPanel detail={detail} onChanged={load} />}
           <section className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
-            <h2 className="text-sm font-semibold">What was sent</h2>
+            <h2 className="text-sm font-semibold">What Help noted</h2>
             <ul className="mt-2 flex flex-col gap-1">
               {detail.goal?.words && <li>Wanted to: {detail.goal.words}</li>}
               {detail.answers.map((a, i) => (
@@ -262,13 +283,23 @@ const STRUGGLE_WORDS: Record<HelpStuckNote['kind'], string> = {
   hard_to_find: 'took a long time to find the next step while Help showed them how',
 };
 
-/** Editors and admins: everyone's cases, the quiet notes, and filing for someone else. */
+/**
+ * Editors and admins: the Help board (Joy's board; for admins also the issue health board), everyone's
+ * cases, the quiet notes, and filing for someone who emailed in. One admin area, not two.
+ */
 export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOpenCase: (id: string) => void }) {
   const cases = useLoad(() => helpApi.listCases('all'));
   const notes = useLoad(() => helpApi.notes());
+  const admin = useHelp().status?.role === 'admin';
   return (
-    <Shell title="Help cases" onBack={onBack} wide>
-      <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+    <Shell title="Help board" onBack={onBack} wide>
+      <JoyBoard onOpenCase={onOpenCase} />
+      {admin && (
+        <div className="mt-6">
+          <IssueHealthBoard />
+        </div>
+      )}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[2fr_1fr]">
         <section>
           <h2 className="mb-3 text-sm font-semibold">Everyone's cases</h2>
           {cases.error && <p role="alert" className="text-sm text-red-700">{cases.error}</p>}
@@ -366,6 +397,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [settings, setSettings] = useState<HelpSettings | null>(null);
   const [cap, setCap] = useState('');
   const [name, setName] = useState('');
+  const [repo, setRepo] = useState('');
   const [contacts, setContacts] = useState<HelpContact[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -375,6 +407,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         setSettings(s);
         setCap(String(s.helpDailyCapUsd));
         setName(s.developerName ?? '');
+        setRepo(s.repo ?? '');
         setContacts(s.contacts);
       })
       .catch((err) => setNotice(plainHelpError(err)));
@@ -384,6 +417,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
       const s = await helpApi.saveSettings({
         helpDailyCapUsd: Math.max(0, Number(cap) || 0),
         developerName: name.trim() || null,
+        repo: repo.trim() || null,
         contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: c.email })),
       });
       setContacts(s.contacts);
@@ -401,7 +435,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
           <p className="mt-1 text-xs leading-relaxed text-stone-600">Everyone's help cases, where people get stuck, and Help's own settings.</p>
         </div>
         <button type="button" onClick={onOpenCases} className="min-h-[38px] shrink-0 rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800">
-          Open help cases
+          Open the Help board
         </button>
       </div>
       {settings && (
@@ -413,6 +447,10 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
           <label className="text-xs font-medium text-stone-700">
             Name the developer as (leave empty for "the developer")
             <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
+          </label>
+          <label className="text-xs font-medium text-stone-700">
+            Help issues go to (GitHub repository; empty for {settings.repoInUse})
+            <input value={repo} placeholder={settings.repoInUse} onChange={(e) => setRepo(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
           </label>
         </div>
       )}

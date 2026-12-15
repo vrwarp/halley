@@ -43,7 +43,7 @@ describe('My help', () => {
     expect(await screen.findByText("Publishing didn't finish")).toBeTruthy();
     expect(screen.getByTestId('help-case-code').textContent).toBe('HLP-7K2Q-M4XA');
     const steps = [...screen.getByTestId('help-tracker').querySelectorAll('li')].map((li) => li.textContent);
-    expect(steps).toEqual(['Received', 'Understood', 'Sent to the developer', 'Being worked on', 'Fixed', "You've been told"]);
+    expect(steps).toEqual(['Received', 'Understood', 'Sent to the developer', 'Being worked on', 'Fixed', 'Fixed, try again', "You've been told"]);
     expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Received');
   });
 

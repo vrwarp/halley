@@ -239,6 +239,31 @@ const COMMON: Record<string, CardDef> = {
     ],
     notSureNext: 'sent_later',
   },
+  // An idea, walked through: what it would let them do, how often, then "Here's what I'll send"
+  'idea.what': {
+    id: 'idea.what',
+    rhythm: 'hoping',
+    typing: true,
+    line: () => 'What would it let you do?',
+    more: () => 'Tap the closest, or tap Tell me more to say it in your own words.',
+    answers: () => [
+      { id: 'save_time', label: 'Save time each week', icon: 'check', words: ['time', 'quicker', 'faster'], next: 'idea.often' },
+      { id: 'clearer', label: 'Make the site clearer for visitors', icon: 'idea', words: ['clear', 'visitors', 'easier to read'], next: 'idea.often' },
+      { id: 'more_help', label: 'Let more people help', icon: 'hand', words: ['people', 'volunteers', 'others'], next: 'idea.often' },
+    ],
+    notSureNext: 'idea.often',
+  },
+  'idea.often': {
+    id: 'idea.often',
+    rhythm: 'hoping',
+    line: () => 'How often would you use it?',
+    answers: () => [
+      { id: 'weekly', label: 'Every week', icon: 'check', next: 'send' },
+      { id: 'monthly', label: 'Every month', icon: 'check', next: 'send' },
+      { id: 'now_and_then', label: 'Now and then', icon: 'check', next: 'send' },
+    ],
+    notSureNext: 'send',
+  },
   sent_later: {
     id: 'sent_later',
     rhythm: 'send',
@@ -255,6 +280,8 @@ const COMMON: Record<string, CardDef> = {
     rhythm: 'sent',
     special: 'sent',
     useful: true,
+    // Thanks matter
+    reassure: () => "Thank you. That's really helpful.",
     line: (ctx) => `Sent. Your code is ${ctx.code}.`,
     more: (ctx) => (ctx.signedIn ? `I've told ${ctx.developer}. You'll see it move in My help.` : `I've told ${ctx.developer}. Keep the code; Joy or ${ctx.developer} can look it up.`),
     answers: (ctx) => [
@@ -290,8 +317,11 @@ function situationCard(id: string): CardDef | null {
         useful: true,
         typing: true,
         line: (ctx) => s.found(ctx),
-        more: () => 'Say what it would let you do, and how often you would use it. Tap Tell me more to write it.',
-        answers: () => [{ id: 'send_idea', label: 'Send my idea', icon: 'send', send: true }],
+        more: () => "I'll ask what it would let you do and how often, then show you what I'll send.",
+        answers: () => [
+          { id: 'go_on', label: "Let's write it up", icon: 'idea', next: 'idea.what' },
+          { id: 'send_idea', label: 'Just send it', icon: 'send', send: true },
+        ],
         notSureNext: 'send',
       };
     }

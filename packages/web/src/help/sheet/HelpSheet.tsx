@@ -67,6 +67,7 @@ import { getRecorder } from '../instance.js';
 import { runLights, type LightsReport } from '../lights/lights.js';
 import { addToTray } from '../tray.js';
 import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
+import { Receipt } from './Receipt.js';
 import { LightsView } from './LightsView.js';
 
 const C = {
@@ -206,6 +207,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [allowance, setAllowance] = useState<HelpAllowance | null>(null);
   const [frozen, setFrozen] = useState<FrozenCase | null>(null);
   const [delivery, setDelivery] = useState<'none' | 'sending' | 'sent' | 'waiting'>('none');
+  /** What "Send it" did on the server: sent, folded into a known problem, kept as a note, … */
+  const [sendResult, setSendResult] = useState<string | null>(null);
   const [showKnown, setShowKnown] = useState(false);
   const [typed, setTyped] = useState('');
   const [listening, setListening] = useState(false);
@@ -583,6 +586,23 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     }
   }, [deliver, place.sessionId]);
 
+  // ---- "Send it": the person confirmed what will be sent; it goes where it belongs ----
+  const sentOnce = useRef(false);
+  useEffect(() => {
+    if (!engine?.sent || sentOnce.current || !ctxRef.current) return;
+    sentOnce.current = true;
+    const code = ctxRef.current.code;
+    afterFiling(async () => {
+      try {
+        const r = await helpApi.send(code);
+        setSendResult(r.result);
+      } catch (err) {
+        // The case is filed with "sent by the person"; Halley sends it on its own when it can
+        console.warn('[halley] help: sending to the developer waits for Halley', err);
+      }
+    });
+  }, [engine?.sent, afterFiling]);
+
   // ---- opening ----
 
   useEffect(() => {
@@ -768,8 +788,15 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                 </p>
               )}
               {card.special === 'repair' && <RepairProof repairs={cardCtx.repairs} />}
-              {card.special === 'send' && <SendSummary ctx={cardCtx} engine={engine} known={known.map((k) => k.text)} />}
-              {card.special === 'sent' && <Ticket code={cardCtx.code} delivery={delivery} />}
+              {card.special === 'send' && (
+                <Receipt
+                  code={cardCtx.code}
+                  developer={cardCtx.developer}
+                  fallback={sendLines(cardCtx, engine, known.map((k) => k.text))}
+                  load={() => new Promise((resolve, reject) => afterFiling(async () => helpApi.receipt(cardCtx.code).then(resolve, reject)))}
+                />
+              )}
+              {card.special === 'sent' && <Ticket code={cardCtx.code} delivery={delivery} developer={cardCtx.developer} sent={sendResult} />}
 
               {engine.reflect ? (
                 <div data-testid="help-reflect" className="mt-5 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
@@ -950,7 +977,8 @@ function BigButton({ children, onClick, icon, quiet, tall, testId }: { children:
   );
 }
 
-function SendSummary({ ctx, engine, known }: { ctx: HelpCtx; engine: EngineState; known: string[] }) {
+/** What the device knows, shown while the receipt loads (or when Halley can't be reached). */
+function sendLines(ctx: HelpCtx, engine: EngineState, known: string[]): string[] {
   const situation = SITUATIONS[engine.situation];
   const lines = [
     `What it's about: ${HELP_SITUATIONS[situation.id].title}.`,
@@ -959,21 +987,10 @@ function SendSummary({ ctx, engine, known }: { ctx: HelpCtx; engine: EngineState
     ...ctx.repairs.filter((r) => r.outcome !== 'running').map((r) => `Already tried: ${repairLine(r)}`),
     ...known.filter((k) => !k.startsWith('You wanted') && !k.startsWith('It looks like')),
   ];
-  return (
-    <div data-testid="help-send-summary" className="mt-3 rounded-2xl border bg-white p-3 text-base" style={{ borderColor: C.border }}>
-      <ul className="flex flex-col gap-1">
-        {lines.slice(0, 12).map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
-      <p className="mt-2 text-sm" style={{ color: C.soft }}>
-        It goes to {ctx.developer} inside Halley, with what this device noticed. Your words stay in Halley.
-      </p>
-    </div>
-  );
+  return lines.slice(0, 12);
 }
 
-function Ticket({ code, delivery }: { code: string; delivery: 'none' | 'sending' | 'sent' | 'waiting' }) {
+function Ticket({ code, delivery, developer, sent }: { code: string; delivery: 'none' | 'sending' | 'sent' | 'waiting'; developer: string; sent: string | null }) {
   return (
     <div data-testid="help-ticket" className="mt-4 rounded-2xl border-2 border-dashed bg-white p-4 text-center" style={{ borderColor: C.accent }}>
       <p className="text-sm" style={{ color: C.soft }}>
@@ -983,7 +1000,17 @@ function Ticket({ code, delivery }: { code: string; delivery: 'none' | 'sending'
         {code}
       </p>
       <p className="mt-1 text-sm" style={{ color: C.soft }}>
-        {delivery === 'waiting' ? "Halley's server didn't answer. I'll send this when it's back." : delivery === 'sending' ? 'Sending…' : 'Received.'}
+        {delivery === 'waiting'
+          ? "Halley's server didn't answer. I'll send this when it's back."
+          : delivery === 'sending'
+            ? 'Sending…'
+            : sent === 'stuck_note'
+              ? 'Kept in Halley. It helps us see what is hard to find.'
+              : sent === 'sent' || sent === 'folded' || sent === 'already'
+                ? `Sent to ${developer}.`
+                : sent === 'held'
+                  ? `Kept safe in Halley for ${developer}.`
+                  : 'Received.'}
       </p>
     </div>
   );

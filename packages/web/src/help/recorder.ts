@@ -512,6 +512,11 @@ export class FlightRecorder {
   // -------------------------------------------------------------------------------------------
 
   /** The recent events (within the window) and the recorder's status, for Help. Never throws. */
+  /** Decision 10: how much the device keeps is an admin setting (minutes, MB, days for frozen cases). */
+  setLimits(next: Partial<Pick<RecorderLimits, 'windowMs' | 'maxBytes' | 'frozenCaseTtlMs'>>): void {
+    Object.assign(this.limits, next);
+  }
+
   snapshot(): RecorderSnapshot {
     try {
       this.flushRepeats(true);

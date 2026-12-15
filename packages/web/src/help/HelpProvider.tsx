@@ -210,6 +210,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         setStatus(s);
         // An admin is listening closer to this person or this draft: capture in high detail
         if (s.highDetailUntil) getRecorder().setHighDetail(Date.parse(s.highDetailUntil));
+        // How much this device keeps (an admin setting, decision 10)
+        if (s.device) getRecorder().setLimits({ windowMs: s.device.minutes * 60_000, maxBytes: s.device.mb * 1024 * 1024, frozenCaseTtlMs: s.device.frozenDays * 86_400_000 });
       })
       .catch((err) => console.warn('[halley] help: status unavailable; Help works without it', err));
     void flushTray().catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
@@ -225,6 +227,12 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       .then((m) => {
         setMe(m);
         setPaused(m.activeGoal);
+        // A helper opened a case for this person ("New case for…"): this device adds its recent trail
+        for (const code of m.attachTrail) {
+          void helpApi
+            .enrichCase(code, { events: getRecorder().snapshot().events.slice(-2000) })
+            .catch((err) => console.warn('[halley] help: the trail could not be added to the case', err));
+        }
       })
       .catch((err) => console.warn('[halley] help: the paused goal could not be read', err));
   }, []);
@@ -383,6 +391,17 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
           >
             {HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'} · {Math.min(paused.state.step + 1, paused.state.steps)}/{paused.state.steps}
+          </button>
+        )}
+        {(status?.news ?? 0) > 0 && !request && (
+          <button
+            type="button"
+            data-testid="help-news"
+            onClick={() => navRef.current?.openMyHelp()}
+            className="pointer-events-auto rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm"
+            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
+          >
+            Something new in My help
           </button>
         )}
         {pulse && !request && (
