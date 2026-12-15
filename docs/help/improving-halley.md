@@ -2,7 +2,7 @@
 topic: improving-halley
 title: Reporting problems and the improved version
 summary: Reporting a problem or idea about Halley itself, following your reports, answering questions, the improved version and its label, What changed, turning a change off, moving a draft between versions.
-reviewed: 2811ca5
+reviewed: f27b27c
 sources:
   - packages/web/src/improvements/ReportDialog.tsx
   - packages/web/src/improvements/ReportsPage.tsx

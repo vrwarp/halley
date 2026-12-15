@@ -1,8 +1,8 @@
 ---
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
-summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: 2811ca5
+summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, preview links, loading and budget messages.
+reviewed: f27b27c
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
@@ -16,6 +16,7 @@ sources:
   - packages/web/src/components/WorkspaceLoadingScreen.tsx
   - packages/web/src/hooks/useComposer.ts
   - packages/control-plane/src/proxy/preview-proxy.ts
+  - packages/control-plane/src/routes/sessions.ts
   - packages/workspace-runner/src/routes/uploads.ts
 ---
 
@@ -41,13 +42,19 @@ Right side, in a draft you can edit:
 
 - **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working.
 - **Undo** and the clock icon **Version history** (see "Undoing changes").
-- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. Where reporting is switched on, the menu also has **Report a problem or suggest an improvement**, and where the improved version is switched on, **Move this draft to the improved version** or **Move back to the normal version** (see the help topic on reporting problems and the improved version).
+- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. Where reporting is switched on, the menu also has **Report a problem or suggest an improvement**, and where the improved version is switched on, **Move this draft to the improved version** or **Move back to the normal version** (see the help topic on reporting problems and the improved version). Editors and admins also get **New preview link** (**Old preview links stop working; the preview restarts**); see "The preview's address".
 - **Review notes**, only when the draft has review comments.
 - **Publish**, or **Send for review** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
 
 Otherwise: a Browse & Ask chat shows **Start editing**; a published edit shows **What changed**, **Continue editing**, **Undo publication** and sometimes **Schedule follow-up**; someone else's draft shows **Duplicate into my edit** and, if you are allowed, **Take over**.
 
 The bar above the preview holds **Page** (new page), page visibility, the page switcher, **Rename URL**, **Reload preview**, the **Browse** / **Edit** switch and the **Desktop view** / **Tablet view** / **Mobile view** buttons.
+
+## The preview's address
+
+Each draft's preview has its own web address, which contains a long random code. Anyone who has that address can look at that one draft's preview, even without signing in (changing the draft still needs the editor), so treat a copied preview address like the draft itself. The code stays the same while you work, including after the preview restarts or the draft wakes up again, so a preview open in another tab keeps working.
+
+To stop old preview addresses working, an editor or admin opens **…** (**More draft actions**) on a computer and chooses **New preview link**. The draft gets a new address and its preview restarts (this takes a few seconds); the editor switches to the new address by itself. Any tab or link still using the old address then shows **This preview has expired. Open the draft again.** Nothing in the draft is lost. Contributors and **Browse & Ask** chats do not have this option, and it is not in the phone menu. Nothing changes the address by itself.
 
 ## Writing a message
 
@@ -213,6 +220,9 @@ Nothing publishes by itself on a date. The nearest thing is **Schedule follow-up
 
 **Does "Earlier edit" bring back an old version?**
 No. It only gives Halley the earlier request and summary. Use **Undo**, **Version history** or **Undo publication** to go back.
+
+**A preview tab says "This preview has expired. Open the draft again."**
+Someone made a **New preview link** for that draft (or the address was mistyped). Open the draft from the dashboard; its preview uses the new address.
 
 **It says "Reconnecting…". Have I lost work?**
 No. The draft is saved; only the connection paused. Wait, or click **Retry**.

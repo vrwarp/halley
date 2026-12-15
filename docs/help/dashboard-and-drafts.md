@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 30a3bd6
+reviewed: f27b27c
 sources:
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/SignInPage.tsx

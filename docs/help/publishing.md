@@ -2,7 +2,7 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: 2811ca5
+reviewed: f27b27c
 sources:
   - packages/web/src/components/PublishModal.tsx
   - packages/web/src/pages/EditorPage.tsx
@@ -75,7 +75,7 @@ The window says **Usually takes 1–2 minutes.** For a draft that is on the impr
 
 ## Site checks
 
-Publish always runs these checks itself, so nothing unchecked can go live. They look at the whole website as it would be after your publish, not only at what you changed, so a check can fail over something you did not touch (an older broken link, a missing picture file, an unfinished page, something a colleague published). A failed **Production build** or **Type & Astro check** means the site itself would not build; those too are for Halley to fix. A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files), **No unfinished pages**, **Unlisted & hidden page integrity**.
+Publish always runs these checks itself, so nothing unchecked can go live. They look at the whole website as it would be after your publish, not only at what you changed, so a check can fail over something you did not touch (an older broken link, a missing picture file, an unfinished page, something a colleague published). A failed **Production build** or **Type & Astro check** means the site itself would not build; those too are for Halley to fix. A failed check is named as one of: **Type & Astro check**, **Production build**, **Built page links**, **Astro hygiene & assets** (links or images pointing to missing files, or a file containing a preview address copied from Halley, which would not work on the live site), **No unfinished pages**, **Unlisted & hidden page integrity**.
 
 *Background checks while you edit.* After Halley changes the site, the same checks run quietly above the message box:
 
