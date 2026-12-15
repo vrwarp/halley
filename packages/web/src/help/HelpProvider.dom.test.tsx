@@ -6,6 +6,7 @@ import { HelpProvider, useHelpPlace } from './HelpProvider.js';
 import { setRecorder } from './instance.js';
 import { FlightRecorder } from './recorder.js';
 import { ThatDidntWork } from './ThatDidntWork.js';
+import { memoryTrayStore, setTrayStore, trayItems } from './tray.js';
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
@@ -271,6 +272,8 @@ describe('Halley Help (DOM)', () => {
   });
 
   it('when Halley is away, steps wait on the device and Help says so', async () => {
+    const tray = memoryTrayStore();
+    setTrayStore(tray);
     globalThis.fetch = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
     }) as typeof fetch;
@@ -282,7 +285,12 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(screen.getByTestId('help-button'));
     fireEvent.click(await screen.findByTestId('help-send-now'));
     expect(await screen.findByTestId('help-waiting')).toBeTruthy();
-    expect(JSON.parse(window.localStorage.getItem('halley.help.tray') ?? '[]')).toHaveLength(1);
-    window.localStorage.removeItem('halley.help.tray');
+    // The waiting tray (shared with the help bundle and the Service Worker) keeps the case
+    await waitFor(async () => expect(await trayItems(tray)).toHaveLength(1));
+    // …and the sheet says what waits, when it goes, and how to tell someone now
+    expect((await screen.findByTestId('help-waiting-tray')).getAttribute('data-waiting')).toBe('1');
+    expect(screen.getByTestId('help-waiting-when').textContent).toBe("I'll send this next time you open Halley.");
+    expect(screen.getByTestId('help-copy-report')).toBeTruthy();
+    setTrayStore(null);
   });
 });

@@ -77,6 +77,7 @@ import {
   HelpPeopleSchema,
   HelpFixedApproveResponseSchema,
 } from '@halley/shared';
+import { HelpOfficeCardSchema, HelpOutageListSchema, HelpPracticeResponseSchema, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState } from '@halley/shared';
 import { tracedFetch } from './traced-fetch.js';
 
 /** The part of a shared (Zod) schema this file uses. */
@@ -210,7 +211,21 @@ export const helpApi = {
   saveRetention: (r: Partial<HelpRetention>): Promise<HelpRetention> => call(`${base}/retention`, HelpRetentionSchema, json('PUT', r)),
   inboundEmails: async (): Promise<Array<{ id: string; from: string; subject: string; receivedAt: string }>> =>
     ((await call(`${base}/inbound-emails`, null)) as { emails: Array<{ id: string; from: string; subject: string; receivedAt: string }> }).emails,
+  // ---- slice 5: broken days ----
+  practice: async (): Promise<HelpPractice | null> => (await call(`${base}/practice`, HelpPracticeResponseSchema)).practice,
+  practiceOn: async (state: HelpPracticeState, minutes: number): Promise<HelpPractice | null> => (await call(`${base}/practice`, HelpPracticeResponseSchema, json('PUT', { state, minutes }))).practice,
+  practiceOff: async (): Promise<null> => {
+    await call(`${base}/practice`, HelpPracticeResponseSchema, json('DELETE'));
+    return null;
+  },
+  outages: async (): Promise<HelpOutage[]> => (await call(`${base}/outages`, HelpOutageListSchema)).outages,
+  officeCard: (): Promise<HelpOfficeCard> => call(`${base}/office-card`, HelpOfficeCardSchema),
+  officeCardPrinted: (): Promise<HelpOfficeCard> => call(`${base}/office-card/printed`, HelpOfficeCardSchema, json('POST', {})),
+  /** "Yes, this was mine": a case filed under this person while their sign-in had expired. */
+  claim: async (code: string): Promise<HelpCaseDetail> => (await call(`${base}/cases/${enc(code)}/claim`, HelpCaseResponseSchema, json('POST', {}))).case,
 };
+
+export type { HelpOfficeCard };
 
 export function plainHelpError(err: unknown): string {
   return err instanceof HelpApiError ? err.message : HELP_GENERIC;

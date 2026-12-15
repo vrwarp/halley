@@ -66,6 +66,8 @@ import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenReque
 import { getRecorder } from '../instance.js';
 import { runLights, type LightsReport } from '../lights/lights.js';
 import { addToTray } from '../tray.js';
+import { setHelpStep } from '../lite-loader.js';
+import { TellSomeone, useTray } from './TellSomeone.js';
 import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
 import { Receipt } from './Receipt.js';
 import { LightsView } from './LightsView.js';
@@ -191,7 +193,18 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
   };
 }
 
+/**
+ * "Simple mode: the assistant is resting. I can still help and send this." — said when Help runs on
+ * its scripted brain (the AI away, overloaded or its allowance used), with who knows once it is sent.
+ */
+export function simpleModeLine(o: { agentScripted: boolean; assistantDown: boolean; helpCapped: boolean; practiceAi: boolean; sent: boolean; contact: string | null; developer: string }): string | null {
+  if (!(o.agentScripted || o.assistantDown || o.helpCapped || o.practiceAi)) return null;
+  const who = o.contact ? `${o.contact} and ${o.developer} know.` : `${o.developer.charAt(0).toUpperCase()}${o.developer.slice(1)} knows.`;
+  return `Simple mode: the assistant is resting. I can still help and send this.${o.sent ? ` ${who} Try again after a while.` : ''}`;
+}
+
 export function HelpSheet({ request, place, status, onClose, navigator, brain: givenBrain, alongside = noAlongside }: Props) {
+  const openedAt = useRef(Date.now());
   // The help agent writes cards in front of the scripted brain (signed in only; it falls back by itself)
   const agentRef = useRef<AgentBrain | null>(null);
   if (!givenBrain && !agentRef.current && place.signedIn) agentRef.current = new AgentBrain(scriptedBrain);
@@ -284,7 +297,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           setDelivery('sent');
         } catch (err) {
           console.warn('[halley] help: Halley could not take this now; it waits on this device', err);
-          addToTray(kind === 'file' ? { kind, code, at: Date.now(), body: body as CreateHelpCaseRequest } : { kind, code, at: Date.now(), body: body as EnrichHelpCaseRequest });
+          const label = kind === 'file' ? HELP_SITUATIONS[(body as CreateHelpCaseRequest).situation as keyof typeof HELP_SITUATIONS]?.title ?? 'A report' : 'More for a report';
+          await addToTray(kind === 'file' ? { kind, code, at: Date.now(), label, body: body as CreateHelpCaseRequest } : { kind, code, at: Date.now(), label, body: body as EnrichHelpCaseRequest });
           setDelivery('waiting');
         }
       });
@@ -413,7 +427,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             async () => {
               await helpApi.enrichCase(c.code, { events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])].slice(-5000) });
             },
-            () => addToTray({ kind: 'enrich', code: c.code, at: Date.now(), body: { events: (evidence.snapshot?.events ?? []).slice(-5000) } }),
+            () => void addToTray({ kind: 'enrich', code: c.code, at: Date.now(), label: 'Notes from this phone', body: { events: (evidence.snapshot?.events ?? []).slice(-5000) } }),
           );
           const device = { outcome: 'fixed' as const, before: { state: 'unknown' as const, code: 'stale_copy', ms: 0 }, after: { state: 'ok' as const, code: result.saved === 'server' ? 'cleared' : 'cleared_offline', ms: Date.now() - t0 }, note: 'reload_to_check' };
           const rec = await helpApi.repair(c.code, repair, { device }).catch((err) => {
@@ -667,6 +681,13 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // Where Help is (so if Help itself fails, its own bundle can say "help failed at step X")
+  useEffect(() => {
+    setHelpStep(engine ? { id: engine.cardId, code: ctxRef.current?.code ?? null, filed: filedRef.current } : null);
+  }, [engine]);
+  useEffect(() => () => setHelpStep(null), []);
+  const tray = useTray();
+
   const card = ctx && engine ? currentCard(brain, ctx, engine) : null;
   const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation } : null;
   const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
@@ -683,6 +704,10 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   }, [engine?.cardId === 'send', clarify.asked.length]);
   const now = () => Date.now();
   const phase = card ? RHYTHM_PHASE[card.rhythm] : 'gathering';
+  // One look in every layer, with an honest status line when Help runs without its AI
+  const simple = simpleModeLine({ agentScripted: agentRef.current?.mode === 'scripted', assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: delivery === 'sent', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
+  // Won't fix: "Here's an easier way", pinned to the goal card
+  const easierWay = (alongside.me?.easierWays ?? []).find((e) => e.code === cardCtx?.code || (goal && e.goalId === goal.goalId))?.text ?? (alongside.me?.activeGoal && goal && alongside.me.activeGoal.state.goalId === goal.goalId ? alongside.me.activeGoal.easierWay : null);
   const known = cardCtx && engine ? knownSoFar(cardCtx, frozen?.events ?? getRecorder().snapshot().events, engine.goal) : [];
   const reassure = card && cardCtx ? (card.reassure?.(cardCtx) ?? null) : null;
   const more = card && cardCtx ? (card.more?.(cardCtx) ?? null) : null;
@@ -746,6 +771,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             </p>
           ) : (
             <div key={engine.cardId} className="halley-help-card" data-testid="help-card" data-card={engine.cardId} data-brain={engine.cardId.startsWith('ai.') ? 'agent' : 'scripted'}>
+              {simple && (
+                <p data-testid="help-status-line" className="mb-3 rounded-2xl px-3 py-2 text-sm" style={{ background: C.accentSoft, color: C.ink }}>
+                  {simple}
+                </p>
+              )}
               {goal && (
                 <div data-testid="help-goal-card" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2" style={{ borderColor: C.border }}>
                   <span className="flex min-w-0 items-center gap-2 text-sm font-semibold" style={{ color: C.accent }}>
@@ -761,6 +791,14 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                     </button>
                   )}
                 </div>
+              )}
+              {goal && easierWay && (
+                <p data-testid="help-goal-easier" className="-mt-2 mb-3 rounded-b-2xl border border-t-0 bg-white px-3 py-2 text-sm" style={{ borderColor: C.border, color: C.ink }}>
+                  <span className="font-semibold" style={{ color: C.accent }}>
+                    Here's an easier way:
+                  </span>{' '}
+                  {easierWay}
+                </p>
               )}
               {reassure && (
                 <p data-testid="help-reassure" className="mb-1 text-base font-medium" style={{ color: C.accent }}>
@@ -961,6 +999,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   </ul>
                 )}
               </div>
+              {(delivery === 'waiting' || tray.length > 0) && (
+                <TellSomeone code={cardCtx.code} at={prepared?.ctx.frozen?.createdAt ?? openedAt.current} verdict={delivery === 'waiting' ? 'halley_not_answering' : 'halley_answering'} situation={engine.situation} doing={engine.goal?.words ?? null} />
+              )}
               <p className="mt-3 text-sm" style={{ color: C.soft }}>
                 Your code: <span data-testid="help-sheet-code" className="font-mono font-semibold" style={{ color: C.ink }}>{cardCtx.code}</span>
                 {delivery === 'waiting' && <span data-testid="help-waiting"> · Halley's server didn't answer. I'll send this when it's back.</span>}

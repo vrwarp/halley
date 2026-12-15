@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { ErrorCard, type ErrorCardSafety } from '../help/error-card/ErrorCard.js';
-import { HelpContext, type HelpApi } from '../help/HelpProvider.js';
+import { HELP_OFF, HelpContext, type HelpApi } from '../help/HelpProvider.js';
+import { openLiteHelp } from '../help/lite-loader.js';
 import { getRecorder } from '../help/instance.js';
 import { recordError } from '../help/instrument.js';
 
@@ -53,7 +54,12 @@ export class ErrorBoundary extends Component<Props, State> {
           this.tries += 1;
           this.setState({ error: null });
         }}
-        onGetHelp={() => this.context.open({ source: 'error_card', code, situation: 'app_crashed', retry: () => window.location.reload() })}
+        onGetHelp={() =>
+          // Help is there: the full sheet. Help isn't (it failed too): its own small bundle
+          this.context === HELP_OFF
+            ? void openLiteHelp({ mode: 'app_failed', code, situation: 'app_crashed' })
+            : this.context.open({ source: 'error_card', code, situation: 'app_crashed', retry: () => window.location.reload() })
+        }
         onCarryOn={() => window.location.assign('/')}
         carryOnLabel="Carry on from my drafts"
       />

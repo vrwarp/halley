@@ -56,6 +56,8 @@ export interface DeviceLens {
   recorder: RecorderStatus | null;
   /** "I can't keep notes on this device." */
   cantKeepNotes: boolean;
+  /** The browser cleared Help's notes on this device (iPad Safari does after a while): the trail is partial. */
+  evicted: boolean;
 }
 
 export interface LightsReport extends HelpLights {
@@ -145,6 +147,7 @@ export async function readDeviceLens(deps: LightsDeps): Promise<DeviceLens> {
     memoryPressure: (deps.memory ?? defaultMemory)(),
     recorder,
     cantKeepNotes: recorder?.storage === 'memory' || recorder?.state === 'off',
+    evicted: Boolean(recorder?.evicted),
   };
 }
 
@@ -287,6 +290,13 @@ export function deviceLines(d: DeviceLens): string[] {
   if (d.connectionDroppedAt) out.push(`The live connection dropped at ${clock(d.connectionDroppedAt)}.`);
   if (d.storage && d.storage.quotaBytes > 0 && d.storage.usageBytes / d.storage.quotaBytes > 0.9) out.push('This device is almost out of storage.');
   if (d.memoryPressure !== null && d.memoryPressure > 0.85) out.push('This device is short of memory.');
-  out.push(d.cantKeepNotes ? "I can't keep notes on this device, so I only know about the last few minutes." : 'I keep notes on this device.');
+  if (d.evicted) out.push('This device cleared my earlier notes, so what I saw before that is missing.');
+  out.push(
+    d.cantKeepNotes
+      ? d.recorder?.storageReason === 'quota_exceeded'
+        ? "This device's storage is full, so I keep notes in memory only and know about the last few minutes."
+        : "I can't keep notes on this device, so I only know about the last few minutes."
+      : 'I keep notes on this device.',
+  );
   return out;
 }

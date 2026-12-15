@@ -87,7 +87,7 @@ describe('the lights', () => {
   it('lightsSentence never blames and stays one sentence-ish', () => {
     const s = lightsSentence({
       byLens: { phone: { lens: 'phone', state: 'ok', code: 'online', ms: null }, server: { lens: 'server', state: 'no_answer', code: 'no_answer_in_time', ms: 2000 } },
-      device: { online: true, lastHeardAt: null, recentFailures: { count: 0, statuses: [] }, connectionDroppedAt: null, storage: null, memoryPressure: null, recorder: null, cantKeepNotes: false },
+      device: { online: true, lastHeardAt: null, recentFailures: { count: 0, statuses: [] }, connectionDroppedAt: null, storage: null, memoryPressure: null, recorder: null, cantKeepNotes: false, evicted: false },
       others: null,
       lastHeard: null,
     });

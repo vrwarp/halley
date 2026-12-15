@@ -25,7 +25,11 @@ import { getRecorder } from './instance.js';
 import { halfFinishedDraft, markNudged } from './nudge.js';
 import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
-import { flushTray } from './tray.js';
+import { deviceEvidence } from './case-payload.js';
+import { helpStep, openLiteHelp } from './lite-loader.js';
+import { flushTrayAfterJitter, notifyTrayChanged, rememberClockOffset, rememberIdentity, trayItems } from './tray.js';
+import { refreshConfig } from './broken/config.js';
+import { practiceLine } from '@halley/shared';
 
 export const HELP_COLORS = {
   sheet: '#F3F8F5',
@@ -115,6 +119,8 @@ const OFF: HelpApi = {
 };
 
 export const HelpContext = createContext<HelpApi>(OFF);
+/** The context's value when no Help is there (the error boundary then opens Help's own bundle). */
+export const HELP_OFF: HelpApi = OFF;
 export { noAlongside };
 
 export function useHelp(): HelpApi {
@@ -131,19 +137,37 @@ export function useHelpPlace(place: Partial<HelpPlace>): void {
   }, [key, setPlace]);
 }
 
-/** If Help's own code fails, it falls back to the plainest possible card. */
-class HelpBoundary extends Component<{ children: ReactNode; code: string | null; onClose: () => void }, { failed: boolean }> {
-  state = { failed: false };
+/**
+ * If Help's own code fails, Help falls to the layer below: its own small bundle (the same sheet, with
+ * Copy report and Text …), which logs "help failed at step X" into the case. If even that can't
+ * load, the plainest possible card.
+ */
+class HelpBoundary extends Component<{ children: ReactNode; code: string | null; signedIn: boolean; onClose: () => void }, { failed: boolean; lite: 'opening' | 'open' | 'failed' }> {
+  state = { failed: false, lite: 'opening' as 'opening' | 'open' | 'failed' };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error('[halley] Halley Help failed', error, info.componentStack);
+    const recorder = getRecorder();
+    const at = helpStep();
+    void openLiteHelp({
+      mode: 'help_failed',
+      code: this.props.code ?? at?.code ?? null,
+      filed: Boolean(at?.filed && at.code),
+      helpFailedAt: at?.id ?? 'open',
+      evidence: deviceEvidence(recorder, null),
+      signedIn: this.props.signedIn,
+    }).then((ok) => {
+      this.setState({ lite: ok ? 'open' : 'failed' });
+      if (ok) this.props.onClose();
+    });
   }
   render() {
     if (!this.state.failed) return this.props.children;
+    if (this.state.lite !== 'failed') return null;
     return (
-      <div data-help-ui role="dialog" aria-label="Halley Help" className="fixed inset-x-0 bottom-0 z-[400] rounded-t-3xl border-t p-6" style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}>
+      <div data-help-ui role="dialog" aria-label="Halley Help" data-testid="help-plain-fallback" className="fixed inset-x-0 bottom-0 z-[400] rounded-t-3xl border-t p-6" style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}>
         <p className="text-lg font-semibold">Help stopped on this screen.</p>
         <p className="mt-2 text-base">You didn't break anything. Reloading the page brings Help back.</p>
         {this.props.code && (
@@ -183,6 +207,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const [together, setTogether] = useState<Together | null>(null);
   const [watching, setWatching] = useState<Watching | null>(null);
   const [paused, setPaused] = useState<{ code: string; state: HelpGoalState } | null>(null);
+  /** Cancels a waiting-tray send that is waiting for its random moment. */
+  const stopFlush = useRef<(() => void) | null>(null);
 
   const open = useCallback((req: HelpOpenRequest) => {
     setPulse(null);
@@ -212,9 +238,20 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         if (s.highDetailUntil) getRecorder().setHighDetail(Date.parse(s.highDetailUntil));
         // How much this device keeps (an admin setting, decision 10)
         if (s.device) getRecorder().setLimits({ windowMs: s.device.minutes * 60_000, maxBytes: s.device.mb * 1024 * 1024, frozenCaseTtlMs: s.device.frozenDays * 86_400_000 });
+        // Kept for broken days: who is signed in, Halley's clock, the contacts (with the help bundle)
+        if (s.me) rememberIdentity({ ...s.me, role: s.role });
+        const offset = [...getRecorder().snapshot().events].reverse().find((e) => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number') as { clockOffsetMs?: number } | undefined;
+        if (offset?.clockOffsetMs !== undefined) rememberClockOffset(offset.clockOffsetMs);
+        return refreshConfig();
+      })
+      .then(async (cfg) => {
+        // Halley answered: what waited on this device goes, after this phone's own random moment
+        if (!cancelled && cfg && (await trayItems()).length > 0) {
+          stopFlush.current?.();
+          stopFlush.current = flushTrayAfterJitter(cfg.jitterMs);
+        }
       })
       .catch((err) => console.warn('[halley] help: status unavailable; Help works without it', err));
-    void flushTray().catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
     return () => {
       cancelled = true;
     };
@@ -250,10 +287,24 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     return startHelpedStream();
   }, []);
 
+  // Back online: the waiting tray goes after this phone's own random moment (the reconnect storm)
   useEffect(() => {
-    const onOnline = () => void flushTray().catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
+    const onOnline = () => {
+      void refreshConfig().then((cfg) => {
+        stopFlush.current?.();
+        stopFlush.current = flushTrayAfterJitter(cfg.jitterMs);
+      });
+    };
+    const onSw = (e: MessageEvent) => {
+      if ((e.data as { type?: string } | null)?.type === 'HELP_TRAY_SENT') notifyTrayChanged();
+    };
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
+    navigator.serviceWorker?.addEventListener?.('message', onSw);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      navigator.serviceWorker?.removeEventListener?.('message', onSw);
+      stopFlush.current?.();
+    };
   }, []);
 
   // Long-press → "This isn't working"; a tap on a disabled control → its answer
@@ -369,6 +420,26 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   return (
     <HelpContext.Provider value={value}>
       {children}
+      {status?.practice && (
+        <div data-help-ui role="note" data-testid="help-practice-banner" className="fixed inset-x-0 top-0 z-[450] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-sm font-semibold" style={{ background: '#FFF7E6', borderColor: '#F2D49B', color: '#6B4A10' }}>
+          <span>{practiceLine(status.practice)} This is a rehearsal.</span>
+          {status.role === 'admin' && (
+            <button
+              type="button"
+              data-testid="help-practice-off"
+              className="underline underline-offset-2"
+              onClick={() =>
+                void helpApi
+                  .practiceOff()
+                  .then(() => setStatus((st) => (st ? { ...st, practice: null } : st)))
+                  .catch((err) => console.warn('[halley] help: the practice switch could not be turned off', err))
+              }
+            >
+              Turn it off
+            </button>
+          )}
+        </div>
+      )}
       <div data-help-ui className="pointer-events-none fixed left-0 z-[300] flex items-center gap-2" style={{ top: '62dvh' }}>
         <button
           type="button"
@@ -456,7 +527,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       {together && !request && (
-        <HelpBoundary code={together.code} onClose={() => setTogether(null)}>
+        <HelpBoundary code={together.code} signedIn={place.signedIn} onClose={() => setTogether(null)}>
           <TogetherStrip
             together={together}
             onClose={() => setTogether(null)}
@@ -474,7 +545,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       )}
       {watching && !request && <WatchStrip watching={watching} onDone={finishWatch} />}
       {request && (
-        <HelpBoundary code={request.code ?? null} onClose={close}>
+        <HelpBoundary code={request.code ?? null} signedIn={place.signedIn} onClose={close}>
           {request.offerGoal ? (
             <GoalOffer
               key={request.key}

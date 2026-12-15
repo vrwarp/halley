@@ -5,6 +5,8 @@
  * everyone's cases, the quiet "people get stuck here" notes and filing for someone who emailed in;
  * admins set Help's own AI allowance and how the developer is named.
  */
+import { OfficeCard, PracticeSwitch } from './BrokenDays.js';
+import { refreshConfig } from '../broken/config.js';
 import {
   HELP_MOMENT_LABELS,
   HELP_OUTCOME_LABELS,
@@ -14,6 +16,7 @@ import {
   repairLine,
   type HelpCase,
   type HelpCaseDetail,
+  type HelpMe,
   type HelpCaseSteps,
   type HelpContact,
   type HelpListen,
@@ -147,6 +150,7 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
         </button>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <WasThisYou onClaimed={() => window.location.reload()} />
       {data && data.length === 0 && <p className="text-sm" style={{ color: C.soft }}>Nothing yet. When you use Help, it shows here.</p>}
       {data && data.length > 0 && (
         <ul className="flex flex-col gap-3" data-testid="my-help-list">
@@ -156,6 +160,43 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
         </ul>
       )}
     </Shell>
+  );
+}
+
+/** Cases a phone sent while the person's sign-in had expired: filed under them, confirmed here. */
+function WasThisYou({ onClaimed }: { onClaimed: () => void }) {
+  const [list, setList] = useState<HelpMe['unconfirmed']>([]);
+  useEffect(() => {
+    helpApi
+      .me()
+      .then((m) => setList(m.unconfirmed))
+      .catch((err) => console.warn('[halley] help: cases to confirm could not be read', err));
+  }, []);
+  if (list.length === 0) return null;
+  return (
+    <div data-testid="help-was-this-you" className="mb-4 rounded-2xl border bg-white p-4 text-sm" style={{ borderColor: C.border, color: C.ink }}>
+      <p className="font-semibold">Sent from your phone while you were signed out</p>
+      {list.map((u) => (
+        <div key={u.code} className="mt-2 flex flex-wrap items-center gap-3">
+          <span>
+            {u.title} · <span className="font-mono">{u.code}</span> · {when(u.at)}
+          </span>
+          <button
+            type="button"
+            className="min-h-10 rounded-2xl px-3 font-semibold text-white"
+            style={{ background: C.accent }}
+            onClick={() =>
+              void helpApi
+                .claim(u.code)
+                .then(onClaimed)
+                .catch((err) => console.warn('[halley] help: the case could not be confirmed', err))
+            }
+          >
+            Yes, this was me
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -234,6 +275,20 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 </>
               )}
               {detail.afterRecovery && <li>Help ran without its AI for this case; the write-up is finished after recovery.</li>}
+              {detail.queued && (
+                <li data-testid="help-case-queued">
+                  It waited on the device while Halley was away: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
+                </li>
+              )}
+              {detail.outage && (
+                <li data-testid="help-case-outage">
+                  Part of an outage: Halley was down from {when(detail.outage.from)}
+                  {detail.outage.to ? ` to ${when(detail.outage.to)}` : ''}.
+                </li>
+              )}
+              {detail.claimed && <li data-testid="help-case-claimed">Filed under {detail.claimed.name} (their sign-in had expired); not confirmed by them yet.</li>}
+              {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help itself stopped at step {detail.helpFailedAt} and fell back to its simplest layer.</li>}
+              {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
               <li>
                 What this device noticed: {detail.device.events} {detail.device.events === 1 ? 'note' : 'notes'}
                 {detail.server ? `; Halley's server added ${detail.server.lines} log ${detail.server.lines === 1 ? 'line' : 'lines'}` : ''}.
@@ -400,6 +455,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [repo, setRepo] = useState('');
   const [contacts, setContacts] = useState<HelpContact[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [saved, setSaved] = useState(0);
   useEffect(() => {
     helpApi
       .settings()
@@ -418,10 +474,13 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         helpDailyCapUsd: Math.max(0, Number(cap) || 0),
         developerName: name.trim() || null,
         repo: repo.trim() || null,
-        contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: c.email })),
+        contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: c.email, phone: (c.phone ?? '').trim(), hours: (c.hours ?? '').trim() })),
       });
       setContacts(s.contacts);
       setSettings(s);
+      setSaved((n) => n + 1);
+      // The help bundle keeps the new contacts for broken days
+      void refreshConfig();
       setNotice('Saved.');
     } catch (err) {
       setNotice(plainHelpError(err));
@@ -461,6 +520,8 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         </button>
         {notice && <span className="text-xs text-stone-600">{notice}</span>}
       </div>
+      {settings && <OfficeCard refreshKey={saved} />}
+      {settings && <PracticeSwitch />}
     </section>
   );
 }
@@ -636,6 +697,7 @@ function ContactsEditor({ contacts, onChange }: { contacts: HelpContact[]; onCha
   return (
     <div className="mt-4" data-testid="help-contacts">
       <p className="text-xs font-medium text-stone-700">People to ask (the first is shown as “Ask … now”; with none, Help says “the office”)</p>
+      <p className="mt-1 text-xs text-stone-500">When Halley is down, the help page and the office card show these people, with Text and Call for the first one.</p>
       {contacts.map((c, i) => (
         <div key={i} className="mt-2 grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
           <input aria-label="Name" placeholder="Name" value={c.name} maxLength={40} onChange={(e) => set(i, { name: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
@@ -643,10 +705,12 @@ function ContactsEditor({ contacts, onChange }: { contacts: HelpContact[]; onCha
           <button type="button" onClick={() => onChange(contacts.filter((_, j) => j !== i))} className="min-h-10 rounded-xl px-3 text-xs text-stone-600 underline">
             Remove
           </button>
+          <input aria-label="Phone number (for Text and Call)" placeholder="Phone number (for Text and Call)" value={c.phone ?? ''} maxLength={30} inputMode="tel" onChange={(e) => set(i, { phone: e.target.value.replace(/[^0-9+()\s.-]/g, '') })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
+          <input aria-label="When they can be reached" placeholder="When they can be reached (Mon to Fri, 9 to 1)" value={c.hours ?? ''} maxLength={80} onChange={(e) => set(i, { hours: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm sm:col-span-2" />
         </div>
       ))}
       {contacts.length < 5 && (
-        <button type="button" onClick={() => onChange([...contacts, { name: '', how: '', email: null }])} className="mt-2 text-xs font-semibold text-stone-700 underline">
+        <button type="button" onClick={() => onChange([...contacts, { name: '', how: '', email: null, phone: '', hours: '' }])} className="mt-2 text-xs font-semibold text-stone-700 underline">
           Add a person
         </button>
       )}
