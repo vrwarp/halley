@@ -1,7 +1,7 @@
 # Halley support: critical user journeys
 
-Companion to `docs/support-plan.md` (revision 4). Each journey names the person, the situation,
-what Halley does, and what counts as failure. The five marked **[browser test]** are tests on the
+Companion to `docs/support-plan.md` (revision 5). Each journey names the person, the situation,
+what Halley does, and what counts as failure. The six marked **[browser test]** are tests on the
 real stack with the failure injected; the rest are checked by unit tests or by hand.
 
 People:
@@ -41,8 +41,9 @@ be overridden.
 
 **J4. A draft will not start. [browser test]** Dana's draft's workspace fails to start.
 - After 60 s the waiting state says it is taking longer than it should.
-- **Get help** checks and says the workspace did not start, with its code. It says her work is
-  saved up to the last backup time, and offers **Try again**.
+- **Get help** checks and says the workspace did not start, with its code. It says "Saved up to
+  9:38pm" from the branch backup, and that anything after that may be lost if the workspace cannot
+  come back. It offers **Try again**.
 - Marcus, as an editor, sees the same check on her draft and its code, never her chat.
 
 Failure: an endless spinner; content shown to Marcus.
@@ -60,8 +61,9 @@ Failure: a report against Halley.
 **J7. Dana tells the editors.** **Try again** fails, so she taps **Tell the editors**.
 - She adds a note and a needed-by date ("flyer goes out Friday", Friday) and sends.
 - Halley says "Sent to Marcus and Grace."
-- **Also text Marcus** opens her phone's share sheet with a fixed message and the report's link.
-- Until someone opens it, she can **Take back** a report sent by mistake.
+- **Also send a text** opens her phone's share sheet with a fixed message and the report's link
+  (on a computer: **Copy a message**). The link shows nothing to anyone not signed in to Halley.
+- For 10 minutes she can **Take back** a report sent by mistake, whether or not anyone looked.
 
 Failure: she has to write anything; she cannot tell who got it; the text and the report end up in
 different places.
@@ -69,13 +71,14 @@ different places.
 **J8. Marcus answers.** He opens Dana's report, by email if email is set up, otherwise from his
 dashboard count. It shows what she was doing, her note and date at the top, the checks and the
 storyboard. He taps **Reply → Tomorrow**. Dana sees "Marcus: Tomorrow" in **My reports** and as a
-notice.
+notice. Before he replied, **My reports** showed "No reply yet".
 
-Failure: Dana sees whether he opened it; reports pile up unseen.
+Failure: Dana sees whether he opened it (including by **Take back** disappearing); reports pile up
+unseen.
 
 **J9. Reminders.** Marcus has set **Away until** Tuesday, so Dana's report goes to Grace meanwhile.
-On Friday, its needed-by date, it is still unanswered: the recipients see it again and get one
-reminder email. Dana gets nothing from the reminder system.
+On Thursday, the working day before its needed-by date, it is still unanswered: the recipients see
+it again and get one reminder email. Dana gets nothing from the reminder system.
 
 Failure: reminders counted in calendar days while the office is closed; messages to the reporter
 about a colleague.
@@ -99,8 +102,9 @@ restart sends nothing.
 Failure: he hears it from Marcus; a mailbox full of blips.
 
 **J12. Halley itself is down.** The control plane's container is dead, so Halley cannot email.
-- The alert Sam set up from the runbook tells him: a DSM notification on the container's health,
-  or an uptime checker.
+- The external uptime check Sam set up as the runbook's first step tells his phone. It would also
+  have told him if the whole NAS were off. DSM's notification that a container stopped is a second
+  signal.
 - `docker ps` and Container Manager show "unhealthy".
 - The runbook's printed page tells him what to check.
 
@@ -109,16 +113,20 @@ Failure: the plan promising an email from a dead process.
 **J13. Sam (or Priya) updates.** Status shows a newer release, and from its `release.json`:
 - one new required setting she does not have ("Before you update: this needs `X`");
 - that the database changes;
-- how to go back: `scripts/update.sh --rollback`, which also restores the backup taken before the
-  update, and the same in Container Manager.
+- how to go back: `scripts/update.sh --rollback`, or the Container Manager clicks with the previous
+  tag filled in; and that putting the pre-update database backup back loses what was recorded in
+  Halley since (reports, replies, activity, people added), never pages or settings.
 
+Priya, who never opens Status, got one email to admins saying the new release needs a setting.
 After updating, Status shows the new version and all ✓.
 
-Failure: a required setting discovered by a crash; going back that loses pages or settings.
+Failure: a required setting discovered by a crash; going back that loses pages or settings; a
+promise that nothing at all is lost.
 
 **J14. Phase 0: removing the old feature.** Sam follows the removal note: back up, pull, remove the
-old containers, delete the profile and keys, revoke the old API key and token, prune images, delete
-the `/next/` rule in DSM, and check.
+old containers, delete the profile and keys, prune images, delete the bind-mounted folders and the
+`/next/` rule in DSM, and check. There is nothing to revoke: the old feature used the install's own
+model key and GitHub credential.
 
 Failure: old containers left running and spending; a step he cannot find in Container Manager.
 
@@ -126,10 +134,12 @@ Failure: old containers left running and spending; a step he cannot find in Cont
 
 **J15. The server does not answer.** The reverse proxy returns 502. Dana's browser has Halley's
 Service Worker, so it shows the offline page: "Halley's server is not answering. It is not you.
-Halley can't check your work right now: anything saved before this is kept on the server." It
-offers **Copy a message for your admin** (a fixed text).
+Halley can't check your work right now." Because her browser had confirmed a save at 9:38pm, it
+adds "Last save confirmed: 9:38pm". It offers **Copy a message for your admin** (a fixed text) and
+reloads by itself when Halley answers again. A site preview that returns 502 is never replaced by
+this page, nor is any error Halley itself sent.
 
-Failure: a blank page; a claim about her work.
+Failure: a blank page; a claim that her work is kept; Halley's own error hidden.
 
 **J16. Signed out, cannot sign in.** The sign-in page tells the person who just tried either that
 they are not on the list (ask your admin) or that Halley's sign-in is not answering.
@@ -155,21 +165,24 @@ Failure: "don't close this page" with no way out; a guess.
 ## D. To the developer
 
 **J20. Sending it on.** Priya, the only admin, opens a report and decides to send it on.
-- She chooses **Email the developer**, which needs no GitHub account. It sends the fixed text with
-  the code, versions, failing checks and bundle id.
+- She chooses **Email the developer**, which needs no GitHub account. It opens her own email
+  program with the fixed text (code, versions, failing checks, bundle id) to the support address;
+  she reads it and sends it herself.
 - Sam would choose **Open a GitHub issue**. The page first says the issue will be public under his
-  account, then opens the issue form, filled in.
+  account, searches for the signature, then opens the issue form, filled in.
+- On a modified build of Halley, neither button is shown.
 
-Failure: a GitHub account required; anything personal in the text.
+Failure: a GitHub account required; anything personal in the text; a fork's reports going to the
+project.
 
-**J21. The developer reads it.** The author reads the issue on his phone: code, signature, versions
-and checks. When he needs more, he asks for the bundle by id; the admin downloads it and sends it.
-He reads `storyboard.txt` and runs `jq` on `bundle.json`.
+**J21. The developer reads it.** The author reads the issue on their phone: code, signature, versions
+and checks. When they need more, they ask for the bundle by id; the admin downloads it and sends it.
+They read `storyboard.txt` and runs `jq` on `bundle.json`.
 
-Failure: he still has to ask "what did you do?".
+Failure: they still have to ask "what did you do?".
 
 **J22. The replay.** For a bug on one of the five tested journeys' screens, the author opens the
-bundle in `/__replay` on his development build. The screens, re-rendered with example content,
+bundle in `/__replay` on their development build. The screens, re-rendered with example content,
 step through the storyboard. A bundle from another version shows a warning.
 
 Failure: anything from the church in it; `/__replay` present in a production build.
@@ -181,11 +194,11 @@ There is one open issue per signature; the rest are duplicates.
 Failure: bundles attached to issues; issues from installs without a code; triage on every
 notification.
 
-**J24. Same bug again.** Another report has the same signature. The admin's GitHub page first
-offers a search for that signature, so the existing issue is found and commented on instead of
-duplicated.
+**J24. Same bug again.** Another report has the same signature (the code and the source function,
+not the version). **Open a GitHub issue** first searches for that signature, so the existing issue
+is found. The admin adds a 👍, and a comment only when the version differs.
 
-Failure: three issues for one bug.
+Failure: three issues for one bug; a new signature every release.
 
 ## E. Trust
 
@@ -210,8 +223,23 @@ banner is all that remains.
 
 Failure: anything else changes.
 
-**J28. The preview cannot act as you.** A site's script tries to call Halley's API from the preview
-frame. It is refused: the frame is sandboxed, the preview uses a preview token, and preview routes
-send no session cookie.
+**J28. The preview cannot act as you. [browser test]** A site's script tries to call Halley's API
+from the preview frame, and from the preview opened in its own tab. Both are refused: the frame is
+sandboxed, every preview response carries a sandbox policy, the API refuses `Origin: null`, and
+preview routes ignore the session cookie that the browser still sends; they accept only a
+short-lived, read-only preview token for one draft. Live preview and inline editing still work.
 
-Failure: a site's code acting as the admin viewing it.
+Failure: a site's code acting as the admin viewing it; the test still passing with the sandbox
+removed.
+
+**J29. Back up before an update.** Priya updates through Container Manager, where `update.sh` does
+not run. Status → **Back up now** makes a consistent copy of the database and says where it is.
+The runbook gives the clicks to go back, and says what is lost if the backup is put back.
+
+Failure: an update with no backup; a promise that nothing is lost.
+
+**J30. Nobody to tell.** Every recipient is away. Dana's **Tell…** button is replaced by "Reports
+are off here. You can text your editor instead." with **Also send a text**. On an install where
+alerts have no recipients yet, Status asks the admin to choose.
+
+Failure: a report sent into nothing; alerts going to whoever installed Halley.
