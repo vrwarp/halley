@@ -4,10 +4,10 @@ Companion to `docs/support-plan.md`. Each journey names the person, the situatio
 what Halley support should do, and what would count as failure. These replace the 18 journeys of
 the self-improvement plan for the pivot described there.
 
-Revision 2: support is a guided check, not a chatbot (see the plan). J1 to J20 were reviewed in
-that form's first draft; their wording below is updated to the guided check, and J21 to J25 were
-added for broken states, telemetry and replay. Every journey is also a browser test with the
-failure injected.
+Revision 3: support is a guided check, not a chatbot; nothing personal leaves the install; the
+replay is synthesized from codes on the developer's machine (see the plan). J21 to J25 were added
+in revision 2, J26 to J28 in revision 3. Five of the journeys are browser tests (see the plan's
+"Testing").
 
 People (the same personas as the self-improvement review):
 
@@ -54,10 +54,11 @@ edit the site itself. Failure: it edits content, or files an issue against Halle
 ## B. When support cannot fix it
 
 **J7. Dana: the report sends itself.** After **Tell my editor**, she sees a short plain list of
-what goes with it ("what you were doing, the check results, a replay of the last few minutes of
-Halley's screens with all text hidden") and one optional one-tap question (other photos too?
-Yes / No / Didn't try). Sending never waits for the answer. She sees it in **My reports**.
-Failure: she has to write anything; technical text; no idea what happens next.
+what goes with it ("what you were doing, Halley's checks, and a list of the steps in Halley
+before the problem; no words you typed, no pages, no photos"), an optional note box (she types
+"flyer goes out Friday") and one optional one-tap question. Sending never waits. "Marcus has been
+told"; later **Seen by Marcus** in **My reports**. Failure: she has to write anything; technical
+text; she cannot tell whether he got it.
 
 **J8. The admin decides whether it leaves the church.** Marcus gets Dana's report by email and
 handles it (**Reply to them**, **Mark solved**). Only an admin can **Prepare a GitHub issue**: the
@@ -85,10 +86,11 @@ them** if needed. Failure: strangers' comments reaching volunteers; Dana getting
 
 ## C. Admin and server
 
-**J13. Sam: "something is wrong but I don't know what."** He opens **Admin → Status** (no AI): each
-part with ✓/✗, the configuration problems Halley knows of with where to fix them ("the AI service
-rejected the key in `ANTHROPIC_API_KEY`; change it in `.env` and restart"), and the last error log
-lines with time and component. Failure: it needs the model to work; no evidence; keys shown.
+**J13. Sam: "something is wrong but I don't know what."** He opens **Admin → Status** (no AI; with
+the break-glass token if sign-in is what is broken): each part ✓/✗ with "since", containers'
+restarts and memory, disk, settings set/missing/rejected with where to fix them, last successes,
+copyable error lines with time zone. Failure: it needs the model or sign-in; no evidence; values
+of keys shown.
 
 **J14. Sam updates Halley.** Support knows the running version and whether a newer one fixes an
 open report, and says so. Failure: none of this is visible; he updates blindly.
@@ -100,10 +102,9 @@ default; her church's names in a public issue; the feature assumes she has a "Ma
 
 ## D. Trust, privacy and cost
 
-**J16. What Dana's report carries.** Before sending she reads, in one line, that a replay of the
-last few minutes of Halley's screens is included with all text hidden, and can switch it off.
-The site preview is never in it. Failure: text she typed, names or page content appear anywhere
-in the replay, the storyboard or the issue.
+**J16. What Dana's report carries.** Before sending she reads one plain line about what goes with
+it and that her admin may pass the technical part on (never her note). Failure: text she typed,
+names, page titles or content appear anywhere in what can leave the install (the canary test).
 
 **J17. Pastor Helen's emailed request.** She never signs in. Marcus files a report for her (on
 behalf of); support's questions go to Marcus, not to Helen, unless Marcus forwards them. Failure:
@@ -136,14 +137,28 @@ says who can add her. Failure: a loop back to the sign-in page.
 the check works fully, says "the AI service is not answering Halley; your editing still works for
 text you change yourself", and Admin → Status names the setting. Failure: support itself broken.
 
-**J24. The developer opens the bundle.** The maintainer downloads the encrypted support bundle
-linked from the issue and runs `halley support open`. He sees the storyboard, the telemetry
-(request timings, WebSocket drops, workspace start time), the scrubbed log lines by request id,
-and the masked replay, and can see that the upload spinner ran for 40 s before a 500 from the
-assets route. Failure: he still has to ask "what did you do?"; anything in the bundle identifies
-a person.
+**J24. The developer reads the bundle.** The issue carries a bundle id; the admin sends the
+downloaded (optionally encrypted) bundle when asked. The developer reads `storyboard.txt`, runs
+`jq` on `bundle.json`, and opens it in `/__replay` on his development build: Halley's own screens,
+re-rendered with example data, step through the upload, the 40 s spinner and the 500 from the
+assets route. Failure: he still has to ask "what did you do?"; anything in the bundle identifies a
+person or the church.
 
 **J25. A crash in the app.** The editor screen crashes with an error in Halley's code. The crash
 screen offers **Get help with this**; the report carries the error's code, file and function and
 the last steps leading to it. Failure: a white screen; the evidence lost with the crash.
+
+## F. Revision 3
+
+**J26. Sam is told.** GitHub has failed for 15 minutes. Sam gets one email (email is set up) and a
+red banner on the admin dashboard, and `docker ps` / Container Manager show the control plane
+"unhealthy" when it stops answering. Failure: he hears it from Marcus on Sunday.
+
+**J27. Dana's spinner with no error.** The upload has run 30 s past its expected time. The spinner
+turns into "This is taking longer than it should. **Keep waiting** / **Get help with this**".
+Failure: it spins forever.
+
+**J28. Sam updates.** Status shows a newer release: what it changes, that it needs one new setting,
+that it changes the database, and how to go back. He runs `scripts/update.sh`, Status shows the new
+version and all ✓. Failure: he updates blind; a new required setting is discovered by a crash.
 

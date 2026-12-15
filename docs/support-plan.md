@@ -1,377 +1,363 @@
 # Plan: Halley support (a guided check that still works when things are broken)
 
-Status: proposal, revision 2 (with logs, telemetry and replay). Nothing here is built yet. Revision 1 (a support chatbot with tools)
-was reviewed by the six personas of the self-improvement review and a security, privacy and
-product critic, against the journeys in `docs/support-cujs.md`. Their findings, and the owner's
-own ("it should not be a chatbot but guided, to get all the instrumentation needed, and designed
-for when most things are broken"), are folded in; see "Gap to resolution".
+Status: proposal, revision 3. Nothing here is built yet.
+
+- Revision 1 (a support chatbot with tools) was reviewed by six personas and a security, privacy
+  and product critic.
+- Revision 2 (a guided check, plus the owner's logs, telemetry and replay) was reviewed by the
+  critic, the author-maintainer, the church tech admin and the volunteer.
+- This revision folds in both rounds, see "Gap to resolution". A seventh persona, the repository
+  maintainer, joins the next round.
 
 ## Why
 
-The self-improvement feature (level `full`) ran an AI developer and a second copy of Halley. On a
-real install it cost two containers and ~8 GB, stalled on model catalogs and subscription quotas,
-and failed behind "Something went wrong" while the cause sat in a container log. It is being
-removed.
+The self-improvement feature (level `full`: an AI developer and a second "improved" copy of
+Halley) cost two containers and ~8 GB on a real install, stalled on model catalogs and quotas,
+and failed behind "Something went wrong" while the cause sat in a container log. It is removed.
 
-What people actually need, in the reviewers' words:
+What people need, in the reviewers' words:
 
-- Dana (volunteer, phone, 9:40pm): first, "is it my fault, and is my work safe?" Then the thing
-  done in one tap, and Marcus told without her texting him.
-- Marcus (editor, Friday 11:50): the plain cause **on the screen where it failed**, with the fix
-  button next to it. He will not open a chat under a deadline.
-- Sam (admin, two hours a week): evidence (real log lines, timestamps, which container) in a page
-  that works **when the AI does not**. The chat model's key being broken is exactly when he needs
-  it.
-- The maintainer: facts captured by code, not prose; few, deduplicated, actionable issues; no
-  dormant code to carry.
-- Helen and Priya: nothing leaves the church unless a person read the exact text and said yes; a
-  plain monthly cost; an off switch.
+- **Dana** (volunteer, phone, 9:40pm): "Is it my fault? Is my work safe?" Help that appears by
+  itself when a spinner never stops. Marcus told without her texting him, and knowing he got it.
+- **Marcus** (editor, Friday 11:50): the cause on the screen where it failed, with the fix button
+  next to it.
+- **Sam** (admin, two hours a week): a status page that works when the AI and even sign-in do
+  not; being told when something breaks instead of finding out from Marcus; help with updates,
+  which is when installs break.
+- **The author-maintainer**: request ids and honest errors fix nine bugs in ten; facts captured
+  by code; no new long-lived machinery for an install base of one or two churches.
+- **Helen, Priya**: nothing personal leaves the church; a plain monthly cost (zero); off switches.
+- **The owner**: logs and telemetry that reach the developer, and a replay of what happened.
 
-So support is **not a chatbot**. It is a guided check: Halley asks a few one-tap questions, runs
-its own checks on every part it depends on, shows what it found in plain words, offers the fixes
-that apply, and, if that is not enough, assembles the evidence into a report. It is built to
-work with as little of Halley working as possible. An AI model is optional and only ever words a
-summary; nothing depends on it.
+Support is therefore **not a chatbot**. It is honest errors everywhere, a guided check with
+deterministic probes, an admin status page with alerts, and an evidence package the developer
+can read and replay. No AI model is involved anywhere in it.
 
 ## Principles
 
-1. **Diagnosis by code, not by a model.** Every check is a deterministic probe with its own
-   timeout. Results are facts ("the draft's workspace did not answer within 10 s"), never guesses.
-2. **Works when things are broken.** Support needs the fewest possible working parts (see
-   "Degraded modes"). Each check tests one part and does not depend on the part it tests.
-3. **Errors are fixed at the source.** Every "Something went wrong" in the app is replaced by its
-   real cause in one honest sentence, with the obvious button. Support is the place where all of
-   that is gathered, not a substitute for it.
-4. **Nothing acts on its own.** Fixes are the app's own buttons, rendered by the app with fixed
-   wording, pressed by the person. No model ever triggers an action.
-5. **Private by default.** Reports stay in the install. Leaving it (GitHub) is an admin's explicit,
-   per-report choice, on the exact text that will be published.
-6. **One small surface.** Phase 1 adds no containers, no new credentials and no required model.
+1. **Diagnosis by code.** Every check is a deterministic probe with its own timeout; results are
+   facts, never guesses.
+2. **Fix errors at the source.** Every "Something went wrong" becomes one honest sentence with an
+   error code, a request id, the obvious button and **Copy details**. An inventory of call sites
+   is tracked to zero.
+3. **Works when things are broken.** Each part needs as little else as possible (see "Degraded
+   modes").
+4. **Nothing acts on its own.** Only the app's own buttons, pressed by the person.
+5. **Nothing personal leaves the install.** What may leave is designed to be non-personal (codes,
+   templates, relative times, coarse device class), not scrubbed after the fact. Church
+   membership is special-category data (GDPR Art. 9); this is treated accordingly.
+6. **No new running cost, no new credential required, no new container.**
+
+## The error-code catalog
+
+One file in `packages/shared` (`support-codes.ts`), owned by the repository maintainer: every
+user-facing error has a stable code (`E_UPLOAD_TOO_LARGE`, `E_WORKSPACE_START_TIMEOUT`,
+`E_PUBLISH_LINK_CHECK`, …), a plain sentence, the fix buttons that apply and, where known, a
+workaround. Codes never change meaning; retired codes are never reused. Signatures,
+the storyboard, the synthesized replay and the help documents all key on these codes. A test
+fails when a code is used that is not in the catalog, or when a catalog sentence interpolates a
+value that is not on a short allowlist (counts, sizes, durations).
 
 ## What the person sees
 
-### Entry points (they must survive a broken app)
+### Honest errors (everywhere)
 
-- **Account menu → Get help** (replaces **Report a problem or suggest an improvement**).
-- **Every error message** in the app carries a small **Get help with this** link that opens the
-  check with that error already attached.
-- **The app's crash screen** (the error boundary) offers it, so a broken screen is not a dead end.
-- **`/support`**, a separate tiny page: no React app, no login required to open it, cached by the
-  Service Worker. It works when the main app will not load, when the person is signed out, and
-  when the server is down (it then runs only browser-side checks; see "Degraded modes").
+Each error shows its sentence, the fix button(s), and two small links: **Get help with this** and
+**Copy details** (code, request id, versions, time; nothing else). Example (upload): "The photo is
+larger than 20 MB, the most Halley accepts. Make it smaller or choose another." (`E_UPLOAD_TOO_LARGE`).
 
-### The guided check (the same on phone and computer)
+### Stalls get help by themselves
 
-1. **"What were you doing?"** One tap: editing a page, adding a photo or file, sending for review,
-   publishing, signing in, opening a draft, something else. When opened from an error, this step is
-   skipped. Optional: one free-text line ("what did you expect?"). Skippable.
-2. **Checking (about 10 seconds).** A list that fills in live, in plain words, with ✓ / ! / ✗.
-   Exactly which checks run depends on step 1 (see "The checks").
-3. **The answer, first and always the same two lines:**
-   - **Is it you?** "This is not something you did." / "This looks like a setting on your
-     church's Halley." / "Nothing wrong found."
-   - **Is your work safe?** "Your changes to *Retreat* are saved (last saved 9:38pm)." / "Your last
-     two minutes of changes may not be saved; here is what to do."
-   Then what was found, one sentence per failed check, no jargon.
-4. **What you can do now.** Only fixes that apply, as the app's own buttons with their usual
-   confirmation: **Try again** (draft start), **Get latest**, **Try publishing again**, **Make a
-   copy…**, **Open the page with the broken link**, **Ask the draft's assistant** (pre-fills its
-   message box; the person presses Send). Plus a **workaround** when there is a known one
-   ("send the photo to your editor meanwhile"). A known limitation is said now, not weeks later.
-5. **Still stuck → "Tell my editor/admin".** One tap. The report is assembled from what the check
-   collected (see "The evidence"), shown to the person as a short, plain list of what will be sent,
-   and sent **inside the install**: it appears under Improvements → Reports and the admins (and
-   the person's editor, for contributors) get an email. Questions are optional, one tap each, and
-   never block sending. Dana never has to text Marcus at 9:45pm; Halley tells him.
+A spinner or "Starting…" that runs longer than its expected time (per operation, from the catalog:
+upload 30 s, draft start 90 s, publish step per step) turns into: "This is taking longer than it
+should. **Keep waiting** / **Get help with this**." Dana's most common failure has no error to tap;
+this covers it.
 
-### What the editor or admin gets
+### The guided check
 
-An email and a report page: what the person was doing, the check results, the evidence, the
-person's one line. Buttons: **Reply to them**, **Mark solved**, and, for admins only, **Prepare a
-GitHub issue** (see "Leaving the install").
+Opened from an error, a stall, the account menu (**Get help**) or the app's crash screen.
 
-### Requests that are not about Halley
+1. **What were you doing?** Skipped when opened from an error or stall. Otherwise one tap: editing
+   a page, adding a photo or file, sending for review, publishing, signing in, opening a draft,
+   something else.
+2. **Checking…** (about 10 seconds), a short list filling in. Details are folded away; the person
+   does not have to read them.
+3. **The answer, always these two lines first:**
+   - **Is it you?** "This is not something you did." / "This looks like a setting on your church's
+     Halley." / "Nothing wrong found."
+   - **Is your work safe?** From the **server's** last confirmed save of the draft, never from the
+     browser: "Your changes to *Retreat* are saved on the server (9:38pm)." When the server cannot
+     confirm (unreachable, workspace down): "Halley can't check right now whether your last changes
+     were saved. Don't close this page." Never a guess.
+4. **What you can do now:** the catalog's fix buttons for what failed, with their usual
+   confirmation, and the workaround when there is one ("You can still send the page for review
+   without the photo"). A known limitation is said now.
+5. **Tell my editor** (contributors) / **Tell my admin**: one tap. An optional note box ("anything
+   they should know, like a deadline?") and an optional one-tap question; sending never waits for
+   either. Then: "Marcus has been told." The report in **My reports** shows **Seen by Marcus** once
+   he opens it.
 
-"The youth page shows last year's dates" is website content: the check sees no fault and offers
-**Ask the draft's assistant**, pre-filled.
+Before sending, one plain line says what goes with it: "What you were doing, Halley's checks, and
+a list of the steps in Halley before the problem (no words you typed, no pages, no photos). Your
+admin may pass the technical part, never your note, to the people who make Halley."
 
-## The checks
+### Requests about the website
 
-Each check is one function with a timeout and a plain result. The server-side checks live behind
-one endpoint, `GET /api/support/check?about=…`, that never fails as a whole: each part answers
-on its own, and a part that hangs is reported as "did not answer" after its timeout.
+No fault found and the person was editing content: **Ask the draft's assistant** pre-fills its
+message box; the person presses Send.
 
-| Check | Runs where | Needs |
-|---|---|---|
-| Browser online, page served by the current or a cached build, Service Worker version, app version vs server version | browser | nothing |
-| Server reachable (`/api/health`), response time | browser | network |
-| Signed in, session valid, role | server | control plane |
-| The draft (when there is one): its state, workspace answers, last save time, unsaved changes in the editor, behind the live site | server + browser | control plane; the workspace is the thing tested |
-| The last publish (when relevant): each step, CI result, deploy result, the first failing link or check by page, retry available | server | control plane; GitHub is the thing tested |
-| Uploads: size and type limits vs the file chosen; the last upload request's status | browser + server | control plane |
-| Chat assistant reachable: model proxy answers, key accepted, budget left today | server | control plane; the model is the thing tested |
-| GitHub reachable with Halley's credential, rate limit | server | control plane |
-| Email (where set up): last send result | server | control plane |
-| Recent errors this person saw (from the evidence buffer) | browser | nothing |
+## What editors and admins get
 
-Admins get **Admin → Status**: the same checks for the whole install (every draft's workspace
-host, the model proxy, GitHub, email, disk), the configuration problems Halley knows of (for
-example a model that cannot be used), the version, and the last error log lines **with
-timestamps and the component they came from**, plus **Download logs**. It is a plain page, no
-AI, and it is what Sam opens first.
+- **The report** (Improvements → Reports, and by email when email is set up): what the person was
+  doing, their note, the check results, the storyboard. Editors see the person's report and check
+  results; **only admins** see server log lines and telemetry. Buttons: **Reply to them**, **Mark
+  solved**; for admins also **Download the details** and **Prepare a GitHub issue**.
+- **Reminders**: a report not opened in 3 days is sent again to all admins; after 7 days the
+  reporter is told plainly ("No one has looked at this yet; you might ask Marcus directly").
 
-## The evidence
+## Admin → Status (no AI; works without sign-in through a break-glass token)
 
-Captured by code, never written by a model.
+The page Sam opens first. Plain text that can be copied, times with their time zone.
 
-- **The evidence buffer** (browser): always on, but kept only in this tab's memory and
-  `sessionStorage` (survives a crash or reload, gone when the tab closes or on sign-out), at most
-  200 entries or 30 minutes. It records:
-  - route templates (`/drafts/:id/pages/:path`), never URLs or query strings;
-  - button and dialog **label keys** from the label registry, never rendered text;
-  - errors and messages by their **code**, not their wording;
-  - failed requests to Halley's server: method, route template, status, error code;
-  - uncaught errors from Halley's own code: message code, file and function names only.
-  Nothing typed, no page content, no names, no file names. It leaves the browser only inside a
-  report the person sends.
-- **The check results** above.
-- **Server-side context**, attached by the server, not the browser: the request ids of the failed
-  requests and the matching server log lines, **structured and scrubbed** (component, error code,
-  count, first and last seen; tokens and query strings are stripped when logs are written).
-- **Versions**: app bundle, server, workspace runner; browser and device class.
-- **The person's own words**: the one optional line, marked as theirs.
+- **Each part**, ✓/✗ **with "since"**: control plane, each workspace host (running, uptime,
+  restart count, image tag, memory against the host's total), the model service (key accepted,
+  catalog has the configured models, budget), GitHub (credential works, rate limit), email,
+  the database, **free disk** on each volume Halley writes (and how much reports and logs use).
+  "✗ GitHub since Tue 14:02, 37 failures".
+- **Configuration**: every setting Halley expects, by name: set, missing or rejected, with where
+  to fix it ("the AI service rejected `ANTHROPIC_API_KEY`; change it in `.env` and restart"). No
+  values.
+- **Last successes**: last publish, last sign-in, last draft start.
+- **Recent errors**: log lines filtered by component and level, request id, time zone.
+  **Download logs** (exists).
+- **Version and updates**: the running version, image tag and commit; the newest release and its
+  notes (from the project's public releases, read without credentials, can be switched off); for
+  each release between: whether it needs new settings, whether it changes the database, and how
+  to go back (the previous tag, and the backup taken by `scripts/update.sh`).
+- **Break-glass access** for when sign-in is what is broken: `HALLEY_STATUS_TOKEN` in `.env`;
+  `/status?token=…` shows this page read-only, without sign-in, rate-limited, and logged. Empty by
+  default: then only signed-in admins can see it.
 
-Screenshots: optional, **only of Halley's own page** (rendered from the page, not the phone's
-screen), never of admin screens, kept in the install. The person sees the picture before it is
-attached.
+**Alerts** (push, not pull): when a check stays ✗ for 15 minutes, admins are emailed once (if
+email is set up), and a red banner shows on every admin's dashboard until it clears. The compose
+files get a Docker **healthcheck** for each service, so Synology Container Manager and `docker ps`
+show "unhealthy" even when nobody opens Halley.
 
-### Telemetry
-
-Also captured by code, kept with the evidence buffer and sent only inside a report:
-
-- **Browser**: timings of Halley's requests (slowest, failed, retried), WebSocket drops and
-  reconnects to the draft, how long the draft's workspace and preview took to start, Service
-  Worker version and update state, screen size, device class, network type where the browser
-  says, page visibility changes (the phone went to sleep).
-- **Server**, attached by the server by request id and by draft: the control plane's log lines
-  for those requests, the draft's workspace runner log lines (start, crash, restart), the publish
-  run's step log and CI/deploy summary, the model proxy's result codes (not the conversation),
-  queue and memory figures from the health check at that moment. All scrubbed when written
-  (tokens, query strings, emails), and structured (component, level, code, time, request id).
-
-### Replay
-
-So the developer can see what happened instead of reading about it:
-
-- **Low fidelity (phase 2): a storyboard.** The evidence buffer and telemetry rendered as a
-  timeline: "Editor, draft A → pressed **Replace image** → upload request failed (500,
-  `E_UPLOAD_TOO_LARGE`) → message `upload_failed` → pressed **Try again** → failed again". Built
-  from codes and templates only, so it carries no content. Shown on the report page and inside
-  the support bundle.
-- **Medium fidelity (phase 3): a masked screen replay** of the last few minutes of Halley's own
-  screens, recorded with a DOM recorder (rrweb or similar) in the tab's memory:
-  - **all text masked** (replaced by grey blocks of the same length), except Halley's own fixed
-    labels, which are unmasked by an allowlist of label keys, so the replay shows which button
-    was pressed;
-  - every input field masked, images replaced by placeholders, **the site preview frame not
-    recorded at all** (it is the church's content);
-  - taps, scrolling, screen size, dialogs opening, spinners that never stop, all visible.
-
-  At most five minutes, compressed, kept only in this tab's memory; dropped when the tab closes.
-  It leaves the browser only inside a report the person sends, and the person is told in one line
-  that it is included ("a replay of the last few minutes of Halley's screens, with all text
-  hidden"), with a switch to leave it out. An admin can turn replay off for the whole install.
-  Admin screens are never recorded.
-
-### Passing logs, telemetry and replay to the developer
-
-Inside the install, admins see everything above on the report page (log lines, telemetry, the
-storyboard, the replay player). For the developer, who has no access to the church's server:
-
-- The GitHub issue stays the template (public or private repository, as chosen), with the
-  signature and the observed facts; no logs, telemetry or replay in its text.
-- Everything else travels as a **support bundle**: a compressed file with the check results,
-  evidence, telemetry, scrubbed log lines, storyboard and (if included) the masked replay,
-  **encrypted to the developer's public key** (`HALLEY_SUPPORT_RECIPIENT_KEY`, an age/X25519
-  public key the maintainer publishes; installs of the maintainer's own code ship with it). Only
-  the developer can open it, even when the issue is public.
-- The admin approves the bundle with the issue, after seeing its contents in the same viewer,
-  and can remove parts (for example the replay). How the bundle reaches the developer: attached
-  to the issue as an encrypted block when small enough, otherwise uploaded to the destination
-  repository as a file in a `support-bundles` branch, linked from the issue.
-- A `halley support open <bundle>` command (in the repo's scripts) decrypts it on the developer's
-  machine and opens the storyboard and replay player locally.
-- **Download the details** on the report page gives the admin the same bundle unencrypted, for
-  someone helping them in person.
+**The runbook** (`docs/runbook.md`, linked from Status and from the server-down page): what to
+check when Halley does not answer, the four commands, which container's logs to read, disk-full,
+restart loops, and going back to the previous tag. Written for Container Manager and for SSH.
 
 ## Degraded modes
 
-| What is broken | What support still does |
+| What is broken | What still works |
 |---|---|
-| The main app will not load or crashes | `/support` from the Service Worker cache runs the browser checks and the server checks, and sends the report. |
-| The server (control plane) is down | `/support` runs the browser checks, says plainly "Halley's server is not answering; it is not you", shows what the admin should look at, and offers **Copy a message for your admin** (plain text with the check results and versions) and **Download the details** (a small file). Nothing is lost by closing it. |
-| Signed out, cannot sign in | `/support` works without a session: browser checks, server reachability, the sign-in check ("Google answered, Halley refused: your address is not on the list" vs "Halley's sign-in is not answering"), and the copy-for-admin message. |
-| The draft's workspace will not start | The draft check says so, says the work is safe up to the last save, offers **Try again**, and the report carries the workspace's error. |
-| The model (key, quota, catalog, proxy) is down | Nothing in support depends on it. The chat-assistant check reports it plainly ("the AI service rejected Halley's key"), and Admin → Status shows what to change. |
-| GitHub is down or the token is wrong | Reports still reach the admins inside Halley; only **Prepare a GitHub issue** is unavailable, with the reason. |
-| Email is down | Reports still appear under Improvements → Reports, with a count on the admin's dashboard. |
+| The React app crashes or will not load | `/support`, a small **server-rendered** page (no React, no Service Worker), runs browser checks and server checks and sends reports. The crash screen links to it. |
+| The server does not answer, or the reverse proxy returns 502/503/504 | The existing Service Worker (`halley-preview-sw.js`) already serves `offline.html` when offline. It also serves it on a 502/503/504 navigation response, and the page says: "Halley's server is not answering. It is not you. Your work saved before this is safe on the server." It offers **Copy a message for your admin**: a fixed template with check results, app version and relative times; no ids, hosts or IPs; shown before copying. Only for people whose browser has the Service Worker, which is anyone who has used Halley over HTTPS. |
+| Signed out, cannot sign in | `/support` without a session runs browser checks and shows up/down only (no version, no components). After a failed sign-in, the sign-in page itself says why, to that person only ("this Google account is not on your church's list; ask your admin" vs "Halley's sign-in is not answering"). |
+| A draft's workspace will not start | The draft check says so, the safe-work line comes from the server's last save, **Try again**, and the report carries the workspace's error code. |
+| The model is down | Nothing in support uses it. Status names the setting. |
+| GitHub is down / the token is wrong | Reports still reach admins in Halley. |
+| Email is not set up or down | Reports, reminders and alerts appear in Halley (dashboard count and banner). |
+| The host itself (disk full, restart loop, bad update) | Docker healthchecks, the runbook, Status's disk and restart figures, and the update section. Support cannot fix a dead host; it makes it visible sooner. |
 
-Every degraded mode is a test case (see "Testing").
+## The evidence
 
-## Leaving the install (GitHub issues)
+All captured by code. Stored per tab in memory and `sessionStorage` (survives a crash or reload,
+cleared on sign-out and tab close), at most 200 entries or 30 minutes. An admin can switch
+collection off for the whole install.
 
-Optional, admins only, per report.
+- **Steps**: route templates (`/drafts/:id/pages/:path`), never URLs; presses of controls that
+  carry a `data-support-key` from the catalog (added to the screens of the journeys first, more
+  over time); error and stall codes; failed requests to Halley (method, route template, status,
+  error code); uncaught errors as type + hash of the normalised message + build sha (source maps
+  on the developer's side), never the message text.
+- **Telemetry, coarse**: relative times (seconds since the first step), the slowest and failed
+  requests' durations, WebSocket drops and reconnects, workspace and preview start times, Service
+  Worker version, device class (phone, tablet, computer) and browser family. No screen size, no
+  network type, no wall-clock times.
+- **Server side**, attached by the server only for request ids it recorded **for this person's own
+  session** in the time window (never trusting ids sent by the browser): the control plane's and
+  the workspace runner's log entries for those requests. **Full lines stay on the admin's report
+  page.** What may leave the install is a fixed schema: component, level, error code, route
+  template, status, duration, request id, counts, relative first and last seen. No message text,
+  no runner output, no CI output, no stack values.
+- **Versions**: server, app and runner commits.
+- **The person's note**: shown to editors and admins, never leaves the install.
 
-- **Destination**: a repository the install owns, private by default (`HALLEY_FEEDBACK_REPO`).
-  Forwarding to the maintainer's public repository is a separate, explicit admin choice per
-  issue.
-- **Credential**: a fine-grained token limited to **Issues: read and write** on that one
-  repository (`HALLEY_FEEDBACK_GITHUB_TOKEN`), separate from the publishing credential. No classic
-  tokens. A **Test the connection** button opens and closes a test issue and names any missing
-  permission.
-- **The issue is built by code** from a fixed template (below). An AI model, if one is configured
-  and answering, may word only the title and the one-paragraph summary, length-limited and
-  labelled "summary (AI)"; without a model the template is used as is.
-- **Review is the exact text.** The admin sees the final markdown and every attachment, with
-  everything the privacy scan removed or flagged highlighted (names, emails, phone numbers, the
-  church's name and domain, page slugs, hostnames). Screenshots and the raw evidence never go
-  into an issue; the admin may attach a screenshot to a private-repository issue only, one by one.
-  There is no automatic mode.
-- **Gate**: a report becomes a proposed issue only if it carries hard evidence (a failed server
-  request, a server error, an uncaught error) or the admin marks it as a bug. "Confusing" and
-  ideas are collected in Improvements → Reports and can be sent as one digest issue per month.
-- **Duplicates**: matched by **signature** (method + route template + status + error code, or the
-  failing check's code) and version, not by text similarity. A match is proposed, never merged on
-  its own; adding to an existing issue is reviewed like a new one.
-- **Limits**: at most a set number of issues per week per install (default 5).
-- **After**: the report shows the issue's state and the maintainer's closing reason. Halley does
-  not claim "fixed on your Halley" until it can check the deployed version (later phase).
-  Comments on the issue are not relayed to members.
+No screenshots. No screen recording.
 
-Issue template (the maintainer's, from the review):
+## Replay
 
-```
-Title: [area] short factual symptom
-Version: <server sha> / <app sha>   Install: <anonymous id>
-Reports: N people, M times, first/last seen   Signature: <method route status code>
+- **Low fidelity, the storyboard**: the steps and telemetry rendered as a numbered timeline in
+  words, from codes and templates only: "1. Editor (draft A). 2. Pressed **Replace image**.
+  3. Upload request failed after 40 s (500, `E_UPLOAD_STORAGE`). 4. Message: upload failed.
+  5. Pressed **Try again**. 6. Failed again." On the report page, and in the bundle as text.
+- **Medium fidelity, a synthesized replay**: on the developer's machine, a development-only page
+  of the web app (`/__replay`, present only in development builds) loads a bundle and **re-renders
+  Halley's own screens** from the route templates, support keys, state and error codes, filled with
+  **made-up example data** (a draft called "Example page", placeholder images). It steps through
+  the storyboard on the real components: the right screen, the button pressed, the spinner, the
+  error message as the catalog words it, the timings. Nothing from the church is in it, by
+  construction, because nothing from the church is in the bundle. The page accepts only bundles
+  that pass the schema, ignores anything else, and has no network access to the install.
 
-## Observed (captured by Halley, not written by AI)
-- Checks that failed: …
-- Failed requests: …
-- Errors shown: <codes>
-- Uncaught errors: <code, file, function>
-- Server log extract (scrubbed): …
-- Device class / browser
+There is no DOM recording: it would capture everything and then have to remove things, and a
+masking bug would be a privacy incident.
 
-## What they were doing (from the one-tap answer)
-## Steps (from the evidence buffer; "reconstructed" when not)
-## Did "Try again" help? yes / no / not tried
-## Summary (AI, optional, max 5 lines)
-Labels: bug | confusing | idea, from-support
-```
+## Passing it to the developer
 
-No "Done when" from a model; the maintainer writes that.
+- **The bundle**: a `.tar.gz` holding `bundle.json` (`schema_version`, versions, install id,
+  steps, telemetry, allowlisted log fields, check results, storyboard text) and `storyboard.txt`.
+  Readable with `tar`, `less` and `jq`; replayable with `/__replay`.
+- **It stays in the install.** On the report page an admin can view it part by part, remove parts,
+  and **Download the details**. The download is built from exactly the bytes shown; its SHA-256
+  and part list are shown and written to the activity log.
+- **Optional encryption** for sending it on: to a recipient key the admin sets explicitly
+  (`HALLEY_SUPPORT_RECIPIENT_KEYS`, age public keys, one or more, e.g. the developer's working key
+  and his offline backup; empty by default, no key shipped in the image). The download screen shows
+  "Encrypted for: *name* (fingerprint …)". Each key has an id in the bundle header.
+- **Transport**: none built in. The GitHub issue (below) carries the bundle id; when the developer
+  asks for it, the admin sends the file by whatever channel they already use. No bundle is ever
+  stored in a git branch or an issue body.
+- **Consent**: the reporter's send screen says an admin may pass the technical part on (see "The
+  guided check"); their note never leaves.
+- **The developer's side** (`docs/support-bundles.md`, published): bundles kept at most 90 days,
+  deleted on request by bundle id, stored on an encrypted disk, not pasted into third-party AI tools
+  except as the non-personal schema it is.
 
-## Security and privacy rules
+## Leaving the install: GitHub issues
 
-- Support's server endpoints are ordinary authenticated API routes with per-role **field lists**:
-  for a draft that is not the person's own, no checkpoint messages, no error excerpts that quote
-  content. One test per role and field.
-- Fix buttons in support call the same endpoints as the buttons elsewhere; the server enforces
-  every condition the UI shows (audited, one test per button).
-- No model reads logs, report text or issue text in phase 1. When a model words a summary, it
-  receives only the template's structured fields, and its output can do nothing but fill the
-  summary field.
-- Logs: tokens, query strings and token-shaped strings are stripped when written (not only on
-  download).
-- Storage: reports, evidence and screenshots live in the install's database and uploads folder,
-  kept 180 days after a report is closed (setting), deletable by an admin per report, listed in
-  **Download logs**' header.
-- Rate limits: checks and reports per person per hour; a global ceiling.
-- Every support action and every GitHub write is in the activity log ("<person> via support",
-  "<admin> opened issue #n").
+Optional, off by default, admins only, per report.
+
+- **Destination**, chosen per issue by the admin: the install's own repository (private by
+  default; for a church that tracks its own problems) or the project's repository
+  (`HALLEY_FEEDBACK_UPSTREAM`, for example `vrwarp/halley`), where the developer reads it.
+- **Credential**: `HALLEY_FEEDBACK_GITHUB_TOKEN`, a fine-grained token limited to Issues: read and
+  write on the chosen repositories, separate from the publishing credential. Status checks: the
+  token works; its scopes are exactly that; it is not the publishing token; the own repository is
+  private; its expiry date, with an alert two weeks before. The docs say to create it under a
+  church-owned GitHub organisation, not a personal account.
+- **The issue text** is built by code from a fixed template and contains no logs, no steps
+  beyond their codes, no telemetry, no free text: title (area + code), versions, signature, the
+  failing checks and codes, the number of reports and installs, device class and browser family,
+  and the bundle id. The admin sees the exact final markdown before **Open issue**. No AI writes
+  any part of it.
+- **Gate**: only reports with a failure code or uncaught error, or that an admin marks as a bug.
+- **Duplicates**: by signature (error code + route template + status, or check code) and version;
+  proposed, never merged automatically; adding to one is reviewed like a new one.
+- **After**: the report shows the issue's state and closing reason. Comments are not relayed.
+
+The repository side (labels, an issue form for these reports, triage) is the repository
+maintainer's to define; see open questions.
+
+## Security rules
+
+- Support's endpoints are ordinary authenticated API routes with **per-role field lists**,
+  table-tested: editors never get log lines, telemetry, or content (checkpoint messages, error
+  excerpts) of drafts that are not theirs.
+- Probes are `POST` with CSRF protection, rate-limited per person and per IP; unauthenticated
+  `/support` runs no outbound probes and accepts no reports.
+- Fix buttons in support call the same endpoints as elsewhere; the server enforces every condition
+  the UI shows (audited, one test per button).
+- Logs: tokens, query strings, emails, internal hostnames and private IPs are stripped when written.
+- Report emails are plain text, escaped.
+- **The site preview is on the app's own origin** (`/p/<draft>/…`, an iframe without a sandbox).
+  Code in a church's site, including AI-written code, can therefore read the app's storage
+  (the evidence buffer included) and call the API as the signed-in person. This predates support
+  and is a **must-fix of its own**: serve previews from a separate origin (or at least a sandboxed
+  iframe without `allow-same-origin`). Until then, the evidence buffer holds nothing that is not
+  already visible to that page.
+- Every support action, bundle download (with its hash) and GitHub write is in the activity log.
 
 ## Cost
 
-Phase 1 costs nothing to run: no model calls. A model, if later enabled for summaries, costs one
-short call per proposed issue, a few cents a month, under its own cap shown as a monthly figure.
+Nothing to run: no model calls, no new service. The one paid-for thing that could change is none.
 
 ## Phases
 
-0. **Remove level `full`.** Tag a release, then delete the developer package, the canary
-   launcher, draft moves, the routing driver, `/next/`, and their tests and docs. Keep reports,
-   uploads, answer links, the privacy scan, the activity log and the admin screens. Write the
-   removal note for installs (containers, volumes, images, `COMPOSE_PROFILES`).
-1. **Honest errors.** Replace every "Something went wrong" with its cause and button, starting
-   with the journeys' screens: upload, draft start, publish, sign-in. **Admin → Status** (no AI).
-2. **The guided check.** Entry points, `/support` with degraded modes, the checks, the evidence
-   buffer and telemetry, server-side log lines by request id, the low-fidelity storyboard,
-   "Tell my editor/admin" inside the install with email, the report page for admins.
-3. **Passing it on.** GitHub issues (feedback repository and token, the template, review of the
-   exact text, signature duplicates, weekly limit, issue state shown back), the encrypted support
-   bundle and `halley support open`, the medium-fidelity masked replay.
-4. **Later, only if the reports show the need:** an optional AI summary; "fixed on your Halley"
-   by checking the deployed version; forwarding to the maintainer's repository; a guided **update
-   check** for admins (what a new version changes, whether it needs new settings, how to go back),
-   which Priya and Sam asked for and which belongs in Admin → Status.
+0. **Remove level `full`.** Tag a release. Delete the developer package, the canary launcher,
+   draft moves, the routing driver, `/next/`, the improved-version UI (switch, invitations, What
+   changed, labels), canary admin, snapshots, their tests, docs and compose services and
+   settings. Keep: reports (filing, threads, My reports, on-behalf, email intake), uploads,
+   answer links, the privacy scan if still used, the activity log. **Removal note** for installs:
+   which containers, images, volumes and network go; the `COMPOSE_PROFILES` and `.env` keys to
+   delete; the `/next/` proxy entry; whether anything in those volumes matters (no: moved drafts'
+   work is on their branches; reports live in the main database); a backup step; copy-paste
+   commands and the same in Container Manager; how to check; memory and disk freed; what happens
+   if skipped (the old containers keep running and should be stopped; the new version ignores
+   them); the version where this happens; how to go back.
+1. **Honest errors and Status.** The error-code catalog; structured logs with request ids,
+   scrubbed when written; honest errors with **Copy details** on upload, draft start, publish and
+   sign-in first, then the inventory to zero; stall detection; Admin → Status with break-glass
+   access, alerts, healthchecks, the update section; the runbook; the Service Worker's
+   502/503/504 fallback page.
+2. **The guided check and reports.** Entry points, `/support` (server-rendered), the checks,
+   **Tell my editor/admin** with note, seen state, reminders, the evidence buffer and coarse
+   telemetry, server-side log entries by the person's own request ids, the storyboard, the report
+   page with per-role fields, **Download the details** (plain and optionally encrypted).
+3. **Passing it on.** The synthesized replay (`/__replay`), GitHub issues (destination, token
+   checks, template, gate, signatures), `docs/support-bundles.md`.
 
-Not planned: a chat panel with tools, admin actions through support, relaying GitHub comments, a
-"follow my steps" mode the person has to switch on (replaced by the passive, masked buffer and
-replay), recording the site preview, code reading.
+Each phase ships on its own and updates `docs/help/` for everything people see.
+
+Not planned: a chatbot, model use anywhere in support, DOM or screen recording, screenshots,
+bundles in git or issue bodies, relaying GitHub comments, a monthly digest.
 
 ## Testing
 
-- Each of the twenty journeys in `docs/support-cujs.md` is a browser test on the real stack with
-  the failure injected (workspace that will not start, publish that fails a link check, model key
-  rejected, server down, signed out, GitHub token missing, email down).
-- Unit tests for each check (answers, times out, reports "did not answer"), the evidence buffer's
-  filters (no URLs, no rendered text), the scrubber, the template, the signature, the field lists
-  per role.
+- Unit tests: each check (answers, times out, "did not answer"); the scrubber against a corpus of
+  real token shapes, hostnames and IPs; the per-role field lists (table-driven); the evidence
+  filters (no URLs, no rendered text, no message texts); the catalog (no unknown codes, no
+  interpolation beyond the allowlist); the bundle schema and the replay page's rejection of
+  invalid bundles; request-id binding to the person's own session.
+- **A canary test**: unique strings seeded into member names, emails, draft and page titles, slugs,
+  file names, page content and the person's note; one journey run end to end; the report's
+  leaving parts (bundle, issue text, copy-for-admin text) searched for every canary in plain,
+  lowercase, slug, URL-encoded and base64 forms. Any hit fails.
+- Browser tests on the real stack, five, each failing when its fix is removed: upload fails (J1),
+  publish link check (J3), workspace will not start (J4), model key rejected (J23), app crash
+  (J25). More only when they earn their CI time.
 
 ## Gap to resolution
 
+Round 2:
+
 | Gap (who) | Resolution |
 |---|---|
-| Must pass logs and telemetry to the developer (owner) | Telemetry and scrubbed server log lines by request id in every report; the encrypted support bundle carries them to the developer (telemetry, replay, passing on) |
-| A replay, low or medium fidelity (owner) | Storyboard from codes (phase 2); masked DOM replay of Halley's own screens, text and preview hidden (phase 3) |
-| A chatbot is slow under pressure; people will not open a chat (Marcus, Sam, critic, owner) | No chatbot: a guided one-tap check; causes shown on the error screen itself (principles 1, 3) |
-| Support depends on the model it should diagnose (Sam, maintainer, critic) | No model needed; the model is one of the things checked; Admin → Status has no AI (principles, checks) |
-| Must work when things are broken (owner, Priya, Sam) | `/support` from the Service Worker cache, server-independent browser checks, copy-for-admin and download (degraded modes) |
-| "Is it my fault? Is my work safe?" first (Dana) | The answer always starts with these two lines (guided check, step 3) |
-| Questions at 9:45pm make people give up (Dana) | Optional one-tap questions; sending never depends on them |
-| Tell Marcus without texting him (Dana, Helen) | "Tell my editor/admin" emails them from inside Halley |
-| Workaround today matters more than the fix (Helen, Dana) | Known workarounds and limitations shown at once (step 4) |
-| "Shall I…?" is no protection: people say yes to everything (Dana, critic) | No model-proposed actions; only the app's own buttons with their usual confirmations |
-| Prompt injection reaching actions or issues (critic, maintainer) | No model reads untrusted text or triggers anything; summary only from structured fields |
-| Logs and screenshots leaking to a model provider or a public issue (Sam, critic, Helen, Priya) | No logs to models; scrubbed extracts only in private reports; screenshots Halley-page-only, never in issues |
-| Editors seeing others' content through status (critic) | Field lists per role, tested |
-| Classic `public_repo` token is far too broad (Sam, maintainer, critic) | Fine-grained token, Issues only, one install-owned repository, separate from publishing; Test the connection |
-| Public repository by default identifies the church; plan contradicted J15 (critic, Sam, Helen) | Private install-owned repository by default; forwarding upstream explicit per issue |
-| Review piles up or is rubber-stamped (Marcus, maintainer, critic) | Reports reach admins by email; only evidence-backed reports become proposed issues; exact text with flags; admins only; no automatic mode; weekly limit |
-| Vague reports dressed up as precise; invented details (maintainer, critic) | Facts by code; AI only words the summary, labelled; no AI "Done when" |
-| Duplicates by "similarity" merge different bugs (maintainer) | Signature-based, proposed not merged |
-| Step-following feels like surveillance (Dana, Marcus) | No recording mode; a passive evidence buffer of codes and templates, tab-only, sent only in a report |
-| Trail would capture names, slugs, tokens (critic) | Route templates, label keys, error codes; no URLs, no rendered text; the replay masks all text but fixed labels and never records the preview |
-| Logs and telemetry in a public issue (critic, Helen, Priya) | Never in the issue text; only in a bundle encrypted to the developer's key, approved by an admin who saw its contents |
-| "Fixed" claimed before it is on the church's Halley (Sam, maintainer, Dana) | Show issue state and reason only; version check is a later phase |
-| GitHub comments relayed to volunteers (critic, maintainer, Helen) | Not relayed |
-| Admin actions and the canary still listed (Sam, critic) | Removed; no admin actions through support |
-| Cost unexplained to a board (Helen, Priya) | Phase 1 has no running cost; any later model use shown as a monthly figure |
-| Dormant `full` code costs the maintainer (maintainer, critic) | Phase 0 deletes it after tagging a release |
-| No Marcus at small installs; review is extra work (Priya) | Reports go to admins inside Halley; GitHub is optional and off by default |
-| Updating safely and going back (Priya, Sam) | Phase 4 update check in Admin → Status; out of phase 1 |
-| Report retention, deletion, where data lives (Sam, critic) | Storage rule: install only, 180 days after close, deletable, documented |
-| Abuse and loops (critic) | Rate limits per person, global ceiling; no loops (no agent) |
-| Mobile and accessibility (critic, Dana) | One-tap steps sized for phones; keyboard and screen-reader rules in the spec; tested |
-| Untestable AI diagnosis (maintainer) | Diagnosis is code; each journey is a browser test with the failure injected |
+| A spinner with no error has nothing to tap (Dana) | Stall detection offers help by itself |
+| "Your work is saved" must never be wrong (Dana, author) | From the server's last confirmed save only; "can't check" otherwise |
+| No confirmation the editor got it; deadlines unknown (Dana) | "Marcus has been told", **Seen by Marcus**, optional note box |
+| "Replay" sounds like phone screen recording (Dana) | No recording at all; the send line says "a list of the steps in Halley… no words, pages or photos" |
+| Status dies with the control plane, needs sign-in (Sam) | Break-glass token access; Docker healthchecks; runbook; Service Worker fallback page |
+| Nothing tells the admin something broke (Sam) | Alerts after 15 min (email + dashboard banner), healthchecks |
+| Updates are when installs break; phase 4 was backwards (Sam, Priya) | Update section in Status in phase 1, runbook, removal note |
+| Status needs containers, disk, settings, "since", copyable logs (Sam) | All on Status |
+| Bundle readable by nobody in a private repo; git branch permanent; token would widen (critic, Sam) | Bundle stays in the install; admin downloads; no transport built in; issue carries the bundle id |
+| Key custody, forks, no forward secrecy (author, critic, Sam) | No key shipped; recipient keys set explicitly; two recipients; key ids; fingerprint shown; no public storage |
+| Hostile bundles attacking the developer (critic) | No DOM in bundles; plain JSON with a schema; replay page validates and renders only from codes |
+| DOM replay leaks through masking; heavy on phones; cross-cutting (critic, author, Sam) | Dropped; synthesized replay from codes and fixtures on the developer's machine |
+| Log "scrubbing" misses names; IDOR on request ids; editors seeing logs (critic) | Leaving data is a fixed schema; server binds ids to the person's session; logs admin-only |
+| Telemetry identifies people (critic) | Coarse: relative times, device class, browser family only; install-wide off switch |
+| Unauthenticated `/support` recon, cost, allowlist enumeration (critic, author) | Without a session: browser checks and up/down only; sign-in reason only on that person's own failed attempt |
+| Service Worker risks; never cached for some (critic, Sam, author) | `/support` is server-rendered; only the existing SW's offline page is extended |
+| Preview iframe on the same origin (critic) | Verified true; recorded as a must-fix of its own |
+| Screenshots render all text (critic) | Dropped |
+| Email needs a credential (author) | Email only where already set up; everything also in Halley |
+| Error-code catalog ownership (author) | `packages/shared/support-codes.ts`, owned by the repository maintainer, tested |
+| 25 browser tests will rot (author, Sam) | Five named browser tests plus unit and canary tests |
+| One admin away for weeks (critic) | Reminders to admins, plain word to the reporter after 7 days |
+| Onward consent (critic) | One line on the send screen; note never leaves |
+| Bundle format and tooling (author) | tar.gz with JSON (schema_version) and text; `jq`/`less`; no custom CLI |
+| Removal note contents (Sam) | Listed in phase 0 |
+
+Round 1 resolutions still hold except where replaced above (the encrypted bundle to a shipped key,
+the `support-bundles` branch, screenshots and the masked replay of revision 2 are gone).
 
 ## Open questions
 
-1. Retention: is 180 days after closing right?
-2. Should contributors' reports go to their editor as well as the admins, or admins only?
-3. Is the monthly digest of "confusing" and ideas worth having, or do they just stay in Reports?
-4. Phase 0 removes `full` from the code. Any install other than this one that uses it?
-5. Replay: on by default (with the one-line notice and the switch) or off until an admin turns it
-   on?
-6. Bundle transport when too large for the issue: a `support-bundles` branch in the destination
-   repository, or a small upload endpoint the developer runs?
+1. Retention: reports 180 days after closing, with evidence and telemetry stripped after 30 days?
+2. Should contributors' reports go to their editor as well as the admins?
+3. Phase 0 removes `full` entirely. Any install besides this one using it? (Assumed none.)
+4. Repository side: labels, issue form and triage rules for `from-support` issues (for the
+   repository maintainer).
+5. The same-origin preview: fix it before or alongside phase 2?
