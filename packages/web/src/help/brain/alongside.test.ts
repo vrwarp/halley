@@ -215,8 +215,8 @@ describe('rescue and try it while I watch', () => {
     expect(card.more?.(c)).toMatch(/^Only if you're happy to\. This can't make anything worse\./);
     expect(card.answers(c).map((a) => [a.id, a.act ?? null, a.next ?? null])).toEqual([
       ['watch_now', 'watch_now', null],
-      ['watch_later', 'watch_later', 'send'],
-      ['skip_watch', null, 'send'],
+      ['watch_later', 'watch_later', 'clarify'],
+      ['skip_watch', null, 'clarify'],
     ]);
     // Offered again at the next visit
     expect(startEngine(scriptedBrain, ctx({ watchLater: true })).state.cardId).toBe('watch_again');

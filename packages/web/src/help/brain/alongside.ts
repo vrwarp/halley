@@ -205,7 +205,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
       return r?.outcome === 'fixed'
         ? [{ id: 'carry_on', label: 'Carry on', icon: 'check', useful: true, close: true }]
         : [
-            { id: 'clarify', label: 'Answer two quick questions', icon: 'question', next: 'clarify' },
+            { id: 'clarify', label: 'Answer a few quick questions', icon: 'question', next: 'clarify' },
             { id: 'send', label: "Here's what I'll send", icon: 'send', next: 'send' },
           ];
     },
@@ -221,10 +221,10 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     more: () => "Only if you're happy to. This can't make anything worse. I take closer notes for two minutes and tell you what I see.",
     answers: () => [
       { id: 'watch_now', label: "Yes, I'll try it now", icon: 'hand', act: 'watch_now', close: true, useful: true },
-      { id: 'watch_later', label: 'Save it for later', icon: 'clock', act: 'watch_later', next: 'send' },
-      { id: 'skip_watch', label: 'Skip', icon: 'send', next: 'send' },
+      { id: 'watch_later', label: 'Save it for later', icon: 'clock', act: 'watch_later', next: 'clarify' },
+      { id: 'skip_watch', label: 'Skip', icon: 'send', next: 'clarify' },
     ],
-    notSureNext: 'send',
+    notSureNext: 'clarify',
   },
   watch_again: {
     id: 'watch_again',
