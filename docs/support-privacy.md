@@ -1,8 +1,19 @@
 # Halley support: what it collects, and what leaves the church
 
 A one-page statement for a church board or council. It describes the support features in
-`docs/support-plan.md` as they will be built. When this page and the app disagree, the app is
-wrong and should be reported.
+`docs/support-plan.md` as they will be built. If this page and the app ever disagree, tell your
+Halley admin: one of them will be corrected.
+
+## For this church (filled in by an admin)
+
+| | |
+|---|---|
+| Who holds the church's GitHub account | ____________ |
+| Is the website's history on GitHub public or private? | ____________ |
+| Which AI service Halley uses | ____________ |
+| Does that service keep, or learn from, what is sent to it? (one plain sentence, from its terms) | ____________ |
+| Who watches for any bill from an outside service | ____________ |
+
 
 ## In one paragraph
 
