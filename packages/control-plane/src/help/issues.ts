@@ -1014,7 +1014,7 @@ export class HelpIssues {
   private async autoSend(): Promise<void> {
     const before = this.iso(this.now() - AUTO_SEND_AFTER_MS);
     const rows = this.db
-      .prepared("SELECT * FROM help_cases WHERE issue_id IS NULL AND outcome IS NULL AND moment IN ('broken', 'most_broken') AND updated_at <= ? AND created_at >= ? ORDER BY created_at ASC LIMIT 20")
+      .prepared("SELECT * FROM help_cases WHERE issue_id IS NULL AND outcome IS NULL AND source != 'migrated' AND moment IN ('broken', 'most_broken') AND updated_at <= ? AND created_at >= ? ORDER BY created_at ASC LIMIT 20")
       .all(before, this.iso(this.now() - 14 * 24 * 60 * 60_000)) as unknown as HelpCaseRecord[];
     for (const row of rows) {
       // Signed out, with no evidence at all: kept back for the contact to look at
@@ -1026,7 +1026,7 @@ export class HelpIssues {
       await this.sendCase(row.code, 'auto').catch((err) => ignore(err, 'help: auto-send failed', { caseCode: row.code }));
     }
     // Stuck cases left as they were become their quiet note
-    const stuck = this.db.prepared("SELECT * FROM help_cases WHERE outcome IS NULL AND moment = 'stuck' AND issue_id IS NULL AND updated_at <= ? LIMIT 50").all(before) as unknown as HelpCaseRecord[];
+    const stuck = this.db.prepared("SELECT * FROM help_cases WHERE outcome IS NULL AND source != 'migrated' AND moment = 'stuck' AND issue_id IS NULL AND updated_at <= ? LIMIT 50").all(before) as unknown as HelpCaseRecord[];
     for (const row of stuck) {
       const goal = this.help.goalState(row);
       if (goal?.achievedAt) this.help.store.updateCase(row.id, { outcome: 'sorted' });
