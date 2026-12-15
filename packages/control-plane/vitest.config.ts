@@ -10,6 +10,7 @@ export default defineConfig({
     alias: [
       { find: /^@halley\/shared\/auth$/, replacement: src('shared/src/auth.ts') },
       { find: /^@halley\/shared\/log-files$/, replacement: src('shared/src/log-files.ts') },
+      { find: /^@halley\/shared\/help-docs$/, replacement: src('shared/src/help-docs.generated.ts') },
       { find: /^@halley\/shared$/, replacement: src('shared/src/index.ts') },
       { find: /^@halley\/astro-dev-edit$/, replacement: src('astro-dev-edit/src/index.ts') },
     ],

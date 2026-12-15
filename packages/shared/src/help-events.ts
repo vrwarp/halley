@@ -242,6 +242,9 @@ export const RECORDER_REASONS = [
   'overhead_budget',
   'kill_switch',
   'resumed',
+  /** High-detail capture (try it while I watch, or an admin listening closer) started or ended. */
+  'high_detail_on',
+  'high_detail_off',
 ] as const;
 
 /** The recorder reporting on itself. */
@@ -390,7 +393,8 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'rename repo.git request-changes request-history restart retry retry-deploy revert revert-file review role ' +
     'routes scan screenshot screenshots search selftest session session-exited sessions settings setup-report ' +
     'setup-script sleep staff-editor status submit summary sync takeover test title transcript undo uploads ' +
-    'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws'
+    'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws ' +
+    'agent ask-person goal known listen live repairs steps watch'
   ).split(' '),
 );
 

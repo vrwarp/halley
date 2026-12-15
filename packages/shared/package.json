@@ -17,6 +17,10 @@
     "./log-files": {
       "types": "./dist/log-files.d.ts",
       "import": "./dist/log-files.js"
+    },
+    "./help-docs": {
+      "types": "./dist/help-docs.generated.d.ts",
+      "import": "./dist/help-docs.generated.js"
     }
   },
   "scripts": {
