@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 06b5f6c
+reviewed: 6680b4a
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -23,6 +23,8 @@ sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/shared/src/help-api.ts
   - packages/control-plane/src/routes/help.ts
+  - packages/web/src/help/sheet/TellSomeone.tsx
+  - packages/web/src/help/lite-loader.ts
   - packages/control-plane/src/help/repairs.ts
   - packages/control-plane/src/help/agent.ts
   - packages/shared/src/help-goals.ts
@@ -40,7 +42,7 @@ sources:
 
 # Getting help with Halley itself
 
-![The Help sheet open over the dashboard: a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, Send now and Tell me more, Ask the office now, I'll do it myself and Show me how to do something, and the green Help tab on the left edge](images/help-sheet.jpg)
+![The Help sheet open over the dashboard: the line Simple mode: the assistant is resting (Help running on its own set questions), a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, Send now and Tell me more, Ask the office now, I'll do it myself and Show me how to do something, and the green Help tab on the left edge](images/help-sheet.jpg)
 
 Halley Help is for when Halley itself gets in your way: something didn't work, a button is greyed
 out, or you can't find how to do something. It is about the Halley app, not about the church
@@ -97,7 +99,7 @@ and hand you to a person. See the help topic on Help step by step.
 
 ## The quick check
 
-![Help's quick check after "Publishing didn't finish": the goal card at the top with Not now, one sentence first, then the chain behind Show me with each part's state and timing, and the notes from the device underneath](images/help-lights.jpg)
+![Help's quick check after "Publishing didn't finish": the line Simple mode: the assistant is resting, the goal card with Not now, one sentence first, then the chain behind Show me with each part's state and timing, and the notes from the device underneath](images/help-lights.jpg)
 
 Help checks your phone, Halley's server, your draft, its preview, the assistant, email and GitHub,
 each for at most 2 seconds. It says what it found in one sentence first, for example *Your phone
@@ -106,7 +108,8 @@ part's state and how long it took; **Check again** runs it again. A part that di
 2 seconds is shown as **no answer in 2 seconds**, which is not the same as not working. When
 Halley's server isn't answering, Help says so and tells you what your device saw: when Halley last
 answered, recent failures, when the connection dropped. It also says if it can't keep notes on your
-device (for example in a private browsing window).
+device (for example in a private browsing window, or when the device's storage is full), and if the
+device cleared its earlier notes; your case then says the trail is partial.
 
 If the assistant has done its work for today, Help says when it comes back, for example
 *The assistant has done its work for today; it comes back at 7pm.*
@@ -147,7 +150,12 @@ addresses or words. The help topic "After you send" explains what is sent, the s
 **Fixed, try again**, and the Help board.
 
 If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
-it's back.* and keeps it on your device until it can.
+it's back.* and keeps it on your device until it can, with **Tell someone now** (**Text …**,
+**Call …**, **Copy report**) and a note of what is waiting and when it goes. When Help runs without
+its AI, the top of the sheet says **Simple mode: the assistant is resting. I can still help and send this.**
+If Help itself stops on a screen, it falls back to a simpler Help with **Copy report** and
+**Text …**. The help topic "When Halley is down" explains the help page you see when Halley won't
+open at all, the waiting tray, the office log and the practice switch.
 
 ## Greyed-out buttons explain themselves
 
@@ -202,7 +210,9 @@ line at a time, ticking off as their device shows them doing it.
 Admins also find **Halley Help** on the **Admin** screen, with **Open the Help board** and the
 settings: Help's own small daily AI allowance (separate from the editing allowance), the name
 messages use for the developer, where help issues go on GitHub, and the people **Ask … now** hands
-problems to (**Add a person**, with how to reach them). **Save Help settings** keeps them. On a case, admins can
+problems to (**Add a person**, with how to reach them, a phone number for **Text** and **Call**, and
+when they can be reached). **Save Help settings** keeps them. The same section has the office card
+and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins can
 **Listen closer to … for a day** (for that person or that draft: Halley keeps more detailed notes,
 without them doing anything), and see Halley's notes arrive while someone tries it while Help
 watches.

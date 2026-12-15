@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
-reviewed: 7a86df3
+reviewed: 6680b4a
 sources:
   - packages/web/src/help/sheet/Receipt.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -24,7 +24,7 @@ sources:
 
 # After you send: the developer, fixes and the Help board
 
-![The Help board: Check now with its one-sentence answer, New case for…, Known problems right now, and the cases in columns from Received to You've been told, oldest first](images/help-board.jpg)
+![The Help board: For days when Halley is down at the top (Open the office log, Print a call sheet, what to do with a report someone sends), then Check now with its one-sentence answer, New case for…, Known problems right now, and the cases in columns from Received to You've been told, oldest first](images/help-board.jpg)
 
 When Help sends a problem on, it goes to the developer who looks after Halley, and you can follow
 it in **My help** until it is fixed. This page explains what is sent, what stays in your church's
@@ -98,7 +98,9 @@ Other things you may see on your case:
 - A question from the developer, with buttons to answer. **Only your answer goes back, not your
   name.**
 - **Here's an easier way**: when the developer decides not to change Halley, Help shows a simpler
-  way to do it.
+  way to do it. It is also pinned under your goal card the next time you open Help for that goal.
+- *Halley was down from 9:10 to 9:40. It's fixed. Your report helped.*: when your report was one of
+  several left while Halley was down, everyone who reported it gets this one message.
 - When the same problem happened to other people, your case joins theirs, and the developer sees it
   once, with how many people and how often.
 
