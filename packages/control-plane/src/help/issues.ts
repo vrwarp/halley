@@ -569,7 +569,12 @@ export class HelpIssues {
       triage: brief.triage,
     };
     const convo = await openHelpConversation(this.ctx, ref, {
-      system: 'You write a short technical summary of one bug for a developer: 2 to 4 plain sentences, using only the codes, components, routes and steps in the JSON. Never invent names, never quote people, no markdown.',
+      // Briefs the developer marked useful (👍) are the examples to follow
+      system: [
+        'You write a short technical summary of one bug for a developer: 2 to 4 plain sentences, using only the codes, components, routes and steps in the JSON. Never invent names, never quote people, no markdown.',
+        ...this.briefExamples('up', 2).map((b) => `An example of a brief the developer found useful: ${JSON.stringify({ triage: (b as { triage?: string }).triage, likelyCause: (b as { likelyCause?: unknown }).likelyCause })}`),
+        ...this.briefExamples('down', 1).map((b) => `An example the developer did not find useful (avoid its shape): ${JSON.stringify({ triage: (b as { triage?: string }).triage })}`),
+      ].join('\n'),
       user: JSON.stringify(facts),
       tools: [],
       maxTokens: 250,

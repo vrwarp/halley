@@ -659,6 +659,8 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
     `- Crash notes: ${ev.crashNotes.length ? ev.crashNotes.map((n, i) => `${String(n.component)} exit ${String(n.exitCode ?? n.signal)}${n.oom ? ' (oom)' : ''} → \`evidence.crashNotes[${i}]\``).join('; ') : '_none_'}`,
     `- Since last good: ${f.lastGoodAt ? `this step last worked for anyone at ${f.lastGoodAt}` : 'not known'}`,
     ...facts,
+    '### Stitched trace (device and server, by request id)',
+    stitchedTrace(f, gate).join('\n') || '_nothing to stitch_',
     '### Already tried',
     tried.join('\n') || '_nothing_',
     '### Suspected component',
@@ -702,6 +704,24 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
   const title = issueTitle(f, gate, ctx.times);
   const sealed = gate.seal({ title, body, labels: ctx.labels });
   return { title: sealed.title, body: sealed.body, labels: sealed.labels, bundle };
+}
+
+/** Device requests (on the server's clock) and the server's lines, by time, exportable fields only. */
+export function stitchedTrace(f: CaseFile, gate: ExportGate, max = 30): string[] {
+  const rows: Array<{ at: number; text: string }> = [];
+  for (const r of requests(f)) {
+    if (r.outcome === 'ok' && !/^(POST|PUT|PATCH|DELETE)$/.test(r.method)) continue;
+    const at = r.serverTime ?? r.t + (r.clockOffsetMs ?? 0);
+    rows.push({ at, text: `device ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? r.outcome}${r.ms !== undefined ? ` (${Math.round(r.ms)} ms)` : ''} [\`${gate.maybe('id', r.requestId) ?? '?'}\`]` });
+  }
+  for (const l of f.server?.lines ?? []) {
+    const ex = toExportableLogLine(l);
+    rows.push({ at: Date.parse(ex.ts), text: `${ex.component} ${ex.level}${ex.code ? ` \`${gate.maybe('code', ex.code) ?? 'held'}\`` : ''}${ex.status ? ` ${ex.status}` : ''}${ex.requestId ? ` [\`${gate.maybe('id', ex.requestId) ?? '?'}\`]` : ''}${ex.durations ? ` ${Object.entries(ex.durations).map(([k, v]) => `${k}=${v}`).join(' ')}` : ''}` });
+  }
+  return rows
+    .sort((a, b) => a.at - b.at)
+    .slice(-max)
+    .map((r) => `- ${new Date(r.at).toISOString().slice(11, 23)} ${r.text}`);
 }
 
 function hypothesisOutward(h: Hypothesis, gate: ExportGate): string {

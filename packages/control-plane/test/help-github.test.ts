@@ -205,6 +205,8 @@ describe('the export gate', () => {
     expect(out).toContain('PUBLISH_FAILED');
     expect(out).toContain('TypeError');
     expect(out).toContain('Answer to /ask');
+    expect(out).toContain('Stitched trace');
+    expect(out).toMatch(/control-plane error `PUBLISH_FAILED` \[`b-seed01-1`\]/);
     expect(out).toContain('<typed text');
     // The receipt's "what leaves" shows exactly what went, and it is the same gated text
     const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
