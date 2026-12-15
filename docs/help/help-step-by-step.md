@@ -1,0 +1,110 @@
+---
+topic: help-step-by-step
+title: Help step by step: goals, fixes and a person
+summary: How Help guesses your goal and shows the next button, Not now and the goal badge, known problems, workarounds, safe fixes like restarting the preview, watching you try, and asking a person.
+reviewed: 09d3c32
+sources:
+  - packages/shared/src/help-goals.ts
+  - packages/shared/src/help-api.ts
+  - packages/web/src/help/Alongside.tsx
+  - packages/web/src/help/HelpProvider.tsx
+  - packages/web/src/help/sheet/HelpSheet.tsx
+  - packages/web/src/help/brain/alongside.ts
+  - packages/web/src/help/brain/clarify.ts
+  - packages/web/src/help/brain/situations.ts
+  - packages/web/src/help/engine/engine.ts
+  - packages/web/src/help/agent/agent-brain.ts
+  - packages/web/src/help/ghost/GhostHand.tsx
+  - packages/web/src/help/ghost/narrate.ts
+  - packages/web/src/help/rescue.ts
+  - packages/web/src/help/cache.ts
+  - packages/web/src/help/prepare.ts
+  - packages/control-plane/src/help/repairs.ts
+  - packages/control-plane/src/help/agent.ts
+  - packages/control-plane/src/help/service.ts
+---
+
+# Help step by step: goals, fixes and a person
+
+Halley Help does more than ask questions. It works out what you are trying to do, shows you the
+next button to press, tries safe fixes, and hands you to a person when you want one. This page
+explains those parts. The Help button, the cards, the quick check and My help are explained in the
+help topic on getting help with Halley itself.
+
+Help never changes the website. It points at buttons and prepares things; you press the final
+button.
+
+## Your goal, step by step
+
+When Help can tell from what you were doing, its first card is a guess at your goal, for example
+*It looks like you're trying to publish your changes. Right?*, with a small picture of that part of
+Halley and two other likely goals. **No, something else** opens pictures of Halley's main parts to
+choose from. Once you choose, Help pins a goal card at the top, for example
+*Goal: Publish your changes · Step 2 of 2*, and ticks the steps off as you do them. When the goal is
+done it says so: *Done: your changes are on their way to the website. Thanks for sticking with it.*
+
+- **Not now** on the goal card closes Help and keeps the goal as a small badge next to the **Help**
+  tab. Tap the badge later, on this device or another one where you are signed in, to carry on.
+- **Show me where** (or **Show me how to do something** on the first card, for when nothing is
+  wrong) puts a soft green outline round the real button to press next and shows a slim strip with
+  the step. The outline never covers the button; on a small screen the strip moves to the other end
+  of the screen. **I'll find it myself** hides the outline; the step stays in the strip. Nothing is
+  sent to anyone while Help is only showing you how.
+- When a change to the website needs the assistant, Help can put the request in the assistant box
+  for you. You read it and press **Send** yourself; Help never sends it.
+- If you typed something and it didn't go through, Help may start with
+  **I kept what you typed safe on this device.** with **Put it back in the box** and **Copy it**.
+  These words stay on your device.
+
+## Known problems, workarounds and things Help can try
+
+- When other people have the same problem right now, Help says
+  **This is a known problem.** and how many have it, for example *I've added you; you're the 5th.*
+  It never says who.
+- Help offers a way round the problem first where there is one, for example
+  **Post it now, add the photo later**. It still tells the developer.
+- Help can try some safe fixes, each at most once per problem: **Restart my draft's preview**,
+  **Restart my draft**, **Try saving again**, **Check Halley's email again** and
+  **Clear this phone's copy of Halley**. A restart asks first (**Restart it** or **Not now**) and says
+  **This won't lose your words.** Help checks before and after, and tells you what happened, for
+  example *Restart my draft's preview: fixed it, ready in 1.2 s.* It tells the developer even when it
+  worked. If the part that runs previews is down, Help says restarting won't help instead of
+  trying. Clearing this phone's copy of Halley keeps Help's own notes and your kept words, and only
+  happens after Help has saved what it needs.
+- Before sending, Help may ask up to three quick questions, such as
+  *Did it happen on another draft too?* Your answers go with what Halley saw.
+- **Would you try it once more while I watch?** is always optional. Help takes closer notes for two
+  minutes and tells you what it sees (*You tapped Publish… It's working on publishing…*).
+  **Save it for later** offers it again on your next visit; **Skip** goes straight on. While it
+  watches, **That's it** finishes and **Stop watching** stops.
+
+## Asking a person
+
+**Ask … now** is on every card. It hands your problem to the person your church set (for example
+Joy in the office); with nobody set it says *Ask the office now*. Help then says, for example,
+*Joy has it. They usually reply within a day.* They see the same goal card and the card you were
+looking at.
+
+## Common questions
+
+**How does Help know what I was doing?** From what you did in Halley in the last few minutes (which
+screens, which buttons) and what you asked the assistant in this draft. If its guess is wrong, tap
+**No, something else**.
+
+**Will Help press the button for me?** No. It outlines the button to press, or puts a request in the
+assistant box; you press it yourself.
+
+**Can I stop and carry on tomorrow on my phone?** Yes. Tap **Not now** on the goal card; the goal
+waits as a badge next to **Help** on any device where you sign in.
+
+**Does restarting the preview lose my work?** No. Your draft and its changes are kept on the server
+while the preview starts again.
+
+**Why didn't Help try the restart?** Each fix runs at most once per problem, and Help doesn't
+restart when the part that runs previews is down, because it wouldn't help.
+
+**Who is "the office"?** When your church hasn't set a person to ask, Help hands your problem to the
+office. Admins set the names on the Admin screen.
+
+**Do I have to try it again while Help watches?** No. It is always optional; **Skip** goes straight
+on, and **Save it for later** asks again next time.

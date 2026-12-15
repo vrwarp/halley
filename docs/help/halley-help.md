@@ -1,8 +1,8 @@
 ---
 topic: halley-help
 title: Getting help with Halley itself
-summary: The Help button, what Help asks and checks, the "That didn't work" card and its code, greyed-out buttons, My help and its stages, and Help cases for editors and admins.
-reviewed: 73c9d55
+summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
+reviewed: 09d3c32
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -23,11 +23,24 @@ sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/shared/src/help-api.ts
   - packages/control-plane/src/routes/help.ts
+  - packages/control-plane/src/help/repairs.ts
+  - packages/control-plane/src/help/agent.ts
+  - packages/shared/src/help-goals.ts
+  - packages/web/src/help/Alongside.tsx
+  - packages/web/src/help/brain/alongside.ts
+  - packages/web/src/help/brain/clarify.ts
+  - packages/web/src/help/agent/agent-brain.ts
+  - packages/web/src/help/ghost/GhostHand.tsx
+  - packages/web/src/help/ghost/narrate.ts
+  - packages/web/src/help/rescue.ts
+  - packages/web/src/help/cache.ts
+  - packages/web/src/help/prepare.ts
+  - packages/web/src/components/MobileChatCard.tsx
 ---
 
 # Getting help with Halley itself
 
-![The Help sheet open over the dashboard: the question "What were you hoping to do?" with four big answers, I'm not sure, Send now and Tell me more, and the green Help tab on the left edge](images/help-sheet.jpg)
+![The Help sheet open over the dashboard: a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, Send now and Tell me more, Ask the office now, I'll do it myself and Show me how to do something, and the green Help tab on the left edge](images/help-sheet.jpg)
 
 Halley Help is for when Halley itself gets in your way: something didn't work, a button is greyed
 out, or you can't find how to do something. It is about the Halley app, not about the church
@@ -54,6 +67,9 @@ Every card also has:
 - **Send now** and **Tell me more**: send what Help has so far, or go on. On the first card these
   read **Send it** and **Walk me through it**.
 - **Skip, just send it**: stop answering and send.
+- **Ask … now** (for example *Ask Joy now*): hands your problem to a person (see "Asking a person"
+  below).
+- **I'll do it myself**: closes Help; the next step stays on the screen so you can carry on.
 - **Type or say it instead** on question cards: write (or say, where the phone allows it) a few
   words, then **Use these words**. Help reads them back as a card ("So: … Right?") for you to
   confirm. It never turns into a chat.
@@ -70,9 +86,17 @@ hoping to do, what happened, a quick check, what it found, and something to try.
 Admins can set how messages name the developer (see "For admins" below); by default they say
 "the developer".
 
+Help has a small AI of its own, with its own small daily allowance (separate from the
+assistant's). It only ever answers with cards like these. When it is not available, or has used
+today's allowance, Help carries on with its own set questions: the cards may be less specific, but
+Help keeps working. Help never changes the website.
+
+Help also walks alongside you: it can guess your goal, show you the next button, try safe fixes
+and hand you to a person. See the help topic on Help step by step.
+
 ## The quick check
 
-![Help's quick check after "Publishing didn't finish": one sentence first, then the chain behind Show me with each part's state and timing, and the notes from the device underneath](images/help-lights.jpg)
+![Help's quick check after "Publishing didn't finish": the goal card at the top with Not now, one sentence first, then the chain behind Show me with each part's state and timing, and the notes from the device underneath](images/help-lights.jpg)
 
 Help checks your phone, Halley's server, your draft, its preview, the assistant, email and GitHub,
 each for at most 2 seconds. It says what it found in one sentence first, for example *Your phone
@@ -132,8 +156,8 @@ to close, or **It still seems wrong** to go on. This works for **Publish to Live
 - Press and hold any button for a moment: **This isn't working** appears. Tap it and Help opens
   about that button (it notes which one).
 - A small **That didn't work** button sits in the publish window next to **Publish to Live Site**,
-  at the bottom of the **Add** menu (for uploads), next to the send button on a computer, and on
-  Halley's red notices in the editor. It marks the moment and opens Help.
+  at the bottom of the **Add** menu (for uploads), next to the send button (on a phone it is shorter:
+  **Didn't work**), and on Halley's red notices in the editor. It marks the moment and opens Help.
 
 ## When things look fiddly
 
@@ -157,12 +181,23 @@ its conversation; **Send message** adds to it.
 ## For editors and admins: Help cases
 
 Editors and admins have **Help cases** in the account menu: everyone's cases, **Where people get
-stuck** (the quiet counts), and **File help for someone**, for a person who phoned or emailed in
-(with **The email it came in with (optional)** to attach their email). It gets its own code.
+stuck** (the quiet counts, including steps people took a long time to find while Help showed them
+how), and **File help for someone**, for a person who phoned or emailed in (with
+**The email it came in with (optional)** to attach their email). It gets its own code.
 
-Admins also find **Halley Help** on the **Admin** screen, with **Open help cases** and two settings:
-Help's own small daily AI allowance (separate from the editing allowance) and the name messages
-use for the developer. **Save Help settings** keeps them.
+Cases where someone asked for a person come first, marked **Asked for a person · …** with the
+person's name. Opening a case shows **What they saw in Help** (the goal card and the last card),
+what Help already tried, and, when it asked, what the person thinks happened beside what the
+evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
+line at a time, ticking off as their device shows them doing it.
+
+Admins also find **Halley Help** on the **Admin** screen, with **Open help cases** and the settings:
+Help's own small daily AI allowance (separate from the editing allowance), the name messages use
+for the developer, and the people **Ask … now** hands problems to (**Add a person**, with how to
+reach them). **Save Help settings** keeps them. On a case, admins can
+**Listen closer to … for a day** (for that person or that draft: Halley keeps more detailed notes,
+without them doing anything), and see Halley's notes arrive while someone tries it while Help
+watches.
 
 ## Common questions
 
@@ -183,8 +218,13 @@ may still be working; try **Check again** in a moment.
 
 **I closed Help by mistake. Is it lost?** No. What Help filed is under **My help**.
 
-**Can Help fix the website for me?** No. Help is the help desk, not the editor. It tells you what
-to try and where.
+**Can Help fix the website for me?** No. Help is the help desk, not the editor. It shows you the
+button to press, and can put a request in the assistant box for you to send.
+
+**I stopped half way. Can I carry on later?** Yes. Tap **Not now** on the goal card; the goal waits
+as a badge next to Help, on any device where you sign in.
+
+**Can I talk to a person?** Yes, **Ask … now** is on every card.
 
 **Where did "Report a problem" and "My reports" go?** Halley Help replaced them. Earlier reports
 are under **My help**, each with a code.
