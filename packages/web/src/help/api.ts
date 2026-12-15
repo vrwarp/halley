@@ -179,8 +179,8 @@ export const helpApi = {
   stopListening: async (kind: 'person' | 'draft', target: string): Promise<HelpListen[]> => (await call(`${base}/listen`, HelpListenListSchema, json('DELETE', { kind, target }))).listening,
   // ---- slice 4: feedback, the tracker, Joy's board, the developer ----
   receipt: (code: string): Promise<HelpReceipt> => call(`${base}/cases/${enc(code)}/receipt`, HelpReceiptSchema),
-  send: (code: string, change?: string): Promise<{ result: string; receipt: HelpReceipt; tracker: HelpTracker }> =>
-    call(`${base}/cases/${enc(code)}/send`, HelpSendResponseSchema, json('POST', { confirmed: true, ...(change ? { change } : {}) })),
+  send: (code: string, opts: { confirmed?: boolean; change?: string } = {}): Promise<{ result: string; receipt: HelpReceipt; tracker: HelpTracker }> =>
+    call(`${base}/cases/${enc(code)}/send`, HelpSendResponseSchema, json('POST', { confirmed: opts.confirmed ?? true, ...(opts.change ? { change: opts.change } : {}) })),
   attach: async (code: string, req: HelpAttachmentRequest): Promise<HelpAttachment> =>
     (await call(`${base}/cases/${enc(code)}/attachments`, HelpAttachmentResponseSchema, json('POST', req))).attachment,
   attachmentUrl: (code: string, id: string): string => `${base}/cases/${enc(code)}/attachments/${enc(id)}`,

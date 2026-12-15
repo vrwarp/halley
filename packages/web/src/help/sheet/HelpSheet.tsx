@@ -603,6 +603,22 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     });
   }, [engine?.sent, afterFiling]);
 
+  // The short path says "I've told the developer": a known problem goes on at once (not confirmed by the person)
+  const toldOnce = useRef(false);
+  useEffect(() => {
+    if (toldOnce.current || !ctxRef.current || (engine?.cardId !== 'short' && engine?.cardId !== 'known')) return;
+    toldOnce.current = true;
+    const code = ctxRef.current.code;
+    afterFiling(async () => {
+      try {
+        const r = await helpApi.send(code, { confirmed: false });
+        setSendResult(r.result);
+      } catch (err) {
+        console.warn('[halley] help: telling the developer waits for Halley', err);
+      }
+    });
+  }, [engine?.cardId, afterFiling]);
+
   // ---- opening ----
 
   useEffect(() => {

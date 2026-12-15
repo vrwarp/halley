@@ -100,7 +100,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     if (parsed.data.change?.trim()) {
       current = await help.enrichCase(row, { words: [row.words, parsed.data.change.trim()].filter(Boolean).join('\n') } as never, user);
     }
-    current = help.store.updateCase(current.id, { confirmed_at: help.store.nowIso(), sent_by_person: 1 });
+    if (parsed.data.confirmed) current = help.store.updateCase(current.id, { confirmed_at: help.store.nowIso(), sent_by_person: 1 });
     const result = await issues.sendCase(current.code, 'person');
     drainSoon();
     const fresh = help.store.getCase(current.id)!;

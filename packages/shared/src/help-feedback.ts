@@ -170,8 +170,11 @@ export const HelpReceiptSchema = z.object({
 });
 export type HelpReceipt = z.infer<typeof HelpReceiptSchema>;
 
-/** `POST /cases/:code/send`: "Send it" (the person confirmed what will be sent). */
-export const HelpSendRequestSchema = z.object({ confirmed: z.literal(true), change: z.string().max(2000).optional() }).strict();
+/**
+ * `POST /cases/:code/send`: "Send it" (`confirmed`: the person confirmed what will be sent), or the
+ * short path telling them "I've told the developer" (`confirmed: false`: the brief is agent-written).
+ */
+export const HelpSendRequestSchema = z.object({ confirmed: z.boolean(), change: z.string().max(2000).optional() }).strict();
 
 // ---------------------------------------------------------------------------------------------
 // The tracker as the person sees it: the fixed message, Try again, Still happening?, /ask

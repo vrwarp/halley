@@ -11,6 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { FakeHelpRepo } from '../packages/control-plane/test/helpers/fake-help-github.js';
+
 export const execFileAsync = promisify(execFile);
 const require = createRequire(path.resolve('packages/control-plane/package.json'));
 export const { chromium } = require('playwright') as typeof import('playwright');
@@ -570,8 +572,11 @@ export function startFakeGitHubServer(repoDir: string): Promise<{
   url: string;
   getPrCount: () => number;
   isMerged: () => boolean;
+  /** Halley Help's issues repository (`vrwarp/halley`): issues, comments, pull requests, compare. */
+  help: FakeHelpRepo;
   close: () => Promise<void>;
 }> {
+  const help = new FakeHelpRepo('vrwarp/halley');
   interface FakePr {
     number: number;
     title: string;
@@ -592,6 +597,14 @@ export function startFakeGitHubServer(repoDir: string): Promise<{
     const urlPath = (req.url || '').split('?')[0]!;
 
     res.setHeader('Content-Type', 'application/json');
+
+    // Halley Help's issues live in Halley's own repository
+    if (urlPath.startsWith(`/repos/${help.repo}/`)) {
+      const r = help.handle(req.method || 'GET', req.url || '', rawBody ? (JSON.parse(rawBody) as unknown) : null);
+      res.writeHead(r.status);
+      res.end(JSON.stringify(r.json));
+      return;
+    }
 
     // GraphQL auto-merge (return errors so publishService uses clean REST squash merge fallback)
     if (req.method === 'POST' && urlPath === '/graphql') {
@@ -795,6 +808,7 @@ export function startFakeGitHubServer(repoDir: string): Promise<{
         url: `http://127.0.0.1:${addr.port}`,
         getPrCount: () => prCounter,
         isMerged: () => anyMerged,
+        help,
         close: () => new Promise((r) => server.close(() => r())),
       });
     });

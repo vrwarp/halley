@@ -71,7 +71,11 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
   }, [detail.code, detail.updatedAt]);
   const tryAgain = () => {
     const t = tracker?.fixed?.tryAgain;
-    if (!t) return;
+    // Back to the exact draft and step; with no draft, back to the start
+    if (!t?.sessionId && !t?.goalId) {
+      window.location.assign('/');
+      return;
+    }
     if (t.sessionId) onOpenSession(t.sessionId);
     if (t.goalId && isHelpGoalId(t.goalId)) {
       const g = HELP_GOALS[t.goalId];
@@ -97,13 +101,11 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
           <p data-testid="help-thanks" className="mt-1 font-medium" style={{ color: C.noteInk }}>
             {tracker.fixed.thanks}
           </p>
-          {tracker.fixed.tryAgain && (tracker.fixed.tryAgain.sessionId || tracker.fixed.tryAgain.goalId) && (
-            <div className="mt-3">
-              <Button testId="help-try-again" onClick={tryAgain}>
-                Try again
-              </Button>
-            </div>
-          )}
+          <div className="mt-3">
+            <Button testId="help-try-again" onClick={tryAgain}>
+              Try again
+            </Button>
+          </div>
         </Section>
       )}
       {tracker.ask && (
