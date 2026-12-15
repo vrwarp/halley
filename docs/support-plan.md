@@ -1,6 +1,6 @@
 # Plan: Halley support (a guided check that still works when things are broken)
 
-Status: revision 11, for implementation; all nine reviewers ready to build. Phase R parked by the owner (one developer, one install). Reviewed over eleven rounds by the panel:
+Status: revision 11, for implementation; all nine reviewers ready to build. Phase R and phase P parked by the owner (one developer, one install); the help and feedback flow comes first. Reviewed over eleven rounds by the panel:
 
 - Dana, volunteer;
 - Marcus, office administrator;
@@ -969,8 +969,11 @@ R. **A release process: parked.** Halley currently has one developer and one ins
      - that nothing in those volumes is needed;
      - how to check the result, and the memory and disk freed;
      - what happens if the note is skipped (the old containers keep running and should be stopped).
-P. **The same-origin preview fix**, in parallel with phase 0, as its own patch release as soon as
-   it is ready (see its section; three pull requests).
+P. **The same-origin preview fix: parked.** The sandboxed design breaks embeds and browser
+   storage in the preview; serving the preview from its own hostname may be the better design
+   for a single install and needs its own investigation. The work so far is kept on branches
+   `claude/phase-p1-bridge-1797420000` to `claude/phase-p4-sandbox-1797450000`, with a
+   before-and-after walkthrough. The self-improvement removal no longer waits for it.
 1. **Honest errors and Status**, in this order:
    1. structured logs with request ids, scrubbed when written; **Copy details**; log caps as
       "lines to add" to the compose file; the runbook with the independent alert as its first
