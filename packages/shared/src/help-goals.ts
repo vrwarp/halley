@@ -154,7 +154,7 @@ export const HELP_GOALS: Record<HelpGoalId, HelpGoalDef> = {
         id: 'open',
         line: 'Open the page list above the preview and choose New page….',
         say: 'Ask them to open the page list above the preview and choose New page.',
-        target: 'page.new',
+        target: 'page.switcher',
         screen: 'editor',
         done: { intent: ['page.create.open'], tap: ['page.new'] },
       },

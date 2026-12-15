@@ -138,6 +138,8 @@ export class HelpStore {
       fingerprint: row.fingerprint ?? null,
       goal_state_json: row.goal_state_json ?? null,
       brain: row.brain ?? null,
+      after_recovery: row.after_recovery ?? 0,
+      last_card_json: row.last_card_json ?? null,
     };
     const keys = Object.keys(cols);
     this.db

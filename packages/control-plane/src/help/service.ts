@@ -122,6 +122,7 @@ export class HelpService {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
       }
       const { code: _code, source: _source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, ...rest } = body;
+      // (the card seen and the brain travel on as they are)
       return this.enrichCase(existing, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])] }, user);
     }
     const line = await this.files.append(body.code, { op: 'create', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
@@ -176,6 +177,9 @@ export class HelpService {
         intake_seq: line.seq,
         created_at: line.at,
         fingerprint: frozen && frozen.trigger.kind !== 'manual' ? fingerprintKey(frozen.trigger) : null,
+        brain: body.brain ?? null,
+        after_recovery: body.brain && body.brain !== 'agent' ? 1 : 0,
+        last_card_json: body.card ? JSON.stringify(body.card) : null,
       });
     }
     const body = b as unknown as EnrichBody;

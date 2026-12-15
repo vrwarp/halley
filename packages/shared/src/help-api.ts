@@ -366,6 +366,7 @@ export const HelpRepairRequestSchema = z
   .strict();
 export type HelpRepairRequest = z.input<typeof HelpRepairRequestSchema>;
 export const HelpRepairResponseSchema = z.object({ repair: HelpRepairRecordSchema });
+export const HelpRepairListSchema = z.object({ repairs: z.array(HelpRepairRecordSchema) });
 
 /** "Already tried", in plain words: "Restart preview: fixed it, ready in 1.2 s (was not ready)". */
 export function repairLine(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'before' | 'after'>): string {
@@ -421,6 +422,10 @@ export const CreateHelpCaseRequestSchema = z
     onBehalfOf: z.string().trim().min(1).max(200).optional(),
     /** Editors and admins: the email the problem came in with. */
     inboundEmailId: z.string().min(1).max(200).optional(),
+    /** The card the person is looking at (so a helper can see what they saw). */
+    card: HelpSeenCardSchema.optional(),
+    /** Which brain wrote the cards so far. */
+    brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
   })
   .strict();
 export type CreateHelpCaseRequest = z.input<typeof CreateHelpCaseRequestSchema>;
@@ -471,9 +476,9 @@ export const HelpCaseSchema = z.object({
   sentByPerson: z.boolean(),
   mine: z.boolean(),
   /** "Ask Joy now": who it was handed to, and when (shown first on the admin list). */
-  askedPerson: z.object({ name: z.string(), at: z.string() }).nullable(),
+  askedPerson: z.object({ name: z.string(), at: z.string() }).nullable().default(null),
   /** Which brain wrote the cards. `scripted` while the AI was away: the write-up is completed after recovery. */
-  brain: z.enum(['agent', 'scripted', 'mixed']).nullable(),
+  brain: z.enum(['agent', 'scripted', 'mixed']).nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -515,19 +520,22 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
   server: HelpServerEvidenceSummarySchema.nullable(),
   thread: z.array(HelpCaseMessageSchema),
   /** The goal card, as the person last saw it. */
-  goalState: HelpGoalStateSchema.nullable(),
+  goalState: HelpGoalStateSchema.nullable().default(null),
   /** "Already tried": every repair, with its probes. */
-  repairs: z.array(HelpRepairRecordSchema),
+  repairs: z.array(HelpRepairRecordSchema).default([]),
   /** The last card the person saw. */
-  lastCard: HelpSeenCardSchema.nullable(),
-  clarify: HelpClarifySchema.nullable(),
-  workaround: z.string().nullable(),
+  lastCard: HelpSeenCardSchema.nullable().default(null),
+  clarify: HelpClarifySchema.nullable().default(null),
+  workaround: z.string().nullable().default(null),
   /** The case's fingerprint-lite (`502|/api/sessions/:x/publish|publish.start`), when it has one. */
-  fingerprint: z.string().nullable(),
+  fingerprint: z.string().nullable().default(null),
   /** The write-up is to be completed after the AI is back. */
-  afterRecovery: z.boolean(),
+  afterRecovery: z.boolean().default(false),
   /** "Try it while I watch": when it ran (or was saved for later). */
-  watch: z.object({ state: z.enum(['later', 'running', 'done']), startedAt: z.string().nullable(), until: z.string().nullable(), prefix: z.string().nullable() }).nullable(),
+  watch: z
+    .object({ state: z.enum(['later', 'running', 'done']), startedAt: z.string().nullable(), until: z.string().nullable(), prefix: z.string().nullable() })
+    .nullable()
+    .default(null),
 });
 export type HelpCaseDetail = z.infer<typeof HelpCaseDetailSchema>;
 
