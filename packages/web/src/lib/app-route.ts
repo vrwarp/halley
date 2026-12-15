@@ -5,26 +5,20 @@
  *   /?tab=history              dashboard, published-history tab
  *   /?view=admin               admin   (/?view=optimize: admin focused on the optimizer)
  *   /?session=ID[&page=/about] editor, with the preview page
- *   /?view=reports[&report=ID] reports of problems and ideas (the list, or one report)
- *   /?view=improvements[&section=NAME]  reports and the activity log for editors and admins
+ *   /?view=help[&case=ID]      My help: the person's help cases (the list, or one case)
+ *   /?view=help-admin          everyone's help cases, for editors and admins
  */
 export type DashboardTab = 'drafts' | 'chats' | 'history';
 
-export const IMPROVEMENTS_SECTIONS = ['reports', 'log'] as const;
-export type ImprovementsSection = (typeof IMPROVEMENTS_SECTIONS)[number];
-
 export interface AppRoute {
-  /** `reports` and `improvements` only exist when reporting is on. */
-  screen: 'dashboard' | 'admin' | 'editor' | 'reports' | 'improvements';
+  screen: 'dashboard' | 'admin' | 'editor' | 'help' | 'help-admin';
   sessionId: string | null;
   /** Preview route in the editor (always starts with `/`). */
   page: string;
   tab: DashboardTab;
   focusOptimize: boolean;
-  /** `/?view=reports&report=ID`: the report that is open. */
-  reportId: string | null;
-  /** `/?view=improvements&section=NAME`. */
-  section: ImprovementsSection | null;
+  /** `/?view=help&case=ID`: the help case that is open. */
+  caseId: string | null;
 }
 
 export function parseAppRoute(href: string): AppRoute {
@@ -35,22 +29,19 @@ export function parseAppRoute(href: string): AppRoute {
   const page = rawPage.startsWith('/') ? rawPage : `/${rawPage}`;
   const rawTab = params.get('tab');
   const tab: DashboardTab = rawTab === 'history' ? 'history' : rawTab === 'chats' ? 'chats' : 'drafts';
-  const rawSection = params.get('section');
-  const section = (IMPROVEMENTS_SECTIONS as readonly string[]).includes(rawSection ?? '') ? (rawSection as ImprovementsSection) : null;
   return {
     screen: sessionId
       ? 'editor'
       : view === 'admin' || view === 'optimize'
         ? 'admin'
-        : view === 'reports' || view === 'improvements'
+        : view === 'help' || view === 'help-admin'
           ? view
           : 'dashboard',
     sessionId,
     page,
     tab,
     focusOptimize: view === 'optimize',
-    reportId: view === 'reports' ? params.get('report') || null : null,
-    section: view === 'improvements' ? section : null,
+    caseId: view === 'help' ? params.get('case') || null : null,
   };
 }
 
@@ -71,12 +62,12 @@ export function editorUrl(sessionId: string, page = '/'): string {
   return page && page !== '/' ? `${url}&page=${enc(page)}` : url;
 }
 
-export function reportsUrl(reportId?: string): string {
-  return reportId ? `/?view=reports&report=${encodeURIComponent(reportId)}` : '/?view=reports';
+export function myHelpUrl(caseId?: string): string {
+  return caseId ? `/?view=help&case=${encodeURIComponent(caseId)}` : '/?view=help';
 }
 
-export function improvementsUrl(section?: ImprovementsSection): string {
-  return section && section !== 'reports' ? `/?view=improvements&section=${section}` : '/?view=improvements';
+export function helpAdminUrl(): string {
+  return '/?view=help-admin';
 }
 
 /** `/about/` and `/about` are the same preview page. */
@@ -96,7 +87,7 @@ export function signInReturnTo(href: string): string {
 
 /**
  * The route as a template for Halley Help's flight recorder: which screen and tab, never a
- * session id, page path or report id (`/?session=:x&page=:x`, `/?tab=history`).
+ * session id, page path or case id (`/?session=:x&page=:x`, `/?tab=history`).
  */
 export function appRouteTemplate(route: AppRoute): string {
   switch (route.screen) {
@@ -104,10 +95,10 @@ export function appRouteTemplate(route: AppRoute): string {
       return route.page && route.page !== '/' ? '/?session=:x&page=:x' : '/?session=:x';
     case 'admin':
       return route.focusOptimize ? '/?view=optimize' : '/?view=admin';
-    case 'reports':
-      return route.reportId ? '/?view=reports&report=:x' : '/?view=reports';
-    case 'improvements':
-      return route.section ? `/?view=improvements&section=${route.section}` : '/?view=improvements';
+    case 'help':
+      return route.caseId ? '/?view=help&case=:x' : '/?view=help';
+    case 'help-admin':
+      return '/?view=help-admin';
     default:
       return route.tab === 'drafts' ? '/' : `/?tab=${route.tab}`;
   }

@@ -861,6 +861,7 @@ export function MobileChatCard({
                         ) : (
                           <button
                             type="button"
+                            data-help-id="chat.add"
                             aria-haspopup="menu"
                             aria-expanded={showAddMenu}
                             onClick={() => {

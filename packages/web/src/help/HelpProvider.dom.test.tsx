@@ -1,0 +1,288 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ErrorBoundary } from '../components/ErrorBoundary.js';
+import { HelpProvider, useHelpPlace } from './HelpProvider.js';
+import { setRecorder } from './instance.js';
+import { FlightRecorder } from './recorder.js';
+import { ThatDidntWork } from './ThatDidntWork.js';
+
+type Call = { method: string; url: string; body: unknown };
+let calls: Call[] = [];
+
+function caseDetail(code: string) {
+  return {
+    id: 'c1',
+    code,
+    moment: 'broken',
+    source: 'button',
+    situation: null,
+    summary: 'x',
+    stage: 'received',
+    stageLabel: 'Received',
+    person: null,
+    filedBy: null,
+    onBehalfOf: null,
+    sessionId: null,
+    sentByPerson: false,
+    mine: true,
+    createdAt: '2026-12-15T10:00:00Z',
+    updatedAt: '2026-12-15T10:00:00Z',
+    answers: [],
+    goal: null,
+    subject: null,
+    words: null,
+    lights: null,
+    route: null,
+    device: { events: 0, trigger: null, recorder: null },
+    server: null,
+    thread: [],
+  };
+}
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+beforeEach(() => {
+  calls = [];
+  setRecorder(new FlightRecorder({ openStore: undefined, local: null }));
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ method, url, body });
+    if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam' });
+    if (url.startsWith('/api/help/lens/')) {
+      const lens = url.split('/').pop()!.split('?')[0];
+      return json({ lens, state: lens === 'preview' ? 'down' : 'ok', code: lens === 'preview' ? 'preview_stopped' : 'fine', ms: 2, checkedAt: '', facts: {} });
+    }
+    if (url.startsWith('/api/help/allowance')) {
+      const resetsAt = '2026-12-16T00:00:00.000Z';
+      return json({ assistant: { capped: false, spentTodayUsd: 0, dailyCapUsd: 10, resetsAt }, help: { capped: false, spentTodayUsd: 0, dailyCapUsd: 0.5, resetsAt } });
+    }
+    if (url === '/api/help/cases' && method === 'POST') return json({ case: caseDetail((body as { code: string }).code) }, 201);
+    if (/\/api\/help\/cases\/.+\/enrich$/.test(url)) return json({ case: caseDetail(decodeURIComponent(url.split('/')[4]!)) });
+    if (url === '/api/help/notes') return json({ ok: true }, 201);
+    return json({ error: 'Not found' }, 404);
+  }) as typeof fetch;
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  setRecorder(null);
+  vi.restoreAllMocks();
+});
+
+function Place({ children, sessionId = 's1' }: { children?: React.ReactNode; sessionId?: string | null }) {
+  useHelpPlace({ screen: 'editor', route: '/?session=:x', sessionId, signedIn: true });
+  return <>{children}</>;
+}
+
+const filed = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/help/cases');
+const enriched = () => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/enrich'));
+
+describe('Halley Help (DOM)', () => {
+  it('a Help button on the screen opens the sheet over it, starting from a question, never a blank box', async () => {
+    render(
+      <HelpProvider>
+        <Place>
+          <p>The editor</p>
+        </Place>
+      </HelpProvider>,
+    );
+    const button = screen.getByTestId('help-button');
+    expect(button.textContent).toBe('Help');
+    fireEvent.click(button);
+    expect(await screen.findByText('What were you hoping to do?')).toBeTruthy();
+    // The person keeps their place: the screen is still there under the sheet
+    expect(screen.getByText('The editor')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Halley Help' })).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByTestId('help-answer-not_sure').textContent).toBe("I'm not sure");
+    expect(screen.getByTestId('help-send-now').textContent).toBe('Send now');
+    expect(screen.getByTestId('help-tell-more').textContent).toBe('Tell me more');
+    expect(screen.getByTestId('help-skip-send').textContent).toBe('Skip, just send it');
+    expect(document.body.textContent).not.toMatch(/How can I help you today/i);
+    // Stuck: nothing is filed until the first answer
+    expect(filed()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('help-answer-publish'));
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    expect(filed()[0]!.body).toMatchObject({ source: 'button', moment: 'stuck', answers: [{ card: 'hoping', answer: 'publish' }], goal: { words: 'Publish my changes', confirmed: true } });
+    expect((filed()[0]!.body as { code: string }).code).toMatch(/^HLP-/);
+    // Later answers enrich it
+    fireEvent.click(await screen.findByTestId('help-answer-stopped'));
+    await waitFor(() => expect(enriched()).toHaveLength(1));
+    expect(enriched()[0]!.body).toMatchObject({ situation: 'publish_failed', answers: [{ answer: 'stopped' }] });
+    expect(await screen.findByText("Publishing didn't finish. Your changes are still in your draft.")).toBeTruthy();
+  });
+
+  it('the lights: one sentence first, the chain behind Show me', async () => {
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-answer-edit'));
+    fireEvent.click(await screen.findByTestId('help-answer-preview'));
+    expect(await screen.findByTestId('help-lights-sentence')).toBeTruthy();
+    expect(screen.getByTestId('help-lights-sentence').textContent).toBe("Your phone and the server are fine; your draft's preview stopped.");
+    expect(screen.queryByTestId('help-lights-chain')).toBeNull();
+    fireEvent.click(screen.getByText('Show me'));
+    const chain = screen.getByTestId('help-lights-chain');
+    expect([...chain.querySelectorAll('[data-lens]')].map((e) => `${e.getAttribute('data-lens')}:${e.getAttribute('data-state')}`)).toEqual([
+      'phone:ok',
+      'server:ok',
+      'draft:ok',
+      'preview:down',
+      'assistant:ok',
+      'email:ok',
+      'github:ok',
+    ]);
+    expect(chain.textContent).toMatch(/\d+ ms/);
+  });
+
+  it('an error card files the case at once, with the code shown on the card', async () => {
+    let explode = true;
+    function Flaky() {
+      if (explode) throw new Error('boom');
+      return <p>fine</p>;
+    }
+    render(
+      <HelpProvider>
+        <ErrorBoundary>
+          <Flaky />
+        </ErrorBoundary>
+      </HelpProvider>,
+    );
+    const code = screen.getByTestId('help-reference-code').textContent!;
+    fireEvent.click(screen.getByRole('button', { name: 'Get help' }));
+    expect(await screen.findByText("That didn't work. I've told Sam.")).toBeTruthy();
+    expect(screen.getByTestId('help-reassure').textContent).toBe("You didn't break anything.");
+    expect(screen.getByTestId('help-send-now').textContent).toBe('Send it');
+    expect(screen.getByTestId('help-tell-more').textContent).toBe('Walk me through it');
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    expect(filed()[0]!.body).toMatchObject({ code, source: 'error_card', situation: 'app_crashed', evidence: { frozenCase: { code, trigger: { kind: 'error_boundary' } } } });
+    expect(screen.getByTestId('help-sheet-code').textContent).toBe(code);
+    explode = false;
+  });
+
+  it('Send now ends on the ticket with the code', async () => {
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-send-now'));
+    const ticket = await screen.findByTestId('help-ticket-code');
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    expect(filed()[0]!.body).toMatchObject({ code: ticket.textContent, sentByPerson: true });
+    expect(screen.getByTestId('help-card-line').textContent).toBe(`Sent. Your code is ${ticket.textContent}.`);
+  });
+
+  it('a disabled control explains itself when tapped', async () => {
+    render(
+      <HelpProvider>
+        <Place>
+          <button type="button" disabled data-help-id="publish-confirm" data-help-reason="no_changes">
+            Publish to Live Site
+          </button>
+        </Place>
+      </HelpProvider>,
+    );
+    const btn = screen.getByText('Publish to Live Site');
+    fireEvent.pointerDown(btn, { clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(btn, { clientX: 5, clientY: 5 });
+    expect(await screen.findByText('There are no changes to publish yet. Make a change and it will light up.')).toBeTruthy();
+    expect(screen.getByText('From the help page “Publishing, site checks and going live”.')).toBeTruthy();
+    expect(filed()).toHaveLength(0);
+  });
+
+  it('a long-press on a control offers "This isn\'t working", with the control as the subject', async () => {
+    render(
+      <HelpProvider>
+        <Place>
+          <button type="button" data-help-id="chat.undo">
+            Undo
+          </button>
+        </Place>
+      </HelpProvider>,
+    );
+    const btn = screen.getByText('Undo');
+    fireEvent.pointerDown(btn, { clientX: 5, clientY: 5 });
+    fireEvent.click(await screen.findByTestId('help-not-working', {}, { timeout: 2000 }));
+    expect(await screen.findByText('What happened when you tapped it?')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('help-answer-nothing'));
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    expect(filed()[0]!.body).toMatchObject({ source: 'long_press', subject: { helpId: 'chat.undo', role: 'button' } });
+  });
+
+  it('"That didn\'t work" marks the moment and takes the short path', async () => {
+    render(
+      <HelpProvider>
+        <Place>
+          <ThatDidntWork action="upload" />
+        </Place>
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('didnt-work-upload'));
+    expect(await screen.findByText("That didn't work. I've told Sam.")).toBeTruthy();
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    expect(filed()[0]!.body).toMatchObject({ source: 'mini_button', situation: 'upload_failed', evidence: { frozenCase: { trigger: { kind: 'manual', action: 'image.upload' } } } });
+    fireEvent.click(screen.getByTestId('help-answer-what_now'));
+    expect(await screen.findByText("Here's what you can do now.")).toBeTruthy();
+  });
+
+  it('typing is a side door: it fills one answer and is reflected back as a card', async () => {
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-type-instead'));
+    fireEvent.change(screen.getByTestId('help-typed'), { target: { value: 'I want to publish the website' } });
+    fireEvent.click(screen.getByText('Use these words'));
+    expect(screen.getByTestId('help-reflect').textContent).toContain('So: Publish my changes. Right?');
+    fireEvent.click(screen.getByText('Yes'));
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    expect(filed()[0]!.body).toMatchObject({ answers: [{ answer: 'publish', typed: 'I want to publish the website' }] });
+  });
+
+  it('struggle: the button pulses gently and a quiet note is filed, never a pop-up', async () => {
+    const recorder = new FlightRecorder({ openStore: undefined, local: null });
+    setRecorder(recorder);
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    for (let i = 0; i < 4; i++) recorder.record({ kind: 'tap', role: 'button', label: 'publish-confirm' });
+    expect(await screen.findByTestId('help-pulse-note')).toBeTruthy();
+    expect(screen.getByTestId('help-pulse-note').textContent).toBe('Looks fiddly. Want a hand?');
+    expect(screen.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('repeated_taps');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/notes')).toBe(true));
+    expect(calls.find((c) => c.url === '/api/help/notes')!.body).toEqual({ kind: 'repeated_taps', helpId: 'publish-confirm' });
+  });
+
+  it('when Halley is away, steps wait on the device and Help says so', async () => {
+    globalThis.fetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-send-now'));
+    expect(await screen.findByTestId('help-waiting')).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem('halley.help.tray') ?? '[]')).toHaveLength(1);
+    window.localStorage.removeItem('halley.help.tray');
+  });
+});

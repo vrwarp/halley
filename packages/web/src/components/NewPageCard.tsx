@@ -155,6 +155,7 @@ export function NewPageCard({
           <button
             type="button"
             disabled={busyAction !== null || (pageRequest.status === 'capped' && spendCapped)}
+            data-help-id="page.retry-content"
             onClick={async () => {
               setBusyAction('retry');
               try {

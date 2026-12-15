@@ -1,0 +1,338 @@
+/**
+ * The scripted brain's cards: the rhythm (What were you hoping to do → What happened → Let me
+ * check → Here's what I found → Let's try this → Here's what I'll send), the short path for known
+ * problems, the answer card for disabled controls, and one "found" and "try" card per situation.
+ * Help runs on these when the AI is away; a later slice can put the AI agent's cards in front of
+ * them through `CardSource`.
+ */
+import { HELP_SITUATIONS, isHelpSituationId, type HelpSituationId } from '@halley/shared';
+import type { AnswerDef, CardDef, CardSource, HelpCtx } from '../engine/types.js';
+import { SITUATIONS } from './situations.js';
+
+const sit = (id: HelpSituationId): AnswerDef['situation'] => id;
+const to = (id: HelpSituationId) => `${id}.found`;
+
+/** What the person was doing, from Halley's action name, in plain words. */
+export function goalWords(action: string | null): string | null {
+  if (!action) return null;
+  if (action.startsWith('publish.')) return 'publish your changes';
+  if (action.startsWith('image.')) return 'add a picture';
+  if (action.startsWith('page.create')) return 'make a new page';
+  if (action.startsWith('assistant.')) return 'ask the assistant';
+  if (action.startsWith('draft.sync')) return 'bring in the latest website';
+  if (action.startsWith('change.')) return 'undo a change';
+  if (action.startsWith('draft.')) return 'open a draft';
+  if (action.startsWith('preview.')) return 'restart the preview';
+  if (action.startsWith('proposal.')) return 'send your proposal';
+  return null;
+}
+
+function foundLine(ctx: HelpCtx): string {
+  const s = SITUATIONS[ctx.situation];
+  const fix = ctx.matched?.situation === ctx.situation && ctx.matched.fix ? s.fixes?.[ctx.matched.fix] : undefined;
+  return fix ? fix.line(ctx) : s.found(ctx);
+}
+
+function foundMore(ctx: HelpCtx): string | null {
+  const s = SITUATIONS[ctx.situation];
+  const fix = ctx.matched?.situation === ctx.situation && ctx.matched.fix ? s.fixes?.[ctx.matched.fix] : undefined;
+  return fix?.more ?? s.more?.(ctx) ?? null;
+}
+
+const COMMON: Record<string, CardDef> = {
+  hoping: {
+    id: 'hoping',
+    rhythm: 'hoping',
+    typing: true,
+    line: () => 'What were you hoping to do?',
+    answers: (ctx) =>
+      ctx.signedIn
+        ? [
+            { id: 'edit', label: 'Change words or a picture', icon: 'pencil', words: ['word', 'text', 'picture', 'photo', 'image', 'change'], goal: { words: 'Change words or a picture' }, next: 'happened.edit' },
+            { id: 'publish', label: 'Publish my changes', icon: 'send', words: ['publish', 'live', 'website'], goal: { action: 'publish.start', words: 'Publish my changes' }, next: 'happened.publish' },
+            { id: 'page', label: 'Add or find a page', icon: 'page', words: ['page', 'menu'], goal: { words: 'Add or find a page' }, next: 'happened.page' },
+            { id: 'assistant', label: 'Ask the assistant', icon: 'chat', words: ['assistant', 'ask', 'chat', 'answer'], goal: { words: 'Ask the assistant something' }, next: 'happened.assistant' },
+          ]
+        : [
+            { id: 'sign_in', label: 'Sign in', icon: 'lock', words: ['sign', 'log', 'password', 'google'], goal: { words: 'Sign in' }, situation: sit('cannot_sign_in') },
+            { id: 'email', label: 'Get an answer to an email', icon: 'mail', words: ['email', 'mail', 'reply'], goal: { words: 'Get an answer to an email' }, situation: sit('email_not_arriving') },
+            { id: 'reach', label: 'Reach Halley at all', icon: 'wifi', words: ['load', 'open', 'reach', 'blank'], goal: { words: 'Reach Halley' }, situation: sit('server_unreachable') },
+          ],
+    notSureNext: 'happened.any',
+  },
+  'happened.edit': {
+    id: 'happened.edit',
+    rhythm: 'happened',
+    typing: true,
+    line: () => 'What happened?',
+    answers: () => [
+      { id: 'words', label: "The words wouldn't change", icon: 'pencil', words: ['word', 'text', 'type', 'edit'], situation: sit('cant_edit_text') },
+      { id: 'upload', label: "A picture didn't upload", icon: 'image', words: ['upload', 'picture', 'photo', 'image'], situation: sit('upload_failed') },
+      { id: 'preview', label: "The preview didn't load", icon: 'refresh', words: ['preview', 'blank', 'load', 'white'], situation: sit('preview_not_loading') },
+      { id: 'looks_wrong', label: 'Something looks wrong', icon: 'question', words: ['wrong', 'blurry', 'crop', 'look'], situation: sit('image_wrong') },
+    ],
+    notSureNext: to('general'),
+  },
+  'happened.publish': {
+    id: 'happened.publish',
+    rhythm: 'happened',
+    typing: true,
+    line: () => 'What happened?',
+    answers: () => [
+      { id: 'grey', label: 'Publish is greyed out', icon: 'lock', words: ['grey', 'gray', 'disabled', "can't click"], situation: sit('publish_disabled') },
+      { id: 'stopped', label: 'It stopped part way', icon: 'clock', words: ['stopped', 'failed', 'stuck', 'error'], situation: sit('publish_failed') },
+      { id: 'not_live', label: "It went through but I can't see it", icon: 'question', words: ['see', 'live', 'missing', 'website'], situation: sit('page_missing') },
+    ],
+    notSureNext: to('publish_failed'),
+  },
+  'happened.page': {
+    id: 'happened.page',
+    rhythm: 'happened',
+    typing: true,
+    line: () => 'What happened?',
+    answers: () => [
+      { id: 'cant_find', label: "I can't find a page", icon: 'page', words: ['find', 'missing', 'menu', 'where'], situation: sit('page_missing') },
+      { id: 'new_page', label: "A new page didn't appear", icon: 'page', words: ['new', 'create', 'appear', 'make'], situation: sit('new_page_failed') },
+      { id: 'wont_open', label: "My draft won't open", icon: 'home', words: ['open', 'draft', 'start', 'load'], situation: sit('draft_wont_open') },
+    ],
+    notSureNext: to('general'),
+  },
+  'happened.assistant': {
+    id: 'happened.assistant',
+    rhythm: 'happened',
+    typing: true,
+    line: () => 'What happened?',
+    answers: () => [
+      { id: 'no_answer', label: "It didn't answer", icon: 'chat', words: ['answer', 'reply', 'nothing', 'stuck', 'spinning'], situation: sit('assistant_not_answering') },
+      { id: 'done_today', label: "It says it's done for today", icon: 'clock', words: ['today', 'limit', 'allowance', 'budget', 'done'], situation: sit('allowance_used') },
+      { id: 'wrong_thing', label: 'It did the wrong thing', icon: 'refresh', words: ['wrong', 'undo', 'back', 'mistake'], situation: sit('undo_confusion') },
+    ],
+    notSureNext: to('assistant_not_answering'),
+  },
+  'happened.any': {
+    id: 'happened.any',
+    rhythm: 'happened',
+    typing: true,
+    line: () => 'Which is closest?',
+    answers: (ctx) => [
+      { id: 'slow', label: 'Halley is slow', icon: 'clock', words: ['slow', 'wait', 'long', 'ages'], situation: sit('slow') },
+      { id: 'away', label: "Halley isn't answering", icon: 'wifi', words: ['answer', 'down', 'offline', 'blank', 'nothing'], situation: sit('server_unreachable') },
+      ...(ctx.signedIn ? [{ id: 'signed_out', label: 'I was signed out', icon: 'lock' as const, words: ['signed', 'sign in', 'logged'], situation: sit('signed_out') }] : []),
+      { id: 'idea', label: 'I have an idea', icon: 'idea', words: ['idea', 'wish', 'could', 'would be nice'], situation: sit('idea'), moment: 'idea' },
+    ],
+    notSureNext: to('general'),
+  },
+  areas: {
+    id: 'areas',
+    rhythm: 'hoping',
+    special: 'areas',
+    line: () => 'Which part of Halley is it about?',
+    answers: () => [
+      { id: 'drafts', label: 'My drafts', icon: 'home', next: 'happened.page' },
+      { id: 'preview', label: 'The preview', icon: 'image', next: 'happened.edit' },
+      { id: 'publishing', label: 'Publishing', icon: 'send', next: 'happened.publish' },
+      { id: 'assistant', label: 'The assistant', icon: 'chat', next: 'happened.assistant' },
+    ],
+    notSureNext: 'happened.any',
+  },
+  guess_goal: {
+    id: 'guess_goal',
+    rhythm: 'hoping',
+    guess: true,
+    elseNext: 'hoping',
+    line: (ctx) => `It looks like you were trying to ${goalWords(ctx.action) ?? 'do something in Halley'}. Right?`,
+    reassure: (ctx) => (ctx.frozen ? "You didn't break anything." : null),
+    answers: (ctx) => [{ id: 'yes', label: 'Yes', icon: 'check', goal: { ...(ctx.action ? { action: ctx.action } : {}), words: goalWords(ctx.action) ?? 'something in Halley' }, next: to(ctx.situation) }],
+    notSureNext: to('general'),
+  },
+  recent: {
+    id: 'recent',
+    rhythm: 'hoping',
+    guess: true,
+    special: 'recent',
+    elseNext: 'hoping',
+    line: (ctx) => `I noticed ${ctx.recent.length === 1 ? 'something' : `${numberWord(ctx.recent.length)} things`} went wrong in the last hour. Was it ${ctx.recent.length === 1 ? 'this' : 'one of these'}?`,
+    answers: (ctx) =>
+      ctx.recent.slice(0, 3).map((r) => ({
+        id: `recent.${r.code.toLowerCase()}`,
+        label: `${r.title} (${timeAgo(r.at)})`,
+        icon: 'clock' as const,
+        situation: r.situation,
+        useCase: r.code,
+      })),
+    notSureNext: 'hoping',
+  },
+  short: {
+    id: 'short',
+    rhythm: 'found',
+    first: true,
+    useful: true,
+    special: 'lights',
+    reassure: () => "You didn't break anything.",
+    line: (ctx) => `That didn't work. I've told ${ctx.developer}.`,
+    more: (ctx) => foundLine(ctx),
+    // With Send it / Walk me through it underneath (a first card)
+    answers: (ctx) =>
+      SITUATIONS[ctx.situation].tries(ctx).length > 0
+        ? [{ id: 'what_now', label: "Here's what you can do now", icon: 'hand', next: 'short.try' }]
+        : [{ id: 'what_now', label: 'What happens now?', icon: 'hand', next: 'sent' }],
+    notSureNext: (ctx) => to(ctx.situation),
+  },
+  'short.try': {
+    id: 'short.try',
+    rhythm: 'try',
+    useful: true,
+    line: () => "Here's what you can do now.",
+    more: (ctx) => foundLine(ctx),
+    answers: (ctx) => SITUATIONS[ctx.situation].tries(ctx),
+    notSureNext: 'send',
+  },
+  disabled: {
+    id: 'disabled',
+    rhythm: 'found',
+    first: true,
+    useful: true,
+    special: 'disabled',
+    line: (ctx) => ctx.disabled?.line ?? "That button isn't available right now.",
+    more: (ctx) => (ctx.disabled?.doc ? `From the help page “${ctx.disabled.doc.title}”.` : null),
+    answers: (ctx) => [
+      { id: 'thanks', label: "Thanks, that's it", icon: 'check', useful: true, close: true },
+      { id: 'still', label: 'It still seems wrong', icon: 'question', situation: ctx.disabled?.helpId === 'publish-confirm' ? sit('publish_disabled') : sit('control_not_working') },
+    ],
+    notSureNext: to('control_not_working'),
+  },
+  control: {
+    id: 'control',
+    rhythm: 'happened',
+    typing: true,
+    line: () => 'What happened when you tapped it?',
+    answers: () => [
+      { id: 'nothing', label: 'Nothing happened', icon: 'hand', words: ['nothing', 'dead', "doesn't"], situation: sit('control_not_working') },
+      { id: 'message', label: "It showed a message I didn't understand", icon: 'question', words: ['message', 'said', 'error'], situation: sit('general') },
+      { id: 'wrong', label: 'It did the wrong thing', icon: 'refresh', words: ['wrong', 'different'], situation: sit('control_not_working') },
+    ],
+    notSureNext: to('control_not_working'),
+  },
+  after_try: {
+    id: 'after_try',
+    rhythm: 'try',
+    line: () => 'Did that work?',
+    answers: () => [
+      { id: 'worked', label: 'Yes, it worked', icon: 'check', useful: true, close: true },
+      { id: 'still', label: 'No, still the same', icon: 'question', next: 'send' },
+    ],
+    notSureNext: 'send',
+  },
+  send: {
+    id: 'send',
+    rhythm: 'send',
+    special: 'send',
+    line: () => "Here's what I'll send.",
+    answers: () => [
+      { id: 'send_it', label: 'Send it', icon: 'send', send: true },
+      { id: 'change', label: 'Change something', icon: 'pencil', next: 'hoping' },
+    ],
+    notSureNext: 'sent_later',
+  },
+  sent_later: {
+    id: 'sent_later',
+    rhythm: 'send',
+    useful: true,
+    line: (ctx) => `That's fine. I've kept it as code ${ctx.code}, without asking ${ctx.developer} to look.`,
+    answers: () => [
+      { id: 'send_after_all', label: 'Send it after all', icon: 'send', send: true },
+      { id: 'done', label: 'Done', icon: 'check', close: true },
+    ],
+    notSureNext: 'sent_later',
+  },
+  sent: {
+    id: 'sent',
+    rhythm: 'sent',
+    special: 'sent',
+    useful: true,
+    line: (ctx) => `Sent. Your code is ${ctx.code}.`,
+    more: (ctx) => (ctx.signedIn ? `I've told ${ctx.developer}. You'll see it move in My help.` : `I've told ${ctx.developer}. Keep the code; Joy or ${ctx.developer} can look it up.`),
+    answers: (ctx) => [
+      { id: 'done', label: 'Done', icon: 'check', close: true },
+      ...(ctx.signedIn ? [{ id: 'my_help', label: 'Open My help', icon: 'home' as const, act: 'open_my_help' as const, close: true }] : []),
+    ],
+  },
+};
+
+function numberWord(n: number): string {
+  return ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] ?? String(n);
+}
+
+function timeAgo(at: number): string {
+  const min = Math.max(1, Math.round((Date.now() - at) / 60_000));
+  return min < 60 ? `${min} min ago` : 'over an hour ago';
+}
+
+function situationCard(id: string): CardDef | null {
+  const [sid, kind] = id.split('.') as [string, string | undefined];
+  if (!isHelpSituationId(sid)) return null;
+  const s = SITUATIONS[sid];
+  if (kind === 'found') {
+    if (sid === 'idea') {
+      return {
+        id,
+        rhythm: 'found',
+        useful: true,
+        typing: true,
+        line: (ctx) => s.found(ctx),
+        more: () => 'Say what it would let you do, and how often you would use it. Tap Tell me more to write it.',
+        answers: () => [{ id: 'send_idea', label: 'Send my idea', icon: 'send', send: true }],
+        notSureNext: 'send',
+      };
+    }
+    return {
+      id,
+      rhythm: 'found',
+      useful: true,
+      guess: true,
+      elseNext: 'hoping',
+      special: 'lights',
+      line: (ctx) => foundLine({ ...ctx, situation: sid }),
+      more: (ctx) => foundMore({ ...ctx, situation: sid }),
+      reassure: (ctx) => s.reassure?.(ctx) ?? null,
+      answers: (ctx) => (s.tries(ctx).length > 0 ? [{ id: 'try', label: "Let's try something", icon: 'hand', next: `${sid}.try` }] : [{ id: 'send_it', label: 'Send it', icon: 'send', send: true }]),
+      notSureNext: `${sid}.try`,
+    };
+  }
+  if (kind === 'try' && sid !== 'idea') {
+    return {
+      id,
+      rhythm: 'try',
+      useful: true,
+      line: () => "Let's try this.",
+      more: (ctx) => foundLine({ ...ctx, situation: sid }),
+      answers: (ctx) => s.tries(ctx),
+      notSureNext: 'send',
+    };
+  }
+  return null;
+}
+
+export const scriptedBrain: CardSource = {
+  card(id) {
+    return COMMON[id] ?? situationCard(id);
+  },
+  start(ctx) {
+    if (ctx.disabled) return 'disabled';
+    if (ctx.matched?.known && ctx.frozen) return 'short';
+    if (ctx.frozen && ctx.action && goalWords(ctx.action)) return 'guess_goal';
+    if (ctx.subject?.helpId) return 'control';
+    if (ctx.frozen) return to(ctx.situation);
+    if (ctx.recent.length > 0 && ctx.source === 'button') return 'recent';
+    if (ctx.situation !== 'general') return to(ctx.situation);
+    return 'hoping';
+  },
+  situationStart(situation) {
+    return to(situation);
+  },
+};
+
+/** Every card id the brain can show (for tests that walk them all). */
+export function allCardIds(): string[] {
+  return [...Object.keys(COMMON), ...Object.keys(HELP_SITUATIONS).flatMap((s) => (s === 'idea' ? [`${s}.found`] : [`${s}.found`, `${s}.try`]))];
+}

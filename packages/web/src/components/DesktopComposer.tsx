@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { ThatDidntWork } from '../help/ThatDidntWork.js';
 
 export interface DesktopComposerProps {
   composerRef: RefObject<HTMLDivElement | null>;
@@ -259,6 +260,9 @@ export function DesktopComposer({
               </span>
             </button>
           )}
+          <div className="mt-1 flex justify-end border-t border-stone-100 px-1 pt-1.5">
+            <ThatDidntWork action="upload" />
+          </div>
         </div>
       )}
 
@@ -314,6 +318,7 @@ export function DesktopComposer({
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
+              data-help-id="chat.add"
               disabled={isBusyUploading}
               aria-haspopup="menu"
               aria-expanded={showAddMenu}
@@ -383,6 +388,8 @@ export function DesktopComposer({
                 </button>
               )
             ) : (
+              <>
+              <ThatDidntWork action="assistant" className="hidden lg:inline-flex" />
               <button
                 type="button"
                 disabled={!hasContent || sendingPrompt}
@@ -402,6 +409,7 @@ export function DesktopComposer({
                 )}
                 <span>{sendingPrompt ? 'Sending…' : 'Send'}</span>
               </button>
+              </>
             )}
           </div>
         </div>

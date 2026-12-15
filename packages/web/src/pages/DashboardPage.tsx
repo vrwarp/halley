@@ -490,6 +490,7 @@ export function DashboardPage({
               />
               <button
                 type="submit"
+                data-help-id="dashboard.new-edit"
                 disabled={!title.trim() || creating}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >

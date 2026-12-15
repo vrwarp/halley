@@ -177,6 +177,7 @@ export class FlightRecorder {
   private lastCaseByKey = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<(s: RecorderStatus) => void>();
+  private eventListeners = new Set<(ev: HelpEvent) => void>();
   private flushing: Promise<void> | null = null;
   private currentIntent: { action: string; t: number } | null = null;
   readonly deviceId: string;
@@ -313,6 +314,19 @@ export class FlightRecorder {
     this.ringBytes += approxSize(ev);
     this.pendingWrite.push(ev);
     this.trimRing();
+    for (const fn of this.eventListeners) {
+      try {
+        fn(ev);
+      } catch (err) {
+        this.ownError(err);
+      }
+    }
+  }
+
+  /** Called with every event as it is recorded (Help's struggle detection). Returns an unsubscribe. */
+  onEvent(fn: (ev: HelpEvent) => void): () => void {
+    this.eventListeners.add(fn);
+    return () => this.eventListeners.delete(fn);
   }
 
   private trimRing(): void {
@@ -414,6 +428,24 @@ export class FlightRecorder {
       out.push(e);
     }
     return out.reverse();
+  }
+
+  /** The newest frozen case made within `withinMs` (sync, from memory), or null. */
+  latestFrozenCase(withinMs = 60_000): FrozenCase | null {
+    const now = this.now();
+    let best: FrozenCase | null = null;
+    for (const c of this.cases.values()) {
+      if (now - c.createdAt <= withinMs && c.expiresAt > now && (!best || c.createdAt > best.createdAt)) best = c;
+    }
+    return best;
+  }
+
+  /**
+   * A reference code for a problem that has no frozen case (the kill switch is on, or the same
+   * failure froze one a moment ago and that one is used): the device can always make a code.
+   */
+  newReferenceCode(): string {
+    return makeReferenceCode({ atMs: this.now(), deviceId: this.deviceId, random: this.random, taken: new Set(this.cases.keys()) });
   }
 
   /** Frozen cases that have not expired, newest first. */

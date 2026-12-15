@@ -32,7 +32,8 @@ const BY_ROUTE: Record<string, string> = {
   'POST /api/sessions/:x/sync': 'draft.sync',
   'POST /api/sessions/:x/verify': 'site.verify',
   'POST /api/sessions/:x/fix-with-pi': 'assistant.fix',
-  'POST /api/improvements/reports': 'report.file',
+  'POST /api/help/cases': 'help.file',
+  'POST /api/help/cases/:x/enrich': 'help.enrich',
 };
 
 /** The intent a request carries out, or null for reads and background calls. */
@@ -42,7 +43,7 @@ export function intentForRequest(method: string, route: string): string | null {
 
 /**
  * Intents recorded where they happen in the UI, not tied to one request: `publish.open`,
- * `proposal.open`, `page.create.open`, `report.open` (dialogs opening, `useIntentOnMount`) and the
+ * `proposal.open`, `page.create.open`, `help.open` (dialogs opening, `useIntentOnMount`) and the
  * assistant's `assistant.send`, `assistant.stop`, `assistant.continue`, `assistant.cancel_queued`,
  * `checks.fix_now`, `checks.hold` (live-connection messages, `live-trace.ts`).
  */

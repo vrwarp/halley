@@ -561,6 +561,7 @@ export function NewPageModal({
             </button>
             <button
               type="submit"
+              data-help-id="page.create"
               disabled={!title.trim() || !validation.valid || submitting || uploading}
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
             >

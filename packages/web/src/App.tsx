@@ -4,9 +4,9 @@ import { api, type AuthMeResponse } from './api.js';
 import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
-import { ImprovementsProvider } from './improvements/ImprovementsContext.js';
-import { ImprovementScreens } from './improvements/ImprovementScreens.js';
-import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, parseAppRoute } from './lib/app-route.js';
+import { useHelp, useHelpPlace } from './help/HelpProvider.js';
+import { HelpAdminPage, HelpCasePage, MyHelpPage } from './help/pages/HelpPages.js';
+import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, myHelpUrl, parseAppRoute } from './lib/app-route.js';
 import { getRecorder } from './help/instance.js';
 import { recordScreen } from './help/instrument.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
@@ -124,6 +124,27 @@ export function App() {
     recordScreen(route.screen, screenTemplate);
   }, [route.screen, screenTemplate]);
 
+  // Halley Help: where the person is, and how Help moves them (My help, the drafts, a draft)
+  const signedIn = Boolean(auth?.authenticated && auth.user);
+  useHelpPlace({
+    screen: auth && !signedIn ? 'sign-in' : route.screen,
+    route: screenTemplate,
+    sessionId: activeSessionId,
+    signedIn,
+    drafts: sessions,
+    userId: auth?.user?.id ?? null,
+  });
+  const help = useHelp();
+  useEffect(() => {
+    help.setNavigator({
+      openMyHelp: () => getAppHistory().navigate(myHelpUrl(), { fromRoot: true }),
+      openDashboard: () => getAppHistory().navigate(dashboardUrl()),
+      openDraft: (id) => getAppHistory().navigate(editorUrl(id), { fromRoot: true }),
+    });
+    return () => help.setNavigator(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [help.setNavigator]);
+
   const prevScreenRef = useRef(route.screen);
   useEffect(() => {
     const prev = prevScreenRef.current;
@@ -169,8 +190,7 @@ export function App() {
   if (!auth && loadError) {
     view = (
       <LoadErrorScreen
-        title="Couldn't load Halley"
-        message={loadError.message}
+        message={`Halley didn't load. ${loadError.message}`}
         retryInMs={loadError.retryInMs}
         onRetry={() => void refresh({ manual: true })}
       />
@@ -249,16 +269,22 @@ export function App() {
         }}
       />
     );
-    // Reports and the improvements area exist only when reporting is on; otherwise these
-    // addresses show the dashboard, as any unknown address does.
+    const upToDashboard = (isTarget: (h: string) => boolean = () => true) => getAppHistory().up(dashboardUrl(), isTarget);
+    const openCase = (id: string) => getAppHistory().navigate(myHelpUrl(id), { fromRoot: true });
     view =
-      route.screen === 'reports' || route.screen === 'improvements' ? (
-        <ImprovementScreens
-          route={route}
-          fallback={dashboard}
-          onBack={(fallbackUrl, isTarget) => getAppHistory().up(fallbackUrl ?? dashboardUrl(), isTarget ?? (() => true))}
-          onOpenSession={(id) => openSession(id)}
-        />
+      route.screen === 'help' ? (
+        route.caseId ? (
+          <HelpCasePage
+            key={route.caseId}
+            caseId={route.caseId}
+            onBack={() => getAppHistory().up(myHelpUrl(), (h) => ['help', 'help-admin'].includes(parseAppRoute(h).screen))}
+            onOpenSession={(id) => openSession(id)}
+          />
+        ) : (
+          <MyHelpPage onBack={() => upToDashboard()} onOpenCase={openCase} />
+        )
+      ) : route.screen === 'help-admin' && (auth.user.isAdmin || auth.user.isStaffEditor || auth.user.role !== 'contributor') ? (
+        <HelpAdminPage onBack={() => upToDashboard()} onOpenCase={openCase} />
       ) : (
         dashboard
       );
@@ -267,13 +293,7 @@ export function App() {
   return (
     <>
       {loadErrorBanner}
-      {auth?.authenticated && auth.user ? (
-        <ImprovementsProvider user={auth.user} drafts={sessions}>
-          {view}
-        </ImprovementsProvider>
-      ) : (
-        view
-      )}
+      {view}
       <PwaUpdateToast />
     </>
   );

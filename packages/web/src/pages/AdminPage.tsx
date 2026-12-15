@@ -6,7 +6,9 @@ import { AdminModelsPanel } from '../components/AdminModelsPanel.js';
 import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
-import { AdminImprovementsPanel } from '../improvements/admin/AdminImprovementsPanel.js';
+import { AdminHelpPanel } from '../help/pages/HelpPages.js';
+import { getAppHistory } from '../lib/app-history.js';
+import { helpAdminUrl } from '../lib/app-route.js';
 
 interface Props {
   onBack: () => void;
@@ -107,8 +109,8 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
 
         <AdminModelsPanel />
 
-        {/* Reports about Halley: nothing is rendered while they are off */}
-        <AdminImprovementsPanel />
+        {/* Halley Help: everyone's cases, and Help's own settings */}
+        <AdminHelpPanel onOpenCases={() => getAppHistory().navigate(helpAdminUrl(), { fromRoot: true })} />
 
         {/* Allowlist */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">

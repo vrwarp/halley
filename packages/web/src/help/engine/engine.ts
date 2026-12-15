@@ -1,0 +1,262 @@
+/**
+ * Halley Help's card engine: a pure state machine over cards from a `CardSource`. It knows the
+ * rules that hold for every card, whatever brain wrote it:
+ *
+ *  - every card has "I'm not sure" as a real answer, and a guess has "No, something else";
+ *  - every card can **Send now** (and **Skip, just send it**); a first card says Send it / Walk
+ *    me through it;
+ *  - typing or voice only fills one answer slot, and is reflected back as a card ("So: … Right?");
+ *  - the case is filed as soon as Help opens from an error (or with a frozen case), otherwise after
+ *    the first answer; later answers enrich it;
+ *  - it counts taps and when something useful first happened (the ≤ 3 taps rule is tested on it).
+ *
+ * The engine returns effects (file, enrich, act, close); the sheet carries them out.
+ */
+import { HELP_SITUATIONS, type HelpAnswer, type HelpGoal, type HelpMoment, type HelpSituationId } from '@halley/shared';
+import type { AnswerDef, CardDef, CardSource, HelpActionId, HelpCtx } from './types.js';
+
+export const NOT_SURE_ID = 'not_sure';
+export const ELSE_ID = 'something_else';
+export const NOT_SURE_LABEL = "I'm not sure";
+export const ELSE_LABEL = 'No, something else';
+
+export interface EngineState {
+  cardId: string;
+  history: string[];
+  situation: HelpSituationId;
+  moment: HelpMoment;
+  goal: HelpGoal | null;
+  answers: HelpAnswer[];
+  taps: number;
+  /** The tap count at which something useful first happened (an answer, a workaround, a sent case). */
+  usefulAtTap: number | null;
+  filing: 'none' | 'filed';
+  sent: boolean;
+  closed: boolean;
+  expanded: boolean;
+  typing: boolean;
+  /** "So: the photo didn't upload. Right?" */
+  reflect: { text: string; answer: AnswerDef | null } | null;
+}
+
+export type EngineAction =
+  | { type: 'answer'; answerId: string; at: number }
+  | { type: 'send_now'; at: number }
+  | { type: 'skip_send'; at: number }
+  | { type: 'tell_more'; at: number }
+  | { type: 'more' }
+  | { type: 'back' }
+  | { type: 'type_open' }
+  | { type: 'type_close' }
+  | { type: 'typed'; text: string }
+  | { type: 'reflect_yes'; at: number }
+  | { type: 'reflect_no' }
+  | { type: 'correct'; fact: string; label: string; at: number };
+
+export type EngineEffect =
+  | { type: 'file'; sentByPerson: boolean }
+  | {
+      type: 'enrich';
+      answers: HelpAnswer[];
+      goal?: HelpGoal;
+      situation?: HelpSituationId;
+      moment?: HelpMoment;
+      sentByPerson?: boolean;
+    }
+  | { type: 'act'; act: HelpActionId }
+  /** The person picked an earlier problem: its frozen case becomes this case's evidence. */
+  | { type: 'use_case'; code: string }
+  | { type: 'close' };
+
+export interface EngineResult {
+  state: EngineState;
+  effects: EngineEffect[];
+}
+
+/** Opened from a failure: the case is filed at once (concept §2, "file first, enrich after"). */
+export function filesOnOpen(ctx: HelpCtx): boolean {
+  return Boolean(ctx.frozen) || ctx.source === 'error_card' || ctx.source === 'mini_button';
+}
+
+function cardCtx(ctx: HelpCtx, state: Pick<EngineState, 'situation'>): HelpCtx {
+  return { ...ctx, situation: state.situation };
+}
+
+/** Where "I'm not sure" (and "Tell me more" on a card with nothing to type) goes. */
+export function notSureTarget(card: CardDef, ctx: HelpCtx): string {
+  const n = card.notSureNext;
+  return typeof n === 'function' ? n(ctx) : (n ?? 'send');
+}
+
+/** The card's answers as shown, with "No, something else" and "I'm not sure" added. */
+export function answersOf(card: CardDef, ctx: HelpCtx): AnswerDef[] {
+  const own = card.answers(ctx);
+  if (card.special === 'sent') return own;
+  const out = [...own];
+  if (card.guess) out.push({ id: ELSE_ID, label: ELSE_LABEL, next: card.elseNext ?? 'areas', icon: 'question' });
+  out.push({ id: NOT_SURE_ID, label: NOT_SURE_LABEL, next: notSureTarget(card, ctx), icon: 'question' });
+  return out;
+}
+
+function mustCard(src: CardSource, id: string, ctx: HelpCtx): CardDef {
+  const card = src.card(id, ctx);
+  if (!card) throw new Error(`help: no card ${id}`);
+  return card;
+}
+
+export function currentCard(src: CardSource, ctx: HelpCtx, state: EngineState): CardDef {
+  return mustCard(src, state.cardId, cardCtx(ctx, state));
+}
+
+export function startEngine(src: CardSource, ctx: HelpCtx): EngineResult {
+  const situation = ctx.matched?.situation ?? ctx.situation;
+  const startId = src.start({ ...ctx, situation });
+  const first = mustCard(src, startId, { ...ctx, situation });
+  const state: EngineState = {
+    cardId: startId,
+    history: [],
+    situation,
+    moment: HELP_SITUATIONS[situation].moment,
+    goal: ctx.action ? { action: ctx.action, confirmed: false } : null,
+    answers: [],
+    taps: 0,
+    usefulAtTap: first.useful ? 0 : null,
+    filing: 'none',
+    sent: false,
+    closed: false,
+    expanded: false,
+    typing: false,
+    reflect: null,
+  };
+  const effects: EngineEffect[] = [];
+  if (filesOnOpen(ctx)) {
+    state.filing = 'filed';
+    effects.push({ type: 'file', sentByPerson: false });
+  }
+  return { state, effects };
+}
+
+function useful(state: EngineState): EngineState {
+  return state.usefulAtTap === null ? { ...state, usefulAtTap: state.taps } : state;
+}
+
+function goTo(src: CardSource, ctx: HelpCtx, state: EngineState, id: string): EngineState {
+  const next = mustCard(src, id, cardCtx(ctx, state));
+  const moved: EngineState = { ...state, cardId: id, history: [...state.history, state.cardId], expanded: false, typing: false, reflect: null };
+  return next.useful ? useful(moved) : moved;
+}
+
+/** Records an answer, files or enriches, and returns the effects. */
+function record(state: EngineState, answer: HelpAnswer, extra: Omit<Extract<EngineEffect, { type: 'enrich' }>, 'type' | 'answers'> = {}): EngineResult {
+  const next: EngineState = { ...state, answers: [...state.answers, answer] };
+  if (next.filing === 'none') {
+    next.filing = 'filed';
+    return { state: next, effects: [{ type: 'file', sentByPerson: Boolean(extra.sentByPerson) }] };
+  }
+  return { state: next, effects: [{ type: 'enrich', answers: [answer], ...extra }] };
+}
+
+function send(src: CardSource, ctx: HelpCtx, state: EngineState, at: number, how: 'send_now' | 'skip'): EngineResult {
+  const answer: HelpAnswer = { card: state.cardId, answer: how, label: how === 'skip' ? 'Skip, just send it' : 'Send now', at };
+  const base = { ...state, taps: state.taps + 1 };
+  const r = record(base, answer, { sentByPerson: true, situation: state.situation, moment: state.moment, ...(state.goal ? { goal: state.goal } : {}) });
+  const sent = useful(goTo(src, ctx, { ...r.state, sent: true }, 'sent'));
+  return { state: sent, effects: r.effects };
+}
+
+function applyAnswer(src: CardSource, ctx: HelpCtx, state: EngineState, a: AnswerDef, at: number, typed?: string): EngineResult {
+  let next: EngineState = { ...state, taps: state.taps + 1 };
+  if (a.goal) next.goal = { ...(a.goal.action ? { action: a.goal.action } : {}), words: a.goal.words, confirmed: true };
+  if (a.situation) {
+    next.situation = a.situation;
+    next.moment = HELP_SITUATIONS[a.situation].moment;
+  }
+  if (a.moment) next.moment = a.moment;
+  if (a.useful) next = useful(next);
+  if (a.send) return send(src, ctx, state, at, 'send_now');
+  const pre: EngineEffect[] = a.useCase ? [{ type: 'use_case', code: a.useCase }] : [];
+  const answer: HelpAnswer = { card: state.cardId, answer: a.id, label: a.label, at, ...(typed ? { typed: typed.slice(0, 1000) } : {}) };
+  const r = record(next, answer, {
+    ...(a.goal ? { goal: next.goal! } : {}),
+    ...(a.situation ? { situation: a.situation } : {}),
+    ...(a.situation || a.moment ? { moment: next.moment } : {}),
+  });
+  next = r.state;
+  const effects = [...pre, ...r.effects];
+  if (a.act) effects.push({ type: 'act', act: a.act });
+  if (a.close) {
+    effects.push({ type: 'close' });
+    return { state: { ...next, closed: true }, effects };
+  }
+  const target = a.next ?? (a.situation ? src.situationStart(a.situation, cardCtx(ctx, next)) : null);
+  if (target) next = goTo(src, ctx, next, target);
+  return { state: next, effects };
+}
+
+/** Scripted matching of typed words to one of the card's answers (the side door). */
+export function matchTyped(card: CardDef, ctx: HelpCtx, text: string): AnswerDef | null {
+  const t = text.toLowerCase();
+  let best: { a: AnswerDef; score: number } | null = null;
+  for (const a of answersOf(card, ctx)) {
+    const words = [...(a.words ?? []), ...a.label.toLowerCase().split(/[^a-z']+/).filter((w) => w.length > 3)];
+    const score = words.reduce((n, w) => (t.includes(w.toLowerCase()) ? n + w.length : n), 0);
+    if (score > 0 && (!best || score > best.score)) best = { a, score };
+  }
+  return best?.a ?? null;
+}
+
+export function step(src: CardSource, ctx: HelpCtx, state: EngineState, action: EngineAction): EngineResult {
+  const card = currentCard(src, ctx, state);
+  const c = cardCtx(ctx, state);
+  switch (action.type) {
+    case 'answer': {
+      const a = answersOf(card, c).find((x) => x.id === action.answerId);
+      if (!a) return { state, effects: [] };
+      return applyAnswer(src, ctx, state, a, action.at);
+    }
+    case 'send_now':
+      return send(src, ctx, state, action.at, 'send_now');
+    case 'skip_send':
+      return send(src, ctx, state, action.at, 'skip');
+    case 'tell_more': {
+      // "Tell me more" / "Walk me through it": the person goes on with Help. On a question card
+      // it opens the side door (their own words); elsewhere it goes to the next helpful card.
+      if (card.typing && !card.first) return { state: { ...state, typing: true }, effects: [] };
+      const target = notSureTarget(card, c);
+      const answer: HelpAnswer = { card: state.cardId, answer: 'tell_more', label: card.first ? 'Walk me through it' : 'Tell me more', at: action.at };
+      const r = record({ ...state, taps: state.taps + 1 }, answer);
+      return { state: goTo(src, ctx, r.state, target), effects: r.effects };
+    }
+    case 'more':
+      return { state: { ...state, expanded: !state.expanded }, effects: [] };
+    case 'back': {
+      const prev = state.history.at(-1);
+      if (!prev) return { state, effects: [] };
+      return { state: { ...state, cardId: prev, history: state.history.slice(0, -1), expanded: false, typing: false, reflect: null }, effects: [] };
+    }
+    case 'type_open':
+      return { state: { ...state, typing: true }, effects: [] };
+    case 'type_close':
+      return { state: { ...state, typing: false, reflect: null }, effects: [] };
+    case 'typed': {
+      const text = action.text.trim().slice(0, 1000);
+      if (!text) return { state, effects: [] };
+      return { state: { ...state, typing: false, reflect: { text, answer: matchTyped(card, c, text) } }, effects: [] };
+    }
+    case 'reflect_yes': {
+      const r = state.reflect;
+      if (!r) return { state, effects: [] };
+      const cleared = { ...state, reflect: null };
+      if (r.answer) return applyAnswer(src, ctx, cleared, r.answer, action.at, r.text);
+      // Their own words, not one of the answers: kept as the answer, and Help works around it
+      const own: AnswerDef = { id: 'own_words', label: r.text.slice(0, 300), next: notSureTarget(card, c) };
+      return applyAnswer(src, ctx, cleared, own, action.at, r.text);
+    }
+    case 'reflect_no':
+      return { state: { ...state, reflect: null, typing: true }, effects: [] };
+    case 'correct': {
+      const answer: HelpAnswer = { card: 'known', answer: `correct.${action.fact}`.slice(0, 80).replace(/[^a-z0-9_.-]/g, '_'), label: action.label, at: action.at };
+      return record(state, answer);
+    }
+  }
+}

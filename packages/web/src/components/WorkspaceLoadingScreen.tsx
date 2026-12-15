@@ -9,7 +9,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
+import { useHelp } from '../help/HelpProvider.js';
+import { getRecorder } from '../help/instance.js';
 
 interface Props {
   session: EditorSessionDto;
@@ -75,6 +76,7 @@ function formatElapsed(seconds: number): string {
 export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack }: Props) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [showTechDetails, setShowTechDetails] = useState(false);
+  const help = useHelp();
 
   const isError = session.status === 'error' || bootProgress?.stage === 'error';
   const isWarmFastPath =
@@ -183,16 +185,20 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
               </button>
             </div>
 
-            {/* Only appears when reporting is on */}
-            <ReportThisButton
-                wrapperClassName="text-center"
-                className="text-xs font-medium text-stone-500 underline underline-offset-2 hover:text-stone-800"
-                prefill={errorReportPrefill(
-                  'A draft would not start',
-                  [bootProgress?.detail || session.publishError || 'Preview paused', technicalSummary].filter(Boolean).join(' '),
-                  { id: session.id, title: session.title },
-                )}
-              />
+            {/* Halley Help: every error is a doorway */}
+            <div className="text-center">
+              <button
+                type="button"
+                data-help-id="draft-start.get-help"
+                onClick={() => {
+                  const frozen = getRecorder().latestFrozenCase(5 * 60_000);
+                  help.open({ source: 'error_card', code: frozen?.code ?? null, frozen, situation: 'draft_wont_open', retry: onRetry, workSaved: true });
+                }}
+                className="min-h-[40px] rounded-xl border border-[#CFE0D5] bg-[#F3F8F5] px-4 py-2 text-xs font-semibold text-[#2F5D4A] hover:bg-[#E3EEE7]"
+              >
+                Get help
+              </button>
+            </div>
             {errorDetail && (
               <div className="border-t border-stone-100 pt-3 text-center">
                 <button

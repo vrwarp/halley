@@ -4,7 +4,7 @@
  * Called once from `main.tsx`. Each listener is wrapped so a fault in the recorder never reaches
  * the page.
  */
-import { normalizeStack, type HelpEventInput } from '@halley/shared';
+import { normalizeStack, type FrozenCase, type HelpEventInput } from '@halley/shared';
 import { getRecorder, setRecorder } from './instance.js';
 import { FlightRecorder, type FlightRecorderOptions } from './recorder.js';
 
@@ -37,8 +37,11 @@ export function installHelpRecorder(opts: FlightRecorderOptions = {}): FlightRec
   return recorder;
 }
 
-/** Records an error and, unless it was caught and handled, freezes a case. */
-export function recordError(err: unknown, source: 'boundary' | 'unhandled_rejection' | 'window_error' | 'caught'): void {
+/**
+ * Records an error and, unless it was caught and handled, freezes a case. Returns the case (or
+ * the one the same failure froze a moment ago), so an error card can show its reference code.
+ */
+export function recordError(err: unknown, source: 'boundary' | 'unhandled_rejection' | 'window_error' | 'caught'): FrozenCase | null {
   const recorder = getRecorder();
   const e = err instanceof Error ? err : null;
   const rawName = e?.name ?? (typeof err === 'object' && err !== null ? 'NonError' : typeof err);
@@ -56,11 +59,13 @@ export function recordError(err: unknown, source: 'boundary' | 'unhandled_reject
     },
   });
   // Handled errors and cancelled requests are evidence, not failures of their own
-  if (source === 'caught' || name === 'AbortError') return;
-  recorder.freezeCase({
-    kind: source === 'boundary' ? 'error_boundary' : source === 'unhandled_rejection' ? 'unhandled_rejection' : 'window_error',
-    name,
-  });
+  if (source === 'caught' || name === 'AbortError') return null;
+  return (
+    recorder.freezeCase({
+      kind: source === 'boundary' ? 'error_boundary' : source === 'unhandled_rejection' ? 'unhandled_rejection' : 'window_error',
+      name,
+    }) ?? recorder.latestFrozenCase()
+  );
 }
 
 /** The screen the person is on (`editor`, `dashboard`), as a route template. */

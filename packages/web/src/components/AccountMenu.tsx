@@ -1,7 +1,9 @@
 import type { SpendStatusDto, UserDto } from '@halley/shared';
 import { ChevronDown, Download, LifeBuoy, ListChecks, LogOut, PlusSquare, Settings, Share, Wrench, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useImprovements } from '../improvements/ImprovementsContext.js';
+import { useHelp } from '../help/HelpProvider.js';
+import { getAppHistory } from '../lib/app-history.js';
+import { helpAdminUrl, myHelpUrl } from '../lib/app-route.js';
 import { usePwaInstall } from '../pwa/usePwaInstall.js';
 
 interface AccountMenuProps {
@@ -48,9 +50,9 @@ export function AccountMenu({
   const initials = getUserInitials(user.name, user.email);
   const totalBudget = spend.dailyCapUsd + spend.extraGrantedUsd;
 
-  // Reports about Halley: nothing of this exists while reporting is off (`status` is null)
-  const improvements = useImprovements();
-  const improvementsStatus = improvements.status;
+  // Halley Help: My help for everyone, everyone's cases for editors and admins
+  const help = useHelp();
+  const editorOrAdmin = user.isAdmin || user.isStaffEditor || user.role !== 'contributor';
   const menuItemClass =
     'flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80';
 
@@ -175,55 +177,49 @@ export function AccountMenu({
             </>
           )}
 
-          {/* Reports about Halley: reporting, one's own reports, and the editors' area */}
-          {improvementsStatus && (
-            <>
-              <div className="p-2">
-                <p className="px-2 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                  Help improve Halley
-                </p>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOpen(false);
-                    improvements.openReportDialog();
-                  }}
-                  className={menuItemClass}
-                >
-                  <LifeBuoy className="h-4 w-4 shrink-0 text-stone-500" />
-                  <span>Report a problem or suggest an improvement</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOpen(false);
-                    improvements.openMyReports();
-                  }}
-                  className={menuItemClass}
-                >
-                  <ListChecks className="h-4 w-4 shrink-0 text-stone-500" />
-                  <span>My reports</span>
-                </button>
-                {improvementsStatus.role !== 'contributor' && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      improvements.openImprovementsAdmin();
-                    }}
-                    className={menuItemClass}
-                  >
-                    <Wrench className="h-4 w-4 shrink-0 text-stone-500" />
-                    <span>Improvements</span>
-                  </button>
-                )}
-              </div>
-              <div className="h-px bg-[#F0EEEB]" />
-            </>
-          )}
+          {/* Halley Help */}
+          <div className="p-2">
+            <p className="px-2 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400">Halley Help</p>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                help.open({ source: 'menu' });
+              }}
+              className={menuItemClass}
+            >
+              <LifeBuoy className="h-4 w-4 shrink-0 text-stone-500" />
+              <span>Get help</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                getAppHistory().navigate(myHelpUrl(), { fromRoot: true });
+              }}
+              className={menuItemClass}
+            >
+              <ListChecks className="h-4 w-4 shrink-0 text-stone-500" />
+              <span>My help</span>
+            </button>
+            {editorOrAdmin && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  getAppHistory().navigate(helpAdminUrl(), { fromRoot: true });
+                }}
+                className={menuItemClass}
+              >
+                <Wrench className="h-4 w-4 shrink-0 text-stone-500" />
+                <span>Help cases</span>
+              </button>
+            )}
+          </div>
+          <div className="h-px bg-[#F0EEEB]" />
 
           {/* PWA install fallback */}
           {showInstallItem && (

@@ -1,3 +1,4 @@
+import { noteAssistantQuestion } from '../help/gestures/struggle.js';
 import type {
   ElementContext,
   GoogleResourceAttachment,
@@ -273,6 +274,8 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
         setActiveGoogleKey((prev) => (prev && sentGoogleKeys.has(prev) ? null : prev));
       },
       dispatch: async (textToSend) => {
+        // Halley Help: the same question asked three times is a sign of struggle (on this device only)
+        if (textToSend) noteAssistantQuestion(textToSend);
         sendingPromptRef.current = true;
         setSendingPrompt(true);
         try {

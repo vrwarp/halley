@@ -39,7 +39,9 @@ describe('route templates for the flight recorder', () => {
     expect(t('/?tab=history')).toBe('/?tab=history');
     expect(t('/?session=abc-123')).toBe('/?session=:x');
     expect(t('/?session=abc-123&page=/staff/ruth-smith')).toBe('/?session=:x&page=:x');
-    expect(t('/?view=reports&report=42')).toBe('/?view=reports&report=:x');
+    expect(t('/?view=help&case=42')).toBe('/?view=help&case=:x');
+    expect(t('/?view=help-admin')).toBe('/?view=help-admin');
+    expect(t('/?view=reports&report=42')).toBe('/');
     expect(t('/?view=optimize')).toBe('/?view=optimize');
   });
 });

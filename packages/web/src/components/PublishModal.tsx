@@ -32,6 +32,7 @@ import { VisualReview } from './VisualReview.js';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { reportIgnored } from '../lib/retry.js';
 import { useIntentOnMount } from '../help/use-intent.js';
+import { ThatDidntWork } from '../help/ThatDidntWork.js';
 
 interface Props {
   session: EditorSessionDto;
@@ -1131,11 +1132,13 @@ export function PublishModal({
                   Close
                 </button>
               )}
+              <ThatDidntWork action="publish" />
               <button
                 type="button"
                 disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                 onClick={handlePublish}
                 data-help-id="publish-confirm"
+                data-help-reason={isInFlight ? 'running' : hasPendingChoices ? 'choice_needed' : changes.length === 0 ? 'no_changes' : undefined}
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >
                 {isProposeMode && !isInFlight && <Send className="h-3.5 w-3.5" />}

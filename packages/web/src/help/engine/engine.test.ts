@@ -1,0 +1,207 @@
+import { HELP_EVENT_SCHEMA_VERSION, HELP_SITUATION_IDS, type FrozenCase, type HelpSituationId } from '@halley/shared';
+import { describe, expect, it } from 'vitest';
+import { allCardIds, scriptedBrain } from '../brain/cards.js';
+import { matchFrozenCase } from '../brain/match.js';
+import { answersOf, currentCard, ELSE_ID, NOT_SURE_ID, startEngine, step, type EngineState } from './engine.js';
+import type { HelpCtx } from './types.js';
+
+function frozen(trigger: FrozenCase['trigger']): FrozenCase {
+  return { v: HELP_EVENT_SCHEMA_VERSION, code: 'HLP-7K2Q-M4XA', createdAt: Date.now(), expiresAt: Date.now() + 1000, deviceId: '7K', trigger, events: [] };
+}
+
+function ctx(over: Partial<HelpCtx> = {}): HelpCtx {
+  return {
+    code: 'HLP-7K2Q-M4XA',
+    source: 'button',
+    signedIn: true,
+    developer: 'the developer',
+    screen: 'editor',
+    route: '/?session=:x',
+    sessionId: 's1',
+    frozen: null,
+    recent: [],
+    subject: null,
+    disabled: null,
+    matched: null,
+    situation: 'general',
+    lights: null,
+    allowance: null,
+    workSaved: null,
+    canRetry: false,
+    action: null,
+    ...over,
+  };
+}
+
+const fromError = (trigger: FrozenCase['trigger'], over: Partial<HelpCtx> = {}) => {
+  const fc = frozen(trigger);
+  const m = matchFrozenCase(fc);
+  return ctx({ source: 'error_card', frozen: fc, matched: m, situation: m?.situation ?? 'general', action: trigger.action ?? null, canRetry: true, ...over });
+};
+
+/** The contexts Help opens in, covering every way in. */
+const CONTEXTS: Record<string, HelpCtx> = {
+  button: ctx(),
+  signedOut: ctx({ signedIn: false, screen: 'sign-in', sessionId: null }),
+  recent: ctx({ recent: [{ code: 'HLP-7K2Q-M4XB', at: Date.now() - 60_000, situation: 'upload_failed', title: "A picture didn't upload" }] }),
+  publishError: fromError({ kind: 'http_5xx', status: 502, route: '/api/sessions/:x/publish', action: 'publish.start' }),
+  crash: fromError({ kind: 'error_boundary', name: 'TypeError' }),
+  unknownError: fromError({ kind: 'http_5xx', status: 500, route: '/api/whatever' }),
+  disabled: ctx({ source: 'disabled', disabled: { helpId: 'publish-confirm', reason: 'no_changes', line: 'There are no changes to publish yet.', doc: { topic: 'publishing', title: 'Publishing' } } }),
+  longPress: ctx({ source: 'long_press', subject: { helpId: 'chat.undo', role: 'button' }, situation: 'control_not_working' }),
+  miniButton: ctx({ source: 'mini_button', frozen: frozen({ kind: 'manual', action: 'image.upload' }), matched: { situation: 'upload_failed', known: true, fix: null }, situation: 'upload_failed', action: 'image.upload' }),
+};
+
+function isUsefulAnswer(card: ReturnType<typeof currentCard>, answerId: string, c: HelpCtx): boolean {
+  const a = answersOf(card, c).find((x) => x.id === answerId);
+  return Boolean(a?.useful || a?.send);
+}
+
+describe('the card engine', () => {
+  it('every card has one line, 2–4 big answers, and "I\'m not sure" as a real answer', () => {
+    for (const [name, base] of Object.entries(CONTEXTS)) {
+      for (const id of allCardIds()) {
+        const c = { ...base, situation: (id.split('.')[0] && HELP_SITUATION_IDS.includes(id.split('.')[0] as HelpSituationId) ? id.split('.')[0] : base.situation) as HelpSituationId };
+        const card = scriptedBrain.card(id, c);
+        expect(card, `${name}: ${id}`).not.toBeNull();
+        const line = card!.line(c);
+        expect(line.length, `${id} line`).toBeGreaterThan(0);
+        expect(line).not.toMatch(/how can i help you today/i);
+        expect(line).not.toMatch(/^something went wrong/i);
+        if (card!.special === 'sent') continue;
+        const answers = answersOf(card!, c);
+        expect(answers.length, `${name}: ${id} answers`).toBeGreaterThanOrEqual(2);
+        expect(card!.answers(c).length, `${name}: ${id} own answers`).toBeLessThanOrEqual(4);
+        expect(answers.some((a) => a.id === NOT_SURE_ID), `${id} I'm not sure`).toBe(true);
+        if (card!.guess) expect(answers.some((a) => a.id === ELSE_ID)).toBe(true);
+      }
+    }
+  });
+
+  it('never needs more than 3 taps before something useful happens, on any path', () => {
+    for (const [name, c] of Object.entries(CONTEXTS)) {
+      const start = startEngine(scriptedBrain, c).state;
+      // Breadth-first over every answer (I'm not sure and No, something else included)
+      const queue: EngineState[] = [start];
+      let explored = 0;
+      while (queue.length > 0) {
+        const st = queue.shift()!;
+        explored++;
+        if (st.usefulAtTap !== null || st.closed || st.sent) {
+          expect(st.usefulAtTap ?? st.taps, `${name}: useful within 3 taps (via ${st.history.join(' → ')})`).toBeLessThanOrEqual(3);
+          continue;
+        }
+        expect(st.taps, `${name}: nothing useful after ${st.taps} taps at ${st.cardId} (${st.history.join(' → ')})`).toBeLessThan(3);
+        const card = currentCard(scriptedBrain, c, st);
+        const cc = { ...c, situation: st.situation };
+        for (const a of answersOf(card, cc)) {
+          const r = step(scriptedBrain, c, st, { type: 'answer', answerId: a.id, at: 1 });
+          if (isUsefulAnswer(card, a.id, cc) && r.state.usefulAtTap === null) throw new Error(`${name}: a useful answer was not counted`);
+          queue.push(r.state);
+        }
+      }
+      expect(explored).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('files at once when opened from an error, and enriches with each later answer', () => {
+    const c = CONTEXTS.publishError!;
+    const r = startEngine(scriptedBrain, c);
+    expect(r.effects).toEqual([{ type: 'file', sentByPerson: false }]);
+    // The short path: known problem, reassurance first, "I've told the developer"
+    expect(r.state.cardId).toBe('short');
+    const card = currentCard(scriptedBrain, c, r.state);
+    expect(card.reassure?.(c)).toBe("You didn't break anything.");
+    expect(card.line(c)).toBe("That didn't work. I've told the developer.");
+    expect(card.first).toBe(true);
+    const next = step(scriptedBrain, c, r.state, { type: 'answer', answerId: 'what_now', at: 5 });
+    expect(next.state.cardId).toBe('short.try');
+    expect(next.effects).toEqual([{ type: 'enrich', answers: [{ card: 'short', answer: 'what_now', label: "Here's what you can do now", at: 5 }] }]);
+  });
+
+  it('when stuck, files after the first answer, not before', () => {
+    const c = CONTEXTS.button!;
+    const r = startEngine(scriptedBrain, c);
+    expect(r.effects).toEqual([]);
+    expect(r.state.cardId).toBe('hoping');
+    const a = step(scriptedBrain, c, r.state, { type: 'answer', answerId: 'publish', at: 1 });
+    expect(a.effects).toEqual([{ type: 'file', sentByPerson: false }]);
+    expect(a.state.goal).toEqual({ action: 'publish.start', words: 'Publish my changes', confirmed: true });
+    expect(a.state.cardId).toBe('happened.publish');
+    const b = step(scriptedBrain, c, a.state, { type: 'answer', answerId: 'grey', at: 2 });
+    expect(b.state.situation).toBe('publish_disabled');
+    expect(b.state.cardId).toBe('publish_disabled.found');
+    expect(b.effects[0]).toMatchObject({ type: 'enrich', situation: 'publish_disabled', moment: 'stuck' });
+  });
+
+  it('Send now and Skip, just send it work from every card and end on the code', () => {
+    for (const action of ['send_now', 'skip_send'] as const) {
+      const c = CONTEXTS.button!;
+      const st = startEngine(scriptedBrain, c).state;
+      const r = step(scriptedBrain, c, st, { type: action, at: 1 });
+      expect(r.state.cardId).toBe('sent');
+      expect(r.state.sent).toBe(true);
+      expect(r.state.usefulAtTap).toBe(1);
+      expect(r.effects).toEqual([{ type: 'file', sentByPerson: true }]);
+      expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe('Sent. Your code is HLP-7K2Q-M4XA.');
+    }
+    // Already filed: sending marks it sent by the person
+    const c = CONTEXTS.crash!;
+    const st = startEngine(scriptedBrain, c).state;
+    const r = step(scriptedBrain, c, st, { type: 'send_now', at: 1 });
+    expect(r.effects[0]).toMatchObject({ type: 'enrich', sentByPerson: true });
+  });
+
+  it('Tell me more opens the side door on a question card; Walk me through it goes on from a first card', () => {
+    const c = CONTEXTS.button!;
+    const st = startEngine(scriptedBrain, c).state;
+    expect(step(scriptedBrain, c, st, { type: 'tell_more', at: 1 }).state.typing).toBe(true);
+    const e = CONTEXTS.publishError!;
+    const es = startEngine(scriptedBrain, e).state;
+    expect(step(scriptedBrain, e, es, { type: 'tell_more', at: 1 }).state.cardId).toBe('publish_failed.found');
+  });
+
+  it('typing only fills one answer slot, reflected back as a card', () => {
+    const c = CONTEXTS.button!;
+    let st = startEngine(scriptedBrain, c).state;
+    st = step(scriptedBrain, c, st, { type: 'answer', answerId: 'edit', at: 1 }).state;
+    st = step(scriptedBrain, c, st, { type: 'type_open' }).state;
+    st = step(scriptedBrain, c, st, { type: 'typed', text: 'the photo did not upload' }).state;
+    expect(st.reflect?.answer?.label).toBe("A picture didn't upload");
+    const yes = step(scriptedBrain, c, st, { type: 'reflect_yes', at: 2 });
+    expect(yes.state.situation).toBe('upload_failed');
+    expect(yes.effects[0]).toMatchObject({ type: 'enrich', answers: [{ answer: 'upload', typed: 'the photo did not upload' }] });
+    // Words that match nothing are kept as they are, and Help works around them
+    let other = step(scriptedBrain, c, startEngine(scriptedBrain, c).state, { type: 'typed', text: 'zzz qqq' }).state;
+    expect(other.reflect).toEqual({ text: 'zzz qqq', answer: null });
+    other = step(scriptedBrain, c, other, { type: 'reflect_yes', at: 3 }).state;
+    expect(other.answers.at(-1)).toMatchObject({ answer: 'own_words', typed: 'zzz qqq' });
+    expect(other.cardId).toBe('happened.any');
+  });
+
+  it('a disabled control explains itself before any question', () => {
+    const c = CONTEXTS.disabled!;
+    const r = startEngine(scriptedBrain, c);
+    expect(r.state.cardId).toBe('disabled');
+    expect(r.state.usefulAtTap).toBe(0);
+    expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe('There are no changes to publish yet.');
+    expect(r.effects).toEqual([]);
+  });
+
+  it('"Was it one of these?" offers the problems the device noticed in the last hour', () => {
+    const c = CONTEXTS.recent!;
+    const r = startEngine(scriptedBrain, c);
+    expect(r.state.cardId).toBe('recent');
+    expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe('I noticed something went wrong in the last hour. Was it this?');
+    const pick = step(scriptedBrain, c, r.state, { type: 'answer', answerId: 'recent.hlp-7k2q-m4xb', at: 1 });
+    expect(pick.effects[0]).toEqual({ type: 'use_case', code: 'HLP-7K2Q-M4XB' });
+    expect(pick.state.cardId).toBe('upload_failed.found');
+  });
+
+  it('corrections to "What I know so far" are recorded as answers', () => {
+    const c = CONTEXTS.crash!;
+    const st = startEngine(scriptedBrain, c).state;
+    const r = step(scriptedBrain, c, st, { type: 'correct', fact: 'device', label: 'Not right: On an iPad.', at: 9 });
+    expect(r.effects).toEqual([{ type: 'enrich', answers: [{ card: 'known', answer: 'correct.device', label: 'Not right: On an iPad.', at: 9 }] }]);
+  });
+});

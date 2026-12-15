@@ -137,6 +137,7 @@ function PromoteToEditModalDialog({
             </button>
             <button
               type="submit"
+              data-help-id="chat.start-editing"
               disabled={!title.trim() || busy}
               className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
             >

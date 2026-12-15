@@ -1,0 +1,292 @@
+/**
+ * The lights: a live check of about five seconds, shown first as one sentence ("Your phone and
+ * the server are fine; your draft's preview stopped.") with the chain behind **Show me**:
+ * Your phone → Church server → Your draft → Preview → Assistant → Email → GitHub, with real timings.
+ *
+ * Each server light is one read-only lens (`GET /api/help/lens/<name>`), with 2 seconds each;
+ * "no answer in 2 s" is its own state. When the server is away the **device lenses** still speak:
+ * when Halley last answered, recent failures and their status codes, when the live connection
+ * dropped, storage and memory pressure, and whether the recorder can keep notes on this device.
+ */
+import {
+  HELP_CHAIN_LENSES,
+  isHelpSituationId,
+  type HelpChainLens,
+  type HelpEvent,
+  type HelpLight,
+  type HelpLights,
+  type HelpLensResult,
+  type HelpServerLens,
+  type HelpSituationId,
+  type LensState,
+} from '@halley/shared';
+import { HelpApiError, helpApi } from '../api.js';
+import type { RecorderStatus } from '../recorder.js';
+
+export const CHAIN_LABELS: Record<HelpChainLens, string> = {
+  phone: 'Your phone',
+  server: 'Church server',
+  draft: 'Your draft',
+  preview: 'Preview',
+  assistant: 'Assistant',
+  email: 'Email',
+  github: 'GitHub',
+};
+
+export const STATE_LABELS: Record<LensState, string> = {
+  ok: 'fine',
+  degraded: 'having trouble',
+  down: 'not working',
+  no_answer: 'no answer in 2 seconds',
+  not_applicable: 'nothing to check',
+  unknown: "couldn't check",
+};
+
+export interface DeviceLens {
+  online: boolean;
+  /** When Halley last answered a request from this device (device time). */
+  lastHeardAt: number | null;
+  /** Failed requests in the last 10 minutes, with their status codes (0: no answer). */
+  recentFailures: { count: number; statuses: number[] };
+  /** When the live connection last dropped (device time), if it did. */
+  connectionDroppedAt: number | null;
+  storage: { usageBytes: number; quotaBytes: number } | null;
+  /** JS heap used / limit, where the browser says. */
+  memoryPressure: number | null;
+  recorder: RecorderStatus | null;
+  /** "I can't keep notes on this device." */
+  cantKeepNotes: boolean;
+}
+
+export interface LightsReport extends HelpLights {
+  byLens: Partial<Record<HelpChainLens, HelpLight & { facts?: HelpLensResult['facts'] }>>;
+  device: DeviceLens;
+  /** Other people's trouble in the last hour (the recent-errors lens). */
+  others: { people: number; situation: HelpSituationId | null } | null;
+  /** Clock time Halley last answered, when the server is away ("09:12"). */
+  lastHeard: string | null;
+  /** The slowest part when one was slow (plain words). */
+  slowest: string | null;
+}
+
+export interface LightsDeps {
+  sessionId: string | null;
+  events: () => HelpEvent[];
+  recorderStatus: () => RecorderStatus | null;
+  lens?: (name: HelpServerLens, sessionId: string | null) => Promise<HelpLensResult>;
+  online?: () => boolean;
+  now?: () => number;
+  storageEstimate?: () => Promise<{ usage?: number; quota?: number } | null>;
+  memory?: () => number | null;
+}
+
+const SLOW_NAME: Record<HelpChainLens, string> = {
+  phone: 'your phone',
+  server: "Halley's server",
+  draft: 'your draft',
+  preview: "your draft's preview",
+  assistant: 'the assistant',
+  email: 'email',
+  github: 'GitHub',
+};
+
+const TROUBLE_NOUN: Partial<Record<HelpSituationId, string>> = {
+  preview_not_loading: 'preview',
+  publish_failed: 'publishing',
+  publish_disabled: 'publishing',
+  upload_failed: 'upload',
+  assistant_not_answering: 'assistant',
+  allowance_used: 'assistant',
+  save_failed: 'saving',
+  signed_out: 'sign-in',
+  cannot_sign_in: 'sign-in',
+  email_not_arriving: 'email',
+  slow: 'speed',
+  draft_wont_open: 'draft',
+  server_unreachable: 'connection',
+  connection_dropped: 'connection',
+  new_page_failed: 'new page',
+};
+
+function clock(t: number): string {
+  const d = new Date(t);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Reads the device lenses from the recorder's recent events. Never throws. */
+export async function readDeviceLens(deps: LightsDeps): Promise<DeviceLens> {
+  const now = (deps.now ?? Date.now)();
+  const events = deps.events();
+  let lastHeardAt: number | null = null;
+  const statuses: number[] = [];
+  let connectionDroppedAt: number | null = null;
+  for (const e of events) {
+    if (e.kind === 'request') {
+      if (e.outcome === 'ok' || (e.status !== undefined && e.status < 500)) lastHeardAt = Math.max(lastHeardAt ?? 0, e.t);
+      if (e.outcome !== 'ok' && e.outcome !== 'aborted' && now - e.t <= 10 * 60_000) statuses.push(e.status ?? 0);
+    } else if (e.kind === 'live_connection' && e.state === 'drop') connectionDroppedAt = e.t;
+    else if (e.kind === 'live_connection' && e.state === 'open') connectionDroppedAt = null;
+  }
+  let storage: DeviceLens['storage'] = null;
+  try {
+    const est = await (deps.storageEstimate ?? defaultStorageEstimate)();
+    if (est?.usage !== undefined && est.quota) storage = { usageBytes: est.usage, quotaBytes: est.quota };
+  } catch (err) {
+    console.warn('[halley] help: storage estimate failed', err);
+    storage = null;
+  }
+  const recorder = deps.recorderStatus();
+  return {
+    online: (deps.online ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine)))(),
+    lastHeardAt,
+    recentFailures: { count: statuses.length, statuses: [...new Set(statuses)].slice(0, 6) },
+    connectionDroppedAt,
+    storage,
+    memoryPressure: (deps.memory ?? defaultMemory)(),
+    recorder,
+    cantKeepNotes: recorder?.storage === 'memory' || recorder?.state === 'off',
+  };
+}
+
+async function defaultStorageEstimate(): Promise<{ usage?: number; quota?: number } | null> {
+  return typeof navigator !== 'undefined' && navigator.storage?.estimate ? navigator.storage.estimate() : null;
+}
+
+function defaultMemory(): number | null {
+  const m = (typeof performance !== 'undefined' ? (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory : undefined) ?? null;
+  return m && m.jsHeapSizeLimit > 0 ? Math.round((m.usedJSHeapSize / m.jsHeapSizeLimit) * 100) / 100 : null;
+}
+
+type Probe = { light: HelpLight; facts?: HelpLensResult['facts'] };
+
+async function probe(lens: NonNullable<LightsDeps['lens']>, name: HelpServerLens, chain: HelpChainLens, sessionId: string | null, now: () => number): Promise<Probe> {
+  const t0 = now();
+  try {
+    const r = await lens(name, sessionId);
+    return { light: { lens: chain, state: r.state, code: r.code, ms: Math.max(0, now() - t0) }, facts: r.facts };
+  } catch (err) {
+    const ms = Math.max(0, now() - t0);
+    if (err instanceof DOMException && err.name === 'TimeoutError') return { light: { lens: chain, state: 'no_answer', code: 'no_answer_in_time', ms } };
+    if (err instanceof HelpApiError && err.status > 0) return { light: { lens: chain, state: 'down', code: `http_${err.status}`.slice(0, 48), ms } };
+    return { light: { lens: chain, state: 'down', code: 'unreachable', ms } };
+  }
+}
+
+/** Runs the whole chain (about 2 seconds when all is well; never much over 5). */
+export async function runLights(deps: LightsDeps): Promise<LightsReport> {
+  const now = deps.now ?? Date.now;
+  const lens = deps.lens ?? ((name, sid) => helpApi.lens(name, sid));
+  const device = await readDeviceLens(deps);
+  const byLens: LightsReport['byLens'] = {};
+  byLens.phone = { lens: 'phone', state: device.online ? 'ok' : 'down', code: device.online ? 'online' : 'offline', ms: null };
+
+  const health = device.online ? await probe(lens, 'health', 'server', null, now) : { light: { lens: 'server' as const, state: 'unknown' as const, code: 'phone_offline', ms: null } };
+  byLens.server = { ...health.light, facts: health.facts };
+  const serverUp = health.light.state === 'ok' || health.light.state === 'degraded';
+
+  let others: LightsReport['others'] = null;
+  if (serverUp) {
+    const sid = deps.sessionId;
+    const [draft, preview, assistant, email, github, recent] = await Promise.all([
+      sid ? probe(lens, 'draft', 'draft', sid, now) : Promise.resolve<Probe>({ light: { lens: 'draft', state: 'not_applicable', code: 'no_draft_open', ms: null } }),
+      sid ? probe(lens, 'preview', 'preview', sid, now) : Promise.resolve<Probe>({ light: { lens: 'preview', state: 'not_applicable', code: 'no_draft_open', ms: null } }),
+      probe(lens, 'assistant', 'assistant', null, now),
+      probe(lens, 'email', 'email', null, now),
+      probe(lens, 'github', 'github', null, now),
+      probe(lens, 'recent-errors', 'server', null, now),
+    ]);
+    for (const p of [draft, preview, assistant, email, github]) byLens[p.light.lens] = { ...p.light, facts: p.facts };
+    if (recent.facts) {
+      const people = Number(recent.facts.otherPeople ?? 0);
+      const top = Object.keys(recent.facts)
+        .filter((k) => k.startsWith('situation.'))
+        .map((k) => k.slice('situation.'.length))
+        .find((k) => isHelpSituationId(k));
+      others = people > 0 ? { people, situation: top && isHelpSituationId(top) ? top : null } : null;
+    }
+  } else {
+    for (const chain of HELP_CHAIN_LENSES) {
+      if (!byLens[chain]) byLens[chain] = { lens: chain, state: 'unknown', code: 'server_away', ms: null };
+    }
+  }
+  const lights = HELP_CHAIN_LENSES.map((c) => byLens[c]!).map(({ lens: l, state, code, ms }) => ({ lens: l, state, code, ms }));
+  const slow = lights.filter((l) => (l.ms ?? 0) > 1500).sort((a, b) => (b.ms ?? 0) - (a.ms ?? 0))[0];
+  const report: LightsReport = {
+    at: now(),
+    sentence: '',
+    lights,
+    byLens,
+    device,
+    others,
+    lastHeard: device.lastHeardAt ? clock(device.lastHeardAt) : null,
+    slowest: slow ? SLOW_NAME[slow.lens] : null,
+  };
+  report.sentence = lightsSentence(report);
+  return report;
+}
+
+const PROBLEM: Partial<Record<HelpChainLens, Partial<Record<LensState, string>>>> = {
+  draft: { down: 'your draft stopped', degraded: 'your draft is still starting', no_answer: "your draft didn't answer in time" },
+  preview: { down: "your draft's preview stopped", degraded: "your draft's preview is still starting", no_answer: "your draft's preview didn't answer in time" },
+  assistant: { down: "the assistant isn't answering", degraded: 'the assistant is having trouble', no_answer: "the assistant didn't answer in time" },
+  email: { down: "Halley hasn't checked its email for a while", degraded: 'some emails to Halley are waiting', no_answer: "email didn't answer in time" },
+  github: { down: "Halley can't reach GitHub right now", degraded: 'GitHub is slow to answer', no_answer: "GitHub didn't answer in time" },
+};
+
+function numberWord(n: number): string {
+  return ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] ?? String(n);
+}
+
+/** The one sentence shown first (VOICE.md: plain, no blame, what is fine and what isn't). */
+export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'>): string {
+  const phone = r.byLens.phone;
+  const server = r.byLens.server;
+  if (phone?.state === 'down') return "Your phone isn't online right now. That's the first thing to fix; Halley keeps your notes here until then.";
+  if (server && server.state !== 'ok' && server.state !== 'degraded') {
+    const when = r.lastHeard ? ` I last heard from it at ${r.lastHeard}.` : '';
+    const how = server.state === 'no_answer' ? "Halley's server didn't answer in time" : "Halley's server isn't answering";
+    return `Your phone is fine; ${how}. That isn't your fault.${when}`;
+  }
+  const problems: string[] = [];
+  for (const lens of ['draft', 'preview', 'assistant', 'email', 'github'] as HelpChainLens[]) {
+    const l = r.byLens[lens];
+    if (!l) continue;
+    if (lens === 'assistant' && l.code === 'allowance_used') {
+      problems.push('the assistant has done its work for today');
+      continue;
+    }
+    const p = PROBLEM[lens]?.[l.state];
+    if (p) problems.push(p);
+  }
+  // A preview problem already says the draft's part
+  const draftAndPreview = problems.findIndex((p) => p.startsWith('your draft '));
+  if (draftAndPreview >= 0 && problems.some((p) => p.startsWith("your draft's preview"))) problems.splice(draftAndPreview, 1);
+  let sentence: string;
+  if (problems.length === 0) {
+    sentence = server?.state === 'degraded' ? 'Your phone is fine; the server is answering, a little unsteadily.' : 'Your phone and the server are fine, and so is everything else I can check.';
+  } else {
+    const first = problems.slice(0, 2).join(', and ');
+    sentence = `Your phone and the server are fine; ${first}.`;
+  }
+  if (r.others && r.others.people > 0) {
+    const noun = r.others.situation ? TROUBLE_NOUN[r.others.situation] : undefined;
+    sentence += ` ${r.others.people === 1 ? 'One other person' : `${numberWord(r.others.people)} others`} had ${noun ? `${noun} trouble` : 'trouble'} in the last hour.`;
+  }
+  return sentence;
+}
+
+/** The device lenses in plain words, for Show me when the server is away (or always, below the chain). */
+export function deviceLines(d: DeviceLens): string[] {
+  const out: string[] = [];
+  out.push(d.online ? 'This phone is online.' : 'This phone is offline.');
+  if (d.lastHeardAt) out.push(`Halley last answered at ${clock(d.lastHeardAt)}.`);
+  if (d.recentFailures.count > 0) {
+    const codes = d.recentFailures.statuses.map((s) => (s === 0 ? 'no answer' : String(s))).join(', ');
+    out.push(`${d.recentFailures.count} ${d.recentFailures.count === 1 ? 'request' : 'requests'} failed in the last 10 minutes (${codes}).`);
+  }
+  if (d.connectionDroppedAt) out.push(`The live connection dropped at ${clock(d.connectionDroppedAt)}.`);
+  if (d.storage && d.storage.quotaBytes > 0 && d.storage.usageBytes / d.storage.quotaBytes > 0.9) out.push('This device is almost out of storage.');
+  if (d.memoryPressure !== null && d.memoryPressure > 0.85) out.push('This device is short of memory.');
+  out.push(d.cantKeepNotes ? "I can't keep notes on this device, so I only know about the last few minutes." : 'I keep notes on this device.');
+  return out;
+}

@@ -43,8 +43,7 @@ import { elementKey } from '@halley/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
-import { useImprovements } from '../improvements/ImprovementsContext.js';
-import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
+import { useHelp } from '../help/HelpProvider.js';
 import { ErrorNoticeBanner, WsConnectionIndicator } from '../components/EditorStatusOverlays.js';
 import { errorMessage, reportIgnored, useStableCallback } from '../lib/retry.js';
 import { errorFrameText } from '../lib/client-frames.js';
@@ -617,8 +616,8 @@ export function EditorPage({
 
   const isBrowseOnly = session?.kind === 'browse';
 
-  // Reports about Halley (renders nothing while reporting is off)
-  const improvements = useImprovements();
+  // Halley Help (Get help from the draft's menus)
+  const help = useHelp();
   const canChat = Boolean(session?.canChat ?? session?.canEdit);
   const [continuingRun, setContinuingRun] = useState(false);
   useEffect(() => {
@@ -1380,22 +1379,11 @@ export function EditorPage({
         <>
           {overlays}
           <LoadErrorScreen
-            title="Couldn't load this workspace"
-            message={initialLoadError.message}
+            message={`This draft didn't open. ${initialLoadError.message}`}
             retryInMs={initialLoadError.retryInMs}
             onRetry={retryInitialLoad}
-            extra={
-              <>
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-                >
-                  Back to dashboard
-                </button>
-                <ReportThisButton prefill={errorReportPrefill('A draft would not open', initialLoadError.message)} />
-              </>
-            }
+            onCarryOn={onBack}
+            carryOnLabel="Back to dashboard"
           />
         </>
       );
@@ -2043,6 +2031,7 @@ export function EditorPage({
               <button
                 type="button"
                 disabled={syncing || live.busy}
+                data-help-id="chat.get-latest"
                 onClick={() => void handleManualSync()}
                 title="Bring in the latest live website updates"
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
@@ -2055,6 +2044,7 @@ export function EditorPage({
                 <button
                   type="button"
                   disabled={checkpoints.length < 1}
+                  data-help-id="chat.undo"
                   onClick={handleUndoLast}
                   title="Undo last change"
                   className="inline-flex items-center gap-1 rounded-l-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
@@ -2168,26 +2158,22 @@ export function EditorPage({
                     <div className="my-1.5 h-px bg-stone-100" />
                   </>
                 )}
-                {improvements.status && (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setShowMoreMenu(false);
-                        improvements.openReportDialog({ sessionId: session.id, sessionTitle: session.title });
-                      }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100"
-                    >
-                      <LifeBuoy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-semibold text-stone-900">Report a problem or suggest an improvement</span>
-                        <span className="mt-0.5 block text-[11px] text-stone-500">About Halley itself, not the website</span>
-                      </span>
-                    </button>
-                    <div className="my-1.5 h-px bg-stone-100" />
-                  </>
-                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    help.open({ source: 'menu' });
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100"
+                >
+                  <LifeBuoy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-stone-900">Get help</span>
+                    <span className="mt-0.5 block text-[11px] text-stone-500">With Halley itself, not the website</span>
+                  </span>
+                </button>
+                <div className="my-1.5 h-px bg-stone-100" />
                 <button
                   type="button"
                   role="menuitem"
@@ -3839,24 +3825,20 @@ export function EditorPage({
                 </>
               )}
 
-              {improvements.status && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileSheet(null);
-                      improvements.openReportDialog({ sessionId: session.id, sessionTitle: session.title });
-                    }}
-                    className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-stone-800"
-                  >
-                    <LifeBuoy className="h-4 w-4 shrink-0 text-stone-600" />
-                    <span className="min-w-0">
-                      <span className="block leading-tight">Report a problem or suggest an improvement</span>
-                      <span className="mt-0.5 block text-xs font-normal text-stone-500">About Halley itself, not the website</span>
-                    </span>
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSheet(null);
+                  help.open({ source: 'menu' });
+                }}
+                className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-stone-800"
+              >
+                <LifeBuoy className="h-4 w-4 shrink-0 text-stone-600" />
+                <span className="min-w-0">
+                  <span className="block leading-tight">Get help</span>
+                  <span className="mt-0.5 block text-xs font-normal text-stone-500">With Halley itself, not the website</span>
+                </span>
+              </button>
 
               {(session.status === 'published' || session.status === 'merged') && session.mergedSha && (
                 <button
