@@ -1,6 +1,6 @@
 # Halley support: critical user journeys
 
-Companion to `docs/support-plan.md` (revision 9). Each journey names the person, the situation,
+Companion to `docs/support-plan.md` (revision 10). Each journey names the person, the situation,
 what Halley does, and what counts as failure. The six marked **[browser test]** are tests on the
 real stack with the failure injected; the rest are checked by unit tests or by hand.
 
@@ -55,13 +55,14 @@ screen that says who "broke" the site; an existing page left at last week's vers
 loud warning.
 
 **J3c. Helen: a photo that must never go out.** A photo of children without permission is in
-Dana's draft, and also in a copy Grace made of it. Marcus uses **Delete for good** on it and
-confirms twice. It is gone from both drafts' history (autosave refs included), the backup mirror,
-the staged upload, screenshots and build output, and the chat attachment. Dana and Grace are told.
-The screen says Dana gave it to the assistant on Thursday, so it was sent to the AI service and
-cannot be recalled. Had the draft been sent to GitHub, it would have said whether the repository
-is public, offered **Remove it from GitHub**, and kept "Unfinished: photo still on GitHub" on the
-admins' dashboard until an admin confirmed GitHub had removed it.
+Dana's draft (uploaded from her phone, stored by Halley as WebP with a thumbnail, and given to the
+assistant), and also in a copy Grace made of it. Marcus uses **Delete for good** on it and confirms
+twice. Halley follows where the photo came from and removes it, one draft at a time, from both
+drafts' history (autosave refs and reflogs included), the backup mirror, the staged upload, the
+thumbnail, screenshots and build output, and the assistant's stored conversation. Its check finds
+no copy. Dana and Grace are told kindly. The screen says Dana gave it to the assistant on
+Thursday, so it was sent to the AI service and cannot be taken back, and that backups made before
+now still hold the chat records, with their lifetimes.
 
 Grace had her copy open and makes an inline edit straight after; the photo does not come back.
 
@@ -70,15 +71,18 @@ other draft; a claim that a copy was removed when it was not; a "for good" delet
 could tap by accident.
 
 **J3d. The photo is already on the website.** The parent saw it on Sunday. Marcus presses **Delete
-for good**; the first line says "This photo is on your live website now." He presses **Remove it
-from the website**, which publishes its removal through the normal checks. The church's website
-history on GitHub is public, so the screen says anyone on the internet can find it there, offers
-**Remove it from GitHub** ("This does not change your live website"), names the account needed for
-the last step, and keeps **Unfinished: photo still on GitHub** on his and the admins' dashboards
-until Halley's daily check finds it gone.
+for good**; the first line says "This photo is on your live website now." **Remove it from the
+website** prepares a removal draft from the live site (nothing else of anyone's goes with it),
+lists the two pages that show the photo, and the assistant removes it from them before the
+publish. Until it merges, **Unfinished: photo still on your live website** is on his and the
+admins' dashboards. The church's website history on GitHub is public, so the screen says anyone
+can still find it in earlier versions, that taking it out of history needs whoever can sign in as
+*stmarks-web*, and points to the runbook page; **Unfinished: photo still in your website's
+history** stays until Halley's daily check finds it gone. The result screen starts with what is
+still left, never "Done", and names Sam, who is not away.
 
-Failure: "done" while the photo is on the site or findable on GitHub; steps that need an account
-nobody is told about.
+Failure: "done" while the photo is on the site or findable in its history; other people's
+unfinished changes published with the removal; steps that need an account nobody is told about.
 
 **J4. A draft will not start. [browser test]** Dana's draft's workspace fails to start.
 - After 60 s the waiting state says it is taking longer than it should.

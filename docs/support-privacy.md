@@ -93,13 +93,25 @@ never contains the church's pages, names or text, because the bundle does not co
 
 ## If something must never be published
 
-Editors and admins can delete a photo or page **for good**. Halley removes every copy it holds,
-including from drafts and from the live website, then checks and says what it found. It says
-plainly what it cannot change: a photo already given to the AI assistant was sent to the AI
-service and cannot be taken back (Halley stops sending it); Halley's own backups and the NAS's
-backups are not changed and age out on their own; and a copy already on GitHub stays there until
-GitHub removes it. Halley says whether anyone on the internet can see that copy, gives the steps,
-and keeps the item on the admins' dashboard until it is gone.
+Editors and admins can delete a photo or page **for good**. Halley removes it from its drafts and
+its own stored copies, including what the AI assistant kept, then checks and says what it found.
+If it is already on the website, Halley helps publish its removal, and keeps a reminder on the
+admins' dashboards until that is done.
+
+What it says plainly it cannot change:
+
+- **The website's history.** Removing a file from a website does not remove it from the
+  website's earlier versions on GitHub. If the website's history is public, anyone can still find
+  it there until whoever holds the church's GitHub account follows a careful set of steps in the
+  runbook. Halley keeps that reminder on the dashboards, and checks each day until it is gone.
+- **The AI service.** A photo given to the AI assistant was sent to the AI service at the time.
+  Halley stops sending it, but cannot take it back. What the service does with it depends on its
+  terms, which **Admin → AI service** links to.
+- **Backups.** Halley's backups made before the deletion still contain the chat records: daily
+  backups for 7 days, update backups for the next few updates. The NAS's own backups follow its
+  settings.
+- **The church's mailbox.** If the photo arrived by email, Halley deletes its own copy; the email
+  in the church's mailbox is deleted only if an admin ticks the box to do so.
 
 ## What Halley contacts by itself
 
