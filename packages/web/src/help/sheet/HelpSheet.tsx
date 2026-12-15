@@ -340,7 +340,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   /** The goal card: pinned on the sheet and kept on the case (so it resumes on any device). */
   const pinGoal = useCallback(
     (goalId: HelpGoalId, words: string, confidence: 'confirmed' | 'guessed') => {
-      const since = Date.now() - 10 * 60_000;
+      // Steps done in the last two minutes count (the person may be part way there already)
+      const since = Date.now() - 2 * 60_000;
       const progress = goalProgress(goalId, getRecorder().snapshot().events, since);
       const state: HelpGoalState = {
         goalId,

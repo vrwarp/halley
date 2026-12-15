@@ -120,10 +120,13 @@ async function main(): Promise<void> {
     await page.waitForSelector('input[placeholder*="Easter service times"]');
     await shot(page, 'dashboard');
 
-    // Halley Help: the sheet over the dashboard, then the quick check behind Show me
+    // Halley Help: the sheet over the dashboard (a guess at the goal, from starting a draft just
+    // now), then the quick check behind Show me
     await page.click('[data-testid="help-button"]');
-    await page.waitForSelector('text=What were you hoping to do?');
+    await page.waitForSelector('text=It looks like you\'re trying to start a new draft. Right?');
     await shot(page, 'help-sheet');
+    await page.click('[data-testid="help-answer-not_sure"]');
+    await page.waitForSelector('text=What were you hoping to do?');
     await page.click('[data-testid="help-answer-publish"]');
     await page.click('[data-testid="help-answer-stopped"]');
     await page.waitForSelector('[data-testid="help-lights-sentence"]', { timeout: 15_000 });

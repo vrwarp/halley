@@ -3,8 +3,8 @@
  * own store, so it can be offered back after something fails ("I kept what you typed").
  *
  * Never passwords or one-time codes, never Help's own fields, never sent anywhere. Kept for a day,
- * at most ten fields. A field the person empties themselves is forgotten; the composer forgets its
- * text once it was sent (`forgetRescued`).
+ * at most ten fields. A field the person empties themselves is forgotten, and so is a form that was
+ * sent; the composer forgets its text once it was sent (`forgetRescued`).
  */
 const KEY = 'halley.help.rescue';
 const MAX_FIELDS = 10;
@@ -87,6 +87,18 @@ export function installRescue(): void {
     pending = null;
     if (el) keepRescued(keyOf(el), window.location.pathname + window.location.search.replace(/=[^&]*/g, '=:x'), el.value);
   };
+  // A form that was sent has done its job: its words need no rescue
+  document.addEventListener(
+    'submit',
+    (e) => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      pending = null;
+      const form = e.target instanceof HTMLFormElement ? e.target : null;
+      for (const el of Array.from(form?.querySelectorAll('input, textarea') ?? [])) if (eligible(el)) forgetRescued(keyOf(el));
+    },
+    { capture: true, passive: true },
+  );
   document.addEventListener(
     'input',
     (e) => {

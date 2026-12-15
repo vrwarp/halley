@@ -30,6 +30,18 @@ describe('rescue: what the person typed, kept safe on the device', () => {
     expect(rescueToOffer()?.text).toBe("Please add Sunday's notice to the home page");
   });
 
+  it('forgets the words of a form that was sent', async () => {
+    installRescue();
+    document.body.innerHTML = '<form><input type="text" data-help-id="dashboard.title" /></form>';
+    const input = document.querySelector('input')!;
+    input.value = 'Update the Easter service times';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 700));
+    expect(listRescued().map((r) => r.key)).toEqual(['dashboard.title']);
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(listRescued()).toEqual([]);
+  });
+
   it('forgets words the person cleared, and words that were sent', () => {
     keepRescued('composer-input', '/', 'A long enough message to keep');
     keepRescued('composer-input', '/', '');
