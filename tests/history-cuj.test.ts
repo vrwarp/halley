@@ -183,7 +183,7 @@ async function readWhere(page: Page): Promise<string> {
     const text = document.body.innerText;
     const screen = frame
       ? `editor:${new URLSearchParams(location.search).get('session')}`
-      : /Couldn't load this workspace/.test(text)
+      : document.querySelector('[data-testid="load-error"]')
         ? 'load-error'
         : /Continue with Google|Sign in/i.test(text) && !/Published History/.test(text)
           ? 'signin'
@@ -541,7 +541,7 @@ describe('history: links, sign-in and bad deep links', () => {
     try {
       await page.goto(`${APP}/?session=nope`);
       await page.getByText("This draft isn't available").waitFor();
-      expect(await page.getByText(/Retrying automatically/).count()).toBe(0);
+      expect(await page.getByText(/try again by myself/).count()).toBe(0);
       await button(page, 'Back to dashboard').click();
       expect(await where(page)).toBe('dashboard');
       expect(await back(page)).toBe('outside');

@@ -1,0 +1,128 @@
+/**
+ * Halley Help end to end, in a real browser against a real stack: the Help button on every
+ * screen, the error card → Get help → a case filed with the card's reference code, a disabled
+ * control's answer card, and the lights (one sentence, the chain behind Show me).
+ */
+import { afterAll, beforeAll, describe, it } from 'vitest';
+import { chromium, signIn, startStack, type Browser, type HalleyStack } from './e2e-harness.js';
+
+describe.concurrent('Halley Help (E2E)', () => {
+  let browser: Browser;
+  let stack: HalleyStack;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
+    stack = await startStack('help');
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+    await stack?.close();
+  });
+
+  it('the Help button is on the sign-in screen and the dashboard, and opens the sheet over the screen', async ({ expect }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    try {
+      await page.goto(stack.baseUrl, { waitUntil: 'networkidle' });
+      await page.getByTestId('help-button').waitFor();
+      await page.getByTestId('help-button').click();
+      await page.getByText('What were you hoping to do?').waitFor();
+      // Signed out: Help offers signing in, never a blank box
+      expect(await page.getByTestId('help-answer-sign_in').isVisible()).toBe(true);
+      await page.getByTestId('help-close').click();
+
+      await signIn(page, stack.baseUrl, 'ruth@thecrossing.website');
+      await page.getByTestId('help-button').click();
+      const sheet = page.getByTestId('help-sheet');
+      await sheet.waitFor();
+      expect(await sheet.getByText('What were you hoping to do?').isVisible()).toBe(true);
+      // The dashboard is still there under the sheet
+      expect(await page.locator('input[placeholder*="Easter service times"]').count()).toBe(1);
+      expect(await page.getByTestId('help-sheet-code').textContent()).toMatch(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('the lights: one sentence first, the chain with timings behind Show me; the case is filed after the first answer', async ({ expect }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'lights@thecrossing.website');
+      await page.getByTestId('help-button').click();
+      const filed = page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST');
+      await page.getByTestId('help-answer-publish').click();
+      expect((await filed).status()).toBe(201);
+      await page.getByTestId('help-answer-stopped').click();
+      const sentence = page.getByTestId('help-lights-sentence');
+      await sentence.waitFor({ timeout: 10_000 });
+      expect(await sentence.textContent()).toMatch(/^Your phone and the server are fine/);
+      expect(await page.getByTestId('help-lights-chain').count()).toBe(0);
+      await page.getByText('Show me').click();
+      const chain = page.getByTestId('help-lights-chain');
+      await chain.waitFor();
+      const lenses = await chain.locator('[data-lens]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-lens')}:${e.getAttribute('data-state')}`));
+      expect(lenses.map((l) => l.split(':')[0])).toEqual(['phone', 'server', 'draft', 'preview', 'assistant', 'email', 'github']);
+      expect(lenses).toContain('server:ok');
+      expect(lenses).toContain('draft:not_applicable');
+      expect(await chain.textContent()).toMatch(/\d+ ms/);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('error card → Get help → the case is filed with the card’s reference code, and shows in My help', async ({ expect }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'errorcard@thecrossing.website');
+      // Halley's first call fails: the app shows the error card instead of "Something went wrong"
+      await page.route('**/api/auth/me', (route) => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
+      await page.reload();
+      const card = page.getByTestId('load-error');
+      await card.waitFor();
+      expect(await card.textContent()).toContain("That didn't work.");
+      expect(await card.textContent()).toContain("You didn't break anything.");
+      expect(await page.getByText('Something went wrong').count()).toBe(0);
+      const code = (await page.getByTestId('help-reference-code').textContent())!;
+      expect(code).toMatch(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);
+
+      const filed = page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST');
+      await card.getByRole('button', { name: 'Get help' }).click();
+      const res = await filed;
+      expect(res.status()).toBe(201);
+      const body = (await res.json()) as { case: { code: string; source: string; device: { trigger: string | null } } };
+      expect(body.case).toMatchObject({ code, source: 'error_card', device: { trigger: 'http_5xx' } });
+      // Known problem: the short path
+      await page.getByText("That didn't work. I've told the developer.").waitFor();
+
+      await page.unroute('**/api/auth/me');
+      await page.goto(`${stack.baseUrl}/?view=help`, { waitUntil: 'networkidle' });
+      const row = page.getByTestId('help-case-row').filter({ hasText: code });
+      await row.waitFor();
+      expect(await row.getByTestId('help-tracker').locator('[aria-current="step"]').textContent()).toBe('Received');
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('a disabled control explains itself from the help documents', async ({ expect }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'disabled@thecrossing.website');
+      const newEdit = page.locator('[data-help-id="dashboard.new-edit"]');
+      expect(await newEdit.isDisabled()).toBe(true);
+      await newEdit.click({ force: true });
+      await page.getByText('Type a title first. The button lights up as soon as there is one.').waitFor();
+      expect(await page.getByText('From the help page “The dashboard, drafts and your account”.').isVisible()).toBe(true);
+      // Nothing was asked before the answer, and nothing filed for a greyed-out button
+      expect(await page.getByTestId('help-card').getAttribute('data-card')).toBe('disabled');
+      await page.getByTestId('help-answer-thanks').click();
+      expect(await page.getByTestId('help-sheet').count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  });
+});
