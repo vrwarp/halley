@@ -1,6 +1,6 @@
 # Plan: Halley support (a guided check that still works when things are broken)
 
-Status: revision 11, for implementation; all nine reviewers ready to build. Reviewed over eleven rounds by the panel:
+Status: revision 11, for implementation; all nine reviewers ready to build. Phase R parked by the owner (one developer, one install). Reviewed over eleven rounds by the panel:
 
 - Dana, volunteer;
 - Marcus, office administrator;
@@ -771,22 +771,13 @@ site's scripts and packages, including AI-written page code, can therefore read 
 and call Halley's API as the person looking at the preview, including an admin. That is outside
 code acting as a member, which is the boundary this plan guards. It predates support. This plan,
 which describes it, is in a public repository, so the fix (phase P) **starts now, in parallel with
-phase 0, and ships as soon as it is ready**. The release order is fixed, and written into the
-release checklist before R's first pull request merges:
+phase 0, and ships as soon as it is ready**. The order:
 
-1. **First tag** (R day): R's first pull request (stop `main` moving `latest`, the tag workflow,
-   the version stamped from the tag) merges and the first `v*` release is cut the same day, so
-   installs never stop receiving updates.
-2. **P's patch release**, cut when P is ready. **It is also the final release that still has level
-   `full`**: phase 0's removal pull requests may be opened and reviewed meanwhile, but merge only
-   after this tag. So the rollback target includes the fix. Going back to the first tag, or to an
-   untagged image, brings the preview problem back, and its notes say so.
-3. The release without `full`.
-
-Admins hear about P through the GitHub release and a pinned issue. The README says now, before P,
-how to get GitHub's email for new releases (**Watch → Custom → Releases**). Status's own update
-check comes in phase 1; once it exists, a release marked as a security fix shows a red line on
-every admin's dashboard.
+1. **P** merges to `main` (its four pull requests). As today, CI pushes sha-tagged images and
+   moves `latest`; the owner pulls.
+2. The sha tag of the last `main` commit before phase 0's removal merges is the rollback target
+   (it has the fix and still has level `full`); `docs/upgrading.md` names it.
+3. Phase 0's removal merges.
 
 **What a sandbox does, tested.** In Chromium, a document served with `Content-Security-Policy:
 sandbox allow-scripts` inside `<iframe sandbox="allow-scripts">`:
@@ -935,44 +926,18 @@ One page in plain words for a church board (written with this revision, before b
 Every step below is one pull request of about 800 changed lines at most (excluding generated
 files), with its help documents, shippable on its own.
 
-R. **A release process**, before phase 0's first removal pull request merges:
-   - pushes to `main` keep their immutable sha tags (and an `edge` tag) but **no longer move
-     `latest`**; only a `v*` tag release moves `latest` and adds the version tag;
-   - one version number, stamped from the tag into every image and package, shown on Status, in
-     **Copy details** and in the issue form;
-   - the release workflow builds all three images (the developer image too, until phase 0's
-     compose change removes it), labels them as official, stamps the build-time
-     support settings (issue-form and support addresses), pushes them (each Dockerfile has its
-     own `HEALTHCHECK` line, so `edge` builds and forks have it too) to
-     Docker Hub, and creates the GitHub release; later it attaches `release.json` and keeps the
-     source maps in the image;
-   - Docker Hub credentials only in environments, none at repository level: an `edge`
-     environment usable from `main` only, and a `release` environment usable from `v*` tags only,
-     which needs the owner's approval for each run; plus a tag ruleset on `v*`. A Docker Hub token
-     can push any tag, so this is what stops a pushed branch with an edited workflow from moving
-     `latest`;
-   - the first pull request (stop moving `latest`, add the tag workflow) lands on the same day as
-     the first `v*` release, so default installs never stop receiving updates;
-   - `edge` and sha builds carry the version `edge-<sha>`; the issue Action labels them `edge` and
-     never `old-version`;
-   - `release.json` is cumulative (each release lists every change since the oldest release Status
-     can go back to), so Status reading `/releases/latest` alone can show everything in between;
-   - release tags on Docker Hub are never deleted, so digests pinned in `upgrading.md` stay;
-   - `.changes/` with its schema and CI check (kinds include `setting`, `migration` and `compose`);
-   - `CODEOWNERS` and the pull-request size check; `SECURITY.md`;
-   - owner: the author builds it; the repository maintainer reviews it.
-   Owner actions, before any phase-P or phase-0 merge, each checked with `gh api` rather than
-   assumed: private vulnerability reporting on and `SECURITY.md` merged; branch protection on
-   `main`; the tag ruleset; the two environments holding the Docker Hub credentials; the
-   repository-level Docker Hub secrets **deleted** and the token **rotated** (it has been readable
-   by every workflow on `main`). The migration test seeds its database
-   from the first tagged release.
+R. **A release process: parked.** Halley currently has one developer and one install (the owner's),
+   so tags, environments, changesets and release notes add steps and protect nobody. The work is
+   kept on branch `claude/phase-r-release-1797410000` (tag-only `latest`, one version number,
+   Docker Hub credentials in environments, `SECURITY.md`, `CODEOWNERS`, a release checklist) and
+   is picked up if a second install or a second developer appears. Until then, `main` moves
+   `latest` as today, and everything in this plan that assumed releases is parked with it:
+   `release.json` and changesets, the update section's "newer release" and new-setting email,
+   the version label checks in the issue Action, and the migration test from the previous
+   release (it seeds from a known commit instead). Status shows the running commit.
 0. **Remove level `full`.**
-   - The final release that still contains it is P's patch release (the second tag; see the
-     release order). That release is the rollback target. Removal pull requests are opened only
-     when P's last pull request is in review, and merged after its tag. If P is not tagged within
-     6 weeks of phase R's first tag, the final release with `full` is cut anyway, its notes say
-     plainly that the preview problem is not fixed in it, and phase 0 goes ahead. `docs/upgrading.md` pins its images by digest. Stop building the
+   - The rollback target is the sha-tagged image of the last `main` commit before the removal
+     merges, after P has merged, so it has the fix. Removal merges only after P. `docs/upgrading.md` pins its images by digest. Stop building the
      developer image.
    - The branch backup stays: `session-safety.ts` and `backupSessionBranch` are kept, and the
      removal only takes out the canary's own callers.
