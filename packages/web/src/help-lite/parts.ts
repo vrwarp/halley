@@ -10,8 +10,10 @@ import { digestOf, githubIssueHref, reportText, smsHref, telHref, whenLine, type
 import { expectedSendLine, hasBackgroundSync, lastIdentityInfo, trayItems, waitingLine } from '../help/tray.js';
 import { C, S, copyText, h } from './dom.js';
 
-export function practiceLabel(p: HelpPractice | null, testId = 'help-lite-practice'): HTMLElement | null {
-  return p ? h('p', { style: S.practice, 'data-testid': testId, role: 'note' }, `${practiceLine(p)} This is a rehearsal.`) : null;
+/** "Practice: … It turns itself off at 10:42. This is a rehearsal." (or plain words when only the Service Worker knew). */
+export function practiceLabel(p: HelpPractice | string | null, testId = 'help-lite-practice'): HTMLElement | null {
+  if (!p) return null;
+  return h('p', { style: S.practice, 'data-testid': testId, role: 'note' }, `${typeof p === 'string' ? p : practiceLine(p)} This is a rehearsal.`);
 }
 
 /** "Simple mode: …" — what this layer can do, and who knows. */

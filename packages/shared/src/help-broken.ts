@@ -60,6 +60,8 @@ export const HELP_VERDICTS = [
   'halley_not_answering',
   'halley_slow',
   'halley_answering',
+  /** Halley answers, but this draft's preview stopped. */
+  'preview_stopped',
   'app_failed',
   'help_failed',
 ] as const;
@@ -79,6 +81,8 @@ export function verdictLine(v: HelpVerdict): string {
       return "Your internet is fine. Halley's server is answering very slowly. That isn't your fault.";
     case 'halley_answering':
       return 'Halley is answering again.';
+    case 'preview_stopped':
+      return "Halley is fine. Your draft's preview stopped. That isn't your fault.";
     case 'app_failed':
       return "Halley didn't open on this phone. You didn't break anything.";
     case 'help_failed':

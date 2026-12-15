@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setRecorder } from '../help/instance.js';
+import { FlightRecorder } from '../help/recorder.js';
+import { memoryTrayStore, setTrayStore, trayItems, type TrayStore } from '../help/tray.js';
+import { officeLog } from './office-log.js';
+import { closeOverlay, openOverlay } from './overlay.js';
+import { startHelpPage } from './page.js';
+
+const JOY = { name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' };
+const CONFIG = { v: 1 as const, at: '', contacts: [JOY], developerName: 'the developer', repo: 'vrwarp/halley', publicUrl: 'https://halley.church.org', jitterMs: 0, practice: null };
+
+let tray: TrayStore;
+let halley: 'away' | 'nas' | 'up' = 'nas';
+let posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+const json = (body: unknown, status = 200, mark = true) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(mark ? { 'X-Halley': '1' } : {}) } });
+
+async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`timed out: ${what}`);
+}
+
+beforeEach(() => {
+  (window as unknown as { __halleyApp?: boolean }).__halleyApp = true;
+  setRecorder(new FlightRecorder({ openStore: undefined, local: null }));
+  tray = memoryTrayStore();
+  setTrayStore(tray);
+  localStorage.setItem('halley.help.config', JSON.stringify(CONFIG));
+  localStorage.setItem('halley.help.identity', JSON.stringify({ email: 'ruth@church.org', name: 'Ruth', role: 'editor' }));
+  posts = [];
+  halley = 'nas';
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith('https://')) return new Response(null, { status: 204 });
+    if (url.startsWith('/help-lite/config.json')) return json(CONFIG);
+    if (halley === 'away') throw new TypeError('Failed to fetch');
+    if (halley === 'nas') return new Response('<h1>502 Bad Gateway</h1>', { status: 502, headers: { 'Content-Type': 'text/html' } });
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) });
+      return json({ case: {} }, 201);
+    }
+    return json({ ok: true });
+  }) as typeof fetch;
+});
+
+afterEach(() => {
+  setTrayStore(null);
+  closeOverlay();
+  document.body.innerHTML = '';
+  localStorage.clear();
+  sessionStorage.clear();
+  location.hash = '';
+});
+
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+describe('the layer-2 help page', () => {
+  it('checks one link at a time, gives a plain verdict, keeps the report on the phone and sends it when Halley is back', async () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering. That isn't your fault.", 'the verdict');
+    expect([...document.querySelectorAll('[data-testid="help-lite-checks"] [data-link]')].map((e) => `${e.getAttribute('data-link')}:${e.getAttribute('data-state')}`)).toEqual(['phone:ok', 'address:ok', 'halley:down']);
+    expect(byId('help-lite-status')!.textContent).toBe("Simple mode: Halley's server is away. I can still help and send this.");
+    // The ways to tell someone, with the admin's contacts (names, numbers, hours)
+    const code = byId('help-lite-code')!.textContent!;
+    expect(decodeURIComponent(byId('help-lite-text')!.getAttribute('href')!)).toContain(code);
+    expect(byId('help-lite-text')!.textContent).toBe('Text Joy');
+    expect(byId('help-lite-call')!.getAttribute('href')).toBe('tel:01234567890');
+    expect(byId('help-lite-contacts')!.textContent).toContain('Mon to Fri, 9 to 1');
+    // Leave it with Halley: the biggest button, saved on the phone
+    byId('help-lite-leave')!.click();
+    await until(() => Boolean(byId('help-lite-left')), 'saved');
+    const kept = await trayItems(tray);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ kind: 'file', code, body: { source: 'help_page', situation: 'server_unreachable', moment: 'most_broken', queued: { verdict: 'halley_not_answering', identity: 'ruth@church.org' } } });
+    await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
+    expect(byId('help-lite-tray-when')!.textContent).toBe("I'll send this next time you open Halley.");
+    expect(byId('help-lite-text-now')!.textContent).toBe('Text Joy now');
+    // What they were doing (optional, one tap)
+    [...byId('help-lite-doing')!.querySelectorAll('button')].find((b) => b.textContent === 'Publishing')!.click();
+    await until(async () => (await trayItems(tray)).length === 2, 'the doing answer');
+    // Halley is back: Check again → it answers → the tray goes and empties
+    halley = 'up';
+    byId('help-lite-try-again')!.click();
+    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'Halley back');
+    await until(async () => (await trayItems(tray)).length === 0, 'the tray to empty');
+    expect(posts.map((p) => p.url)).toEqual(['/api/help/cases', `/api/help/cases/${code}/enrich`]);
+    expect(byId('help-lite-tray')).toBeNull();
+  });
+
+  it('the phone offline: says so (not Halley), and still offers every way to tell someone', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    try {
+      const root = document.createElement('div');
+      document.body.append(root);
+      await startHelpPage(root);
+      await until(() => byId('help-lite-verdict')?.textContent === "Your phone isn't connected to the internet. Halley is probably fine.", 'the verdict');
+      expect(byId('help-lite-copy')).not.toBeNull();
+      expect(byId('help-lite-leave')).not.toBeNull();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+    }
+  });
+
+  it('no contacts set by an admin: neutral words, no Text or Call (decision 8: nothing built in)', async () => {
+    localStorage.setItem('halley.help.config', JSON.stringify({ ...CONFIG, contacts: [] }));
+    globalThis.fetch = vi.fn(async () => new Response('<h1>502</h1>', { status: 502 })) as typeof fetch;
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => Boolean(byId('help-lite-contacts')), 'the contacts box');
+    expect(byId('help-lite-contacts')!.textContent).toBe('You can also tell the person who looks after Halley at your church.');
+    expect(byId('help-lite-text')).toBeNull();
+    expect(byId('help-lite-copy')).not.toBeNull();
+  });
+
+  it('for admins, a pre-filled GitHub issue with only the digest; for the office, the office log and call sheet', async () => {
+    localStorage.setItem('halley.help.identity', JSON.stringify({ email: 'admin@church.org', name: 'Mark', role: 'admin' }));
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => Boolean(byId('help-lite-github')), 'the GitHub link');
+    expect(decodeURIComponent(byId('help-lite-github')!.getAttribute('href')!)).toMatch(/github\.com\/vrwarp\/halley\/issues\/new\?title=.*HLPD1 HLP-/s);
+    expect(byId('help-lite-office')!.textContent).toContain('office log');
+  });
+});
+
+describe("Joy's office log", () => {
+  it('works with Halley away: the same fields as a case, kept on this computer, sent when Halley is back', async () => {
+    halley = 'away';
+    const root = document.createElement('div');
+    document.body.append(root);
+    await officeLog(root, CONFIG);
+    (byId('office-log-who') as HTMLInputElement).value = 'Ruth Ashcombe';
+    (byId('office-log-how') as HTMLSelectElement).value = 'Phone call';
+    (byId('office-log-doing') as HTMLInputElement).value = 'posting the announcement';
+    (byId('office-log-what') as HTMLSelectElement).value = 'publish_failed';
+    byId('office-log-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await until(() => Boolean(byId('office-log-saved')), 'saved');
+    const [item] = await trayItems(tray);
+    expect(item).toMatchObject({ kind: 'file', label: 'Office log: Ruth Ashcombe', body: { source: 'office_log', onBehalfOf: 'Ruth Ashcombe', situation: 'publish_failed', moment: 'broken' } });
+    expect((item!.body as { words: string }).words).toContain('How they reached the office: Phone call');
+    await until(() => byId('office-log-list')?.getAttribute('data-waiting') === '1', 'the list');
+    halley = 'up';
+    window.dispatchEvent(new Event('online'));
+    await until(async () => (await trayItems(tray)).length === 0, 'sent');
+    expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Ruth Ashcombe' });
+  });
+});
+
+describe('the help bundle over a broken app', () => {
+  it('main scripts failed: the error card, Get help on the scripted cards, the case filed (or kept when Halley is away)', async () => {
+    halley = 'away';
+    await openOverlay({ mode: 'app_failed', what: "Halley didn't open on this phone." });
+    expect(byId('help-lite-verdict')!.textContent).toBe("That didn't work.");
+    expect(byId('help-lite-error-card')!.textContent).toContain("You didn't break anything.");
+    expect(byId('help-lite-text')).not.toBeNull();
+    byId('help-lite-get-help')!.click();
+    await until(() => Boolean(byId('help-lite-card')), 'a card');
+    byId('help-lite-send-now')!.click();
+    await until(() => byId('help-lite-delivery')?.textContent === "Halley's server didn't answer. I'll send this when it's back.", 'kept');
+    const [filed, sent] = await trayItems(tray);
+    expect(filed).toMatchObject({ kind: 'file', body: { source: 'error_card', situation: 'app_crashed' } });
+    expect(sent).toMatchObject({ kind: 'enrich', body: { sentByPerson: true } });
+  });
+
+  it('Help failed itself: drops to Copy report / Text …, and logs "help failed at step X" into the case', async () => {
+    halley = 'up';
+    await openOverlay({ mode: 'help_failed', code: 'HLP-7K2Q-M4XA', filed: true, helpFailedAt: 'repair.running' });
+    expect(byId('help-lite-verdict')!.textContent).toBe('Help stopped on this screen.');
+    expect(byId('help-lite-copy')).not.toBeNull();
+    expect(byId('help-lite-text')).not.toBeNull();
+    await until(() => posts.length === 1, 'the failure logged');
+    expect(posts[0]).toMatchObject({ url: '/api/help/cases/HLP-7K2Q-M4XA/enrich', body: { helpFailedAt: 'repair.running' } });
+  });
+});

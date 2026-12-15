@@ -1,0 +1,57 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BrokenDayKit, OfficeCard, PracticeSwitch } from './BrokenDays.js';
+
+const calls: Array<{ method: string; url: string; body: unknown }> = [];
+let practice: unknown = null;
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+beforeEach(() => {
+  calls.length = 0;
+  practice = null;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (url === '/api/help/practice') {
+      if (method === 'PUT') practice = { state: 'server_502', label: "Halley's server answers with an error page (502)", since: '2026-12-15T10:00:00Z', until: '2026-12-15T10:15:00Z', by: 'Mark' };
+      if (method === 'DELETE') practice = null;
+      return json({ practice });
+    }
+    if (url === '/api/help/office-card') return json({ current: 'b', printed: 'a', stale: true, helpPageUrl: 'https://halley.church.org/help' });
+    if (url === '/api/help/outages') return json({ outages: [{ id: 'o1', from: '2026-12-15T09:10:00Z', to: '2026-12-15T09:40:00Z', cases: 3, people: 2, issueId: null, message: "Halley was down from 9:10 to 9:40. It's fixed. Your report helped.", toldAt: '2026-12-15T09:52:00Z' }] });
+    return json({}, 404);
+  }) as typeof fetch;
+});
+
+afterEach(() => cleanup());
+
+describe('broken days for admins and Joy', () => {
+  it('the practice switch: pick what breaks, it says it is on, turn it off (never on by default)', async () => {
+    render(<PracticeSwitch />);
+    const pick = await screen.findByTestId('help-practice-state');
+    expect((pick as HTMLSelectElement).options.length).toBe(7);
+    fireEvent.change(pick, { target: { value: 'server_502' } });
+    fireEvent.click(screen.getByTestId('help-practice-turn-on'));
+    expect((await screen.findByTestId('help-practice-on')).textContent).toContain("On: Halley's server answers with an error page (502). Off by itself at");
+    expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ state: 'server_502', minutes: 15 });
+    fireEvent.click(screen.getByTestId('help-practice-turn-off'));
+    await waitFor(() => expect(screen.queryByTestId('help-practice-on')).toBeNull());
+  });
+
+  it('the office card is offered again when the contacts changed', async () => {
+    render(<OfficeCard refreshKey={0} />);
+    expect((await screen.findByTestId('help-office-card-stale')).textContent).toBe('The contacts changed since the card was printed. Print it again.');
+    expect(screen.getByTestId('help-office-card').textContent).toContain('https://halley.church.org/help');
+  });
+
+  it("Joy's kit: the office log, the call sheet, what to do with a digest, and the outage message drafted for her", async () => {
+    render(<BrokenDayKit />);
+    expect(screen.getByTestId('help-office-log-link').getAttribute('href')).toBe('/offline.html#office-log');
+    expect(screen.getByTestId('help-call-sheet-print')).toBeTruthy();
+    expect(screen.getByTestId('help-digest-note').textContent).toContain('HLPD1');
+    expect((await screen.findByTestId('help-outage-message')).textContent).toBe("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");
+    expect(screen.getByTestId('help-outage').textContent).toContain('3 reports from 2 people');
+  });
+});

@@ -48,7 +48,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AgentBrain, agentStarts } from '../agent/agent-brain.js';
-import { helpApi } from '../api.js';
+import { HelpApiError, helpApi } from '../api.js';
 import { scriptedBrain } from '../brain/cards.js';
 import { clarifySummary } from '../brain/clarify.js';
 import { matchFrozenCase } from '../brain/match.js';
@@ -220,6 +220,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [allowance, setAllowance] = useState<HelpAllowance | null>(null);
   const [frozen, setFrozen] = useState<FrozenCase | null>(null);
   const [delivery, setDelivery] = useState<'none' | 'sending' | 'sent' | 'waiting'>('none');
+  /** Why it waits: Halley's server away, or out of room (a full disk). */
+  const [waitWhy, setWaitWhy] = useState<'away' | 'full'>('away');
   /** What "Send it" did on the server: sent, folded into a known problem, kept as a note, … */
   const [sendResult, setSendResult] = useState<string | null>(null);
   const [showKnown, setShowKnown] = useState(false);
@@ -297,6 +299,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           setDelivery('sent');
         } catch (err) {
           console.warn('[halley] help: Halley could not take this now; it waits on this device', err);
+          setWaitWhy(err instanceof HelpApiError && err.status === 507 ? 'full' : 'away');
           const label = kind === 'file' ? HELP_SITUATIONS[(body as CreateHelpCaseRequest).situation as keyof typeof HELP_SITUATIONS]?.title ?? 'A report' : 'More for a report';
           await addToTray(kind === 'file' ? { kind, code, at: Date.now(), label, body: body as CreateHelpCaseRequest } : { kind, code, at: Date.now(), label, body: body as EnrichHelpCaseRequest });
           setDelivery('waiting');
@@ -850,7 +853,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   load={() => new Promise((resolve, reject) => afterFiling(async () => helpApi.receipt(cardCtx.code).then(resolve, reject)))}
                 />
               )}
-              {card.special === 'sent' && <Ticket code={cardCtx.code} delivery={delivery} developer={cardCtx.developer} sent={sendResult} />}
+              {card.special === 'sent' && <Ticket code={cardCtx.code} delivery={delivery} waitWhy={waitWhy} developer={cardCtx.developer} sent={sendResult} />}
 
               {engine.reflect ? (
                 <div data-testid="help-reflect" className="mt-5 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
@@ -1000,11 +1003,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                 )}
               </div>
               {(delivery === 'waiting' || tray.length > 0) && (
-                <TellSomeone code={cardCtx.code} at={prepared?.ctx.frozen?.createdAt ?? openedAt.current} verdict={delivery === 'waiting' ? 'halley_not_answering' : 'halley_answering'} situation={engine.situation} doing={engine.goal?.words ?? null} />
+                <TellSomeone code={cardCtx.code} at={prepared?.ctx.frozen?.createdAt ?? openedAt.current} verdict={delivery === 'waiting' && waitWhy === 'away' ? 'halley_not_answering' : 'halley_answering'} situation={engine.situation} doing={engine.goal?.words ?? null} />
               )}
               <p className="mt-3 text-sm" style={{ color: C.soft }}>
                 Your code: <span data-testid="help-sheet-code" className="font-mono font-semibold" style={{ color: C.ink }}>{cardCtx.code}</span>
-                {delivery === 'waiting' && <span data-testid="help-waiting"> · Halley's server didn't answer. I'll send this when it's back.</span>}
+                {delivery === 'waiting' && <span data-testid="help-waiting"> · {waitingWords(waitWhy)}</span>}
               </p>
             </div>
           )}
@@ -1047,7 +1050,12 @@ function sendLines(ctx: HelpCtx, engine: EngineState, known: string[]): string[]
   return lines.slice(0, 12);
 }
 
-function Ticket({ code, delivery, developer, sent }: { code: string; delivery: 'none' | 'sending' | 'sent' | 'waiting'; developer: string; sent: string | null }) {
+/** Why a step waits on the device, in plain words. */
+export function waitingWords(why: 'away' | 'full'): string {
+  return why === 'full' ? "Halley's server is out of room just now. This waits on your phone and goes when it can." : "Halley's server didn't answer. I'll send this when it's back.";
+}
+
+function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; delivery: 'none' | 'sending' | 'sent' | 'waiting'; waitWhy: 'away' | 'full'; developer: string; sent: string | null }) {
   return (
     <div data-testid="help-ticket" className="mt-4 rounded-2xl border-2 border-dashed bg-white p-4 text-center" style={{ borderColor: C.accent }}>
       <p className="text-sm" style={{ color: C.soft }}>
@@ -1058,7 +1066,7 @@ function Ticket({ code, delivery, developer, sent }: { code: string; delivery: '
       </p>
       <p className="mt-1 text-sm" style={{ color: C.soft }}>
         {delivery === 'waiting'
-          ? "Halley's server didn't answer. I'll send this when it's back."
+          ? waitingWords(waitWhy)
           : delivery === 'sending'
             ? 'Sending…'
             : sent === 'stuck_note'

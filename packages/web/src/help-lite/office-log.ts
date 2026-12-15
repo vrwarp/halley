@@ -33,7 +33,9 @@ function localDateTime(ms: number): string {
 }
 
 export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise<void> {
+  let saved: string | null = null;
   const render = async (note?: string) => {
+    if (note) saved = note;
     const sheet = h('section', { 'aria-label': 'Office log', 'data-testid': 'help-lite-office-log', style: S.sheet + 'border-radius:24px;margin-top:16px;' });
     sheet.append(h('p', { style: S.brand }, 'Halley Help · Office log'));
     sheet.append(h('p', { style: S.status }, 'Write down each call or message here. It stays on this computer and goes into Halley as a case for that person when Halley is back.'));
@@ -94,7 +96,7 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
       void flushTray().catch((err) => console.warn('[halley] help: the office log waits for Halley', err));
     };
     sheet.append(form);
-    if (note) sheet.append(h('p', { style: `color:${C.accent};font-weight:600;margin:8px 0 0;`, 'data-testid': 'office-log-saved' }, note));
+    if (saved) sheet.append(h('p', { style: `color:${C.accent};font-weight:600;margin:8px 0 0;`, 'data-testid': 'office-log-saved' }, saved));
     const items = (await trayItems()).filter((i) => i.body && (i.body as { source?: string }).source === 'office_log');
     const list = h('div', { style: S.box, 'data-testid': 'office-log-list', 'data-waiting': String(items.length) });
     list.append(h('p', { style: 'margin:0;font-weight:600;' }, items.length === 0 ? 'Nothing waiting: everything in the log has gone into Halley.' : `${items.length} waiting to go into Halley`));

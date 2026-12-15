@@ -14,16 +14,31 @@ import { callSheetHtml, officeCardHtml, printHtml } from '../help/broken/office.
 import { deviceKind, type ReportFacts } from '../help/broken/report.js';
 import { getRecorder } from '../help/instance.js';
 import { installHelpRecorder } from '../help/instrument.js';
-import { addToTray, flushTrayAfterJitter, lastIdentityInfo, onTrayChange, type TrayItem } from '../help/tray.js';
+import { addToTray, flushTray, flushTrayAfterJitter, lastIdentityInfo, onTrayChange, type TrayItem } from '../help/tray.js';
 import { C, S, clear, h } from './dom.js';
 import { officeLog } from './office-log.js';
 import { codeLine, practiceLabel, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
 
 /** What the Service Worker said when it served this page instead of Halley's. */
-export function pageReason(doc: Document = document): { reason: string; where: 'app' | 'preview'; practice: string | null } {
+export function pageReason(doc: Document = document): { reason: string; where: 'app' | 'preview'; practice: string | null; session: string | null } {
   const meta = (n: string) => doc.querySelector<HTMLMetaElement>(`meta[name="${n}"]`)?.content ?? '';
-  const where = meta('halley-where') === 'preview' || location.hash === '#preview' ? 'preview' : 'app';
-  return { reason: meta('halley-reason') || 'direct', where, practice: meta('halley-practice') || null };
+  const hash = /^#preview(?:=([^&]+))?$/.exec(location.hash);
+  const where = meta('halley-where') === 'preview' || hash ? 'preview' : 'app';
+  const session = meta('halley-session') || (hash?.[1] ? decodeURIComponent(hash[1]) : '') || null;
+  return { reason: meta('halley-reason') || 'direct', where, practice: meta('halley-practice') || null, session: session && /^[A-Za-z0-9_.-]{1,120}$/.test(session) ? session : null };
+}
+
+/** Halley answers: is this draft's preview answering too? */
+async function previewAnswers(session: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/p/${encodeURIComponent(session)}/__editor/health`, { headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { astroReady?: boolean; astroState?: string };
+    return body.astroReady !== false && body.astroState !== 'crashed';
+  } catch (err) {
+    console.warn('[halley] help: the preview did not answer', err);
+    return false;
+  }
 }
 
 /** What the person was doing, as quick picks (one tap; "Something else" is fine). */
@@ -87,22 +102,38 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     device: deviceKind(),
   });
 
-  let rendering = false;
-  const render = async () => {
-    if (rendering) return;
-    rendering = true;
-    try {
+  // One drawing at a time; a change while drawing draws again afterwards (never dropped)
+  let rendering: Promise<void> | null = null;
+  let again = false;
+  const render = async (): Promise<void> => {
+    if (rendering) {
+      again = true;
+      return rendering;
+    }
+    rendering = draw().finally(() => {
+      rendering = null;
+    });
+    await rendering;
+    if (again) {
+      again = false;
+      await render();
+    }
+  };
+  const draw = async () => {
+    {
       const sheet = h('section', { role: 'dialog', 'aria-label': 'Halley Help', 'data-testid': 'help-lite-page', 'data-verdict': state.verdict ?? 'checking', style: S.sheet });
       sheet.append(h('p', { style: S.brand }, 'Halley Help'));
-      const practice = practiceLabel(cfg.practice ?? (why.practice ? { state: why.practice as never, label: 'Halley is being broken on purpose', since: '', until: new Date(Date.now() + 15 * 60_000).toISOString(), by: '' } : null));
+      const practice = practiceLabel(cfg.practice ?? (why.practice ? 'Practice: an admin is breaking Halley on purpose.' : null));
       if (practice) sheet.append(practice);
-      const outage = state.verdict ? verdictIsOutage(state.verdict) : true;
+      const outage = state.verdict ? verdictIsOutage(state.verdict) || state.verdict === 'preview_stopped' : true;
       sheet.append(
         statusLine(
           state.left
             ? `Saved on this phone. ${whoKnowsLine(cfg, false)}`
             : state.verdict === 'halley_answering'
               ? 'Halley is answering again.'
+              : state.verdict === 'preview_stopped'
+                ? "Simple mode: your draft's preview is away. I can still help and send this."
               : state.verdict === 'phone_offline'
                 ? "Simple mode: this phone is offline. I can still help, and send this when it's back."
                 : "Simple mode: Halley's server is away. I can still help and send this.",
@@ -114,7 +145,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       );
       sheet.append(h('ul', { style: `list-style:none;padding:0;margin:10px 0 0;font-size:15px;`, 'data-testid': 'help-lite-checks' }, ...state.steps.map(stepRow)));
 
-      if (state.verdict === 'halley_answering') {
+      if (state.verdict === 'halley_answering' && !state.left) {
         sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/#.*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
       } else if (!state.left) {
         sheet.append(h('button', { type: 'button', style: `${S.big};min-height:64px;font-size:19px;`, 'data-testid': 'help-lite-leave', onclick: () => void leave() }, 'Leave it with Halley'));
@@ -150,8 +181,6 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       }
       clear(root);
       root.append(sheet);
-    } finally {
-      rendering = false;
     }
   };
 
@@ -165,7 +194,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       label: HELP_SITUATIONS[situation].title,
       body: {
         code: state.code,
-        moment: 'most_broken',
+        moment: state.verdict === 'preview_stopped' ? 'broken' : 'most_broken',
         source: 'help_page',
         situation,
         evidence,
@@ -176,6 +205,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     });
     state.left = item;
     await render();
+    // Halley itself answers (only the preview stopped): it goes now
+    if (state.verdict === 'preview_stopped' || state.verdict === 'halley_answering') void flushTray().then(() => render());
   };
 
   const setDoing = async (d: string) => {
@@ -197,6 +228,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     });
     state.verdict = r.verdict;
     state.steps = r.steps;
+    // Halley answers, but this page stands in for a draft's preview: is the preview answering?
+    if (r.verdict === 'halley_answering' && why.where === 'preview' && why.session && !(await previewAnswers(why.session))) state.verdict = 'preview_stopped';
     if (r.verdict === 'halley_answering') {
       cfg = await refreshConfig();
       // Halley is back: what waited goes (each phone after its own random moment)

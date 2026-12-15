@@ -207,6 +207,13 @@ export const PREVIEW_STOPPED_HTML = `<!doctype html>
     <p>You didn't break anything. Everything Halley had already saved is safe.</p>
     <a href="/offline.html#preview" target="_top" data-testid="preview-stopped-help">Get help</a>
   </div>
+  <script>
+    (function () {
+      var m = location.pathname.match(/^\\/(?:p|__halley_p)\\/([^/]+)/);
+      var a = document.querySelector('[data-testid="preview-stopped-help"]');
+      if (m && a) a.setAttribute('href', '/offline.html#preview=' + encodeURIComponent(m[1]));
+    })();
+  </script>
 </body>
 </html>`;
 
@@ -387,13 +394,14 @@ const MINIMAL_HELP_HTML =
  * time), \`5xx\`, \`not_halley\` (an answer without Halley's mark: a router's or NAS's page); \`preview\`
  * when it stands in for a draft's preview tab; and the practice state, when it is a rehearsal.
  */
-async function helpPage(reason, where, practice) {
+async function helpPage(reason, where, practice, sid) {
   const cached = await caches.match(OFFLINE_URL);
   const html = cached ? await cached.text() : MINIMAL_HELP_HTML;
   const meta =
     '<meta name="halley-reason" content="' + reason + '">' +
     '<meta name="halley-where" content="' + where + '">' +
-    (practice ? '<meta name="halley-practice" content="' + String(practice).replace(/[^a-z0-9_]/g, '') + '">' : '');
+    (practice ? '<meta name="halley-practice" content="' + String(practice).replace(/[^a-z0-9_]/g, '') + '">' : '') +
+    (sid ? '<meta name="halley-session" content="' + encodeURIComponent(sid) + '">' : '');
   return new Response(html.replace('<head>', '<head>' + meta), {
     status: 200,
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Halley-Help': reason },
@@ -406,7 +414,7 @@ async function helpPage(reason, where, practice) {
  * at all: the help page instead. Redirects and Halley's own answers pass through untouched (the
  * preview's own pages, its starting and stopped pages, included).
  */
-function navigate(event, where) {
+function navigate(event, where, sid) {
   const req = event.request;
   const timeoutMs = where === 'preview' ? PREVIEW_NAV_TIMEOUT_MS : NAV_TIMEOUT_MS;
   let timer = null;
@@ -415,21 +423,21 @@ function navigate(event, where) {
   });
   return Promise.race([fetch(req), timedOut])
     .then((res) => {
-      if (res === 'timeout') return helpPage('hang', where, null);
+      if (res === 'timeout') return helpPage('hang', where, null, sid);
       if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return res;
       const practice = res.headers.get('X-Halley-Practice');
       if (!isHalleyAnswer(res)) {
         const type = res.headers.get('Content-Type') || '';
-        if (res.status >= 500 || type.includes('text/html') || !type) return helpPage(res.status >= 500 ? '5xx' : 'not_halley', where, practice);
+        if (res.status >= 500 || type.includes('text/html') || !type) return helpPage(res.status >= 500 ? '5xx' : 'not_halley', where, practice, sid);
         return res;
       }
-      if (res.status >= 500 && where !== 'preview') return helpPage('5xx', where, practice);
+      if (res.status >= 500 && where !== 'preview') return helpPage('5xx', where, practice, sid);
       return res;
     })
     .catch((err) => {
       console.warn('[halley-sw] a page did not load; showing the help page', err);
       const offline = self.navigator && self.navigator.onLine === false;
-      return helpPage(offline ? 'offline' : 'unreachable', where, null);
+      return helpPage(offline ? 'offline' : 'unreachable', where, null, sid);
     })
     .finally(() => clearTimeout(timer));
 }
@@ -498,7 +506,7 @@ self.addEventListener('fetch', (event) => {
         clientSessions.set(event.resultingClientId, navSid);
       }
       // A dead preview tab shows the same help page (Halley's own preview pages pass through)
-      event.respondWith(navigate(event, 'preview'));
+      event.respondWith(navigate(event, 'preview', navSid));
       return;
     }
     if (isReservedTopLevelPath(url.pathname)) return;

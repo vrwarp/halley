@@ -1,0 +1,410 @@
+/**
+ * Halley Help on broken days, end to end (owner decision 11): every broken state the practice
+ * switch can produce, plus the phone offline and the main bundle failing to load. In each, the person
+ * still gets **a verdict**, **a way to tell someone** (Text … with their code, Call …, Copy report),
+ * and **a saved case that comes out the other side** when the state is cleared (the waiting tray
+ * empties, the case is filed, and an outage folds into one issue).
+ *
+ * One stack, one state at a time (the practice switch is global). The waiting tray's random wait
+ * after an outage is shortened for the test (HALLEY_HELP_TRAY_JITTER_MS), so nothing here waits on
+ * the clock longer than the Service Worker's own 8-second "no answer" limit.
+ */
+import { afterAll, beforeAll, describe, it } from 'vitest';
+import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
+
+type BrowserContext = import('playwright').BrowserContext;
+
+const JOY = { name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' };
+
+async function until(check: () => boolean | Promise<boolean>, what: string, ms = 20_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+describe('Halley Help on broken days: the practice switch, end to end (E2E)', () => {
+  let browser: Browser;
+  let stack: HalleyStack;
+  let adminCtx: BrowserContext;
+  let admin: Page;
+
+  const practice = async (state: string | null) => {
+    const res = state ? await admin.request.put(`${stack.baseUrl}/api/help/practice`, { data: { state, minutes: 5 } }) : await admin.request.delete(`${stack.baseUrl}/api/help/practice`);
+    if (res.status() !== 200) throw new Error(`practice ${state}: ${res.status()}`);
+  };
+  const helpCase = async (code: string) => {
+    const res = await admin.request.get(`${stack.baseUrl}/api/help/cases/${code}`);
+    return res.status() === 200 ? (((await res.json()) as { case: Record<string, unknown> }).case as Record<string, unknown> & { source: string; situation: string; queued: unknown; issueId?: string }) : null;
+  };
+  const sync = async () => {
+    const res = await admin.request.post(`${stack.baseUrl}/api/help/sync`);
+    if (res.status() !== 200) throw new Error(`sync: ${res.status()}`);
+  };
+
+  /** A person's device that has used Halley before: signed in, the Service Worker in charge, Help's files and contacts kept. */
+  async function device(email: string, opts: { mobile?: boolean } = {}): Promise<{ ctx: BrowserContext; page: Page }> {
+    const ctx = await browser.newContext({ viewport: opts.mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 }, baseURL: stack.baseUrl, ...(opts.mobile ? { isMobile: true, hasTouch: true } : {}) });
+    // The "is the internet up?" probe outside Halley answers (the test machine has no internet)
+    await ctx.route('https://www.gstatic.com/**', (r) => r.fulfill({ status: 204, body: '' }));
+    const page = await ctx.newPage();
+    if (process.env.HALLEY_E2E_DEBUG) {
+      ctx.on('console', (m) => console.log(`[${email}] ${m.type()}: ${m.text()}`));
+      ctx.on('request', (r) => console.log(`[${email}] -> ${r.method()} ${r.url()}`));
+      ctx.on('response', (r) => console.log(`[${email}] <- ${r.status()} ${r.url()}`));
+    }
+    await signIn(page, stack.baseUrl, email);
+    await until(
+      () =>
+        page.evaluate(async () => {
+          if (!navigator.serviceWorker.controller) return false;
+          const name = (await caches.keys()).find((k) => k.startsWith('halley-help-'));
+          if (!name) return false;
+          const help = await caches.open(name);
+          return Boolean((await help.match('/help-lite/help.js')) && (await help.match('/offline.html'))) && Boolean(localStorage.getItem('halley.help.config')?.includes('Joy')) && Boolean(localStorage.getItem('halley.help.identity'));
+        }),
+      'the Service Worker and Help’s own files',
+    );
+    return { ctx, page };
+  }
+
+  /** The layer-2 help page: the verdict, then the ways to tell someone, all with the code. */
+  async function helpPageSays(page: Page, verdict: string | RegExp): Promise<string> {
+    const v = page.getByTestId('help-lite-verdict');
+    await until(async () => {
+      const t = (await v.textContent().catch(() => '')) ?? '';
+      return typeof verdict === 'string' ? t === verdict : verdict.test(t);
+    }, `the verdict ${String(verdict)}`, 25_000);
+    const code = (await page.getByTestId('help-lite-code').textContent())!;
+    const text = await page.getByTestId('help-lite-text').getAttribute('href');
+    if (!text?.startsWith('sms:01234567890?&body=') || !decodeURIComponent(text).includes(code)) throw new Error(`no Text Joy with the code: ${text}`);
+    if ((await page.getByTestId('help-lite-call').getAttribute('href')) !== 'tel:01234567890') throw new Error('no Call Joy');
+    if (!(await page.getByTestId('help-lite-copy').isVisible())) throw new Error('no Copy report');
+    if (!(await page.getByTestId('help-lite-contacts').textContent())?.includes('Mon to Fri, 9 to 1')) throw new Error('no contact hours');
+    return code;
+  }
+
+  async function leaveIt(page: Page): Promise<void> {
+    await page.getByTestId('help-lite-leave').click();
+    await page.getByTestId('help-lite-left').waitFor();
+    await until(async () => (await page.getByTestId('help-lite-tray').getAttribute('data-waiting').catch(() => null)) === '1', 'the waiting tray to hold it');
+  }
+
+  /** A case arrives at Halley from this device: from the page, or from the Service Worker's Background Sync. */
+  const filedFrom = (ctx: BrowserContext, status = 201) =>
+    ctx.waitForEvent('response', { predicate: (r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST' && r.status() === status, timeout: 20_000 });
+
+  /** Halley is back: "Check again" → it answers → the tray goes (after this phone's random moment) and empties. */
+  async function backAndSent(page: Page, code: string): Promise<void> {
+    const sent = filedFrom(page.context());
+    await page.getByTestId('help-lite-try-again').click();
+    await sent;
+    await until(async () => (await page.getByTestId('help-lite-tray').count()) === 0, 'the waiting tray to empty');
+    await until(async () => Boolean(await helpCase(code)), `case ${code} to be filed`);
+  }
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
+    stack = await startStack('help-broken', { env: { HALLEY_HELP_TRAY_JITTER_MS: '300', HALLEY_HELP_TICK_MS: '600000' } });
+    adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
+    admin = await adminCtx.newPage();
+    await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
+    // The contacts are an admin setting (decision 8): nothing is built in
+    const put = await admin.request.put(`${stack.baseUrl}/api/help/settings`, { data: { helpDailyCapUsd: 0.5, developerName: null, contacts: [JOY] } });
+    if (put.status() !== 200) throw new Error(`settings: ${put.status()}`);
+  });
+
+  afterAll(async () => {
+    await practice(null).catch((err) => console.warn('[e2e] practice off failed', err));
+    await adminCtx?.close();
+    await browser?.close();
+    await stack?.close();
+  });
+
+  it('server 502 (a NAS error page): two people leave it with Halley; when it is back, one outage issue and one message each', async ({ expect }) => {
+    const ruth = await device('ruth502@thecrossing.website');
+    const tom = await device('tom502@thecrossing.website', { mobile: true });
+    try {
+      await practice('server_502');
+      // The NAS answers 502 without Halley's mark: "answered, but wrong" counts as down
+      await ruth.page.reload();
+      const ruthCode = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
+      expect(await ruth.page.getByTestId('help-lite-practice').textContent()).toContain('This is a rehearsal.');
+      expect(await ruth.page.getByTestId('help-lite-reassure').textContent()).toBe("You didn't break anything.");
+      expect(await ruth.page.locator('[data-testid="help-lite-checks"] [data-link]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-link')}:${e.getAttribute('data-state')}`))).toEqual(['phone:ok', 'address:ok', 'halley:down']);
+      await leaveIt(ruth.page);
+      expect(await ruth.page.getByTestId('help-lite-status').textContent()).toContain('Saved on this phone. Joy and the developer will know as soon as this is sent.');
+
+      // A dead preview tab: the same help page
+      const tab = await tom.ctx.newPage();
+      await tab.goto(`${stack.baseUrl}/p/sess-none/`);
+      await tab.getByText("Your internet is fine. Halley's server isn't answering. That isn't your fault.").waitFor({ timeout: 25_000 });
+      await tab.close();
+
+      await tom.page.reload();
+      const tomCode = await helpPageSays(tom.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
+      await leaveIt(tom.page);
+      expect(await helpCase(ruthCode)).toBeNull();
+
+      // Cleared: each phone sends after its own random moment; the server folds them into one outage
+      await practice(null);
+      await backAndSent(ruth.page, ruthCode);
+      await backAndSent(tom.page, tomCode);
+      expect(await ruth.page.getByTestId('help-lite-verdict').textContent()).toBe('Halley is answering again.');
+      await sync();
+      const gh = stack.fakeGitHub.help;
+      await until(() => [...gh.issues.values()].some((i) => i.body.includes('### Outage')), 'the outage issue');
+      const outageIssues = [...gh.issues.values()].filter((i) => i.body.includes('### Outage'));
+      expect(outageIssues).toHaveLength(1);
+      expect(outageIssues[0]!.body).toContain('**Server snapshot taken after recovery**');
+      const ruthCase = await helpCase(ruthCode);
+      const tomCase = await helpCase(tomCode);
+      expect(ruthCase).toMatchObject({ source: 'help_page', situation: 'server_unreachable' });
+      expect((ruthCase!.outage as { id: string }).id).toBe((tomCase!.outage as { id: string }).id);
+      const outages = ((await (await admin.request.get(`${stack.baseUrl}/api/help/outages`)).json()) as { outages: Array<{ cases: number; people: number; message: string; toldAt: string | null }> }).outages;
+      expect(outages[0]).toMatchObject({ cases: 2, people: 2 });
+      expect(outages[0]!.message).toMatch(/^Halley was down from \d{1,2}:\d{2} to \d{1,2}:\d{2}\. It's fixed\. Your report helped\.$/);
+      expect(outages[0]!.toldAt).not.toBeNull();
+      for (const c of [ruthCase!, tomCase!]) {
+        const thread = (((await helpCase(c.code as string))!.thread as Array<{ body: string }>) ?? []).map((m) => m.body);
+        expect(thread).toContain(outages[0]!.message);
+      }
+      // Joy's board has the same words, drafted for her
+      await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
+      expect(await admin.getByTestId('help-outage-message').first().textContent()).toBe(outages[0]!.message);
+    } finally {
+      await practice(null);
+      await ruth.ctx.close();
+      await tom.ctx.close();
+    }
+  });
+
+  it('server hangs 60 seconds: the page stops waiting, says so, keeps the report, and sends it when Halley answers', async ({ expect }) => {
+    const ruth = await device('ruthhang@thecrossing.website');
+    try {
+      await practice('server_hang');
+      await ruth.page.reload({ waitUntil: 'commit' });
+      const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
+      expect(await ruth.page.locator('[data-link="halley"]').getAttribute('data-state')).toBe('slow');
+      await leaveIt(ruth.page);
+      await practice(null);
+      await backAndSent(ruth.page, code);
+      const c = await helpCase(code);
+      expect(c).toMatchObject({ moment: 'most_broken', queued: expect.objectContaining({ verdict: 'halley_not_answering' }) });
+    } finally {
+      await practice(null);
+      await ruth.ctx.close();
+    }
+  });
+
+  it('the phone is offline: "your phone isn’t connected", the help page and bundle from the phone’s own copy, sent when it is back', async ({ expect }) => {
+    const ruth = await device('ruthoffline@thecrossing.website', { mobile: true });
+    try {
+      await ruth.ctx.setOffline(true);
+      await ruth.page.reload();
+      const code = await helpPageSays(ruth.page, "Your phone isn't connected to the internet. Halley is probably fine.");
+      expect(await ruth.page.locator('[data-link="phone"]').getAttribute('data-state')).toBe('down');
+      await leaveIt(ruth.page);
+      // No Background Sync in this browser test: honest about when it goes
+      expect(await ruth.page.getByTestId('help-lite-tray-when').textContent()).toMatch(/send this/);
+      const sent = filedFrom(ruth.ctx);
+      await ruth.ctx.setOffline(false);
+      await sent;
+      await until(async () => (await ruth.page.getByTestId('help-lite-tray').count()) === 0, 'the tray to empty');
+      const c = await helpCase(code);
+      expect(c).toMatchObject({ source: 'help_page', queued: expect.objectContaining({ verdict: 'phone_offline' }) });
+      // A phone that was offline is not an outage
+      expect(c!.outage).toBeNull();
+    } finally {
+      await ruth.ctx.close();
+    }
+  });
+
+  it('the main bundle fails to load: Help’s own bundle opens with the error card, a way to tell someone, and files the case', async ({ expect }) => {
+    // Without the Service Worker here, so the app's own script really fails at the network
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl, serviceWorkers: 'block' });
+    try {
+      const page = await ctx.newPage();
+      await signIn(page, stack.baseUrl, 'ruthbundle@thecrossing.website');
+      await page.evaluate((joy) => localStorage.setItem('halley.help.config', JSON.stringify({ v: 1, at: '', contacts: [joy], developerName: 'the developer', repo: 'vrwarp/halley', publicUrl: '', jitterMs: 300, practice: null })), JOY);
+      await ctx.route(/\/assets\/index-[^/]+\.js$/, (r) => r.abort());
+      await page.reload();
+      const card = page.getByTestId('help-lite-error-card');
+      await card.waitFor({ timeout: 25_000 });
+      expect(await page.getByTestId('help-lite-verdict').textContent()).toBe("That didn't work.");
+      expect(await card.textContent()).toContain("Halley didn't open on this phone.");
+      const code = (await page.getByTestId('help-lite-code').textContent())!;
+      expect(decodeURIComponent((await page.getByTestId('help-lite-text').getAttribute('href'))!)).toContain(code);
+      const filed = page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 201);
+      await page.getByTestId('help-lite-get-help').click();
+      await page.getByTestId('help-lite-card').waitFor();
+      await page.getByTestId('help-lite-send-now').click();
+      await filed;
+      await page.getByTestId('help-lite-delivery').waitFor();
+      expect(await page.getByTestId('help-lite-delivery').textContent()).toBe('Sent to the developer.');
+      expect(await helpCase(code)).toMatchObject({ source: 'error_card', situation: 'app_crashed', sentByPerson: true });
+      // Cleared: the app loads again
+      await ctx.unroute(/\/assets\/index-[^/]+\.js$/);
+      await page.reload();
+      await page.getByTestId('help-button').waitFor();
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  it('the AI is overloaded (529): Help runs in simple mode on its scripted cards, files the case, and it goes to the developer when cleared', async ({ expect }) => {
+    const ruth = await device('ruthai@thecrossing.website');
+    try {
+      await practice('ai_529');
+      await ruth.page.reload({ waitUntil: 'networkidle' });
+      expect(await ruth.page.getByTestId('help-practice-banner').textContent()).toContain('The AI is overloaded (529)');
+      await ruth.page.getByTestId('help-button').click();
+      const status = ruth.page.getByTestId('help-status-line');
+      await status.waitFor({ timeout: 20_000 });
+      expect(await status.textContent()).toBe('Simple mode: the assistant is resting. I can still help and send this.');
+      expect(await ruth.page.getByTestId('help-answer-ask_person').textContent()).toBe('Ask Joy now');
+      const filed = ruth.page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 201);
+      await ruth.page.getByTestId('help-answer-publish').click();
+      await filed;
+      await ruth.page.getByTestId('help-answer-stopped').click();
+      const code = (await ruth.page.getByTestId('help-sheet-code').textContent())!;
+      await until(async () => (await helpCase(code))?.brain === 'scripted', 'the case on the scripted brain');
+      expect((await helpCase(code))!.afterRecovery).toBe(true);
+      await practice(null);
+      const told = ruth.page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.status() === 200);
+      await ruth.page.getByTestId('help-skip-send').click();
+      await told;
+      await sync();
+      await until(async () => [...stack.fakeGitHub.help.issues.values()].some((i) => i.body.includes(code)), 'the issue for the AI-down case');
+    } finally {
+      await practice(null);
+      await ruth.ctx.close();
+    }
+  });
+
+  it('email is refused: the lights say so, the case is filed, and it goes on when email is back', async ({ expect }) => {
+    const ruth = await device('ruthmail@thecrossing.website');
+    try {
+      await practice('email_refused');
+      await ruth.page.reload({ waitUntil: 'networkidle' });
+      await ruth.page.getByTestId('help-button').click();
+      const filed = ruth.page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 201);
+      await ruth.page.getByTestId('help-answer-publish').click();
+      await filed;
+      await ruth.page.getByTestId('help-answer-stopped').click();
+      await ruth.page.getByTestId('help-lights-sentence').waitFor({ timeout: 15_000 });
+      await ruth.page.getByText('Show me').click();
+      const chain = ruth.page.getByTestId('help-lights-chain');
+      await chain.waitFor();
+      expect(await chain.locator('[data-lens="email"]').getAttribute('data-state')).toBe('down');
+      expect(await ruth.page.getByTestId('help-answer-ask_person').isVisible()).toBe(true);
+      const code = (await ruth.page.getByTestId('help-sheet-code').textContent())!;
+      await until(async () => Boolean((await helpCase(code))?.lights), 'the lights on the case');
+      expect(JSON.stringify((await helpCase(code))!.lights)).toContain('email_refused');
+      await practice(null);
+      const r = await (await ruth.page.request.get(`${stack.baseUrl}/api/help/lens/email`)).json();
+      expect(r.state).not.toBe('down');
+    } finally {
+      await practice(null);
+      await ruth.ctx.close();
+    }
+  });
+
+  it('GitHub refuses Halley (401): "I’ve told the developer" stays true, the outbox says why it waits, and the issue opens when cleared', async ({ expect }) => {
+    const ruth = await device('ruthgh401@thecrossing.website');
+    try {
+      await practice('github_401');
+      await ruth.page.route('**/api/auth/me', (route) => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
+      await ruth.page.reload();
+      const card = ruth.page.getByTestId('load-error');
+      await card.waitFor();
+      const code = (await ruth.page.getByTestId('help-reference-code').textContent())!;
+      const told = ruth.page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.request().method() === 'POST');
+      await card.getByRole('button', { name: 'Get help' }).click();
+      await ruth.page.getByText("That didn't work. I've told the developer.").waitFor();
+      await told;
+      await ruth.page.unroute('**/api/auth/me');
+      expect(await ruth.page.getByTestId('help-answer-ask_person').isVisible()).toBe(true);
+      await sync();
+      const board = (await (await admin.request.get(`${stack.baseUrl}/api/help/health-board`)).json()) as { outbox: Array<{ caseCode: string | null; reason: string | null }> };
+      expect(board.outbox.find((o) => o.caseCode === code)?.reason).toMatch(/GitHub said 401/);
+      expect([...stack.fakeGitHub.help.issues.values()].some((i) => i.body.includes(code))).toBe(false);
+      await practice(null);
+      // Cleared: "Try now" on the developer's board sends what waited
+      const item = board.outbox.find((o) => o.caseCode === code) as unknown as { id: string };
+      expect((await admin.request.post(`${stack.baseUrl}/api/help/outbox/${item.id}/retry`)).status()).toBe(200);
+      await until(async () => [...stack.fakeGitHub.help.issues.values()].some((i) => i.body.includes(code)) || (await sync().then(() => false)), 'the issue to open');
+    } finally {
+      await practice(null);
+      await ruth.ctx.close();
+    }
+  });
+
+  it('the server’s disk is full: the step waits on the phone (saying so), with a way to tell someone, and is filed when cleared', async ({ expect }) => {
+    const ruth = await device('ruthdisk@thecrossing.website');
+    try {
+      await practice('disk_full');
+      await ruth.page.reload({ waitUntil: 'networkidle' });
+      await ruth.page.getByTestId('help-button').click();
+      const refused = ruth.page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 507);
+      await ruth.page.getByTestId('help-answer-publish').click();
+      await refused;
+      const waiting = ruth.page.getByTestId('help-waiting');
+      await waiting.waitFor();
+      expect(await waiting.textContent()).toContain("Halley's server is out of room just now. This waits on your phone and goes when it can.");
+      const tell = ruth.page.getByTestId('help-tell-someone');
+      await tell.waitFor();
+      const code = (await ruth.page.getByTestId('help-sheet-code').textContent())!;
+      expect(decodeURIComponent((await tell.getByTestId('help-text-contact').getAttribute('href'))!)).toContain(code);
+      expect(await tell.getByTestId('help-waiting-tray').getAttribute('data-waiting')).toBe('1');
+      expect(await helpCase(code)).toBeNull();
+      await practice(null);
+      // Next time Halley opens on this phone, the tray goes (after its random moment)
+      const sent = filedFrom(ruth.ctx);
+      await ruth.page.reload();
+      await sent;
+      await until(async () => Boolean(await helpCase(code)), 'the case to be filed');
+      expect(await ruth.page.evaluate(async () => new Promise<number>((resolve) => {
+        const open = indexedDB.open('halley-help-tray', 1);
+        open.onsuccess = () => {
+          const req = open.result.transaction('items').objectStore('items').count();
+          req.onsuccess = () => resolve(req.result);
+        };
+      }))).toBe(0);
+    } finally {
+      await practice(null);
+      await ruth.ctx.close();
+    }
+  });
+
+  it('the preview stops: Halley’s own page says so with Get help; the help page’s verdict, a way to tell, and the case is filed', async ({ expect }) => {
+    const ruth = await device('ruthpreview@thecrossing.website');
+    try {
+      await ruth.page.fill('input[placeholder*="Easter service times"]', 'Broken day preview');
+      await ruth.page.click('button:has-text("New edit")');
+      await ruth.page.waitForSelector('iframe', { timeout: 60_000 });
+      await ruth.page.frameLocator('iframe').locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 60_000 });
+      // The preview tab: the frame's own address (the site's base included)
+      const previewUrl = new URL((await ruth.page.locator('iframe').getAttribute('src'))!, stack.baseUrl).href;
+      await practice('preview_down');
+      const tab = await ruth.ctx.newPage();
+      await tab.goto(previewUrl);
+      await tab.getByTestId('preview-stopped').waitFor();
+      expect(await tab.getByTestId('preview-stopped').textContent()).toContain("You didn't break anything.");
+      await tab.getByTestId('preview-stopped-help').click();
+      const code = await helpPageSays(tab, "Halley is fine. Your draft's preview stopped. That isn't your fault.");
+      const filed = filedFrom(ruth.ctx);
+      await tab.getByTestId('help-lite-leave').click();
+      await filed;
+      expect(await helpCase(code)).toMatchObject({ source: 'help_page', situation: 'preview_not_loading', moment: 'broken' });
+      await practice(null);
+      await tab.goto(previewUrl);
+      await tab.locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 30_000 });
+    } finally {
+      await practice(null);
+      await ruth.ctx.close();
+    }
+  });
+});
