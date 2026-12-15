@@ -909,7 +909,7 @@ export function PublishModal({
                         ? 'A page check found an issue. Fix it first so editors receive a clean, ready-to-publish proposal.'
                         : isTransientFailure
                           ? 'Your edits are safe — please try publishing again in a moment.'
-                          : 'Something went wrong while publishing your changes.')}
+                          : "That didn't work. Your changes are still in your draft; Get help can look into it with you.")}
                   </p>
                 </div>
               </div>

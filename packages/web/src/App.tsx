@@ -176,6 +176,17 @@ export function App() {
         </button>
         <button
           type="button"
+          data-help-id="load-error-bar.get-help"
+          onClick={() => {
+            const frozen = getRecorder().latestFrozenCase(5 * 60_000);
+            help.open({ source: 'error_card', code: frozen?.code ?? null, frozen, retry: () => refresh({ manual: true }) });
+          }}
+          className="shrink-0 rounded-md border border-red-300 bg-white px-2 py-0.5 font-semibold text-red-800 hover:bg-red-100"
+        >
+          Get help
+        </button>
+        <button
+          type="button"
           aria-label="Dismiss"
           onClick={() => setLoadError(null)}
           className="shrink-0 px-1 text-red-700 hover:text-red-950"
