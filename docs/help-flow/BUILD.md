@@ -876,3 +876,176 @@ verdict, Text / Call with the code, Copy report, the contacts' hours, and the ca
   say so too.
 - The digest (`HLPD1 …`) is the only thing that leaves the church by hand; don't add replay data to
   it.
+
+## Slice 6: replay
+
+Replay (R10; concept §5 and its review additions, plus the replay parts of §4, §6 and §9). Owner
+decisions 4 (Halley never reproduces problems itself; the issue carries the reproduction), 5 (step
+strip, then medium fidelity B rebuilt from state, then A; the full replay stays in Halley; the issue
+gets the masked step strip and an admin-only link; unmasked viewing by the person, Joy and admins),
+10 (retention as admin settings) and 12 (the agent drafts, the developer approves) hold throughout.
+
+### Shared (`help-events.ts`, `help-replay.ts`, additions to `help-feedback.ts`, `help-api.ts`)
+
+- **One schema, two new kinds.** `state` (replay B: `screen`, `route`, `panel`, `draft {status,
+  preview, changes, publish, busy, mode}`, `help {card, rhythm}`, `controls [{label, disabled}]`,
+  `notices`, `turns` (a count), `scrollPct`, `vw`, `vh`) and `dom` (replay A: `cause`, `vw`, `vh`,
+  `scrollY`, `nodes [HelpDomNodeSchema {p, tag, x, y, w, h, label, role, text (a length), ti, input,
+  img, frame: preview|other, disabled, bg}]`, `truncated`). Top-level fields are ids, codes, fixed
+  labels, numbers; words only in `inside`, which gains `title`, `turns [{who, text}]` and `texts`.
+  `HELP_MEDIUM_EVENT_KINDS`, `isMediumEvent()`; recorder reasons `medium_shed_a`, `medium_shed_b`;
+  `HelpRecorderStatus.medium {a, b: on|shed}` (optional). Route words `replay`, `repro`.
+- **The replay builder** (`help-replay.ts`, used on the device and the server): `buildHelpReplay({code,
+  events, server?, queuedOffsetMs?, layers?, notes?, masked?, maxSteps?})` → `HelpReplay` (`clock
+  {offsetMs, source: requests|queued|none, samples}` = the median of the requests' measured
+  `clockOffsetMs`, else the waiting tray's; `steps [{i, at (Halley's clock), t, kind, line (plain),
+  masked (strip line), failed, requestId, label, state, frame, server[]}]`, `failure`, `states`,
+  `frames`, `server [{at, component, level, code, requestId, runId, status, ms, text, step}]` joined
+  by request id, echoed id, run id and the live message's `msgId`, `layers {strip, b, a, server:
+  {state: present|none|shed|evicted, count, why}}`, `notes`). `maskReplay()`, `stepStripLine(ex,
+  check)` (the masked line; the control plane's `stepStrip` now runs it through the gate),
+  `stepPlainLine(ev)`, `labelWords(label)`, `storyboard(r, max)` (screens, taps, intents and the
+  failure; keeps the failure when trimming; `ringFor(frame, label)`), `PREVIEW_NOT_RECORDED_NOTE`.
+  API schemas: `HelpReplaySchema`, `HelpReplayUploadRequestSchema` / `…ResponseSchema` (`kept {a,
+  b}`, `shed: none|a|ab`, `why`), `HelpReproResponseSchema`.
+- `HelpReplayCheckSchema` (`state: passes|fails`, `at`, `commit`, `by`), `HelpIssue.replayCheck`,
+  `replayCheckLine(check, code)` ("Replay now passes ✓", "Replay still fails", "Replay not rerun
+  since the fix. Run `pnpm repro --case <code> --report`."). `HelpRetention.replayCaseMb` (4).
+  `HelpHealthBoard.replayShedding` (`none|a|ab`).
+
+### Control plane
+
+- Migration **22**: `help_cases.replay_json` (`ReplayKept`: per layer `count`, `bytes`, `state`,
+  `why`), `help_issues.replay_check_json`.
+- **Kept apart** (`help/replay.ts`, `help.replays`): `takeMediumOut(body)` splits `state`/`dom` out of
+  every intake step (frozen case, snapshot, later events) before the intake file is written, so the
+  intake stays the small core case; `accept(row, events)` keeps them as `replay-b.jsonl` /
+  `replay-a.jsonl` in the case folder (`CaseFiles.appendReplay|readReplay|writeReplay`),
+  deduplicated, and sets `help:replay-attached` on the case's issue when the first medium layer
+  arrives after it opened (`HelpIssues.replayAttached`, an `update_issue` through the outbox).
+- **Shedding** (`shedding()`): a full disk (or the practice switch's `disk_full`) sheds both medium
+  layers; Help's cap 90 % used sheds A, 97 % both; more than `HALLEY_HELP_REPLAY_LOAD` (8) replays in
+  10 s (the reconnect storm) sheds A. One case keeps at most `replayCaseMb`: the oldest A frames go
+  first, then the oldest B states. An `ENOSPC` while writing sheds both. The step strip (intake) and
+  the server's lines are never touched; each shed layer says why in plain words (`SHED_WORDS`).
+- **Retention** (`HelpService.retention`): replay files past `replayDays` go; then the cap evicts A
+  (oldest first), then B, then closed cases' attachments; each eviction marks the layer `evicted`
+  with why ("Removed after 90 days (Help's retention setting).", "Removed to stay within Help's
+  storage limit.").
+- **Watching** (`routes/help-replay.ts`): `POST /cases/:code/replay` (the people who may enrich: the
+  person, a signed-out case by its code, editors, admins); `GET /cases/:id/replay[?masked=1]` for
+  the person themself, Joy (editors) and admins, with words (masked on request); anyone else 404.
+  `help.replays.build(caseFile, {masked})` adds the server's evidence lines (their `msg` inside),
+  the waiting tray's offset, the layers' states, "the log was partial", `deviceStorageLine`, and the
+  device's own shedding.
+- **On GitHub** (`brief.ts`): the masked step strip (shared `stepStripLine` + the gate), a **Replay**
+  section with counts and the admin path `/?view=help&case=<code>#replay` (a path, because the
+  church's own address is a gate needle), `help:replay-attached` from `caseFlags` (`CaseFile.replay`),
+  and the bundle's `replay {strip, rebuilt, masked, inHalley}`. Medium events never go in the bundle.
+  **Reproduction** (`reproductionOf`): `open` (route templates), `tap` (fixed labels), `type`
+  (`<typed text n>` for actions that type), `intent`, `request` (method, route, outcome, status), up
+  to the failing request, plus `failing`; the whole is sealed by the gate and held back (with why) if
+  refused. "What leaves" says "(a replay with every word left out)" and "the full replay" stays.
+- **"Replay now passes ✓"** (`issues.ts`): `/replay passes [commit]` / `/replay fails` comments
+  (`parseReplayCheck`) → `recordReplayCheck` (the issue's `replay_check_json`, a gated
+  `**Replay now passes ✓**` comment, a note on each case). The drafted "fixed" message comment carries
+  `replayCheckLine`. Approval is not blocked by it (see open points).
+- `GET /cases/:id/repro` (admins): the gated bundle and the command.
+- Tests: `control-plane/test/help-replay.test.ts` (14: split at intake, upload and dedupe, who may
+  watch, one clock and the join, masked, the issue's strip/link/label and nothing seeded, the label
+  arriving later, the replay check, full disk, cap and load, per-case trim, retention by age and cap,
+  the repro script from the gated bundle, tampered bundles, the CLI, verdicts).
+
+### `repro/` (`pnpm repro --case <code>`)
+
+- `repro/lib.mjs` (pure): `parseArgs`, `extractBundle(issueBody)`, `issueIsCase`, `readBundle(bundle,
+  code)` (only steps of Halley's own shapes; anything else is dropped with a note, never run),
+  `routeToPath`, `routeMatcher`, `verdict(failing, seen)` (`reproduced` exit 1, `passes` "Replay now
+  passes ✓" exit 0, `not_reached` exit 2, `no_failure`), `reportComment`, `generateScript(code, read)`
+  (a standalone ES module exporting `CODE`, `STEPS`, `FAILING`, `reproduce({chromium, base, email,
+  session, executablePath})`; runnable as `node repro/out/case-<code>.mjs [base]`).
+- `repro/repro.mjs`: finds the bundle (`--bundle`, `repro/cases/case-<code>.json`, or the GitHub
+  issue carrying `<!-- halley-help case=<code> ` via `GITHUB_TOKEN`, `--repo`/`HALLEY_HELP_REPO`,
+  `--github-api`/`GITHUB_API_URL`, `--issue`), writes `repro/out/case-<code>.mjs` (`--out`), runs it
+  with Playwright from the control plane's dependencies (`--base`/`HALLEY_REPRO_BASE`, `--email` for
+  dev login, `--session` for `:x`, Chromium from `HALLEY_REPRO_CHROMIUM` or
+  `HALLEY_E2E_CHROMIUM_PATH`), and with `--report` comments `/replay passes|fails <commit>`.
+  `repro/out/` and `repro/cases/` are git-ignored. The fake help GitHub lists issues with bodies.
+
+### Web
+
+- **Recorder** (`recorder.ts`): the medium layers stay within `mediumShare` (40 %) of the device's
+  bytes (oldest A frames trimmed before B states, never core events); `shedMedium('a'|'b')` for the
+  rest of the page load when its overhead passes 60 % / 85 % of the budget, the kept bytes 85 % /
+  95 %, the heap 75 % / 85 %, or (A only) storage is memory-only, before the recorder itself would
+  turn off; `mediumAllowed`, `noteWork(ms)` (capture's cost counts), `status().medium`. A frozen case
+  keeps its core events (512 KB) first and medium events within `maxCaseMediumBytes` (384 KB).
+- **Capture** (`replay/capture.ts`, installed by `installHelpRecorder`): `setReplayState(part)` (the
+  editor reports its draft, title and last six chat turns; the sheet its card id, rhythm and line),
+  `captureReplayFrame`. B on screen changes, taps, failures, state reports and settled mutations; A
+  likewise, at most one a second (failures excepted), skipped when unchanged; inputs never with their
+  value, images grey, iframes as `frame` (the preview: `/p/` or "preview" in its title), 800 nodes at
+  most, colours for big pieces and controls (≤ 150 computed styles).
+- **The core case first**: `deviceEvidence` leaves medium events out; `mediumEvidence(recorder,
+  frozen, budget)` (B first, up to half; then the newest A frames) goes with `sendReplay(code,
+  frozen)` after filing and again when Help closes (`replay/send.ts`, `helpApi.uploadReplay`).
+- **Views** (`replay/ReplayView.tsx`): `ReplayView` (layers line with the clock offset, notes and
+  why, the scrubber with ‹ ›, the storyboard, *What they saw (rebuilt from Halley's state)*
+  (`StateView`), *The Halley page (masked recording)* (`FrameView`, masked until **Show words**;
+  the preview a labelled hatched box), the step list, *Halley's server at this moment* with joined
+  lines bold), `Storyboard` (red ring, **It went wrong here**, a big arrow for the person),
+  `ReplaySection` on every case page (**What happened (replay)**, **Watch it**; opens at `#replay` or
+  after "See the full replay"). `replay/OwnReplay.tsx`: **Want to see what happened?** on every
+  `found` card, built on the device from its own notes; **See the full replay** when filed
+  (`HelpNavigator.openCase`). Developer panel: `replayCheckLine` above **Approve and send** and the
+  repro command; board: **One replay: MB at most** and the shedding line.
+- Tests: `recorder.test.ts` (+3), `replay/capture.dom.test.ts` (4), `replay/ReplayView.dom.test.tsx`
+  (5), `case-payload.test.ts` (1); shared `help-replay.test.ts` (8).
+
+### End to end
+
+`tests/help-replay.e2e.test.ts` (1 journey, ~15 s): a person with a planted name types planted words
+into Help, then Halley's own call answers 502 → the error card → Get help → the person's own short
+replay (storyboard, arrow) → the issue in the fake GitHub with the masked step strip, the admin path,
+`help:replay-attached` and nothing planted → the admin's replay (both medium layers present; masked
+until **Show words**, then the planted words in a frame) → the person sees her own, a volunteer gets
+404 → the fix merges and is live, the drafted message carries the repro instruction → `node
+repro/repro.mjs --case …` finds the bundle on the fake issue, writes a script with nothing planted,
+runs it against the stack ("Replay now passes ✓", exit 0) and reports `/replay passes` → the
+developer's case page shows "Replay now passes ✓" above **Approve and send** → approved.
+
+### Readings and open points
+
+- **B "re-renders the real components with placeholder text"**: B is rebuilt from Halley's own
+  recorded state into a schematic Halley screen (`StateView`: the screen, the draft's chips, the
+  greyed-out controls by their labels, notices, the Help card, the chat turns) rather than mounting
+  the editor's real components (which need a live draft, a runner and a preview). Words show for the
+  people allowed to watch; masked, they are grey blocks.
+- **A is keyframes, not a mutation stream**: a masked frame at each moment that matters and when the
+  page settles, rather than rrweb-style incremental mutations. It keeps the device within its budget
+  and is simple to mask by construction; it can miss something that appeared and vanished within a
+  second.
+- "Text masked by default": A starts masked for everyone, with **Show words** for the people allowed
+  to watch; B shows words to them by default (it holds only titles, chat turns and Help's lines).
+- **The admin link** is a path (`/?view=help&case=<code>#replay`), not a full address: the church's
+  own address is one of the export gate's needles, so a full link would hold the issue back. Owner
+  question below.
+- **"Replay now passes ✓" does not block approval**: it shows above **Approve and send** and on the
+  drafted comment. Owner question below. Decision 4 holds: Halley never runs the reproduction; the
+  developer's `pnpm repro --report` (or a hand-written `/replay passes`) is the signal.
+- The reproduction stops at the failing request (what came after doesn't reproduce it); taps whose
+  control isn't on screen are skipped with a note; draft screens need `--session`; the site preview's
+  own pages (`/p/:x/*`) are never opened.
+- Replays filed from the waiting tray or the help bundle (broken days) carry the step strip only; the
+  medium layers follow when the case is filed from the app. The help bundle does not render replays.
+- Help-lite now bundles the capture module through `instrument.ts` (a few KB, no React).
+- Owner questions: (1) should the issue's admin link be a full address (that needs the gate to allow
+  Halley's own public address)? (2) should **Approve and send** wait for "Replay now passes ✓"
+  (with a way round when the problem can't be replayed locally)?
+
+## Slice 6 handover
+
+- Every fidelity reads the one event log: add a new kind to `help-events.ts`, then its plain and
+  masked line in `help-replay.ts`.
+- `HelpReplays.shedding()` is the place to add other load signals; `SHED_WORDS` the wording.
+- The reproduction's step shapes are mirrored in `repro/lib.mjs` (`cleanStep`); change both together.
