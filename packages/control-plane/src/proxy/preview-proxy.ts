@@ -622,6 +622,8 @@ export function isAllowedWsOrigin(req: http.IncomingMessage, publicUrl?: string)
   }
 }
 
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
 /** A decoder for an upstream `Content-Encoding`, or null for one this proxy cannot decode. */
 function decoderFor(encoding: string): Transform | null {
   switch (encoding) {
@@ -647,11 +649,14 @@ function decoderFor(encoding: string): Transform | null {
 function previewResponseBody(
   upstream: http.IncomingMessage,
   opts: { method: string; rebase: PreviewRebase | null; sessionId: string },
-): { stream: Readable; keptEncoding: boolean } {
+): { stream: Readable | null; keptEncoding: boolean } {
   const status = upstream.statusCode ?? 200;
-  if (opts.method === 'HEAD' || status === 204 || status === 304) {
-    return { stream: upstream, keptEncoding: false };
+  if (NULL_BODY_STATUSES.has(status)) {
+    // A Response with one of these statuses must have no body (a 304 revalidating a cached image)
+    upstream.resume();
+    return { stream: null, keptEncoding: false };
   }
+  if (opts.method === 'HEAD') return { stream: upstream, keptEncoding: false };
   const encoding = String(upstream.headers['content-encoding'] ?? '').trim().toLowerCase();
   const stages: Transform[] = [];
   if (encoding && encoding !== 'identity') {
@@ -919,7 +924,7 @@ export function createPreviewProxy(
         }
       }
 
-      return new Response(Readable.toWeb(body.stream) as ReadableStream, {
+      return new Response(body.stream ? (Readable.toWeb(body.stream) as ReadableStream) : null, {
         status: upstream.statusCode ?? 200,
         headers: resHeaders,
       });

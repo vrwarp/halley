@@ -54,6 +54,10 @@ describe('preview proxy: root-relative addresses', () => {
         res.setHeader('Content-Type', 'image/png');
         res.setHeader('Content-Encoding', 'gzip');
         res.end(zlib.gzipSync(PNG));
+      } else if (sub === '/cached.png') {
+        res.statusCode = 304;
+        res.setHeader('ETag', '"abc"');
+        res.end();
       } else if (sub === '/old') {
         res.statusCode = 301;
         res.setHeader('Location', '/new/');
@@ -171,6 +175,14 @@ describe('preview proxy: root-relative addresses', () => {
     expect(moved.headers.get('location')).toBe(`${base}/new/`);
     const away = await cp.app.request(`${base}/away`);
     expect(away.headers.get('location')).toBe('https://example.org/');
+  });
+
+  it('passes a 304 on without a body', async () => {
+    const { cp, base } = await setup();
+    const res = await cp.app.request(`${base}/cached.png`, { headers: { 'If-None-Match': '"abc"' } });
+    expect(res.status).toBe(304);
+    expect(res.headers.get('etag')).toBe('"abc"');
+    expect(res.body).toBeNull();
   });
 
   it('never rewrites JavaScript', async () => {
