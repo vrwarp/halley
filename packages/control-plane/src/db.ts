@@ -806,7 +806,7 @@ const MIGRATIONS: Migration[] = [
       d.db.exec(IMPROVEMENTS_SCHEMA_SQL);
     },
   },
-  // ---- draft moves (a feature since removed): its own step, nothing else ----
+  // ---- draft moves (removed; migration 17 drops the table): its own step, nothing else ----
   {
     version: 15,
     name: 'draft handoff notes',
@@ -836,6 +836,66 @@ const MIGRATIONS: Migration[] = [
       if (!d.tableColumns('improvement_changes').has('verified_sha')) {
         d.db.exec('ALTER TABLE improvement_changes ADD COLUMN verified_sha TEXT');
       }
+    },
+  },
+  // ---- the AI developer, the improved version and draft moves were removed: only reports stay ----
+  {
+    version: 17,
+    name: 'remove the AI developer, the improved version and draft moves (reports stay)',
+    up: (d) => {
+      // Tables only those features used. The report tables, their messages, followers, uploads
+      // and the activity log (improvement_audit) stay.
+      d.db.exec(`
+        DROP TABLE IF EXISTS improvement_changes;
+        DROP TABLE IF EXISTS improvement_builds;
+        DROP TABLE IF EXISTS improvement_jobs;
+        DROP TABLE IF EXISTS improvement_spend;
+        DROP TABLE IF EXISTS improvement_invitations;
+        DROP TABLE IF EXISTS improvement_user_state;
+        DROP TABLE IF EXISTS improvement_answer_tokens;
+        DROP TABLE IF EXISTS transcript_captures;
+        DROP TABLE IF EXISTS draft_handoffs;
+      `);
+      const dropColumns = (table: string, columns: string[]) => {
+        const have = d.tableColumns(table);
+        for (const column of columns) {
+          if (have.has(column)) d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+        }
+      };
+      dropColumns('editor_sessions', ['side']);
+      dropColumns('users', ['side']);
+      if (d.tableColumns('improvement_reports').size > 0) {
+        // A report is open (`filed`) or `closed`. What the developer had finished is closed; the
+        // rest, including what waited for the maintainer, stays open for the editors to read.
+        d.db.exec(`
+          UPDATE improvement_reports SET status = 'closed' WHERE status IN ('released', 'withdrawn');
+          UPDATE improvement_reports SET status = 'filed' WHERE status NOT IN ('filed', 'closed');
+        `);
+        dropColumns('improvement_reports', [
+          'triage_outcome',
+          'duplicate_of',
+          'spend_usd',
+          'question_stage',
+          'question_audience',
+          'question_asked_at',
+          'best_guess',
+          'progress_text',
+          'feedback',
+          'hold_note_day',
+        ]);
+      }
+      if (d.tableColumns('improvement_messages').size > 0) {
+        // Questions put to the editors only (a choice between two requests) were the developer's;
+        // every other message stays, and questions and answers become ordinary messages.
+        if (d.tableColumns('improvement_messages').has('audience')) {
+          d.db.exec("DELETE FROM improvement_messages WHERE audience = 'editors'");
+        }
+        d.db.exec("UPDATE improvement_messages SET kind = 'message' WHERE kind IN ('question', 'answer')");
+        dropColumns('improvement_messages', ['audience']);
+      }
+      // The developer's settings (pause, daily cap, working hours, models, the admin's switch) and
+      // the module's markers; the clean-up marker is written again at its next run.
+      d.db.exec("DELETE FROM settings WHERE key LIKE 'improvements.%'");
     },
   },
 ];
