@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: 771d29d
+reviewed: 2811ca5
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
@@ -15,6 +15,7 @@ sources:
   - packages/web/src/components/EditorStatusOverlays.tsx
   - packages/web/src/components/WorkspaceLoadingScreen.tsx
   - packages/web/src/hooks/useComposer.ts
+  - packages/control-plane/src/proxy/preview-proxy.ts
   - packages/workspace-runner/src/routes/uploads.ts
 ---
 
@@ -156,6 +157,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - **Loading workspace…**, then **Opening your draft…** or **Waking up your draft…** with **Usually takes a few seconds.**
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Technical details** is for support.
 - Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
+- Inside the preview itself, **Preview server is starting…** goes away by itself once the preview is ready. **Preview server stopped after an error** (or **Workspace paused after repeated crashes**) means the site's code stopped the preview; your saved edits are safe. Press **Restart preview** (or **Restart workspace**) there, or ask Halley to check the recent change. A preview opened on its own in another browser tab has no restart button and says **Open the draft to restart it.**
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
 - Bottom-left **Reconnecting…** (with **Retry**): a short connection drop that mends itself. **Editor offline** (no **Retry**): the editor for this draft has stopped and will not come back by itself; copy any unsent text, then reload the page or reopen the draft from the dashboard. For both: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
 - Other errors appear in a red banner at the top; dismiss with the X.
