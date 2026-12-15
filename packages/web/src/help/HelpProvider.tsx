@@ -23,6 +23,7 @@ import { installPressGestures, type PressTarget } from './gestures/press.js';
 import { setStruggleWatcher, StruggleWatcher, type StruggleSignal } from './gestures/struggle.js';
 import { getRecorder } from './instance.js';
 import { halfFinishedDraft, markNudged } from './nudge.js';
+import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
 import { flushTray } from './tray.js';
 
@@ -53,6 +54,8 @@ export interface HelpOpenRequest {
   startAt?: string;
   /** A goal resumed from the badge (on any device). */
   goal?: HelpGoalState | null;
+  /** Help opened while a goal is paused: offer "Carry on with: …" and "Something new" first. */
+  offerGoal?: { code: string; state: HelpGoalState } | null;
 }
 
 /** What the sheet can ask of Help outside it: the ghost hand, the goal badge, watching. */
@@ -364,7 +367,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           data-testid="help-button"
           data-help-pulse={pulse ? pulse.kind : undefined}
           aria-label="Help"
-          onClick={() => open(paused ? { source: 'button', code: paused.code, goal: paused.state } : { source: pulse ? 'struggle' : 'button' })}
+          onClick={() => open(paused ? { source: 'button', offerGoal: paused } : { source: pulse ? 'struggle' : 'button' })}
           className={`pointer-events-auto min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold shadow-md transition ${pulse ? 'halley-help-pulse' : ''}`}
           style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
         >
@@ -453,6 +456,15 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       {watching && !request && <WatchStrip watching={watching} onDone={finishWatch} />}
       {request && (
         <HelpBoundary code={request.code ?? null} onClose={close}>
+          {request.offerGoal ? (
+            <GoalOffer
+              key={request.key}
+              goal={request.offerGoal.state}
+              onClose={close}
+              onCarryOn={() => open({ source: 'button', code: request.offerGoal!.code, goal: request.offerGoal!.state })}
+              onSomethingNew={() => open({ source: 'button' })}
+            />
+          ) : (
           <HelpSheet
             key={request.key}
             request={request}
@@ -462,6 +474,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             navigator={() => navRef.current}
             alongside={alongside}
           />
+          )}
         </HelpBoundary>
       )}
     </HelpContext.Provider>

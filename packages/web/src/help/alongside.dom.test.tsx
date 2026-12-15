@@ -130,6 +130,31 @@ describe('goal first, and the goal card', () => {
     expect(screen.getByTestId('help-goal-card').textContent).toMatch(/Goal: Publish your changes · Step 2 of 2/);
   });
 
+  it('Help while a goal is paused offers "Carry on with" first and "Something new" as an equal second answer', async () => {
+    serverGoal = { code: 'HLP-7K2Q-M4XA', state: { goalId: 'publish', words: 'publish your changes', confidence: 'confirmed', step: 1, steps: 2, since: Date.now() - 60_000, achievedAt: null, paused: true, sessionId: null } as HelpGoalState };
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    await screen.findByTestId('help-goal-badge');
+    fireEvent.click(screen.getByTestId('help-button'));
+    const offer = await screen.findByTestId('help-goal-offer');
+    const buttons = [...offer.querySelectorAll('button[data-testid^="help-offer-"]')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Carry on with: Publish your changes', 'Something new']);
+    // Equal weight: the same size and look
+    expect(buttons[0]!.className).toBe(buttons[1]!.className);
+    // Nothing is filed by the offer itself
+    expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/cases')).toBe(false);
+    fireEvent.click(screen.getByTestId('help-offer-something_new'));
+    await screen.findByTestId('help-sheet');
+    await waitFor(() => expect(screen.queryByTestId('help-goal-card')).toBeNull());
+    fireEvent.click(screen.getByTestId('help-close'));
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-offer-carry_on'));
+    expect(await screen.findByText("Here's how: Check the list, then tap Publish to Live Site.")).toBeTruthy();
+  });
+
   it('"Show me where" puts the ghost hand on the real button, and the strip ticks steps off', async () => {
     render(
       <HelpProvider>
