@@ -26,6 +26,7 @@ import {
   helpSituationTitle,
   helpStageLine,
   isHelpGoalId,
+  replayCheckLine,
   type FrozenCase,
   type HelpAnswer,
   type HelpAsk,
@@ -43,6 +44,7 @@ import {
   type HelpOutboxItem,
   type HelpOutward,
   type HelpReceipt,
+  type HelpReplayCheck,
   type HelpStage,
   type HelpTracker,
   type UserDto,
@@ -83,6 +85,7 @@ import { openHelpConversation } from './model.js';
 import { registerRepairHook } from './repairs.js';
 import { helpRoleOf, type HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
+import { hasMediumReplay, replayKept } from './replay.js';
 
 export interface HelpIssueRecord {
   id: string;
@@ -111,6 +114,8 @@ export interface HelpIssueRecord {
   fix_live_at: string | null;
   confirmed_fixed_json: string | null;
   fixed_message_json: string | null;
+  /** The reproduction rerun after the fix (migration 22). */
+  replay_check_json?: string | null;
   useful: string | null;
   duplicate_of: string | null;
   comment_cursor: string | null;
@@ -197,6 +202,13 @@ export function parseAsk(body: string): { question: string; choices: Array<{ id:
   }
   if (!text) return null;
   return { question: text.slice(0, 300), choices, viaContact };
+}
+
+/** `/replay passes [commit]` / `/replay fails [commit]` (the reproduction rerun after a fix). */
+export function parseReplayCheck(body: string): { state: 'passes' | 'fails'; commit: string | null } | null {
+  const m = /^\/replay\s+(passes|fails)\b(?:[^\S\n]+([0-9a-f]{7,40})\b)?/im.exec(body);
+  if (!m) return null;
+  return { state: m[1] === 'passes' ? 'passes' : 'fails', commit: m[2] ?? null };
 }
 
 export class HelpIssues {
@@ -309,6 +321,10 @@ export class HelpIssues {
       buildSha: (process.env.HALLEY_BUILD_SHA || '').trim() || null,
       modelRoute: `${active.modelProvider}/${active.modelId}`,
       lastGoodAt: null,
+      replay: (() => {
+        const k = replayKept(row);
+        return { b: k.b.count, a: k.a.count };
+      })(),
     };
     f.lastGoodAt = await this.help.lastGood(f).catch((err) => {
       ignore(err, 'help: since last good could not be read', { caseCode: row.code }, 'debug');
@@ -339,6 +355,13 @@ export class HelpIssues {
     return new ExportGate(
       buildNeedles({ people, setupValues, insideTexts: files.flatMap(insideTextsOf), exportTokens: files.flatMap(exportTokensOf) }),
     );
+  }
+
+  /** The gate for Halley's own fixed words (labels, check lines): the people list and the church's setup values. */
+  private fixedGate(): ExportGate {
+    const people = this.ctx.db.listUsers().map((u) => ({ name: u.name, email: u.email }));
+    const cfg = this.ctx.config;
+    return new ExportGate(buildNeedles({ people, setupValues: [cfg.repo, ...cfg.adminEmails, ...cfg.allowedEmails, ...cfg.allowedDomains].filter(Boolean), insideTexts: [], exportTokens: [] }));
   }
 
   /** "Person #7 (volunteer, iPad)": a stable number per person, their role and their device. */
@@ -413,6 +436,21 @@ export class HelpIssues {
       moved++;
     }
     if (moved > 0) this.updateIssue(issue.id, { last_moved_at: this.iso() });
+  }
+
+  /**
+   * A case's replay arrived after its issue opened: the issue gets `help:replay-attached` (the labels
+   * are Halley's own fixed words; they go through the gate's label check like every label).
+   */
+  replayAttached(row: HelpCaseRecord): void {
+    const issue = this.getIssue(row.issue_id);
+    if (!issue || !hasMediumReplay(replayKept(row))) return;
+    const labels = parseJson<string[]>(issue.labels_json, []);
+    if (labels.includes('help:replay-attached')) return;
+    const next = [...labels, 'help:replay-attached'];
+    this.updateIssue(issue.id, { labels_json: JSON.stringify(next) });
+    this.enqueue(issue.id, null, 'update_issue', { labels: this.fixedGate().seal({ labels: next }).labels });
+    logger.info('help: a replay was attached to an issue', { code: 'HELP_REPLAY_ATTACHED', caseCode: row.code, issueId: issue.id });
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -614,7 +652,7 @@ export class HelpIssues {
     }
   }
 
-  private versions(f: CaseFile): Record<string, string | null> {
+  versions(f: CaseFile): Record<string, string | null> {
     const dev = f.events.find((e): e is Extract<HelpEvent, { kind: 'device' }> => e.kind === 'device');
     const active = this.ctx.modelConfigStore.getActive();
     const helpModel = this.help.helpModel();
@@ -867,8 +905,34 @@ export class HelpIssues {
       await this.approveFixedMessage(issue.id, `GitHub (${c.user?.login ?? 'the developer'})`);
       return;
     }
+    const replay = parseReplayCheck(body);
+    if (replay) {
+      this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`);
+      return;
+    }
     const ask = parseAsk(body);
     if (ask) this.createAsk(issue, ask, String(c.id));
+  }
+
+  /**
+   * The reproduction was rerun (`/replay passes <commit>` or `/replay fails`, written by
+   * `pnpm repro --case <code> --report`): "Replay now passes ✓" shows on the developer's case page
+   * before the "fixed" message is approved, and is said on the issue.
+   */
+  recordReplayCheck(issue: HelpIssueRecord, check: { state: 'passes' | 'fails'; commit: string | null }, by: string): HelpReplayCheck {
+    const rec: HelpReplayCheck = { state: check.state, at: this.iso(), commit: check.commit, by };
+    this.updateIssue(issue.id, { replay_check_json: JSON.stringify(rec) });
+    const code = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '';
+    try {
+      const body = this.fixedGate().seal({ body: `${MARK} replay-check -->\n**${replayCheckLine(rec, code)}**${check.state === 'passes' ? ' (the replay of the reported steps no longer fails).' : ': the replay of the reported steps still fails.'}` }).body;
+      this.enqueue(issue.id, null, 'comment', { body });
+    } catch (err) {
+      if (!(err instanceof GateRefusal)) throw err;
+      this.held(issue.id, null, 'comment', err);
+    }
+    for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', check.state === 'passes' ? 'The developer replayed your steps on the fix: they work now.' : 'The developer replayed your steps: they still fail, so the fix goes on.');
+    logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state });
+    return rec;
   }
 
   /** `/ask`: one tap-question on a reporter's device (at most one open per person; or through the contact). */
@@ -971,7 +1035,8 @@ export class HelpIssues {
       shown = '(the draft stays in Halley)';
     }
     try {
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the "fixed" message for ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\nApprove it in Halley, or reply \`/fixed-message ok\`.` }).body;
+      const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the "fixed" message for ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\`.` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
@@ -1121,6 +1186,7 @@ export class HelpIssues {
       fixedMessage: parseJson<HelpFixedMessage | null>(i.fixed_message_json, null),
       useful: i.useful === 'up' || i.useful === 'down' ? i.useful : null,
       cases: cases.map((r) => ({ id: r.id, code: r.code as HelpIssue['cases'][number]['code'] })),
+      replayCheck: parseJson<HelpReplayCheck | null>(i.replay_check_json ?? null, null),
     };
   }
 
@@ -1153,7 +1219,8 @@ export class HelpIssues {
   /** What leaves for GitHub, exactly (or would leave), for the receipt's "what leaves" note. */
   async outward(row: HelpCaseRecord): Promise<HelpOutward> {
     const stays = ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'voice') ? ['your voice note'] : []), ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
-    const line = `Going to GitHub: the steps, codes and timings, under a number, not your name. Staying in Halley: ${stays.join(', ')}.`;
+    const replay = hasMediumReplay(replayKept(row));
+    const line = `Going to GitHub: the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}, under a number, not your name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
     if (row.moment === 'stuck' || row.outcome === 'stuck_note') return { line: 'Nothing goes to GitHub: this stays in Halley.', title: null, labels: [], body: null, state: 'not_sent' };
     if (row.outcome === 'kept_back' || row.outcome === 'sorted') return { line: 'Nothing has gone to GitHub.', title: null, labels: [], body: null, state: 'not_sent' };
     const sent = (this.db.prepared("SELECT * FROM help_outbox WHERE case_code = ? AND kind IN ('open_issue', 'comment') ORDER BY created_at ASC LIMIT 1").get(row.code) as OutboxRecord | undefined) ?? null;
@@ -1326,6 +1393,7 @@ export class HelpIssues {
       repo: this.gh.repo,
       usage,
       retention: this.help.retentionSettings(),
+      replayShedding: (await this.help.replays.shedding()).level,
       briefExamples: { up: counts.find((c) => c.verdict === 'up')?.n ?? 0, down: counts.find((c) => c.verdict === 'down')?.n ?? 0 },
     };
   }

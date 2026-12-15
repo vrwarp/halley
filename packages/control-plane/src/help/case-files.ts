@@ -4,6 +4,11 @@
  *
  *   intake.jsonl          append-only, one line per intake step (`create`, `enrich`), synced to disk
  *   server-evidence.json  what the evidence collector found (written after; replaced when refreshed)
+ *   replay-b.jsonl        replay B: Halley's state at each moment (`state` events), one per line
+ *   replay-a.jsonl        replay A: the masked recording of the Halley page (`dom` events)
+ *
+ * Replay files are the medium layers (slice 6): retention and the disk cap evict them first, A before
+ * B. The step strip is built from `intake.jsonl` and stays.
  *
  * If the process dies between the file and the database, `HelpService.recover()` applies the lines
  * the database never saw at the next start. Everything here stays inside the church.
@@ -13,6 +18,8 @@ import path from 'node:path';
 
 export const INTAKE_FILE = 'intake.jsonl';
 export const SERVER_EVIDENCE_FILE = 'server-evidence.json';
+export const REPLAY_FILES = { b: 'replay-b.jsonl', a: 'replay-a.jsonl' } as const;
+export type ReplayLayerKey = keyof typeof REPLAY_FILES;
 
 export interface IntakeLine {
   v: 1;
@@ -140,5 +147,54 @@ export class CaseFiles {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw err;
     }
+  }
+
+  /** Appends a replay layer's events (one JSON line each). Returns the file's size after. */
+  async appendReplay(code: string, layer: ReplayLayerKey, events: unknown[]): Promise<number> {
+    const dir = this.dir(code);
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, REPLAY_FILES[layer]);
+    if (events.length > 0) await fs.appendFile(file, events.map((e) => `${JSON.stringify(e)}\n`).join(''), { mode: 0o600 });
+    return fs.stat(file).then(
+      (st) => st.size,
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return 0;
+        throw err;
+      },
+    );
+  }
+
+  /** A replay layer's events as written (unparseable lines skipped), or [] when there is none. */
+  async readReplay(code: string, layer: ReplayLayerKey): Promise<unknown[]> {
+    let text: string;
+    try {
+      text = await fs.readFile(path.join(this.dir(code), REPLAY_FILES[layer]), 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw err;
+    }
+    const out: unknown[] = [];
+    for (const raw of text.split('\n')) {
+      if (!raw.trim()) continue;
+      try {
+        out.push(JSON.parse(raw) as unknown);
+      } catch (err) {
+        if (!(err instanceof SyntaxError)) throw err;
+        // a line cut short by a crash: the rest of the layer still replays
+      }
+    }
+    return out;
+  }
+
+  /** Replaces a replay layer (trimmed to fit), or removes it when `events` is empty. */
+  async writeReplay(code: string, layer: ReplayLayerKey, events: unknown[]): Promise<void> {
+    const file = path.join(this.dir(code), REPLAY_FILES[layer]);
+    if (events.length === 0) {
+      await fs.rm(file, { force: true });
+      return;
+    }
+    const tmp = path.join(this.dir(code), `.${REPLAY_FILES[layer]}.${process.pid}.${++this.tmpCounter}.tmp`);
+    await fs.writeFile(tmp, events.map((e) => `${JSON.stringify(e)}\n`).join(''), { mode: 0o600 });
+    await fs.rename(tmp, file);
   }
 }

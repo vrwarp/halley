@@ -65,11 +65,12 @@ import { listLogFiles } from '@halley/shared/log-files';
 import { DEFAULT_HELP_RETENTION, HELP_EMAIL_QUESTIONS, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
 import { HelpIssues, workaroundWords } from './issues.js';
 import { HelpOutages } from './outage.js';
+import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
 import { practiceFault } from './practice.js';
 import type { CaseFile } from './brief.js';
 import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
-import { CaseFiles, type IntakeLine } from './case-files.js';
+import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
 import { collectEvidence } from './evidence.js';
 import { runServerLens, type LensDeps, type LensQuery } from './lenses.js';
 import { HelpStore, parseJson, type HelpCaseRecord } from './store.js';
@@ -179,6 +180,8 @@ export class HelpService {
   readonly issues: HelpIssues;
   /** Outages known from the reports people left while Halley was away (slice 5). */
   readonly outages: HelpOutages;
+  /** Replays: the medium layers kept apart, shed first under pressure (slice 6). */
+  readonly replays: HelpReplays;
   private evidenceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private closed = false;
 
@@ -187,6 +190,7 @@ export class HelpService {
     this.files = new CaseFiles(path.join(ctx.config.dataDir, 'help', 'cases'));
     this.issues = new HelpIssues(ctx, this);
     this.outages = new HelpOutages(ctx, this);
+    this.replays = new HelpReplays(ctx, this);
     // Decision 10: log retention follows Help's admin setting
     this.applyLogRetention();
   }
@@ -199,7 +203,9 @@ export class HelpService {
    * Files a case: the intake file first, then the database. Filing a code that exists adds to it
    * (the device may send the same case twice); a code that belongs to someone else is a conflict.
    */
-  async createCase(body: CreateBody, user: UserDto | null): Promise<HelpCaseRecord> {
+  async createCase(input: CreateBody, user: UserDto | null): Promise<HelpCaseRecord> {
+    // The replay's medium layers are kept apart from the core case (and shed first)
+    const { body, medium } = takeMediumOut(input);
     const existing = this.store.getCaseByCode(body.code);
     if (existing) {
       // The same waiting-tray step, sent twice (by the page and by Background Sync): taken once
@@ -215,10 +221,11 @@ export class HelpService {
       }
       const { code: _code, source: _source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, queued, ...rest } = body;
       // (the card seen and the brain travel on as they are)
-      return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, ...(queued ? { trayId: queued.trayId } : {}), events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])] }, user);
+      return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, ...(queued ? { trayId: queued.trayId } : {}), events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
     }
     const line = await this.appendIntake(body.code, { op: 'create', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const row = this.apply(body.code, line);
+    this.keepReplay(row, medium);
     logger.info('help: case filed', { code: 'HELP_CASE_FILED', caseCode: row.code, moment: row.moment, source: row.source, queued: Boolean(body.queued) });
     this.scheduleEvidence(row.code, 0);
     // It waited on a device while Halley was away: it may belong to an outage (folded before any AI work)
@@ -281,16 +288,24 @@ export class HelpService {
   }
 
   /** Adds answers, events, the goal, words or the lights to a case. */
-  async enrichCase(row: HelpCaseRecord, body: EnrichBody, user: UserDto | null): Promise<HelpCaseRecord> {
-    if (body.trayId && trayIdsOf(row).includes(body.trayId)) return row;
+  async enrichCase(row: HelpCaseRecord, input: EnrichBody, user: UserDto | null): Promise<HelpCaseRecord> {
+    if (input.trayId && trayIdsOf(row).includes(input.trayId)) return row;
+    const { body, medium } = takeMediumOut(input);
     const line = await this.appendIntake(row.code, { op: 'enrich', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const next = this.apply(row.code, line);
+    this.keepReplay(next, medium);
     if ((body.events?.length ?? 0) > 0) this.scheduleEvidence(row.code, 2_000);
     if (body.helpFailedAt) {
       logger.warn('help: Help itself failed on a device', { code: 'HELP_FAILED_ON_DEVICE', caseCode: row.code, step: body.helpFailedAt });
       this.store.addMessage(row.id, 'system', `Help failed at step ${body.helpFailedAt}; it fell back to its simplest layer.`);
     }
     return next;
+  }
+
+  /** Keeps the replay's medium layers that came with an intake step (in the background; never fails intake). */
+  private keepReplay(row: HelpCaseRecord, medium: HelpEvent[]): void {
+    if (medium.length === 0) return;
+    void this.replays.accept(row, medium).catch((err) => ignore(err, 'help: a replay could not be kept', { caseCode: row.code }));
   }
 
   /**
@@ -978,7 +993,8 @@ export class HelpService {
   /**
    * Retention (decision 10): cases older than `caseDays` (kept while their issue is open) or
    * `caseDaysAfterClose` after their issue closed, replays older than `replayDays`; then the disk
-   * cap: the oldest replays go first, then the oldest closed cases' attachments.
+   * cap: the oldest masked recordings (A) go first, then the oldest rebuilt screens (B), then the
+   * oldest closed cases' attachments.
    */
   async retention(): Promise<{ deletedCases: number; evicted: number }> {
     const r = this.retentionSettings();
@@ -997,8 +1013,9 @@ export class HelpService {
       this.store.deleteCase(row.id);
       deletedCases++;
     }
-    // Replays by age, then the cap (oldest replays first, then attachments of closed cases)
-    const files: Array<{ path: string; size: number; mtimeMs: number; replay: boolean; closed: boolean }> = [];
+    // Replays by age, then the cap: the masked recordings (A) first, then the rebuilt screens (B),
+    // oldest first, then attachments of closed cases. The step strip (intake) and logs stay.
+    const files: Array<{ code: string; path: string; size: number; mtimeMs: number; layer: 'a' | 'b' | null; closed: boolean }> = [];
     for (const code of await this.files.listCodes()) {
       const row = this.store.getCaseByCode(code);
       const closed = !row?.issue_id || this.issues.getIssue(row.issue_id)?.state === 'closed';
@@ -1007,25 +1024,29 @@ export class HelpService {
         const p = path.join(dir, name);
         const st = await statSafe(p);
         if (!st?.isFile()) continue;
-        const replay = name.startsWith('replay');
-        if (replay && now - st.mtimeMs > r.replayDays * DAY) {
+        const layer = name === REPLAY_FILES.a ? 'a' : name === REPLAY_FILES.b ? 'b' : null;
+        if ((layer || name.startsWith('replay')) && now - st.mtimeMs > r.replayDays * DAY) {
           await fs.rm(p, { force: true });
+          if (layer) this.replays.evicted(code, layer, SHED_WORDS.age(r.replayDays));
           evicted++;
           continue;
         }
-        files.push({ path: p, size: st.size, mtimeMs: st.mtimeMs, replay, closed: closed && name.startsWith('attachment-') });
+        files.push({ code, path: p, size: st.size, mtimeMs: st.mtimeMs, layer, closed: closed && name.startsWith('attachment-') });
       }
     }
     const cap = r.helpCapMb * 1024 * 1024;
     const logsBytes = listLogFiles(resolveLogDir(this.ctx.config)).reduce((n, x) => n + x.size, 0);
     let total = files.reduce((n, x) => n + x.size, 0) + logsBytes;
-    const victims = [...files.filter((x) => x.replay).sort((a, b) => a.mtimeMs - b.mtimeMs), ...files.filter((x) => x.closed).sort((a, b) => a.mtimeMs - b.mtimeMs)];
+    const oldest = (a: { mtimeMs: number }, b: { mtimeMs: number }) => a.mtimeMs - b.mtimeMs;
+    const victims = [...files.filter((x) => x.layer === 'a').sort(oldest), ...files.filter((x) => x.layer === 'b').sort(oldest), ...files.filter((x) => x.closed).sort(oldest)];
     for (const v of victims) {
       if (total <= cap) break;
       await fs.rm(v.path, { force: true });
+      if (v.layer) this.replays.evicted(v.code, v.layer, SHED_WORDS.capEvicted);
       total -= v.size;
       evicted++;
     }
+    this.replays.forgetUsage();
     if (deletedCases + evicted > 0) logger.info('help: retention', { code: 'HELP_RETENTION', deletedCases, evicted });
     return { deletedCases, evicted };
   }

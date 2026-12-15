@@ -258,3 +258,11 @@ export const HELP_CASE_COLUMNS_V21: ReadonlyArray<[string, string]> = [
   ['help_failed_at', 'TEXT'],
   ['outage_id', 'TEXT'],
 ];
+
+/**
+ * Migration 22 (replay): what a case's replay keeps (`replay_json`: per medium layer, how many events
+ * and bytes, and whether a layer was shed under pressure or evicted by retention), and on an issue
+ * the reproduction rerun after the fix (`replay_check_json`: "Replay now passes ✓").
+ */
+export const HELP_CASE_COLUMNS_V22: ReadonlyArray<[string, string]> = [['replay_json', 'TEXT']];
+export const HELP_ISSUE_COLUMNS_V22: ReadonlyArray<[string, string]> = [['replay_check_json', 'TEXT']];

@@ -23,7 +23,9 @@ import {
   helpSituationTitle,
   isHelpGoalId,
   repairLine,
+  isMediumEvent,
   routeTemplate,
+  stepStripLine,
   toExportableEvent,
   type FrozenCase,
   type HelpAnswer,
@@ -73,6 +75,8 @@ export interface CaseFile {
   modelRoute: string;
   /** "Since last good": when this step last worked for anyone, ISO, or null. */
   lastGoodAt: string | null;
+  /** The replay's medium layers kept in Halley (B rebuilt screens, A masked frames), when any. */
+  replay?: { b: number; a: number } | null;
 }
 
 export function caseKind(row: Pick<HelpCaseRecord, 'moment'>): HelpCaseKind {
@@ -161,22 +165,17 @@ export function plainSteps(f: CaseFile, max = 10): string[] {
   return dedup.slice(-max);
 }
 
-/** The masked step strip (outward): ids, fixed labels, route templates and statuses only. */
+/**
+ * The masked step strip (outward): ids, fixed labels, route templates and statuses only. The lines are
+ * the replay's own (`stepStripLine` in `@halley/shared`), each value admitted by the export gate.
+ */
 export function stepStrip(f: CaseFile, gate: ExportGate, max = 20): string[] {
   const out: string[] = [];
   for (const e of f.events) {
+    if (isMediumEvent(e)) continue;
     const ex = toExportableEvent(e);
     if (!ex) continue;
-    let line: string | null = null;
-    if (ex.kind === 'screen') line = `screen \`${gate.maybe('label', ex.screen) ?? '?'}\` \`${gate.maybe('route', ex.route) ?? '?'}\``;
-    else if (ex.kind === 'intent') line = `intent \`${gate.maybe('label', ex.action) ?? '?'}\``;
-    else if (ex.kind === 'tap') line = `tap ${ex.role}${ex.label ? ` \`${gate.maybe('label', ex.label) ?? '?'}\`` : ''}${ex.disabled ? ' (disabled)' : ''}`;
-    else if (ex.kind === 'request' && (ex.outcome !== 'ok' || /^(POST|PUT|PATCH|DELETE)$/.test(ex.method)))
-      line = `${ex.method} \`${gate.maybe('route', ex.route) ?? '?'}\` → ${ex.status ?? ex.outcome}${ex.ms !== undefined ? ` (${Math.round(ex.ms)} ms)` : ''} [\`${gate.maybe('id', ex.requestId) ?? '?'}\`]`;
-    else if (ex.kind === 'error') line = `error \`${gate.maybe('code', ex.name) ?? 'Error'}\``;
-    else if (ex.kind === 'live_connection' && ex.state !== 'open') line = `live connection ${ex.state}`;
-    else if (ex.kind === 'network') line = `network ${ex.online ? 'online' : 'offline'}`;
-    else if (ex.kind === 'freeze') line = `page froze ${Math.round(ex.ms)} ms`;
+    const line = stepStripLine(ex, (kind, value) => gate.maybe(kind, value));
     if (line && line !== out[out.length - 1]) out.push(line);
   }
   return out.slice(-max);
@@ -538,7 +537,7 @@ export function caseFlags(f: CaseFile, writtenAfterRecovery: boolean) {
     // Kept on the device while Halley was out of reach, sent later
     offlineCaptured: Boolean(frozenAt && filedAt - frozenAt > 2 * 60_000) || f.events.some((e) => e.kind === 'network' && !e.online),
     serverDown: f.row.moment === 'most_broken' || (f.lights?.lights.some((l) => l.lens === 'server' && (l.state === 'down' || l.state === 'no_answer')) ?? false),
-    replayAttached: false,
+    replayAttached: Boolean(f.replay && (f.replay.a > 0 || f.replay.b > 0)),
     writtenAfterRecovery,
   };
 }
@@ -566,6 +565,7 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     return findLeak(s.replace(/[_.:/-]+/g, ' '), gate.needles, { nameTokensEverywhere: true }) ? null : v;
   };
   const events = f.events
+    .filter((e) => !isMediumEvent(e))
     .map(toExportableEvent)
     .filter((e): e is NonNullable<typeof e> => e !== null)
     .map((e) => (e.kind === 'error' ? { ...e, frames: e.frames.map(exportableFrame).filter((x): x is HelpStackFrame => x !== null) } : e))
@@ -576,14 +576,7 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
   const lines = (f.server?.lines ?? []).slice(0, 150).map((l) => clean(toExportableLogLine(l))).filter((x) => x !== null);
   const crashNotes = (f.server?.crashNotes ?? []).slice(0, 5).map((n) => clean(toExportableCrashNote(n))).filter((x) => x !== null);
   const dev = device(f);
-  let typedN = 0;
-  const reproduction = events.flatMap((e): Array<Record<string, string>> => {
-    if (e.kind === 'screen') return [{ do: 'open', route: e.route }];
-    if (e.kind === 'tap' && e.label) return [{ do: 'tap', label: e.label }];
-    if (e.kind === 'intent' && (e.action === 'assistant.send' || e.action === 'page.create')) return [{ do: 'type', text: `<typed text ${++typedN}>` }, { do: 'intent', action: e.action }];
-    if (e.kind === 'intent') return [{ do: 'intent', action: e.action }];
-    return [];
-  });
+  const reproduction = reproductionOf(f, gate, events);
   const h = hypothesis(f);
   return {
     schemaVersion: HELP_EVENT_SCHEMA_VERSION,
@@ -611,9 +604,62 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     hypothesis: { component: h.component, confidence: h.confidence, codeArea: h.codeArea, refs: h.refs },
     completeness: completeness(f).items.map((i) => ({ id: i.id, ok: i.ok, required: i.required })),
     versions: ctx.versions,
-    reproduction: { command: `pnpm repro --case ${f.row.code}`, steps: reproduction },
+    replay: { strip: true, rebuilt: f.replay?.b ?? 0, masked: f.replay?.a ?? 0, inHalley: replayLink(f.row.code) },
+    reproduction,
   };
 }
+
+/** Where admins open the full replay inside Halley (a path: the church's own address never leaves). */
+export function replayLink(code: string): string {
+  return `/?view=help&case=${code}#replay`;
+}
+
+/** Actions that typed text the person wrote (replaced by placeholders in the reproduction). */
+const TYPED_ACTIONS = new Set(['assistant.send', 'page.create', 'draft.rename', 'draft.create', 'help.typed']);
+
+/**
+ * The reproduction (decision 4: the developer runs it, Halley doesn't): the replay's steps as data
+ * for `pnpm repro --case <code>`, from exportable events only, typed text as `<typed text n>`, and the
+ * failing request it expects. Sealed by the export gate as a whole; held back if the gate refuses.
+ */
+export function reproductionOf(f: CaseFile, gate: ExportGate, events: ExportableHelpEventLike[]): Record<string, unknown> {
+  let typedN = 0;
+  const steps: Array<Record<string, string | number | boolean>> = [];
+  let lastScreen = '';
+  for (const e of events) {
+    if (e.kind === 'screen') {
+      const route = gate.maybe('route', String(e.route));
+      if (!route || `${e.screen}${route}` === lastScreen) continue;
+      lastScreen = `${e.screen}${route}`;
+      steps.push({ do: 'open', screen: String(e.screen), route });
+    } else if (e.kind === 'tap' && e.label) {
+      const label = gate.maybe('label', String(e.label));
+      if (label) steps.push({ do: 'tap', label, ...(e.disabled ? { disabled: true } : {}) });
+    } else if (e.kind === 'intent') {
+      const action = gate.maybe('label', String(e.action));
+      if (!action) continue;
+      if (TYPED_ACTIONS.has(action)) steps.push({ do: 'type', text: `<typed text ${++typedN}>` });
+      steps.push({ do: 'intent', action });
+    } else if (e.kind === 'request' && (e.outcome !== 'ok' || /^(POST|PUT|PATCH|DELETE)$/.test(String(e.method)))) {
+      const route = gate.maybe('route', String(e.route));
+      if (!route) continue;
+      steps.push({ do: 'request', method: String(e.method), route, outcome: String(e.outcome), ...(typeof e.status === 'number' ? { status: e.status } : {}) });
+    }
+  }
+  const failed = failedRequest(f);
+  const failRoute = failed ? gate.maybe('route', failed.route) : null;
+  const expect = failed && failRoute ? { method: failed.method, route: failRoute, outcome: failed.outcome, ...(failed.status !== undefined ? { status: failed.status } : {}) } : null;
+  const out = { command: `pnpm repro --case ${f.row.code}`, steps: steps.slice(-80), failing: expect };
+  try {
+    gate.seal({ body: JSON.stringify(out) });
+    return out;
+  } catch (err) {
+    if (!(err instanceof GateRefusal)) throw err;
+    return { command: out.command, steps: [], failing: null, heldBack: `The export gate held back the reproduction: ${err.why}` };
+  }
+}
+
+type ExportableHelpEventLike = Record<string, unknown> & { kind: string };
 
 function table(rows: Array<Record<string, unknown>>, cols: string[]): string {
   if (rows.length === 0) return '_none_';
@@ -681,6 +727,9 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
     step ? `\`${step}\` completes.` : f.row.moment === 'idea' ? 'See the idea below.' : 'The step completes without trouble.',
     '### Steps (masked step strip)',
     stepStrip(f, gate).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_',
+    '### Replay',
+    `The full replay stays in Halley: the steps, ${f.replay?.b ? `${f.replay.b} rebuilt ${f.replay.b === 1 ? 'screen' : 'screens'}` : 'no rebuilt screens'}, ${f.replay?.a ? `${f.replay.a} masked ${f.replay.a === 1 ? 'frame' : 'frames'}` : 'no masked recording'} and the server's lines on one scrubber.`,
+    `Admins open it in Halley at \`${replayLink(code)}\` (only the reporter, the office and admins can see it there).`,
     '### Evidence',
     `- Request ids: ${ev.requests.slice(-8).map((r) => `\`${r.requestId as string}\``).join(', ') || '_none_'} → \`evidence.requests\``,
     `- Server lines (${f.server?.matchedBy ?? 'not collected'}${f.server?.partial.length ? ', partial' : ''}): ${ev.serverLines.length} → \`evidence.serverLines\``,
@@ -722,7 +771,8 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
     paste,
     '```',
     '### Reproduce',
-    `\`pnpm repro --case ${code}\` (the reproduction script is built from the case's replay; typed text is replaced by placeholders).`,
+    `\`pnpm repro --case ${code}\` finds this issue's JSON bundle (with \`GITHUB_TOKEN\`, or \`--bundle case-${code}.json\`), writes \`repro/out/case-${code}.mjs\` (a Playwright script built from the replay's steps; typed text is replaced by placeholders) and runs it against your own Halley (\`--base <address>\` or \`HALLEY_REPRO_BASE\`; \`--email\` signs in with dev login; \`--session <draft id>\` for draft screens).`,
+    `After the fix: \`pnpm repro --case ${code} --report\` comments \`/replay passes\` here, and Halley shows "Replay now passes ✓" before the "fixed" message is approved.`,
     '### JSON bundle',
     `<details><summary>case-${code}.json (schemaVersion ${HELP_EVENT_SCHEMA_VERSION})</summary>`,
     '',

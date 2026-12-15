@@ -41,6 +41,7 @@ import { ignore } from '../log.js';
 import { runHelpAgent } from '../help/agent.js';
 import { RepairRefusedError, startRepair } from '../help/repairs.js';
 import { registerFeedback } from './help-feedback.js';
+import { registerReplay } from './help-replay.js';
 
 /** Intake steps from people who are not signed in: at most this many per 10 minutes, together. */
 export const ANONYMOUS_INTAKE_LIMIT = 30;
@@ -416,4 +417,5 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
 
   // Slice 4: feedback, Joy's board, the developer's pages, GitHub
   registerFeedback(app, ctx, help);
+  registerReplay(app, ctx, help);
 }

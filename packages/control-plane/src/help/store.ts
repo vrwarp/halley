@@ -65,6 +65,8 @@ export interface HelpCaseRecord {
   claimed_email: string | null;
   help_failed_at: string | null;
   outage_id: string | null;
+  /** What the case's replay keeps (migration 22): `ReplayKept`. */
+  replay_json?: string | null;
 }
 
 export interface HelpMessageRecord {
