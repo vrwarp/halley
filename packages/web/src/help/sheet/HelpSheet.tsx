@@ -354,8 +354,10 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         sessionId: place.sessionId,
       };
       setGoal(state);
+      goalRef.current = state;
       const code = ctxRef.current?.code;
-      if (code) afterFiling(() => helpApi.setGoal(code, state).then(() => undefined));
+      // Showing how files nothing; the goal goes with the case if one is filed later
+      if (code && filedRef.current) afterFiling(() => helpApi.setGoal(code, state).then(() => undefined));
     },
     [afterFiling, place.sessionId],
   );
@@ -444,6 +446,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           filedRef.current = true;
           deliver('file', c.code, caseBody(e.sentByPerson));
           noteBrain();
+          const g = goalRef.current;
+          if (g) afterFiling(() => helpApi.setGoal(c.code, g).then(() => undefined));
         } else if (e.type === 'enrich') {
           const { type: _t, ...rest } = e;
           const card = seenCard();
