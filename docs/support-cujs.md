@@ -1,6 +1,6 @@
 # Halley support: critical user journeys
 
-Companion to `docs/support-plan.md` (revision 8). Each journey names the person, the situation,
+Companion to `docs/support-plan.md` (revision 9). Each journey names the person, the situation,
 what Halley does, and what counts as failure. The six marked **[browser test]** are tests on the
 real stack with the failure injected; the rest are checked by unit tests or by hand.
 
@@ -63,8 +63,22 @@ cannot be recalled. Had the draft been sent to GitHub, it would have said whethe
 is public, offered **Remove it from GitHub**, and kept "Unfinished: photo still on GitHub" on the
 admins' dashboard until an admin confirmed GitHub had removed it.
 
-Failure: the photo in any commit, ref, mirror, upload, screenshot or other draft; a claim that a
-copy was removed when it was not; a "for good" deletion that someone could tap by accident.
+Grace had her copy open and makes an inline edit straight after; the photo does not come back.
+
+Failure: the photo in any commit, ref, reflog, mirror, upload, screenshot, stored conversation or
+other draft; a claim that a copy was removed when it was not; a "for good" deletion that someone
+could tap by accident.
+
+**J3d. The photo is already on the website.** The parent saw it on Sunday. Marcus presses **Delete
+for good**; the first line says "This photo is on your live website now." He presses **Remove it
+from the website**, which publishes its removal through the normal checks. The church's website
+history on GitHub is public, so the screen says anyone on the internet can find it there, offers
+**Remove it from GitHub** ("This does not change your live website"), names the account needed for
+the last step, and keeps **Unfinished: photo still on GitHub** on his and the admins' dashboards
+until Halley's daily check finds it gone.
+
+Failure: "done" while the photo is on the site or findable on GitHub; steps that need an account
+nobody is told about.
 
 **J4. A draft will not start. [browser test]** Dana's draft's workspace fails to start.
 - After 60 s the waiting state says it is taking longer than it should.

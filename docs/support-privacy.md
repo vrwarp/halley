@@ -68,7 +68,7 @@ none), passwords or keys.
   (`github.com/vrwarp/halley`). If that ever changes to more than one person, or to someone
   else, this page and the release notes will say so before it happens.
 - They see the email address (or GitHub name) of the admin who sent it.
-- An emailed text stays in the maintainer's mailbox until they delete it; on request they delete
+- An emailed text stays in the author's mailbox until they delete it; on request they delete
   it, and any bundle, at once.
 - Bundles are kept for 90 days at most. The developer opens them on their own computer, where they
   use AI coding tools, so those tools may read a bundle; that is why a bundle is built to contain
@@ -93,11 +93,13 @@ never contains the church's pages, names or text, because the bundle does not co
 
 ## If something must never be published
 
-Editors and admins can delete a photo or page from a draft **for good**. Halley removes every copy
-it holds and says plainly about any copy it cannot remove: a photo already given to the AI
-assistant has been sent to the AI service; a copy already sent to GitHub stays visible to whoever
-can see the website's repository until GitHub removes it, and Halley says whether that repository
-is public. Until then, it stays on the admins' dashboard as unfinished.
+Editors and admins can delete a photo or page **for good**. Halley removes every copy it holds,
+including from drafts and from the live website, then checks and says what it found. It says
+plainly what it cannot change: a photo already given to the AI assistant was sent to the AI
+service and cannot be taken back (Halley stops sending it); Halley's own backups and the NAS's
+backups are not changed and age out on their own; and a copy already on GitHub stays there until
+GitHub removes it. Halley says whether anyone on the internet can see that copy, gives the steps,
+and keeps the item on the admins' dashboard until it is gone.
 
 ## What Halley contacts by itself
 
