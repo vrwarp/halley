@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
-reviewed: 06b5f6c
+reviewed: 71994bc
 sources:
   - packages/web/src/help/sheet/Receipt.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
