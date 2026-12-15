@@ -50,7 +50,7 @@ GitHub sometimes starts checks or deploys late, loses the event that should star
 
 ## Docker Setup & Deployment
 
-Halley runs as a static **two-container** Compose stack with **no `/var/run/docker.sock` mount** (two more optional containers belong to [Self-improvement](#self-improvement-optional)):
+Halley runs as a static **two-container** Compose stack with **no `/var/run/docker.sock` mount**:
 - **`control-plane`** (`vrwarp/halley-control-plane`, `docker/control-plane.Dockerfile`): Always-on gateway holding all external secrets (`ANTHROPIC_API_KEY`, GitHub credentials, Google OAuth), SQLite state (`/data`), bare git mirror served over internal HTTP, spend-capped LLM proxy, shared warm Playwright Chromium screenshot service (with 1-hour idle auto-close), and preview/HMR proxy.
 - **`workspaces`** (`vrwarp/halley-workspace`, `docker/workspace.Dockerfile`): Always-on unprivileged `node` host with **zero external API or GitHub secrets**, running a thin supervisor that manages all editing sessions as isolated subdirectories and child processes under `/workspaces` (pooled `6g` RAM ceiling, hardlinked lockfile-hashed `node_modules` cache with copy-on-change isolation, optional warm standby subprocess, soft 5-session LRU cap, and a container-wide FIFO build queue under `nice -n 10`).
 
@@ -98,8 +98,6 @@ pnpm docker:build
 docker compose up -d
 ```
 
-(With `COMPOSE_PROFILES=improvements`, `docker compose build` also builds the developer image.)
-
 ### Preflight Diagnostics & Updating
 
 - **`GET /api/health/doctor`**: Verifies `control-plane` ↔ `workspaces` connectivity, auth, and protocol version handshake, reports warm standby & active session counts, FIFO build queue status, `/workspaces` disk usage (warns above 80%), and LLM/GitHub config.
@@ -112,39 +110,24 @@ docker compose up -d
   ```
   It needs only bash and Docker, never removes a volume or an image, and stops before changing anything if the backup fails. The script is self-contained: an install that has only the Compose file and `.env` (a NAS, for example) can copy that one file next to them. People who are editing are interrupted for about a minute; their drafts are kept.
 - **Updating by hand:** All services share `${HALLEY_TAG:-latest}`. Always pull and recreate them together (`docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d`). If only one image is updated across a protocol change, `/api/health/doctor` reports a clear version mismatch error.
+- **Upgrading from a release that had the AI developer and the improved version:** see [`docs/upgrading.md`](docs/upgrading.md). Those two extra containers are gone; their old containers and volumes are removed by hand.
 
-## Self-improvement (optional)
+## Reports about Halley (optional)
 
-People who use Halley can report a problem with Halley itself or ask for a feature. It is off by default and has three levels, set with `HALLEY_IMPROVEMENTS` in `.env`:
+People who use Halley can report a problem with Halley itself or suggest an improvement, with a picture of the screen if they like. Editors and admins read every report, answer in its thread, and close it; editors can also file a report for someone who does not sign in, with the email it came in with. Admins are emailed about each new report (when outbound email is set up). Reports stay on this Halley.
+
+It is off by default and set with `HALLEY_IMPROVEMENTS` in `.env`:
 
 | Level | What people get | What it needs |
 |---|---|---|
 | `off` (default) | Nothing is shown. | Nothing. |
-| `reports` | A way to file reports; admins read them. | One line in `.env`. No extra containers, no extra GitHub access, no extra memory. |
-| `full` | An AI developer works on the reports. Its changes run on an "improved version" that people can choose to use, and each change waits as a pull request for the maintainer. | Two more containers (about 8 GB more memory by default, 3 GB more disk for the image), a code repository the developer may push to, and a model for the developer. |
-
-**Reports only:**
+| `reports` | A way to file reports and follow them under My reports; editors and admins read them all under Improvements, with an activity log. | One line in `.env`. No extra containers, no extra GitHub access, no extra memory. |
 
 ```bash
 # .env
 HALLEY_IMPROVEMENTS=reports
 ```
 
-**Full:**
-
-```bash
-# .env
-HALLEY_IMPROVEMENTS=full
-COMPOSE_PROFILES=improvements        # starts the canary-workspaces and developer containers
-HALLEY_CODE_REPO=your-org/halley     # the copy of Halley's code the developer works in
-```
-
-then `docker compose -f docker-compose.prod.yml up -d`. Without `COMPOSE_PROFILES=improvements` an install starts the same two containers as always. The two new containers hold no secrets: like `workspaces`, they talk only to the control plane, which holds every key.
-
-- **Memory.** The developer container is limited to 4 GB (`DEVELOPER_MEMORY_LIMIT`), which is enough while its checks do not include the browser tests. With `HALLEY_DEVELOPER_RUN_E2E=true` it needs 8 GB at full speed, or 4 GB with `DEVELOPER_CPUSET=0-1` and more time. The improved version's workspaces are limited to 4 GB (`CANARY_WORKSPACES_MEMORY_LIMIT`).
-- **Another church's install** works from its own fork: set `HALLEY_CODE_REPO` to the fork and run images built from it. Fixes stay in the fork as pull requests, and the GitHub credential Halley already has only needs to cover the fork as well (Contents and Pull requests, read & write). To also offer a fix to the main repository, set `HALLEY_CODE_UPSTREAM_REPO`; that needs a classic token with the `public_repo` scope as `GITHUB_TOKEN`, or the GitHub App installed on the main repository too. With it set, Halley also keeps the fork in step with the main repository, as long as the fork's main branch has no commits of its own.
-- **Keeping production up to date matters more with `full`:** the improved version takes no new changes while production is behind the code. `scripts/update.sh` is the one command for that.
-
-Every variable is in [`.env.example`](.env.example). Details: [`docs/self-improvement.md`](docs/self-improvement.md) ("Deployment"); the design is in [`docs/self-improvement-plan.md`](docs/self-improvement-plan.md).
+The former level `full` (an AI developer and an "improved version") was removed. Halley refuses to start with `HALLEY_IMPROVEMENTS=full` and says to change it; [`docs/upgrading.md`](docs/upgrading.md) lists what else to remove from an install that used it.
 
 See [`docs/prd-tdd.md`](docs/prd-tdd.md) for the full architecture PRD & Technical Design Document.
