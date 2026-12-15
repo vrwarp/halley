@@ -2,7 +2,7 @@
 topic: editing-in-preview
 title: Editing directly in the preview
 summary: Clicking things in the preview to edit text, links, images, style and blocks; Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
-reviewed: f27b27c
+reviewed: e1bd5a8
 sources:
   - packages/astro-dev-edit/src/client-bridge.ts
   - packages/astro-dev-edit/src/ast-classifier.ts
@@ -179,6 +179,9 @@ Colour swatches and font choices are never greyed out: a choice is either offere
 - **Network error while saving**, **Could not save edit**, **Could not apply change**, **Could not undo**, **Could not redo**: a connection problem; try again.
 
 ## Common questions
+
+**A cookie banner, a light/dark switch or a video on my page doesn't work in the preview.**
+Some things only work on the published site, because the preview keeps the site's own code walled off from Halley. The `chat-and-editor` topic lists them under "What works differently in the preview"; editing by hand is not affected.
 
 **Why does clicking a link not take me anywhere?**
 You are in **Edit** mode, where clicks select things. Switch to **Browse** (or press Esc), or Ctrl/Cmd-click the link on desktop.

@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, preview links, loading and budget messages.
-reviewed: f27b27c
+reviewed: e1bd5a8
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
@@ -16,6 +16,7 @@ sources:
   - packages/web/src/components/WorkspaceLoadingScreen.tsx
   - packages/web/src/hooks/useComposer.ts
   - packages/control-plane/src/proxy/preview-proxy.ts
+  - packages/web/src/hooks/usePreviewBridge.ts
   - packages/control-plane/src/routes/sessions.ts
   - packages/workspace-runner/src/routes/uploads.ts
 ---
@@ -55,6 +56,17 @@ The bar above the preview holds **Page** (new page), page visibility, the page s
 Each draft's preview has its own web address, which contains a long random code. Anyone who has that address can look at that one draft's preview, even without signing in (changing the draft still needs the editor), so treat a copied preview address like the draft itself. The code stays the same while you work, including after the preview restarts or the draft wakes up again, so a preview open in another tab keeps working.
 
 To stop old preview addresses working, an editor or admin opens **…** (**More draft actions**) on a computer and chooses **New preview link**. The draft gets a new address and its preview restarts (this takes a few seconds); the editor switches to the new address by itself. Any tab or link still using the old address then shows **This preview has expired. Open the draft again.** Nothing in the draft is lost. Contributors and **Browse & Ask** chats do not have this option, and it is not in the phone menu. Nothing changes the address by itself.
+
+## What works differently in the preview
+
+The preview keeps your website's own code (its scripts, and anything Halley or anyone else wrote into the pages) walled off from Halley, so that code can never act as you: it cannot read your sign-in or change anything in Halley. This applies inside the editor and to a preview opened on its own in another browser tab (which is view only). Because of that wall, a few things can behave differently **in the preview only**. The published website is not affected by any of this.
+
+- Parts of a site that remember a choice in the browser, such as a cookie banner or a light/dark switch, may not work or may come back every time.
+- Embedded videos (a YouTube livestream, for example) and maps may stay blank. When the page has one, a single line above the preview says **Embedded videos and maps may stay blank in the preview. They work on the published site.** The line goes away on a page without one.
+- Links to other websites may not open properly from the preview.
+- A picture or file whose address the site's own scripts put together while the page runs may not load in the preview. Ordinary pictures, links and styles written into the pages load normally.
+
+To check one of these, publish and look at the live site, or ask Halley about it in the chat.
 
 ## Writing a message
 
@@ -224,6 +236,9 @@ No. It only gives Halley the earlier request and summary. Use **Undo**, **Versio
 **A preview tab says "This preview has expired. Open the draft again."**
 Someone made a **New preview link** for that draft (or the address was mistyped). Open the draft from the dashboard; its preview uses the new address.
 
+**The video or map on my page is blank in the preview.**
+That is expected: embeds can stay blank in the preview only (see "What works differently in the preview"). They work on the published site.
+
 **It says "Reconnecting…". Have I lost work?**
 No. The draft is saved; only the connection paused. Wait, or click **Retry**.
 
@@ -232,4 +247,5 @@ No. The draft is saved; only the connection paused. Wait, or click **Retry**.
 - The budget is counted in US dollars of AI usage per person per UTC calendar day.
 - Each restore point is a commit on the draft's branch.
 - Uploaded HEIC, AVIF and TIFF photos are converted to WebP.
+- The preview frame is sandboxed without `allow-same-origin`, and every preview response carries `Content-Security-Policy: sandbox`; Halley's API refuses requests with `Origin: null`.
 - Pages are `.astro` files. Whatever is asked for in chat (a link, an embed) is written into them as ordinary HTML/Astro markup, never stored as Markdown or as the chat text; a Google link chip is only input to Halley.
