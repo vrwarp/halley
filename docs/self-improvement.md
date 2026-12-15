@@ -968,12 +968,12 @@ model the install has a key for. Check `GET /api/health/doctor` (it reports the 
 
 ### Services
 
-| Service | Image | Started | Volumes | Memory limit | Secrets |
+| Service | Image | Started | Volumes (`docker-compose.prod.yml`; `docker-compose.yml` uses named volumes `halley-*`) | Memory limit | Secrets |
 |---|---|---|---|---|---|
-| `control-plane` | `halley-control-plane` | always | `halley-data:/data`, `halley-builds:/builds` | `CONTROL_PLANE_MEMORY_LIMIT` (3g) | all (`.env`) |
-| `workspaces` | `halley-workspace` | always | `halley-workspaces:/workspaces` | `WORKSPACES_MEMORY_LIMIT` (8g) | none |
-| `canary-workspaces` | `halley-workspace`, same tag | profile `improvements` | `halley-canary-workspaces:/workspaces`, `halley-builds:/builds` | `CANARY_WORKSPACES_MEMORY_LIMIT` (4g) | none |
-| `developer` | `halley-developer` | profile `improvements` | `halley-developer:/data/developer`, `halley-builds:/builds` | `DEVELOPER_MEMORY_LIMIT` (4g) | none |
+| `control-plane` | `halley-control-plane` | always | `./data:/data`, `./builds:/builds` | `CONTROL_PLANE_MEMORY_LIMIT` (3g) | all (`.env`) |
+| `workspaces` | `halley-workspace` | always | `./workspaces:/workspaces` | `WORKSPACES_MEMORY_LIMIT` (8g) | none |
+| `canary-workspaces` | `halley-workspace`, same tag | profile `improvements` | `./canary-workspaces:/workspaces`, `./builds:/builds` | `CANARY_WORKSPACES_MEMORY_LIMIT` (4g) | none |
+| `developer` | `halley-developer` | profile `improvements` | `./developer:/data/developer`, `./builds:/builds` | `DEVELOPER_MEMORY_LIMIT` (4g) | none |
 
 - **`canary-workspaces`** is declared with `extends: workspaces`, so every setting of the
   workspaces service applies to it and cannot drift. It differs in: `HALLEY_WORKSPACE_ROLE=canary`

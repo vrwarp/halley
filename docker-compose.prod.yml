@@ -8,6 +8,13 @@
 # Two more containers (canary-workspaces, developer) belong to the optional self-improvement
 # feature and only exist with COMPOSE_PROFILES=improvements: see docs/self-improvement.md.
 # Updating: scripts/update.sh (backup first, restart in order, rollback).
+# Storage: everything is kept in folders next to this file (./data, ./workspaces, ./builds, and
+# with improvements ./canary-workspaces and ./developer), so it survives replacing this file and
+# is easy to back up. Docker creates missing folders; the containers fix their ownership.
+# Upgrading from an older copy of this file that used named volumes (halley-data, ...): those
+# volumes are not read any more. Copy their contents into the folders before starting, e.g.
+#   docker run --rm -v <project>_halley-data:/from -v "$PWD/data":/to alpine cp -a /from/. /to/
+# (`docker volume ls` shows the exact names), and the same for halley-workspaces -> ./workspaces.
 services:
   control-plane:
     image: vrwarp/halley-control-plane:${HALLEY_TAG:-latest}
@@ -25,10 +32,10 @@ services:
       - HALLEY_DEVELOPER_URL=${HALLEY_DEVELOPER_URL:-http://developer:4100}
       - HALLEY_BUILDS_DIR=/builds
     volumes:
-      - halley-data:/data
+      - ./data:/data
       # Builds the developer hands to the improved version (empty unless self-improvement is on).
       # Not read-only: the control plane writes canary-control.json here (restart / roll back).
-      - halley-builds:/builds
+      - ./builds:/builds
     networks:
       - halley-net
     depends_on:
@@ -54,7 +61,7 @@ services:
       - HALLEY_WARM_POOL_SIZE=${HALLEY_WARM_POOL_SIZE:-1}
       - MAX_ACTIVE_WORKSPACES=${MAX_ACTIVE_WORKSPACES:-5}
     volumes:
-      - halley-workspaces:/workspaces
+      - ./workspaces:/workspaces
     networks:
       - halley-net
     restart: unless-stopped
@@ -79,9 +86,9 @@ services:
       - HALLEY_WARM_POOL_SIZE=${CANARY_WARM_POOL_SIZE:-1}
       - MAX_ACTIVE_WORKSPACES=${CANARY_MAX_ACTIVE_WORKSPACES:-3}
     volumes:
-      - halley-canary-workspaces:/workspaces
+      - ./canary-workspaces:/workspaces
       # Not read-only: the launcher writes canary-state.json into the builds directory itself.
-      - halley-builds:/builds
+      - ./builds:/builds
     # The launcher gives the supervisor up to 25 s to stop its drafts cleanly.
     stop_grace_period: 40s
 
@@ -109,20 +116,13 @@ services:
       # Optional. Empty = adopt the token the control plane sends at its first handshake.
       - HALLEY_DEVELOPER_TOKEN=${HALLEY_DEVELOPER_TOKEN:-}
     volumes:
-      - halley-developer:/data/developer
-      - halley-builds:/builds
+      - ./developer:/data/developer
+      - ./builds:/builds
     networks:
       - halley-net
     # The service waits up to 30 s for a running job to stop.
     stop_grace_period: 40s
     restart: unless-stopped
-
-volumes:
-  halley-data:
-  halley-workspaces:
-  halley-builds:
-  halley-canary-workspaces:
-  halley-developer:
 
 networks:
   halley-net:

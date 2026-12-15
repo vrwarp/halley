@@ -82,7 +82,7 @@ Halley runs as a static **two-container** Compose stack with **no `/var/run/dock
 
 1. Create `/volume1/docker/halley` and place [`docker-compose.prod.yml`](docker-compose.prod.yml) (renamed to `docker-compose.yml`) and `.env` inside it.
    - To expose Halley on a custom host port (e.g. `2243`), set `ports: ["2243:3000"]` (`HOST:CONTAINER`) on `control-plane`. Keep `CONTROL_PLANE_INTERNAL_URL=http://control-plane:3000` and `WORKSPACE_HOST_URL=http://workspaces:4000`.
-   - Map persistent storage: `/volume1/docker/halley/data:/data` on `control-plane` and `/volume1/docker/halley/workspaces:/workspaces` on `workspaces`.
+   - Persistent storage is already mapped to folders next to the compose file (`data/`, `workspaces/`, `builds/`), so it ends up in `/volume1/docker/halley/data` and so on. Nothing to change. (An older copy of the file used Docker named volumes instead: see the comment at the top of `docker-compose.prod.yml` to move that data into the folders.)
    - Leave **"Execute container using high privilege"** OFF and do **not** mount `/var/run/docker.sock`.
 2. In **Container Manager → Project → Create**, point to `/volume1/docker/halley` and start the project.
 3. Configure HTTPS + WebSockets in **DSM → Control Panel → Login Portal → Advanced → Reverse Proxy → Create**:
