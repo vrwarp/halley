@@ -1,8 +1,8 @@
 # Plan: the help flow
 
-Status: draft 3, for the final review round. Round 2: Dana, Helen, Marcus and Jordan ready to build;
-Priya, Sam, the author, Riley and the critic ready with conditions, all answered here (see "What
-changed in draft 3").
+Status: **final** (draft 4). Round 3 (the last): Dana, Priya, Jordan, Helen, Marcus and the author
+ready to build; the critic, Sam and Riley each had one condition, answered here (see "What changed
+in draft 4"). Building starts from this version.
 
 ## The one rule
 
@@ -25,6 +25,12 @@ in logs.
 Plain sentences and real names. No codes, "workspace", "request id" or status numbers in the main
 sentence; those live under **Details**. Every button that sends something names everyone it goes
 to. Nothing claims someone knows something unless Halley actually told them.
+
+**Names.** "Marcus and Grace" are the people a report goes to (the editors for a contributor, the
+admins for an editor). "Sam" in a sentence about what only an admin can fix means the admins, by
+their display names; with none set, "the person who looks after Halley"; when the reader is an
+admin, "This one is yours to fix." A contributor's text buttons always go to their own editors, not
+to an admin.
 
 ## What exists today (after removing self-improvement)
 
@@ -53,7 +59,8 @@ assistant, a crash, the server not answering):
   this.", and the honest in-between and "can't check" versions);
 - **Get help** as the one button; **Details** folded (code, time, version, **Copy details**).
 
-The assistant: "You've reached today's limit for the assistant; it resets at midnight." and "The
+The assistant: "You've reached today's limit for the assistant; it resets at 7pm." (the real reset
+time, shown in the person's own time) and "The
 assistant isn't available right now. Sam needs to fix this; it isn't you." with **Send Sam a
 text**.
 
@@ -69,12 +76,23 @@ A **failure record** is stored on the server whenever:
 - the browser shows an honest error, a stall or the crash screen: it sends its code and its
   recent **steps** (stage 8) to the server at that moment.
 
+Which codes make a record is marked in the catalog: server and background failures do; the person's
+own input (a photo that is too big, a draft they can't edit) does not. The endpoint that receives
+records from the browser requires a signed-in session; failures on the sign-in screen stay in the
+browser. A record the browser could not send (the server was down, the network dropped) is kept in
+`localStorage`, capped, tied to the signed-in person and cleared on sign-out, and sent on the next
+load; until then **Get help** says "The details from that time couldn't be saved yet."
+
 Each record holds the code, who, which draft (by id), when, request ids, the steps, and the matching
 server log lines: the control plane's, and the workspace supervisor's and runner's for that draft
 and time window. Log lines pass an **allowlist** (fields, codes, route templates, statuses,
-timings, Halley's own stack frames; never free text). The builder checks whether the runner's
-output reaches the control plane; the record states the cause only when a line shows it (out of
-memory, exited, timed out), and otherwise says only what was seen. Records are capped: one per
+timings, Halley's own stack frames; never free text). Today the runner's output does not reach the
+control plane's log buffer (the host driver passes it straight to the terminal), so slice B1
+captures a small per-draft ring of allowlisted runner and supervisor lines when the runner is
+started, in host and container mode. The record states the cause only when a line shows it (out of
+memory, exited, timed out); otherwise it says what was seen and where to look: "Halley didn't see
+why. Look at the workspace container's log around 9:40pm." The allowlist is default-deny: a new log
+field is dropped until someone adds it, and a test proves it. Records are capped: one per
 person, code and draft per five minutes, with a count. Kept 90 days.
 
 Everything later reads failure records, never the in-memory buffer. So when Dana gives up and
@@ -85,20 +103,20 @@ day too.
 ### 3. Get help
 
 **Get help** is in the account menu, the editor's **…** menu (replacing **Diagnostics**), on every
-honest error, the stall message and the crash screen.
+honest error, the stall message and the crash screen. It is **one screen**:
 
-- **From an error or a stall**: it opens straight on **Tell** (stage 5), with the check (stage 4)
-  running in the background and its findings added as they arrive. If the check finds something an
-  admin must fix, one line says so.
-- **From a menu**: two doors, each with a link to the other.
-  - **Something isn't working**: the check, with **Tell** visible from the first moment.
-  - **How do I…?**: no checks. A search over Halley's help topics shown in the app (the help
-    documents already generated for the assistant, not a second copy), and, inside a draft when the
-    assistant is available, **Ask the assistant** with the question filled in.
-- Recent problems (stage 2) are listed at the top.
-- **When the admin is the one stuck** and no other admin can receive: "This one is yours to fix."
-  with **Admin → Check Halley**, the developer line (stage 9), and **Save this for later** (a
-  report to themselves).
+- **Recently**: the person's recent problems from failure records ("The photo upload on *Retreat*
+  failed (9:40pm)"), each with **Tell Marcus and Grace about this**.
+- **Tell Marcus and Grace** (stage 5), with the check (stage 4) running behind it and its findings
+  added as they arrive. Opened from an error, the screen starts here with what it knows.
+- **How do I…?**: a search over Halley's help topics shown in the app (the help documents already
+  generated for the assistant, served by the control plane, not a second copy); inside a draft with
+  the assistant available, **Ask the assistant**; and under the results, **Ask Marcus and Grace**,
+  which sends a question (no check, the same honest delivery and **Send Marcus a text**).
+- **When the admin is the one stuck** and nobody else can receive: "This one is yours to fix." with
+  **Admin → Check Halley**, the developer line (stage 9) and **Save this for later**.
+
+Every **Tell** carries the current tab's steps, error or not.
 
 ### 4. The check (no AI)
 
@@ -118,9 +136,13 @@ the last run).
     it isn't you."
   - Email: "Halley can't send email right now, so people won't get emails about reports. Sam needs
     to fix this. Texting works."
-- **Same problem already reported** (same code, report still open, within 24 hours): "Marcus
-  already knows about this (reported 8:10pm)." with **Tell Marcus this happened to me too** (she
-  follows that report and gets its emails; her failure record is attached).
+- **Same problem already reported**: only for codes the catalog marks as affecting the whole
+  install (GitHub, the AI key, storage, email), or the same code on the same draft, with the report
+  still open and from the last 24 hours. The line says only what is true: "Dana told Marcus and
+  Grace about this at 8:10pm."; "Marcus has seen it." only after a reply or **Seen, on it**; and
+  "They may not know yet; text Marcus." when that report's delivery was "Saved" or failed. **This
+  happened to me too** adds her failure record to that report; its recipients see "Grace had this
+  too (8:20pm)" with the unread marker (no separate email). Anything else is its own report.
 
 ### 5. Tell someone
 
@@ -141,37 +163,45 @@ admins for an editor, or those an admin chose).
   message and the report's link; on a computer, **Copy a message**.
 - **Friday evening to Sunday**: "If it's for Sunday, text Marcus too." with **Send Marcus a
   text**.
+- Admins get the email for a report only when it is addressed or passed to them.
 - Nobody can receive (reports off, nobody else eligible): "Nobody can receive this in Halley." with
   **Send … a text** and the help topic.
 - Sent by mistake: **Close this report**.
 
 The existing **Report a problem or suggest an improvement** window stays for ideas and for writing
-in your own words; **A problem** offers the check first, with **Skip**. Reports from **Get help** are
+in your own words; it reaches the same people (Marcus and Grace), and **A problem** offers the check
+first, with **Skip**. Reports from **Get help** are
 marked "From Get help".
 
 ### 6. Getting an answer
 
-- Replies: **Seen, on it**, **Done** (then a short sentence of what was done is asked for), or own
-  words. When Grace taps **Seen, on it**, Marcus sees it too.
+- Replies: **Seen, on it**, **Done**, or own words, each one tap. When the reply goes by email to
+  someone who emailed in, a short sentence of what was done is asked for. When Grace taps **Seen, on
+  it**, Marcus sees it too.
 - **Pass to Sam** (editors): honest delivery as above; the reporter sees "Marcus passed this to
-  Sam."; the report stays on Marcus's list as "Waiting for Sam".
+  Sam."; the report stays on Marcus's list as "Waiting for Sam", and when Sam replies or closes it,
+  that changes and Marcus gets the unread marker.
 - The reporter is told by email (when set up) and by the unread marker on **My reports** and in the
   account menu.
 - **One nudge**: a report with no reply and no activity after one day (Monday to Friday, in the
   server's time zone) gets one reminder to the recipients (email, and the unread marker) and one to
-  the reporter ("Nobody has answered yet. You could text Marcus."). A flag in the database, checked
+  the reporter ("Nobody has answered yet. You could text Marcus.", by email and, when email is off,
+  as the unread marker on **My reports**). A flag in the database, checked
   by a periodic sweep, so a restart never loses or repeats it.
 - **People who email in** (Helen):
   - they can only ever get two kinds of email: one acknowledgement, and replies a person ticked
     **Also email this to Helen** on. Never "passed to Sam", never a nudge, never staff notes;
   - the acknowledgement ("Your request reached the church office. Marcus has it.", naming whoever
-    actually has it, or "the office") is sent only to senders the intake accepts as known (people
-    on Halley's list, or addresses the office has answered before), never to bounces, automatic
-    mail (`Auto-Submitted`), mailing lists or no-reply addresses, at most once per sender per day,
-    and never repeats what they wrote;
+    actually has it, or "the office"; on Friday evening and weekends adding "If it's needed for
+    Sunday, please phone the office.") is sent only when the intake's verdict is a known user, or an
+    unknown sender **with authentication** (`email/classify.ts`); "answered before" may narrow
+    this further but never replaces authentication. Never to bounces, automatic mail
+    (`Auto-Submitted`), mailing lists or no-reply addresses; at most once per sender per day; never
+    repeating what they wrote. A forged-sender test checks it;
   - **Also email this to Helen** follows the same sender rule, and is on by default only for
     replies addressed to her; a one-tap answer becomes a plain sentence;
-  - when email is not set up: "Helen won't get this by email; call or write to her."
+  - when email is not set up: "Helen won't get this by email; call or write to her.", and the report
+    keeps an unread "Call Helen" marker for Marcus until he replies.
 
 ### 7. Looking into it (editors and admins)
 
@@ -218,6 +248,10 @@ The developer is the owner. On a report, admins have:
 - **Copy for the developer**: a short text (code, version with commit and whether it is a modified
   build, findings, steps, allowlisted server details), for a note or a coding agent.
 - **Download the details**: the same as a small readable file (`details.json`, `steps.txt`).
+- Beside both: "No names, passwords or church details are in this. It's safe to send." Both start
+  with a fixed first line ("Halley details, version X, commit Y"). Stack frames are relative to the
+  repository, never absolute install paths. When the admin is the one stuck, one marked button,
+  **Send this to whoever set up Halley**, replaces the choice.
 - The **developer line**, filled in by Halley: "Halley is made by the Halley project
   (github.com/vrwarp/halley). If you don't have a GitHub account, ask the person who set up Halley
   for you."
@@ -229,8 +263,11 @@ The developer is the owner. On a report, admins have:
   itself when Halley is back; a folded **For Sam** part (is the NAS on, how to restart Halley, where
   the logs are, and two lines an admin can write in **Admin → Help** for this install). Narrow rule:
   only for page loads, only when the network fails or a 502/503/504 lacks Halley's own response
-  header; a single slow request gets that action's honest error instead. It can be switched off,
-  and removed in the next version if it misbehaves. The existing routing tests still pass. A first
+  header; a single slow request gets that action's honest error instead. It ships **off for the
+  first week** after it is built and is switched by **Admin → Help → Server-not-answering page**
+  (and `HALLEY_OFFLINE_PAGE=off` in `.env`). When it is off, each device's Service Worker drops
+  this part at its next successful page load (the app shell keeps working); a browser test proves a
+  device that had it loses it. The existing routing tests still pass. A first
   visit on a new device can still show the proxy's own page; the help topic says so.
 - **Signed out and cannot sign in**: "Your email isn't on Halley's list yet. Ask the person who
   looks after Halley for your church to add you." or "Halley's sign-in isn't answering right now."
@@ -246,20 +283,23 @@ eligible, or chosen); the two **For Sam** lines.
 
 ## Slices, in build order
 
-Something useful exists after each one.
+Something useful exists after each one; **A and B are the help flow**, and C to E improve it.
 
 - **A** (being built): the code catalog, honest errors, the two lines, **Details**, request ids,
   stalls.
-- **B**: failure records (server, background and browser, with steps), and **Tell** with honest
-  delivery, emails to recipients and reporters, the unread marker, **Send … a text**, replies,
-  **Pass to Sam**, the nudge, emailed-in requests.
-- **C**: the report page (the steps timeline, server details, **Copy details**) and **Copy for the
-  developer** / **Download the details** and the developer line.
-- **D**: **Get help** with its doors and recent problems, the check, **Tell … this happened to me
-  too**, the help viewer, the crash screen.
-- **E**: **Admin → Check Halley**, the offline page with **For Sam**.
+- **B1**: failure records (server, background and browser, with steps and the outbox), the runner
+  line capture, the crash screen.
+- **B2**: a first **Get help** (from an error it opens **Tell**; from the menu, **Recently** and
+  **Tell**), **Tell** with honest delivery, emails and unread markers, **Send … a text**, replies,
+  **Pass to Sam**. After B2, J1, J5, J9 and J12 pass.
+- **B3**: the nudge sweep and emailed-in requests (Helen).
+- **C**: the report page (the steps timeline, server details, **Copy details**), **Copy for the
+  developer**, **Download the details**, the developer line.
+- **D**: the full **Get help** screen (**How do I…?**, the help viewer, **Ask Marcus and Grace**), the
+  check, **This happened to me too**.
+- **E**: **Admin → Check Halley**, the server-not-answering page.
 
-Each slice ships with its help documents and browser tests that inject a real failure and assert the
+Each ships with its help documents and browser tests that inject a real failure and assert the
 exact sentence and buttons.
 
 ## Testing
@@ -270,6 +310,18 @@ replies; she is emailed), **J12** (told later, after the tab was closed), **J14*
 into it and passes it to Sam), **J16** (Helen emails in). The leak test **J21** with its control
 case. Unit tests for every code and check, each check's timeout, the record cap, the nudge sweep and
 the acknowledgement rules.
+
+## What changed in draft 4
+
+| Raised by | Change |
+|---|---|
+| Critic | Acknowledgement and "Also email this" only for authenticated senders; forged-sender test |
+| Sam | The server-not-answering page has a named switch, ships off for a week, and is removed from devices when off |
+| Riley | "Already reported" says only what is true, and matches only install-wide codes or the same draft |
+| Riley | One **Get help** screen; **Ask Marcus and Grace** for questions; every **Tell** carries the steps; a first **Get help** in B2 |
+| Author, critic, Riley | Outbox for records that could not be sent; runner line capture is real work; slice B split |
+| Author, Jordan | Which codes are recorded; signed-in endpoint; default-deny allowlist; relative stack frames; fixed first line |
+| Marcus, Helen, Sam, Priya, Dana | **Done** is one tap; "Waiting for Sam" updates; Sunday line in Helen's acknowledgement; "Call Helen" marker; true reset time; admins emailed only for their reports; "safe to send" line; names rule |
 
 ## What changed in draft 3
 
