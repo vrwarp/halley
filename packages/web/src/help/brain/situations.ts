@@ -8,7 +8,7 @@
  * that won't open, Halley's server being away, the live connection, undo, words that can't be
  * changed, new pages and the site checks. Wording follows docs/help-flow/VOICE.md.
  */
-import { HELP_SITUATIONS, type HelpSituationId } from '@halley/shared';
+import { HELP_SITUATIONS, type HelpRepairId, type HelpSituationId } from '@halley/shared';
 import type { AnswerDef, HelpCtx } from '../engine/types.js';
 import { allowanceLine } from './account.js';
 
@@ -29,6 +29,10 @@ export interface Situation {
   /** "Let's try this": two or three things to do now. */
   tries: (ctx: HelpCtx) => AnswerDef[];
   fixes?: Record<string, KnownFix>;
+  /** Workaround first, report anyway: what the person can do now while the developer looks. */
+  workaround?: { id: string; label: string; line: string };
+  /** Safe repairs that fit this situation (each at most once per case). */
+  repairs?: HelpRepairId[];
 }
 
 const notYou = () => "You didn't break anything.";
@@ -40,6 +44,8 @@ const toDrafts: AnswerDef = { id: 'dashboard', label: 'Go back to my drafts', ic
 export const SITUATIONS: Record<HelpSituationId, Situation> = {
   preview_not_loading: {
     id: 'preview_not_loading',
+    workaround: { id: 'keep_going', label: "I'll keep going without the preview", line: 'Your changes still save while the preview is away.' },
+    repairs: ['restart_preview', 'restart_workspace'],
     found: (ctx) =>
       ctx.lights?.byLens.preview?.state === 'degraded' ? "Your draft's preview is still starting." : "Your draft's preview stopped. That happens sometimes; it isn't you.",
     more: () => 'The preview is the live picture of your draft. It can stop on its own and start again. Your words and changes are kept on the server while it does.',
@@ -48,6 +54,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   publish_failed: {
     id: 'publish_failed',
+    workaround: { id: 'later', label: "I'll publish later; keep my changes", line: 'Your changes stay in your draft. Open Publish again later.' },
     found: () => "Publishing didn't finish. Your changes are still in your draft.",
     more: () => 'Nothing went live by halves. When publishing stops part way, the live website stays as it was and your draft keeps every change.',
     reassure: notYou,
@@ -64,6 +71,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   upload_failed: {
     id: 'upload_failed',
+    workaround: { id: 'post_now', label: 'Post it now, add the photo later', line: 'Publish the words now and add the photo later.' },
     found: () => "The picture didn't upload. Your draft is as it was.",
     reassure: notYou,
     tries: (ctx) => [retryOrReload(ctx, 'Try the upload again'), { id: 'smaller', label: "I'll try a smaller picture", icon: 'image', useful: true, close: true }],
@@ -73,6 +81,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   assistant_not_answering: {
     id: 'assistant_not_answering',
+    workaround: { id: 'edit_myself', label: "I'll change the words myself", line: 'Switch the preview to Edit and change the words yourself.' },
     found: (ctx) =>
       ctx.lights?.byLens.assistant?.state === 'down' ? "The assistant isn't answering right now. It isn't you." : "The assistant didn't answer that time.",
     more: () => 'The assistant runs on a service outside the church. When that service is busy it can stop part way. What you typed is kept in the chat.',
@@ -87,6 +96,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   save_failed: {
     id: 'save_failed',
+    repairs: ['retry_save'],
     found: (ctx) => (ctx.workSaved === false ? "Your last change didn't save yet. It is still on this screen." : "A change didn't save. Halley usually tries again by itself."),
     more: () => 'Halley saves each change as you make it. If the server was away for a moment, it tries again. Keep this page open until it has.',
     reassure: notYou,
@@ -107,6 +117,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   email_not_arriving: {
     id: 'email_not_arriving',
+    repairs: ['resend_email'],
     found: (ctx) => (ctx.lights?.byLens.email?.state === 'down' ? "Halley hasn't been checking its email for a while." : "Halley's email looks fine. Your email may be waiting for an editor."),
     more: () => 'Emails from addresses Halley does not know wait for an editor to look at them. Emails only copied to Halley (Cc) are kept, not worked on.',
     tries: () => [{ id: 'send_to', label: "I'll send it to Halley directly, not as a copy", icon: 'mail', useful: true, close: true }, waitAMinute],
@@ -132,6 +143,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   draft_wont_open: {
     id: 'draft_wont_open',
+    repairs: ['restart_workspace'],
     found: (ctx) => (ctx.lights?.byLens.draft?.state === 'degraded' ? 'Your draft is still starting. It usually takes under a minute.' : "Your draft didn't start this time."),
     more: () => 'Each draft has its own small workspace on the server. It sleeps when nobody uses it and wakes when you open it.',
     reassure: () => 'Your draft and its changes are safe.',
@@ -177,6 +189,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   app_crashed: {
     id: 'app_crashed',
+    repairs: ['clear_cache'],
     found: () => 'Halley stopped on this screen. It is Halley, not you.',
     more: () => 'Reloading starts this screen again. Halley keeps your drafts on the server, so they are where you left them.',
     reassure: notYou,

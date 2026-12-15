@@ -29,6 +29,14 @@ function ctx(over: Partial<HelpCtx> = {}): HelpCtx {
     workSaved: null,
     canRetry: false,
     action: null,
+    contact: null,
+    goalGuesses: [],
+    goal: null,
+    known: null,
+    repairs: [],
+    rescue: null,
+    clarify: { asked: [], standing: [], says: [] },
+    watchLater: false,
     ...over,
   };
 }
@@ -69,9 +77,12 @@ describe('the card engine', () => {
         expect(line).not.toMatch(/how can i help you today/i);
         expect(line).not.toMatch(/^something went wrong/i);
         if (card!.special === 'sent') continue;
+        // Waiting cards (the agent thinking, a repair running) move on by themselves
+        if (card!.special === 'thinking' || (card!.special === 'repair' && card!.answers(c).length === 0)) continue;
         const answers = answersOf(card!, c);
         expect(answers.length, `${name}: ${id} answers`).toBeGreaterThanOrEqual(2);
-        expect(card!.answers(c).length, `${name}: ${id} own answers`).toBeLessThanOrEqual(4);
+        // The picture grid of Halley's main areas is pictures, not big answers: up to six
+        expect(card!.answers(c).length, `${name}: ${id} own answers`).toBeLessThanOrEqual(card!.special === 'goals' ? 6 : 4);
         expect(answers.some((a) => a.id === NOT_SURE_ID), `${id} I'm not sure`).toBe(true);
         if (card!.guess) expect(answers.some((a) => a.id === ELSE_ID)).toBe(true);
       }
@@ -125,7 +136,11 @@ describe('the card engine', () => {
     expect(r.effects).toEqual([]);
     expect(r.state.cardId).toBe('hoping');
     const a = step(scriptedBrain, c, r.state, { type: 'answer', answerId: 'publish', at: 1 });
-    expect(a.effects).toEqual([{ type: 'file', sentByPerson: false }]);
+    // The answer names a goal from Halley's list: the goal card is pinned, then the case filed
+    expect(a.effects).toEqual([
+      { type: 'goal', goalId: 'publish', words: 'Publish my changes', confidence: 'confirmed' },
+      { type: 'file', sentByPerson: false },
+    ]);
     expect(a.state.goal).toEqual({ action: 'publish.start', words: 'Publish my changes', confirmed: true });
     expect(a.state.cardId).toBe('happened.publish');
     const b = step(scriptedBrain, c, a.state, { type: 'answer', answerId: 'grey', at: 2 });

@@ -7,6 +7,9 @@
  */
 import { HELP_SITUATIONS, isHelpSituationId, type HelpSituationId } from '@halley/shared';
 import type { AnswerDef, CardDef, CardSource, HelpCtx } from '../engine/types.js';
+import { getRecorder } from '../instance.js';
+import { ALONGSIDE_CARDS, confirmCard, repairsFor, workaroundAnswer } from './alongside.js';
+import { clarifyCard } from './clarify.js';
 import { SITUATIONS } from './situations.js';
 
 const sit = (id: HelpSituationId): AnswerDef['situation'] => id;
@@ -39,6 +42,8 @@ function foundMore(ctx: HelpCtx): string | null {
   return fix?.more ?? s.more?.(ctx) ?? null;
 }
 
+const CLARIFY = clarifyCard(() => getRecorder().snapshot().events);
+
 const COMMON: Record<string, CardDef> = {
   hoping: {
     id: 'hoping',
@@ -48,10 +53,10 @@ const COMMON: Record<string, CardDef> = {
     answers: (ctx) =>
       ctx.signedIn
         ? [
-            { id: 'edit', label: 'Change words or a picture', icon: 'pencil', words: ['word', 'text', 'picture', 'photo', 'image', 'change'], goal: { words: 'Change words or a picture' }, next: 'happened.edit' },
-            { id: 'publish', label: 'Publish my changes', icon: 'send', words: ['publish', 'live', 'website'], goal: { action: 'publish.start', words: 'Publish my changes' }, next: 'happened.publish' },
-            { id: 'page', label: 'Add or find a page', icon: 'page', words: ['page', 'menu'], goal: { words: 'Add or find a page' }, next: 'happened.page' },
-            { id: 'assistant', label: 'Ask the assistant', icon: 'chat', words: ['assistant', 'ask', 'chat', 'answer'], goal: { words: 'Ask the assistant something' }, next: 'happened.assistant' },
+            { id: 'edit', label: 'Change words or a picture', icon: 'pencil', words: ['word', 'text', 'picture', 'photo', 'image', 'change'], goal: { words: 'Change words or a picture' }, goalId: 'change_words', next: 'happened.edit' },
+            { id: 'publish', label: 'Publish my changes', icon: 'send', words: ['publish', 'live', 'website'], goal: { action: 'publish.start', words: 'Publish my changes' }, goalId: 'publish', next: 'happened.publish' },
+            { id: 'page', label: 'Add or find a page', icon: 'page', words: ['page', 'menu'], goal: { words: 'Add or find a page' }, goalId: 'add_page', next: 'happened.page' },
+            { id: 'assistant', label: 'Ask the assistant', icon: 'chat', words: ['assistant', 'ask', 'chat', 'answer'], goal: { words: 'Ask the assistant something' }, goalId: 'ask_assistant', next: 'happened.assistant' },
           ]
         : [
             { id: 'sign_in', label: 'Sign in', icon: 'lock', words: ['sign', 'log', 'password', 'google'], goal: { words: 'Sign in' }, situation: sit('cannot_sign_in') },
@@ -173,7 +178,7 @@ const COMMON: Record<string, CardDef> = {
     more: (ctx) => foundLine(ctx),
     // With Send it / Walk me through it underneath (a first card)
     answers: (ctx) =>
-      SITUATIONS[ctx.situation].tries(ctx).length > 0
+      triesWithHelp(ctx, ctx.situation).length > 0
         ? [{ id: 'what_now', label: "Here's what you can do now", icon: 'hand', next: 'short.try' }]
         : [{ id: 'what_now', label: 'What happens now?', icon: 'hand', next: 'sent' }],
     notSureNext: (ctx) => to(ctx.situation),
@@ -184,7 +189,7 @@ const COMMON: Record<string, CardDef> = {
     useful: true,
     line: () => "Here's what you can do now.",
     more: (ctx) => foundLine(ctx),
-    answers: (ctx) => SITUATIONS[ctx.situation].tries(ctx),
+    answers: (ctx) => triesWithHelp(ctx, ctx.situation),
     notSureNext: 'send',
   },
   disabled: {
@@ -219,7 +224,7 @@ const COMMON: Record<string, CardDef> = {
     line: () => 'Did that work?',
     answers: () => [
       { id: 'worked', label: 'Yes, it worked', icon: 'check', useful: true, close: true },
-      { id: 'still', label: 'No, still the same', icon: 'question', next: 'send' },
+      { id: 'still', label: 'No, still the same', icon: 'question', next: 'watch_offer' },
     ],
     notSureNext: 'send',
   },
@@ -268,6 +273,11 @@ function timeAgo(at: number): string {
   return min < 60 ? `${min} min ago` : 'over an hour ago';
 }
 
+/** Workaround first, then the repairs not tried yet, then the situation's own tries (at most four). */
+function triesWithHelp(ctx: HelpCtx, sid: HelpSituationId): AnswerDef[] {
+  return [...workaroundAnswer(ctx, sid), ...repairsFor(ctx, sid), ...SITUATIONS[sid].tries(ctx)].slice(0, 4);
+}
+
 function situationCard(id: string): CardDef | null {
   const [sid, kind] = id.split('.') as [string, string | undefined];
   if (!isHelpSituationId(sid)) return null;
@@ -295,7 +305,7 @@ function situationCard(id: string): CardDef | null {
       line: (ctx) => foundLine({ ...ctx, situation: sid }),
       more: (ctx) => foundMore({ ...ctx, situation: sid }),
       reassure: (ctx) => s.reassure?.(ctx) ?? null,
-      answers: (ctx) => (s.tries(ctx).length > 0 ? [{ id: 'try', label: "Let's try something", icon: 'hand', next: `${sid}.try` }] : [{ id: 'send_it', label: 'Send it', icon: 'send', send: true }]),
+      answers: (ctx) => (triesWithHelp(ctx, sid).length > 0 ? [{ id: 'try', label: "Let's try something", icon: 'hand', next: `${sid}.try` }] : [{ id: 'send_it', label: 'Send it', icon: 'send', send: true }]),
       notSureNext: `${sid}.try`,
     };
   }
@@ -306,7 +316,7 @@ function situationCard(id: string): CardDef | null {
       useful: true,
       line: () => "Let's try this.",
       more: (ctx) => foundLine({ ...ctx, situation: sid }),
-      answers: (ctx) => s.tries(ctx),
+      answers: (ctx) => triesWithHelp(ctx, sid),
       notSureNext: 'send',
     };
   }
@@ -315,16 +325,26 @@ function situationCard(id: string): CardDef | null {
 
 export const scriptedBrain: CardSource = {
   card(id) {
-    return COMMON[id] ?? situationCard(id);
+    if (id === 'clarify') return CLARIFY;
+    return COMMON[id] ?? ALONGSIDE_CARDS[id] ?? confirmCard(id) ?? situationCard(id);
   },
   start(ctx) {
     if (ctx.disabled) return 'disabled';
+    // Words the person typed, kept safe: offered back before anything else
+    if (ctx.rescue && (ctx.source === 'button' || ctx.source === 'struggle' || ctx.source === 'menu')) return 'rescue';
+    // The known-problems shelf is checked first
+    if (ctx.frozen && ctx.known?.known && ctx.matched) return 'known';
     if (ctx.matched?.known && ctx.frozen) return 'short';
     if (ctx.frozen && ctx.action && goalWords(ctx.action)) return 'guess_goal';
     if (ctx.subject?.helpId) return 'control';
     if (ctx.frozen) return to(ctx.situation);
+    // A goal set going earlier (resumed from the badge, on any device)
+    if (ctx.goal && !ctx.goal.achievedAt) return 'goal_how';
+    if (ctx.watchLater && ctx.source === 'button') return 'watch_again';
     if (ctx.recent.length > 0 && ctx.source === 'button') return 'recent';
     if (ctx.situation !== 'general') return to(ctx.situation);
+    // Goal first: a guess from the trail, with two alternatives
+    if (ctx.goalGuesses.length > 0) return 'goal_guess';
     return 'hoping';
   },
   situationStart(situation) {
@@ -334,5 +354,12 @@ export const scriptedBrain: CardSource = {
 
 /** Every card id the brain can show (for tests that walk them all). */
 export function allCardIds(): string[] {
-  return [...Object.keys(COMMON), ...Object.keys(HELP_SITUATIONS).flatMap((s) => (s === 'idea' ? [`${s}.found`] : [`${s}.found`, `${s}.try`]))];
+  return [
+    ...Object.keys(COMMON),
+    ...Object.keys(ALONGSIDE_CARDS),
+    'clarify',
+    'repair.confirm.restart_preview',
+    'repair.confirm.restart_workspace',
+    ...Object.keys(HELP_SITUATIONS).flatMap((s) => (s === 'idea' ? [`${s}.found`] : [`${s}.found`, `${s}.try`])),
+  ];
 }

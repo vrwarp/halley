@@ -12,13 +12,21 @@
  *
  * The engine returns effects (file, enrich, act, close); the sheet carries them out.
  */
-import { HELP_SITUATIONS, type HelpAnswer, type HelpGoal, type HelpMoment, type HelpSituationId } from '@halley/shared';
+import { HELP_SITUATIONS, type HelpAnswer, type HelpGoal, type HelpGoalId, type HelpMoment, type HelpRepairId, type HelpSituationId } from '@halley/shared';
 import type { AnswerDef, CardDef, CardSource, HelpActionId, HelpCtx } from './types.js';
 
 export const NOT_SURE_ID = 'not_sure';
 export const ELSE_ID = 'something_else';
 export const NOT_SURE_LABEL = "I'm not sure";
 export const ELSE_LABEL = 'No, something else';
+export const ASK_PERSON_ID = 'ask_person';
+export const MYSELF_ID = 'myself';
+export const MYSELF_LABEL = "I'll do it myself";
+
+/** "Ask Joy now", with the configured name, or "the office" when none is set. */
+export function askPersonLabel(contact: string | null): string {
+  return `Ask ${contact ?? 'the office'} now`;
+}
 
 export interface EngineState {
   cardId: string;
@@ -37,6 +45,8 @@ export interface EngineState {
   typing: boolean;
   /** "So: the photo didn't upload. Right?" */
   reflect: { text: string; answer: AnswerDef | null } | null;
+  /** "Show me how": nothing is filed unless something goes wrong. */
+  quiet: boolean;
 }
 
 export type EngineAction =
@@ -51,7 +61,9 @@ export type EngineAction =
   | { type: 'typed'; text: string }
   | { type: 'reflect_yes'; at: number }
   | { type: 'reflect_no' }
-  | { type: 'correct'; fact: string; label: string; at: number };
+  | { type: 'correct'; fact: string; label: string; at: number }
+  /** Moves on without a tap (the agent answered, a repair finished). */
+  | { type: 'goto'; id: string };
 
 export type EngineEffect =
   | { type: 'file'; sentByPerson: boolean }
@@ -63,9 +75,17 @@ export type EngineEffect =
       moment?: HelpMoment;
       sentByPerson?: boolean;
     }
-  | { type: 'act'; act: HelpActionId }
+  | { type: 'act'; act: HelpActionId; goalId?: HelpGoalId; prepare?: string; label?: string }
   /** The person picked an earlier problem: its frozen case becomes this case's evidence. */
   | { type: 'use_case'; code: string }
+  /** Ask the agent for the next card (the sheet answers with `goto`, or `goto` the fallback). */
+  | { type: 'ask_agent'; from: string; fallback: string }
+  /** Run a safe repair (a restart's confirm card was answered). */
+  | { type: 'repair'; repair: HelpRepairId }
+  /** A goal from Halley's list was confirmed (or guessed): pin the goal card. */
+  | { type: 'goal'; goalId: HelpGoalId; words: string; confidence: 'confirmed' | 'guessed' }
+  | { type: 'workaround'; id: string }
+  | { type: 'clarify'; q: string; keeps: string[]; says: string }
   | { type: 'close' };
 
 export interface EngineResult {
@@ -91,11 +111,20 @@ export function notSureTarget(card: CardDef, ctx: HelpCtx): string {
 /** The card's answers as shown, with "No, something else" and "I'm not sure" added. */
 export function answersOf(card: CardDef, ctx: HelpCtx): AnswerDef[] {
   const own = card.answers(ctx);
-  if (card.special === 'sent') return own;
+  if (card.special === 'thinking') return [];
+  const footer: AnswerDef[] = card.noFooter
+    ? []
+    : [
+        // A person at every layer: a normal answer on any card
+        { id: ASK_PERSON_ID, label: askPersonLabel(ctx.contact), icon: 'hand', act: 'ask_person', next: 'asked', useful: true, footer: true },
+        // Closes Help; the next step stays visible
+        { id: MYSELF_ID, label: MYSELF_LABEL, act: 'myself', close: true, footer: true },
+      ];
+  if (card.special === 'sent' || (card.special === 'repair' && own.length === 0)) return [...own, ...footer];
   const out = [...own];
   if (card.guess) out.push({ id: ELSE_ID, label: ELSE_LABEL, next: card.elseNext ?? 'areas', icon: 'question' });
   out.push({ id: NOT_SURE_ID, label: NOT_SURE_LABEL, next: notSureTarget(card, ctx), icon: 'question' });
-  return out;
+  return [...out, ...footer];
 }
 
 function mustCard(src: CardSource, id: string, ctx: HelpCtx): CardDef {
@@ -127,8 +156,10 @@ export function startEngine(src: CardSource, ctx: HelpCtx): EngineResult {
     expanded: false,
     typing: false,
     reflect: null,
+    quiet: false,
   };
   const effects: EngineEffect[] = [];
+  if (ctx.goal) state.goal = { words: ctx.goal.words, confirmed: ctx.goal.confidence === 'confirmed' };
   if (filesOnOpen(ctx)) {
     state.filing = 'filed';
     effects.push({ type: 'file', sentByPerson: false });
@@ -149,6 +180,11 @@ function goTo(src: CardSource, ctx: HelpCtx, state: EngineState, id: string): En
 /** Records an answer, files or enriches, and returns the effects. */
 function record(state: EngineState, answer: HelpAnswer, extra: Omit<Extract<EngineEffect, { type: 'enrich' }>, 'type' | 'answers'> = {}): EngineResult {
   const next: EngineState = { ...state, answers: [...state.answers, answer] };
+  // "Show me how" files nothing unless something goes wrong (a problem named, or Send)
+  if (next.quiet && next.filing === 'none') {
+    if (!extra.situation && !extra.sentByPerson) return { state: next, effects: [] };
+    next.quiet = false;
+  }
   if (next.filing === 'none') {
     next.filing = 'filed';
     return { state: next, effects: [{ type: 'file', sentByPerson: Boolean(extra.sentByPerson) }] };
@@ -156,17 +192,33 @@ function record(state: EngineState, answer: HelpAnswer, extra: Omit<Extract<Engi
   return { state: next, effects: [{ type: 'enrich', answers: [answer], ...extra }] };
 }
 
-function send(src: CardSource, ctx: HelpCtx, state: EngineState, at: number, how: 'send_now' | 'skip'): EngineResult {
-  const answer: HelpAnswer = { card: state.cardId, answer: how, label: how === 'skip' ? 'Skip, just send it' : 'Send now', at };
+function send(src: CardSource, ctx: HelpCtx, state: EngineState, at: number, how: 'send_now' | 'skip', target = 'sent', answer?: HelpAnswer): EngineResult {
+  const a: HelpAnswer = answer ?? { card: state.cardId, answer: how, label: how === 'skip' ? 'Skip, just send it' : 'Send now', at };
   const base = { ...state, taps: state.taps + 1 };
-  const r = record(base, answer, { sentByPerson: true, situation: state.situation, moment: state.moment, ...(state.goal ? { goal: state.goal } : {}) });
-  const sent = useful(goTo(src, ctx, { ...r.state, sent: true }, 'sent'));
+  const r = record(base, a, { sentByPerson: true, situation: state.situation, moment: state.moment, ...(state.goal ? { goal: state.goal } : {}) });
+  const sent = useful(goTo(src, ctx, { ...r.state, sent: true }, target));
   return { state: sent, effects: r.effects };
+}
+
+/**
+ * The ≤ 3 taps rule holds whatever brain writes the cards: once two taps have gone by with nothing
+ * useful yet, Help stops asking the agent and goes to the scripted card that helps.
+ */
+export function agentMayAsk(state: Pick<EngineState, 'taps' | 'usefulAtTap'>): boolean {
+  return state.usefulAtTap !== null || state.taps < 2;
+}
+
+/** Whether an agent card may be shown now (false: show the scripted fallback instead). */
+export function acceptAgentCard(state: Pick<EngineState, 'taps' | 'usefulAtTap'>, card: { useful?: boolean }): boolean {
+  if (state.usefulAtTap !== null || state.taps < 2) return true;
+  // At the third tap something useful must happen: this card must be it
+  return Boolean(card.useful);
 }
 
 function applyAnswer(src: CardSource, ctx: HelpCtx, state: EngineState, a: AnswerDef, at: number, typed?: string): EngineResult {
   let next: EngineState = { ...state, taps: state.taps + 1 };
-  if (a.goal) next.goal = { ...(a.goal.action ? { action: a.goal.action } : {}), words: a.goal.words, confirmed: true };
+  if (a.quiet) next.quiet = true;
+  if (a.goal) next.goal = { ...(a.goal.action ? { action: a.goal.action } : {}), words: a.goal.words, confirmed: (a.goalConfidence ?? 'confirmed') === 'confirmed' };
   if (a.situation) {
     next.situation = a.situation;
     next.moment = HELP_SITUATIONS[a.situation].moment;
@@ -174,7 +226,15 @@ function applyAnswer(src: CardSource, ctx: HelpCtx, state: EngineState, a: Answe
   if (a.moment) next.moment = a.moment;
   if (a.useful) next = useful(next);
   if (a.send) return send(src, ctx, state, at, 'send_now');
+  if (a.workaround) {
+    // Workaround first, report anyway: the case is sent, and the person gets on with it
+    const wa: HelpAnswer = { card: state.cardId, answer: a.id, label: a.label, at };
+    const r = send(src, ctx, { ...next, taps: state.taps }, at, 'send_now', 'workaround_sent', wa);
+    return { state: r.state, effects: [...r.effects, { type: 'workaround', id: `${next.situation}.${a.id}`.slice(0, 80) }] };
+  }
   const pre: EngineEffect[] = a.useCase ? [{ type: 'use_case', code: a.useCase }] : [];
+  if (a.goalId && a.goal) pre.push({ type: 'goal', goalId: a.goalId, words: a.goal.words, confidence: a.goalConfidence ?? 'confirmed' });
+  if (a.clarify) pre.push({ type: 'clarify', ...a.clarify });
   const answer: HelpAnswer = { card: state.cardId, answer: a.id, label: a.label, at, ...(typed ? { typed: typed.slice(0, 1000) } : {}) };
   const r = record(next, answer, {
     ...(a.goal ? { goal: next.goal! } : {}),
@@ -183,10 +243,16 @@ function applyAnswer(src: CardSource, ctx: HelpCtx, state: EngineState, a: Answe
   });
   next = r.state;
   const effects = [...pre, ...r.effects];
-  if (a.act) effects.push({ type: 'act', act: a.act });
+  if (a.act) effects.push({ type: 'act', act: a.act, ...(a.goalId ? { goalId: a.goalId } : {}), ...(a.prepare ? { prepare: a.prepare } : {}), label: a.label });
+  if (a.repair) effects.push({ type: 'repair', repair: a.repair });
   if (a.close) {
     effects.push({ type: 'close' });
     return { state: { ...next, closed: true }, effects };
+  }
+  if (a.ask) {
+    if (!agentMayAsk(next)) return { state: goTo(src, ctx, next, a.ask.fallback), effects };
+    effects.push({ type: 'ask_agent', from: state.cardId, fallback: a.ask.fallback });
+    return { state: goTo(src, ctx, next, 'thinking'), effects };
   }
   const target = a.next ?? (a.situation ? src.situationStart(a.situation, cardCtx(ctx, next)) : null);
   if (target) next = goTo(src, ctx, next, target);
@@ -257,6 +323,10 @@ export function step(src: CardSource, ctx: HelpCtx, state: EngineState, action: 
     case 'correct': {
       const answer: HelpAnswer = { card: 'known', answer: `correct.${action.fact}`.slice(0, 80).replace(/[^a-z0-9_.-]/g, '_'), label: action.label, at: action.at };
       return record(state, answer);
+    }
+    case 'goto': {
+      if (!src.card(action.id, c)) return { state, effects: [] };
+      return { state: goTo(src, ctx, state, action.id), effects: [] };
     }
   }
 }

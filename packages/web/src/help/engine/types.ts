@@ -4,7 +4,20 @@
  * the cards for each situation; a later slice plugs the AI agent in by providing cards the same way
  * (`CardSource`).
  */
-import type { FrozenCase, HelpAllowance, HelpMoment, HelpSituationId, HelpSource, HelpSubject } from '@halley/shared';
+import type {
+  FrozenCase,
+  HelpAllowance,
+  HelpArea,
+  HelpGoalId,
+  HelpGoalState,
+  HelpKnown,
+  HelpMoment,
+  HelpRepairId,
+  HelpRepairRecord,
+  HelpSituationId,
+  HelpSource,
+  HelpSubject,
+} from '@halley/shared';
 import type { LightsReport } from '../lights/lights.js';
 
 /** The rhythm people learn: What were you hoping to do → … → Here's what I'll send. */
@@ -62,7 +75,23 @@ export type HelpActionId =
   /** Copies the reference code. */
   | 'copy_code'
   /** Runs the lights again. */
-  | 'check_again';
+  | 'check_again'
+  /** "Ask Joy now": hands the case to the configured person. */
+  | 'ask_person'
+  /** The ghost hand: point at the next button and tick steps off together (the answer's `goalId`). */
+  | 'point'
+  /** "Open the editor with this ready": the request goes in the assistant box; the person presses Send. */
+  | 'prepare_request'
+  /** "Not now": the goal card becomes a badge on the Help button. */
+  | 'not_now'
+  /** "I'll do it myself": Help closes, the next step stays visible. */
+  | 'myself'
+  /** Try it while I watch, now; or saved for later. */
+  | 'watch_now'
+  | 'watch_later'
+  /** Rescued words: back into the box, or copied. */
+  | 'rescue_put_back'
+  | 'rescue_copy';
 
 export interface AnswerDef {
   id: string;
@@ -85,6 +114,26 @@ export interface AnswerDef {
   moment?: HelpMoment;
   /** Attach this frozen case (by its code) to the case: "Was it one of these?" */
   useCase?: string;
+  /** Confirms a goal from Halley's list: pins the goal card. */
+  goalId?: HelpGoalId;
+  /** How sure Help is of that goal when this answer is chosen (default: the person confirmed it). */
+  goalConfidence?: 'confirmed' | 'guessed';
+  /** A screen thumbnail for this answer (goal guesses, the picture grid). */
+  thumb?: HelpArea;
+  /** Runs a safe repair (restarts go through their confirm card first). */
+  repair?: HelpRepairId;
+  /** A workaround: given now, and the problem reported anyway. */
+  workaround?: boolean;
+  /** Ask the agent for the next card; `fallback` is the scripted card if it can't answer. */
+  ask?: { fallback: string };
+  /** For `prepare_request`: the words that go in the assistant box. */
+  prepare?: string;
+  /** A clarifying answer: question id and the hypotheses it keeps. */
+  clarify?: { q: string; keeps: string[]; says: string };
+  /** Before anything is wrong ("Show me how"): no case is filed unless something goes wrong. */
+  quiet?: boolean;
+  /** Shown small, in the card's bottom row ("Ask Joy now", "I'll do it myself"). */
+  footer?: boolean;
 }
 
 export interface CardDef {
@@ -109,7 +158,9 @@ export interface CardDef {
   /** Reaching this card means something useful happened (an answer or a workaround). */
   useful?: boolean;
   /** How the sheet draws extra parts of the card. */
-  special?: 'lights' | 'send' | 'sent' | 'recent' | 'areas' | 'disabled';
+  special?: 'lights' | 'send' | 'sent' | 'recent' | 'areas' | 'disabled' | 'goals' | 'thumbs' | 'thinking' | 'repair' | 'rescue' | 'narrate';
+  /** No "Ask … now" / "I'll do it myself" on this card (the ending cards). */
+  noFooter?: boolean;
   /** The first card: its bottom row reads Send it / Walk me through it. */
   first?: boolean;
 }
@@ -156,6 +207,22 @@ export interface HelpCtx {
   canRetry: boolean;
   /** Halley's own action in progress when it failed (`publish.start`). */
   action: string | null;
+  /** "Ask … now": the configured person's name, or null ("the office"). */
+  contact: string | null;
+  /** Goal guesses from the trail, best first (the guess and two alternatives). */
+  goalGuesses: HelpGoalId[];
+  /** The goal card, once a goal is confirmed (or resumed). */
+  goal: HelpGoalState | null;
+  /** The known-problems shelf for this case. */
+  known: HelpKnown | null;
+  /** Repairs on this case ("Already tried"), newest last. */
+  repairs: HelpRepairRecord[];
+  /** Words the person typed that Halley kept safe on this device. */
+  rescue: { key: string; text: string } | null;
+  /** Clarifying questions answered so far. */
+  clarify: { asked: string[]; standing: string[]; says: string[] };
+  /** Try it while I watch was saved for later on this case (or an earlier one). */
+  watchLater: boolean;
 }
 
 /** Where cards come from. The scripted brain is one; the AI agent (a later slice) is another. */
