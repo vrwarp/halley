@@ -1,6 +1,6 @@
 # The help flow: critical user journeys
 
-Companion to `docs/help-flow-plan.md` (draft 3). Each journey: who, the situation, what Halley does,
+Companion to `docs/help-flow-plan.md` (final). Each journey: who, the situation, what Halley does,
 and what counts as failure. **[browser test]** marks journeys tested on the real stack with the
 failure injected.
 
@@ -86,9 +86,12 @@ this". He taps **Pass to Sam**: "Sent to Sam. He'll get an email." Dana sees "Ma
 It stays on Marcus's list as "Waiting for Sam".
 Failure: Marcus has to ask Dana what she did; the report dead-ends with Marcus.
 
-**J15. Already reported.** Grace hits the same publishing failure ten minutes later. The check says
-"Marcus already knows about this (reported 8:10pm)." **Tell Marcus this happened to me too**: she follows that report and her failure is attached.
-Failure: five reports of one problem.
+**J15. Already reported.** Grace hits the same publishing failure (GitHub refused, an install-wide
+problem) ten minutes after Dana told Marcus and Grace. The check says "Dana told Marcus and Grace
+about this at 8:10pm." (and "They may not know yet; text Marcus." if that report was only saved).
+**This happened to me too** adds her failure to Dana's report; Marcus sees "Grace had this too
+(8:20pm)".
+Failure: "Marcus already knows" when he doesn't; two different upload problems merged into one.
 
 **J16. Helen emails the office. [browser test]** Helen, a known sender, emails about the memorial
 page. She gets one email back: "Your request reached the church office. Marcus has it." Marcus
