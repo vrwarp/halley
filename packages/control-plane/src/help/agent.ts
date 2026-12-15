@@ -149,7 +149,7 @@ export async function runHelpAgentTool(d: HelpAgentDeps, name: string, input: Re
     }
     case 'past_fixes': {
       const situation = String(input.situation ?? q.situation);
-      const rows = d.help.store.listCasesBySituation(situation, 20).filter((r) => r.stage === 'fixed' || r.stage === 'told');
+      const rows = d.help.store.listCasesBySituation(situation, 20).filter((r) => r.stage === 'fixed' || r.stage === 'fixed_live' || r.stage === 'told');
       return JSON.stringify(rows.slice(0, 5).map((r) => ({ closedAt: r.updated_at, note: d.help.store.listMessages(r.id).at(-1)?.body.slice(0, 300) ?? null })));
     }
     case 'read_assistant_chat': {

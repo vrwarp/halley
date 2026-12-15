@@ -6,12 +6,14 @@
  * file before the database row. `recover()` (called at start) applies any intake step the database
  * never saw, so a crash between the two loses nothing.
  */
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   CreateHelpCaseRequestSchema,
   EnrichHelpCaseRequestSchema,
   HELP_MOMENT_LABELS,
   HELP_STAGE_LABELS,
+  HELP_OUTCOMES,
   helpSituationTitle,
   type HelpAllowance,
   type HelpAnswer,
@@ -54,7 +56,11 @@ import { helpModelLabel, resolveHelpModel } from './model.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { resolveLogDir } from '../config.js';
 import { isContributorUser } from '../db.js';
-import { ignore, logFilesStatus, logger, recentLogLines } from '../log.js';
+import { ignore, logFilesStatus, logger, recentLogLines, setLogRetention } from '../log.js';
+import { listLogFiles } from '@halley/shared/log-files';
+import { DEFAULT_HELP_RETENTION, HELP_EMAIL_QUESTIONS, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
+import { HelpIssues } from './issues.js';
+import type { CaseFile } from './brief.js';
 import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, type IntakeLine } from './case-files.js';
 import { collectEvidence } from './evidence.js';
@@ -98,15 +104,38 @@ function eventKey(e: HelpEvent): string {
   return `${e.t}:${e.seq}:${e.kind}`;
 }
 
+async function readdirSafe(dir: string): Promise<string[]> {
+  try {
+    return await fs.readdir(dir);
+  } catch (err) {
+    ignore(err, 'help: a case folder could not be listed', {}, 'debug');
+    return [];
+  }
+}
+
+async function statSafe(p: string): Promise<import('node:fs').Stats | null> {
+  try {
+    return await fs.stat(p);
+  } catch (err) {
+    ignore(err, 'help: a case file could not be read', {}, 'debug');
+    return null;
+  }
+}
+
 export class HelpService {
   readonly store: HelpStore;
   readonly files: CaseFiles;
+  /** GitHub: issues, the outbox and the tracker (slice 4). */
+  readonly issues: HelpIssues;
   private evidenceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private closed = false;
 
   constructor(private readonly ctx: ControlPlaneContext) {
     this.store = new HelpStore(ctx.db, ctx.clock, ctx.randomUUID);
     this.files = new CaseFiles(path.join(ctx.config.dataDir, 'help', 'cases'));
+    this.issues = new HelpIssues(ctx, this);
+    // Decision 10: log retention follows Help's admin setting
+    this.applyLogRetention();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -123,7 +152,7 @@ export class HelpService {
       if (existing.person_email && existing.person_email !== user?.email.toLowerCase() && existing.filed_by_email !== user?.email.toLowerCase()) {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
       }
-      const { code: _code, source: _source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, ...rest } = body;
+      const { code: _code, source: _source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, ...rest } = body;
       // (the card seen and the brain travel on as they are)
       return this.enrichCase(existing, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])] }, user);
     }
@@ -131,6 +160,12 @@ export class HelpService {
     const row = this.apply(body.code, line);
     logger.info('help: case filed', { code: 'HELP_CASE_FILED', caseCode: row.code, moment: row.moment, source: row.source });
     this.scheduleEvidence(row.code, 0);
+    // Someone who emailed "Halley is broken": the same questions, as numbered choices, on their thread
+    if (row.inbound_email_id && this.ctx.email) {
+      void this.ctx.email
+        .sendHelpReply(row.inbound_email_id, row.code, emailQuestionsText(row.code, this.contactName()), 'questions')
+        .catch((err) => ignore(err, 'help: the numbered questions could not be emailed', { caseCode: row.code }));
+    }
     return row;
   }
 
@@ -154,13 +189,13 @@ export class HelpService {
       const frozen = body.evidence?.frozenCase;
       const snapshot = body.evidence?.snapshot;
       const unique = new Set(newEvents.map(eventKey));
-      const filedForSomeone = Boolean(body.onBehalfOf || body.inboundEmailId);
+      const filedForSomeone = Boolean(body.onBehalfOf || body.inboundEmailId || body.forPerson);
       return this.store.insertCase({
         code,
         moment: body.moment,
         source: body.source,
         situation: body.situation ?? null,
-        person_email: filedForSomeone ? null : line.by,
+        person_email: body.forPerson ? body.forPerson.toLowerCase() : filedForSomeone ? null : line.by,
         filed_by_email: filedForSomeone ? line.by : null,
         on_behalf_of: body.onBehalfOf ?? null,
         inbound_email_id: body.inboundEmailId ?? null,
@@ -303,6 +338,7 @@ export class HelpService {
 
   close(): void {
     this.closed = true;
+    this.issues.stop();
     for (const t of this.evidenceTimers.values()) clearTimeout(t);
     this.evidenceTimers.clear();
   }
@@ -327,6 +363,8 @@ export class HelpService {
       contacts: this.contacts(),
       model: this.store.getSetting('model'),
       modelInUse: helpModelLabel(this.helpModel()),
+      repo: this.store.getSetting('repo'),
+      repoInUse: this.issues.gh.repo,
     };
   }
 
@@ -342,6 +380,7 @@ export class HelpService {
       if (next.model) parseModelRef(next.model, this.ctx.modelConfigStore.getActive().modelProvider);
       this.store.setSetting('model', next.model ? next.model : null);
     }
+    if (next.repo !== undefined) this.store.setSetting('repo', next.repo ? next.repo : null);
     if (next.contacts !== undefined) {
       const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));
       this.store.setSetting('contacts', contacts.length > 0 ? JSON.stringify(contacts) : null);
@@ -446,6 +485,8 @@ export class HelpService {
       mine: this.isMine(row, viewer),
       askedPerson: row.asked_person_at ? { name: row.asked_person_name || 'the office', at: row.asked_person_at } : null,
       brain: row.brain === 'agent' || row.brain === 'scripted' || row.brain === 'mixed' ? row.brain : null,
+      outcome: (HELP_OUTCOMES as readonly string[]).includes(row.outcome ?? '') ? (row.outcome as HelpCase['outcome']) : null,
+      news: Boolean(row.news_at && (!row.seen_at || row.seen_at < row.news_at)),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -535,7 +576,7 @@ export class HelpService {
       }
       if (row.situation && row.situation !== 'general') situations.set(row.situation, (situations.get(row.situation) ?? 0) + 1);
       const w = parseJson<{ state?: string } | null>(row.watch_json, null);
-      if (w?.state === 'later' && watchLater.length < 5 && !['fixed', 'told'].includes(row.stage)) watchLater.push({ code: row.code, situation: row.situation });
+      if (w?.state === 'later' && watchLater.length < 5 && !['fixed', 'fixed_live', 'told'].includes(row.stage)) watchLater.push({ code: row.code, situation: row.situation });
     }
     const top = <K extends string>(m: Map<K, number>) => [...m].sort((a, b) => b[1] - a[1]).slice(0, 10);
     return {
@@ -546,7 +587,17 @@ export class HelpService {
         halfFinished: [...halfFinished].filter(isHelpGoalId).slice(0, 10),
         situations: top(situations).map(([situation, count]) => ({ situation, count })),
       },
+      // Cases a helper opened for this person in the last two days that have no device trail yet
+      attachTrail: rows
+        .filter((r) => r.filed_by_email && r.filed_by_email !== user.email.toLowerCase() && r.device_events === 0 && this.ctx.clock.now() - Date.parse(r.created_at) < 2 * 86_400_000)
+        .slice(0, 5)
+        .map((r) => r.code as HelpMe['attachTrail'][number]),
     };
+  }
+
+  /** How many of the person's cases have something new for them (the badge on My help). */
+  newsFor(user: UserDto): number {
+    return this.store.listCasesFor(user.email).filter((r) => r.news_at && (!r.seen_at || r.seen_at < r.news_at)).length;
   }
 
   /**
@@ -554,7 +605,7 @@ export class HelpService {
    * place among them: "you're the 5th"; never names), and closed ones like it with their fix note.
    */
   known(fingerprint: string | null, code: string | null, situation: string | null = null): HelpKnown {
-    const closed = (r: HelpCaseRecord) => r.stage === 'fixed' || r.stage === 'told';
+    const closed = (r: HelpCaseRecord) => r.stage === 'fixed' || r.stage === 'fixed_live' || r.stage === 'told';
     const same = fingerprint ? this.store.listCasesByFingerprint(fingerprint) : [];
     const open = same.filter((r) => !closed(r));
     const at = code ? open.findIndex((r) => r.code === code) : -1;
@@ -686,4 +737,181 @@ export class HelpService {
     this.store.updateCase(row.id, { repairs_json: JSON.stringify(list.slice(-20)) });
     return rec;
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // Since last good, retention and the disk cap (decision 10)
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * "Since last good": when the case's failing step last worked for anyone, from the control
+   * plane's access lines (same method and route template, a 2xx or 3xx answer, before the case).
+   */
+  async lastGood(f: CaseFile): Promise<string | null> {
+    const failed = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.outcome !== 'ok' && e.outcome !== 'aborted');
+    if (!failed) return null;
+    const before = failed.serverTime ?? failed.t;
+    const files = listLogFiles(resolveLogDir(this.ctx.config), 'control-plane').filter((x) => x.startedMs <= before).reverse().slice(0, 6);
+    for (const file of files) {
+      let text: string;
+      try {
+        text = await fs.readFile(file.path, 'utf8');
+      } catch (err) {
+        ignore(err, 'help: a log file could not be read for since-last-good', {}, 'debug');
+        continue;
+      }
+      const lines = text.split('\n');
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const l = lines[i]!;
+        if (!l.includes(failed.method) || !l.includes('"status"')) continue;
+        let rec: { ts?: string; method?: string; path?: string; status?: number };
+        try {
+          rec = JSON.parse(l) as typeof rec;
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) throw err;
+          continue;
+        }
+        if (!rec.ts || !rec.path || rec.method !== failed.method || typeof rec.status !== 'number') continue;
+        if (Date.parse(rec.ts) >= before || rec.status >= 400) continue;
+        if (routeTemplate(rec.path) === failed.route) return rec.ts;
+      }
+    }
+    return null;
+  }
+
+  retentionSettings(): HelpRetention {
+    const parsed = HelpRetentionSchema.safeParse(parseJson<unknown>(this.store.getSetting('retention'), {}));
+    return parsed.success ? parsed.data : DEFAULT_HELP_RETENTION;
+  }
+
+  setRetention(next: Partial<HelpRetention>): HelpRetention {
+    const merged = HelpRetentionSchema.parse({ ...this.retentionSettings(), ...next });
+    this.store.setSetting('retention', JSON.stringify(merged));
+    this.applyLogRetention();
+    return merged;
+  }
+
+  private applyLogRetention(): void {
+    const r = this.retentionSettings();
+    setLogRetention({ maxAgeMs: r.logDays * 86_400_000, maxTotalBytes: r.logMb * 1024 * 1024 });
+  }
+
+  private helpDir(): string {
+    return path.join(this.ctx.config.dataDir, 'help');
+  }
+
+  /** Help's disk use: case folders (with replays and attachments) and the logs. */
+  async usage(): Promise<{ bytes: number; capBytes: number; cases: number; logsBytes: number; replaysBytes: number }> {
+    let bytes = 0;
+    let replaysBytes = 0;
+    const codes = await this.files.listCodes();
+    for (const code of codes) {
+      const dir = this.files.dir(code);
+      for (const name of await readdirSafe(dir)) {
+        const st = await statSafe(path.join(dir, name));
+        if (!st?.isFile()) continue;
+        bytes += st.size;
+        if (name.startsWith('replay')) replaysBytes += st.size;
+      }
+    }
+    const logsBytes = listLogFiles(resolveLogDir(this.ctx.config)).reduce((n, x) => n + x.size, 0);
+    return { bytes: bytes + logsBytes, capBytes: this.retentionSettings().helpCapMb * 1024 * 1024, cases: codes.length, logsBytes, replaysBytes };
+  }
+
+  /**
+   * Retention (decision 10): cases older than `caseDays` (kept while their issue is open) or
+   * `caseDaysAfterClose` after their issue closed, replays older than `replayDays`; then the disk
+   * cap: the oldest replays go first, then the oldest closed cases' attachments.
+   */
+  async retention(): Promise<{ deletedCases: number; evicted: number }> {
+    const r = this.retentionSettings();
+    const now = this.ctx.clock.now();
+    const DAY = 86_400_000;
+    let deletedCases = 0;
+    let evicted = 0;
+    for (const row of this.store.listAllCasesOldestFirst()) {
+      const issue = this.issues.getIssue(row.issue_id);
+      const open = issue && issue.state !== 'closed' && !issue.duplicate_of;
+      const closedAt = issue && issue.state === 'closed' ? Date.parse(issue.updated_at) : null;
+      const old = now - Date.parse(row.created_at) > r.caseDays * DAY;
+      const afterClose = closedAt !== null && now - closedAt > r.caseDaysAfterClose * DAY;
+      if (open || !(old || afterClose)) continue;
+      await fs.rm(this.files.dir(row.code), { recursive: true, force: true });
+      this.store.deleteCase(row.id);
+      deletedCases++;
+    }
+    // Replays by age, then the cap (oldest replays first, then attachments of closed cases)
+    const files: Array<{ path: string; size: number; mtimeMs: number; replay: boolean; closed: boolean }> = [];
+    for (const code of await this.files.listCodes()) {
+      const row = this.store.getCaseByCode(code);
+      const closed = !row?.issue_id || this.issues.getIssue(row.issue_id)?.state === 'closed';
+      const dir = this.files.dir(code);
+      for (const name of await readdirSafe(dir)) {
+        const p = path.join(dir, name);
+        const st = await statSafe(p);
+        if (!st?.isFile()) continue;
+        const replay = name.startsWith('replay');
+        if (replay && now - st.mtimeMs > r.replayDays * DAY) {
+          await fs.rm(p, { force: true });
+          evicted++;
+          continue;
+        }
+        files.push({ path: p, size: st.size, mtimeMs: st.mtimeMs, replay, closed: closed && name.startsWith('attachment-') });
+      }
+    }
+    const cap = r.helpCapMb * 1024 * 1024;
+    const logsBytes = listLogFiles(resolveLogDir(this.ctx.config)).reduce((n, x) => n + x.size, 0);
+    let total = files.reduce((n, x) => n + x.size, 0) + logsBytes;
+    const victims = [...files.filter((x) => x.replay).sort((a, b) => a.mtimeMs - b.mtimeMs), ...files.filter((x) => x.closed).sort((a, b) => a.mtimeMs - b.mtimeMs)];
+    for (const v of victims) {
+      if (total <= cap) break;
+      await fs.rm(v.path, { force: true });
+      total -= v.size;
+      evicted++;
+    }
+    if (deletedCases + evicted > 0) logger.info('help: retention', { code: 'HELP_RETENTION', deletedCases, evicted });
+    return { deletedCases, evicted };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Clarifying by email
+  // ---------------------------------------------------------------------------------------------
+
+  /** A reply to the numbered questions ("1 2", "1, then 3"): each number answers the next question. */
+  async emailAnswer(code: string, text: string, from: string | null): Promise<void> {
+    const row = this.store.getCaseByCode(code);
+    if (!row) return;
+    const picks = parseNumberedAnswers(text, HELP_EMAIL_QUESTIONS.map((q) => q.choices.length));
+    const at = this.ctx.clock.now();
+    const answers: HelpAnswer[] = [];
+    picks.forEach((n, i) => {
+      const q = HELP_EMAIL_QUESTIONS[i];
+      const choice = q && n !== null ? q.choices[n - 1] : undefined;
+      if (q && choice) answers.push({ card: `email.${q.id}`, answer: choice.id, label: choice.label, at });
+    });
+    const goalChoice = answers.find((a) => a.card === 'email.what');
+    await this.enrichCase(row, { answers, ...(goalChoice ? { goal: { words: goalChoice.label.toLowerCase(), confirmed: true } } : {}) } as EnrichBody, null);
+    this.store.addMessage(row.id, `user:${(from ?? 'email').toLowerCase()}`, `By email: ${text.trim().slice(0, 4000)}`);
+    logger.info('help: an emailed answer arrived', { code: 'HELP_EMAIL_ANSWER', caseCode: code, answered: answers.length });
+  }
+}
+
+/** The numbered questions for someone who emailed in. */
+export function emailQuestionsText(code: string, contact: string | null): string {
+  const qs = HELP_EMAIL_QUESTIONS.map((q, i) => `${i + 1}. ${q.question}\n${q.choices.map((c, j) => `   Reply ${j + 1}: ${c.label}`).join('\n')}`).join('\n\n');
+  return [
+    "Thank you for telling us. You didn't break anything.",
+    `To help us understand, please reply with one number for each question (for example "1 2"):`,
+    qs,
+    `Your reference is ${code}. ${contact ? `${contact} can also` : 'The office can also'} help if you'd rather talk.`,
+  ].join('\n\n');
+}
+
+/** "1 2" → [1, 2]; "2" → [2]; numbers outside a question's choices are ignored. */
+export function parseNumberedAnswers(text: string, sizes: number[]): Array<number | null> {
+  const firstLines = text.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('>')).slice(0, 3).join(' ');
+  const nums = (firstLines.match(/\b\d\b/g) ?? []).map(Number);
+  return sizes.map((size, i) => {
+    const n = nums[i];
+    return n !== undefined && n >= 1 && n <= size ? n : null;
+  });
 }

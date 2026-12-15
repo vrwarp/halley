@@ -97,3 +97,132 @@ export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
   ['workaround', 'TEXT'],
   ['watch_json', 'TEXT'],
 ];
+
+/**
+ * Migration 20 (feedback and GitHub): issues, the outbox, `/ask` questions, email threads, brief
+ * examples, pseudonyms; and columns on `help_cases`.
+ *
+ * - `help_issues`: one per fingerprint (decision 7), with its GitHub number (shown to the developer
+ *   only), counters, the hypothesis, the linked pull request, the fix commit, when the running build
+ *   got it, the "fixed" message and its approval.
+ * - `help_outbox`: every intent to reach GitHub (already through the export gate), with retries and
+ *   the reason it is waiting. Never lost.
+ * - `help_asks`: a developer's `/ask`, as one tap-question for a reporter (at most one open per person).
+ * - `help_email_messages`: emails Help sent about a case (numbered questions, the fixed reply), so a
+ *   reply on that thread comes back to the case.
+ * - `help_brief_examples`: briefs the developer marked useful (👍) or not (👎).
+ * - `help_pseudonyms`: "Person #7": a stable number per person (by a hash of their address).
+ */
+export const HELP_SCHEMA_V20_SQL = `
+  CREATE TABLE IF NOT EXISTS help_issues (
+    id TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    fingerprint_v INTEGER NOT NULL,
+    fingerprint_parts_json TEXT NOT NULL DEFAULT '{}',
+    root_key TEXT,
+    number INTEGER,
+    url TEXT,
+    state TEXT NOT NULL DEFAULT 'pending',
+    closed_reason TEXT,
+    moment TEXT NOT NULL,
+    area TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    title_base TEXT NOT NULL,
+    labels_json TEXT NOT NULL DEFAULT '[]',
+    times INTEGER NOT NULL DEFAULT 0,
+    people_json TEXT NOT NULL DEFAULT '[]',
+    first_at TEXT,
+    last_at TEXT,
+    hypothesis_json TEXT,
+    triaged INTEGER NOT NULL DEFAULT 0,
+    pr_number INTEGER,
+    pr_merged_at TEXT,
+    fix_commit TEXT,
+    fix_live_at TEXT,
+    confirmed_fixed_json TEXT,
+    fixed_message_json TEXT,
+    useful TEXT,
+    duplicate_of TEXT,
+    comment_cursor TEXT,
+    seen_evidence_json TEXT NOT NULL DEFAULT '{}',
+    summary_written INTEGER NOT NULL DEFAULT 0,
+    heartbeat_at TEXT,
+    last_moved_at TEXT,
+    last_polled_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_help_issues_fingerprint ON help_issues(fingerprint);
+  CREATE INDEX IF NOT EXISTS idx_help_issues_root ON help_issues(root_key);
+
+  CREATE TABLE IF NOT EXISTS help_outbox (
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL,
+    case_code TEXT,
+    kind TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    next_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_help_outbox_state ON help_outbox(state, next_at);
+
+  CREATE TABLE IF NOT EXISTS help_asks (
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL,
+    case_code TEXT NOT NULL,
+    person_email TEXT,
+    question TEXT NOT NULL,
+    choices_json TEXT NOT NULL,
+    via_contact INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'open',
+    answer TEXT,
+    answered_at TEXT,
+    github_comment_id TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_help_asks_case ON help_asks(case_code);
+
+  CREATE TABLE IF NOT EXISTS help_email_messages (
+    message_id TEXT PRIMARY KEY,
+    case_code TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS help_brief_examples (
+    issue_id TEXT PRIMARY KEY,
+    verdict TEXT NOT NULL,
+    brief_json TEXT NOT NULL,
+    at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS help_pseudonyms (
+    hash TEXT PRIMARY KEY,
+    n INTEGER NOT NULL
+  );
+`;
+
+/**
+ * Migration 20 columns on `help_cases`: the issue it went into, how it ended (`outcome`), when it was
+ * sent and when the person was told, "Still happening?" (asked, answered), the heartbeat, "This is
+ * the same as…", attachments (voice notes, screenshots), the idea's answers, the person's confirmation
+ * of "Here's what I'll send".
+ */
+export const HELP_CASE_COLUMNS_V20: ReadonlyArray<[string, string]> = [
+  ['issue_id', 'TEXT'],
+  ['outcome', 'TEXT'],
+  ['sent_at', 'TEXT'],
+  ['told_at', 'TEXT'],
+  ['still_asked_at', 'TEXT'],
+  ['still_answer', 'TEXT'],
+  ['heartbeat_at', 'TEXT'],
+  ['same_as', 'TEXT'],
+  ['attachments_json', "TEXT NOT NULL DEFAULT '[]'"],
+  ['confirmed_at', 'TEXT'],
+  ['news_at', 'TEXT'],
+  ['seen_at', 'TEXT'],
+];

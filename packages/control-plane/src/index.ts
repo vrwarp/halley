@@ -256,7 +256,9 @@ export function createControlPlane(
     const level =
       (p.startsWith('/api/') && !p.startsWith('/api/health')) || p.startsWith('/internal/') ? 'info' : 'debug';
     if (isLogLevelEnabled(level) || debug) {
-      const fields = { requestId, method: c.req.method, path: p, status: c.res.status, durationMs: Math.round((performance.now() - startedAt) * 10) / 10 };
+      // The user id (never a name) lets Halley Help show a helper the failures a person ran into
+      const userId = (c.get('user') as { id?: string } | undefined)?.id;
+      const fields = { requestId, method: c.req.method, path: p, status: c.res.status, durationMs: Math.round((performance.now() - startedAt) * 10) / 10, ...(userId ? { userId } : {}) };
       runWithContext({ requestId, ...(debug ? { debug: true } : {}) }, () => log(level, 'http request', fields));
     }
   });
@@ -426,6 +428,8 @@ export function createControlPlane(
   const help = new HelpService(ctx);
   ctx.help = help;
   void help.recover().catch((err) => logger.error('help: recovering case files failed', { code: 'HELP_RECOVER_FAILED', err }));
+  // GitHub: the outbox, the tracker, auto-send, still happening, retention (a poll: no webhooks)
+  if (deps.helpLoop !== false) help.issues.start();
 
   // Route modules, registered in the original order (Hono matches in registration order)
   registerHealth(app, ctx);

@@ -65,6 +65,8 @@ export type IdGenerator = () => string;
 
 /** Optional collaborators threaded through createControlPlane; every field defaults to the real thing. */
 export interface ControlPlaneDeps {
+  /** Halley Help's GitHub loop (default on; tests drive `help.issues.tick()` themselves). */
+  helpLoop?: boolean;
   clock?: Clock;
   fetch?: FetchFn;
   randomUUID?: IdGenerator;

@@ -17,7 +17,9 @@ export type OutboundKind =
   | 'cert'
   | 'alias'
   | 'selftest'
-  | 'alert';
+  | 'alert'
+  /** Halley Help: numbered questions, the fixed message, on the thread the person emailed in on. */
+  | 'help';
 
 export interface Recipient {
   address: string;
@@ -77,7 +79,7 @@ export class Mailer {
       references,
       date: this.deps.now(),
       headers: {
-        'Auto-Submitted': kind === 'courtesy' || kind === 'status' ? 'auto-replied' : 'auto-generated',
+        'Auto-Submitted': kind === 'courtesy' || kind === 'status' || kind === 'help' ? 'auto-replied' : 'auto-generated',
         'X-Auto-Response-Suppress': 'All',
         ...extraHeaders,
       },

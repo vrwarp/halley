@@ -394,7 +394,8 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'routes scan screenshot screenshots search selftest session session-exited sessions settings setup-report ' +
     'setup-script sleep staff-editor status submit summary sync takeover test title transcript undo uploads ' +
     'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws ' +
-    'agent ask-person goal known listen live repairs steps watch'
+    'agent ask-person goal known listen live repairs steps watch ' +
+    'answer approve asks board card check developer fixed-message forward health-board issues new-case outbox person receipt reply retention same-as send send-to-developer sorted still sync tracker'
   ).split(' '),
 );
 

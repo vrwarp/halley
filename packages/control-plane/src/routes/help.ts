@@ -37,6 +37,7 @@ import { readJsonObject } from '../http-body.js';
 import { ignore } from '../log.js';
 import { runHelpAgent } from '../help/agent.js';
 import { RepairRefusedError, startRepair } from '../help/repairs.js';
+import { registerFeedback } from './help-feedback.js';
 
 /** Intake steps from people who are not signed in: at most this many per 10 minutes, together. */
 export const ANONYMOUS_INTAKE_LIMIT = 30;
@@ -96,6 +97,11 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       developerName: help.developerName(),
       contactName: help.contactName(),
       highDetailUntil: user ? help.highDetailUntil(user, c.req.query('session') || null) : null,
+      device: (() => {
+        const r = help.retentionSettings();
+        return { minutes: r.deviceMinutes, mb: r.deviceMb, frozenDays: r.frozenCaseDays };
+      })(),
+      news: user ? help.newsFor(user) : 0,
     };
     return c.json(status);
   });
@@ -109,7 +115,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     const input = parsed.data;
     if (!normalizeReferenceCode(input.code)) return c.json({ error: 'code: not a valid reference code' }, 400);
     if (!user && !allowAnonymous()) return tooBusy(c);
-    if ((input.onBehalfOf || input.inboundEmailId) && !(user && isHelpEditorOrAdmin(user))) {
+    if ((input.onBehalfOf || input.inboundEmailId || input.forPerson) && !(user && isHelpEditorOrAdmin(user))) {
       return c.json({ error: 'Only editors and admins can file help for someone else.' }, 403);
     }
     if (input.sessionId && !(user && db.getVisibleSession(input.sessionId, user))) {
@@ -362,4 +368,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       .all() as Array<{ id: string; from_address: string; from_name: string; subject: string; received_at: string }>;
     return c.json({ emails: rows.map((r) => ({ id: r.id, from: r.from_name || r.from_address, subject: r.subject, receivedAt: r.received_at })) });
   });
+
+  // Slice 4: feedback, Joy's board, the developer's pages, GitHub
+  registerFeedback(app, ctx, help);
 }

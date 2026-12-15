@@ -1,0 +1,482 @@
+/**
+ * Halley Help, feedback and GitHub (slice 4): one case file with three renderings (for the person,
+ * for the contact who helps people, for the developer), completeness checked by code, the export
+ * gate's "what leaves" note, the tracker both ways, `/ask`, the "fixed" message, Joy's board, the
+ * developer's issue health board and Help's retention settings.
+ *
+ * Everything that leaves the church is composed on the server and passes the export gate there;
+ * these are the shapes the app reads.
+ */
+import { z } from 'zod';
+import { HelpCaseCodeSchema, HelpMomentSchema, HelpOutcomeSchema, HelpStageSchema } from './help-api.js';
+
+// ---------------------------------------------------------------------------------------------
+// Outcomes besides the tracker
+// ---------------------------------------------------------------------------------------------
+
+/** The fingerprint's version: a change to how fingerprints are made bumps it, so groups never split silently. */
+export const HELP_FINGERPRINT_VERSION = 1;
+
+// ---------------------------------------------------------------------------------------------
+// Completeness: "enough", per case type, checked by code
+// ---------------------------------------------------------------------------------------------
+
+export const HELP_CASE_KINDS = ['broken', 'stuck', 'most_broken', 'idea'] as const;
+export type HelpCaseKind = (typeof HELP_CASE_KINDS)[number];
+
+/**
+ * What "enough" means for each kind of case (concept §3). `required` items are the gate: the issue
+ * opens once they are there, or once Help has asked at most one more question and says why the rest
+ * can't be had. The others are shown for context.
+ */
+export const HELP_COMPLETENESS_ITEMS = {
+  route: { label: 'where it happened', required: ['broken'] },
+  request_ids: { label: 'the trace', required: ['broken'] },
+  server_lines: { label: 'server logs', required: ['broken'] },
+  build: { label: "Halley's version", required: ['broken'] },
+  failing_step: { label: 'the step that failed', required: ['broken'] },
+  goal: { label: 'goal', required: ['stuck', 'idea'] },
+  steps: { label: 'steps', required: ['stuck'] },
+  screen: { label: 'the screen', required: ['stuck'] },
+  device: { label: 'the device', required: ['most_broken'] },
+  went_dark: { label: 'when it went dark', required: ['most_broken'] },
+  last_good: { label: 'the last thing that worked', required: ['most_broken'] },
+  how_often: { label: 'how often', required: ['idea'] },
+} as const satisfies Record<string, { label: string; required: readonly HelpCaseKind[] }>;
+export type HelpCompletenessItemId = keyof typeof HELP_COMPLETENESS_ITEMS;
+
+export const HelpCompletenessItemSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  ok: z.boolean(),
+  required: z.boolean(),
+  /** Why it is missing ("Server logs: will be added when Halley is back"). */
+  why: z.string().nullable(),
+  /** The one card the device may ask to fill it (at most one more question). */
+  fill: z.string().nullable(),
+});
+export type HelpCompletenessItem = z.infer<typeof HelpCompletenessItemSchema>;
+
+export const HelpCompletenessSchema = z.object({
+  kind: z.enum(HELP_CASE_KINDS),
+  items: z.array(HelpCompletenessItemSchema),
+  /** Every required item is there (or explained). */
+  enough: z.boolean(),
+  /** "What the developer will get: steps ✓ logs ✓ goal ✗". */
+  line: z.string(),
+});
+export type HelpCompleteness = z.infer<typeof HelpCompletenessSchema>;
+
+export function completenessLine(items: readonly Pick<HelpCompletenessItem, 'label' | 'ok'>[]): string {
+  return `What the developer will get: ${items.map((i) => `${i.label} ${i.ok ? '✓' : '✗'}`).join(' ')}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The developer brief (inside rendering; the issue is the same brief through the export gate)
+// ---------------------------------------------------------------------------------------------
+
+export const HELP_CONFIDENCE = ['near_certain', 'likely', 'possible', 'guess'] as const;
+export const HelpConfidenceSchema = z.enum(HELP_CONFIDENCE);
+export type HelpConfidence = z.infer<typeof HelpConfidenceSchema>;
+export const HELP_CONFIDENCE_WORDS: Record<HelpConfidence, string> = { near_certain: 'near certain', likely: 'likely', possible: 'possible', guess: 'guess' };
+
+export const HelpBriefFactSchema = z.object({
+  text: z.string(),
+  /** `live`: seen as it happened; `afterwards`: filled in later (server logs, a write-up after recovery). */
+  seen: z.enum(['live', 'afterwards']),
+  /** The field in the JSON bundle that backs it (`evidence.requests[2]`). */
+  ref: z.string().nullable(),
+});
+export type HelpBriefFact = z.infer<typeof HelpBriefFactSchema>;
+
+export const HelpBriefSchema = z.object({
+  code: HelpCaseCodeSchema,
+  moment: HelpMomentSchema,
+  /** One line, readable on a phone: "Likely cause (possible): … · Evidence: … · Reproduced: not attempted". */
+  triage: z.string(),
+  goal: z.object({ text: z.string(), confidence: z.enum(['confirmed', 'guessed', 'unknown']) }),
+  whatHappened: z.string(),
+  expected: z.string(),
+  steps: z.array(z.string()),
+  evidence: z.array(HelpBriefFactSchema),
+  alreadyTried: z.array(z.string()),
+  component: z.string(),
+  likelyCause: z.object({ text: z.string(), confidence: HelpConfidenceSchema, refs: z.array(z.string()), codeArea: z.string().nullable() }),
+  questions: z.array(z.string()),
+  personThinks: z.string().nullable(),
+  /** `reporter`: the person confirmed "Here's what I'll send"; `agent`: written by Help, not confirmed. */
+  confirmedBy: z.enum(['reporter', 'agent']),
+  wouldProve: z.string(),
+  severity: z.object({ level: z.enum(['low', 'medium', 'high', 'critical']), words: z.string() }),
+  sinceLastGood: z.string().nullable(),
+  /** The agent's technical summary (passes the gate before it leaves), or null. */
+  summary: z.string().nullable(),
+  writtenAfterRecovery: z.boolean(),
+  fingerprint: z.object({ v: z.number().int(), hash: z.string() }).nullable(),
+});
+export type HelpBrief = z.infer<typeof HelpBriefSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// For the person: "Here's what I'll send", the meter, the "what leaves" note, attachments
+// ---------------------------------------------------------------------------------------------
+
+export const HELP_ATTACHMENT_KINDS = ['voice', 'screenshot'] as const;
+export const HelpAttachmentSchema = z.object({
+  id: z.string(),
+  kind: z.enum(HELP_ATTACHMENT_KINDS),
+  mime: z.string(),
+  bytes: z.number().int(),
+  at: z.string(),
+  /** A voice note's words as the device heard them (they go into the brief; the recording is kept). */
+  transcript: z.string().nullable(),
+});
+export type HelpAttachment = z.infer<typeof HelpAttachmentSchema>;
+
+/** `POST /cases/:code/attachments`: a voice note or a screenshot with a scribble. Stays inside the church. */
+export const HelpAttachmentRequestSchema = z
+  .object({
+    kind: z.enum(HELP_ATTACHMENT_KINDS),
+    mime: z.string().regex(/^(audio|image)\/[a-z0-9.+-]{1,40}(;.{0,60})?$/),
+    /** Base64 of the file: at most about 6 MB. */
+    data: z.string().max(8_000_000),
+    transcript: z.string().max(5000).optional(),
+  })
+  .strict();
+export type HelpAttachmentRequest = z.infer<typeof HelpAttachmentRequestSchema>;
+
+/** What will leave (or left) for GitHub: the exact text, after the export gate. */
+export const HelpOutwardSchema = z.object({
+  /** One line for the receipt: "Going to GitHub: steps, codes, timings. Staying in Halley: your words, your voice note." */
+  line: z.string(),
+  /** The exact title, labels and body (or +1 comment) that leave, as the gate let them out. */
+  title: z.string().nullable(),
+  labels: z.array(z.string()),
+  body: z.string().nullable(),
+  /** `will_send`, `sent`, `not_sent` (stuck moments and kept-back cases), `held` (the gate refused). */
+  state: z.enum(['will_send', 'sent', 'not_sent', 'held']),
+});
+export type HelpOutward = z.infer<typeof HelpOutwardSchema>;
+
+/** `GET /cases/:code/receipt`: the case as the person sees it before and after sending. */
+export const HelpReceiptSchema = z.object({
+  code: HelpCaseCodeSchema,
+  /** "Here's what I'll send: You were …; when you pressed …, it stopped; you tried twice." */
+  sentence: z.string(),
+  completeness: HelpCompletenessSchema,
+  outward: HelpOutwardSchema,
+  attachments: z.array(HelpAttachmentSchema),
+  /** True once the person said "Send it". */
+  confirmed: z.boolean(),
+});
+export type HelpReceipt = z.infer<typeof HelpReceiptSchema>;
+
+/** `POST /cases/:code/send`: "Send it" (the person confirmed what will be sent). */
+export const HelpSendRequestSchema = z.object({ confirmed: z.literal(true), change: z.string().max(2000).optional() }).strict();
+
+// ---------------------------------------------------------------------------------------------
+// The tracker as the person sees it: the fixed message, Try again, Still happening?, /ask
+// ---------------------------------------------------------------------------------------------
+
+export const HelpAskSchema = z.object({
+  id: z.string(),
+  code: HelpCaseCodeSchema,
+  /** The developer's question (written for the person). */
+  question: z.string(),
+  choices: z.array(z.object({ id: z.string(), label: z.string() })).min(2).max(4),
+  /** Routed through the contact (Joy asks it) rather than shown on the person's device. */
+  viaContact: z.boolean(),
+  state: z.enum(['open', 'answered', 'closed']),
+  answer: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type HelpAsk = z.infer<typeof HelpAskSchema>;
+export const HelpAskAnswerRequestSchema = z.object({ choice: z.string().regex(/^[a-z0-9_]{1,24}$/) }).strict();
+
+export const HelpFixedMessageSchema = z.object({
+  /** "The photo problem you found on Thursday is fixed. Thank you for spotting it." */
+  text: z.string(),
+  /** "Your report helped fix this for 6 people." */
+  thanks: z.string(),
+  draftedBy: z.enum(['agent', 'template']),
+  draftedAt: z.string(),
+  approvedAt: z.string().nullable(),
+  approvedBy: z.string().nullable(),
+  /** Try again: back to the exact draft and step. */
+  tryAgain: z.object({ sessionId: z.string().nullable(), route: z.string().nullable(), goalId: z.string().nullable(), step: z.number().int().nullable() }).nullable(),
+});
+export type HelpFixedMessage = z.infer<typeof HelpFixedMessageSchema>;
+
+export const HelpTrackerSchema = z.object({
+  stage: HelpStageSchema,
+  stageLabel: z.string(),
+  /** The plain line under the tracker ("Sent to the developer. You'll see here when it moves."). */
+  line: z.string(),
+  outcome: HelpOutcomeSchema.nullable(),
+  outcomeLabel: z.string().nullable(),
+  /** Sent: the fixed message, once approved (with Try again). */
+  fixed: HelpFixedMessageSchema.nullable(),
+  /** "Still happening?" one tap, a week after sending while the issue is open. */
+  stillHappening: z.boolean(),
+  /** The developer's question for this person, when one is open. */
+  ask: HelpAskSchema.nullable(),
+  /** Won't fix: "Here's an easier way" with the workaround. */
+  easierWay: z.string().nullable(),
+  /** People on the same problem (no names): "You're the 5th." */
+  people: z.number().int(),
+});
+export type HelpTracker = z.infer<typeof HelpTrackerSchema>;
+
+export const HelpStillRequestSchema = z.object({ still: z.boolean() }).strict();
+
+/** The person-facing line for each stage (decision 1: `developer` is "the developer" or a first name). */
+export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer: string): string {
+  switch (stage) {
+    case 'received':
+      return 'Received. Help has it.';
+    case 'understood':
+      return 'Understood. Help knows what went wrong.';
+    case 'sent':
+      return `Sent to ${developer}. You'll see here when it moves.`;
+    case 'working':
+      return `${capitalise(developer)} is working on it.`;
+    case 'fixed':
+      return "Fixed. It reaches Halley with the next update; you'll see here when it has.";
+    case 'fixed_live':
+      return 'Fixed. You can try again.';
+    case 'told':
+      return "Fixed, and you've been told. Thank you.";
+  }
+}
+
+export function capitalise(s: string): string {
+  return s ? s[0]!.toUpperCase() + s.slice(1) : s;
+}
+
+// ---------------------------------------------------------------------------------------------
+// For Joy: the 10-second card, replies, one reply for many, the board
+// ---------------------------------------------------------------------------------------------
+
+export const HelpJoyCardSchema = z.object({
+  caseId: z.string(),
+  code: HelpCaseCodeSchema,
+  /** "Ruth couldn't post the announcement. Tried: refresh, retry. Sent to the developer. Workaround given: posted without the photo." */
+  tenSeconds: z.string(),
+  who: z.string(),
+  steps: z.array(z.string()),
+  tried: z.array(z.string()),
+  workaround: z.string().nullable(),
+  stage: HelpStageSchema,
+  stageLabel: z.string(),
+  outcome: HelpOutcomeSchema.nullable(),
+  /** Suggested replies in two lengths. */
+  replies: z.object({ text: z.string(), email: z.string() }),
+  /** Others hit by the same problem (names listed for Joy), for one reply for everyone. */
+  same: z.array(z.object({ caseId: z.string(), code: HelpCaseCodeSchema, who: z.string() })),
+  issue: z.object({ id: z.string(), people: z.number().int(), times: z.number().int() }).nullable(),
+  ask: HelpAskSchema.nullable(),
+  fixed: HelpFixedMessageSchema.nullable(),
+  askedPerson: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type HelpJoyCard = z.infer<typeof HelpJoyCardSchema>;
+
+export const HelpBoardSchema = z.object({
+  /** Cases by stage, oldest first. */
+  cards: z.array(HelpJoyCardSchema),
+  /** Known problems right now: open issues, how many people. */
+  known: z.array(z.object({ issueId: z.string(), title: z.string(), people: z.number().int(), lastAt: z.string().nullable(), workaround: z.string().nullable() })),
+});
+export type HelpBoard = z.infer<typeof HelpBoardSchema>;
+
+/** `POST /board/reply`: one reply for one case or for everyone on the same problem. Stays in Halley. */
+export const HelpReplyRequestSchema = z.object({ caseIds: z.array(z.string()).min(1).max(200), body: z.string().trim().min(1).max(5000) }).strict();
+
+/** `POST /cases/:id/forward`: a text or email someone sent Joy, added to the case (inside only). */
+export const HelpForwardRequestSchema = z.object({ kind: z.enum(['text', 'email', 'call']), body: z.string().trim().min(1).max(20_000) }).strict();
+
+/** `POST /cases/:id/same-as`: "This is the same as…" (attach this call to an open case). */
+export const HelpSameAsRequestSchema = z.object({ code: HelpCaseCodeSchema }).strict();
+
+/** `GET /board/person?email=`: New case for… (their recent cases and the failures Halley saw). */
+export const HelpPersonFailuresSchema = z.object({
+  person: z.object({ email: z.string(), name: z.string() }),
+  cases: z.array(z.object({ id: z.string(), code: HelpCaseCodeSchema, summary: z.string(), createdAt: z.string() })),
+  /** Failures Halley's server logged for them lately ("iPad, 10:04, preview didn't answer"). */
+  failures: z.array(z.object({ at: z.string(), line: z.string(), requestId: z.string().nullable() })),
+});
+export type HelpPersonFailures = z.infer<typeof HelpPersonFailuresSchema>;
+
+/** `POST /board/check`: Check now: the lights chain, one sentence, and others' trouble in the last hour. */
+export const HelpCheckNowSchema = z.object({ sentence: z.string(), others: z.string(), lenses: z.array(z.object({ lens: z.string(), state: z.string(), code: z.string() })) });
+export type HelpCheckNow = z.infer<typeof HelpCheckNowSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// For the developer: issues, the outbox, the health board, retention
+// ---------------------------------------------------------------------------------------------
+
+export const HelpOutboxItemSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['open_issue', 'comment', 'update_issue', 'reopen']),
+  caseCode: z.string().nullable(),
+  state: z.enum(['waiting', 'sent', 'held']),
+  attempts: z.number().int(),
+  /** "Waiting to reach the developer, tried 3 times — GitHub said 401: token expired". */
+  reason: z.string().nullable(),
+  nextAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type HelpOutboxItem = z.infer<typeof HelpOutboxItemSchema>;
+
+export const HelpIssueSchema = z.object({
+  id: z.string(),
+  /** GitHub issue number: shown to the developer only (decision 16). */
+  number: z.number().int().nullable(),
+  url: z.string().nullable(),
+  title: z.string(),
+  state: z.enum(['pending', 'open', 'closed']),
+  closedReason: z.string().nullable(),
+  fingerprint: z.string(),
+  fingerprintV: z.number().int(),
+  rootKey: z.string().nullable(),
+  labels: z.array(z.string()),
+  people: z.number().int(),
+  times: z.number().int(),
+  firstAt: z.string().nullable(),
+  lastAt: z.string().nullable(),
+  stage: HelpStageSchema,
+  hypothesis: z.object({ text: z.string(), confidence: HelpConfidenceSchema }).nullable(),
+  /** Still happening: a case with this fingerprint in the last 24 hours. */
+  stillHappening: z.boolean(),
+  prNumber: z.number().int().nullable(),
+  fixCommit: z.string().nullable(),
+  fixLiveAt: z.string().nullable(),
+  confirmedFixed: z.object({ fingerprintV: z.number().int(), fixCommit: z.string(), at: z.string() }).nullable(),
+  fixedMessage: HelpFixedMessageSchema.nullable(),
+  useful: z.enum(['up', 'down']).nullable(),
+  cases: z.array(z.object({ id: z.string(), code: HelpCaseCodeSchema })),
+});
+export type HelpIssue = z.infer<typeof HelpIssueSchema>;
+
+/** Help's retention and disk cap (decision 10): admin settings with these defaults. */
+export const HelpRetentionSchema = z.object({
+  deviceMinutes: z.number().int().min(1).max(120).default(10),
+  deviceMb: z.number().min(1).max(100).default(5),
+  frozenCaseDays: z.number().int().min(1).max(90).default(7),
+  logDays: z.number().int().min(1).max(365).default(14),
+  logMb: z.number().int().min(20).max(10_000).default(200),
+  caseDays: z.number().int().min(7).max(3650).default(90),
+  caseDaysAfterClose: z.number().int().min(1).max(3650).default(30),
+  replayDays: z.number().int().min(1).max(3650).default(90),
+  helpCapMb: z.number().int().min(100).max(100_000).default(2048),
+});
+export type HelpRetention = z.infer<typeof HelpRetentionSchema>;
+export const DEFAULT_HELP_RETENTION: HelpRetention = HelpRetentionSchema.parse({});
+
+export const HelpHealthBoardSchema = z.object({
+  issues: z.array(HelpIssueSchema),
+  outbox: z.array(HelpOutboxItemSchema),
+  /** Where help issues go (`vrwarp/halley`) and whether Halley can reach it. */
+  repo: z.string(),
+  usage: z.object({ bytes: z.number(), capBytes: z.number(), cases: z.number().int(), logsBytes: z.number(), replaysBytes: z.number() }),
+  retention: HelpRetentionSchema,
+  /** Examples of good and bad briefs the developer marked (👍/👎). */
+  briefExamples: z.object({ up: z.number().int(), down: z.number().int() }),
+});
+export type HelpHealthBoard = z.infer<typeof HelpHealthBoardSchema>;
+
+/** `GET /cases/:id/developer`: the developer's case page (admins): the brief, the trace, everything. */
+export const HelpDeveloperCaseSchema = z.object({
+  brief: HelpBriefSchema,
+  completeness: HelpCompletenessSchema,
+  /** The stitched trace: browser and server lines on one timeline, by request id. */
+  trace: z.array(z.object({ at: z.string(), side: z.enum(['device', 'server']), text: z.string(), requestId: z.string().nullable() })),
+  /** The unmasked trail: what the person did, with their words (inside only). */
+  trail: z.array(z.string()),
+  issue: HelpIssueSchema.nullable(),
+  outward: HelpOutwardSchema,
+  asks: z.array(HelpAskSchema),
+  /** "Copy everything for my coding agent": the brief, the bundle and how to reproduce, as one text. */
+  forCodingAgent: z.string(),
+  attachments: z.array(HelpAttachmentSchema),
+});
+export type HelpDeveloperCase = z.infer<typeof HelpDeveloperCaseSchema>;
+
+/** Clarifying by email: the questions as numbered choices ("Reply 1, 2 or 3"). */
+export const HELP_EMAIL_QUESTIONS: ReadonlyArray<{ id: string; question: string; choices: ReadonlyArray<{ id: string; label: string }> }> = [
+  {
+    id: 'what',
+    question: 'What were you trying to do?',
+    choices: [
+      { id: 'publish', label: 'Publish my changes' },
+      { id: 'change_words', label: 'Change some words or a picture' },
+      { id: 'ask_assistant', label: 'Ask the assistant to change something' },
+      { id: 'sign_in', label: 'Sign in' },
+    ],
+  },
+  {
+    id: 'what_happened',
+    question: 'What happened?',
+    choices: [
+      { id: 'nothing', label: 'Nothing happened, it just waited' },
+      { id: 'message', label: 'A message said something went wrong' },
+      { id: 'wrong', label: 'It finished, but the result looked wrong' },
+    ],
+  },
+];
+
+/** Issue titles in the developer's words, per situation (Halley's own fixed wording: they may leave). */
+export const HELP_ISSUE_TITLES: Record<string, string> = {
+  preview_not_loading: 'Preview never loads',
+  publish_failed: 'Publish does not finish',
+  publish_disabled: 'Publish stays disabled',
+  upload_failed: 'Image upload fails',
+  assistant_not_answering: 'Assistant does not answer',
+  allowance_used: 'Assistant allowance used up',
+  save_failed: 'Change does not save',
+  signed_out: 'Unexpected sign-out',
+  cannot_sign_in: 'Sign-in fails',
+  email_not_arriving: 'Email to Halley not answered',
+  page_missing: 'Expected page missing',
+  image_wrong: 'Picture looks wrong',
+  slow: 'Halley is slow',
+  draft_wont_open: 'Draft does not open',
+  server_unreachable: 'Halley unreachable',
+  connection_dropped: 'Live connection keeps dropping',
+  undo_confusion: 'Undo does not do what was expected',
+  cant_edit_text: 'Text cannot be edited',
+  new_page_failed: 'New page does not appear',
+  site_checks_failed: 'Site checks fail',
+  app_crashed: 'App stops on a screen',
+  control_not_working: 'Button does not work',
+  idea: 'Idea',
+  general: 'Problem',
+};
+
+/** The area label an issue gets, per situation. */
+export const HELP_ISSUE_AREAS: Record<string, string> = {
+  preview_not_loading: 'preview',
+  publish_failed: 'publish',
+  publish_disabled: 'publish',
+  upload_failed: 'uploads',
+  image_wrong: 'uploads',
+  assistant_not_answering: 'assistant',
+  allowance_used: 'assistant',
+  save_failed: 'editor',
+  cant_edit_text: 'editor',
+  undo_confusion: 'editor',
+  new_page_failed: 'editor',
+  page_missing: 'editor',
+  signed_out: 'sign-in',
+  cannot_sign_in: 'sign-in',
+  email_not_arriving: 'email',
+  server_unreachable: 'server',
+  connection_dropped: 'server',
+  slow: 'server',
+  draft_wont_open: 'drafts',
+  site_checks_failed: 'checks',
+  app_crashed: 'app',
+  control_not_working: 'app',
+  idea: 'idea',
+  general: 'app',
+};

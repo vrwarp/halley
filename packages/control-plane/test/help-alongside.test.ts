@@ -337,14 +337,19 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     expect(t.fakes.runnerCalls).toHaveLength(0);
   });
 
-  it('device repairs are recorded with what the device saw; GitHub resend is a hook for later', async () => {
+  it('device repairs are recorded with what the device saw; GitHub resend runs through the outbox', async () => {
     const t = await setup();
     const code = await t.file(t.ruth);
     expect((await t.call(t.ruth, 'POST', `/cases/${code}/repairs/clear_cache`, {})).status).toBe(400);
     const res = await t.call(t.ruth, 'POST', `/cases/${code}/repairs/clear_cache`, { device: { outcome: 'fixed', before: { state: 'down', code: 'app_crashed', ms: 0 }, after: { state: 'ok', code: 'app_loaded', ms: 900 } } });
     expect(((await res.json()) as { repair: { where: string; reportQuietly: boolean } }).repair).toMatchObject({ where: 'device', reportQuietly: true });
+    // Slice 4 wires "Send it to the developer again" to the outbox (it runs; GitHub is fake here)
     const gh = await t.call(t.ruth, 'POST', `/cases/${code}/repairs/retry_github`, {});
-    expect(((await gh.json()) as { repair: { outcome: string } }).repair.outcome).toBe('not_available');
+    expect(((await gh.json()) as { repair: { outcome: string } }).repair.outcome).toBe('running');
+    await new Promise((r) => setTimeout(r, 50));
+    registerRepairHook('retry_github', null);
+    const off = await t.call(t.ruth, 'POST', `/cases/${await t.file(t.ruth)}/repairs/retry_github`, {});
+    expect(((await off.json()) as { repair: { outcome: string } }).repair.outcome).toBe('not_available');
     registerRepairHook('retry_github', async () => ({ ok: true }));
     const code2 = await t.file(t.ruth);
     expect(((await (await t.call(t.ruth, 'POST', `/cases/${code2}/repairs/retry_github`, {})).json()) as { repair: { outcome: string } }).repair.outcome).toBe('running');

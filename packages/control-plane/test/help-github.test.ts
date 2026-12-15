@@ -1,0 +1,524 @@
+/**
+ * Halley Help, feedback and GitHub (slice 4), on the server: the export gate with seeded fixtures
+ * (and a control case that must fail), fingerprints and folding, the tracker's triggers (including
+ * "the running build contains the fix"), the outbox's retries, `/ask`, the "fixed" message, stuck
+ * moments that stay in Halley, ideas, clarifying by email and retention.
+ */
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  HELP_EVENT_SCHEMA_VERSION,
+  HelpBoardSchema,
+  HelpDeveloperCaseSchema,
+  HelpHealthBoardSchema,
+  HelpReceiptSchema,
+  HelpTrackerSchema,
+  makeReferenceCode,
+  type FrozenCase,
+  type HelpEvent,
+} from '@halley/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
+import { caseFingerprint } from '../src/help/fingerprint.js';
+import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
+import { parseAsk, stageFor } from '../src/help/issues.js';
+import { resetServiceOutcomes } from '../src/help/outcomes.js';
+import { registerRepairHook } from '../src/help/repairs.js';
+import { emailQuestionsText, parseNumberedAnswers } from '../src/help/service.js';
+import { createControlPlane } from '../src/index.js';
+import { FakeHelpRepo } from './helpers/fake-help-github.js';
+
+const tmpDirs: string[] = [];
+const planes: Array<ReturnType<typeof createControlPlane>> = [];
+const savedSha = process.env.HALLEY_BUILD_SHA;
+
+beforeEach(() => {
+  process.env.HALLEY_BUILD_SHA = 'running0000000000000000000000000000000001';
+});
+
+afterEach(async () => {
+  resetServiceOutcomes();
+  registerRepairHook('retry_github', null);
+  if (savedSha === undefined) delete process.env.HALLEY_BUILD_SHA;
+  else process.env.HALLEY_BUILD_SHA = savedSha;
+  for (const cp of planes.splice(0)) {
+    cp.dispose();
+    cp.db.close();
+  }
+  for (const dir of tmpDirs.splice(0)) await fs.rm(dir, { recursive: true, force: true });
+});
+
+const driver: WorkspaceDriver = {
+  ensureRunning: async () => ({ runnerUrl: 'http://runner.test', astroUrl: 'http://astro.test', astroBase: '/', baseSha: 'abc1234' }),
+  stop: async () => {},
+  destroy: async () => {},
+  duplicateWorkspace: async () => {},
+  pushSessionBranch: async () => {},
+  fetchIntoSession: async () => {},
+};
+
+// ---- seeded fixtures: none of these may appear in anything that leaves for GitHub ----
+const SEED = {
+  member: 'Ruth Ashcombe',
+  memberEmail: 'ruth.ashcombe@volunteers.org',
+  pageTitle: 'Ashcombe Family Picnic',
+  upload: 'ruth-ashcombe-photo.jpg',
+  typedName: 'Bartholomew Quince',
+  otherEmail: 'quince.family@example.net',
+};
+const SEEDS = ['ruth ashcombe', 'ashcombe', 'ruth.ashcombe', 'picnic', 'bartholomew', 'quince', 'example.net', 'volunteers.org'];
+
+let codeN = 300;
+const newCode = () => makeReferenceCode({ atMs: Date.now(), deviceId: '7K', random: () => ((codeN++ * 37) % 576) / 576 });
+const ev = (t: number, seq: number, rest: Record<string, unknown>) => ({ v: HELP_EVENT_SCHEMA_VERSION, t, seq, ...rest }) as HelpEvent;
+
+function frozen(code: string, opts: { requestId?: string; status?: number; route?: string; action?: string; error?: boolean; os?: string } = {}): FrozenCase {
+  const t = Date.now();
+  const route = opts.route ?? '/api/sessions/:x/publish';
+  const requestId = opts.requestId ?? `b-r${codeN}x-7`;
+  return {
+    v: HELP_EVENT_SCHEMA_VERSION,
+    code,
+    createdAt: t,
+    expiresAt: t + 7 * 86_400_000,
+    deviceId: '7K',
+    trigger: { kind: 'http_5xx', route, method: 'POST', status: opts.status ?? 502, action: opts.action ?? 'publish.start' },
+    events: [
+      ev(t - 5000, 1, { kind: 'device', os: opts.os ?? 'ipados', browser: 'safari', deviceClass: 'tablet', screenW: 1024, screenH: 768, dpr: 2, standalone: false, deviceId: '7K', appBuild: 'web-abc123' }),
+      ev(t - 4000, 2, { kind: 'screen', screen: 'editor', route: '/?session=:x', inside: { path: `/p/s1/${SEED.pageTitle.toLowerCase().replace(/ /g, '-')}` } }),
+      ev(t - 3000, 3, { kind: 'intent', action: opts.action ?? 'publish.start', ref: requestId }),
+      ev(t - 2500, 4, { kind: 'tap', role: 'button', label: 'editor.publish' }),
+      ...(opts.error
+        ? [ev(t - 2300, 7, { kind: 'intent', action: 'assistant.send' }), ev(t - 2200, 5, { kind: 'error', source: 'boundary', name: 'TypeError', frames: [{ file: 'assets/index-Ab12Cd.js', line: 1, col: 99, fn: 'publishNow' }, { file: 'assets/index-Ab12Cd.js', line: 1, col: 5, fn: 'onClick' }], inside: { message: `Cannot publish "${SEED.pageTitle}" for ${SEED.memberEmail}`, detail: SEED.upload } })]
+        : []),
+      ev(t - 2000, 6, { kind: 'request', requestId, method: 'POST', route, outcome: 'http_error', status: opts.status ?? 502, ms: 40, inside: { detail: `upload ${SEED.upload}` } }),
+    ],
+  };
+}
+
+async function setup(opts: { failGitHub?: Array<{ status: number; message: string }> } = {}) {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-gh-'));
+  tmpDirs.push(tmp);
+  const gh = new FakeHelpRepo('vrwarp/halley');
+  if (opts.failGitHub) gh.failNext.push(...opts.failGitHub);
+  const cfg = {
+    ...loadConfig(),
+    dataDir: tmp,
+    logDir: path.join(tmp, 'logs'),
+    devLoginEnabled: true,
+    adminEmails: ['admin@church.org'],
+    allowedEmails: [],
+    allowedDomains: ['church.org'],
+    sessionSecret: 'test-secret-help-gh',
+    dbBackupIntervalMs: 0,
+    githubToken: 'tok',
+    githubAppId: '',
+    githubApiBaseUrl: 'http://gh.test',
+    anthropicApiKey: '',
+    opencodeApiKey: '',
+    repo: 'stmarks/thecrossing.website',
+  };
+  const cp = createControlPlane(cfg, driver, undefined, { fetch: gh.fetch('http://gh.test'), helpLoop: false });
+  planes.push(cp);
+  const login = async (email: string, name: string) => {
+    const res = await cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name }) });
+    return (res.headers.get('set-cookie') || '').split(';')[0]!;
+  };
+  const admin = await login('admin@church.org', 'Pastor Mark');
+  await cp.app.request('/api/admin/allowlist', { method: 'POST', headers: { Cookie: admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'domain', value: 'volunteers.org', role: 'contributor' }) });
+  await cp.app.request('/api/admin/allowlist', { method: 'POST', headers: { Cookie: admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'domain', value: 'example.net', role: 'contributor' }) });
+  const ruth = await login(SEED.memberEmail, SEED.member);
+  const tom = await login('tom@volunteers.org', 'Tom Bramble');
+  const quince = await login(SEED.otherEmail, SEED.typedName);
+  const call = (cookie: string | null, method: string, url: string, body?: unknown) =>
+    cp.app.request(`/api/help${url}`, { method, headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+  const issues = cp.help.issues;
+  /** Server lines matching a request id, with free text that must never leave. */
+  const serverLine = async (requestId: string, code = 'PUBLISH_FAILED') => {
+    const dir = path.join(tmp, 'logs', 'control-plane');
+    await fs.mkdir(dir, { recursive: true });
+    const line = { ts: new Date().toISOString(), level: 'error', code, msg: `publish failed for ${SEED.member} on "${SEED.pageTitle}"`, requestId, err: { name: 'Error', message: `${SEED.memberEmail} not allowed`, stack: 'Error: x\n    at publish (/app/packages/control-plane/dist/routes/publish.js:10:5)' } };
+    await fs.appendFile(path.join(dir, '2026-12-15T09-00-00.000Z-1-1.jsonl'), `${JSON.stringify(line)}\n`);
+  };
+  const fileBroken = async (cookie: string, o: Parameters<typeof frozen>[1] & { words?: string; typed?: string; send?: boolean; drain?: boolean } = {}) => {
+    const code = newCode();
+    const fc = frozen(code, o);
+    const res = await call(cookie, 'POST', '/cases', {
+      code,
+      moment: 'broken',
+      source: 'error_card',
+      situation: 'publish_failed',
+      route: '/?session=:x',
+      evidence: { frozenCase: fc },
+      answers: [{ card: 'happened.publish', answer: 'stopped', label: 'It stopped', at: Date.now(), ...(o.typed ? { typed: o.typed } : {}) }],
+      ...(o.words ? { words: o.words } : {}),
+    });
+    expect(res.status).toBe(201);
+    await cp.help.flushEvidence();
+    if (o.send !== false) expect((await call(cookie, 'POST', `/cases/${code}/send`, { confirmed: true })).status).toBe(200);
+    // The send route drains the outbox once by itself; tests then send what is due
+    await new Promise((r) => setTimeout(r, 20));
+    if (o.drain !== false) await issues.drainOutbox(true);
+    return { code, requestId: (fc.events.find((e) => e.kind === 'request') as { requestId: string }).requestId };
+  };
+  return { cp, gh, admin, ruth, tom, quince, call, issues, serverLine, fileBroken, tmp };
+}
+
+const outwardHasNoSeeds = (text: string) => {
+  const low = text.toLowerCase();
+  return SEEDS.filter((s) => low.includes(s));
+};
+
+describe('the export gate', () => {
+  it('lets only allowlisted values and the checked summary out; seeded names, emails and page text never leave', async () => {
+    const t = await setup();
+    await t.serverLine('b-seed01-1');
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-seed01-1', error: true, words: `It broke on ${SEED.pageTitle} after ${SEED.typedName} sent me ${SEED.upload}`, typed: `${SEED.typedName} told me to` });
+    // A second report folds in as a +1, a /ask is answered, the fix goes live and the message is approved
+    await t.serverLine('b-seed02-1');
+    await t.fileBroken(t.quince, { requestId: 'b-seed02-1', error: true, os: 'windows', words: `${SEED.member} said the same` });
+    const issue = [...t.gh.issues.values()][0]!;
+    t.gh.comment(issue.number, '/ask Did it happen on another draft too?');
+    await t.issues.syncAll(true);
+    const tracker = HelpTrackerSchema.parse(await (await t.call(t.quince, 'GET', `/cases/${(await t.cp.help.store.listCasesByIssue(t.issues.listIssues()[0]!.id)).at(-1)!.code}/tracker`)).json());
+    expect(tracker.ask?.question).toBe('Did it happen on another draft too?');
+    expect((await t.call(t.quince, 'POST', `/asks/${tracker.ask!.id}/answer`, { choice: 'yes' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    await t.issues.drainOutbox(true);
+    const pr = t.gh.openPr(issue.number);
+    t.gh.mergePr(pr, 'fix0000000000000000000000000000000000000a');
+    t.gh.contains.add('fix0000000000000000000000000000000000000a');
+    await t.issues.syncAll(true);
+    t.gh.comment(issue.number, '/fixed-message ok');
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    // Everything that left for GitHub: titles, bodies, labels, +1 comments, the bundle, the strip,
+    // the reproduction steps, the /ask answer and the fixed-message comments
+    const out = t.gh.outwardText();
+    expect(out.length).toBeGreaterThan(2000);
+    expect(outwardHasNoSeeds(out)).toEqual([]);
+    expect(out).toContain('pnpm repro --case');
+    expect(out).toContain('schemaVersion');
+    expect(out).toMatch(/Person #\d \(volunteer, iPad\)/);
+    expect(out).toContain('PUBLISH_FAILED');
+    expect(out).toContain('TypeError');
+    expect(out).toContain('Answer to /ask');
+    expect(out).toContain('<typed text');
+    // The receipt's "what leaves" shows exactly what went, and it is the same gated text
+    const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
+    expect(receipt.outward.state).toBe('sent');
+    expect(receipt.outward.line).toContain('Staying in Halley: your words');
+    expect(outwardHasNoSeeds(`${receipt.outward.title} ${receipt.outward.body}`)).toEqual([]);
+    // Inside the church the words are all there (the person's own receipt, the developer's page)
+    expect(receipt.sentence).toContain(SEED.pageTitle);
+    const dev = HelpDeveloperCaseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json());
+    expect(dev.trail.join('\n')).toContain(SEED.typedName);
+    expect(dev.forCodingAgent).toContain('pnpm repro --case');
+    expect(outwardHasNoSeeds(dev.forCodingAgent)).toEqual([]);
+  });
+
+  it('a control case must fail: free text with a seeded name or email is refused, and the issue is held, not sent', async () => {
+    const people = [{ name: SEED.member, email: SEED.memberEmail }, { name: 'Will Grace', email: 'will@church.org' }];
+    const gate = new ExportGate(buildNeedles({ people, setupValues: ['stmarks/thecrossing.website'], insideTexts: [`Our ${SEED.pageTitle} page`], exportTokens: ['TypeError'] }));
+    expect(() => gate.summary(`${SEED.member} could not publish`)).toThrow(GateRefusal);
+    expect(() => gate.summary(`Publish failed for ${SEED.memberEmail}`)).toThrow(GateRefusal);
+    expect(() => gate.summary('The family picnic page failed')).toThrow(GateRefusal);
+    expect(() => gate.summary('Will Grace reported it')).toThrow(GateRefusal);
+    expect(() => gate.v('label', 'ruth.ashcombe')).toThrow(GateRefusal);
+    expect(() => gate.v('route', '/p/ashcombe-family-picnic')).toThrow(GateRefusal);
+    expect(() => gate.seal({ body: 'see thecrossing.website' })).toThrow(GateRefusal);
+    // Ordinary words that are also names pass when they are not written as names
+    expect(gate.summary('The publish request will fail with PUBLISH_FAILED; a TypeError in publishNow follows.')).toContain('PUBLISH_FAILED');
+    expect(findLeak('nothing personal here', gate.needles)).toBeNull();
+
+    // End to end: an agent summary carrying a seeded name holds the whole issue back
+    const t = await setup();
+    const ref = { provider: 'anthropic' as const, modelId: 'x' };
+    t.cp.help.helpModel = () => ref;
+    // A summary writer that let a name through: the gate on the whole issue still holds it back
+    t.issues.writeSummary = async () => `${SEED.member} pressed publish`;
+    await t.fileBroken(t.ruth).catch(() => undefined);
+    expect(t.gh.issues.size).toBe(0);
+    const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
+    expect(board.outbox.some((o) => o.state === 'held' && /export gate held back/.test(o.reason ?? ''))).toBe(true);
+  });
+});
+
+describe('fingerprints and folding', () => {
+  it('is code + top 3 Halley frames (no line numbers, hashed paths) + route + step, versioned', () => {
+    const base = { trigger: { kind: 'error_boundary' as const, route: '/?session=:x', action: 'publish.start' }, serverErrorCodes: [], situation: 'app_crashed', route: null };
+    const frames = (line: number, hash: string) => [ev(1, 1, { kind: 'error', source: 'boundary', name: 'TypeError', frames: [{ file: `assets/index-${hash}.js`, line, col: 3, fn: 'publishNow' }, { file: `assets/index-${hash}.js`, line, col: 9, fn: 'onClick' }, { file: '<external>' }, { file: 'assets/vendor-Zz99Yy.js', line, col: 1, fn: 'run' }] })];
+    const a = caseFingerprint({ ...base, events: frames(1, 'Ab12Cd') });
+    const b = caseFingerprint({ ...base, events: frames(77, 'Qw34Er') });
+    expect(a.hash).toBe(b.hash);
+    expect(a.v).toBe(1);
+    expect(a.parts.code).toBe('TypeError');
+    expect(a.parts.frames).toHaveLength(3);
+    expect(a.parts.frames[0]).toMatch(/^[a-f0-9]{8}:publishNow$/);
+    expect(a.key).not.toContain('index');
+    const other = caseFingerprint({ ...base, trigger: { ...base.trigger, action: 'image.upload' }, events: frames(1, 'Ab12Cd') });
+    expect(other.hash).not.toBe(a.hash);
+    // A server error code is the code, and the root cause
+    const srv = caseFingerprint({ ...base, events: [], serverErrorCodes: ['PUBLISH_FAILED'] });
+    expect(srv.parts.code).toBe('PUBLISH_FAILED');
+    expect(srv.rootKey).toBe('root:PUBLISH_FAILED');
+  });
+
+  it('repeats fold into one issue as +1 comments with new evidence only, a counter in the title, people and times', async () => {
+    const t = await setup();
+    await t.serverLine('b-fold01-1');
+    await t.fileBroken(t.ruth, { requestId: 'b-fold01-1' });
+    await t.serverLine('b-fold02-1');
+    await t.fileBroken(t.tom, { requestId: 'b-fold02-1', os: 'windows' });
+    await t.serverLine('b-fold03-1');
+    await t.fileBroken(t.ruth, { requestId: 'b-fold03-1' });
+    expect(t.gh.issues.size).toBe(1);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.title).toMatch(/^\[help\]\[broken\]\[publish\] Publish does not finish during publish\.start \(x3\)$/);
+    expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:broken', 'area:publish', 'severity:high']));
+    expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[a-f0-9]{12}` \(v1\)/);
+    const folds = issue.comments.filter((c) => c.body.includes('**+1**'));
+    expect(folds).toHaveLength(2);
+    expect(folds[0]!.body).toContain('2 people, 2 times');
+    expect(folds[0]!.body).toContain('`b-fold02-1`');
+    expect(folds[0]!.body).not.toContain('b-fold01-1');
+    expect(folds[0]!.body).toContain('New kind of device: `windows/safari/tablet`');
+    expect(folds[1]!.body).toContain('2 people, 3 times');
+    expect(folds[1]!.body).not.toContain('New kind of device');
+    // Confidence rises as traces share the cause
+    expect(folds[1]!.body).toMatch(/Confidence raised:\*\* likely → near certain/);
+    const view = t.issues.issueView(t.issues.listIssues()[0]!);
+    expect(view).toMatchObject({ people: 2, times: 3 });
+  });
+
+  it('groups different-looking cases by root cause when they share one server error code', async () => {
+    const t = await setup();
+    await t.serverLine('b-root01-1', 'RUNNER_EXITED_UNEXPECTEDLY');
+    await t.fileBroken(t.ruth, { requestId: 'b-root01-1' });
+    await t.serverLine('b-root02-1', 'RUNNER_EXITED_UNEXPECTEDLY');
+    await t.fileBroken(t.tom, { requestId: 'b-root02-1', route: '/api/sessions/:x/uploads', action: 'image.upload' });
+    expect(t.gh.issues.size).toBe(1);
+    expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('grouped by root cause'))).toBe(true);
+  });
+});
+
+describe('the tracker', () => {
+  it('stages follow their triggers', () => {
+    const o = { likely: false, triaged: false, issueOpen: false, prLinked: false, prMerged: false, buildContainsFix: false, told: false };
+    expect(stageFor(o)).toBe('received');
+    expect(stageFor({ ...o, likely: true })).toBe('understood');
+    expect(stageFor({ ...o, triaged: true })).toBe('understood');
+    expect(stageFor({ ...o, issueOpen: true })).toBe('sent');
+    expect(stageFor({ ...o, issueOpen: true, prLinked: true })).toBe('working');
+    expect(stageFor({ ...o, issueOpen: true, prLinked: true, prMerged: true })).toBe('fixed');
+    expect(stageFor({ ...o, issueOpen: true, prMerged: true, buildContainsFix: true })).toBe('fixed_live');
+    expect(stageFor({ ...o, told: true })).toBe('told');
+    expect(parseAsk('/ask via Joy: Was it on the iPad? [Yes | No | Both]')).toEqual({ question: 'Was it on the iPad?', viaContact: true, choices: [{ id: 'c1', label: 'Yes' }, { id: 'c2', label: 'No' }, { id: 'c3', label: 'Both' }] });
+    expect(parseAsk('just a comment')).toBeNull();
+  });
+
+  it('sent → working → fixed (waiting) → fixed, try again only once the running build contains the fix → told after approval', async () => {
+    const t = await setup();
+    await t.serverLine('b-trk01-1');
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-trk01-1' });
+    const stage = async () => HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json());
+    expect((await stage()).stage).toBe('sent');
+    expect((await stage()).line).toBe("Sent to the developer. You'll see here when it moves.");
+    const n = [...t.gh.issues.keys()][0]!;
+    const pr = t.gh.openPr(n);
+    await t.issues.syncAll(true);
+    expect((await stage()).stage).toBe('working');
+    t.gh.mergePr(pr, 'fixabc0000000000000000000000000000000000b');
+    await t.issues.syncAll(true);
+    expect((await stage()).stage).toBe('fixed');
+    expect(t.issues.listIssues()[0]!.fixed_message_json).toBeNull();
+    // The update hasn't reached Halley: no "fixed" message, no Try again
+    await t.issues.syncAll(true);
+    expect((await stage()).stage).toBe('fixed');
+    t.gh.contains.add('fixabc0000000000000000000000000000000000b');
+    await t.issues.syncAll(true);
+    const live = await stage();
+    expect(live.stage).toBe('fixed_live');
+    expect(live.fixed).toBeNull();
+    const view = t.issues.issueView(t.issues.listIssues()[0]!);
+    expect(view.fixedMessage?.text).toMatch(/is fixed\. Thank you for spotting it\./);
+    expect(view.fixedMessage?.approvedAt).toBeNull();
+    // Joy sees the draft at the same moment
+    const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
+    expect(board.cards.find((c) => c.code === code)?.fixed?.text).toBe(view.fixedMessage?.text);
+    // The developer approves with one tap in Halley
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(200);
+    const told = await stage();
+    expect(told.stage).toBe('told');
+    expect(told.fixed?.thanks).toBe('Your report helped fix this for 1 person.');
+    expect(told.fixed?.tryAgain).toMatchObject({ route: '/?session=:x' });
+    await t.issues.drainOutbox(true);
+    expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('went out to 1 person'))).toBe(true);
+  });
+
+  it('/fixed-message ok on GitHub approves; a fingerprint that returns after the fix reopens the issue', async () => {
+    const t = await setup();
+    await t.serverLine('b-ret01-1');
+    await t.fileBroken(t.ruth, { requestId: 'b-ret01-1' });
+    const n = [...t.gh.issues.keys()][0]!;
+    t.gh.mergePr(t.gh.openPr(n), 'fixret0000000000000000000000000000000000c');
+    t.gh.contains.add('fixret0000000000000000000000000000000000c');
+    t.gh.close(n, 'completed');
+    await t.issues.syncAll(true);
+    t.gh.comment(n, '/fixed-message ok');
+    await t.issues.syncAll(true);
+    expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.approvedBy).toContain('GitHub');
+    await t.serverLine('b-ret02-1');
+    await t.fileBroken(t.tom, { requestId: 'b-ret02-1' });
+    expect(t.gh.issues.get(n)!.state).toBe('open');
+    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('came back after the fix reached Halley'))).toBe(true);
+  });
+
+  it('won’t fix: "Here\'s an easier way"; a duplicate closed by hand moves both cases to the surviving issue', async () => {
+    const t = await setup();
+    await t.serverLine('b-wf01-1', 'PUBLISH_FAILED');
+    const a = await t.fileBroken(t.ruth, { requestId: 'b-wf01-1' });
+    await t.serverLine('b-wf02-1', 'SESSION_START_FAILED');
+    const b = await t.fileBroken(t.tom, { requestId: 'b-wf02-1', route: '/api/sessions/:x/wake', action: 'draft.wake' });
+    expect(t.gh.issues.size).toBe(2);
+    t.gh.close(2, 'duplicate');
+    t.gh.comment(2, 'Duplicate of #1');
+    await t.issues.syncAll(true);
+    const first = t.issues.listIssues().find((i) => i.number === 1)!;
+    expect(t.cp.help.store.listCasesByIssue(first.id).map((r) => r.code).sort()).toEqual([a.code, b.code].sort());
+    t.gh.close(1, 'not_planned');
+    await t.issues.syncAll(true);
+    const tr = HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${a.code}/tracker`)).json());
+    expect(tr.outcome).toBe('wont_fix');
+    expect(tr.outcomeLabel).toBe("Here's an easier way");
+  });
+
+  it('"Still happening?" a week later; a heartbeat after 5 quiet days; the brief useful label is kept as an example', async () => {
+    const t = await setup();
+    await t.serverLine('b-still-1');
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-still-1' });
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    const weekAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    t.cp.help.store.updateCase(row.id, { sent_at: weekAgo });
+    t.cp.db.prepared('UPDATE help_issues SET last_moved_at = ?, created_at = ?').run(weekAgo, weekAgo);
+    await t.issues.tick({ force: true });
+    const tr = HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json());
+    expect(tr.stillHappening).toBe(true);
+    expect(t.cp.help.store.listMessages(row.id).some((m) => /^Still on the developer's list\./.test(m.body))).toBe(true);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/still`, { still: true })).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('yes, still happening'))).toBe(true);
+    t.gh.addLabel(1, 'brief:useful');
+    await t.issues.syncAll(true);
+    expect(t.issues.briefExamples('up')).toHaveLength(1);
+  });
+});
+
+describe('the outbox', () => {
+  it('never loses an intent: retries with a visible reason, and "Send it to the developer again" sends it now', async () => {
+    const t = await setup({ failGitHub: [{ status: 401, message: 'Bad credentials' }] });
+    await t.serverLine('b-out01-1');
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-out01-1', drain: false });
+    expect(t.gh.issues.size).toBe(0);
+    const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
+    expect(board.repo).toBe('vrwarp/halley');
+    const item = board.outbox.find((o) => o.kind === 'open_issue')!;
+    expect(item).toMatchObject({ state: 'waiting', attempts: 1 });
+    expect(item.reason).toBe('Waiting to reach the developer, tried 1 time — GitHub said 401: token expired or not accepted');
+    const tr = HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json());
+    expect(tr.line).toBe('Waiting to reach the developer. Halley keeps trying; nothing is lost.');
+    // Not due yet: nothing is sent until its time comes (or someone asks)
+    await t.issues.drainOutbox();
+    expect(t.gh.issues.size).toBe(0);
+    const res = await t.call(t.ruth, 'POST', `/cases/${code}/repairs/retry_github`, {});
+    expect(res.status).toBeLessThan(300);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(t.gh.issues.size).toBe(1);
+    expect(HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json()).stage).toBe('sent');
+  });
+});
+
+describe('stuck moments, ideas, email and retention', () => {
+  it('stuck moments never open issues: a "hard to find" note and a gap note against the help document', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [] });
+    await t.call(t.ruth, 'PUT', `/cases/${code}/goal`, { state: { goalId: 'publish', words: 'publish', confidence: 'confirmed', step: 0, steps: 2, since: Date.now() } });
+    const res = await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true });
+    expect(((await res.json()) as { result: string }).result).toBe('stuck_note');
+    await t.issues.drainOutbox(true);
+    expect(t.gh.calls).toHaveLength(0);
+    const notes = t.cp.help.stuckNotes();
+    expect(notes.some((n) => n.kind === 'hard_to_find' && n.helpId === 'doc.publishing')).toBe(true);
+    const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
+    expect(receipt.outward).toMatchObject({ state: 'not_sent', line: 'Nothing goes to GitHub: this stays in Halley.' });
+    expect(receipt.completeness).toMatchObject({ kind: 'stuck' });
+  });
+
+  it('completeness is checked by code per case type, and says why what is missing is missing', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'most_broken', source: 'button', situation: 'server_unreachable', answers: [] });
+    const r = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
+    expect(r.completeness.items.map((i) => i.id)).toEqual(['device', 'went_dark', 'last_good', 'server_lines']);
+    expect(r.completeness.items.find((i) => i.id === 'server_lines')?.why).toBe('Server logs: will be added when Halley is back');
+    expect(r.completeness.items.find((i) => i.id === 'went_dark')?.fill).toBe('dark_when');
+    expect(r.completeness.line).toMatch(/^What the developer will get: the device ✗/);
+  });
+
+  it('ideas become a crisp request on GitHub, with the words kept in Halley', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', {
+      code,
+      moment: 'idea',
+      source: 'button',
+      situation: 'idea',
+      answers: [
+        { card: 'idea.what', answer: 'typed', label: 'Something else', typed: `Let ${SEED.typedName} post the rota`, at: Date.now() },
+        { card: 'idea.often', answer: 'weekly', label: 'Every week', at: Date.now() },
+      ],
+    });
+    const r = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
+    expect(r.completeness.enough).toBe(true);
+    expect(r.sentence).toContain('How often: every week.');
+    await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true });
+    await t.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.labels).toContain('help:idea');
+    expect(outwardHasNoSeeds(t.gh.outwardText())).toEqual([]);
+  });
+
+  it('clarifying by email: numbered choices, and a reply\'s numbers go into the case', async () => {
+    expect(emailQuestionsText('HLP-7K2Q-M4XA', 'Joy')).toMatch(/1\. What were you trying to do\?\n {3}Reply 1: Publish my changes/);
+    expect(parseNumberedAnswers('1 3\n\n> On Monday Halley wrote:\n> 2', [4, 3])).toEqual([1, 3]);
+    expect(parseNumberedAnswers('9', [4, 3])).toEqual([null, null]);
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.admin, 'POST', '/cases', { code, moment: 'broken', source: 'on_behalf', onBehalfOf: 'Mrs Example', answers: [] });
+    await t.cp.help.emailAnswer(code, '2\n1', 'someone@example.org');
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    expect(JSON.parse(row.answers_json)).toEqual([expect.objectContaining({ card: 'email.what', answer: 'change_words' }), expect.objectContaining({ card: 'email.what_happened', answer: 'nothing' })]);
+  });
+
+  it('retention follows the admin settings: old cases go unless their issue is open; the log retention follows too', async () => {
+    const t = await setup();
+    const put = await t.call(t.admin, 'PUT', '/retention', { caseDays: 7, logDays: 3 });
+    expect(await put.json()).toMatchObject({ caseDays: 7, logDays: 3, deviceMinutes: 10, helpCapMb: 2048 });
+    const old = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code: old, moment: 'stuck', source: 'button', answers: [] });
+    await t.serverLine('b-keep-1');
+    const kept = await t.fileBroken(t.ruth, { requestId: 'b-keep-1' });
+    const longAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    t.cp.db.prepared('UPDATE help_cases SET created_at = ?').run(longAgo);
+    const r = await t.cp.help.retention();
+    expect(r.deletedCases).toBe(1);
+    expect(t.cp.help.store.getCaseByCode(old)).toBeNull();
+    expect(t.cp.help.store.getCaseByCode(kept.code)).not.toBeNull();
+    const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
+    expect(board.usage.cases).toBe(1);
+    expect(board.retention.caseDays).toBe(7);
+  });
+});

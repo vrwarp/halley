@@ -606,6 +606,15 @@ export class EmailService {
       return;
     }
 
+    // A reply on a thread Halley Help started (numbered answers): it goes into the help case
+    const helpCode = this.helpCaseForReply(mail);
+    if (helpCode) {
+      trace.push(`help case ${helpCode}: reply added`);
+      if (!dry) await this.ctx.help?.emailAnswer(helpCode, splitEmailBody(mail.text, { subject: mail.subject }).request, mail.from?.address ?? null);
+      await finish({ ...base, status: dry ? 'dry_run' : 'help_reply' });
+      return;
+    }
+
     const root = this.findThread(mail, trace);
     if (folder === 'junk' && verdict.kind !== 'user' && !root) {
       trace.push('left in Junk (not verified staff mail)');
@@ -1000,6 +1009,34 @@ export class EmailService {
       out.push({ sessionId: session.id, title: session.title, status: session.status, count: r.n, outsiders: r.outsiders, latestAt: r.latest });
     }
     return out;
+  }
+
+  /** The help case a reply belongs to, when it answers an email Halley Help sent. */
+  private helpCaseForReply(mail: ParsedMail): string | null {
+    const ids = [...new Set([...mail.inReplyTo, ...mail.references.slice(-50)])].map((x) => x.toLowerCase());
+    if (ids.length === 0) return null;
+    const row = this.ctx.db
+      .prepared(`SELECT case_code FROM help_email_messages WHERE message_id IN (${ids.map(() => '?').join(', ')}) ORDER BY created_at DESC LIMIT 1`)
+      .get(...ids) as { case_code: string } | undefined;
+    return row?.case_code ?? null;
+  }
+
+  /**
+   * Halley Help: an email on the thread someone emailed in on (numbered questions, the "fixed"
+   * message). The sent message is remembered so a reply comes back to the case.
+   */
+  async sendHelpReply(inboundEmailId: string, caseCode: string, text: string, kind: 'questions' | 'fixed' = 'fixed'): Promise<string | null> {
+    const row = this.store.getInbound(inboundEmailId);
+    if (!row?.from_address) return null;
+    const subject = `[Halley: Help ${caseCode}] ${cleanSubject(row.subject)}`;
+    const id = await this.mailer.send('help', { address: row.from_address, name: row.from_name || undefined }, subject, text, {
+      rootSessionId: null,
+      sessionId: null,
+      inReplyTo: row.internet_message_id,
+      references: row.internet_message_id ? [row.internet_message_id] : [],
+    });
+    if (id) this.ctx.db.prepared('INSERT OR REPLACE INTO help_email_messages (message_id, case_code, kind, created_at) VALUES (?, ?, ?, ?)').run(id.toLowerCase(), caseCode, kind, new Date(this.ctx.clock.now()).toISOString());
+    return id;
   }
 
   async listPending(session: SessionRecord): Promise<Array<Record<string, unknown>>> {

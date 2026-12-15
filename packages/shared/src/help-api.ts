@@ -48,10 +48,12 @@ export const HelpSourceSchema = z.enum(HELP_SOURCES);
 export type HelpSource = z.infer<typeof HelpSourceSchema>;
 
 /**
- * The parcel tracker. Only `received` is set by this slice; the later stages are set by the
- * GitHub tracking (a later slice), each with its own trigger (concept §6).
+ * The parcel tracker, each stage with its trigger (concept §6, `help-feedback.ts`): received →
+ * understood (a "likely" hypothesis, or `help:triaged`) → sent (the issue is open) → working (a
+ * linked pull request) → fixed (merged: waiting for the update) → fixed_live (the running build
+ * contains the fix: "Fixed, try again") → told (the "fixed" message went out).
  */
-export const HELP_STAGES = ['received', 'understood', 'sent', 'working', 'fixed', 'told'] as const;
+export const HELP_STAGES = ['received', 'understood', 'sent', 'working', 'fixed', 'fixed_live', 'told'] as const;
 export const HelpStageSchema = z.enum(HELP_STAGES);
 export type HelpStage = z.infer<typeof HelpStageSchema>;
 
@@ -61,7 +63,28 @@ export const HELP_STAGE_LABELS: Record<HelpStage, string> = {
   sent: 'Sent to the developer',
   working: 'Being worked on',
   fixed: 'Fixed',
+  fixed_live: 'Fixed, try again',
   told: "You've been told",
+};
+
+/**
+ * How a case ended when it did not (or not only) go the tracker's way:
+ * - `sorted`: solved without the developer ("Sorted, not sent" on Joy's board);
+ * - `kept_back`: Help did not send it on its own (Joy can **Send to the developer**);
+ * - `stuck_note`: a stuck moment: stays in Halley as a "hard to find" note (decision 11);
+ * - `wont_fix`: the developer closed it as not planned ("Here's an easier way");
+ * - `duplicate`: moved to the surviving issue.
+ */
+export const HELP_OUTCOMES = ['sorted', 'kept_back', 'stuck_note', 'wont_fix', 'duplicate'] as const;
+export const HelpOutcomeSchema = z.enum(HELP_OUTCOMES);
+export type HelpOutcome = z.infer<typeof HelpOutcomeSchema>;
+
+export const HELP_OUTCOME_LABELS: Record<HelpOutcome, string> = {
+  sorted: 'Sorted, not sent',
+  kept_back: 'Kept back',
+  stuck_note: 'Kept as a "hard to find" note',
+  wont_fix: "Here's an easier way",
+  duplicate: 'Joined another case',
 };
 
 export const HELP_MOMENT_LABELS: Record<HelpMoment, string> = {
@@ -271,6 +294,10 @@ export const HelpSettingsSchema = z.object({
   model: z.string().trim().max(160).nullable().default(null),
   /** Read only: the model Help runs on now (`anthropic/haiku-latest`), or `none` (scripted brain only). */
   modelInUse: z.string().default('none'),
+  /** Where help issues go (decision 7: Halley's own code repository, `vrwarp/halley`). Null: the default. */
+  repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().default(null),
+  /** Read only: the repository help issues go to now. */
+  repoInUse: z.string().default('vrwarp/halley'),
 });
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
 /** `PUT /settings`: contacts, model and the retention settings left out are kept as they are. */
@@ -278,6 +305,8 @@ export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
   contacts: z.array(HelpContactSchema).max(5).optional(),
   model: z.string().trim().max(160).nullable().optional(),
   modelInUse: z.string().optional(),
+  repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().optional(),
+  repoInUse: z.string().optional(),
 });
 export type HelpSettingsInput = z.input<typeof PutHelpSettingsRequestSchema>;
 
@@ -434,6 +463,8 @@ export const CreateHelpCaseRequestSchema = z
     onBehalfOf: z.string().trim().min(1).max(200).optional(),
     /** Editors and admins: the email the problem came in with. */
     inboundEmailId: z.string().min(1).max(200).optional(),
+    /** Editors and admins ("New case for…"): the Halley account it is for; their device attaches its trail. */
+    forPerson: z.string().trim().email().max(200).optional(),
     /** The card the person is looking at (so a helper can see what they saw). */
     card: HelpSeenCardSchema.optional(),
     /** Which brain wrote the cards so far. */
@@ -491,6 +522,10 @@ export const HelpCaseSchema = z.object({
   askedPerson: z.object({ name: z.string(), at: z.string() }).nullable().default(null),
   /** Which brain wrote the cards. `scripted` while the AI was away: the write-up is completed after recovery. */
   brain: z.enum(['agent', 'scripted', 'mixed']).nullable().default(null),
+  /** How it ended besides the tracker (sorted, kept back, a stuck note, won't fix, joined another case). */
+  outcome: HelpOutcomeSchema.nullable().default(null),
+  /** Something new for the person: a fixed message, a question, "Still happening?" (the badge in My help). */
+  news: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -596,6 +631,10 @@ export const HelpStatusSchema = z.object({
   contactName: z.string().nullable().default(null),
   /** An admin asked for high-detail capture for this person or this draft (until then). */
   highDetailUntil: z.string().nullable().default(null),
+  /** Decision 10: how much the device keeps (minutes, MB) and how long frozen cases live (days). */
+  device: z.object({ minutes: z.number(), mb: z.number(), frozenDays: z.number() }).nullable().default(null),
+  /** My help has something new (a fixed message, a question, "Still happening?"). */
+  news: z.number().int().default(0),
 });
 export type HelpStatus = z.infer<typeof HelpStatusSchema>;
 
@@ -619,6 +658,8 @@ export const HelpMeSchema = z.object({
     /** Situations from past cases, most frequent first. */
     situations: z.array(z.object({ situation: z.string(), count: z.number().int() })).max(10),
   }),
+  /** Cases a helper opened for this person: the device attaches its recent trail to them. */
+  attachTrail: z.array(HelpCaseCodeSchema).max(5).default([]),
 });
 export type HelpMe = z.infer<typeof HelpMeSchema>;
 

@@ -46,6 +46,19 @@ export interface HelpCaseRecord {
   clarify_json: string | null;
   workaround: string | null;
   watch_json: string | null;
+  // migration 20
+  issue_id: string | null;
+  outcome: string | null;
+  sent_at: string | null;
+  told_at: string | null;
+  still_asked_at: string | null;
+  still_answer: string | null;
+  heartbeat_at: string | null;
+  same_as: string | null;
+  attachments_json: string;
+  confirmed_at: string | null;
+  news_at: string | null;
+  seen_at: string | null;
 }
 
 export interface HelpMessageRecord {
@@ -90,7 +103,19 @@ type V19Columns =
   | 'after_recovery'
   | 'clarify_json'
   | 'workaround'
-  | 'watch_json';
+  | 'watch_json'
+  | 'issue_id'
+  | 'outcome'
+  | 'sent_at'
+  | 'told_at'
+  | 'still_asked_at'
+  | 'still_answer'
+  | 'heartbeat_at'
+  | 'same_as'
+  | 'attachments_json'
+  | 'confirmed_at'
+  | 'news_at'
+  | 'seen_at';
 
 export class HelpStore {
   constructor(
@@ -189,6 +214,21 @@ export class HelpStore {
   /** Cases with this situation, newest first. */
   listCasesBySituation(situation: string, limit = 50): HelpCaseRecord[] {
     return this.db.prepared('SELECT * FROM help_cases WHERE situation = ? ORDER BY created_at DESC LIMIT ?').all(situation, limit) as unknown as HelpCaseRecord[];
+  }
+
+  /** Cases folded into one issue, oldest first. */
+  listCasesByIssue(issueId: string): HelpCaseRecord[] {
+    return this.db.prepared('SELECT * FROM help_cases WHERE issue_id = ? ORDER BY created_at ASC').all(issueId) as unknown as HelpCaseRecord[];
+  }
+
+  /** Every case, oldest first (retention). */
+  listAllCasesOldestFirst(): HelpCaseRecord[] {
+    return this.db.prepared('SELECT * FROM help_cases ORDER BY created_at ASC').all() as unknown as HelpCaseRecord[];
+  }
+
+  deleteCase(id: string): void {
+    this.db.prepared('DELETE FROM help_case_messages WHERE case_id = ?').run(id);
+    this.db.prepared('DELETE FROM help_cases WHERE id = ?').run(id);
   }
 
   /** Cases from everyone since `sinceIso` (for "two others had preview trouble in the last hour"). */

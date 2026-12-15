@@ -16,7 +16,9 @@ export type InboundStatus =
   | 'failed'
   | 'dry_run'
   | 'left_in_junk'
-  | 'self_test';
+  | 'self_test'
+  /** A reply to an email Halley Help sent about a case (numbered answers, a reply to the fixed message). */
+  | 'help_reply';
 
 export interface InboundEmailRow {
   id: string;
