@@ -76,6 +76,12 @@ export default defineConfig({
 
   await fs.mkdir(path.join(repoDir, 'src/styles'), { recursive: true });
   await fs.mkdir(path.join(repoDir, 'src/content/announcements'), { recursive: true });
+  // A public image, which an assistant-written page links root-relative (`/test-site/images/…`)
+  await fs.mkdir(path.join(repoDir, 'public/images'), { recursive: true });
+  await fs.writeFile(
+    path.join(repoDir, 'public/images/welcome.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#b45309"/></svg>\n',
+  );
 
   await fs.writeFile(
     path.join(repoDir, 'src/styles/site.css'),
@@ -455,6 +461,7 @@ const indexable = false;
   <body>
     <main>
       <h1>Women's Gathering</h1>
+      <img id="gathering-photo" src={'/test-site/images/welcome.svg'} alt="Coffee and prayer" />
       <p>Join us for coffee, prayer, and encouragement.</p>
       <a href={url('/')}>Back Home</a>
     </main>

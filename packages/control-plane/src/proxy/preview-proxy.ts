@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { Readable } from 'node:stream';
+import { pipeline, Readable, type Transform } from 'node:stream';
+import zlib from 'node:zlib';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { Context, MiddlewareHandler } from 'hono';
 import { PREVIEW_EDITOR_ACTIONS, parsePreviewSegment, previewBasePath, type UserDto } from '@halley/shared';
@@ -14,7 +15,13 @@ import {
   type SessionRecord,
 } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
-import { ignore } from '../log.js';
+import { ignore, log } from '../log.js';
+import {
+  createRewriteStream,
+  rewriteKindFor,
+  rewriteLocationHeader,
+  type PreviewRebase,
+} from './preview-rewrite.js';
 
 function escapeHtml(str: string): string {
   return str
@@ -615,6 +622,64 @@ export function isAllowedWsOrigin(req: http.IncomingMessage, publicUrl?: string)
   }
 }
 
+/** A decoder for an upstream `Content-Encoding`, or null for one this proxy cannot decode. */
+function decoderFor(encoding: string): Transform | null {
+  switch (encoding) {
+    case 'gzip':
+    case 'x-gzip':
+      return zlib.createGunzip();
+    case 'deflate':
+      return zlib.createInflate();
+    case 'br':
+      return zlib.createBrotliDecompress();
+    default:
+      return null;
+  }
+}
+
+/**
+ * The body the browser gets for an upstream preview response. A compressed body is decoded (the
+ * proxy asks for identity, but does not rely on it) unless its encoding is unknown, in which case
+ * it passes through with its `Content-Encoding`. HTML and CSS then have their root-relative
+ * addresses rewritten to the keyed base as they stream (`preview-rewrite.ts`). `Content-Length`
+ * is never copied, since a rewritten body is longer: the response is sent chunked.
+ */
+function previewResponseBody(
+  upstream: http.IncomingMessage,
+  opts: { method: string; rebase: PreviewRebase | null; sessionId: string },
+): { stream: Readable; keptEncoding: boolean } {
+  const status = upstream.statusCode ?? 200;
+  if (opts.method === 'HEAD' || status === 204 || status === 304) {
+    return { stream: upstream, keptEncoding: false };
+  }
+  const encoding = String(upstream.headers['content-encoding'] ?? '').trim().toLowerCase();
+  const stages: Transform[] = [];
+  if (encoding && encoding !== 'identity') {
+    const decoder = decoderFor(encoding);
+    if (!decoder) return { stream: upstream, keptEncoding: true };
+    stages.push(decoder);
+  }
+  const kind = opts.rebase ? rewriteKindFor(upstream.headers['content-type']) : null;
+  if (kind && opts.rebase) {
+    stages.push(
+      createRewriteStream(kind, opts.rebase, (overflowed) => {
+        if (overflowed > 0) {
+          log('debug', 'preview proxy: tags too long to rewrite passed through as they are', {
+            sessionId: opts.sessionId,
+            overflowed,
+          });
+        }
+      }),
+    );
+  }
+  if (stages.length === 0) return { stream: upstream, keptEncoding: false };
+  const last = stages[stages.length - 1]!;
+  pipeline([upstream, ...stages], (err) => {
+    if (err) ignore(err, 'preview proxy: response body stream ended early', { sessionId: opts.sessionId }, 'debug');
+  });
+  return { stream: last, keptEncoding: false };
+}
+
 /** Thrown internally when a cold workspace is still booting after the short response wait. */
 class PreviewStillStartingError extends Error {
   constructor() {
@@ -829,15 +894,22 @@ export function createPreviewProxy(
         }
       });
 
+      const rebase: PreviewRebase = { keyed: sessionPreviewBase(session), site: endpoint.astroBase || '/' };
+      const body = previewResponseBody(upstream, {
+        method: c.req.method,
+        // The editor's endpoints answer JSON; only the site's own HTML and CSS is rewritten
+        rebase: editorAction ? null : rebase,
+        sessionId,
+      });
       const resHeaders = new Headers();
       const upstreamOriginPrefix = `http://localhost:${targetPort}`;
       for (const [k, v] of Object.entries(upstream.headers)) {
         const lower = k.toLowerCase();
-        if (!v || lower === 'content-encoding' || lower === 'content-length' || HOP_BY_HOP_HEADERS.has(lower)) {
-          continue;
-        }
-        if (lower === 'location' && typeof v === 'string' && v.startsWith(upstreamOriginPrefix)) {
-          resHeaders.set(k, v.slice(upstreamOriginPrefix.length) || '/');
+        if (!v || lower === 'content-length' || HOP_BY_HOP_HEADERS.has(lower)) continue;
+        if (lower === 'content-encoding' && !body.keptEncoding) continue;
+        if (lower === 'location' && typeof v === 'string') {
+          const location = v.startsWith(upstreamOriginPrefix) ? v.slice(upstreamOriginPrefix.length) || '/' : v;
+          resHeaders.set(k, editorAction ? location : rewriteLocationHeader(location, rebase));
           continue;
         }
         if (Array.isArray(v)) {
@@ -847,7 +919,7 @@ export function createPreviewProxy(
         }
       }
 
-      return new Response(Readable.toWeb(upstream) as ReadableStream, {
+      return new Response(Readable.toWeb(body.stream) as ReadableStream, {
         status: upstream.statusCode ?? 200,
         headers: resHeaders,
       });

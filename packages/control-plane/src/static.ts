@@ -32,9 +32,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
     ) {
       return next();
     }
-    // A root-relative request from a preview page (a stylesheet's url(), an escaped module): its
-    // Referer carries `<draft>~<key>`, and the key is checked like any /p/ request. A Referer
-    // without a key (an old keyless address) is not routed to any draft.
+    // A root-relative request from a preview page that the proxy's rewrite of HTML and CSS missed
+    // (a stylesheet's url() it could not see, an address built in JavaScript): its Referer carries
+    // `<draft>~<key>`, and the key is checked like any /p/ request. A Referer without a key (an old
+    // keyless address) is not routed to any draft.
     const ref = c.req.header('referer') || '';
     const refMatch = ref.match(/\/(?:p|__halley_p)\/([^/?#]+)/);
     const previewSegment = refMatch?.[1] ?? '';

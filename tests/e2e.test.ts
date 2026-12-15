@@ -104,6 +104,11 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       // Preview auto-navigates immediately to /womens-gathering and Pi fills real content
       await page.waitForSelector('text=Page ready', { timeout: 30_000 });
       await frameLocator.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 15_000 });
+      // The page's root-relative image (`/test-site/images/welcome.svg`) comes back at the
+      // preview's keyed address (the control plane rewrites it) and loads
+      const photo = frameLocator.locator('#gathering-photo');
+      expect(await photo.getAttribute('src')).toMatch(/^\/p\/[^/]+~[A-Za-z0-9_-]{22}\/test-site\/images\/welcome\.svg$/);
+      await expect.poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth), { timeout: 10_000 }).toBe(40);
 
       // Verify Page Switcher lists the new unlisted page with Unlisted badge
       await page.click('button[aria-label="Switch page"]');
