@@ -2,7 +2,7 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: b2fa078
+reviewed: 73c9d55
 sources:
   - packages/web/src/components/PublishModal.tsx
   - packages/web/src/pages/EditorPage.tsx
@@ -57,7 +57,9 @@ To back out without publishing, click **Close** or the X. Your changes stay in t
 
 Publishing sends only what this draft changed, and nothing else on the site is touched: it never changes the site's web address (domain), and the logo, colours or menu change only if this draft changed them. Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed**, or ask Halley in the chat to put that part back as it is on the live site. **Undo** works on a whole page or file: it takes every change in it out of the draft (a restore point is saved first, so **Version history** can bring it back), so it cannot separate two changes made on the same page; for that, ask Halley. To keep the held-back work handy for later, you can first close the window and use **Make a copy…** (in the **…** menu beside **Publish**, or on the dashboard card) so the copy still has it, then remove it from the draft you publish.
 
-**Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running.
+**Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running. Tapping it while it is greyed out opens Halley Help with the reason in one line.
+
+Next to it, a small **That didn't work** button opens Halley Help about publishing, for when publishing did not do what you expected (see the help topic on getting help with Halley itself).
 
 ## What happens after you click Publish to Live Site
 

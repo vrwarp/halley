@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 1332fdb
+reviewed: 73c9d55
 sources:
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/SignInPage.tsx
@@ -31,7 +31,7 @@ sources:
 - Trying to sign in again, however many times, does not lock your account in Halley. If one Google account is refused, choose the account your administrator added (often your church or work address, not a personal one).
 - Signing out does not delete anything. Text you typed in a chat's message box but did not send is kept in that browser for that chat, and is still there when you sign in again on the same browser.
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
-- **"Couldn't load Halley"** or a red bar with **Retry** means Halley could not be reached; it retries by itself.
+- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar with **Retry**, means Halley could not be reached; it tries again by itself. **Try again** tries at once, **Get help** opens Halley Help (see the help topic on getting help with Halley itself). The **Help** tab on the left edge works on the sign-in screen too.
 
 ## Drafts and access levels
 
@@ -144,7 +144,7 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); where it is switched on, a group **Help improve Halley** with **Report a problem or suggest an improvement**, **My reports** and, for editors and admins, **Improvements** (see the help topic on reporting problems and ideas about Halley); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); a group **Halley Help** with **Get help**, **My help** and, for editors and admins, **Help cases** (see the help topic on getting help with Halley itself); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 

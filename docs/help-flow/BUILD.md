@@ -176,3 +176,155 @@ Layout under the log directory:
 - The recorder's own status line on "the lights" and its "I can't keep notes on this device"
   wording belong to the Help UI slice; `status()` provides the state.
 - `X-Halley: 1` on every response (concept §7) is left to the broken-days slice.
+
+## Slice 2: Help itself
+
+Help cases on the server (replacing the reports), the Help button and sheet, the data-driven card
+engine with the scripted brain, the lights, the error card, disabled controls that explain
+themselves, struggle detection and nudges, My help and a basic admin list. Voice: `VOICE.md`.
+
+### Shared API (`packages/shared/src/help-api.ts`, `help-situations.ts`)
+
+- Base `HELP_API_BASE = '/api/help'`. Moments `HELP_MOMENTS` (`stuck | broken | most_broken |
+  idea`), sources `HELP_SOURCES` (`button`, `error_card`, `long_press`, `mini_button`,
+  `disabled`, `struggle`, `nudge`, `menu`, `email`, `on_behalf`, `migrated`), stages
+  `HELP_STAGES` (`received → understood → sent → working → fixed → told`, labels in
+  `HELP_STAGE_LABELS`). Only `received` is set in this slice; slice 4 moves the others (each with
+  its trigger, concept §6).
+- `CreateHelpCaseRequestSchema` (`code`, `moment`, `source`, `situation?`, `subject?`,
+  `sessionId?`, `route?`, `evidence: {frozenCase?, snapshot?}` validated with the slice-1 event
+  schema, `answers[]`, `goal?`, `words?`, `lights?`, `sentByPerson?`, editors: `onBehalfOf?`,
+  `inboundEmailId?`), `EnrichHelpCaseRequestSchema` (the same, later: answers, events, goal,
+  words, lights, moment, situation, sentByPerson). `HelpAnswer` = `{card, answer, label, at,
+  typed?}` (ids are exportable codes; `label`/`typed` are inside-only text).
+- Views: `HelpCase` (list), `HelpCaseDetail` (+ answers, goal, subject, words, lights, route,
+  `device: {events, trigger, recorder}`, `server: HelpServerEvidenceSummary`, `thread`).
+- Lenses: `HELP_SERVER_LENSES` (`health`, `draft`, `preview`, `assistant`, `email`, `github`,
+  `recent-errors`), `HELP_CHAIN_LENSES` (`phone → server → draft → preview → assistant → email →
+  github`), `LENS_STATES` (`ok | degraded | down | no_answer | not_applicable | unknown`),
+  `HELP_LENS_TIMEOUT_MS` (2000), `HelpLensResult` (`{lens, state, code, ms, checkedAt, facts}`,
+  facts are numbers/codes/short ids), `HelpLights` (what a case keeps), `HelpAssistantChatLens`.
+- `HelpAllowance` (`assistant` and `help`, each `{capped, spentTodayUsd, dailyCapUsd,
+  resetsAt}`), `HelpSettings` (`helpDailyCapUsd`, `developerName`), `HelpStatus`
+  (`signedIn`, `role`, `developerName`), quiet notes `HelpStuckNoteRequest` / `HelpStuckNote`
+  (`kind` from `HELP_STRUGGLE_KINDS`, `route`, `helpId`: codes only).
+- `HELP_SITUATIONS` (24 ids → plain title + moment) with `helpSituationTitle(id)`; add a
+  situation here first, then its tree on the device.
+
+### Control plane (`packages/control-plane/src/help/`, `routes/help.ts`)
+
+- Migration **18** (`help/schema.ts`): tables `help_cases`, `help_case_messages`,
+  `help_stuck_notes`, `help_spend`; every old report became a case (source `migrated`, a code
+  made from its date with device id `MM`), report messages moved to `help_case_messages`, the
+  `improvement_*` tables and `improvements.*` settings were dropped. `help/legacy-improvements-schema.ts`
+  only keeps migration 14 runnable. `HALLEY_IMPROVEMENTS` is no longer read
+  (`retiredSettingsWarnings` logs a warning while it is set).
+- **File first** (`case-files.ts`, decision 19): `<DATA_DIR>/help/cases/<code>/intake.jsonl`,
+  append-only lines `{v:1, seq, op: 'create'|'enrich', at, by, body}`, fsync'd before the
+  database row; `server-evidence.json` holds the full `collectEvidence` result.
+  `HelpService.recover()` (run at start) applies lines the database never saw (`intake_seq`);
+  torn last lines are skipped, the next write starts on a fresh line.
+- `HelpService` (`ctx.help`, also returned by `createControlPlane`): `createCase(body, user)`
+  (a known code adds to the case; someone else's code is a 409), `enrichCase(row, body, user)`,
+  `collectServerEvidence(code)` (by the case's request/message/run ids, else ±5 min; runs after
+  intake and again when events arrive), `lens(name, {user, sessionId})`, `allowance(user)`,
+  `canSpendHelpAllowance(estimateUsd)` / `recordHelpSpend(costUsd)` (**Help's own daily AI
+  allowance**, default $0.50, admin setting; slice 3's agent must call these, never the editing
+  spend), `settings()` / `updateSettings()`, `developerName()` ("the developer" unless set),
+  views `toCase` / `toDetail` / `listMine` / `listAll` / `stuckNotes`, `store` (`HelpStore`:
+  `getCaseByCode`, `updateCase` (use it to move `stage`), `addMessage`, …).
+- Lenses (`lenses.ts`, `runServerLens`): each source has 2 s on the server; `no_answer` is its own
+  state. `health` (db ping + supervisor readiness + log writer), `draft` (session status, crash
+  record, boot progress), `preview` (`isSessionAstroReady`), `assistant` (the person's spend +
+  `help/outcomes.ts`: the AI provider's last answers through the proxy), `email`
+  (`EmailService.status()`), `github` (`help/outcomes.ts`: the GitHub client's last answers;
+  401/403 → `token_rejected`), `recent-errors` (other people's cases in the last hour by
+  situation). `noteServiceOutcome('ai'|'github', status)` is called from the LLM proxy and
+  `GitHubService.request`.
+- Routes under `/api/help`: `GET /status`; `POST /cases` (also signed out: 30 anonymous intake
+  steps per 10 minutes in total); `POST /cases/:code/enrich` (the code is the key for signed-out
+  cases); `GET /cases[?scope=all]` (all: editors/admins); `GET /cases/:id|:code`;
+  `POST /cases/:id/messages`; `GET /lens/:name[?session=]`; `GET /lens/assistant-chat?session=`
+  (what the person typed to the assistant, read-only, decision 17); `GET /allowance`;
+  `GET|PUT /settings` (admins); `POST /notes`, `GET /notes` (editors/admins);
+  `GET /inbound-emails` (editors/admins). Intake bodies may be 8 MB.
+- Email intake: editors and admins file a case for someone who emailed in (`source: 'email'`,
+  `inboundEmailId`, `onBehalfOf`); the case has no `person`, `filedBy` is the editor.
+- No new-case emails (decision 9). Tests: `control-plane/test/help-cases.test.ts`.
+
+### Web (`packages/web/src/help/`)
+
+- `HelpProvider` (in `main.tsx`, **above** the app's `ErrorBoundary`, with its own boundary):
+  `useHelp()` → `{open(req), close, isOpen, setPlace, place, status, setNavigator}`;
+  `useHelpPlace({screen, route, sessionId, signedIn, drafts, userId})` from each screen (App does
+  it). `HelpOpenRequest` = `{source, code?, frozen?, subject?, disabled?, situation?, retry?,
+  workSaved?}`. It renders the **Help** tab (left edge, `data-testid="help-button"`), the pulse
+  (`data-help-pulse`, "Looks fiddly. Want a hand?"), the one-time draft nudge, the long-press
+  bubble ("This isn't working") and the sheet.
+- Card engine (`engine/`): cards are data (`CardDef`: `line`, `more`, `reassure`, `answers`,
+  `guess`, `elseNext`, `notSureNext`, `typing`, `useful`, `special`, `first`); `AnswerDef`
+  (`next`, `situation`, `send`, `close`, `useful`, `act`, `goal`, `moment`, `useCase`, `words`
+  for typed matching). `CardSource` = `{card(id, ctx), start(ctx), situationStart(sit, ctx)}`;
+  **slice 3 plugs the AI agent in as another `CardSource`** (or one that wraps `scriptedBrain` and
+  falls back to it), and can pass it to `HelpSheet` (`brain` prop). `startEngine` / `step` are
+  pure; effects: `file`, `enrich`, `act`, `use_case`, `close`. The engine adds "I'm not sure" to
+  every card and "No, something else" to guesses, handles Send now / Skip / Tell me more /
+  Walk me through it, the typing side door (`typed` → reflect card → `reflect_yes`), corrections
+  of "What I know so far" (`correct`), and counts taps (`usefulAtTap`). Filing: at open when
+  `filesOnOpen(ctx)` (a frozen case, an error card or a mini-button), else after the first answer.
+  `HelpCtx` carries `code`, `frozen`, `recent`, `matched`, `situation`, `lights`, `allowance`,
+  `disabled`, `subject`, `action`, `developer`, … (`engine/types.ts`). `knownSoFar()` builds the
+  plain facts.
+- Scripted brain (`brain/`): `cards.ts` (the rhythm cards `hoping`, `happened.*`, `areas`,
+  `guess_goal`, `recent`, the short path `short` / `short.try`, `disabled`, `control`,
+  `after_try`, `send`, `sent_later`, `sent`, and `<situation>.found` / `<situation>.try`),
+  `situations.ts` (per situation: found line, More, reassurance only when true, tries, known
+  fixes), `match.ts` (`fingerprintOf(frozenCase)` = `{code, route, step}`, `matchFrozenCase` →
+  `{situation, known, fix}`), `account.ts` (`allowanceLine`: "The assistant has done its work for
+  today; it comes back at 7pm."), `disabled.ts` (`DISABLED_CONTROLS`: `data-help-id` →
+  `data-help-reason` → one line + help document; a test checks each line's `docPhrase` is still in
+  its document and that each id is on a control).
+- Lights (`lights/lights.ts`): `runLights({sessionId, events, recorderStatus, lens?, …})` →
+  `LightsReport` (`sentence`, `lights`, `byLens`, `device` (device lenses: last heard, recent
+  failures and statuses, connection drop time, storage and memory pressure, recorder / "I can't
+  keep notes on this device"), `others`, `lastHeard`, `slowest`); `lightsSentence`,
+  `deviceLines`. The client times each lens out at 2 s too (`helpApi.lens`).
+- Error card (`error-card/ErrorCard.tsx`, imports only React; slice 5 can bundle it alone):
+  `ErrorCard({code, safety: 'saved'|'server_kept'|'unknown', what?, onTryAgain?, onGetHelp?,
+  onCarryOn?, failedTries?, fullScreen?, footer?})`. `ErrorBoundary` and `LoadErrorScreen` use it
+  (codes from `recordError()` — it now returns the frozen case — or
+  `recorder.latestFrozenCase()`); `recorder.newReferenceCode()` makes a code when none exists.
+- `ThatDidntWork({action: 'publish'|'save'|'upload'|'assistant'})`: freezes a `manual` case with
+  the intent and opens the short path. Placed in the publish window, the Add menu (uploads), next
+  to the composer's send (desktop) and on the editor's red notices (Halley has no Save button; a
+  failed save shows there).
+- Gestures (`gestures/press.ts`): long-press (600 ms) and taps on disabled controls (checked
+  with `elementsFromPoint`, since disabled controls may get no events). Struggle
+  (`gestures/struggle.ts`): `StruggleWatcher` fed by `recorder.onEvent()` (new) and
+  `noteAssistantQuestion(text)` (from `useComposer`); kinds as above, each at most once in 5 min.
+- `tray.ts`: intake steps Halley couldn't take wait in `localStorage` (`halley.help.tray`) and are
+  sent in order on the next open / `online`; slice 5 grows this into the full waiting tray.
+  `nudge.ts`: one nudge per half-finished draft (own, unpublished changes, idle ≥ 2 h).
+- Pages (`pages/HelpPages.tsx`): `MyHelpPage` (`/?view=help`), `HelpCasePage`
+  (`/?view=help&case=ID`), `HelpAdminPage` (`/?view=help-admin`: all cases, quiet notes, file for
+  someone / from an email), `AdminHelpPanel` (Admin screen: settings), `ParcelTracker`.
+  Slice 4's developer case page and Joy's board grow out of `HelpAdminPage` / `HelpCasePage`.
+- `data-help-id`s added: `publish-confirm` (+ `data-help-reason`), `dashboard.new-edit`,
+  `chat.get-latest`, `chat.undo`, `chat.add`, `page.create`, `page.retry-content`,
+  `chat.start-editing`, `didnt-work.*`, `error-card.*`, `draft-start.get-help`.
+
+### Readings and open points
+
+- "Save": Halley saves as you go and has no Save button; the save mini-button sits on the editor's
+  error notices, where failed saves and sends surface.
+- "Tell me more" (beside Send now) means "I'll tell you more": on a question card it opens the
+  typing side door, elsewhere it goes on to the next helpful card; **More** expands a one-line card.
+- The first card says **Send it / Walk me through it** on the short path and the disabled answer
+  (the cards Help opens with when the evidence is clear); question cards keep Send now / Tell me more.
+- Signed-out people can file (limited); the Help tab shows on the sign-in screen.
+- New-case emails to admins were dropped with the reports (decision 9; the developer sees cases in
+  Help cases until slice 4 opens issues).
+- Not here: the AI agent (slice 3 uses `recordHelpSpend` and a `CardSource`), GitHub and the
+  export gate (slice 4: use `toExportableEvent` and the answer/card ids, never `label`/`typed`),
+  offline page / precache / practice switch (slice 5; the tray and error card are the hooks),
+  replay (slice 6).

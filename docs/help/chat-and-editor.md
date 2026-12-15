@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: 1332fdb
+reviewed: 73c9d55
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
@@ -40,7 +40,7 @@ Right side, in a draft you can edit:
 
 - **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working.
 - **Undo** and the clock icon **Version history** (see "Undoing changes").
-- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. Where reporting is switched on, the menu also has **Report a problem or suggest an improvement** (see the help topic on reporting problems and ideas about Halley).
+- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. The menu also has **Get help** (**With Halley itself, not the website**), which opens Halley Help (see the help topic on getting help with Halley itself).
 - **Review notes**, only when the draft has review comments.
 - **Publish**, or **Send for review** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
 
@@ -146,7 +146,7 @@ A draft has one name. The title in the top bar, the name on its dashboard card a
 
 The phone layout is used on narrow screens. Most tablets, and a phone turned sideways, are wide enough to get the computer layout described above.
 
-- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Thread title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**.
+- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Thread title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Get help** (Halley Help).
 - The round button opens the chat card; **Show history** opens **Conversation History**.
 - While Halley works you get **Queue** and **Stop** but no **Steer**.
 - **Add** has **Photo or PDF**, **Google link** and **Earlier edit**; no **Screenshot preview**.
@@ -154,7 +154,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 ## Loading, connection and errors
 
 - **Loading workspace…**, then **Opening your draft…** or **Waking up your draft…** with **Usually takes a few seconds.**
-- **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Technical details** is for support.
+- **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Get help** opens Halley Help about it; **Technical details** is for support.
 - Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
 - **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
 - Bottom-left **Reconnecting…** (with **Retry**): a short connection drop that mends itself. **Editor offline** (no **Retry**): the editor for this draft has stopped and will not come back by itself; copy any unsent text, then reload the page or reopen the draft from the dashboard. For both: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.

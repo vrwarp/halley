@@ -124,22 +124,19 @@ Retention: `HALLEY_LOG_FILE_MB` (10), `HALLEY_LOG_FILES` per part (5), `HALLEY_L
 
 The flight recorder on people's devices (the last 10 minutes of what they did, kept on the device) is on by default; `HALLEY_HELP_RECORDER=off` turns it off.
 
-## Reports about Halley (optional)
+## Halley Help
 
-People who use Halley can report a problem with Halley itself or suggest an improvement, with a picture of the screen if they like. Editors and admins read every report, answer in its thread, and close it; editors can also file a report for someone who does not sign in, with the email it came in with. Admins are emailed about each new report (when outbound email is set up). Reports stay on this Halley.
+Halley Help is the help desk built into Halley, always on. A **Help** button sits on the left edge
+of every screen (the sign-in screen and error screens too); it opens guided cards (not a chat), runs
+a quick check of the phone, the server, the draft, its preview, the assistant, email and GitHub, and
+files a **help case** with a reference code (`HLP-7K2Q-M4XA`) that people can read out on the phone.
+Every failure screen is a calm card with **Try again**, **Get help** and **Carry on**. People follow
+their cases under **My help**; editors and admins see everyone's under **Help cases**. Cases stay on
+this Halley.
 
-It is off by default and set with `HALLEY_IMPROVEMENTS` in `.env`:
-
-| Level | What people get | What it needs |
-|---|---|---|
-| `off` (default) | Nothing is shown. | Nothing. |
-| `reports` | A way to file reports and follow them under My reports; editors and admins read them all under Improvements, with an activity log. | One line in `.env`. No extra containers, no extra GitHub access, no extra memory. |
-
-```bash
-# .env
-HALLEY_IMPROVEMENTS=reports
-```
-
-The former level `full` (an AI developer and an "improved version") was removed. Halley refuses to start with `HALLEY_IMPROVEMENTS=full` and says to change it; [`docs/upgrading.md`](docs/upgrading.md) lists what else to remove from an install that used it.
+Cases are written to files under `<DATA_DIR>/help/cases/<code>/` first, then to the database, so a
+crash between the two loses nothing. Admins set Help's own daily AI allowance (separate from editing)
+and whether messages name the developer on the **Admin** screen. `HALLEY_IMPROVEMENTS` (the old
+reports switch) is no longer read; see [`docs/upgrading.md`](docs/upgrading.md).
 
 See [`docs/prd-tdd.md`](docs/prd-tdd.md) for the full architecture PRD & Technical Design Document.

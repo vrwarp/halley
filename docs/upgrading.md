@@ -4,6 +4,17 @@ Notes for the person who runs a Halley install, for updates that need more than
 [`scripts/update.sh`](../scripts/update.sh). Read the section for the release you are moving to
 before you update.
 
+## Halley Help replaces reports
+
+Halley Help replaces "Report a problem", My reports and the Improvements area, and is always on.
+The update turns every existing report into a help case (database migration 18), with its own
+reference code, under the reporter's **My help**; report conversations come along. Pictures that
+were attached to reports are not kept: the folder `<DATA_DIR>/improvements/` can be deleted after
+the update. The activity log of reports is not kept.
+
+`HALLEY_IMPROVEMENTS` is no longer read. Halley starts with any value (it logs a warning while the
+line is there); remove it from `.env` when convenient. Nothing else needs doing.
+
 ## Removing the AI developer and improved version
 
 This release removes the AI developer and the "improved version" of Halley (what
@@ -47,12 +58,12 @@ Synology Container Manager (DSM).
    Project** select the project, **Action → Build** (or **Stop**, then **Clean**, then **Build**)
    so the new images are pulled and the containers recreated.
 
-2. **Change `HALLEY_IMPROVEMENTS`.** The new control plane refuses to start with
-   `HALLEY_IMPROVEMENTS=full` and logs: *HALLEY_IMPROVEMENTS=full is no longer supported: the AI
+2. **Change `HALLEY_IMPROVEMENTS`.** The release that removed the developer refused to start with
+   `HALLEY_IMPROVEMENTS=full` and logged: *HALLEY_IMPROVEMENTS=full is no longer supported: the AI
    developer and the improved version were removed. Set HALLEY_IMPROVEMENTS=reports to keep reports
-   (or off), and see docs/upgrading.md.* Set it to `reports` to keep reports, or `off`, then start
-   the project again (`docker compose -f docker-compose.prod.yml up -d`, or **Action → Start** in
-   Container Manager). Doing this before step 1 avoids the failed start.
+   (or off), and see docs/upgrading.md.* From the Halley Help release on, the setting is not read at
+   all (see "Halley Help replaces reports"); remove the line, then start the project again
+   (`docker compose -f docker-compose.prod.yml up -d`, or **Action → Start** in Container Manager).
 
 3. **Stop and remove the old containers.** The new Compose file no longer lists them, so Compose
    leaves them running:
@@ -138,9 +149,8 @@ docker ps --format '{{.Names}}'
 lists exactly two Halley containers, `…-control-plane-1` and `…-workspaces-1`. In Container
 Manager, **Container** shows the same two running. Then open
 `<your Halley address>/api/health/doctor`: it should report no
-error. With
-`HALLEY_IMPROVEMENTS=reports`, the account menu still has **Report a problem or suggest an
-improvement** and **My reports**.
+error. (After the Halley Help release, reports are help cases under
+**My help**; see "Halley Help replaces reports" above.)
 
 ### If you skip the clean-up
 

@@ -119,6 +119,17 @@ async function main(): Promise<void> {
     await page.goto(stack.baseUrl, { waitUntil: 'networkidle' });
     await page.waitForSelector('input[placeholder*="Easter service times"]');
     await shot(page, 'dashboard');
+
+    // Halley Help: the sheet over the dashboard, then the quick check behind Show me
+    await page.click('[data-testid="help-button"]');
+    await page.waitForSelector('text=What were you hoping to do?');
+    await shot(page, 'help-sheet');
+    await page.click('[data-testid="help-answer-publish"]');
+    await page.click('[data-testid="help-answer-stopped"]');
+    await page.waitForSelector('[data-testid="help-lights-sentence"]', { timeout: 15_000 });
+    await page.click('button:has-text("Show me")');
+    await page.waitForSelector('[data-testid="help-lights-chain"]');
+    await shot(page, 'help-lights');
     const unknown = [...only].filter((n) => !taken.has(n));
     if (unknown.length > 0) throw new Error(`No such screenshot: ${unknown.join(', ')}. Known: ${[...taken].join(', ')}`);
   } catch (err) {
