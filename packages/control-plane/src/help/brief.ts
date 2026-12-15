@@ -649,7 +649,10 @@ export function reproductionOf(f: CaseFile, gate: ExportGate, events: Exportable
   const failed = failedRequest(f);
   const failRoute = failed ? gate.maybe('route', failed.route) : null;
   const expect = failed && failRoute ? { method: failed.method, route: failRoute, outcome: failed.outcome, ...(failed.status !== undefined ? { status: failed.status } : {}) } : null;
-  const out = { command: `pnpm repro --case ${f.row.code}`, steps: steps.slice(-80), failing: expect };
+  // The steps that led to the failure (what came after it doesn't reproduce it)
+  const failAt = expect ? steps.findIndex((s) => s.do === 'request' && s.method === expect.method && s.route === expect.route && s.outcome === expect.outcome) : -1;
+  const leading = failAt >= 0 ? steps.slice(0, failAt + 1) : steps;
+  const out = { command: `pnpm repro --case ${f.row.code}`, steps: leading.slice(-80), failing: expect };
   try {
     gate.seal({ body: JSON.stringify(out) });
     return out;

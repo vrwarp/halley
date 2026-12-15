@@ -210,7 +210,7 @@ export async function reproduce({ chromium, base, email = null, session = null, 
         await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => notes.push('The page kept loading after ' + p + '.'));
       } else if (step.do === 'tap') {
         const target = page.locator(LABEL(step.label)).first();
-        const found = await target.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false);
+        const found = await target.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false);
         if (!found) {
           notes.push('Skipped tapping ' + step.label + ' (not on screen).');
           continue;
