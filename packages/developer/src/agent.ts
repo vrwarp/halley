@@ -208,7 +208,9 @@ export class DeveloperAgent {
           anthropicModels = data.anthropic as Array<Record<string, unknown>>;
         }
         if (Array.isArray(data['opencode-go']) && data['opencode-go'].length > 0) {
-          goModels = data['opencode-go'] as Array<Record<string, unknown>>;
+          // The control plane lists models that read text only apart (chat may not use them; the developer may)
+          const textOnly = Array.isArray(data['opencode-go-text']) ? (data['opencode-go-text'] as Array<Record<string, unknown>>) : [];
+          goModels = [...(data['opencode-go'] as Array<Record<string, unknown>>), ...textOnly];
         }
       } else {
         logger.warn('agent: model catalog not available; using the built-in list', { status: res.status });

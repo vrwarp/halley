@@ -28,6 +28,8 @@ export interface DeveloperClient {
   health(): Promise<DeveloperHealth | null>;
   submit(job: DeveloperJobRequestInput): Promise<SubmitResult>;
   cancel(jobId: string): Promise<boolean>;
+  /** The developer's recent log lines (credentials blanked); null when it does not answer. */
+  logs?(): Promise<string[] | null>;
 }
 
 export class HttpDeveloperClient implements DeveloperClient {
@@ -104,6 +106,21 @@ export class HttpDeveloperClient implements DeveloperClient {
       return { status: 'unreachable', error: `HTTP ${res.status}` };
     } catch (err) {
       return { status: 'unreachable', error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async logs(): Promise<string[] | null> {
+    try {
+      const base = await this.baseUrl();
+      if (!base) return null;
+      await this.handshake(base);
+      const res = await this.fetchImpl(`${base}/logs`, { headers: this.headers(), signal: this.clock.timeoutSignal(10_000) });
+      if (!res.ok) return null;
+      const body = (await res.json()) as { lines?: unknown };
+      return Array.isArray(body.lines) ? body.lines.filter((l): l is string => typeof l === 'string') : null;
+    } catch (err) {
+      ignore(err, 'developer: reading its log failed', {}, 'debug');
+      return null;
     }
   }
 

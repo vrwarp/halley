@@ -132,6 +132,8 @@ export function createReviewModelCaller(deps: {
   config: HalleyConfig;
   modelCatalog: ModelCatalogService;
   modelConfigStore: RuntimeModelConfigStore;
+  /** The reviewer's model reference as it stands (an admin's choice, the install's or the chat escalation model). */
+  reviewModel?: () => string;
   fetch?: FetchFn;
   clock?: Clock;
 }): ModelCaller {
@@ -140,7 +142,7 @@ export function createReviewModelCaller(deps: {
   const fetchImpl: FetchFn = deps.fetch ?? ((...args) => fetch(...args));
   return async (req) => {
     const active = deps.modelConfigStore.getActive();
-    const ref = parseModelRef(config.developerReviewModel || active.escalationModelId, active.modelProvider);
+    const ref = parseModelRef(deps.reviewModel?.() || config.developerReviewModel || active.escalationModelId, active.modelProvider);
     if (ref.provider === 'anthropic') {
       if (!config.anthropicApiKey) throw new Error('Server ANTHROPIC_API_KEY is not configured');
       const res = await fetchImpl(`${config.anthropicBaseUrl}/v1/messages`, {

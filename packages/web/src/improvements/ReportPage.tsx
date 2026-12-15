@@ -90,6 +90,7 @@ export function ReportPage({ reportId, onBack, onOpenSession }: Props) {
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   // The card "Your change is ready to try" for this very report would cover the answer buttons
   useEffect(() => {
@@ -149,6 +150,19 @@ export function ReportPage({ reportId, onBack, onOpenSession }: Props) {
       setActionError(plainError(err));
     } finally {
       setClosing(false);
+    }
+  };
+
+  const retry = async () => {
+    if (!report) return;
+    setRetrying(true);
+    setActionError(null);
+    try {
+      applied(await improvementsApi.retryReport(report.id));
+    } catch (err) {
+      setActionError(plainError(err, 'It could not be started again. Please try again in a moment.'));
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -255,6 +269,30 @@ export function ReportPage({ reportId, onBack, onOpenSession }: Props) {
                       ),
                     )}
                   </ul>
+                </div>
+              )}
+
+              {isEditor && (report.lastProblem || report.canRetry) && (
+                <div className="mt-4 rounded-xl border border-red-200 bg-red-50/60 px-3.5 py-3" data-testid="report-problem">
+                  <p className="text-xs font-semibold text-red-950">For editors: what went wrong</p>
+                  {report.lastProblem ? (
+                    <>
+                      <p className="mt-0.5 text-[11px] text-red-900/80">The developer&rsquo;s last attempt, {formatDateTime(report.lastProblem.at)}:</p>
+                      <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-white px-2.5 py-2 font-mono text-[11px] leading-relaxed text-stone-800 [overflow-wrap:anywhere]">
+                        {report.lastProblem.detail}
+                      </pre>
+                    </>
+                  ) : (
+                    <p className="mt-0.5 text-[11px] text-red-900/80">The developer gave no technical reason. The developer&rsquo;s log on the server may say more.</p>
+                  )}
+                  {report.canRetry && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <SecondaryButton disabled={retrying} onClick={() => void retry()}>
+                        {retrying ? 'Starting…' : 'Try again'}
+                      </SecondaryButton>
+                      <span className="text-[11px] text-red-900/80">Fix the cause first (for example the model in the settings); the developer then starts this over.</span>
+                    </div>
+                  )}
                 </div>
               )}
 

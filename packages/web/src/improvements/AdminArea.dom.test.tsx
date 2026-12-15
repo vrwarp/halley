@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseAppRoute } from '../lib/app-route.js';
+import { DeveloperModelsPanel } from './admin/DeveloperModels.js';
 import { ImprovementScreens } from './ImprovementScreens.js';
 import { ImprovementsTestProvider, type ImprovementsValue } from './ImprovementsContext.js';
 import { changeOf, person, reportOf, serveApi, statusOf } from './test-helpers.js';
@@ -51,6 +52,17 @@ const settings = {
   questionTimeoutAction: 'proceed' as const,
   codeRepo: 'church/halley',
   upstreamRepo: 'vrwarp/halley',
+  models: {
+    developer: { ref: 'opencode-go/glm-5.3', defaultRef: 'opencode-go/glm-5.3', chosen: false, problem: null },
+    triage: { ref: 'anthropic/claude-haiku-5-5', defaultRef: 'anthropic/claude-haiku-5-5', chosen: false, problem: null },
+    review: { ref: 'anthropic/claude-sonnet-5-5', defaultRef: 'anthropic/claude-sonnet-5-5', chosen: false, problem: null },
+  },
+  availableModels: [
+    { ref: 'anthropic/claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+    { ref: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+    { ref: 'opencode-go/glm-5.3', name: 'GLM-5.3' },
+    { ref: 'opencode-go/kimi-k3', name: 'Kimi K3' },
+  ],
 };
 
 const routes = {
@@ -342,6 +354,82 @@ describe('improvements area', () => {
       questionTimeoutAction: 'close',
     });
     expect(screen.getByRole('status').textContent).toBe('Saved');
+  });
+
+  it('settings (admin): chooses the developer\'s model from the list, sends only the models that changed, and says when one cannot be used', async () => {
+    const broken = { ...settings, models: { ...settings.models, developer: { ref: 'opencode-go/glm-5.3', defaultRef: 'opencode-go/glm-5.3', chosen: false, problem: 'opencode-go/glm-5.3 is not in the list of models Halley can use.' } } };
+    server = serveApi({
+      ...routes,
+      'GET /api/improvements/settings': { body: broken },
+      'PUT /api/improvements/settings': { body: { ...settings, models: { ...settings.models, developer: { ref: 'opencode-go/kimi-k3', defaultRef: 'opencode-go/glm-5.3', chosen: true, problem: null } } } },
+    });
+    show('/?view=improvements&section=settings', { status: statusOf({ role: 'admin' }) });
+    const form = await screen.findByTestId('improvement-settings');
+    const picker = within(form).getByLabelText('The developer') as HTMLSelectElement;
+    expect(picker.value).toBe('');
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Default (opencode-go/glm-5.3)',
+      'Claude Haiku 5.5 (anthropic/claude-haiku-5-5)',
+      'Claude Sonnet 5.5 (anthropic/claude-sonnet-5-5)',
+      'GLM-5.3 (opencode-go/glm-5.3)',
+      'Kimi K3 (opencode-go/kimi-k3)',
+    ]);
+    expect(within(form).getByTestId('model-problem-developer').textContent).toContain('is not in the list of models Halley can use');
+    fireEvent.change(picker, { target: { value: 'opencode-go/kimi-k3' } });
+    // The problem belongs to the saved model, not to the one just picked
+    expect(within(form).queryByTestId('model-problem-developer')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    });
+    const sent = server.calls.find((c) => c.method === 'PUT')!.body as Record<string, unknown>;
+    expect(sent.developerModel).toBe('opencode-go/kimi-k3');
+    expect('triageModel' in sent || 'reviewModel' in sent).toBe(false);
+    expect((within(form).getByLabelText('The developer') as HTMLSelectElement).value).toBe('opencode-go/kimi-k3');
+  });
+
+  it('admin page: the developer\'s models can be changed there too, for admins at the full level only', async () => {
+    server = serveApi({
+      ...routes,
+      'PUT /api/improvements/settings': { body: { ...settings, models: { ...settings.models, review: { ref: 'opencode-go/kimi-k3', defaultRef: 'anthropic/claude-sonnet-5-5', chosen: true, problem: null } } } },
+    });
+    const refreshStatus = vi.fn(async () => {});
+    render(
+      <ImprovementsTestProvider value={{ status: statusOf({ role: 'admin' }), refreshStatus }}>
+        <DeveloperModelsPanel />
+      </ImprovementsTestProvider>,
+    );
+    const panel = await screen.findByTestId('admin-developer-models');
+    await within(panel).findByLabelText('The reviewer');
+    fireEvent.change(within(panel).getByLabelText('The reviewer'), { target: { value: 'opencode-go/kimi-k3' } });
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Save developer models' }));
+    });
+    expect(server.calls.find((c) => c.method === 'PUT')!.body).toEqual({ reviewModel: 'opencode-go/kimi-k3' });
+    expect(within(panel).getByRole('status').textContent).toBe('Saved');
+    expect(refreshStatus).toHaveBeenCalled();
+
+    for (const status of [statusOf({ role: 'editor' }), statusOf({ role: 'admin', level: 'reports', canary: null, developer: null }), null]) {
+      cleanup();
+      render(
+        <ImprovementsTestProvider value={{ status }}>
+          <DeveloperModelsPanel />
+        </ImprovementsTestProvider>,
+      );
+      expect(screen.queryByTestId('admin-developer-models')).toBeNull();
+    }
+  });
+
+  it('overview: says when a developer model cannot be used, and sends an admin to the settings', () => {
+    server = serveApi(routes);
+    const { openImprovementsAdmin } = show('/?view=improvements', {
+      status: statusOf({
+        role: 'admin',
+        developer: { state: 'idle', currentReportNumber: null, queued: 0, message: null, modelProblems: ['The developer’s model: opencode-go/glm-5.3 is not in the list of models Halley can use.'] },
+      }),
+    });
+    expect(screen.getByTestId('model-problems').textContent).toContain('The developer cannot work until this is fixed');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another model' }));
+    expect(openImprovementsAdmin).toHaveBeenCalledWith('settings');
   });
 
   it('improved version (admin): every action asks first; a snapshot is restored by picking it, then the draft, then confirming', async () => {

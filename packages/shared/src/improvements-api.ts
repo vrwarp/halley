@@ -113,6 +113,11 @@ export const DeveloperStatusSchema = z.object({
   queued: z.number().int(),
   /** Plain sentence for `paused` and `held` (for example "We will pick this up tomorrow morning."). */
   message: z.string().nullable(),
+  /**
+   * Editors and admins: why one of the developer's models cannot be used, one sentence each
+   * (for example a model that is not in the model list). Empty or absent when they all can.
+   */
+  modelProblems: z.array(z.string()).optional(),
 });
 export type DeveloperStatus = z.infer<typeof DeveloperStatusSchema>;
 
@@ -267,6 +272,13 @@ export const ImprovementReportDetailSchema = ImprovementReportSchema.extend({
   siteAgentSuggestion: z.object({ sessionId: z.string(), message: z.string() }).nullable(),
   /** Editors and admins only; null for others. */
   spendUsd: z.number().nullable(),
+  /**
+   * Editors and admins only: the technical cause of the developer's last failed attempt on this
+   * report (an error message, not meant for everyone). Absent or null when there is none.
+   */
+  lastProblem: z.object({ at: z.string(), detail: z.string() }).nullable().optional(),
+  /** Editors and admins only: the developer gave up on this report and it can be tried again (`POST /reports/:id/retry`). */
+  canRetry: z.boolean().optional(),
 });
 export type ImprovementReportDetail = z.infer<typeof ImprovementReportDetailSchema>;
 
@@ -419,6 +431,23 @@ export const WorkingHoursSchema = z.object({
 });
 export type WorkingHours = z.infer<typeof WorkingHoursSchema>;
 
+/** The three models the developer uses: its work, triage, and the reviewer of its changes. */
+export const DeveloperModelRoleSchema = z.enum(['developer', 'triage', 'review']);
+export type DeveloperModelRole = z.infer<typeof DeveloperModelRoleSchema>;
+
+/** One of the developer's models as it stands: the one in use, where it comes from, and whether it can be used. */
+export const ImprovementModelChoiceSchema = z.object({
+  /** In use, fully qualified (`opencode-go/kimi-k3`, `anthropic/claude-sonnet-5-5`). */
+  ref: z.string(),
+  /** What it is without an admin's choice: the install's setting or the chat models'. */
+  defaultRef: z.string(),
+  /** An admin chose it in Halley (else it is the default). */
+  chosen: z.boolean(),
+  /** Why it cannot be used right now (not in the model list, no key), in plain words; null when it can. */
+  problem: z.string().nullable(),
+});
+export type ImprovementModelChoice = z.infer<typeof ImprovementModelChoiceSchema>;
+
 /** `GET /settings` and the answer of `PUT /settings` (admins). */
 export const ImprovementSettingsSchema = z.object({
   developerPaused: z.boolean(),
@@ -443,6 +472,10 @@ export const ImprovementSettingsSchema = z.object({
   /** Repository the developer opens pull requests on, and the optional main repository. */
   codeRepo: z.string(),
   upstreamRepo: z.string().nullable(),
+  /** The developer's models. */
+  models: z.object({ developer: ImprovementModelChoiceSchema, triage: ImprovementModelChoiceSchema, review: ImprovementModelChoiceSchema }),
+  /** Models that can be chosen, fully qualified, with a readable name; only providers with a key. */
+  availableModels: z.array(z.object({ ref: z.string(), name: z.string() })),
 });
 export type ImprovementSettings = z.infer<typeof ImprovementSettingsSchema>;
 
@@ -456,6 +489,10 @@ export const UpdateImprovementSettingsRequestSchema = z.object({
   subscriptionShare: z.number().min(0).max(1).optional(),
   questionTimeoutDays: z.number().int().min(1).max(90).optional(),
   questionTimeoutAction: z.enum(['proceed', 'close']).optional(),
+  /** A model reference (`opencode-go/kimi-k3`); null returns to the default. */
+  developerModel: z.string().trim().min(1).max(120).nullable().optional(),
+  triageModel: z.string().trim().min(1).max(120).nullable().optional(),
+  reviewModel: z.string().trim().min(1).max(120).nullable().optional(),
 });
 export type UpdateImprovementSettingsRequest = z.infer<typeof UpdateImprovementSettingsRequestSchema>;
 
@@ -563,6 +600,8 @@ export const ImprovementAuditRowSchema = z.object({
   /** A plain sentence. */
   summary: z.string(),
   reportNumber: z.number().int().nullable(),
+  /** The technical cause behind it, when there is one (for example the error of a failed job). */
+  technical: z.string().nullable().optional(),
 });
 export type ImprovementAuditRow = z.infer<typeof ImprovementAuditRowSchema>;
 export const ImprovementAuditListSchema = z.object({ rows: z.array(ImprovementAuditRowSchema) });

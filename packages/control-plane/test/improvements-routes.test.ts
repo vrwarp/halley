@@ -11,6 +11,8 @@ import {
   ImprovementSettingsSchema,
   ImprovementSpendSchema,
   ImprovementsStatusSchema,
+  ImprovementReportDetailSchema,
+  ImprovementAuditListSchema,
   ReportResponseSchema,
   type ImprovementsLevel,
 } from '@halley/shared';
@@ -74,6 +76,10 @@ async function setup(level: ImprovementsLevel) {
     improvementsLevel: level,
     devLocalCodeRepo: origin,
     developerDailyCapUsd: 10,
+    // Keys for both providers, and an OpenCode Go address nothing answers: the built-in model list
+    anthropicApiKey: 'test-anthropic-key',
+    opencodeApiKey: 'test-opencode-key',
+    opencodeGoBaseUrl: 'http://127.0.0.1:9',
   };
   const cp = createControlPlane(cfg, mockDriver(), undefined, { improvements: { developer, codeHost, reviewer: okReviewer } });
   planes.push(cp);
@@ -570,6 +576,24 @@ describe('improvements routes: who may do what (full)', () => {
     expect((await t.call(t.admin, 'PUT', '/settings', { subscriptionShare: 2 })).status).toBe(400);
     expect(ImprovementSettingsSchema.parse(await (await t.call(t.admin, 'PUT', '/settings', { dailyCapUsd: null, workingHours: null })).json())).toMatchObject({ dailyCapUsd: 10, workingHours: null });
 
+    // The developer's models: the install's default until an admin chooses one in Halley
+    const developerDefault = settings.models.developer;
+    expect(developerDefault).toMatchObject({ ref: 'opencode-go/glm-5.3', defaultRef: 'opencode-go/glm-5.3', chosen: false, problem: null });
+    expect(settings.availableModels.map((m) => m.ref)).toContain('opencode-go/glm-5.3');
+    const claude = settings.availableModels.find((m) => m.ref.startsWith('anthropic/'))!.ref;
+    const unknown = await t.call(t.admin, 'PUT', '/settings', { developerModel: 'opencode-go/no-such-model' });
+    expect(unknown.status).toBe(400);
+    expect(((await unknown.json()) as { error: string }).error).toBe('Developer model: opencode-go/no-such-model is not in the list of models Halley can use.');
+    const chosen = ImprovementSettingsSchema.parse(await (await t.call(t.admin, 'PUT', '/settings', { developerModel: claude, reviewModel: 'opencode-go/glm-5.3' })).json());
+    expect(chosen.models.developer).toMatchObject({ ref: claude, defaultRef: 'opencode-go/glm-5.3', chosen: true, problem: null });
+    expect(chosen.models.review).toMatchObject({ ref: 'opencode-go/glm-5.3', chosen: true });
+    // Jobs and the model proxy follow the choice at once
+    expect(t.cp.improvements!.jobModels()).toMatchObject({ developer: claude.slice('anthropic/'.length), review: 'opencode-go/glm-5.3' });
+    expect(t.cp.improvements!.allowedDeveloperModels()).toContain(claude.slice('anthropic/'.length));
+    const back = ImprovementSettingsSchema.parse(await (await t.call(t.admin, 'PUT', '/settings', { developerModel: null, reviewModel: null })).json());
+    expect(back.models.developer).toMatchObject({ ref: 'opencode-go/glm-5.3', chosen: false });
+    expect(back.models.review.chosen).toBe(false);
+
     // Restart and rollback are requests to the launcher, written where it looks
     expect((await t.call(t.admin, 'POST', '/canary/restart', {})).status).toBe(200);
     const control = JSON.parse(await fs.readFile(path.join(t.cfg.buildsDir, CANARY_CONTROL_FILE), 'utf8')) as { action: string; nonce: string };
@@ -690,6 +714,76 @@ describe('improvements routes: who may do what (full)', () => {
     moveToNormal.mockClear();
     await t.cp.improvements!.tick();
     expect(moveToNormal).not.toHaveBeenCalled();
+  });
+
+  it('a report the developer gave up on: the cause for editors and admins only, and they can try it again', async () => {
+    const t = await setup('full');
+    const report = await t.file(t.carl);
+    const cause = 'Error: Model "opencode-go/glm-5.3" is not in the model catalog.';
+    // The developer fails its job twice, sending the technical cause along
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const jobId = t.developer.current;
+      t.developer.current = null;
+      expect((await t.event({ type: 'job_failed', jobId, message: 'Something went wrong while working on this. It will be tried again.', detail: cause })).status).toBe(200);
+      await t.cp.improvements!.orchestrator.idle();
+    }
+    const detail = async (who: string) => ImprovementReportDetailSchema.parse(((await (await t.call(who, 'GET', `/reports/${report.id}`)).json()) as { report: unknown }).report);
+    const asEditor = await detail(t.editor);
+    expect(asEditor.status).toBe('needs_maintainer');
+    expect(asEditor.lastProblem?.detail).toBe(cause);
+    expect(asEditor.canRetry).toBe(true);
+    // The reporter sees the plain sentences only
+    const asReporter = await detail(t.carl);
+    expect(asReporter.lastProblem).toBeUndefined();
+    expect(asReporter.canRetry).toBeUndefined();
+    expect(JSON.stringify(asReporter)).not.toContain('model catalog');
+    // The activity log carries the cause too
+    const audit = ImprovementAuditListSchema.parse(await (await t.call(t.admin, 'GET', '/audit')).json());
+    expect(audit.rows.find((r) => r.action === 'job.gave_up')?.technical).toBe(cause);
+
+    expect((await t.call(t.carl, 'POST', `/reports/${report.id}/retry`, {})).status).toBe(403);
+    const retried = await t.call(t.editor, 'POST', `/reports/${report.id}/retry`, {});
+    expect(retried.status).toBe(200);
+    const after = ImprovementReportDetailSchema.parse(((await retried.json()) as { report: unknown }).report);
+    expect(after.status).toBe('triage');
+    expect(after.canRetry).toBe(false);
+    expect(after.thread.map((m) => m.body)).toContain('Edith asked the developer to try this again.');
+    expect(t.developer.jobs.at(-1)).toMatchObject({ type: 'triage', report: { id: report.id } });
+    // Once it is back in the queue there is nothing to try again
+    const twice = await t.call(t.editor, 'POST', `/reports/${report.id}/retry`, {});
+    expect(twice.status).toBe(409);
+    expect(((await twice.json()) as { error: string }).error).toBe('Only a report the developer could not finish can be tried again.');
+  });
+
+  it('an admin downloads the recent log lines of the control plane and the developer', async () => {
+    const t = await setup('full');
+    t.developer.logLines = ['{"level":"error","svc":"developer","msg":"jobs: failed unexpectedly"}'];
+    const download = (cookie: string) => t.app.request('/api/admin/logs', { headers: { Cookie: cookie } });
+    expect((await download(t.editor)).status).toBe(403);
+    expect((await download(t.carl)).status).toBe(403);
+    const res = await download(t.admin);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/plain');
+    expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="halley-logs-[0-9-]+\.txt"$/);
+    const text = await res.text();
+    expect(text).toContain('Keys and tokens are blanked');
+    expect(text).toContain('=== control plane ===');
+    expect(text).toContain('=== developer ===\n{"level":"error","svc":"developer","msg":"jobs: failed unexpectedly"}');
+    // A developer that does not answer is said so, not left out
+    t.developer.reachable = false;
+    expect(await (await download(t.admin)).text()).toContain('=== developer ===\n(the developer did not answer)');
+  });
+
+  it('a developer model that cannot be used is named on the overview for editors and admins, not for contributors', async () => {
+    const t = await setup('full');
+    const statusOf = async (who: string) => ImprovementsStatusSchema.parse(await (await t.call(who, 'GET', '/status')).json());
+    expect((await statusOf(t.admin)).developer!.modelProblems).toEqual([]);
+    // A model that is no longer offered (as the default "opencode-go/glm-5.3" was before text-only models were kept)
+    t.cp.improvements!.store.updateSettings({ developerModel: 'opencode-go/gone-model' });
+    const problems = ['The developer’s model: opencode-go/gone-model is not in the list of models Halley can use.'];
+    expect((await statusOf(t.admin)).developer!.modelProblems).toEqual(problems);
+    expect((await statusOf(t.editor)).developer!.modelProblems).toEqual(problems);
+    expect((await statusOf(t.carl)).developer!.modelProblems).toBeUndefined();
   });
 
   it('a held report reads "We will pick this up tomorrow morning."', async () => {

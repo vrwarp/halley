@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_REPAIR_ATTEMPTS, TEXT, withinWorkingHours } from '../src/improvements/orchestrator.js';
+import { MAX_JOB_SENDS, MAX_REPAIR_ATTEMPTS, TEXT, withinWorkingHours } from '../src/improvements/orchestrator.js';
 import { makeHarness, okReviewer, toLive } from './helpers/improvements-fixture.js';
 import { cleanupTestDbs } from './helpers/safety-fixtures.js';
 
@@ -371,6 +371,9 @@ describe('improvements orchestrator: when a change does not hold up', () => {
     expect(bodies(h, report.id)).toContain(TEXT.blocked);
     expect(h.prs.calls).toContain(`publish:${change.id}`);
     expect(h.orchestrator.enabledBranches()).toEqual([]);
+    // The change is written and waits for the maintainer: trying again would only redo it
+    expect(h.store.canRetryReport(h.store.getReport(report.id)!)).toBe(false);
+    expect((await h.orchestrator.retryReport(report.id, { email: 'admin@church.org', name: 'Pastor Mark' })).ok).toBe(false);
   });
 
   it('slow lane: reviewed when built, in a build only after its checks and the reviewer, ready when live', async () => {
@@ -812,6 +815,59 @@ describe('improvements orchestrator: restarts and lost jobs', () => {
     await h.emit({ type: 'job_failed', message: 'The model did not answer.', jobId: second });
     expect(h.store.getReport(report.id)!.status).toBe('needs_maintainer');
     expect(h.developer.jobs).toHaveLength(2);
+  });
+
+  it('keeps the technical cause of each failure for editors, and a report it gave up on can be tried again from the step that failed', async () => {
+    const h = makeHarness();
+    const report = await h.file();
+    await h.emit({ type: 'triage_result', outcome: 'ready', message: 'Thanks for the idea.' });
+    await h.done();
+    expect(h.developer.last().type).toBe('work');
+    // What happened on a real install: the developer's model was missing from the model list
+    const cause = 'Error: Model "opencode-go/glm-5.3" is not in the model catalog.';
+    for (let attempt = 1; attempt <= MAX_JOB_SENDS; attempt++) {
+      const jobId = h.developer.current!;
+      h.developer.current = null;
+      await h.emit({ type: 'job_failed', message: 'Something went wrong while working on this. It will be tried again.', detail: cause, jobId });
+    }
+    expect(h.store.getReport(report.id)!.status).toBe('needs_maintainer');
+    expect(bodies(h, report.id)).toContain(TEXT.gaveUp);
+    const audit = h.store.listAudit().filter((r) => r.report_id === report.id && r.action.startsWith('job.'));
+    expect(audit.map((r) => r.action)).toEqual(['job.gave_up', 'job.failed', 'job.failed']);
+    expect(audit[2]!.summary).toBe(
+      `A work job for Report ${report.number} failed (attempt 1 of ${MAX_JOB_SENDS}): Something went wrong while working on this. It will be tried again.`,
+    );
+    for (const row of audit) expect(JSON.parse(row.detail_json!)).toEqual({ technical: cause });
+    expect(h.store.lastJobProblem(report.id)).toEqual({ at: audit[0]!.created_at, detail: cause });
+    expect(h.store.canRetryReport(h.store.getReport(report.id)!)).toBe(true);
+
+    // Tried again: the work starts over (not the triage, which went well)
+    expect(await h.orchestrator.retryReport(report.id, { email: 'admin@church.org', name: 'Pastor Mark' })).toEqual({ ok: true });
+    expect(h.store.getReport(report.id)!.status).toBe('working');
+    expect(h.developer.last()).toMatchObject({ type: 'work', report: { id: report.id } });
+    expect(bodies(h, report.id)).toContain('Pastor Mark asked the developer to try this again.');
+    expect(h.store.listAudit()[0]).toMatchObject({ action: 'report.retry', actor_email: 'admin@church.org' });
+    // Only a report it gave up on: not one that is being worked on
+    expect(await h.orchestrator.retryReport(report.id, { email: 'admin@church.org', name: 'Pastor Mark' })).toEqual({
+      ok: false,
+      reason: 'Only a report the developer could not finish can be tried again.',
+    });
+  });
+
+  it('a report whose reading failed is read again when tried again', async () => {
+    const h = makeHarness();
+    const report = await h.file();
+    for (let attempt = 1; attempt <= MAX_JOB_SENDS; attempt++) {
+      const jobId = h.developer.current!;
+      h.developer.current = null;
+      await h.emit({ type: 'job_failed', message: 'We could not look at this report just now. It will be tried again.', jobId });
+    }
+    expect(h.store.getReport(report.id)!.status).toBe('needs_maintainer');
+    // No technical cause was sent: there is none to show
+    expect(h.store.lastJobProblem(report.id)).toBeNull();
+    expect(await h.orchestrator.retryReport(report.id, { email: 'edith@church.org', name: 'Edith' })).toEqual({ ok: true });
+    expect(h.developer.last()).toMatchObject({ type: 'triage', report: { id: report.id } });
+    expect(h.store.getReport(report.id)!.status).toBe('triage');
   });
 
   it('accepts the events of a job whose hand-over answer was lost', async () => {

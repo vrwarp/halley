@@ -25,6 +25,13 @@ export class FakeDeveloper implements DeveloperClient {
   /** What `submit` answers instead of accepting (one shot). */
   nextSubmit: SubmitResult | null = null;
 
+  /** What `logs` answers (the developer's recent log lines). */
+  logLines: string[] = [];
+
+  async logs(): Promise<string[] | null> {
+    return this.reachable ? [...this.logLines] : null;
+  }
+
   async health(): Promise<DeveloperHealth | null> {
     if (!this.reachable) return null;
     return { ok: true, protocol: 1, busy: this.current !== null, jobId: this.current };

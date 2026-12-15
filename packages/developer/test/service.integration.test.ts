@@ -116,6 +116,25 @@ describe('developer service', () => {
     expect((await post('/jobs', { id: 'x', type: 'work' })).status).toBe(400);
     expect((await post('/handshake', { developerToken: 'someone-else' })).status).toBe(401);
     expect((await post('/handshake', { developerToken: TOKEN })).status).toBe(200);
+    // Its recent log, for the admin's download in Halley: only with the token
+    expect((await fetch(`${base}/logs`, { headers: { Authorization: 'Bearer wrong' } })).status).toBe(401);
+    const logs = await fetch(`${base}/logs`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    expect(logs.status).toBe(200);
+    expect(Array.isArray(((await logs.json()) as { lines: unknown }).lines)).toBe(true);
+  });
+
+  it('a model it cannot find fails the job with a plain message and the technical cause for admins', async () => {
+    const events = await runJob({
+      id: 'job-work-model',
+      type: 'work',
+      report: { id: 'rep-8', number: 8, kind: 'feature', title: 'Split screen', body: 'Two parts of the site side by side.' },
+      change: { id: 'chg-8' },
+      enabledBranches: [],
+      models: { ...MODELS, developer: 'opencode-go/no-such-model' },
+    });
+    const failed = events.at(-1)!;
+    expect(failed).toMatchObject({ type: 'job_failed', message: 'Something went wrong while working on this. It will be tried again.' });
+    expect((failed as { detail?: string }).detail).toBe('Error: Model "opencode-go/no-such-model" is not in the model catalog.');
   });
 
   it('triage: one model call, a plain message, duplicate mapped to the report id', async () => {

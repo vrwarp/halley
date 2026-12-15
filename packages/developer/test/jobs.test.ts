@@ -135,7 +135,8 @@ describe('job runner', () => {
   it('triage: a model that cannot be reached fails the job; a question is passed on; an unknown duplicate becomes ready', async () => {
     complete = async () => ({ ok: false, text: '', error: 'HTTP 429 over the cap' });
     expect(await run({ id: 'j-t2', type: 'triage', report: REPORT, models: MODELS })).toEqual([
-      { type: 'job_failed', jobId: 'j-t2', message: expect.stringMatching(/tried again/) },
+      // The plain sentence for people, the model's own error for admins
+      { type: 'job_failed', jobId: 'j-t2', message: expect.stringMatching(/tried again/), detail: expect.stringContaining('HTTP 429 over the cap') },
     ]);
     complete = async () => ({ ok: true, text: '{"outcome":"question","message":"Which page was it?"}' });
     expect((await run({ id: 'j-t3', type: 'triage', report: REPORT, models: MODELS })).map((e) => e.type)).toEqual(['question', 'job_done']);
@@ -179,7 +180,9 @@ describe('job runner', () => {
       return { ok: false, text: '', error: 'model_error' };
     };
     const out = await run({ id: 'j-w5', type: 'work', report: REPORT, models: MODELS });
-    expect(out).toEqual([{ type: 'job_failed', jobId: 'j-w5', message: expect.not.stringMatching(/model_error/) }]);
+    expect(out).toEqual([
+      { type: 'job_failed', jobId: 'j-w5', message: expect.not.stringMatching(/model_error/), detail: expect.stringContaining('model_error') },
+    ]);
     expect(fs.existsSync(path.join(wt(), 'half.txt'))).toBe(false);
     expect(fs.existsSync(path.join(dataDir, 'current-job.json'))).toBe(false);
   });

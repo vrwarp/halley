@@ -184,6 +184,21 @@ export function OverviewSection() {
             <Fact label="State">{DEVELOPER_STATE_WORDS[developer.state]}</Fact>
             <Fact label="Waiting in line">{developer.queued}</Fact>
           </dl>
+          {developer.modelProblems && developer.modelProblems.length > 0 && (
+            <div className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-900" data-testid="model-problems">
+              <p className="font-semibold">The developer cannot work until this is fixed:</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {developer.modelProblems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+              {status.role === 'admin' && (
+                <button type="button" className="mt-1.5 font-semibold underline underline-offset-2" onClick={() => openImprovementsAdmin('settings')}>
+                  Choose another model
+                </button>
+              )}
+            </div>
+          )}
           {(status.openQuestions > 0 || status.editorQuestions > 0) && (
             <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">
               {status.editorQuestions > 0 && (

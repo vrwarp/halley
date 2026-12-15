@@ -1,4 +1,4 @@
-import type { ImprovementSettings, UpdateImprovementSettingsRequest } from '@halley/shared';
+import type { DeveloperModelRole, ImprovementSettings, UpdateImprovementSettingsRequest } from '@halley/shared';
 import { useEffect, useState } from 'react';
 import { improvementsApi, plainError } from '../api.js';
 import { ErrorNote, LoadState, PrimaryButton } from '../Dialog.js';
@@ -6,6 +6,7 @@ import { useImprovements } from '../ImprovementsContext.js';
 import { Card } from '../PageShell.js';
 import { useLoad } from '../useLoad.js';
 import { formatUsd } from '../wording.js';
+import { chosenOf, MODEL_ROLES, ModelPicker } from './DeveloperModels.js';
 
 const INPUT = 'rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 disabled:opacity-50';
 const LABEL = 'block text-sm font-medium text-stone-900';
@@ -20,7 +21,10 @@ interface Form {
   sharePercent: string;
   timeoutDays: string;
   timeoutAction: 'proceed' | 'close';
+  /** '' = the default; else a model reference. */
+  models: Record<DeveloperModelRole, string>;
 }
+
 
 function browserTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -36,10 +40,11 @@ function toForm(s: ImprovementSettings): Form {
     sharePercent: String(Math.round(s.subscriptionShare * 100)),
     timeoutDays: String(s.questionTimeoutDays),
     timeoutAction: s.questionTimeoutAction,
+    models: { developer: chosenOf(s, 'developer'), triage: chosenOf(s, 'triage'), review: chosenOf(s, 'review') },
   };
 }
 
-/** Admins: the daily cap, working hours, share of the subscription and what happens to unanswered questions. */
+/** Admins: the developer's models, the daily cap, working hours, share of the subscription and what happens to unanswered questions. */
 export function SettingsSection() {
   const { refreshStatus } = useImprovements();
   const { data, setData, loading, error, reload } = useLoad(() => improvementsApi.getSettings());
@@ -73,6 +78,10 @@ export function SettingsSection() {
       questionTimeoutDays: days,
       questionTimeoutAction: form.timeoutAction,
     };
+    // Only the models that changed: an unchanged one is not checked again
+    for (const { role, key } of MODEL_ROLES) {
+      if (form.models[role] !== chosenOf(data!, role)) req[key] = form.models[role] || null;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -92,6 +101,27 @@ export function SettingsSection() {
     <LoadState loading={loading} error={error} onRetry={() => void reload()}>
       {data && form && (
         <form onSubmit={(e) => void save(e)} className="space-y-5" data-testid="improvement-settings">
+          <Card>
+            <h2 className="text-base font-semibold text-stone-900">Models</h2>
+            <p className={HINT}>
+              Which AI models the developer uses. &ldquo;Default&rdquo; follows how Halley is installed. Only models Halley has a key for are listed.
+            </p>
+            <div className="mt-3 space-y-4">
+              {MODEL_ROLES.map(({ role, label, hint }) => (
+                <ModelPicker
+                  key={role}
+                  data={data}
+                  role={role}
+                  label={label}
+                  hint={hint}
+                  value={form.models[role]}
+                  disabled={saving}
+                  onChange={(v) => set('models', { ...form.models, [role]: v })}
+                />
+              ))}
+            </div>
+          </Card>
+
           <Card>
             <h2 className="text-base font-semibold text-stone-900">Daily cap</h2>
             <p className={HINT}>

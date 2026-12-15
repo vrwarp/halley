@@ -35,7 +35,7 @@ unaffected.
 | `HALLEY_CANARY_WORKSPACE_HOST_URL` | empty | Remote canary workspaces host. Empty in local mode: the control plane starts a second local supervisor under `DATA_DIR/canary`. |
 | `HALLEY_DEVELOPER_URL` | empty | Remote developer service. Empty in local mode: the control plane starts one under `DATA_DIR/developer`. |
 | `HALLEY_BUILDS_DIR` | `DATA_DIR/builds` | Shared volume the developer writes builds to; read by the canary and by the control plane (static files only). |
-| `HALLEY_DEVELOPER_MODEL` | `opencode-go/glm-5.3` | Model for the developer. |
+| `HALLEY_DEVELOPER_MODEL` | `opencode-go/glm-5.3` | Model for the developer. This and the two below are defaults: an admin's choice in Halley (`PUT /settings` `developerModel`, `triageModel`, `reviewModel`) wins. |
 | `HALLEY_DEVELOPER_TRIAGE_MODEL` | chat default | Model for triage. Empty in the parsed config (`developerTriageModel: ''`) means "use the chat model"; the developer wiring resolves it. |
 | `HALLEY_DEVELOPER_REVIEW_MODEL` | escalation model | Model for the reviewer and for salvage. Empty (`developerReviewModel: ''`) means "use the escalation model". |
 | `HALLEY_DEVELOPER_DAILY_CAP_USD` | `5` | Daily cap across all users; editable in the admin screen. |
@@ -108,7 +108,9 @@ reference, a negative cap or an unreadable boolean stop the control plane at sta
   `listTranscriptCaptures`.
 - Settings (pause-until date, developer paused, daily cap, working hours, subscription share,
   how long a question waits and what happens then) live in the existing settings store under
-  `improvements.*` keys, as do the "frozen" state of the improved version, the admin's
+  `improvements.*` keys, as do an admin's choice of the developer's three models
+  (`improvements.developer_model`, `.triage_model`, `.review_model`; absent: the default), the
+  "frozen" state of the improved version, the admin's
   switch (`improvements.switched_off`: since when and by whom, absent while on) and a few
   once-a-day/once-a-week markers (`improvements.flag.*`).
 - `draft_handoffs` (migration 15): the handoff note a draft received when it left the improved
@@ -698,7 +700,14 @@ on:
 
 - `POST /internal/developer/events`
 - `/git/code.git` (fetch and push of `halley-fix/*` and `halley-build/*`)
-- `/internal/llm/anthropic`, `/internal/llm/opencode-go` and `GET /internal/llm/catalog`
+- `/internal/llm/anthropic`, `/internal/llm/opencode-go` and `GET /internal/llm/catalog`. The
+  catalog lists OpenCode Go models that read text only apart, as `opencode-go-text`: chat may
+  not use them (it needs images), the developer may, and its default model `glm-5.3` is one.
+  Before this list existed the developer found no text-only model at all, so the default failed
+  every job with `Model "opencode-go/glm-5.3" is not in the model catalog.` and its spend was
+  counted as nothing (prices come from the same list).
+- `GET /logs` on the developer (developer token): its recent log lines, credentials blanked,
+  for `GET /api/admin/logs`
 - `GET /internal/developer/attachments/:id` (`DEVELOPER_ATTACHMENTS_PATH`): the bytes of a
   screen capture named in a job, with its `content-type`; `404` for anything that is not an
   upload attached to a report
@@ -743,7 +752,10 @@ retried in order; any other `4xx` drops the event.
   version keeps it is the launcher's verdict, which the control plane reads itself
 - `checks_result` `{ jobId, passed, steps: [{ name, ok, detail }] }`; the steps may include the
   two evidence steps
-- `job_failed` `{ jobId, message, cancelled?, conflict?: { reports } }`
+- `job_failed` `{ jobId, message, detail?, cancelled?, conflict?: { reports } }`. `message` is
+  for people; `detail` is the technical cause (the error, shortened to 2000 characters) for
+  editors and admins. The control plane records every failed attempt in the audit log
+  (`job.failed`, and `job.gave_up` after the last), with `detail` as `technical`.
 - `job_done` `{ jobId, jobType }`: always the last event of a job that did not fail, so the
   control plane knows when to send the next one
 
@@ -772,6 +784,11 @@ Anyone signed in:
   visible to its reporter, its followers and editors; to anyone else it does not exist (`404`).
 - `POST /reports/:id/feedback` `{ fixed, note? }` (the reporter or a follower)
 - `POST /reports/:id/close` (the reporter, a follower, or an editor)
+- `POST /reports/:id/retry` (*full*, editors and admins): a report the developer gave up on
+  (`needs_maintainer` without a built change) starts over from the step that failed, `work` if
+  the last job was work, else `triage`; `409` otherwise. `GET /reports/:id` gives editors
+  `lastProblem` `{ at, detail }` (the newest technical cause) and `canRetry`; others get neither.
+  Audit rows carry `technical` when there is one.
 - `GET /changes` (what is on the improved version; `?scope=all` for editors: also changes
   that are being made, blocked, taken back or released), `POST /changes/seen`,
   `POST /changes/:id/off` (*full*)
@@ -797,7 +814,17 @@ Editors and admins:
 
 Admins (*full*):
 
-- `GET`/`PUT /settings`, `POST /changes/:id/offer-upstream`, `POST /canary/restart`,
+- `GET`/`PUT /settings`: also `models` (for `developer`, `triage` and `review`: the reference
+  in use, its default, whether an admin chose it, and why it cannot be used, if it cannot) and
+  `availableModels` (the models of the providers Halley has a key for). `PUT` takes
+  `developerModel`, `triageModel`, `reviewModel` (null: back to the default) and refuses a model
+  that cannot be used (`400`, "Developer model: … is not in the list of models Halley can
+  use."). `GET /status` gives editors and admins `developer.modelProblems`, one sentence per
+  model that cannot be used; the overview shows them. The same check is logged at start-up.
+- `GET /api/admin/logs` (admins, every level): the most recent 1500 log lines of the control
+  plane and, at *full*, of the developer, as a text file, with tokens, keys and `"…token"`,
+  `"…secret"`, `"…password"` fields blanked.
+- `POST /changes/:id/offer-upstream`, `POST /canary/restart`,
   `POST /canary/rollback`, `POST /canary/everyone-normal`, `GET /snapshots`,
   `POST /snapshots/:id/restore` `{ sessionId }`, `POST /switch` `{ off }` →
   `{ switchedOff }` (see "The switch")

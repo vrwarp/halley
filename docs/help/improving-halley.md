@@ -19,6 +19,10 @@ sources:
   - packages/web/src/improvements/ImprovementScreens.tsx
   - packages/web/src/improvements/admin/ImprovementsAdminPage.tsx
   - packages/web/src/improvements/admin/OverviewSection.tsx
+  - packages/web/src/improvements/admin/SettingsSection.tsx
+  - packages/web/src/improvements/admin/DeveloperModels.tsx
+  - packages/web/src/improvements/admin/LogSection.tsx
+  - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/components/AccountMenu.tsx
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/EditorPage.tsx
@@ -228,14 +232,36 @@ With everything switched on there are more tabs:
 - **Review**: for the person who maintains Halley, the changes waiting to be accepted, in the
   order they are best taken.
 - **Spend**: what the developer has used today and this month, by report and by person.
-- **Settings** (admins only): **Dollars a day**, working hours
+- **Settings** (admins only): **Models**, the AI models the developer uses for **The developer**
+  (the work itself), **Reading new reports** and **The reviewer**. Each is a list of the models
+  Halley has a key for; **Default** follows how Halley is installed. A model that cannot be used
+  says so under its list in red. Then **Dollars a day**, working hours
   (**Only start work between these hours**), how long a question waits
   (**Wait this many days**) and what happens then. **Save settings** applies them.
 - **Improved version** (admins only): **Restart the improved version**,
   **Roll back to the last good build** and **Move everyone to the normal version**, each after a
   confirmation, and saved copies of conversations that can be restored.
 
-Admins also find a short summary with **Open improvements** on the **Admin** screen.
+Admins also find a short summary with **Open improvements** on the **Admin** screen, and,
+under the chat models, **Developer models** with the same three choices as **Settings** and its
+own **Save developer models** button.
+
+On the **Admin** screen, **Server logs** has **Download logs**: a text file with the most recent
+technical messages of Halley's server and of the developer, for when someone helping you asks for
+the logs. Keys and tokens are blanked out, but names, email addresses and report text can be in
+it, so share it with care.
+
+When the developer cannot use one of its models, the **Overview** says
+**The developer cannot work until this is fixed:** with the reason, and admins get
+**Choose another model**.
+
+If the developer gives up on a report, after two failed attempts, the report says
+"We could not finish this. The admin has been told and the report stays open." Editors and admins then
+see, on the report itself, **For editors: what went wrong** with the technical reason the
+developer gave (the person who reported it does not see this part). Fix the cause first, for
+example by choosing another model, then press **Try again**: the developer starts over from the
+step that failed. The **Activity log** has the same reason under **Technical detail** next to
+each failed attempt.
 
 ## Common questions
 
@@ -267,6 +293,9 @@ from inside the app. Take a screenshot the way your phone does it and attach it 
 **Choose a picture**.
 
 **Who can turn a change back on?** Editors and admins.
+
+**The developer could not finish my report. Is it lost?** No. The report stays open, and an
+editor or admin can look at what went wrong and press **Try again** once it is fixed.
 
 **"Try the improved version" is gone from my menu, and my draft came back to the normal
 version.** An admin has switched improvements off for everyone. Your page is kept; the

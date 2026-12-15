@@ -1,5 +1,5 @@
 import type { AllowlistEntryDto, EditorSessionDto, UserDto } from '@halley/shared';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { AdminModelsPanel } from '../components/AdminModelsPanel.js';
@@ -7,6 +7,7 @@ import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
 import { AdminImprovementsPanel } from '../improvements/admin/AdminImprovementsPanel.js';
+import { DeveloperModelsPanel } from '../improvements/admin/DeveloperModels.js';
 
 interface Props {
   onBack: () => void;
@@ -106,6 +107,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
         />
 
         <AdminModelsPanel />
+        <DeveloperModelsPanel />
 
         {/* Self-improvement: nothing is rendered while it is off */}
         <AdminImprovementsPanel />
@@ -342,6 +344,26 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
               ))}
             </div>
           )}
+        </section>
+
+        {/* Server logs: for an admin who cannot reach the server itself */}
+        <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6" data-testid="admin-logs">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-stone-900">Server logs</h2>
+              <p className="mt-1 text-xs leading-relaxed text-stone-500">
+                The most recent technical messages of Halley&rsquo;s server and of its developer, as a text file. Useful when something fails and you
+                are asked for the logs. Keys and tokens are blanked, but names, email addresses and report text can be in it: share it with care.
+              </p>
+            </div>
+            <a
+              href={api.adminLogsUrl()}
+              download
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 text-sm font-medium text-stone-800 hover:bg-stone-50"
+            >
+              <Download className="h-4 w-4" /> Download logs
+            </a>
+          </div>
         </section>
 
         {/* Email requests (mostly one-time setup, so below the everyday controls) */}

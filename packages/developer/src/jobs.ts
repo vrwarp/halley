@@ -86,6 +86,13 @@ interface RunningJob {
   done: Promise<void>;
 }
 
+/** The technical cause sent with a failed job: for admins, so it is shortened and has no ANSI colours. */
+function technical(detail: string): string {
+  // eslint-disable-next-line no-control-regex
+  const clean = detail.replace(/\x1b\[[0-9;]*m/g, '').trim();
+  return clean.length > 2000 ? `${clean.slice(0, 1000)}\n…\n${clean.slice(-990)}` : clean;
+}
+
 const MSG = {
   stopped: 'This job was stopped.',
   restarted: 'The developer was restarted while working on this. It will be picked up again.',
@@ -214,11 +221,13 @@ export class JobRunner {
           type: 'job_failed',
           jobId: job.id,
           message: plainLanguage(err.plainMessage),
+          ...(err.detail ? { detail: technical(err.detail) } : {}),
           ...(err.conflict ? { conflict: err.conflict } : {}),
         };
       } else {
         logger.error('jobs: failed unexpectedly', { jobId: job.id, type: job.type, err });
-        terminal = { type: 'job_failed', jobId: job.id, message: MSG.generic };
+        const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        terminal = { type: 'job_failed', jobId: job.id, message: MSG.generic, detail: technical(detail) };
       }
     } finally {
       // Whatever happened, the next job must find a usable clone and no half-made build.

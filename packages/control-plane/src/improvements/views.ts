@@ -78,7 +78,7 @@ export class ImprovementViews {
   constructor(
     private readonly db: ControlPlaneDb,
     private readonly store: ImprovementsStore,
-    private readonly opts: { codeRepo: string; now: () => number },
+    private readonly opts: { codeRepo: string; now: () => number; full?: boolean },
   ) {}
 
   person(email: string): ImprovementPerson {
@@ -177,6 +177,7 @@ export class ImprovementViews {
           ? { sessionId: report.session_id, message: `${report.title}\n\n${report.body}` }
           : null,
       spendUsd: editor ? Number(report.spend_usd.toFixed(4)) : null,
+      ...(editor ? { lastProblem: this.store.lastJobProblem(report.id), canRetry: Boolean(this.opts.full) && this.store.canRetryReport(report) } : {}),
     };
   }
 
@@ -246,6 +247,10 @@ export class ImprovementViews {
       action: row.action,
       summary: row.summary,
       reportNumber: report?.number ?? null,
+      technical: (() => {
+        const technical = parseJson<{ technical?: unknown }>(row.detail_json, {}).technical;
+        return typeof technical === 'string' && technical ? technical : null;
+      })(),
     };
   }
 

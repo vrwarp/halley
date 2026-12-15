@@ -142,6 +142,9 @@ export const improvementsApi = {
     (await call(`${base}/reports/${id(reportId)}/feedback`, ReportResponseSchema, json('POST', { fixed, ...(note ? { note } : {}) }))).report,
   closeReport: async (reportId: string): Promise<ImprovementReportDetail> =>
     (await call(`${base}/reports/${id(reportId)}/close`, ReportResponseSchema, json('POST'))).report,
+  /** Editors and admins: the developer tries a report again after it gave up. */
+  retryReport: async (reportId: string): Promise<ImprovementReportDetail> =>
+    (await call(`${base}/reports/${id(reportId)}/retry`, ReportResponseSchema, json('POST'))).report,
 
   /** Editors and admins: the newest emails Halley received, to attach one to a report for someone else. */
   listInboundEmails: async (): Promise<ImprovementInboundEmail[]> =>

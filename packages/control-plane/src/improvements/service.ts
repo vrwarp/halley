@@ -12,6 +12,8 @@ import {
   formatModelRef,
   parseModelRef,
   type DeveloperJobModels,
+  type DeveloperModelRole,
+  type ImprovementModelChoice,
   type ImprovementSettings,
   type ImprovementsLevel,
   type ImprovementSwitchedOff,
@@ -68,6 +70,8 @@ export class ImprovementsService {
   private mirrorTimer: TimerHandle | null = null;
   private running = false;
   private canaryDownTicks = 0;
+  /** The developer service, for the admin's log download. */
+  readonly developerClient: DeveloperClient;
   private sweeping: Promise<void> | null = null;
   private timeShiftMs = 0;
   /** The feature's time source (see the constructor). */
@@ -91,7 +95,7 @@ export class ImprovementsService {
     this.clock = clock;
     this.level = config.improvementsLevel;
     this.store = new ImprovementsStore(db, clock, randomUUID);
-    this.views = new ImprovementViews(db, this.store, { codeRepo: config.codeRepo, now: () => clock.now() });
+    this.views = new ImprovementViews(db, this.store, { codeRepo: config.codeRepo, now: () => clock.now(), full: this.level === 'full' });
     this.uploadsDir = path.join(config.dataDir, 'improvements', 'uploads');
     this.mirror = new CodeMirror(config, ctx.github, { clock });
     const host = overrides.codeHost ?? new CodeGitHub(config, ctx.github, { fetch: ctx.deps.fetch, clock });
@@ -108,12 +112,12 @@ export class ImprovementsService {
       this.level === 'full' && !overrides.developer && !config.developerUrl
         ? new LocalDeveloperProcess(config, { entry: overrides.developerEntry, env: overrides.developerEnv, clock })
         : null;
-    const developer =
+    const developer = (this.developerClient =
       overrides.developer ??
       new HttpDeveloperClient(config, async () => (config.developerUrl ? config.developerUrl : (this.localDeveloper?.getUrl() ?? null)), {
         fetch: ctx.deps.fetch,
         clock,
-      });
+      }));
     this.orchestrator = new ImprovementsOrchestrator({
       config,
       level: this.level,
@@ -126,7 +130,14 @@ export class ImprovementsService {
       mirror: this.mirror,
       reviewer:
         overrides.reviewer ??
-        createReviewModelCaller({ config, modelCatalog: ctx.modelCatalog, modelConfigStore: ctx.modelConfigStore, fetch: ctx.deps.fetch, clock }),
+        createReviewModelCaller({
+          config,
+          modelCatalog: ctx.modelCatalog,
+          modelConfigStore: ctx.modelConfigStore,
+          reviewModel: () => this.modelFor('review').raw,
+          fetch: ctx.deps.fetch,
+          clock,
+        }),
       models: () => this.jobModels(),
       // Only with a canary to watch (two hosts); with a custom driver a reported build counts as running
       ...(ctx.routingDriver
@@ -139,16 +150,97 @@ export class ImprovementsService {
     });
   }
 
+  /**
+   * The model reference in use for one of the developer's roles: an admin's choice in Halley,
+   * else the install's setting (`HALLEY_DEVELOPER_*MODEL`), else, for triage and review, the chat
+   * models'.
+   */
+  modelFor(role: DeveloperModelRole): { raw: string; defaultRaw: string; chosen: boolean } {
+    const { config } = this.ctx;
+    const active = this.ctx.modelConfigStore.getActive();
+    const defaults: Record<DeveloperModelRole, string> = {
+      developer: config.developerModel,
+      triage: config.developerTriageModel || active.modelId,
+      review: config.developerReviewModel || active.escalationModelId,
+    };
+    const s = this.store.getSettings();
+    const chosen = { developer: s.developerModel, triage: s.triageModel, review: s.reviewModel }[role];
+    return { raw: chosen || defaults[role], defaultRaw: defaults[role], chosen: Boolean(chosen) };
+  }
+
+  /** `provider/model`, whatever the reference left out. Unreadable references come back as they are. */
+  private qualified(raw: string): string {
+    try {
+      return formatModelRef(parseModelRef(raw, this.ctx.modelConfigStore.getActive().modelProvider));
+    } catch (err) {
+      ignore(err, 'improvements: unreadable model reference', { raw }, 'debug');
+      return raw;
+    }
+  }
+
+  /**
+   * Why a model cannot be used by the developer right now, in plain words; null when it can. Uses
+   * the model list as Halley last loaded it (see `ModelCatalogService`).
+   */
+  modelProblem(raw: string): string | null {
+    const { config } = this.ctx;
+    let ref;
+    try {
+      ref = parseModelRef(raw, this.ctx.modelConfigStore.getActive().modelProvider);
+    } catch (err) {
+      // Not swallowed: the reason is the answer, shown to the admin
+      ignore(err, 'improvements: a developer model reference cannot be read', { raw }, 'debug');
+      return err instanceof Error ? err.message : String(err);
+    }
+    const name = `${ref.provider}/${ref.modelId}`;
+    if (ref.provider === 'anthropic' && !config.anthropicApiKey) return `${name} needs an Anthropic key (ANTHROPIC_API_KEY), and Halley has none.`;
+    if (ref.provider === 'opencode-go' && !config.opencodeApiKey) return `${name} needs an OpenCode Go key (OPENCODE_API_KEY), and Halley has none.`;
+    if (!this.ctx.modelCatalog.findModel(ref)) return `${name} is not in the list of models Halley can use.`;
+    return null;
+  }
+
+  /** The developer's three models and whether each can be used. */
+  modelChoices(): Record<DeveloperModelRole, ImprovementModelChoice> {
+    const one = (role: DeveloperModelRole): ImprovementModelChoice => {
+      const m = this.modelFor(role);
+      return { ref: this.qualified(m.raw), defaultRef: this.qualified(m.defaultRaw), chosen: m.chosen, problem: this.modelProblem(m.raw) };
+    };
+    return { developer: one('developer'), triage: one('triage'), review: one('review') };
+  }
+
+  /** One sentence per model of the developer that cannot be used (for the overview). */
+  modelProblems(): string[] {
+    const words: Record<DeveloperModelRole, string> = { developer: 'The developer’s model', triage: 'The model that reads new reports', review: 'The reviewer’s model' };
+    const choices = this.modelChoices();
+    return (Object.keys(words) as DeveloperModelRole[]).flatMap((role) => {
+      const problem = choices[role].problem;
+      return problem ? [`${words[role]}: ${problem}`] : [];
+    });
+  }
+
+  /** Models an admin can choose for the developer: those of the providers Halley has a key for. */
+  private availableModels(): Array<{ ref: string; name: string }> {
+    const { config } = this.ctx;
+    const out: Array<{ ref: string; name: string }> = [];
+    if (config.anthropicApiKey) {
+      for (const m of this.ctx.modelCatalog.getAnthropicModels()) out.push({ ref: `anthropic/${m.id}`, name: m.name || m.id });
+    }
+    if (config.opencodeApiKey) {
+      const go = this.ctx.modelCatalog.getGoState();
+      for (const m of [...go.models, ...go.textModels]) out.push({ ref: `opencode-go/${m.id}`, name: m.name || m.id });
+    }
+    return out;
+  }
+
   /** Model references for a developer job: fully qualified unless the model is Anthropic's. */
   jobModels(): DeveloperJobModels {
-    const { config } = this.ctx;
     const active = this.ctx.modelConfigStore.getActive();
     const ref = (raw: string) => formatModelRef(parseModelRef(raw, active.modelProvider), 'anthropic');
     const thinking = active.thinkingLevel;
     return {
-      triage: ref(config.developerTriageModel || active.modelId),
-      developer: ref(config.developerModel),
-      review: ref(config.developerReviewModel || active.escalationModelId),
+      triage: ref(this.modelFor('triage').raw),
+      developer: ref(this.modelFor('developer').raw),
+      review: ref(this.modelFor('review').raw),
       ...(thinking === 'off' || thinking === 'low' || thinking === 'medium' || thinking === 'high' ? { thinkingLevel: thinking } : {}),
     };
   }
@@ -159,7 +251,9 @@ export class ImprovementsService {
     return [m.triage, m.developer, ...(m.review ? [m.review] : [])];
   }
 
-  settings(): ImprovementSettings {
+  /** Settings for the admin screen. Refreshes the OpenCode Go model list first when it is old. */
+  async settings(): Promise<ImprovementSettings> {
+    await this.ctx.modelCatalog.ensureGoCatalogFresh().catch((err) => ignore(err, 'improvements: refreshing the model list failed'));
     const s = this.store.getSettings();
     const { config } = this.ctx;
     return {
@@ -174,6 +268,8 @@ export class ImprovementsService {
       questionTimeoutAction: s.questionTimeoutAction,
       codeRepo: config.codeRepo,
       upstreamRepo: config.codeUpstreamRepo || null,
+      models: this.modelChoices(),
+      availableModels: this.availableModels(),
     };
   }
 
@@ -210,6 +306,14 @@ export class ImprovementsService {
     };
     this.mirrorTimer = this.ctx.clock.setTimeout(refresh, CODE_MIRROR_REFRESH_MS);
     logger.info('improvements: started', { level: this.level, codeRepo: this.ctx.config.codeRepo, localDeveloper: Boolean(this.localDeveloper) });
+    // Said once at start, so a wrong model shows in the log before the first report fails on it
+    void this.ctx.modelCatalog
+      .ensureGoCatalogFresh()
+      .catch((err) => ignore(err, 'improvements: refreshing the model list failed'))
+      .then(() => {
+        const problems = this.modelProblems();
+        if (problems.length > 0) logger.warn('improvements: a developer model cannot be used', { problems });
+      });
   }
 
   /** Stops the timers and the local developer. */

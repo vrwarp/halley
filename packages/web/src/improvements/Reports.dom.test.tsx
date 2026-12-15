@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImprovementsTestProvider, type ImprovementsValue } from './ImprovementsContext.js';
 import { ReportPage } from './ReportPage.js';
@@ -185,6 +185,33 @@ describe('report page', () => {
     expect(onOpenSession).toHaveBeenCalledWith('d1');
     expect(window.localStorage.getItem('halley:prompt-draft:d1')).toBe('Please make the Easter photo show.');
     window.localStorage.clear();
+  });
+
+  it('editors see what went wrong after the developer gave up, and can try the report again', async () => {
+    const cause = 'Error: Model "opencode-go/glm-5.3" is not in the model catalog.';
+    const stuck = detailOf({ status: 'needs_maintainer', spendUsd: 0, lastProblem: { at: '2026-12-14T21:02:00.000Z', detail: cause }, canRetry: true });
+    server = serveApi({
+      'GET /api/improvements/reports/r1': { body: { report: stuck } },
+      'POST /api/improvements/reports/r1/retry': { body: { report: detailOf({ status: 'triage', spendUsd: 0, lastProblem: stuck.lastProblem, canRetry: false }) } },
+    });
+    withContext(<ReportPage reportId="r1" onBack={() => {}} onOpenSession={() => {}} />, { status: statusOf({ role: 'admin' }) });
+    const box = await screen.findByTestId('report-problem');
+    expect(box.textContent).toContain('For editors: what went wrong');
+    expect(box.textContent).toContain(cause);
+    await act(async () => {
+      fireEvent.click(within(box).getByRole('button', { name: 'Try again' }));
+    });
+    expect(server.calls.find((c) => c.method === 'POST')!.path).toBe('/api/improvements/reports/r1/retry');
+    // Started over: the cause stays readable, the button is gone
+    expect(within(screen.getByTestId('report-problem')).queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    // The person who reported it never sees the technical part (the server leaves it out for them)
+    cleanup();
+    server.restore();
+    server = serveApi({ 'GET /api/improvements/reports/r1': { body: { report: detailOf({ status: 'needs_maintainer', mine: true }) } } });
+    withContext(<ReportPage reportId="r1" onBack={() => {}} onOpenSession={() => {}} />, {});
+    await screen.findByTestId('report-status');
+    expect(screen.queryByTestId('report-problem')).toBeNull();
   });
 
   it('is kind about a report that is not there', async () => {

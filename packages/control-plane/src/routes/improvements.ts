@@ -123,7 +123,9 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
       role: roleOf(user),
       side: full ? normalizeSide(db.getUserSide(user.id)) : 'normal',
       canary: full ? await service.canary.status() : null,
-      developer: full ? orchestrator.developerStatus() : null,
+      developer: full
+        ? { ...orchestrator.developerStatus(), ...(roleOf(user) !== 'contributor' ? { modelProblems: service.modelProblems() } : {}) }
+        : null,
       pause: { developerPaused: settings.developerPaused, pausedUntil: settings.pausedUntil },
       switchedOff,
       invitation:
@@ -311,6 +313,15 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     return c.json({ report: views.reportDetail(store.getReport(report.id)!, user) });
   });
 
+  app.post(`${base}/reports/:id/retry`, auth.requireAuth, fullOnly, editorsOnly, async (c) => {
+    const report = reportFor(c);
+    if (!report) return notFound(c);
+    const user = c.get('user');
+    const result = await orchestrator.retryReport(report.id, user);
+    if (!result.ok) return c.json({ error: result.reason }, 409);
+    return c.json({ report: views.reportDetail(store.getReport(report.id)!, user) });
+  });
+
   // ---- answering by link (no sign-in: the token is the permission, once) ----
 
   const answerInfo = (token: string): { info: AnswerLinkInfo; report: ReportRecord; email: string } | null => {
@@ -439,7 +450,7 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
     return c.json({ developerPaused: s.developerPaused, pausedUntil: s.pausedUntil });
   });
 
-  app.get(`${base}/settings`, auth.requireAuth, fullOnly, adminsOnly, (c) => c.json(service.settings()));
+  app.get(`${base}/settings`, auth.requireAuth, fullOnly, adminsOnly, async (c) => c.json(await service.settings()));
 
   app.put(`${base}/settings`, auth.requireAuth, fullOnly, adminsOnly, async (c) => {
     const parsed = await body(c, UpdateImprovementSettingsRequestSchema);
@@ -456,6 +467,21 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
         return c.json({ error: 'workingHours.timeZone: not a known time zone' }, 400);
       }
     }
+    // A model the developer could not use is refused here, not found out at its next job
+    const roles = [
+      ['developerModel', 'Developer model'],
+      ['triageModel', 'Model that reads new reports'],
+      ['reviewModel', 'Reviewer model'],
+    ] as const;
+    if (roles.some(([key]) => typeof rest[key] === 'string')) {
+      await ctx.modelCatalog.ensureGoCatalogFresh().catch((err) => ignore(err, 'improvements: refreshing the model list failed'));
+    }
+    for (const [key, label] of roles) {
+      const value = rest[key];
+      if (typeof value !== 'string') continue;
+      const problem = service.modelProblem(value);
+      if (problem) return c.json({ error: `${label}: ${problem}` }, 400);
+    }
     applyPause(user, { developerPaused, ...(until !== undefined ? { pausedUntil: until } : {}) });
     const changed = Object.keys(rest).filter((k) => (rest as Record<string, unknown>)[k] !== undefined);
     if (changed.length > 0) {
@@ -463,7 +489,7 @@ export function register(app: App, ctx: ControlPlaneContext, service: Improvemen
       store.addAudit({ actorEmail: user.email, action: 'settings', summary: `${user.name} changed the improvement settings (${changed.join(', ')}).`, detail: rest });
     }
     await orchestrator.settingsChanged();
-    return c.json(service.settings());
+    return c.json(await service.settings());
   });
 
   // ---- spend, review ----

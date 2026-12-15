@@ -223,7 +223,10 @@ export const DeveloperEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('job_failed'),
     jobId,
+    /** For people: a plain sentence. */
     message: z.string(),
+    /** For editors and admins: the technical cause (the error), shortened. */
+    detail: z.string().max(4000).optional(),
     /** True when the job ended because it was cancelled. */
     cancelled: z.boolean().optional(),
     /** Set when two changes cannot be combined: the report numbers that clash. */

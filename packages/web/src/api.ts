@@ -656,6 +656,8 @@ export const api = {
   emailEvents: (opts: { limit?: number; level?: 'warn' | 'error' } = {}) =>
     apiFetch<{ events: EmailEventDto[] }>(`/api/admin/email/events?limit=${opts.limit ?? 200}${opts.level ? `&level=${opts.level}` : ''}`),
   emailDiagnosticsUrl: () => '/api/admin/email/diagnostics',
+  /** Admins: the recent log lines of the control plane and the developer, as a text file. */
+  adminLogsUrl: () => '/api/admin/logs',
   emailSetupReport: () => apiFetch<{ setup: { report: SetupReportSummaryDto; importedAt: string; checks: SetupCheckDto[] } | null }>('/api/admin/email/setup-report'),
   uploadEmailSetupReport: (text: string) =>
     apiFetch<{ report: SetupReportSummaryDto; checks: SetupCheckDto[] }>('/api/admin/email/setup-report', {

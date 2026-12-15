@@ -1,5 +1,6 @@
 import { AdminAllowlistCreateSchema, AdminGrantExtraSchema, AdminSpendCapSchema, AdminUserRoleSchema } from '@halley/shared';
 import { readJsonObject } from '../http-body.js';
+import { logger, recentLogLines } from '../log.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 
 /** Registers the admin (users, allowlist, spend caps, optimize advisor). */
@@ -171,6 +172,32 @@ export function register(app: App, ctx: ControlPlaneContext) {
         400,
       );
     }
+  });
+
+  // Recent log lines of the control plane and the developer, for an admin without access to the server
+  app.get('/api/admin/logs', auth.requireAdmin, async (c) => {
+    const now = new Date(ctx.clock.now()).toISOString();
+    const out = [
+      `Halley logs, downloaded ${now}. The most recent lines of each service, oldest first.`,
+      'Keys and tokens are blanked. It can still hold names, email addresses and the text of reports: share it with care.',
+      '',
+      '=== control plane ===',
+      ...recentLogLines(),
+    ];
+    const improvements = ctx.improvements;
+    if (improvements?.level === 'full' && improvements.developerClient.logs) {
+      const lines = await improvements.developerClient.logs();
+      out.push('', '=== developer ===', ...(lines ?? ['(the developer did not answer)']));
+    }
+    logger.info('admin: logs downloaded', { userId: c.get('user').id });
+    return new Response(`${out.join('\n')}\n`, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="halley-logs-${now.slice(0, 19).replace(/[:T]/g, '-')}.txt"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
   });
 
   // Runtime Model & Provider Switcher (SQLite-persisted, applied live to all active & warm runners)

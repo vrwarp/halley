@@ -511,6 +511,38 @@ export class ImprovementsOrchestrator {
   // Reports and what people do
   // ---------------------------------------------------------------------------------------------
 
+  /**
+   * An editor or admin asks the developer to try a report again after it gave up: the step that
+   * failed (reading the report, or the work on it) starts over. Refused for a report that waits
+   * for the maintainer for another reason (a change that is written, or not finished).
+   */
+  retryReport(reportId: string, user: Pick<UserDto, 'email' | 'name'>): Promise<{ ok: true } | { ok: false; reason: string }> {
+    return this.serial(async () => {
+      const report = this.store.getReport(reportId);
+      if (!report || !this.store.canRetryReport(report)) {
+        return { ok: false as const, reason: 'Only a report the developer could not finish can be tried again.' };
+      }
+      const last = this.store.lastJobOfReport(report.id);
+      const work = last?.type === 'work';
+      this.store.cancelQueuedJobs(report.id);
+      this.enqueue({
+        type: work ? 'work' : 'triage',
+        reportId: report.id,
+        ...(work && last ? { changeId: last.change_id, payload: parseJson<JobPayload>(last.payload_json, {}) } : {}),
+      });
+      this.store.updateReport(report.id, { status: work ? 'queued' : 'triage', progress_text: null });
+      this.system(report.id, `${user.name} asked the developer to try this again.`);
+      this.store.addAudit({
+        actorEmail: user.email,
+        action: 'report.retry',
+        summary: `${user.name} asked the developer to try Report ${report.number} again (${work ? 'the work on it' : 'reading it'}).`,
+        reportId: report.id,
+      });
+      await this.pumpInner();
+      return { ok: true as const };
+    });
+  }
+
   /** A new report: triage at level `full`, an email to the admins at level `reports`. */
   fileReport(report: ReportRecord): Promise<void> {
     return this.serial(async () => {
@@ -1248,12 +1280,13 @@ export class ImprovementsOrchestrator {
     }
   }
 
-  private async giveUp(job: JobRecord, detail: string): Promise<void> {
+  private async giveUp(job: JobRecord, detail: string, technical: string | null = null): Promise<void> {
     const report = job.report_id ? this.store.getReport(job.report_id) : null;
     this.store.addAudit({
       action: 'job.gave_up',
       summary: `A ${job.type} job${report ? ` for Report ${report.number}` : ''} could not be finished: ${detail.slice(0, 300)}`,
       reportId: report?.id ?? null,
+      ...(technical ? { detail: { technical } } : {}),
     });
     if (!report || TERMINAL_REPORT_STATUSES.includes(report.status)) return;
     if (job.type === 'triage' || job.type === 'work') this.needsMaintainer(report, '', TEXT.gaveUp);
@@ -1268,6 +1301,14 @@ export class ImprovementsOrchestrator {
     this.store.updateJob(job.id, { status: event.cancelled ? 'cancelled' : 'failed', finished_at: this.store.nowIso() });
     if (report) this.store.updateReport(report.id, { progress_text: null });
     if (event.cancelled) return;
+    // Every failed attempt is in the activity log, with the technical cause for editors and admins
+    const technical = event.detail?.trim() || null;
+    this.store.addAudit({
+      action: 'job.failed',
+      summary: `A ${job.type} job${report ? ` for Report ${report.number}` : ''} failed (attempt ${job.attempts} of ${MAX_JOB_SENDS}): ${event.message}`,
+      reportId: report?.id ?? null,
+      ...(technical ? { detail: { technical } } : {}),
+    });
     const plan = parseJson<JobPayload>(job.payload_json, {}).bisect;
     if (job.type === 'rebuild' && plan && (event.conflict || job.attempts >= MAX_JOB_SENDS)) {
       // The one change this build added cannot be built on top of what runs: it is the cause
@@ -1309,7 +1350,7 @@ export class ImprovementsOrchestrator {
       });
       return;
     }
-    await this.giveUp(job, event.message);
+    await this.giveUp(job, event.message, technical);
   }
 
   // ---------------------------------------------------------------------------------------------

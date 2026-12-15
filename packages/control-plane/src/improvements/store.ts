@@ -235,6 +235,10 @@ export interface StoredSettings {
   subscriptionShare: number;
   questionTimeoutDays: number;
   questionTimeoutAction: 'proceed' | 'close';
+  /** An admin's choice of the developer's models (model references); null: the default. */
+  developerModel: string | null;
+  triageModel: string | null;
+  reviewModel: string | null;
 }
 
 const KEY = {
@@ -247,6 +251,9 @@ const KEY = {
   questionTimeoutAction: 'improvements.question_timeout_action',
   frozen: 'improvements.frozen',
   switchedOff: 'improvements.switched_off',
+  developerModel: 'improvements.developer_model',
+  triageModel: 'improvements.triage_model',
+  reviewModel: 'improvements.review_model',
 } as const;
 
 /** States in which a change is (or is about to be) part of the improved version. */
@@ -332,6 +339,9 @@ export class ImprovementsStore {
       subscriptionShare: Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 1,
       questionTimeoutDays: Number.isFinite(days) && days >= 1 ? Math.floor(days) : 7,
       questionTimeoutAction: this.getSetting(KEY.questionTimeoutAction) === 'close' ? 'close' : 'proceed',
+      developerModel: this.getSetting(KEY.developerModel),
+      triageModel: this.getSetting(KEY.triageModel),
+      reviewModel: this.getSetting(KEY.reviewModel),
     };
   }
 
@@ -345,6 +355,9 @@ export class ImprovementsStore {
     if (patch.subscriptionShare !== undefined) this.setSetting(KEY.subscriptionShare, String(patch.subscriptionShare));
     if (patch.questionTimeoutDays !== undefined) this.setSetting(KEY.questionTimeoutDays, String(patch.questionTimeoutDays));
     if (patch.questionTimeoutAction !== undefined) this.setSetting(KEY.questionTimeoutAction, patch.questionTimeoutAction);
+    if (patch.developerModel !== undefined) this.setSetting(KEY.developerModel, patch.developerModel);
+    if (patch.triageModel !== undefined) this.setSetting(KEY.triageModel, patch.triageModel);
+    if (patch.reviewModel !== undefined) this.setSetting(KEY.reviewModel, patch.reviewModel);
     return this.getSettings();
   }
 
@@ -692,6 +705,31 @@ export class ImprovementsStore {
         input.detail ? JSON.stringify(input.detail) : null,
         this.nowIso(),
       );
+  }
+
+  /** The technical cause of the developer's last failed attempt on a report, if any. */
+  lastJobProblem(reportId: string): { at: string; detail: string } | null {
+    const row = this.db
+      .prepared("SELECT created_at, detail_json FROM improvement_audit WHERE report_id = ? AND action IN ('job.failed', 'job.gave_up') ORDER BY seq DESC LIMIT 1")
+      .get(reportId) as { created_at: string; detail_json: string | null } | undefined;
+    const technical = row ? parseJson<{ technical?: unknown }>(row.detail_json, {}).technical : undefined;
+    return row && typeof technical === 'string' && technical ? { at: row.created_at, detail: technical } : null;
+  }
+
+  /** The newest job of a report, whatever became of it. */
+  lastJobOfReport(reportId: string): JobRecord | null {
+    return (this.db.prepared('SELECT * FROM improvement_jobs WHERE report_id = ? ORDER BY seq DESC LIMIT 1').get(reportId) as unknown as JobRecord | undefined) ?? null;
+  }
+
+  /**
+   * True when the developer gave up on a report and nothing else holds it: it needs the
+   * maintainer and has no built change on the improved version or waiting for the maintainer.
+   * (A work job makes an empty change record before it builds anything: that one does not count.)
+   */
+  canRetryReport(report: ReportRecord): boolean {
+    if (report.status !== 'needs_maintainer') return false;
+    const change = this.getChangeByReport(report.id);
+    return !change?.head_sha || !(OUTSTANDING_CHANGE_STATES.includes(change.state) || change.state === 'blocked');
   }
 
   listAudit(limit = 200): AuditRecord[] {

@@ -100,6 +100,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     return c.json({
       anthropic: ctx.modelCatalog.getAnthropicModels(),
       'opencode-go': goState.models,
+      // Text-only models: for the developer, which reads code (chat runners use the list above)
+      'opencode-go-text': goState.textModels,
       goCatalogSource: goState.catalogSource,
       goFetchedAt: goState.fetchedAt,
     });

@@ -29,7 +29,7 @@ import { DEFAULT_COMMANDS, type ProjectCommands } from './commands.js';
 import { EventClient } from './events.js';
 import { CodeRepo } from './git.js';
 import { JobRunner, type AgentLike } from './jobs.js';
-import { ignore, logger } from './log.js';
+import { ignore, logger, recentLogLines } from './log.js';
 
 export interface DeveloperConfig {
   port: number;
@@ -186,6 +186,9 @@ export function createDeveloperService(opts: DeveloperServiceOptions) {
     if (result === 'busy') return c.json({ error: 'Busy with another job', jobId: jobs.jobId }, 409);
     return c.json({ ok: true, jobId: job.id, duplicate: result === 'duplicate' }, 202);
   });
+
+  // Recent log lines (credentials blanked), for the admin's log download in Halley
+  app.get('/logs', (c) => c.json({ lines: recentLogLines() }));
 
   app.post('/jobs/:id/cancel', (c) => {
     const id = c.req.param('id');

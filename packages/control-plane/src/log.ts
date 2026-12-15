@@ -37,6 +37,32 @@ export function serializeError(err: unknown): unknown {
   return err === undefined ? undefined : String(err);
 }
 
+/** Recent log lines kept in memory, so an admin can download them from Halley (`/api/admin/logs`). */
+const RECENT_MAX_LINES = 1500;
+const RECENT_MAX_LINE_CHARS = 4000;
+const recent: string[] = [];
+
+/**
+ * Blanks what looks like a credential before a line is kept for download: GitHub and API tokens,
+ * `Bearer …` values, and JSON fields named like a key, token, secret or password.
+ */
+export function redactSecrets(line: string): string {
+  return line
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{20,})/g, '[redacted]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
+    .replace(/("[A-Za-z_]*(?:token|Token|apiKey|api_key|ApiKey|secret|Secret|password|Password|authorization|Authorization)"\s*:\s*")(?:[^"\\]|\\.)*"/g, '$1[redacted]"');
+}
+
+function remember(line: string): void {
+  recent.push(redactSecrets(line.length > RECENT_MAX_LINE_CHARS ? `${line.slice(0, RECENT_MAX_LINE_CHARS)}…` : line));
+  if (recent.length > RECENT_MAX_LINES) recent.splice(0, recent.length - RECENT_MAX_LINES);
+}
+
+/** The most recent log lines of this process, oldest first, with credentials blanked. */
+export function recentLogLines(): string[] {
+  return [...recent];
+}
+
 export function log(level: LogLevel, msg: string, ctx: LogContext & { err?: unknown } = {}): void {
   if (LEVEL_ORDER[level] < minLevel()) return;
   const { err, ...rest } = ctx;
@@ -50,6 +76,7 @@ export function log(level: LogLevel, msg: string, ctx: LogContext & { err?: unkn
     ...rest,
     ...(err !== undefined ? { err: serializeError(err) } : {}),
   });
+  remember(line);
   if (level === 'error' || level === 'warn') console.error(line);
   else console.log(line);
 }
