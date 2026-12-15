@@ -502,6 +502,9 @@ if (isMain) {
     process.exit(1);
   });
 
+  // Whatever ends the process, queued log lines reach the files first
+  process.on('exit', () => flushLogsSync());
+
   const config = loadConfig();
   const restarts = startLogFiles(resolveLogDir(config), config.logRetention);
   logger.info('control plane starting', {

@@ -749,6 +749,8 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
   return {
     app,
     instanceId,
+    /** Writes runners' queued log lines now (the last gasp before the process exits). */
+    flushRunnerLogs: () => runnerLogFile?.flushSync(),
     buildQueue,
     startWarmPool,
     stopAll,
@@ -830,6 +832,11 @@ if (isMain) {
   });
 
   supervisor.setSupervisorSelfUrl(`http://127.0.0.1:${port}`);
+  // Whatever ends the process, queued log lines (its own and its runners') reach the files first
+  process.on('exit', () => {
+    supervisor.flushRunnerLogs();
+    flushLogsSync();
+  });
 
   const server = serve({
     fetch: supervisor.app.fetch,

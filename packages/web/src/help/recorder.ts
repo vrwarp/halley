@@ -42,6 +42,8 @@ export const RECORDER_LIMITS = {
   /** Frozen cases are deleted after this. */
   frozenCaseTtlMs: 7 * DAY_MS,
   maxFrozenCases: 30,
+  /** A frozen case keeps at most this much of the recent events (the newest). */
+  maxCaseBytes: 512 * 1024,
   /** The same failure does not freeze a second case within this time. */
   caseDedupeMs: 60_000,
   /** A request still open after this is "hanging" (and freezes a case). */
@@ -382,7 +384,7 @@ export class FlightRecorder {
         expiresAt: now + this.limits.frozenCaseTtlMs,
         deviceId: this.deviceId,
         trigger: { ...trigger, ...(action ? { action } : {}) },
-        events: this.ring.filter((e) => e.t >= now - this.limits.windowMs),
+        events: this.caseEvents(now),
       };
       this.cases.set(code, c);
       // Keep the newest cases only
@@ -398,6 +400,20 @@ export class FlightRecorder {
       this.ownError(err);
       return null;
     }
+  }
+
+  /** The newest events within the window, up to `maxCaseBytes`. */
+  private caseEvents(now: number): HelpEvent[] {
+    const out: HelpEvent[] = [];
+    let bytes = 0;
+    for (let i = this.ring.length - 1; i >= 0; i--) {
+      const e = this.ring[i]!;
+      if (e.t < now - this.limits.windowMs) break;
+      bytes += approxSize(e);
+      if (bytes > this.limits.maxCaseBytes) break;
+      out.push(e);
+    }
+    return out.reverse();
   }
 
   /** Frozen cases that have not expired, newest first. */

@@ -149,6 +149,15 @@ describe('FlightRecorder', () => {
     expect(events[2]).toMatchObject({ kind: 'repeat', count: 5, firstT: T0, lastT: T0 + 4000 });
   });
 
+  it('keeps a frozen case small: the newest events up to its size cap', async () => {
+    const { r } = setup({ limits: { maxCaseBytes: 1_000 } });
+    await r.start();
+    for (let i = 0; i < 50; i++) r.recordIntent('draft.save', `b-abc123-${i}`);
+    const c = r.freezeCase({ kind: 'manual' })!;
+    expect(JSON.stringify(c.events).length).toBeLessThanOrEqual(1_100);
+    expect(c.events.at(-1)).toMatchObject({ ref: 'b-abc123-49' });
+  });
+
   it('freezes at most one case a minute for the same failure', async () => {
     const { r, advance } = setup();
     await r.start();
