@@ -114,7 +114,12 @@ export type PostMessageFromPreview =
       existingSrc?: string;
     }
   /** Sent by the starting and crash pages, which have no editor bridge. */
-  | { type: 'halley:status'; state: 'starting' | 'crashed' };
+  | { type: 'halley:status'; state: 'starting' | 'crashed' }
+  /**
+   * Whether the page shows another site inside it (a video, a map). Those inherit the preview's
+   * sandbox and may stay blank in the preview only; the app says so in one line.
+   */
+  | { type: 'halley:embeds'; present: boolean };
 
 export const SessionStatusSchema = z.enum([
   'starting',

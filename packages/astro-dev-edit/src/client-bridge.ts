@@ -4786,6 +4786,16 @@ export function buildClientBridgeScript(previewBase: string): string {
     if (!(err instanceof DOMException)) console.warn('[halley-dev-edit] restoring toast failed', err);
   }
   window.parent.postMessage({ type: 'halley:ready', route: currentRoute() }, '*');
+
+  // Another site shown inside this page (a video, a map) inherits the preview's sandbox and may
+  // stay blank here; the app says so in one line. Checked again once the page has fully loaded,
+  // since a site's scripts often add the embed late.
+  function reportEmbeds() {
+    const found = document.querySelector('iframe, embed, object[data]');
+    window.parent.postMessage({ type: 'halley:embeds', present: Boolean(found) }, '*');
+  }
+  reportEmbeds();
+  if (document.readyState !== 'complete') window.addEventListener('load', reportEmbeds, { once: true });
 })();
 `;
 }

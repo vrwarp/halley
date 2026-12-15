@@ -4,9 +4,9 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
-// Behavioral test of the unified root-scoped service worker (HALLEY_PREVIEW_SW_JS, served at
-// /halley-preview-sw.js). It doubles as preview-tab isolation and the PWA app shell, so the
-// PWA caching must never touch API responses, preview routes or escaped preview requests.
+// Behavioral test of the root-scoped service worker (HALLEY_PREVIEW_SW_JS, served at
+// /halley-preview-sw.js). It is the PWA app shell only: it must never touch API responses, preview
+// routes or anything a preview page asks for (it would fetch them as the app, with the cookie).
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(__dirname, '../..');
@@ -105,7 +105,7 @@ describe('unified service worker routing', () => {
       '/api/auth/me',
       '/p/sess-1/',
       '/p/sess-1/assets/app.js',
-      '/__halley_p/sess-1/src/main.ts',
+      '/p/sess-1~kkkkkkkkkkkkkkkkkkkkkk/test-site/',
       '/ws/sessions/sess-1',
       '/internal/health',
       '/__editor/patch',
@@ -123,7 +123,7 @@ describe('unified service worker routing', () => {
 
   it('does not take over top-level navigations to API or preview routes', async () => {
     const sw = createSw(clients);
-    for (const p of ['/api/auth/google/callback', '/p/sess-1/about', '/__halley_p/sess-1/']) {
+    for (const p of ['/api/auth/google/callback', '/p/sess-1/about', '/p/sess-1~kkkkkkkkkkkkkkkkkkkkkk/']) {
       const { responded } = await sw.dispatchFetch(p, { mode: 'navigate', resultingClientId: 'n1' });
       expect(responded, p).toBe(false);
     }
@@ -138,29 +138,18 @@ describe('unified service worker routing', () => {
     }
   });
 
-  it('rewrites escaped root-relative preview requests to /__halley_p/<sid>/ without caching them', async () => {
+  it('never routes or fetches what a preview page asks for (no /__halley_p/ rewrite)', async () => {
     const sw = createSw(clients);
-    const { responded } = await sw.dispatchFetch('/assets/hero.png?v=1', { clientId: 'preview' });
-    expect(responded).toBe(true);
-    expect(sw.fetchFn).toHaveBeenCalledWith(
-      `${ORIGIN}/__halley_p/sess-1/assets/hero.png?v=1`,
-      expect.objectContaining({ credentials: 'same-origin' }),
-    );
+    const fromPreview = { referrer: `${ORIGIN}/p/sess-1~kkkkkkkkkkkkkkkkkkkkkk/test-site/` };
+    for (const p of ['/assets/hero.png?v=1', '/favicon.svg', '/images/x.png', '/src/main.ts', '/x']) {
+      const { responded } = await sw.dispatchFetch(p, { clientId: 'preview', ...fromPreview });
+      expect(responded, p).toBe(false);
+      const nav = await sw.dispatchFetch(p, { mode: 'navigate', ...fromPreview });
+      expect(nav.responded, `navigate ${p}`).toBe(false);
+    }
+    expect(sw.fetchFn).not.toHaveBeenCalled();
     expect(sw.cachePut).not.toHaveBeenCalled();
-  });
-
-  it('falls back to request.referrer when clientId is empty or not yet committed in clients.get()', async () => {
-    const sw = createSw(clients);
-    const { responded } = await sw.dispatchFetch('/favicon.svg', {
-      clientId: 'uncommitted-iframe-client',
-      referrer: `${ORIGIN}/p/sess-1/thecrossing.website/`,
-    });
-    expect(responded).toBe(true);
-    expect(sw.fetchFn).toHaveBeenCalledWith(
-      `${ORIGIN}/__halley_p/sess-1/favicon.svg`,
-      expect.objectContaining({ credentials: 'same-origin' }),
-    );
-    expect(sw.cachePut).not.toHaveBeenCalled();
+    expect(loadSwSource()).not.toMatch(/__halley_p|clientSessions|extractSessionFromUrl/);
   });
 
   it('caches only the Halley shell hashed bundles', async () => {
@@ -169,7 +158,7 @@ describe('unified service worker routing', () => {
     expect(sw.cachePut).toHaveBeenCalledTimes(1);
     sw.cachePut.mockClear();
     const { responded } = await sw.dispatchFetch('/some/other/path.json', { clientId: 'shell' });
-    expect(responded).toBe(true);
+    expect(responded).toBe(false);
     expect(sw.cachePut).not.toHaveBeenCalled();
   });
 

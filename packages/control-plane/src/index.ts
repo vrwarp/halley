@@ -33,6 +33,7 @@ import { startSessionReaper } from './reaper.js';
 import { OptimizeService } from './routes/optimize.js';
 import { PublishService } from './routes/publish.js';
 import { ScreenshotBusyError, ScreenshotService } from './screenshot-service.js';
+import { apiOriginGuard } from './origin-guard.js';
 import { register as registerHealth } from './routes/health.js';
 import { register as registerInternal } from './routes/internal.js';
 import { register as registerAuth } from './routes/auth.js';
@@ -281,6 +282,8 @@ export function createControlPlane(
   });
   // The preview's inline-edit writes (photos included) share the upload cap; the runner applies its own.
   const isUploadPath = (p: string) => p.endsWith('/uploads') || /^\/api\/sessions\/[^/]+\/editor\//.test(p);
+  // The API refuses sandboxed pages (`Origin: null`, the preview) and other sites' writes
+  app.use('/api/*', apiOriginGuard(config.publicUrl));
   app.use('/api/*', (c, next) => (isUploadPath(c.req.path) ? uploadBodyLimit(c, next) : apiBodyLimit(c, next)));
   app.use('/internal/session/*', apiBodyLimit);
   app.use('/internal/workspaces/*', apiBodyLimit);

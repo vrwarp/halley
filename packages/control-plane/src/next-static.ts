@@ -225,7 +225,7 @@ function cacheControlFor(rel: string): string {
   return 'no-cache';
 }
 
-const isPreviewReferer = (c: Context) => /\/(?:p|__halley_p)\/[^/?#]+/.test(c.req.header('referer') || '');
+const isPreviewReferer = (c: Context) => /\/p\/[^/?#]+/.test(c.req.header('referer') || '');
 
 /** Registers `/next/` and the landing redirects. Must be registered before the root static files. */
 export function register(app: App, ctx: ControlPlaneContext) {

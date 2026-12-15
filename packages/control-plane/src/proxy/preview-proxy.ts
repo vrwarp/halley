@@ -4,7 +4,13 @@ import { pipeline, Readable, type Transform } from 'node:stream';
 import zlib from 'node:zlib';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { Context, MiddlewareHandler } from 'hono';
-import { PREVIEW_EDITOR_ACTIONS, parsePreviewSegment, previewBasePath, type UserDto } from '@halley/shared';
+import {
+  PREVIEW_EDITOR_ACTIONS,
+  PREVIEW_SANDBOX_FLAGS,
+  parsePreviewSegment,
+  previewBasePath,
+  type UserDto,
+} from '@halley/shared';
 import { safeEqualToken } from '@halley/shared/auth';
 import type { AuthService } from '../auth/google.js';
 import {
@@ -16,10 +22,12 @@ import {
 } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore, log } from '../log.js';
+import { isAppOrigin } from '../origin-guard.js';
 import {
   createRewriteStream,
   rewriteKindFor,
   rewriteLocationHeader,
+  rewriteRootRelativeUrl,
   type PreviewRebase,
 } from './preview-rewrite.js';
 
@@ -87,28 +95,29 @@ function previewExpiredResponse(): Response {
   });
 }
 
+/** The sandbox every response the preview can receive carries (the frame's own, as a header). */
+export const PREVIEW_SANDBOX_CSP = `sandbox ${PREVIEW_SANDBOX_FLAGS}`;
+
 /**
  * Headers on every preview response: anyone may read it cross-origin, never with credentials
- * (nothing under /p/ is secret beyond the key in its address), and the address, key included, is
- * never sent to other sites as a Referer.
+ * (nothing under /p/ is secret beyond the key in its address); the address, key included, is never
+ * sent to other sites as a Referer; and the page is sandboxed wherever it is opened (in the app's
+ * frame or in its own tab), so its scripts never run with the app's origin.
  */
 const PREVIEW_RESPONSE_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Referrer-Policy': 'same-origin',
+  'Content-Security-Policy': PREVIEW_SANDBOX_CSP,
 };
 
-function withPreviewHeaders(res: Response): Response {
-  let out = res;
-  try {
-    for (const [k, v] of Object.entries(PREVIEW_RESPONSE_HEADERS)) out.headers.set(k, v);
-  } catch (err) {
-    // Immutable headers (a Response passed through from fetch): copy instead
-    ignore(err, 'preview proxy: response headers immutable; cloning response', {}, 'debug');
-    out = new Response(res.body, res);
-    for (const [k, v] of Object.entries(PREVIEW_RESPONSE_HEADERS)) out.headers.set(k, v);
-  }
-  out.headers.delete('Access-Control-Allow-Credentials');
-  return out;
+export function withPreviewHeaders(res: Response): Response {
+  // Always a new Response with its own headers: setting headers on the one passed in is lost when
+  // the server adapter rebuilds a string-bodied response from its original init (the expired page,
+  // the starting page, JSON errors), and a Response passed through from fetch is immutable.
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(PREVIEW_RESPONSE_HEADERS)) headers.set(k, v);
+  headers.delete('Access-Control-Allow-Credentials');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
 /**
@@ -313,19 +322,23 @@ ${PREVIEW_PAGE_MESSAGING_JS}
 const ASTRO_TOOLBAR_STUB_JS = 'export default {};\nexport const loadDevToolbarApps = async () => [];\n';
 
 /**
- * Unified root-scoped Service Worker served at `/halley-preview-sw.js` with `Service-Worker-Allowed: /`.
+ * Halley's root-scoped Service Worker, served at `/halley-preview-sw.js` with
+ * `Service-Worker-Allowed: /` (the address keeps its old name so installed workers update in place).
  *
- * 1. Preview tab isolation: eliminates the global `Path=/` `halley_preview_session` cookie so
- *    multiple open session tabs never cross-contaminate escaped root-relative requests
- *    (`/@vite/*`, `/src/*`, `/images/*`, CSS `url()`). Each preview iframe browsing context has
- *    a unique `clientId` whose URL starts with `/p/<sessionId>/`.
- * 2. PWA app shell & offline fallback: precaches icons/manifest/`/offline.html`, caches Halley's
- *    own hashed `/assets/*` bundles, serves `/offline.html` on offline top-level navigations, and
- *    supports non-disruptive `SKIP_WAITING` updates when a new deployment rolls out.
+ * It is the PWA app shell only: it precaches icons, the manifest and `/offline.html`, caches
+ * Halley's own hashed `/assets/*` bundles, serves the offline page on offline top-level
+ * navigations of the app, and supports non-disruptive `SKIP_WAITING` updates.
+ *
+ * It must never control or route preview pages again. It runs with the app's origin, so anything
+ * it fetches on a preview page's behalf is sent as the app, with the person's cookie: that would
+ * undo the preview's sandbox and let a site's scripts act as the person viewing it. Preview
+ * requests (`/p/…`) and everything outside the app shell go to the network untouched.
  */
 export const HALLEY_PREVIEW_SW_JS = `
+// Generation 2: the app shell only (generation 1 also routed preview requests; that is gone)
+const SW_GENERATION = 2;
 const SW_VERSION = '__HALLEY_SW_VERSION__';
-const CACHE_NAME = 'halley-shell-' + SW_VERSION;
+const CACHE_NAME = 'halley-shell-' + SW_GENERATION + '-' + SW_VERSION;
 const OFFLINE_URL = '/offline.html';
 // The improved UI lives under /next/ with its own bundle; this one worker serves both addresses
 const NEXT_PREFIX = '/next/';
@@ -339,8 +352,6 @@ const PRECACHE_URLS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
 ];
-
-const clientSessions = new Map();
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -359,8 +370,8 @@ self.addEventListener('install', (event) => {
         console.warn('[halley-sw] precaching app-shell assets failed', err);
       })
       .then(() => {
-        // Activate immediately on first install so preview isolation works right away;
-        // on upgrades when an active worker already controls clients, wait for SKIP_WAITING.
+        // Activate immediately on first install; on upgrades when an active worker already
+        // controls clients, wait for SKIP_WAITING (the app's update prompt).
         if (!self.registration.active) {
           return self.skipWaiting();
         }
@@ -389,30 +400,27 @@ self.addEventListener('message', (event) => {
   }
 });
 
-function extractSessionFromUrl(rawUrl) {
-  try {
-    const u = new URL(rawUrl);
-    const m = u.pathname.match(/^\\/p\\/([^/]+)(?:\\/|$)/);
-    if (m) return m[1];
-    const mRewrite = u.pathname.match(/^\\/__halley_p\\/([^/]+)(?:\\/|$)/);
-    return mRewrite ? decodeURIComponent(mRewrite[1]) : null;
-  } catch (err) {
-    if (!(err instanceof TypeError)) throw err; // only an unparseable URL is expected here
-    console.debug('[halley-sw] ignoring unparseable client URL', rawUrl, err);
-    return null;
-  }
-}
-
-function isReservedTopLevelPath(pathname) {
+/** Addresses that are never the app shell: the preview, the API, and the server's own routes. */
+function isOutsideAppShell(pathname) {
   return (
     pathname === '/halley-preview-sw.js' ||
     pathname.startsWith('/p/') ||
-    pathname.startsWith('/__halley_p/') ||
+    pathname === '/p' ||
     pathname.startsWith('/api/') ||
     pathname.startsWith('/internal/') ||
     pathname.startsWith('/ws/') ||
     pathname.startsWith('/__editor/')
   );
+}
+
+/** A request a preview page made (a sandboxed one sends no Referer; its requests are under /p/). */
+function isFromPreview(req) {
+  try {
+    return Boolean(req.referrer) && new URL(req.referrer).pathname.startsWith('/p/');
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err; // only an unparseable referrer is expected here
+    return true;
+  }
 }
 
 function isPwaIconOrManifest(rawPathname) {
@@ -432,17 +440,10 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Never answer for a preview page: the network serves it with its own (opaque) origin
+  if (isOutsideAppShell(url.pathname) || isFromPreview(req)) return;
 
   if (req.mode === 'navigate') {
-    const navSid = extractSessionFromUrl(req.url);
-    if (navSid) {
-      if (event.resultingClientId) {
-        clientSessions.set(event.resultingClientId, navSid);
-      }
-      return;
-    }
-    if (isReservedTopLevelPath(url.pathname)) return;
-
     event.respondWith(
       fetch(req).catch(async () => {
         const nextCached = url.pathname.startsWith(NEXT_PREFIX) ? await caches.match(NEXT_OFFLINE_URL) : null;
@@ -459,38 +460,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (isReservedTopLevelPath(url.pathname)) return;
-  if (!event.clientId && !req.referrer) return;
+  if (req.method !== 'GET') return;
 
-  event.respondWith(
-    (async () => {
-      let sid = event.clientId ? clientSessions.get(event.clientId) || null : null;
-      if (!sid && event.clientId) {
-        const client = await self.clients.get(event.clientId);
-        if (client && client.url) {
-          sid = extractSessionFromUrl(client.url);
-          if (sid) clientSessions.set(event.clientId, sid);
-        }
-      }
-      if (!sid && req.referrer) {
-        sid = extractSessionFromUrl(req.referrer);
-        if (sid && event.clientId) clientSessions.set(event.clientId, sid);
-      }
-      if (sid) {
-        const rewrittenUrl = new URL(
-          '/__halley_p/' + encodeURIComponent(sid) + url.pathname + url.search,
-          self.location.origin,
-        );
-        return fetch(rewrittenUrl.toString(), {
-          method: req.method,
-          headers: req.headers,
-          credentials: 'same-origin',
-          redirect: req.redirect,
-        });
-      }
-
-      // Non-preview (Halley shell) GET requests: cache hashed bundles & icons
-      if (req.method === 'GET' && (url.pathname.startsWith('/assets/') || url.pathname.startsWith(NEXT_PREFIX + 'assets/'))) {
+  // Halley's own hashed bundles: cache first
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith(NEXT_PREFIX + 'assets/')) {
+    event.respondWith(
+      (async () => {
         const cache = await caches.open(CACHE_NAME);
         const cached = await cache.match(req);
         if (cached) return cached;
@@ -499,9 +474,14 @@ self.addEventListener('fetch', (event) => {
           cache.put(req, response.clone());
         }
         return response;
-      }
+      })(),
+    );
+    return;
+  }
 
-      if (req.method === 'GET' && isPwaIconOrManifest(url.pathname)) {
+  if (isPwaIconOrManifest(url.pathname)) {
+    event.respondWith(
+      (async () => {
         const cache = await caches.open(CACHE_NAME);
         const cached = await cache.match(req);
         const networkPromise = fetch(req)
@@ -513,11 +493,10 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => cached);
         return cached || (await networkPromise) || Response.error();
-      }
-
-      return fetch(req);
-    })(),
-  );
+      })(),
+    );
+  }
+  // Anything else goes to the network untouched
 });
 `.trimStart();
 
@@ -603,23 +582,33 @@ function isEditorRunnerEndpoint(pathname: string): string | null {
 export function isAllowedWsOrigin(req: http.IncomingMessage, publicUrl?: string): boolean {
   const origin = req.headers.origin;
   if (!origin) return true; // Non-browser WS clients or same-origin without Origin
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const reqHost = (req.headers['x-forwarded-host']?.toString().split(',')[0]?.trim() ||
-      req.headers.host ||
-      '').toLowerCase();
-    if (reqHost && originHost === reqHost) return true;
-    if (publicUrl) {
-      const pubHost = new URL(publicUrl).host.toLowerCase();
-      if (pubHost && originHost === pubHost) return true;
-    }
-    return false;
-  } catch (err) {
-    // new URL() throws TypeError for a malformed Origin header (or PUBLIC_URL): reject the upgrade.
-    if (!(err instanceof TypeError)) throw err;
-    ignore(err, 'preview ws: rejecting upgrade with unparseable origin', { origin }, 'debug');
-    return false;
-  }
+  return isAppOrigin(
+    origin,
+    { host: req.headers.host, forwardedHost: req.headers['x-forwarded-host']?.toString() },
+    publicUrl,
+  );
+}
+
+/**
+ * Marks a request handler that reaches the preview proxy. Every route registered with one is a way
+ * into the preview, and J28's table (`tests/preview-ways-in.ts`) must have a row for it: a unit test
+ * walks the app's routes and fails on a marked route without a row.
+ */
+export const PREVIEW_PROXY_ENTRY = Symbol.for('halley.previewProxyEntry');
+
+export function markPreviewProxyEntry<T extends (...args: never[]) => unknown>(handler: T, label: string): T {
+  (handler as unknown as Record<symbol, string>)[PREVIEW_PROXY_ENTRY] = label;
+  return handler;
+}
+
+/**
+ * A request for a page: what the browser would show at the address it asked for (a top-level page
+ * or a frame). `Accept: text/html` stands in for browsers that send no `Sec-Fetch-Dest`.
+ */
+export function isDocumentRequest(c: Context): boolean {
+  const dest = (c.req.header('sec-fetch-dest') || '').toLowerCase();
+  if (dest) return dest === 'document' || dest === 'iframe' || dest === 'frame';
+  return (c.req.header('accept') || '').includes('text/html');
 }
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
@@ -704,13 +693,13 @@ export function createPreviewProxy(
   const coldBootResponseWaitMs = opts.coldBootResponseWaitMs ?? COLD_BOOT_RESPONSE_WAIT_MS;
   /**
    * The draft a preview request is for. Reads (`/p/<id>~<key>/…` and the `Referer` routing)
-   * authenticate by the key in the address alone and never look at the session cookie; the
-   * app's editor writes (`/api/sessions/:id/editor/*`) and the Service Worker's rewrite use the cookie.
+   * authenticate by the key in the address alone and never look at the session cookie; only the
+   * app's editor writes (`/api/sessions/:id/editor/*`) use the cookie.
    */
   const resolvePreviewSession = (
     c: Context,
     target: string,
-    opts?: { editorWrite?: string; withCookie?: boolean },
+    opts?: { editorWrite?: string },
   ): { session: SessionRecord; user: UserDto | null } | Response => {
     if (opts?.editorWrite) {
       const user = auth.getUserFromContext(c);
@@ -725,19 +714,13 @@ export function createPreviewProxy(
     const parsed = parsePreviewSegment(target);
     const session = parsed ? db.getSession(parsed.draftId) : null;
     if (!parsed || !session || !safeEqualToken(parsed.key, session.preview_key)) return previewExpiredResponse();
-    if (opts?.withCookie) {
-      const user = auth.getUserFromContext(c);
-      if (!user) return c.text('Unauthorized', 401);
-      if (!canViewSession(session, user)) return c.text('Session not found', 404);
-      return { session, user };
-    }
     return { session, user: null };
   };
 
   const proxyHttpRequest = async (
     c: Context,
     target: string,
-    opts?: { escapedRootSubPath?: string; editorWrite?: string; withCookie?: boolean },
+    opts?: { escapedRootSubPath?: string; editorWrite?: string },
   ) => {
     const resolved = resolvePreviewSession(c, target, opts);
     if (resolved instanceof Response) return resolved;
@@ -945,33 +928,41 @@ export function createPreviewProxy(
     }
   };
 
-  /** A root-relative request routed by its `Referer` (`<draft>~<key>` from the preview's address). */
+  /**
+   * A root-relative request routed by its `Referer` (`<draft>~<key>` from the preview's address):
+   * a stylesheet's `url()` the rewrite missed, for instance. A page asked for this way is never
+   * served at the app's own address: it is sent (302) to the same page under the preview's keyed
+   * address, where it is sandboxed like every preview page.
+   */
   const handleHttpForSession = async (c: Context, previewSegment: string) => {
-    const escapedRootSubPath = c.req.path.startsWith('/p/') ? undefined : c.req.path;
-    return withPreviewHeaders(await proxyHttpRequest(c, previewSegment, { escapedRootSubPath }));
-  };
-
-  const handleServiceWorkerRewrite = async (c: Context) => {
-    const previewSegment = c.req.param('sessionId') || '';
-    const prefix = `/__halley_p/${encodeURIComponent(previewSegment)}`;
-    const rawPath = new URL(c.req.url).pathname;
-    const subPath = rawPath.startsWith(prefix) ? rawPath.slice(prefix.length) || '/' : '/';
-    return proxyHttpRequest(c, previewSegment, { escapedRootSubPath: subPath, withCookie: true });
+    if (isDocumentRequest(c)) {
+      const resolved = resolvePreviewSession(c, previewSegment);
+      if (resolved instanceof Response) return withPreviewHeaders(resolved);
+      const url = new URL(c.req.url);
+      const keyedAddress = rewriteRootRelativeUrl(url.pathname, {
+        keyed: sessionPreviewBase(resolved.session),
+        site: resolved.session.astro_base || '/',
+      });
+      return withPreviewHeaders(
+        new Response(null, { status: 302, headers: { Location: `${keyedAddress}${url.search}`, 'Cache-Control': 'no-store' } }),
+      );
+    }
+    return withPreviewHeaders(await proxyHttpRequest(c, previewSegment, { escapedRootSubPath: c.req.path }));
   };
 
   /** `/p/<draft>~<key>/…`: authenticated by the key in the address alone. */
-  const handleHttp = async (c: Context) => {
+  const handleHttp = markPreviewProxyEntry(async (c: Context) => {
     return proxyHttpRequest(c, c.req.param('sessionId') || '');
-  };
+  }, 'preview page or asset (/p/<draft>~<key>/…)');
 
   /** `POST /api/sessions/:id/editor/:action`: an inline-edit write the app makes for the preview. */
-  const handleEditorWrite = async (c: Context) => {
+  const handleEditorWrite = markPreviewProxyEntry(async (c: Context) => {
     const action = c.req.param('action') || '';
     if (!(PREVIEW_EDITOR_ACTIONS as readonly string[]).includes(action)) {
       return c.json({ error: 'Not found' }, 404);
     }
     return proxyHttpRequest(c, c.req.param('id') || '', { editorWrite: `/__editor/${action}` });
-  };
+  }, "the app's inline-edit writes");
 
-  return { handleHttp, handleHttpForSession, handleServiceWorkerRewrite, handleEditorWrite };
+  return { handleHttp, handleHttpForSession, handleEditorWrite };
 }

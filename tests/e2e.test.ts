@@ -396,7 +396,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('isolates two concurrent preview tabs via Service Worker, completes durable background publish, and syncs second session from advanced main', async ({ expect }) => {
+  it('isolates two concurrent preview tabs (each by its own keyed address), completes durable background publish, and syncs second session from advanced main', async ({ expect }) => {
     const stack = await startStack('two-tabs');
     const { baseUrl } = stack;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -582,12 +582,11 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       });
 
       // Click toolbar "Get latest" while concurrently reloading the preview iframe so any 503/restart window is exercised
-      await page.evaluate(() => {
-        const f = document.querySelector('iframe');
-        if (f && f.contentWindow) {
-          setTimeout(() => f.contentWindow?.location.reload(), 80);
-        }
-      });
+      // (from the browser side: the sandboxed frame is another origin, so the app page cannot reload it)
+      const reloadingFrame = await (await page.waitForSelector('iframe')).contentFrame();
+      setTimeout(() => {
+        void reloadingFrame?.evaluate(() => location.reload()).catch((err: unknown) => console.debug('[e2e] preview reload raced a navigation', err));
+      }, 80);
       await page.click('button[title="Bring in the latest live website updates"]');
 
       await wokeFrame.locator('small:has-text("Spring Baptism Sunday")').waitFor({ timeout: 60_000 });

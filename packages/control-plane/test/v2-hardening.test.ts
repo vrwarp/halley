@@ -422,10 +422,8 @@ describe('v2 control-plane hardening invariants', () => {
       expect(await navA.text()).toContain('session=ALPHA');
       expect(await navB.text()).toContain('session=BETA');
 
-      // 3. Concurrent Service-Worker `/__halley_p/:id/*` and Referer subresource fetches never bleed across tabs!
-      const [subSwA, subSwB, subRefA, subRefB] = await Promise.all([
-        cp.app.request(`/__halley_p/${pA}/images/hero.webp`, { headers: { Cookie: cookie } }),
-        cp.app.request(`/__halley_p/${pB}/images/hero.webp`, { headers: { Cookie: cookie } }),
+      // 3. Concurrent Referer subresource fetches never bleed across tabs, and carry the sandbox
+      const [subRefA, subRefB] = await Promise.all([
         cp.app.request('/site/_astro/app.css', {
           headers: { Referer: `http://localhost:3000/p/${pA}/site/` },
         }),
@@ -433,10 +431,27 @@ describe('v2 control-plane hardening invariants', () => {
           headers: { Referer: `http://localhost:3000/p/${pB}/site/` },
         }),
       ]);
-      expect(await subSwA.text()).toContain(`session=ALPHA;url=/p/${pA}/site/images/hero.webp`);
-      expect(await subSwB.text()).toContain(`session=BETA;url=/p/${pB}/site/images/hero.webp`);
       expect(await subRefA.text()).toContain(`session=ALPHA;url=/p/${pA}/site/_astro/app.css`);
       expect(await subRefB.text()).toContain(`session=BETA;url=/p/${pB}/site/_astro/app.css`);
+      expect(subRefA.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-forms allow-popups allow-modals');
+      expect(navA.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-forms allow-popups allow-modals');
+
+      // The Service Worker's old cookie route is gone: nothing of the draft at the app's address
+      for (const gone of [`/__halley_p/${pA}/images/hero.webp`, `/__halley_p/${pA}/site/`]) {
+        const res = await cp.app.request(gone, { headers: { Cookie: cookie } });
+        expect(await res.text(), gone).not.toContain('session=ALPHA');
+      }
+
+      // A page asked for through the Referer routing is sent to its keyed address, not served here
+      for (const headers of [{ 'Sec-Fetch-Dest': 'document' }, { 'Sec-Fetch-Dest': 'iframe' }, { Accept: 'text/html' }]) {
+        const doc = await cp.app.request('/site/about?x=1', {
+          headers: { ...headers, Cookie: cookie, Referer: `http://localhost:3000/p/${pA}/site/` },
+        });
+        expect(doc.status).toBe(302);
+        expect(doc.headers.get('location')).toBe(`/p/${pA}/site/about?x=1`);
+        expect(doc.headers.get('content-security-policy')).toContain('sandbox');
+        expect(await doc.text()).not.toContain('session=ALPHA');
+      }
 
       // The Referer routing checks the key too: a wrong key gets the expired page, a keyless
       // (old) address is not routed to any draft

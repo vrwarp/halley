@@ -40,3 +40,11 @@ export const PREVIEW_KEY_IN_TEXT_RE = /(\/p\/[^/~\s"'?#<>]+)~[A-Za-z0-9_-]{22}/g
 export function redactPreviewKeys(text: string): string {
   return text.replace(PREVIEW_KEY_IN_TEXT_RE, '$1~[redacted]');
 }
+
+/**
+ * What the preview may do: the `sandbox` attribute of the app's preview frame and, as
+ * `Content-Security-Policy: sandbox …`, of every response the preview can receive. Without
+ * `allow-same-origin`, the preview's origin is opaque: its scripts cannot read the app's storage or
+ * cookies, and the app's API refuses what they send (`Origin: null`).
+ */
+export const PREVIEW_SANDBOX_FLAGS = 'allow-scripts allow-forms allow-popups allow-modals';

@@ -149,6 +149,23 @@ describe('usePreviewBridge: messages only', () => {
     expect(m.api().currentRoute).toBe('/about');
   });
 
+  it('says when the page has embeds, and forgets it on the next page', () => {
+    const m = mount();
+    fromWindow(m.win, { type: 'halley:ready', route: '/' });
+    expect(m.api().previewHasEmbeds).toBe(false);
+    fromWindow(m.win, { type: 'halley:embeds', present: true }, 'null');
+    expect(m.api().previewHasEmbeds).toBe(true);
+    // Only the frame may say so
+    fromWindow(m.win, { type: 'halley:ready', route: '/about' });
+    fromWindow({ postMessage: vi.fn() }, { type: 'halley:embeds', present: true });
+    expect(m.api().previewHasEmbeds).toBe(false);
+    fromWindow(m.win, { type: 'halley:embeds', present: true });
+    act(() => {
+      m.api().navigatePreview('/events');
+    });
+    expect(m.api().previewHasEmbeds).toBe(false);
+  });
+
   it('makes the preview’s writes itself, for the draft it has open, and answers with the request id', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')

@@ -430,9 +430,8 @@ describe('the Service Worker covers both bundles', () => {
     expect(HALLEY_PREVIEW_SW_JS).toContain("url.pathname.startsWith(NEXT_PREFIX + 'assets/')");
     expect(HALLEY_PREVIEW_SW_JS).toContain("const NEXT_OFFLINE_URL = '/next/offline.html';");
     expect(HALLEY_PREVIEW_SW_JS).toContain('caches.match(NEXT_OFFLINE_URL)');
-    // /next/ is not a reserved top-level path: a preview page under /next/ must still be rewritten
-    const reserved = /function isReservedTopLevelPath\(pathname\) \{[\s\S]*?\n\}/.exec(HALLEY_PREVIEW_SW_JS)![0];
-    expect(reserved).not.toContain('/next');
+    // The worker never routes preview pages (a site with /next/ pages included)
+    expect(HALLEY_PREVIEW_SW_JS).not.toMatch(/__halley_p|clientSessions|isReservedTopLevelPath/);
     // The worker is valid JavaScript
     expect(() => new Function(renderHalleyServiceWorker('a', 'b'))).not.toThrow();
   });

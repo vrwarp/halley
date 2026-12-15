@@ -26,7 +26,7 @@ export function sanitizeReturnTo(raw: string | null | undefined): string {
     return '/';
   }
   if (parsed.origin !== 'http://halley.invalid') return '/';
-  if (/^\/(api|internal|p|__halley_p)(\/|$)/.test(parsed.pathname)) return '/';
+  if (/^\/(api|internal|p)(\/|$)/.test(parsed.pathname)) return '/';
   parsed.searchParams.delete('authError');
   parsed.searchParams.delete('email');
   // Keep `page=/about` readable (URLSearchParams re-encodes slashes on any change).

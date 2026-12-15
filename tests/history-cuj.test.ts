@@ -170,16 +170,13 @@ async function where(page: Page): Promise<string> {
 
 async function readWhere(page: Page): Promise<string> {
   if (page.url().startsWith(LAUNCHER)) return 'outside';
-  return page.evaluate(() => {
+  // The preview frame is sandboxed (another origin to the app), so its address is read from the
+  // browser, never from the app page
+  const child = page.frames().find((f) => f.parentFrame() === page.mainFrame());
+  const framePath = child ? new URL(child.url()).pathname.replace(/^\/p\/[^/]+/, '') || '/' : null;
+  return page.evaluate((framePathArg) => {
     const frame = document.querySelector('iframe');
-    let preview = '';
-    if (frame) {
-      try {
-        preview = ` preview=${frame.contentWindow!.location.pathname.replace(/^\/p\/[^/]+/, '') || '/'}`;
-      } catch {
-        preview = ' preview=?';
-      }
-    }
+    const preview = frame && framePathArg !== null ? ` preview=${framePathArg}` : '';
     const text = document.body.innerText;
     const screen = frame
       ? `editor:${new URLSearchParams(location.search).get('session')}`
@@ -194,7 +191,7 @@ async function readWhere(page: Page): Promise<string> {
       .map((d) => d.getAttribute('aria-label') || '')
       .filter(Boolean);
     return `${screen}${preview}${dialogs.length ? ` [${dialogs.join('|')}]` : ''}`;
-  });
+  }, framePath);
 }
 
 const back = async (page: Page) => {

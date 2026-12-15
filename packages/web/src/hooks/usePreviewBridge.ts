@@ -111,6 +111,8 @@ export function usePreviewBridge({
   const currentRouteRef = useRef(currentRoute);
   currentRouteRef.current = currentRoute;
   const [previewSelectionActive, setPreviewSelectionActive] = useState(false);
+  /** The page in the frame shows another site inside it (a video, a map): it may be blank there. */
+  const [previewHasEmbeds, setPreviewHasEmbeds] = useState(false);
   const lastPreviewReloadAtRef = useRef(0);
   const lastNavigationAtRef = useRef(0);
   const pendingRouteRef = useRef<string | null>(null);
@@ -288,6 +290,7 @@ export function usePreviewBridge({
     frameRouteRef.current = clean;
     frameExternalRef.current = false;
     frameStateRef.current = 'loading';
+    setPreviewHasEmbeds(false);
     if (iframeRef.current) {
       replaceFrameLocation(iframeRef.current, previewPath(session, clean));
     }
@@ -402,6 +405,7 @@ export function usePreviewBridge({
         noteReport();
         frameStateRef.current = data.state === 'crashed' ? 'crashed' : 'starting';
         frameExternalRef.current = false;
+        setPreviewHasEmbeds(false);
         return;
       }
       if (data.type === 'halley:ready') {
@@ -419,6 +423,8 @@ export function usePreviewBridge({
         }
         setCurrentRoute(data.route);
         setPreviewSelectionActive(false);
+        // A new page: it says again whether it has embeds
+        setPreviewHasEmbeds(false);
         if (session) {
           postToPreview({
             type: 'halley:set-mode',
@@ -486,6 +492,8 @@ export function usePreviewBridge({
         onElementContextStable(data.context, from);
       } else if (data.type === 'halley:patch-saved') {
         onPatchSavedStable();
+      } else if (data.type === 'halley:embeds') {
+        setPreviewHasEmbeds(data.present === true);
       }
     };
     window.addEventListener('message', onMsg);
@@ -498,6 +506,7 @@ export function usePreviewBridge({
     currentRouteRef,
     lastNavigationAtRef,
     previewSelectionActive,
+    previewHasEmbeds,
     postToPreview,
     reloadPreview,
     handlePreviewLoad,

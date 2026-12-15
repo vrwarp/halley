@@ -199,6 +199,10 @@ import { url } from '../../lib/url';
   await fs.symlink(astroNodeModules, path.join(repoDir, 'node_modules'));
 
   await fs.writeFile(path.join(repoDir, '.gitignore'), 'node_modules/\ndist/\n.astro/\n');
+  for (const [rel, contents] of Object.entries(opts.extraFiles ?? {})) {
+    await fs.mkdir(path.dirname(path.join(repoDir, rel)), { recursive: true });
+    await fs.writeFile(path.join(repoDir, rel), contents);
+  }
 
   await execFileAsync('git', ['init', '-b', 'main'], { cwd: repoDir });
   await execFileAsync('git', ['config', 'user.name', 'Fixture Bot'], { cwd: repoDir });
@@ -315,6 +319,8 @@ export function sendAnthropicJson(res: http.ServerResponse, blocks: FakeAnthropi
 export interface FixtureOptions {
   /** `npm run check` script of the fixture (e.g. a slow one, to keep site checks running for a while). */
   checkScript?: string;
+  /** More files of the site, by path in the repository (written before the first commit). */
+  extraFiles?: Record<string, string>;
 }
 
 export type FakeAnthropicBlock =

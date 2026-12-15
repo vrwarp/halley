@@ -8,8 +8,8 @@ export interface PwaUpdateState {
 }
 
 /**
- * Registers the unified root-scoped Service Worker (`/halley-preview-sw.js`)
- * which provides both preview-tab isolation and PWA app-shell caching/offline fallback.
+ * Registers the root-scoped Service Worker (`/halley-preview-sw.js`), the PWA app shell: caching
+ * and the offline page. It never touches the preview.
  * Surfaces a non-disruptive update toast whenever a newer deployment is waiting.
  */
 export function usePwaUpdate(): PwaUpdateState {
@@ -43,7 +43,7 @@ export function usePwaUpdate(): PwaUpdateState {
     const register = async () => {
       try {
         // Always the root of the origin, also for the improved bundle under /next/: one worker
-        // isolates previews and caches both bundles (its version covers both)
+        // caches both bundles (its version covers both)
         const reg = await navigator.serviceWorker.register('/halley-preview-sw.js', { scope: '/' });
         if (cancelled) return;
         registrationRef = reg;
@@ -62,8 +62,8 @@ export function usePwaUpdate(): PwaUpdateState {
           });
         });
       } catch (err) {
-        // Non-HTTPS LAN environments fall back cleanly to Referer-scoped routing
-        console.info('[halley] service worker not registered; using Referer-scoped routing', err);
+        // Non-HTTPS LAN environments: no offline page or app-shell cache, nothing else changes
+        console.info('[halley] service worker not registered; no offline page', err);
       }
     };
 

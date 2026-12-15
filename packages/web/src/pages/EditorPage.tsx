@@ -40,7 +40,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { elementKey, previewBasePath } from '@halley/shared';
+import { elementKey, PREVIEW_SANDBOX_FLAGS, previewBasePath } from '@halley/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
@@ -420,6 +420,7 @@ export function EditorPage({
     currentRouteRef,
     lastNavigationAtRef,
     previewSelectionActive,
+    previewHasEmbeds,
     postToPreview,
     reloadPreview,
     handlePreviewLoad,
@@ -3253,6 +3254,11 @@ export function EditorPage({
             />
           </div>
 
+          {previewHasEmbeds && (
+            <p className="truncate px-4 pt-1.5 text-[11px] text-stone-500" role="note">
+              Embedded videos and maps may stay blank in the preview. They work on the published site.
+            </p>
+          )}
           <div className="flex flex-1 items-center justify-center overflow-auto p-0 sm:p-4">
             <div
               ref={previewFrameRef}
@@ -3277,6 +3283,8 @@ export function EditorPage({
                   src={previewSrc}
                   onLoad={handlePreviewLoad}
                   title="Live Astro Preview"
+                  // Never allow-same-origin: the site's scripts must not run as the app (see help: preview limits)
+                  sandbox={PREVIEW_SANDBOX_FLAGS}
                   className="h-full w-full border-0"
                 />
               )}

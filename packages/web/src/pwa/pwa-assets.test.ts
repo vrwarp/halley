@@ -59,9 +59,10 @@ describe('PWA manifest, icons, and unified service worker', () => {
     expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes" />');
   });
 
-  it('unifies preview isolation and PWA offline/update behavior in HALLEY_PREVIEW_SW_JS', () => {
+  it('keeps the PWA offline/update behavior in HALLEY_PREVIEW_SW_JS, and leaves the preview alone', () => {
     const swSource = fs.readFileSync(previewProxyPath, 'utf8');
-    for (const prefix of ['/api/', '/p/', '/__halley_p/', '/ws/', '/internal/', '/__editor/']) {
+    expect(swSource).not.toContain('/__halley_p/');
+    for (const prefix of ['/api/', '/p/', '/ws/', '/internal/', '/__editor/']) {
       expect(swSource).toContain(`'${prefix}'`);
     }
     expect(swSource).toContain('SKIP_WAITING');

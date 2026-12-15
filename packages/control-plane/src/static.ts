@@ -1,32 +1,31 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
+import type { MiddlewareHandler } from 'hono';
 import { ignore } from './log.js';
-import { createPreviewProxy, previewHeadersMiddleware } from './proxy/preview-proxy.js';
+import { createPreviewProxy, markPreviewProxyEntry, previewHeadersMiddleware } from './proxy/preview-proxy.js';
 import { type App, type ControlPlaneContext } from './control-plane-context.js';
 
 /** Registers the preview proxy, the cookie-free preview fallback and the built web UI (registered last). */
 export function register(app: App, ctx: ControlPlaneContext) {
   const { config, db, auth, driver } = ctx;
-  // Preview Proxy (/p/<draft>~<key>/* + Service Worker /__halley_p/<draft>~<key>/* + Referer fallback).
-  // Everything under /p/ authenticates by the key in its address alone, answers CORS preflight and
-  // carries Access-Control-Allow-Origin: * and Referrer-Policy: same-origin.
+  // Preview Proxy (/p/<draft>~<key>/* + the Referer fallback below). Everything under /p/
+  // authenticates by the key in its address alone, answers CORS preflight and carries
+  // Access-Control-Allow-Origin: *, Referrer-Policy: same-origin and the sandbox
+  // (Content-Security-Policy: sandbox …). Every way in is a row of J28's table (tests/preview-ways-in.ts).
   const previewProxy = createPreviewProxy(auth, db, driver);
   app.use('/p/*', previewHeadersMiddleware);
   app.use('/p', previewHeadersMiddleware);
   app.all('/p/:sessionId/*', previewProxy.handleHttp);
   app.all('/p/:sessionId', previewProxy.handleHttp);
-  app.all('/__halley_p/:sessionId/*', previewProxy.handleServiceWorkerRewrite);
-  app.all('/__halley_p/:sessionId', previewProxy.handleServiceWorkerRewrite);
   // The preview's inline-edit writes, made by the app with the session cookie (never by the preview)
   app.post('/api/sessions/:id/editor/:action', auth.requireAuth, previewProxy.handleEditorWrite);
 
-  app.all('*', async (c, next) => {
+  const refererRouting: MiddlewareHandler = async (c, next) => {
     const p = c.req.path;
     if (
       p.startsWith('/api/') ||
       p.startsWith('/p/') ||
-      p.startsWith('/__halley_p/') ||
       p.startsWith('/internal/') ||
       p === '/halley-preview-sw.js'
     ) {
@@ -35,9 +34,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
     // A root-relative request from a preview page that the proxy's rewrite of HTML and CSS missed
     // (a stylesheet's url() it could not see, an address built in JavaScript): its Referer carries
     // `<draft>~<key>`, and the key is checked like any /p/ request. A Referer without a key (an old
-    // keyless address) is not routed to any draft.
+    // keyless address) is not routed to any draft. A page asked for this way is redirected to its
+    // keyed address (never served here, at the app's own address); everything gets the sandbox.
     const ref = c.req.header('referer') || '';
-    const refMatch = ref.match(/\/(?:p|__halley_p)\/([^/?#]+)/);
+    const refMatch = ref.match(/\/p\/([^/?#]+)/);
     const previewSegment = refMatch?.[1] ?? '';
     if (previewSegment && /~|%7e/i.test(previewSegment)) {
       return previewProxy.handleHttpForSession(c, previewSegment);
@@ -55,7 +55,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.notFound();
     }
     return next();
-  });
+  };
+  app.all('*', markPreviewProxyEntry(refererRouting, 'root-relative request with a keyed preview Referer'));
 
   // Serve built React Web UI in production
   const webRoot = config.webDistDir;
@@ -82,7 +83,6 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (
       c.req.path.startsWith('/api/') ||
       c.req.path.startsWith('/p/') ||
-      c.req.path.startsWith('/__halley_p/') ||
       c.req.path.startsWith('/internal/')
     ) {
       return next();
