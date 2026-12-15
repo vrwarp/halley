@@ -74,7 +74,18 @@ export type PostMessageToPreview =
   /** Temporarily highlight an attached element (e.g. while hovering its chip). */
   | { type: 'halley:highlight'; key: string | null }
   /** Update the live progress text inside a newly created page placeholder. */
-  | { type: 'halley:page-progress'; route: string; status: PageRequestStatus; message?: string };
+  | { type: 'halley:page-progress'; route: string; status: PageRequestStatus; message?: string }
+  /** The answer to a `halley:request`, matched by `id`; `data` is the endpoint's JSON (or `{ error }`). */
+  | { type: 'halley:response'; id: string; ok: boolean; status: number; data: unknown };
+
+/**
+ * The writes the preview may ask the app to make. The app maps each to a fixed endpoint for the
+ * draft it has open (`POST /api/sessions/:id/editor/<action>`, or the session's restart route);
+ * nothing else in a message chooses where a request goes.
+ */
+export const PREVIEW_EDITOR_ACTIONS = ['patch', 'mutate', 'undo', 'redo', 'upload-image'] as const;
+export type PreviewEditorAction = (typeof PREVIEW_EDITOR_ACTIONS)[number];
+export type PreviewRequestAction = PreviewEditorAction | 'restart';
 
 // Preview Iframe -> Parent
 export type PostMessageFromPreview =
@@ -89,7 +100,21 @@ export type PostMessageFromPreview =
   /** Sent whenever an element selection opens or closes in the preview (used to hide mobile chat bubble). */
   | { type: 'halley:selection-changed'; active: boolean }
   /** Sent on pointerdown/touchstart inside the preview iframe so mobile floating chat card can dismiss cleanly. */
-  | { type: 'halley:preview-pointerdown' };
+  | { type: 'halley:preview-pointerdown' }
+  /**
+   * A write the preview wants made (see PREVIEW_EDITOR_ACTIONS). `body` is the JSON body for
+   * `patch`/`mutate`; `file`/`existingSrc` are the form fields for `upload-image`.
+   */
+  | {
+      type: 'halley:request';
+      id: string;
+      action: PreviewRequestAction;
+      body?: unknown;
+      file?: Blob;
+      existingSrc?: string;
+    }
+  /** Sent by the starting and crash pages, which have no editor bridge. */
+  | { type: 'halley:status'; state: 'starting' | 'crashed' };
 
 export const SessionStatusSchema = z.enum([
   'starting',

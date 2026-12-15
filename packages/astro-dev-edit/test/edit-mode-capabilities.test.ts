@@ -465,9 +465,15 @@ const item = { cover: '/images/dynamic.webp' };
     const bridge = buildClientBridgeScript('/thecrossing.website');
     expect(() => new Function(bridge)).not.toThrow();
     expect(bridge).not.toContain('execCommand');
-    expect(bridge).toContain('/__editor/mutate');
-    expect(bridge).toContain('/__editor/undo');
-    expect(bridge).toContain('/__editor/upload-image');
+    // Writes are asked of the embedding app by message; the preview never calls a write endpoint
+    expect(bridge).toContain("editorRequest('mutate'");
+    expect(bridge).toContain("editorRequest(isUndo ? 'undo' : 'redo')");
+    expect(bridge).toContain("editorRequest('upload-image'");
+    expect(bridge).toContain("editorRequest('patch'");
+    for (const write of ['patch', 'mutate', 'undo', 'redo', 'upload-image']) {
+      expect(bridge).not.toContain(`'/__editor/${write}'`);
+    }
+    expect(bridge).not.toContain('window.location.origin);');
 
     // Unified dark bar & progressive disclosure invariants
     expect(bridge).toContain('#18181B');

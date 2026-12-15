@@ -429,6 +429,7 @@ export function EditorPage({
     highlightOnNextReady,
   } = usePreviewBridge({
     session,
+    startRoute: previewStartPageRef.current,
     mode,
     persona,
     isMobile,

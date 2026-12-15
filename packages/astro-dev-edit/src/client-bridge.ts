@@ -2379,7 +2379,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     const from = isUndo ? clientUndoStack : clientRedoStack;
     const to = isUndo ? clientRedoStack : clientUndoStack;
     try {
-      const res = await fetch(BASE + (isUndo ? '/__editor/undo' : '/__editor/redo'), { method: 'POST' });
+      const res = await editorRequest(isUndo ? 'undo' : 'redo');
       const data = await res.json();
       if (!res.ok) {
         const message = data.error || (isUndo ? 'Nothing to undo' : 'Nothing to redo');
@@ -2401,7 +2401,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           file: data.relFile || '',
           loc: '',
           summary: (isUndo ? 'Undid ' : 'Redid ') + (data.summary || 'edit'),
-        }, window.location.origin);
+        }, '*');
       };
       const entry = from[from.length - 1];
       if (!entry || entry.id !== data.id) {
@@ -2440,6 +2440,40 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
   }
 
+  // ---------- Writes, made by the editor app ----------
+  // The preview never calls a write endpoint itself: it asks the app that embeds it, which saves to
+  // the draft it has open and answers with a halley:response carrying the same id. The answer looks
+  // enough like a fetch Response (ok, status, json()) for the callers below.
+  const pendingRequests = new Map();
+  let requestSeq = 0;
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || window.parent === window) return;
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object' || msg.type !== 'halley:response') return;
+    const pending = pendingRequests.get(msg.id);
+    if (!pending) return;
+    pendingRequests.delete(msg.id);
+    clearTimeout(pending.timer);
+    const data = msg.data && typeof msg.data === 'object' ? msg.data : {};
+    pending.resolve({ ok: Boolean(msg.ok), status: Number(msg.status) || 0, json: () => Promise.resolve(data) });
+  });
+  function editorRequest(action, fields) {
+    return new Promise((resolve, reject) => {
+      if (window.parent === window) {
+        reject(new Error('no editor app to save through'));
+        return;
+      }
+      requestSeq += 1;
+      const id = 'req-' + requestSeq + '-' + Math.random().toString(36).slice(2);
+      const timer = setTimeout(() => {
+        pendingRequests.delete(id);
+        reject(new Error('the editor app did not answer'));
+      }, action === 'upload-image' ? 120000 : 45000);
+      pendingRequests.set(id, { resolve, timer });
+      window.parent.postMessage(Object.assign({ type: 'halley:request', id, action }, fields || {}), '*');
+    });
+  }
+
   // ---------- Server Mutations ----------
 
   async function runMutation(mutation, opts) {
@@ -2455,23 +2489,21 @@ export function buildClientBridgeScript(previewBase: string): string {
     const beforeLocs = snapshotFileLocs(meta.file);
 
     try {
-      const res = await fetch(BASE + '/__editor/mutate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const res = await editorRequest('mutate', {
+        body: {
           file: meta.file,
           loc: meta.loc,
           expectedOuterHash,
           fileHash: selInfo.fileHash || undefined,
           coalesceKey,
           mutation,
-        }),
+        },
       });
       const data = await res.json();
       if (!res.ok) {
         if (res.status === 409) invalidateInspectCache(meta.file);
         showToast(data.error || 'Could not apply change');
-        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Mutation failed' }, window.location.origin);
+        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Mutation failed' }, '*');
         return null;
       }
 
@@ -2723,7 +2755,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         file,
         loc: data.newLoc || meta.loc,
         summary: data.summary || ('Edited ' + file),
-      }, window.location.origin);
+      }, '*');
       return data;
     } catch (err) {
       console.warn('[halley-dev-edit] saving element change failed', err);
@@ -2808,12 +2840,9 @@ export function buildClientBridgeScript(previewBase: string): string {
     if (!file) return;
     showToast('Uploading photo…');
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      if (selInfo && selInfo.capabilities && selInfo.capabilities.image && selInfo.capabilities.image.src) {
-        fd.append('existingSrc', selInfo.capabilities.image.src);
-      }
-      const res = await fetch(BASE + '/__editor/upload-image', { method: 'POST', body: fd });
+      const existingSrc = selInfo && selInfo.capabilities && selInfo.capabilities.image && selInfo.capabilities.image.src;
+      // The file itself goes in the message: the app uploads it.
+      const res = await editorRequest('upload-image', { file, existingSrc: existingSrc || undefined });
       const data = await res.json();
       if (!res.ok || !data.publicPath) {
         showToast(data.error || 'Photo upload failed');
@@ -4320,17 +4349,15 @@ export function buildClientBridgeScript(previewBase: string): string {
     }));
     const beforeLocs = snapshotFileLocs(meta.file);
     try {
-      const res = await fetch(BASE + '/__editor/patch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const res = await editorRequest('patch', {
+        body: {
           file: meta.file,
           loc: meta.loc,
           expectedHash,
           fileHash: expectedFileHash || undefined,
           contentHash: expectedContentHash || undefined,
           newHtml,
-        }),
+        },
       });
       const data = await res.json();
       if (res.status === 409) {
@@ -4340,7 +4367,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         el.innerHTML = prevHtml;
         if (selEl === el) selInfo = null;
         showToast('This text changed on disk — refreshing…');
-        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Edit conflict' }, window.location.origin);
+        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Edit conflict' }, '*');
         setTimeout(() => {
           if (activeEl) return; // user started another edit; the next save will 409 again if stale
           try {
@@ -4356,7 +4383,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         if (res.status === 409) invalidateInspectCache(meta.file);
         el.innerHTML = prevHtml;
         showToast(data.error || 'Could not save edit');
-        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Save failed' }, window.location.origin);
+        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Save failed' }, '*');
         return;
       }
       invalidateInspectCache(meta.file);
@@ -4442,7 +4469,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         file: meta.file,
         loc: data.newLoc || meta.loc,
         summary: 'Edited ' + meta.file,
-      }, window.location.origin);
+      }, '*');
     } catch (err) {
       console.warn('[halley-dev-edit] saving inline edit failed', err);
       el.innerHTML = prevHtml;
@@ -4465,7 +4492,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   }, { capture: true, passive: true });
 
   document.addEventListener('pointerdown', (e) => {
-    window.parent.postMessage({ type: 'halley:preview-pointerdown' }, window.location.origin);
+    window.parent.postMessage({ type: 'halley:preview-pointerdown' }, '*');
     if (mode === 'edit' && !readOnly && !workspaceLocked) {
       if (hoverPrefetchTimer) {
         clearTimeout(hoverPrefetchTimer);
@@ -4608,7 +4635,8 @@ export function buildClientBridgeScript(previewBase: string): string {
   }
 
   window.addEventListener('message', (e) => {
-    if (e.source && e.source !== window.parent) return;
+    // Only the app that embeds this preview steers it (never by origin: the two may differ).
+    if (e.source !== window.parent || window.parent === window) return;
     const msg = e.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'halley:set-mode') {

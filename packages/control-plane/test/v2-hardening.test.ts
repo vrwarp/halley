@@ -434,8 +434,8 @@ describe('v2 control-plane hardening invariants', () => {
       expect(await subRefA.text()).toContain(`session=ALPHA;url=/p/${sA}/site/_astro/app.css`);
       expect(await subRefB.text()).toContain(`session=BETA;url=/p/${sB}/site/_astro/app.css`);
 
-      // 4. `/__editor/patch` routes strictly to single-writer `runnerUrl`, NEVER `astroUrl`!
-      const patchRes = await cp.app.request(`/p/${sA}/site/__editor/patch`, {
+      // 4. The app's inline-edit save routes strictly to single-writer `runnerUrl`, NEVER `astroUrl`!
+      const patchRes = await cp.app.request(`/api/sessions/${sA}/editor/patch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({ file: 'src/pages/index.astro', loc: '1:1', expectedHash: 'x', html: 'y' }),
@@ -446,6 +446,14 @@ describe('v2 control-plane hardening invariants', () => {
       expect(patchJson.path).toBe('/__editor/patch');
       expect(runnerEditorCalls).toBe(1);
       expect(astroEditorCalls).toBe(0);
+      // The preview itself can no longer write
+      const oldRoute = await cp.app.request(`/p/${sA}/site/__editor/patch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ file: 'src/pages/index.astro', loc: '1:1', expectedHash: 'x', html: 'y' }),
+      });
+      expect(oldRoute.status).toBe(405);
+      expect(runnerEditorCalls).toBe(1);
     } finally {
       cp.db.close();
       await Promise.all([

@@ -279,7 +279,9 @@ export function createControlPlane(
     maxSize: Math.max(config.uploadBodyLimitBytes, 32 * 1024 * 1024),
     onError: payloadTooLarge,
   });
-  app.use('/api/*', (c, next) => (c.req.path.endsWith('/uploads') ? uploadBodyLimit(c, next) : apiBodyLimit(c, next)));
+  // The preview's inline-edit writes (photos included) share the upload cap; the runner applies its own.
+  const isUploadPath = (p: string) => p.endsWith('/uploads') || /^\/api\/sessions\/[^/]+\/editor\//.test(p);
+  app.use('/api/*', (c, next) => (isUploadPath(c.req.path) ? uploadBodyLimit(c, next) : apiBodyLimit(c, next)));
   app.use('/internal/session/*', apiBodyLimit);
   app.use('/internal/workspaces/*', apiBodyLimit);
   app.use('/internal/screenshot', apiBodyLimit);

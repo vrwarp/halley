@@ -3,8 +3,15 @@ import http from 'node:http';
 import { Readable, type Duplex } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { Context } from 'hono';
+import { PREVIEW_EDITOR_ACTIONS, type UserDto } from '@halley/shared';
 import type { AuthService } from '../auth/google.js';
-import { canSteerSession, canViewSession, isProposalLockedForUser, type ControlPlaneDb } from '../db.js';
+import {
+  canSteerSession,
+  canViewSession,
+  isProposalLockedForUser,
+  type ControlPlaneDb,
+  type SessionRecord,
+} from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
 
@@ -16,7 +23,35 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function crashLoopHtml(sessionId: string, err: WorkspaceCrashLoopError): string {
+/**
+ * Shared by the starting and crash pages, which have no editor bridge: they talk to the editor app
+ * by messages only, accept messages only from the window that embeds them, and ask the app to
+ * restart the workspace (the app calls the restart route for the draft it has open).
+ */
+const PREVIEW_PAGE_MESSAGING_JS = `
+    var inApp = window.parent !== window;
+    function sendStatus(state) {
+      if (inApp) window.parent.postMessage({ type: 'halley:status', state: state }, '*');
+    }
+    var appListeners = [];
+    function onAppMessage(fn) { appListeners.push(fn); }
+    window.addEventListener('message', function (e) {
+      if (!inApp || e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
+      for (var i = 0; i < appListeners.length; i++) appListeners[i](e.data);
+    });
+    function requestRestart(done) {
+      var id = 'restart-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      var finished = false;
+      function finish() { if (!finished) { finished = true; done(); } }
+      onAppMessage(function (msg) {
+        if (msg.type === 'halley:response' && msg.id === id) finish();
+      });
+      window.parent.postMessage({ type: 'halley:request', id: id, action: 'restart' }, '*');
+      setTimeout(finish, 15000);
+    }
+`;
+
+function crashLoopHtml(err: WorkspaceCrashLoopError): string {
   const title = err.oom
     ? 'Workspace ran out of memory'
     : 'Workspace paused after repeated crashes';
@@ -45,12 +80,21 @@ function crashLoopHtml(sessionId: string, err: WorkspaceCrashLoopError): string 
     <button id="restartBtn" type="button">Restart workspace</button>
   </div>
   <script>
-    document.getElementById('restartBtn').addEventListener('click', function () {
-      var btn = this;
-      btn.disabled = true;
-      btn.textContent = 'Restarting…';
-      fetch('/api/sessions/${encodeURIComponent(sessionId)}/restart', { method: 'POST' })
-        .finally(function () { setTimeout(function () { location.reload(); }, 1500); });
+${PREVIEW_PAGE_MESSAGING_JS}
+    sendStatus('crashed');
+    onAppMessage(function (msg) {
+      if (msg.type === 'halley:reload') location.reload();
+    });
+    var restartBtn = document.getElementById('restartBtn');
+    if (!inApp) {
+      var hint = document.createElement('p');
+      hint.textContent = 'Open the draft to restart it.';
+      restartBtn.replaceWith(hint);
+    }
+    restartBtn.addEventListener('click', function () {
+      restartBtn.disabled = true;
+      restartBtn.textContent = 'Restarting…';
+      requestRestart(function () { setTimeout(function () { location.reload(); }, 1500); });
     });
   </script>
 </body>
@@ -77,6 +121,7 @@ export const STARTING_STATUS_HTML = `<!doctype html>
   <div id="statusRoot">Preview server is starting…</div>
   <script>
     (function () {
+${PREVIEW_PAGE_MESSAGING_JS}
       var reloading = false;
       var halted = false;
       function triggerReload() {
@@ -84,16 +129,16 @@ export const STARTING_STATUS_HTML = `<!doctype html>
         reloading = true;
         location.reload();
       }
-      window.addEventListener('message', function (e) {
-        if (e.origin === location.origin && e.data && e.data.type === 'halley:reload') {
-          triggerReload();
-        }
+      sendStatus('starting');
+      onAppMessage(function (msg) {
+        if (msg.type === 'halley:reload') triggerReload();
       });
       var m = location.pathname.match(/^\\/p\\/([^/]+)(?:\\/|$)/);
       var sid = m ? m[1] : null;
       var healthUrl = sid ? '/p/' + sid + '/__editor/health' : null;
       function renderCrashed(logs) {
         halted = true;
+        sendStatus('crashed');
         var root = document.getElementById('statusRoot');
         if (!root) return;
         root.innerHTML = '';
@@ -110,18 +155,20 @@ export const STARTING_STATUS_HTML = `<!doctype html>
           pre.textContent = logs.join('\\n');
           card.appendChild(pre);
         }
-        if (sid) {
+        if (sid && inApp) {
           var btn = document.createElement('button');
           btn.type = 'button';
           btn.textContent = 'Restart preview';
           btn.addEventListener('click', function () {
             btn.disabled = true;
             btn.textContent = 'Restarting…';
-            fetch('/api/sessions/' + sid + '/restart', { method: 'POST' })
-              .catch(function (err) { console.debug('[halley-preview] restart request failed', err); })
-              .finally(function () { setTimeout(triggerReload, 1500); });
+            requestRestart(function () { setTimeout(triggerReload, 1500); });
           });
           card.appendChild(btn);
+        } else if (sid) {
+          var hint = document.createElement('p');
+          hint.textContent = 'Open the draft to restart it.';
+          card.appendChild(hint);
         }
         root.appendChild(card);
       }
@@ -425,13 +472,32 @@ const HOP_BY_HOP_HEADERS = new Set([
   'upgrade',
 ]);
 
-const MUTATING_EDITOR_ENDPOINTS = new Set([
-  '/__editor/patch',
-  '/__editor/mutate',
-  '/__editor/upload-image',
-  '/__editor/undo',
-  '/__editor/redo',
-]);
+const MUTATING_EDITOR_ENDPOINTS = new Set<string>(PREVIEW_EDITOR_ACTIONS.map((a) => `/__editor/${a}`));
+
+/**
+ * Why `user` may not make inline edits to this draft (null when they may): the checks every
+ * preview write passes before it reaches the workspace runner.
+ */
+export function previewWriteRefusal(
+  session: Pick<
+    SessionRecord,
+    'kind' | 'status' | 'owner_user_id' | 'original_owner_user_id' | 'proposal_status' | 'owner_role'
+  >,
+  user: UserDto,
+): { error: string; status: 403 | 409 } | null {
+  if (isProposalLockedForUser(session, user)) {
+    return { error: 'Withdraw your proposal to make more edits.', status: 409 };
+  }
+  if (
+    session.kind === 'browse' ||
+    !canSteerSession(session, user) ||
+    session.status === 'published' ||
+    session.status === 'merged'
+  ) {
+    return { error: 'Read-only preview', status: 403 };
+  }
+  return null;
+}
 
 function isEditorRunnerEndpoint(pathname: string): string | null {
   for (const suffix of [
@@ -496,10 +562,10 @@ export function createPreviewProxy(
   const proxyHttpRequest = async (
     c: Context,
     sessionId: string,
-    opts?: { escapedRootSubPath?: string },
+    opts?: { escapedRootSubPath?: string; editorWrite?: string },
   ) => {
     const user = auth.getUserFromContext(c);
-    if (!user) return c.text('Unauthorized', 401);
+    if (!user) return opts?.editorWrite ? c.json({ error: 'Unauthorized' }, 401) : c.text('Unauthorized', 401);
 
     const incomingUrl = new URL(c.req.url);
     const effectivePathname = opts?.escapedRootSubPath ?? incomingUrl.pathname;
@@ -519,23 +585,20 @@ export function createPreviewProxy(
     }
 
     const session = db.getSession(sessionId);
-    if (!session || !canViewSession(session, user)) return c.text('Session not found', 404);
+    if (!session || !canViewSession(session, user)) {
+      return opts?.editorWrite ? c.json({ error: 'Not found' }, 404) : c.text('Session not found', 404);
+    }
 
-    const editorAction = isEditorRunnerEndpoint(effectivePathname);
+    const editorAction = opts?.editorWrite ?? isEditorRunnerEndpoint(effectivePathname);
 
-    // Block mutating inline edit endpoints if viewer is not owner/admin, session is browse-only, locked for review, or published/merged
-    if (c.req.method === 'POST' && editorAction && MUTATING_EDITOR_ENDPOINTS.has(editorAction)) {
-      if (isProposalLockedForUser(session, user)) {
-        return c.json({ error: 'Withdraw your proposal to make more edits.' }, 409);
-      }
-      if (
-        session.kind === 'browse' ||
-        !canSteerSession(session, user) ||
-        session.status === 'published' ||
-        session.status === 'merged'
-      ) {
-        return c.json({ error: 'Read-only preview' }, 403);
-      }
+    if (opts?.editorWrite) {
+      // Not owner/staff, browse-only, locked for review, or published/merged
+      const refusal = previewWriteRefusal(session, user);
+      if (refusal) return c.json({ error: refusal.error }, refusal.status);
+    } else if (editorAction && MUTATING_EDITOR_ENDPOINTS.has(editorAction)) {
+      // The preview's own routes are read-only: its writes go through the app
+      // (`POST /api/sessions/:id/editor/<action>`), never straight from the preview.
+      return c.json({ error: 'Editor changes are saved through the app' }, 405);
     }
 
     // A cold workspace (e.g. a published/merged archive whose container was reaped, or an
@@ -573,7 +636,7 @@ export function createPreviewProxy(
     } catch (err) {
       const wantsHtml = acceptHeader.includes('text/html');
       if (err instanceof WorkspaceCrashLoopError && wantsHtml) {
-        return c.html(crashLoopHtml(session.id, err), 503);
+        return c.html(crashLoopHtml(err), 503);
       }
       if (wantsHtml) {
         return new Response(STARTING_STATUS_HTML, {
@@ -724,6 +787,15 @@ export function createPreviewProxy(
     return proxyHttpRequest(c, sessionId);
   };
 
+  /** `POST /api/sessions/:id/editor/:action`: an inline-edit write the app makes for the preview. */
+  const handleEditorWrite = async (c: Context) => {
+    const action = c.req.param('action') || '';
+    if (!(PREVIEW_EDITOR_ACTIONS as readonly string[]).includes(action)) {
+      return c.json({ error: 'Not found' }, 404);
+    }
+    return proxyHttpRequest(c, c.req.param('id') || '', { editorWrite: `/__editor/${action}` });
+  };
+
   const handleUpgrade = async (
     req: http.IncomingMessage,
     socket: Duplex,
@@ -823,5 +895,5 @@ export function createPreviewProxy(
     proxyReq.end();
   };
 
-  return { handleHttp, handleHttpForSession, handleServiceWorkerRewrite, handleUpgrade };
+  return { handleHttp, handleHttpForSession, handleServiceWorkerRewrite, handleEditorWrite, handleUpgrade };
 }

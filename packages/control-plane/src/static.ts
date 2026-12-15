@@ -14,6 +14,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.all('/p/:sessionId', previewProxy.handleHttp);
   app.all('/__halley_p/:sessionId/*', previewProxy.handleServiceWorkerRewrite);
   app.all('/__halley_p/:sessionId', previewProxy.handleServiceWorkerRewrite);
+  // The preview's inline-edit writes, made by the app with the session cookie (never by the preview)
+  app.post('/api/sessions/:id/editor/:action', auth.requireAuth, previewProxy.handleEditorWrite);
 
   app.all('*', async (c, next) => {
     const p = c.req.path;

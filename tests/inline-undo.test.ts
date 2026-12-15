@@ -48,16 +48,28 @@ const ABOUT_ASTRO = `<html lang="en">
   </body>
 </html>
 `;
-// Stand-in for the editor app: hosts the preview iframe and switches it to Edit mode once ready.
+// Stand-in for the editor app: hosts the preview iframe, switches it to Edit mode once ready, and
+// makes the writes the preview asks for (as the app does, here straight to astro dev's endpoints).
 const SHELL_HTML = `<!doctype html><html><body style="margin:0">
 <input id="chat" placeholder="chat" />
 <iframe id="pv" src="/" style="width:1200px;height:700px;border:0"></iframe>
 <script>
 const pv = document.getElementById('pv');
-window.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'halley:ready') {
-    pv.contentWindow.postMessage({ type: 'halley:set-mode', mode: 'edit', readOnly: false, touchLayout: false }, location.origin);
+window.addEventListener('message', async (e) => {
+  if (e.source !== pv.contentWindow || !e.data) return;
+  if (e.data.type === 'halley:ready') {
+    pv.contentWindow.postMessage({ type: 'halley:set-mode', mode: 'edit', readOnly: false, touchLayout: false }, '*');
     window.__readyCount = (window.__readyCount || 0) + 1;
+  } else if (e.data.type === 'halley:request') {
+    const m = e.data;
+    const init = { method: 'POST' };
+    if (m.action === 'patch' || m.action === 'mutate') {
+      init.headers = { 'Content-Type': 'application/json' };
+      init.body = JSON.stringify(m.body);
+    }
+    const res = await fetch('/__editor/' + m.action, init);
+    const data = await res.json();
+    pv.contentWindow.postMessage({ type: 'halley:response', id: m.id, ok: res.ok, status: res.status, data }, '*');
   }
 });
 </script></body></html>
@@ -388,13 +400,13 @@ export default {
     await t.page.click('#chat'); // keyboard focus leaves the iframe
     await t.page.evaluate(() => {
       const pv = document.getElementById('pv') as HTMLIFrameElement;
-      pv.contentWindow!.postMessage({ type: 'halley:undo' }, location.origin);
+      pv.contentWindow!.postMessage({ type: 'halley:undo' }, '*');
     });
     await waitFor('undo applied', async () => (await domText(t, '#p1')) === 'First paragraph of text.');
     expect(await diskText('p1')).toBe('First paragraph of text.');
     await t.page.evaluate(() => {
       const pv = document.getElementById('pv') as HTMLIFrameElement;
-      pv.contentWindow!.postMessage({ type: 'halley:redo' }, location.origin);
+      pv.contentWindow!.postMessage({ type: 'halley:redo' }, '*');
     });
     await waitFor('redo applied', async () => (await domText(t, '#p1')) === 'First paragraph of text. EDIT');
   });

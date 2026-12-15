@@ -67,9 +67,11 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
 
         const script = extractInlineScript(html);
 
-        // 1) Reloads immediately when parent posts { type: 'halley:reload' }
-        let msgListener: ((e: { origin: string; data: unknown }) => void) | null = null;
+        // 1) Reloads immediately when the embedding app posts { type: 'halley:reload' }
+        type MsgEvent = { source: unknown; data: unknown };
+        let msgListener: ((e: MsgEvent) => void) | null = null;
         const reload1 = vi.fn();
+        const parent1 = { postMessage: vi.fn() };
         const ctx1 = vm.createContext({
           location: {
             origin: 'https://halley.example.com',
@@ -79,7 +81,8 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
           },
           document: { getElementById: () => null, createElement: () => ({ addEventListener: () => {}, appendChild: () => {} }) },
           window: {
-            addEventListener: (type: string, fn: (e: { origin: string; data: unknown }) => void) => {
+            parent: parent1,
+            addEventListener: (type: string, fn: (e: MsgEvent) => void) => {
               if (type === 'message') msgListener = fn;
             },
           },
@@ -91,9 +94,14 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
         });
         vm.runInContext(script, ctx1);
         expect(msgListener).toBeTypeOf('function');
-        msgListener!({ origin: 'https://evil.example.com', data: { type: 'halley:reload' } });
+        // It tells the app it is the starting page (the app no longer reads the frame's document)
+        expect(parent1.postMessage).toHaveBeenCalledWith({ type: 'halley:status', state: 'starting' }, '*');
+        // Accepted only from the embedding window, never by origin
+        msgListener!({ source: { postMessage: vi.fn() }, data: { type: 'halley:reload' } });
         expect(reload1).not.toHaveBeenCalled();
-        msgListener!({ origin: 'https://halley.example.com', data: { type: 'halley:reload' } });
+        msgListener!({ source: null, data: { type: 'halley:reload' } });
+        expect(reload1).not.toHaveBeenCalled();
+        msgListener!({ source: parent1, data: { type: 'halley:reload' } });
         expect(reload1).toHaveBeenCalledTimes(1);
 
         // 2) Auto-polls /p/<id>/__editor/health -> HEAD location.href and reloads once ready
@@ -124,7 +132,7 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
             reload: reload2,
           },
           document: { getElementById: () => null, createElement: () => ({ addEventListener: () => {}, appendChild: () => {} }) },
-          window: { addEventListener: () => {} },
+          window: { addEventListener: () => {}, parent: { postMessage: vi.fn() } },
           sessionStorage: {
             getItem: (k: string) => store.get(k) ?? null,
             setItem: (k: string, v: string) => store.set(k, v),
@@ -162,12 +170,18 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
         await new Promise((r) => setImmediate(r));
         expect(reload2).toHaveBeenCalledTimes(1);
 
-        // 3) Terminal astroState === 'crashed' stops polling and renders error card + Restart button
-        const timers3: Array<() => void> = [];
-        const appended: Array<{ tag: string; textContent?: string; children: unknown[]; click?: () => void }> = [];
-        const statusRoot = {
-          innerHTML: 'Preview server is starting…',
-          appendChild: (el: { tag: string; textContent?: string; children: unknown[] }) => appended.push(el),
+        // 3) Terminal astroState === 'crashed' stops polling and renders error card + Restart button,
+        //    which asks the app to restart (the preview never calls the API itself)
+        type FakeNode = {
+          tag: string;
+          className?: string;
+          type?: string;
+          disabled?: boolean;
+          textContent?: string;
+          children: unknown[];
+          click?: () => void;
+          appendChild: (c: unknown) => void;
+          addEventListener: (ev: string, cb: () => void) => void;
         };
         const fetchCrash = vi.fn(async (url: string) => {
           if (url === `/p/${session.id}/__editor/health`) {
@@ -182,68 +196,90 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
               }),
             };
           }
-          if (url === `/api/sessions/${session.id}/restart`) {
-            return { ok: true, status: 200, json: async () => ({}) };
-          }
           throw new Error(`Unexpected fetch: ${url}`);
         });
-        const ctx3 = vm.createContext({
-          location: {
-            origin: 'https://halley.example.com',
-            pathname: `/p/${session.id}/thecrossing.website/`,
-            href: `https://halley.example.com/p/${session.id}/thecrossing.website/`,
-            reload: vi.fn(),
-          },
-          document: {
-            getElementById: (id: string) => (id === 'statusRoot' ? statusRoot : null),
-            createElement: (tag: string) => {
-              const node: {
-                tag: string;
-                className?: string;
-                type?: string;
-                disabled?: boolean;
-                textContent?: string;
-                children: unknown[];
-                click?: () => void;
-                appendChild: (c: unknown) => void;
-                addEventListener: (ev: string, cb: () => void) => void;
-              } = {
-                tag,
-                children: [],
-                appendChild: (c) => node.children.push(c),
-                addEventListener: (ev, cb) => {
-                  if (ev === 'click') node.click = cb;
-                },
-              };
-              return node;
+        const runCrashed = async (embedded: boolean) => {
+          const timers: Array<() => void> = [];
+          const appended: FakeNode[] = [];
+          const listeners: Array<(e: MsgEvent) => void> = [];
+          const parent = { postMessage: vi.fn() };
+          const win: Record<string, unknown> = {
+            addEventListener: (type: string, fn: (e: MsgEvent) => void) => {
+              if (type === 'message') listeners.push(fn);
             },
-          },
-          window: { addEventListener: () => {} },
-          sessionStorage: { getItem: () => null, setItem: () => {} },
-          fetch: fetchCrash,
-          setTimeout: (fn: () => void) => {
-            timers3.push(fn);
-            return timers3.length;
-          },
-          Array,
-          Boolean,
-          Promise,
-          console,
-        });
-        vm.runInContext(script, ctx3);
-        timers3.shift()!();
-        await new Promise((r) => setImmediate(r));
-        await new Promise((r) => setImmediate(r));
-        expect(appended).toHaveLength(1);
-        expect(timers3).toHaveLength(0); // halted polling
-        const btn = appended[0]!.children.find((c) => (c as { tag?: string }).tag === 'button') as {
-          textContent?: string;
-          click?: () => void;
+          };
+          win.parent = embedded ? parent : win;
+          const statusRoot = { innerHTML: 'Preview server is starting…', appendChild: (el: FakeNode) => appended.push(el) };
+          const ctx = vm.createContext({
+            location: {
+              origin: 'https://halley.example.com',
+              pathname: `/p/${session.id}/thecrossing.website/`,
+              href: `https://halley.example.com/p/${session.id}/thecrossing.website/`,
+              reload: vi.fn(),
+            },
+            document: {
+              getElementById: (id: string) => (id === 'statusRoot' ? statusRoot : null),
+              createElement: (tag: string) => {
+                const node: FakeNode = {
+                  tag,
+                  children: [],
+                  appendChild: (c) => node.children.push(c),
+                  addEventListener: (ev, cb) => {
+                    if (ev === 'click') node.click = cb;
+                  },
+                };
+                return node;
+              },
+            },
+            window: win,
+            sessionStorage: { getItem: () => null, setItem: () => {} },
+            fetch: fetchCrash,
+            setTimeout: (fn: () => void) => {
+              timers.push(fn);
+              return timers.length;
+            },
+            Date,
+            Math,
+            Array,
+            Boolean,
+            Promise,
+            console,
+          });
+          vm.runInContext(script, ctx);
+          timers.shift()!();
+          await new Promise((r) => setImmediate(r));
+          await new Promise((r) => setImmediate(r));
+          return { timers, appended, listeners, parent };
         };
+
+        const inApp = await runCrashed(true);
+        expect(inApp.appended).toHaveLength(1);
+        expect(inApp.timers).toHaveLength(0); // halted polling
+        expect(inApp.parent.postMessage).toHaveBeenCalledWith({ type: 'halley:status', state: 'crashed' }, '*');
+        const btn = inApp.appended[0]!.children.find((c) => (c as FakeNode).tag === 'button') as FakeNode;
         expect(btn?.textContent).toBe('Restart preview');
         btn.click!();
         await new Promise((r) => setImmediate(r));
-        expect(fetchCrash).toHaveBeenCalledWith(`/api/sessions/${session.id}/restart`, { method: 'POST' });
+        const restartCall = inApp.parent.postMessage.mock.calls.find(
+          ([m]) => (m as { type?: string }).type === 'halley:request',
+        );
+        expect(restartCall?.[0]).toMatchObject({ type: 'halley:request', action: 'restart' });
+        expect(restartCall?.[1]).toBe('*');
+        expect(fetchCrash).not.toHaveBeenCalledWith(expect.stringContaining('/restart'), expect.anything());
+        // The app's answer (matched by id, from the embedding window only) schedules the reload
+        const id = (restartCall![0] as { id: string }).id;
+        const timersBefore = inApp.timers.length;
+        for (const l of inApp.listeners) l({ source: {}, data: { type: 'halley:response', id, ok: true, status: 200, data: {} } });
+        expect(inApp.timers.length).toBe(timersBefore); // ignored: not from the embedding window
+        for (const l of inApp.listeners) l({ source: inApp.parent, data: { type: 'halley:response', id, ok: true, status: 200, data: {} } });
+        expect(inApp.timers.length).toBe(timersBefore + 1); // the reload, 1.5 s later
+
+        // In its own tab there is no app to ask: it says how to restart instead of offering a button
+        const ownTab = await runCrashed(false);
+        const children = ownTab.appended[0]!.children as FakeNode[];
+        expect(children.some((c) => c.tag === 'button')).toBe(false);
+        expect(children.some((c) => c.textContent === 'Open the draft to restart it.')).toBe(true);
+        expect(ownTab.parent.postMessage).not.toHaveBeenCalled();
       } finally {
         cp.dispose();
         cp.db.close();

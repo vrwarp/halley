@@ -1294,7 +1294,8 @@ export async function waitForPreviewEditMode(page: Page): Promise<void> {
 
 /**
  * Arms a listener for the preview's `halley:patch-saved` message (posted to the editor page once
- * the inline edit's POST /__editor/patch succeeded). Call before triggering the save, await after.
+ * the app's POST /api/sessions/:id/editor/patch for the inline edit succeeded). Call before
+ * triggering the save, await after.
  */
 export async function armPatchSaved(page: Page): Promise<() => Promise<void>> {
   const key = `__e2ePatch_${Math.random().toString(36).slice(2)}`;

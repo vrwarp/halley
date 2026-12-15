@@ -42,240 +42,222 @@ const baseSession: EditorSessionDto = {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
-describe('usePreviewBridge reloadPreview', () => {
-  it('reloads the iframe directly when the loaded page has no client bridge (e.g. 503 starting status)', () => {
-    let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
-    function Harness() {
-      apiRef = usePreviewBridge({
-        session: baseSession,
-        mode: 'browse',
-        persona: 'non-technical',
-        isMobile: false,
-        onElementContext: () => {},
-        onPreviewPointerDown: () => {},
-        onPatchSaved: () => {},
-      });
-      return null;
-    }
+const PREVIEW_URL = `/p/${baseSession.id}/thecrossing.website/`;
 
-    render(<Harness />);
+/**
+ * A stand-in for the preview iframe that the hook may post to and navigate (`location.replace`)
+ * but never read: touching its document or reading its location throws.
+ */
+function fakeFrame() {
+  const postSpy = vi.fn();
+  const replaceSpy = vi.fn();
+  const location = {
+    replace: replaceSpy,
+    get href(): string {
+      throw new Error('the app read the preview frame location');
+    },
+    reload() {
+      throw new Error('the app reloaded the preview frame directly');
+    },
+  };
+  const win = { postMessage: postSpy, location };
+  const frame = {
+    src: '',
+    contentWindow: win,
+    get contentDocument(): Document {
+      throw new Error('the app read the preview frame document');
+    },
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }),
+  };
+  return { frame, win, postSpy, replaceSpy };
+}
 
-    const reloadSpy = vi.fn();
-    const postSpy = vi.fn();
-    const fallbackDoc = document.implementation.createHTMLDocument('Preview starting…');
-    fallbackDoc.body.innerHTML = '<span>Preview server is starting…</span>';
-    Object.defineProperty(fallbackDoc, 'readyState', { value: 'complete' });
-
-    (apiRef!.iframeRef as { current: unknown }).current = {
-      src: '',
-      contentDocument: fallbackDoc,
-      contentWindow: {
-        location: {
-          href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
-          reload: reloadSpy,
-        },
-        postMessage: postSpy,
-      },
-    };
-
-    act(() => {
-      apiRef!.reloadPreview(true);
+function mount(opts: { onPatchSaved?: () => void } = {}) {
+  let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
+  function Harness() {
+    apiRef = usePreviewBridge({
+      session: baseSession,
+      mode: 'browse',
+      persona: 'non-technical',
+      isMobile: false,
+      onElementContext: () => {},
+      onPreviewPointerDown: () => {},
+      onPatchSaved: opts.onPatchSaved ?? (() => {}),
     });
+    return null;
+  }
+  render(<Harness />);
+  const f = fakeFrame();
+  (apiRef!.iframeRef as { current: unknown }).current = f.frame;
+  return { api: () => apiRef!, ...f };
+}
 
-    expect(reloadSpy).toHaveBeenCalledTimes(1);
-    expect(postSpy).not.toHaveBeenCalled();
+/** A message as the page in the frame (or anything else) would send it. */
+function fromWindow(source: unknown, data: unknown, origin = window.location.origin) {
+  act(() => {
+    window.dispatchEvent(new MessageEvent('message', { data, origin, source: source as Window }));
+  });
+}
+
+describe('usePreviewBridge: messages only', () => {
+  it('reloads a bridged page by message, posted with target * (the preview origin is not relied on)', () => {
+    const m = mount();
+    fromWindow(m.win, { type: 'halley:ready', route: '/' });
+    m.postSpy.mockClear();
+    act(() => m.api().reloadPreview(true));
+    expect(m.postSpy).toHaveBeenCalledWith({ type: 'halley:reload', force: true }, '*');
+    expect(m.replaceSpy).not.toHaveBeenCalled();
   });
 
-  it('posts halley:reload when #__halley-bridge-host is mounted so scroll position is preserved', () => {
-    let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
-    function Harness() {
-      apiRef = usePreviewBridge({
-        session: baseSession,
-        mode: 'browse',
-        persona: 'non-technical',
-        isMobile: false,
-        onElementContext: () => {},
-        onPreviewPointerDown: () => {},
-        onPatchSaved: () => {},
-      });
-      return null;
+  it('reloads the starting and crash pages by message too (they report themselves)', () => {
+    for (const state of ['starting', 'crashed'] as const) {
+      const m = mount();
+      fromWindow(m.win, { type: 'halley:status', state });
+      act(() => m.api().reloadPreview(true));
+      expect(m.postSpy).toHaveBeenCalledWith({ type: 'halley:reload', force: true }, '*');
+      expect(m.replaceSpy).not.toHaveBeenCalled();
+      cleanup();
     }
-
-    render(<Harness />);
-
-    const reloadSpy = vi.fn();
-    const postSpy = vi.fn();
-    const bridgedDoc = document.implementation.createHTMLDocument('Home');
-    const hostEl = bridgedDoc.createElement('div');
-    hostEl.id = '__halley-bridge-host';
-    bridgedDoc.documentElement.appendChild(hostEl);
-
-    (apiRef!.iframeRef as { current: unknown }).current = {
-      src: '',
-      contentDocument: bridgedDoc,
-      contentWindow: {
-        location: {
-          href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
-          reload: reloadSpy,
-        },
-        postMessage: postSpy,
-      },
-    };
-
-    act(() => {
-      apiRef!.reloadPreview(true);
-    });
-
-    expect(reloadSpy).not.toHaveBeenCalled();
-    expect(postSpy).toHaveBeenCalledWith({ type: 'halley:reload', force: true }, window.location.origin);
   });
 
   it('a forced reload during a navigation loads the target instead of reloading the page being left', () => {
-    let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
-    function Harness() {
-      apiRef = usePreviewBridge({
-        session: baseSession,
-        mode: 'browse',
-        persona: 'non-technical',
-        isMobile: false,
-        onElementContext: () => {},
-        onPreviewPointerDown: () => {},
-        onPatchSaved: () => {},
-      });
-      return null;
-    }
-
-    render(<Harness />);
-
-    const reloadSpy = vi.fn();
-    const replaceSpy = vi.fn();
-    const postSpy = vi.fn();
-    // The frame still holds the old (bridged) page while the new one loads.
-    const oldDoc = document.implementation.createHTMLDocument('Home');
-    const hostEl = oldDoc.createElement('div');
-    hostEl.id = '__halley-bridge-host';
-    oldDoc.documentElement.appendChild(hostEl);
-    (apiRef!.iframeRef as { current: unknown }).current = {
-      src: '',
-      contentDocument: oldDoc,
-      contentWindow: {
-        location: {
-          href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
-          reload: reloadSpy,
-          replace: replaceSpy,
-        },
-        postMessage: postSpy,
-      },
-    };
-
+    const m = mount();
+    fromWindow(m.win, { type: 'halley:ready', route: '/' });
     act(() => {
-      apiRef!.navigatePreview('/new-page');
+      m.api().navigatePreview('/new-page');
     });
     const target = `${window.location.origin}/p/${baseSession.id}/thecrossing.website/new-page`;
-    expect(replaceSpy).toHaveBeenLastCalledWith(target);
-
-    act(() => {
-      apiRef!.reloadPreview(true);
-    });
-
-    expect(reloadSpy).not.toHaveBeenCalled();
-    expect(postSpy).not.toHaveBeenCalledWith({ type: 'halley:reload', force: true }, window.location.origin);
-    expect(replaceSpy).toHaveBeenCalledTimes(2);
-    expect(replaceSpy).toHaveBeenLastCalledWith(target);
+    expect(m.replaceSpy).toHaveBeenLastCalledWith(target);
+    act(() => m.api().reloadPreview(true));
+    expect(m.postSpy).not.toHaveBeenCalledWith({ type: 'halley:reload', force: true }, '*');
+    expect(m.replaceSpy).toHaveBeenCalledTimes(2);
+    expect(m.replaceSpy).toHaveBeenLastCalledWith(target);
   });
 
-  it('self-heals via handlePreviewLoad when Vite SSR aborts mid-render ("transport was disconnected"), without looping on real code errors', async () => {
+  it('accepts messages only from the preview frame’s own window, whatever their origin', () => {
+    const m = mount();
+    const otherWin = { postMessage: vi.fn() };
+    fromWindow(otherWin, { type: 'halley:route-changed', route: '/spoofed', fullPath: '/spoofed', title: '' });
+    fromWindow(window, { type: 'halley:route-changed', route: '/spoofed', fullPath: '/spoofed', title: '' });
+    fromWindow(null, { type: 'halley:route-changed', route: '/spoofed', fullPath: '/spoofed', title: '' });
+    expect(m.api().currentRoute).toBe('/');
+    // A sandboxed preview's origin is "null": still the frame, still accepted
+    fromWindow(m.win, { type: 'halley:route-changed', route: '/about', fullPath: '/about', title: '' }, 'null');
+    expect(m.api().currentRoute).toBe('/about');
+  });
+
+  it('makes the preview’s writes itself, for the draft it has open, and answers with the request id', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ ok: true, undoId: 'u1' }), { status: 200 }));
+    const m = mount();
+    fromWindow(m.win, {
+      type: 'halley:request',
+      id: 'req-1',
+      action: 'patch',
+      body: { file: 'src/pages/index.astro', loc: '1:1', newHtml: 'Hi' },
+      sessionId: 'another-draft',
+      url: '/api/admin',
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]![0]).toBe(`/api/sessions/${baseSession.id}/editor/patch`);
+    expect(m.postSpy).toHaveBeenCalledWith(
+      { type: 'halley:response', id: 'req-1', ok: true, status: 200, data: { ok: true, undoId: 'u1' } },
+      '*',
+    );
+  });
+
+  it('ignores requests from other windows and requests outside the fixed list', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const m = mount();
+    fromWindow({ postMessage: vi.fn() }, { type: 'halley:request', id: 'a', action: 'undo' });
+    fromWindow(m.win, { type: 'halley:request', id: 'b', action: 'inspect', body: {} });
+    fromWindow(m.win, { type: 'halley:request', id: 'c', action: 'publish' });
+    fromWindow(m.win, { type: 'halley:frobnicate', id: 'd', action: 'undo' });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(m.postSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'halley:response' }), '*');
+  });
+
+  it('a page that reports nothing is reloaded by loading its route afresh, never by reading the frame', () => {
+    vi.useFakeTimers();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html><body>Error</body></html>', {
+      status: 500,
+      headers: { 'Content-Type': 'text/html' },
+    }));
+    const m = mount();
+    act(() => m.api().handlePreviewLoad());
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    act(() => m.api().reloadPreview(true));
+    expect(m.replaceSpy).toHaveBeenCalledWith(`${window.location.origin}${PREVIEW_URL}`);
+    expect(m.postSpy).not.toHaveBeenCalledWith({ type: 'halley:reload', force: true }, '*');
+  });
+
+  it('self-heals a silent page after a mid-SSR abort ("transport was disconnected"), without looping on real code errors', async () => {
     vi.useFakeTimers();
     let astroReady = false;
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      new Response(JSON.stringify({ ok: true, astroReady, astroState: astroReady ? 'ready' : 'starting' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-
-    try {
-      let apiRef: ReturnType<typeof usePreviewBridge> | null = null;
-      function Harness() {
-        apiRef = usePreviewBridge({
-          session: baseSession,
-          mode: 'browse',
-          persona: 'non-technical',
-          isMobile: false,
-          onElementContext: () => {},
-          onPreviewPointerDown: () => {},
-          onPatchSaved: () => {},
+    let pageHtml = '<pre>[ERROR] transport was disconnected, cannot call "fetchModule"</pre>';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/__editor/health')) {
+        return new Response(JSON.stringify({ ok: true, astroReady, astroState: astroReady ? 'ready' : 'starting' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
         });
-        return null;
       }
+      return new Response(pageHtml, { status: 500, headers: { 'Content-Type': 'text/html' } });
+    });
 
-      render(<Harness />);
+    const m = mount();
+    // A bridged page's load event is not checked
+    fromWindow(m.win, { type: 'halley:ready', route: '/' });
+    act(() => m.api().handlePreviewLoad());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
 
-      const reloadSpy = vi.fn();
-      const viteDisconnectDoc = document.implementation.createHTMLDocument('Error');
-      viteDisconnectDoc.body.innerHTML =
-        '<pre>[ERROR] transport was disconnected, cannot call "fetchModule"</pre>';
-      Object.defineProperty(viteDisconnectDoc, 'readyState', { value: 'complete' });
+    // A silent load: the app asks for the page itself to tell what it was
+    act(() => m.api().handlePreviewLoad());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([PREVIEW_URL]);
 
-      (apiRef!.iframeRef as { current: unknown }).current = {
-        src: '',
-        contentDocument: viteDisconnectDoc,
-        contentWindow: {
-          location: {
-            href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
-            reload: reloadSpy,
-          },
-          postMessage: vi.fn(),
-        },
-      };
+    // Poll #1 while astroReady is false -> does not reload yet
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_200);
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(m.replaceSpy).not.toHaveBeenCalled();
 
-      act(() => {
-        apiRef!.handlePreviewLoad();
-      });
+    // Poll #2 once astroReady flips true -> reloads the page afresh
+    astroReady = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_600);
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(m.replaceSpy).toHaveBeenCalledTimes(1);
 
-      // Poll #1 while astroReady is false -> does not reload yet
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_200);
-      });
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(reloadSpy).not.toHaveBeenCalled();
-
-      // Poll #2 once astroReady flips true -> reloads iframe cleanly!
-      astroReady = true;
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_600);
-      });
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
-      expect(reloadSpy).toHaveBeenCalledTimes(1);
-
-      // Genuine user template error (not a transport disconnect) -> never auto-reloads
-      fetchSpy.mockClear();
-      reloadSpy.mockClear();
-      const syntaxErrorDoc = document.implementation.createHTMLDocument('SyntaxError');
-      syntaxErrorDoc.body.innerHTML = '<pre>ReferenceError: unknownVar is not defined</pre>';
-      (apiRef!.iframeRef as { current: unknown }).current = {
-        src: '',
-        contentDocument: syntaxErrorDoc,
-        contentWindow: {
-          location: {
-            href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`,
-            reload: reloadSpy,
-          },
-          postMessage: vi.fn(),
-        },
-      };
-      act(() => {
-        apiRef!.handlePreviewLoad();
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
-      });
-      expect(fetchSpy).not.toHaveBeenCalled();
-      expect(reloadSpy).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    // Genuine user template error (not a transport disconnect) -> never polls or reloads
+    fetchSpy.mockClear();
+    m.replaceSpy.mockClear();
+    pageHtml = '<pre>ReferenceError: unknownVar is not defined</pre>';
+    act(() => m.api().handlePreviewLoad());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([PREVIEW_URL]);
+    expect(m.replaceSpy).not.toHaveBeenCalled();
   });
 });
