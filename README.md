@@ -82,7 +82,7 @@ Halley runs as a static **two-container** Compose stack with **no `/var/run/dock
 
 1. Create `/volume1/docker/halley` and place [`docker-compose.prod.yml`](docker-compose.prod.yml) (renamed to `docker-compose.yml`) and `.env` inside it.
    - To expose Halley on a custom host port (e.g. `2243`), set `ports: ["2243:3000"]` (`HOST:CONTAINER`) on `control-plane`. Keep `CONTROL_PLANE_INTERNAL_URL=http://control-plane:3000` and `WORKSPACE_HOST_URL=http://workspaces:4000`.
-   - Map persistent storage: `/volume1/docker/halley/data:/data` on `control-plane` and `/volume1/docker/halley/workspaces:/workspaces` on `workspaces`.
+   - Map persistent storage: `/volume1/docker/halley/data:/data` on `control-plane` and `/volume1/docker/halley/workspaces:/workspaces` on `workspaces`, and `/volume1/docker/halley/logs:/logs` on **both** (with `HALLEY_LOG_DIR=/logs`; see [Logs that survive a restart](#logs-that-survive-a-restart)).
    - Leave **"Execute container using high privilege"** OFF and do **not** mount `/var/run/docker.sock`.
 2. In **Container Manager → Project → Create**, point to `/volume1/docker/halley` and start the project.
 3. Configure HTTPS + WebSockets in **DSM → Control Panel → Login Portal → Advanced → Reverse Proxy → Create**:
@@ -111,6 +111,18 @@ docker compose up -d
   It needs only bash and Docker, never removes a volume or an image, and stops before changing anything if the backup fails. The script is self-contained: an install that has only the Compose file and `.env` (a NAS, for example) can copy that one file next to them. People who are editing are interrupted for about a minute; their drafts are kept.
 - **Updating by hand:** All services share `${HALLEY_TAG:-latest}`. Always pull and recreate them together (`docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d`). If only one image is updated across a protocol change, `/api/health/doctor` reports a clear version mismatch error.
 - **Upgrading from a release that had the AI developer and the improved version:** see [`docs/upgrading.md`](docs/upgrading.md). Those two extra containers are gone; their old containers and volumes are removed by hand.
+
+### Logs that survive a restart
+
+Every part of Halley (the control plane, the workspaces supervisor and each editing session's runner) writes its log lines to rolling JSON-lines files, so what happened before a crash or restart can still be read afterwards (Halley Help gathers these lines by request id). The Compose files put them on a `halley-logs` volume that **both** containers mount at `/logs` (`HALLEY_LOG_DIR=/logs`); outside Docker they go to `<DATA_DIR>/logs`.
+
+- `<dir>/control-plane/`, `<dir>/supervisor/`, `<dir>/runner/`: the log files, newest last.
+- `<dir>/crash-notes/`: one note per unexpected exit (exit code or signal, the last 50 lines, the request ids in flight).
+- `<dir>/restarts/<part>.json`: how many times each part started, and when.
+
+Retention: `HALLEY_LOG_FILE_MB` (10), `HALLEY_LOG_FILES` per part (5), `HALLEY_LOG_RETENTION_DAYS` (14) and `HALLEY_LOG_TOTAL_MB` (200). Credentials are blanked before a line is written. If the disk is full, logging carries on in memory and a `LOG_GAP` line marks what was lost; logging never stops Halley. Every error line carries a stable `code` (`pnpm check:log-codes` checks this).
+
+The flight recorder on people's devices (the last 10 minutes of what they did, kept on the device) is on by default; `HALLEY_HELP_RECORDER=off` turns it off.
 
 ## Reports about Halley (optional)
 

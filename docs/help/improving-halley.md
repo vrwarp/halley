@@ -2,7 +2,7 @@
 topic: improving-halley
 title: Reporting problems and ideas about Halley
 summary: Reporting a problem or idea about Halley itself, attaching a picture, My reports, a report's conversation and closing it, and the editors' Reports and Activity log.
-reviewed: 5e238fd
+reviewed: 1332fdb
 sources:
   - packages/web/src/improvements/ReportDialog.tsx
   - packages/web/src/improvements/ReportsPage.tsx
