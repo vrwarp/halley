@@ -226,3 +226,35 @@ export const HELP_CASE_COLUMNS_V20: ReadonlyArray<[string, string]> = [
   ['news_at', 'TEXT'],
   ['seen_at', 'TEXT'],
 ];
+
+/**
+ * Migration 21 (broken days): outages (queued cases after an outage fold into one outage issue) and
+ * the case columns for the waiting tray: what it carried when it waited on the device (`queued_json`),
+ * the tray items already taken (a step sent twice is taken once), a case filed under the identity the
+ * device last knew (`claimed_email`, confirmed later), "help failed at step X", and its outage.
+ */
+export const HELP_SCHEMA_V21_SQL = `
+  CREATE TABLE IF NOT EXISTS help_outages (
+    id TEXT PRIMARY KEY,
+    from_at TEXT NOT NULL,
+    to_at TEXT,
+    state TEXT NOT NULL DEFAULT 'open',
+    issue_id TEXT,
+    case_codes_json TEXT NOT NULL DEFAULT '[]',
+    message TEXT,
+    snapshot_json TEXT,
+    told_at TEXT,
+    last_case_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_help_outages_state ON help_outages(state);
+`;
+
+export const HELP_CASE_COLUMNS_V21: ReadonlyArray<[string, string]> = [
+  ['queued_json', 'TEXT'],
+  ['tray_ids_json', "TEXT NOT NULL DEFAULT '[]'"],
+  ['claimed_email', 'TEXT'],
+  ['help_failed_at', 'TEXT'],
+  ['outage_id', 'TEXT'],
+];

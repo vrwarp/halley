@@ -1,4 +1,5 @@
 import { noteServiceOutcome } from '../help/outcomes.js';
+import { practiceFault } from '../help/practice.js';
 import {
   OPENCODE_GO_QUOTA_EXCEEDED_TEXT,
   RUN_CEILING_REACHED_MARKER,
@@ -500,6 +501,14 @@ export function createLlmProxyHandler(
     const onHeadersTimeout = () => abortController.abort(headersSignal?.reason);
     headersSignal?.addEventListener('abort', onHeadersTimeout, { once: true });
 
+    // The practice switch: the AI is overloaded (529), as the provider says it
+    if (practiceFault('ai_529')) {
+      headersSignal?.removeEventListener('abort', onHeadersTimeout);
+      releaseReservation();
+      c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      noteServiceOutcome('ai', 529, clock.now());
+      return c.json({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded (practice)' } }, 529 as 500);
+    }
     let upstream: Response;
     try {
       upstream = await fetchImpl(route.upstreamUrl, {

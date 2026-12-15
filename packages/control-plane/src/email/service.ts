@@ -13,6 +13,8 @@ import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { canSteerSession, type SessionRecord } from '../db.js';
+import { practiceFault, PracticeEmailRefusedError } from '../help/practice.js';
+import { helpEmailSignal } from '../help/email-intake.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 import {
@@ -425,6 +427,8 @@ export class EmailService {
   private async doPoll(): Promise<void> {
     const s = this.settings();
     if (s.mode === 'off') return;
+    // The practice switch: the mailbox refuses Halley (nothing is read until it is turned off)
+    if (practiceFault('email_refused')) throw new PracticeEmailRefusedError();
     const driver = await this.ensureDriver();
     if (!driver) return;
     this.lastPollAt = this.ctx.clock.now();
@@ -619,6 +623,25 @@ export class EmailService {
     if (folder === 'junk' && verdict.kind !== 'user' && !root) {
       trace.push('left in Junk (not verified staff mail)');
       await finish({ ...base, status: 'left_in_junk' }, { move: false });
+      return;
+    }
+
+    // Email covers the app: "Halley is broken" (or a Copy report / digest) becomes a help case
+    const helpSignal = !root && this.ctx.help ? helpEmailSignal(mail.subject, mail.text ?? '') : null;
+    if (helpSignal && this.ctx.help) {
+      if (dry) {
+        trace.push('help case (dry run)');
+        await finish({ ...base, status: 'dry_run' }, { move: false });
+        return;
+      }
+      const user = verdict.kind === 'user' ? this.ctx.db.getUserById(verdict.userId) : null;
+      const caseCode = await this.ctx.help.caseFromEmail(
+        { id, fromAddress: mail.from?.address ?? '', fromName: mail.from?.name ?? '', subject: mail.subject, receivedAt: row.received_at, user: user ?? null },
+        splitEmailBody(mail.text, { subject: mail.subject }).request,
+        helpSignal,
+      );
+      trace.push(`help case ${caseCode}`);
+      await finish({ ...base, status: 'help_case' });
       return;
     }
 

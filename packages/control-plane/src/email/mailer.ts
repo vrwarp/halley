@@ -2,6 +2,7 @@
  * Every email Halley sends: one plain-text template, one stored recipient per message (never
  * reply-all, never Cc, never Reply-To), a status tag in the subject, the Halley AI signature.
  */
+import { practiceFault, PracticeEmailRefusedError } from '../help/practice.js';
 import type { MailDriver } from './drivers.js';
 import { buildMail } from './mime.js';
 import type { EmailStore } from './store.js';
@@ -59,6 +60,8 @@ export class Mailer {
   async send(kind: OutboundKind, to: Recipient, subject: string, body: string | { text: string; html: string; quotedText?: string | null }, thread: ThreadRef = { rootSessionId: null, sessionId: null }, extraHeaders: Record<string, string> = {}): Promise<string | null> {
     const driver = this.deps.driver();
     if (!driver) return null;
+    // The practice switch: email is refused
+    if (practiceFault('email_refused')) throw new PracticeEmailRefusedError();
     const mailbox = this.deps.mailbox();
     const domain = mailbox.split('@')[1] || 'halley.local';
     const messageId = `<halley.${this.deps.randomUUID()}@${domain}>`.toLowerCase();

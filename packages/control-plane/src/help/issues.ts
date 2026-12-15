@@ -72,6 +72,7 @@ import {
   plainSteps,
   seenOf,
   type CaseFile,
+  type OutageSection,
   type SeenEvidence,
 } from './brief.js';
 import type { CollectedEvidence } from './evidence.js';
@@ -246,6 +247,8 @@ export class HelpIssues {
         await this.syncAll(opts.force);
         await this.drainOutbox(opts.force);
         this.stillAndHeartbeat();
+        // Outages that have settled: one message to everyone affected, drafted for Joy too
+        this.help.outages.settle(opts.force);
         if (opts.force || this.now() - this.lastRetentionAt > 60 * 60_000) {
           this.lastRetentionAt = this.now();
           await this.help.retention().catch((err) => ignore(err, 'help: retention did not finish'));
@@ -440,7 +443,9 @@ export class HelpIssues {
     if (!row.server_json) await this.help.collectServerEvidence(code).catch((err) => ignore(err, 'help: evidence before sending', { caseCode: code }));
     const fresh = this.help.store.getCaseByCode(code)!;
     const f = await this.caseFile(fresh);
-    const fp = f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
+    // Every case of one outage shares one fingerprint: the first opens the outage issue, the rest fold in
+    const outage = f.row.outage_id ? this.help.outages.get(f.row.outage_id) : null;
+    const fp = outage ? outageFingerprint(outage.id) : f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
     const found = this.findIssueFor(fp);
     const who = f.row.person_email ?? f.row.filed_by_email ?? f.row.on_behalf_of ?? f.row.code;
     const personHash = crypto.createHash('sha256').update(who.toLowerCase()).digest('hex').slice(0, 12);
@@ -487,6 +492,7 @@ export class HelpIssues {
         ...(returned ? { fix_live_at: null, pr_merged_at: null, pr_number: null, fix_commit: null, confirmed_fixed_json: null, fixed_message_json: null, state: issue.state === 'closed' ? 'open' : issue.state } : {}),
       });
       this.help.store.updateCase(fresh.id, { issue_id: issue.id, sent_at: now, outcome: null });
+      if (outage) this.help.outages.setIssue(outage.id, issue.id);
       this.enqueue(issue.id, code, 'comment', { body: fold.body });
       // The counter in the title, and the labels as they are now
       try {
@@ -515,7 +521,8 @@ export class HelpIssues {
       )
       .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), fp.rootKey, f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), now, now, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
     this.help.store.updateCase(fresh.id, { issue_id: id, sent_at: now, outcome: null, stage: confidenceRank(h.confidence) >= confidenceRank('likely') ? 'understood' : fresh.stage });
-    const payload = await this.composeOpen(id, f, fp, labels);
+    if (outage) this.help.outages.setIssue(outage.id, id);
+    const payload = await this.composeOpen(id, f, fp, labels, outage ? await this.outageSection(outage.id) : null);
     if (!payload) return { state: 'held', issueId: id };
     this.enqueue(id, code, 'open_issue', payload);
     logger.info('help: an issue will open', { code: 'HELP_ISSUE_QUEUED', caseCode: code, issueId: id, by });
@@ -523,7 +530,20 @@ export class HelpIssues {
   }
 
   /** Composes the opening issue through the gate (with the agent's technical summary when the AI is there). */
-  private async composeOpen(issueId: string, f: CaseFile, fp: Fingerprint, labels: string[]): Promise<{ title: string; body: string; labels: string[] } | null> {
+  /** The outage issue's section: the server snapshot taken after recovery, restarts and the outbox's history. */
+  private async outageSection(outageId: string): Promise<OutageSection | null> {
+    const o = this.help.outages.get(outageId);
+    if (!o) return null;
+    const snap = await this.help.outages.snapshot(o).catch((err) => {
+      ignore(err, 'help: the outage snapshot was not taken', { outageId });
+      return null;
+    });
+    if (!snap) return null;
+    const view = this.help.outages.view(o);
+    return { ...snap, cases: view.cases, people: view.people };
+  }
+
+  private async composeOpen(issueId: string, f: CaseFile, fp: Fingerprint, labels: string[], outage: OutageSection | null = null): Promise<{ title: string; body: string; labels: string[] } | null> {
     const issue = this.getIssue(issueId)!;
     const gate = this.gateFor(f);
     const summary = await this.writeSummary(f, gate).catch((err) => {
@@ -545,6 +565,7 @@ export class HelpIssues {
         summary,
         sameCauseTraces: 1,
         groupedByRootCause: false,
+        outage,
       });
       return { title: c.title, body: c.body, labels: c.labels };
     } catch (err) {
@@ -676,7 +697,7 @@ export class HelpIssues {
 
   async drainOutbox(force = false): Promise<void> {
     const due = this.db
-      .prepared("SELECT * FROM help_outbox WHERE state = 'waiting' AND (? = 1 OR next_at <= ?) ORDER BY created_at ASC LIMIT 50")
+      .prepared("SELECT * FROM help_outbox WHERE state = 'waiting' AND (? = 1 OR next_at <= ?) ORDER BY CASE kind WHEN 'open_issue' THEN 0 ELSE 1 END, created_at ASC LIMIT 50")
       .all(force ? 1 : 0, this.iso()) as unknown as OutboxRecord[];
     const blocked = new Set<string>();
     for (const item of due) {
@@ -1014,7 +1035,8 @@ export class HelpIssues {
   private async autoSend(): Promise<void> {
     const before = this.iso(this.now() - AUTO_SEND_AFTER_MS);
     const rows = this.db
-      .prepared("SELECT * FROM help_cases WHERE issue_id IS NULL AND outcome IS NULL AND source != 'migrated' AND moment IN ('broken', 'most_broken') AND updated_at <= ? AND created_at >= ? ORDER BY created_at ASC LIMIT 20")
+      // Outage cases go at once (they are already folded); others after a quiet spell
+      .prepared("SELECT * FROM help_cases WHERE issue_id IS NULL AND outcome IS NULL AND source != 'migrated' AND moment IN ('broken', 'most_broken') AND (updated_at <= ? OR outage_id IS NOT NULL) AND created_at >= ? ORDER BY created_at ASC LIMIT 20")
       .all(before, this.iso(this.now() - 14 * 24 * 60 * 60_000)) as unknown as HelpCaseRecord[];
     for (const row of rows) {
       // Signed out, with no evidence at all: kept back for the contact to look at
@@ -1315,6 +1337,18 @@ function HELP_ISSUE_TITLE_OF(i: HelpIssueRecord): string {
 }
 
 /** An idea's fingerprint: the area and the goal (ideas about the same thing fold together). */
+/** Every case of one outage folds into one issue. */
+export function outageFingerprint(outageId: string): Fingerprint {
+  const key = `v${HELP_FINGERPRINT_VERSION}|outage|${outageId}`;
+  return {
+    v: HELP_FINGERPRINT_VERSION,
+    key,
+    hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12),
+    parts: { code: 'HALLEY_UNREACHABLE', frames: [], route: '-', step: 'outage' },
+    rootKey: null,
+  };
+}
+
 export function ideaFingerprint(f: CaseFile): Fingerprint {
   const goal = f.goalState?.goalId ?? 'none';
   const area = areaOf(f);

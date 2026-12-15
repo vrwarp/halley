@@ -59,6 +59,12 @@ export interface HelpCaseRecord {
   confirmed_at: string | null;
   news_at: string | null;
   seen_at: string | null;
+  // migration 21
+  queued_json: string | null;
+  tray_ids_json: string;
+  claimed_email: string | null;
+  help_failed_at: string | null;
+  outage_id: string | null;
 }
 
 export interface HelpMessageRecord {
@@ -115,7 +121,12 @@ type V19Columns =
   | 'attachments_json'
   | 'confirmed_at'
   | 'news_at'
-  | 'seen_at';
+  | 'seen_at'
+  | 'queued_json'
+  | 'tray_ids_json'
+  | 'claimed_email'
+  | 'help_failed_at'
+  | 'outage_id';
 
 export class HelpStore {
   constructor(
@@ -165,6 +176,9 @@ export class HelpStore {
       brain: row.brain ?? null,
       after_recovery: row.after_recovery ?? 0,
       last_card_json: row.last_card_json ?? null,
+      queued_json: row.queued_json ?? null,
+      tray_ids_json: row.tray_ids_json ?? '[]',
+      claimed_email: row.claimed_email?.toLowerCase() ?? null,
     };
     const keys = Object.keys(cols);
     this.db
@@ -204,6 +218,18 @@ export class HelpStore {
     return this.db
       .prepared('SELECT * FROM help_cases WHERE person_email = ? OR filed_by_email = ? ORDER BY created_at DESC LIMIT 500')
       .all(email.toLowerCase(), email.toLowerCase()) as unknown as HelpCaseRecord[];
+  }
+
+  /** Cases filed under this person while their sign-in had expired, not confirmed yet. */
+  listClaimedBy(email: string): HelpCaseRecord[] {
+    return this.db
+      .prepared('SELECT * FROM help_cases WHERE claimed_email = ? AND person_email IS NULL ORDER BY created_at DESC LIMIT 50')
+      .all(email.toLowerCase()) as unknown as HelpCaseRecord[];
+  }
+
+  /** Cases folded into one outage, oldest first. */
+  listCasesByOutage(outageId: string): HelpCaseRecord[] {
+    return this.db.prepared('SELECT * FROM help_cases WHERE outage_id = ? ORDER BY created_at ASC').all(outageId) as unknown as HelpCaseRecord[];
   }
 
   /** Cases with this fingerprint-lite, oldest first (the known-problems shelf). */

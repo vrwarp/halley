@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { FixedLabelSchema, FrozenCaseSchema, HelpEventSchema, IntentActionSchema, RECORDER_STATES, RouteTemplateSchema } from './help-events.js';
 import { HelpGoalIdSchema, HelpGoalStateSchema } from './help-goals.js';
+import { HelpPracticeSchema, HelpQueuedSchema } from './help-broken.js';
 
 export const HELP_API_BASE = '/api/help';
 
@@ -43,6 +44,10 @@ export const HELP_SOURCES = [
   'email',
   'on_behalf',
   'migrated',
+  /** The layer-2 help page (Halley's server away) or the standalone help page. */
+  'help_page',
+  /** Joy's office log, kept on her computer while Halley was away. */
+  'office_log',
 ] as const;
 export const HelpSourceSchema = z.enum(HELP_SOURCES);
 export type HelpSource = z.infer<typeof HelpSourceSchema>;
@@ -276,6 +281,10 @@ export const HelpContactSchema = z
     how: z.string().trim().max(200).default(''),
     /** The Halley account that gets the case on their list (optional). */
     email: z.string().trim().max(200).nullable().default(null),
+    /** A number for **Text …** and **Call …** when Halley is down (digits, spaces, +). */
+    phone: z.string().trim().max(30).regex(/^[0-9+()\s.-]*$/).default(''),
+    /** When they can be reached, as people say it: "Mon to Fri, 9 to 1". */
+    hours: z.string().trim().max(80).default(''),
   })
   .strict();
 export type HelpContact = z.infer<typeof HelpContactSchema>;
@@ -469,6 +478,8 @@ export const CreateHelpCaseRequestSchema = z
     card: HelpSeenCardSchema.optional(),
     /** Which brain wrote the cards so far. */
     brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
+    /** It waited on the device while Halley was away (the waiting tray). */
+    queued: HelpQueuedSchema.optional(),
   })
   .strict();
 export type CreateHelpCaseRequest = z.input<typeof CreateHelpCaseRequestSchema>;
@@ -493,6 +504,10 @@ export const EnrichHelpCaseRequestSchema = z
     clarify: HelpClarifySchema.optional(),
     /** A workaround Help gave ("post now, add the photo later"). */
     workaround: HelpCardIdSchema.optional(),
+    /** The waiting tray item this step came from (a step sent twice is taken once). */
+    trayId: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/).optional(),
+    /** "Help failed at step X": Help's own failure, logged into the case. */
+    helpFailedAt: HelpCardIdSchema.optional(),
   })
   .strict();
 export type EnrichHelpCaseRequest = z.input<typeof EnrichHelpCaseRequestSchema>;
@@ -583,8 +598,34 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
     .object({ state: z.enum(['later', 'running', 'done']), startedAt: z.string().nullable(), until: z.string().nullable(), prefix: z.string().nullable() })
     .nullable()
     .default(null),
+  /** It waited on the device while Halley was away: when it happened (Halley's clock), and when it arrived. */
+  queued: z.object({ happenedAt: z.string(), arrivedAt: z.string(), verdict: z.string().nullable() }).nullable().default(null),
+  /** Filed under the person the device last knew (their sign-in had expired): not confirmed yet. */
+  claimed: z.object({ email: z.string(), name: z.string() }).nullable().default(null),
+  /** The device's notes, honestly: "device storage was cleared; the trail is partial" (null when nothing to say). */
+  deviceStorage: z.string().nullable().default(null),
+  /** "Help failed at step X": Help itself stopped while this case was open. */
+  helpFailedAt: z.string().nullable().default(null),
+  /** The outage it was folded into. */
+  outage: z.object({ id: z.string(), from: z.string(), to: z.string().nullable() }).nullable().default(null),
 });
 export type HelpCaseDetail = z.infer<typeof HelpCaseDetailSchema>;
+
+/**
+ * The device's notes, honestly (concept §1): memory-only (private browsing, a full disk), or the
+ * browser cleared Help's notes. Null when the recorder kept its notes as usual.
+ */
+export function deviceStorageLine(rec: HelpRecorderStatus | null | undefined): string | null {
+  if (!rec) return null;
+  if (rec.evicted) return 'Device storage was cleared; the trail is partial.';
+  if (rec.storage === 'memory') {
+    return rec.storageReason === 'quota_exceeded'
+      ? "The device's storage was full, so Help kept notes in memory only; the trail is partial."
+      : 'Help could only keep notes in memory on this device (for example a private window); the trail is partial.';
+  }
+  if (rec.state === 'off') return 'The device kept no notes (the recorder was off).';
+  return null;
+}
 
 export const HelpCaseListSchema = z.object({ cases: z.array(HelpCaseSchema) });
 export const HelpCaseResponseSchema = z.object({ case: HelpCaseDetailSchema });
@@ -635,8 +676,29 @@ export const HelpStatusSchema = z.object({
   device: z.object({ minutes: z.number(), mb: z.number(), frozenDays: z.number() }).nullable().default(null),
   /** My help has something new (a fixed message, a question, "Still happening?"). */
   news: z.number().int().default(0),
+  /** Who is signed in (kept on the device: a case left while the sign-in expired is filed under them). */
+  me: z.object({ email: z.string(), name: z.string() }).nullable().default(null),
+  /** A practice state is on (decision 11): every screen says it is a rehearsal. */
+  practice: HelpPracticeSchema.nullable().default(null),
 });
 export type HelpStatus = z.infer<typeof HelpStatusSchema>;
+
+/**
+ * What the help bundle needs when Halley is away (`/help-lite/config.json`), cached on the device:
+ * the admin-configured contacts (decision 8: none built in), the developer's name, where issues go,
+ * Halley's address, the waiting tray's jitter, and a practice state that is on.
+ */
+export const HelpLiteConfigSchema = z.object({
+  v: z.literal(1),
+  at: z.string(),
+  contacts: z.array(HelpContactSchema).max(5),
+  developerName: z.string(),
+  repo: z.string(),
+  publicUrl: z.string(),
+  jitterMs: z.number().int().min(0).max(10 * 60_000),
+  practice: HelpPracticeSchema.nullable(),
+});
+export type HelpLiteConfig = z.infer<typeof HelpLiteConfigSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Walking alongside: the person's goal, memory, the known-problems shelf, a person, watching
@@ -648,7 +710,14 @@ export type HelpStatus = z.infer<typeof HelpStatusSchema>;
  * used quietly (decision 14): never shown or said.
  */
 export const HelpMeSchema = z.object({
-  activeGoal: z.object({ code: HelpCaseCodeSchema, state: HelpGoalStateSchema }).nullable(),
+  activeGoal: z.object({ code: HelpCaseCodeSchema, state: HelpGoalStateSchema, easierWay: z.string().nullable().default(null) }).nullable(),
+  /**
+   * Won't fix: "Here's an easier way". The workaround, pinned to the goal card in the Help sheet
+   * (by the case's code, or by the goal it was about).
+   */
+  easierWays: z.array(z.object({ code: HelpCaseCodeSchema, goalId: HelpGoalIdSchema.nullable(), text: z.string() })).max(10).default([]),
+  /** Cases filed under this person while their sign-in had expired: "Was this you?" */
+  unconfirmed: z.array(z.object({ code: HelpCaseCodeSchema, at: z.string(), title: z.string() })).max(10).default([]),
   watchLater: z.array(z.object({ code: HelpCaseCodeSchema, situation: z.string().nullable() })).max(5),
   memory: z.object({
     /** Goals from past cases, most frequent first. */

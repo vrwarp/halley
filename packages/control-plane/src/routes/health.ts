@@ -16,7 +16,15 @@ export function register(app: App, ctx: ControlPlaneContext) {
     } catch (err) {
       ignore(err, 'service worker: web dist index.html not found (dev mode)', { webDistDir: config.webDistDir }, 'debug');
     }
-    return new Response(renderHalleyServiceWorker(indexHtml), {
+    // Halley Help's own files: their content versions Help's cache in the Service Worker
+    let helpFiles = '';
+    for (const rel of ['help-lite/help.js', 'offline.html']) {
+      helpFiles += await fs.readFile(path.join(config.webDistDir, rel), 'utf8').catch((err: unknown) => {
+        ignore(err, 'service worker: a help file is not built (dev mode)', { rel }, 'debug');
+        return '';
+      });
+    }
+    return new Response(renderHalleyServiceWorker(indexHtml, helpFiles), {
       status: 200,
       headers: {
         'Content-Type': 'application/javascript; charset=utf-8',

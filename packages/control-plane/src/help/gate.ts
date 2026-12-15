@@ -180,6 +180,12 @@ const FIXED: Set<string> = new Set([
   ...Object.values(HELP_GOALS).map((g) => g.title),
   ...Object.values(HELP_REPAIR_LABELS),
   ...Object.values(HELP_ISSUE_TITLES),
+  // Halley's own words about the device's notes (deviceStorageLine)
+  'Device storage was cleared; the trail is partial.',
+  "The device's storage was full, so Help kept notes in memory only; the trail is partial.",
+  'Help could only keep notes in memory on this device (for example a private window); the trail is partial.',
+  'The device kept no notes (the recorder was off).',
+  'kept as usual',
 ]);
 
 const CHECKS: Record<GateKind, (v: string) => boolean> = {

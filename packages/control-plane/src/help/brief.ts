@@ -19,6 +19,7 @@ import {
   HELP_ISSUE_TITLES,
   HELP_REPAIR_LABELS,
   completenessLine,
+  deviceStorageLine,
   helpSituationTitle,
   isHelpGoalId,
   repairLine,
@@ -39,6 +40,7 @@ import {
   type HelpGoal,
   type HelpGoalState,
   type HelpLights,
+  type HelpRecorderStatus,
   type HelpRepairRecord,
   type HelpStackFrame,
 } from '@halley/shared';
@@ -463,6 +465,35 @@ export interface IssueContext {
   summary: string | null;
   sameCauseTraces: number;
   groupedByRootCause: boolean;
+  /** An outage issue: the server snapshot taken after recovery, restart counts and the outbox's history. */
+  outage?: OutageSection | null;
+}
+
+/** What an outage issue adds (exportable only: times, counts, codes). */
+export interface OutageSection {
+  from: string;
+  to: string | null;
+  takenAt: string;
+  cases: number;
+  people: number;
+  restarts: Record<string, number>;
+  lines: number;
+  errorCodes: string[];
+  crashNotes: number;
+  partial: boolean;
+  outbox: Array<{ kind: string; state: string; attempts: number; reason: string | null }>;
+}
+
+/** The outage section of an outage issue, through the gate. */
+export function outageLines(o: OutageSection, gate: ExportGate): string[] {
+  return [
+    '### Outage (known from the reports people left; no watchdog)',
+    `- Window: \`${gate.v('iso', o.from)}\` to \`${o.to ? gate.v('iso', o.to) : 'not known'}\` (from the earliest queued case's device time, corrected by its clock offset, and the restart counter)`,
+    `- Reports folded in so far: ${o.cases} from ${o.people} ${o.people === 1 ? 'person' : 'people'}`,
+    `- Restarts in the window: ${Object.entries(o.restarts).map(([k, v]) => `${gate.v('label', k)} ${v}`).join(', ') || 'none recorded'}`,
+    `- **Server snapshot taken after recovery** (at \`${gate.v('iso', o.takenAt)}\`, covering the window): ${o.lines} log lines${o.partial ? ' (partial)' : ''}, error codes ${o.errorCodes.map((c) => `\`${gate.maybe('code', c) ?? 'held back'}\``).join(', ') || '_none_'}, crash notes ${o.crashNotes}`,
+    `- Outbox history: ${o.outbox.map((x) => `${gate.v('label', x.kind)} ${gate.v('label', x.state)} after ${x.attempts} ${x.attempts === 1 ? 'try' : 'tries'}${x.reason ? ` (\`${gate.maybe('label', x.reason) ?? 'reason held back'}\`)` : ''}`).join('; ') || '_nothing waited_'}`,
+  ];
 }
 
 export function momentLabel(m: HelpCaseRecord['moment']): string {
@@ -658,7 +689,9 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
     '',
     `- Crash notes: ${ev.crashNotes.length ? ev.crashNotes.map((n, i) => `${String(n.component)} exit ${String(n.exitCode ?? n.signal)}${n.oom ? ' (oom)' : ''} → \`evidence.crashNotes[${i}]\``).join('; ') : '_none_'}`,
     `- Since last good: ${f.lastGoodAt ? `this step last worked for anyone at ${f.lastGoodAt}` : 'not known'}`,
+    `- Device notes: ${gate.v('fixed', deviceStorageLine(parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null)) ?? 'kept as usual')}`,
     ...facts,
+    ...(ctx.outage ? outageLines(ctx.outage, gate) : []),
     '### Stitched trace (device and server, by request id)',
     stitchedTrace(f, gate).join('\n') || '_nothing to stitch_',
     '### Already tried',

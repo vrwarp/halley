@@ -1,0 +1,236 @@
+/**
+ * Outages (concept §7, decision 18: no watchdog). Halley learns it was down from the reports people
+ * left while it was away: the cases that waited in phones' waiting trays arrive after recovery, and
+ * fold into **one outage** (and one outage issue) before any AI work.
+ *
+ * - The window starts at the earliest queued case's device time, corrected by the device's clock
+ *   offset; it ends at the first control-plane start after that (the restart counter), or, without a
+ *   restart, when the first queued case arrived (Halley was answering again).
+ * - Every case of an outage shares one fingerprint (`outage:<id>`), so the first opens the issue and
+ *   the rest fold in as +1s: one brief per fold.
+ * - The outage issue carries the server snapshot **taken after recovery** (labelled as such), the
+ *   restart counts and the outbox's history in the window.
+ * - Once no new queued case has arrived for a while, everyone affected gets one message in Halley
+ *   ("Halley was down from 9:10 to 9:40. It's fixed. Your report helped."), and the same words wait on
+ *   Joy's board, drafted for her.
+ */
+import crypto from 'node:crypto';
+import { outageMessage, verdictIsOutage, type HelpOutage, type HelpVerdict } from '@halley/shared';
+import { readRestartRecord, restartsBetween } from '@halley/shared/log-files';
+import { resolveLogDir } from '../config.js';
+import type { ControlPlaneContext } from '../control-plane-context.js';
+import { ignore, logger } from '../log.js';
+import { collectEvidence } from './evidence.js';
+import type { HelpService } from './service.js';
+import { parseJson, type HelpCaseRecord } from './store.js';
+
+/** A queued case this close to an open outage (before its start, or after its last case) joins it. */
+export const OUTAGE_JOIN_MS = 30 * 60_000;
+/** An outage settles (and everyone is told) once no queued case has arrived for this long. */
+export const OUTAGE_SETTLE_MS = 10 * 60_000;
+
+export interface HelpOutageRecord {
+  id: string;
+  from_at: string;
+  to_at: string | null;
+  state: 'open' | 'told';
+  issue_id: string | null;
+  case_codes_json: string;
+  message: string | null;
+  snapshot_json: string | null;
+  told_at: string | null;
+  last_case_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What the outage issue carries (exportable: times, counts and codes only). */
+export interface OutageSnapshot {
+  takenAt: string;
+  from: string;
+  to: string | null;
+  restarts: Record<string, number>;
+  lines: number;
+  errorCodes: string[];
+  crashNotes: number;
+  partial: boolean;
+  outbox: Array<{ kind: string; state: string; attempts: number; reason: string | null }>;
+}
+
+interface Queued {
+  happenedAt: string;
+  arrivedAt: string;
+  verdict: string | null;
+}
+
+export class HelpOutages {
+  constructor(
+    private readonly ctx: ControlPlaneContext,
+    private readonly help: HelpService,
+  ) {}
+
+  private iso(ms = this.ctx.clock.now()): string {
+    return new Date(ms).toISOString();
+  }
+
+  get(id: string | null): HelpOutageRecord | null {
+    if (!id) return null;
+    return (this.ctx.db.prepared('SELECT * FROM help_outages WHERE id = ?').get(id) as HelpOutageRecord | undefined) ?? null;
+  }
+
+  list(limit = 10): HelpOutageRecord[] {
+    return this.ctx.db.prepared('SELECT * FROM help_outages ORDER BY from_at DESC LIMIT ?').all(limit) as unknown as HelpOutageRecord[];
+  }
+
+  private update(id: string, patch: Partial<HelpOutageRecord>): HelpOutageRecord {
+    const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
+    entries.push(['updated_at', this.iso()]);
+    this.ctx.db.prepared(`UPDATE help_outages SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...entries.map(([, v]) => v as string | null), id);
+    return this.get(id)!;
+  }
+
+  /** True when a queued case says Halley's server was the problem (not the phone, not a stuck moment). */
+  static isOutageCase(row: HelpCaseRecord): boolean {
+    const q = parseJson<Queued | null>(row.queued_json, null);
+    if (!q) return false;
+    if (q.verdict) return verdictIsOutage(q.verdict as HelpVerdict);
+    return row.moment === 'most_broken';
+  }
+
+  /**
+   * A queued case arrived: it joins the open outage it belongs to (or starts one). Runs at intake,
+   * before anything is sent anywhere, so the whole storm folds before any AI work.
+   */
+  noteQueued(row: HelpCaseRecord): HelpOutageRecord | null {
+    if (!HelpOutages.isOutageCase(row) || row.outage_id) return null;
+    const q = parseJson<Queued>(row.queued_json, { happenedAt: row.created_at, arrivedAt: row.created_at, verdict: null });
+    const happened = Date.parse(q.happenedAt);
+    const arrived = Date.parse(q.arrivedAt);
+    const open = (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).find(
+      (o) => happened >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && happened <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
+    );
+    const now = this.iso();
+    let outage: HelpOutageRecord;
+    // An email can join an outage people's devices reported, but never starts one by itself
+    if (!open && row.source === 'email') return null;
+    if (open) {
+      const from = Math.min(Date.parse(open.from_at), happened);
+      const codes = [...parseJson<string[]>(open.case_codes_json, []), row.code];
+      outage = this.update(open.id, { from_at: this.iso(from), to_at: this.recoveredAt(from, Math.min(arrived, Date.parse(open.to_at ?? now))), case_codes_json: JSON.stringify(codes), last_case_at: now });
+    } else {
+      const id = crypto.randomUUID();
+      this.ctx.db
+        .prepared('INSERT INTO help_outages (id, from_at, to_at, state, case_codes_json, last_case_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, this.iso(happened), this.recoveredAt(happened, arrived), 'open', JSON.stringify([row.code]), now, now, now);
+      outage = this.get(id)!;
+      logger.info('help: an outage is known from the reports people left', { code: 'HELP_OUTAGE_OPENED', outageId: id });
+    }
+    this.help.store.updateCase(row.id, {
+      outage_id: outage.id,
+      moment: 'most_broken',
+      ...(row.situation === null || row.situation === 'general' ? { situation: 'server_unreachable' } : {}),
+    });
+    return outage;
+  }
+
+  /** When Halley was back: the first control-plane start after `from` (the restart counter), else the first arrival. */
+  private recoveredAt(fromMs: number, firstArrivalMs: number): string {
+    try {
+      const rec = readRestartRecord(resolveLogDir(this.ctx.config), 'control-plane');
+      const start = rec?.starts.map((s) => Date.parse(s)).find((t) => t > fromMs && t <= firstArrivalMs);
+      if (start) return this.iso(start);
+    } catch (err) {
+      ignore(err, 'help: the restart record could not be read for the outage window');
+    }
+    return this.iso(firstArrivalMs);
+  }
+
+  /** The snapshot taken after recovery: restarts, error codes and crash notes in the window, and the outbox's history. */
+  async snapshot(o: HelpOutageRecord): Promise<OutageSnapshot> {
+    const from = Date.parse(o.from_at);
+    const to = Date.parse(o.to_at ?? o.last_case_at);
+    const dir = resolveLogDir(this.ctx.config);
+    const restarts: Record<string, number> = {};
+    for (const component of ['control-plane', 'supervisor'] as const) {
+      try {
+        restarts[component] = restartsBetween(readRestartRecord(dir, component), from - 60_000, to + 60_000);
+      } catch (err) {
+        ignore(err, 'help: restart counts for the outage', { component });
+        restarts[component] = 0;
+      }
+    }
+    const found = await collectEvidence(dir, { window: { fromMs: from - 5 * 60_000, toMs: to + 60_000 } }, { now: this.ctx.clock.now() }).catch((err) => {
+      ignore(err, 'help: the outage snapshot could not read the logs');
+      return null;
+    });
+    const outbox = (this.ctx.db
+      .prepared('SELECT kind, state, attempts, last_error FROM help_outbox WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC LIMIT 20')
+      .all(this.iso(from - 60 * 60_000), this.iso(this.ctx.clock.now())) as Array<{ kind: string; state: string; attempts: number; last_error: string | null }>).map((r) => ({
+      kind: r.kind,
+      state: r.state,
+      attempts: r.attempts,
+      reason: r.last_error ? (/GitHub said (\d{3})/.exec(r.last_error)?.[1] ? `github_${/GitHub said (\d{3})/.exec(r.last_error)![1]}` : 'no_answer') : null,
+    }));
+    const snap: OutageSnapshot = {
+      takenAt: this.iso(),
+      from: o.from_at,
+      to: o.to_at,
+      restarts,
+      lines: found?.lines.length ?? 0,
+      errorCodes: [...new Set((found?.lines ?? []).filter((l) => l.level === 'error' && l.code).map((l) => l.code!))].slice(0, 20),
+      crashNotes: found?.crashNotes.length ?? 0,
+      partial: (found?.partial.length ?? 0) > 0 || !found,
+      outbox,
+    };
+    this.update(o.id, { snapshot_json: JSON.stringify(snap) });
+    return snap;
+  }
+
+  /** People affected (one message each), by the cases' people. */
+  private peopleOf(o: HelpOutageRecord): HelpCaseRecord[] {
+    const latest = new Map<string, HelpCaseRecord>();
+    for (const row of this.help.store.listCasesByOutage(o.id)) {
+      const who = row.person_email ?? row.claimed_email ?? row.filed_by_email ?? `case:${row.code}`;
+      latest.set(who, row);
+    }
+    return [...latest.values()];
+  }
+
+  /** Outages that have settled (no new queued case for a while): one message to everyone affected, and Joy's draft. */
+  settle(force = false): number {
+    const before = this.ctx.clock.now() - (force ? 0 : Number(process.env.HALLEY_HELP_OUTAGE_SETTLE_MS) || OUTAGE_SETTLE_MS);
+    let told = 0;
+    for (const o of this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open'").all() as unknown as HelpOutageRecord[]) {
+      if (Date.parse(o.last_case_at) > before) continue;
+      const message = outageMessage(o.from_at, o.to_at ?? o.last_case_at);
+      for (const row of this.peopleOf(o)) {
+        this.help.store.addMessage(row.id, 'system', message);
+        this.help.store.updateCase(row.id, { news_at: this.iso() });
+      }
+      this.update(o.id, { state: 'told', message, told_at: this.iso() });
+      logger.info('help: everyone affected by an outage was told', { code: 'HELP_OUTAGE_TOLD', outageId: o.id });
+      told++;
+    }
+    return told;
+  }
+
+  view(o: HelpOutageRecord): HelpOutage {
+    const codes = parseJson<string[]>(o.case_codes_json, []);
+    return {
+      id: o.id,
+      from: o.from_at,
+      to: o.to_at,
+      cases: codes.length,
+      people: this.peopleOf(o).length,
+      issueId: o.issue_id,
+      message: o.message ?? outageMessage(o.from_at, o.to_at ?? o.last_case_at),
+      toldAt: o.told_at,
+    };
+  }
+
+  /** Remembers the outage's issue (the first case opened it; the rest fold in). */
+  setIssue(id: string, issueId: string): void {
+    const o = this.get(id);
+    if (o && !o.issue_id) this.update(id, { issue_id: issueId });
+  }
+}

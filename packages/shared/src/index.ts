@@ -11,3 +11,4 @@ export * from './help-situations.js';
 export * from './help-goals.js';
 export * from './help-agent.js';
 export * from './help-feedback.js';
+export * from './help-broken.js';

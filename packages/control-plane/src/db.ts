@@ -24,7 +24,7 @@ import { makeReferenceCode } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
-import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL } from './help/schema.js';
+import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
 import { IMPROVEMENTS_SCHEMA_SQL } from './help/legacy-improvements-schema.js';
 import { ignore } from './log.js';
 import {
@@ -967,6 +967,19 @@ const MIGRATIONS: Migration[] = [
         if (!have.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
       }
       d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_issue ON help_cases(issue_id)');
+    },
+  },
+  // ---- Halley Help, broken days: the waiting tray, outages, identities confirmed later ----
+  {
+    version: 21,
+    name: 'Halley Help: outages, the waiting tray, cases filed while signed out',
+    up: (d) => {
+      d.db.exec(HELP_SCHEMA_V21_SQL);
+      const have = d.tableColumns('help_cases');
+      for (const [column, type] of HELP_CASE_COLUMNS_V21) {
+        if (!have.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
+      }
+      d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_claimed ON help_cases(claimed_email)');
     },
   },
 ];

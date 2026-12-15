@@ -15,6 +15,10 @@ import {
   HELP_STAGE_LABELS,
   HELP_OUTCOMES,
   helpSituationTitle,
+  deviceStorageLine,
+  HELP_SITUATIONS,
+  isHelpSituationId,
+  makeReferenceCode,
   type HelpAllowance,
   type HelpAnswer,
   type HelpCase,
@@ -59,7 +63,10 @@ import { isContributorUser } from '../db.js';
 import { ignore, logFilesStatus, logger, recentLogLines, setLogRetention } from '../log.js';
 import { listLogFiles } from '@halley/shared/log-files';
 import { DEFAULT_HELP_RETENTION, HELP_EMAIL_QUESTIONS, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
-import { HelpIssues } from './issues.js';
+import { HelpIssues, workaroundWords } from './issues.js';
+import { HelpOutages } from './outage.js';
+import type { HelpEmailSignal } from './email-intake.js';
+import { practiceFault } from './practice.js';
 import type { CaseFile } from './brief.js';
 import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, type IntakeLine } from './case-files.js';
@@ -88,6 +95,49 @@ export function isHelpEditorOrAdmin(user: Pick<UserDto, 'isAdmin' | 'isStaffEdit
 }
 
 export class HelpCaseConflictError extends Error {}
+
+/** The case file could not be written: the server's disk is full. The device keeps the step. */
+export class HelpDiskFullError extends Error {
+  constructor() {
+    super("Halley's server is out of room to keep this right now. It waits on your device and is sent later.");
+  }
+}
+
+/** Won't fix: the workaround in plain words, for the goal card ("Post now and add the photo later."). */
+export function easierWayText(workaround: string): string {
+  const w = workaroundWords(workaround);
+  return `${w.charAt(0).toUpperCase()}${w.slice(1)}.`;
+}
+
+/** A case in a few plain words. */
+function caseTitle(row: HelpCaseRecord): string {
+  return helpSituationTitle(row.situation) ?? HELP_MOMENT_LABELS[row.moment];
+}
+
+function trayIdsOf(row: HelpCaseRecord): string[] {
+  return parseJson<string[]>(row.tray_ids_json ?? '[]', []);
+}
+
+/**
+ * The waiting tray's columns: when it happened by Halley's clock (the device's time corrected by the
+ * offset the device measured; else the device events' own offsets), when it arrived, the verdict, the
+ * tray item, and the identity the device last knew when the sign-in had expired (confirmed later).
+ */
+function queuedColumns(body: CreateBody, line: IntakeLine, events: HelpEvent[]): Partial<HelpCaseRecord> {
+  const q = body.queued;
+  if (!q) return {};
+  let offset = q.clockOffsetMs ?? 0;
+  if (!offset) {
+    const measured = [...events].reverse().find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number');
+    offset = (measured as { clockOffsetMs?: number } | undefined)?.clockOffsetMs ?? 0;
+  }
+  const happened = Math.min(Date.parse(line.at), q.at + offset);
+  return {
+    queued_json: JSON.stringify({ happenedAt: new Date(happened).toISOString(), arrivedAt: line.at, verdict: q.verdict ?? null, deviceAt: q.at, clockOffsetMs: offset }),
+    tray_ids_json: JSON.stringify([q.trayId]),
+    claimed_email: !line.by && q.identity ? q.identity.toLowerCase() : null,
+  };
+}
 
 export function nextUtcMidnightIso(nowMs: number): string {
   const d = new Date(nowMs);
@@ -127,6 +177,8 @@ export class HelpService {
   readonly files: CaseFiles;
   /** GitHub: issues, the outbox and the tracker (slice 4). */
   readonly issues: HelpIssues;
+  /** Outages known from the reports people left while Halley was away (slice 5). */
+  readonly outages: HelpOutages;
   private evidenceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private closed = false;
 
@@ -134,6 +186,7 @@ export class HelpService {
     this.store = new HelpStore(ctx.db, ctx.clock, ctx.randomUUID);
     this.files = new CaseFiles(path.join(ctx.config.dataDir, 'help', 'cases'));
     this.issues = new HelpIssues(ctx, this);
+    this.outages = new HelpOutages(ctx, this);
     // Decision 10: log retention follows Help's admin setting
     this.applyLogRetention();
   }
@@ -149,17 +202,27 @@ export class HelpService {
   async createCase(body: CreateBody, user: UserDto | null): Promise<HelpCaseRecord> {
     const existing = this.store.getCaseByCode(body.code);
     if (existing) {
-      if (existing.person_email && existing.person_email !== user?.email.toLowerCase() && existing.filed_by_email !== user?.email.toLowerCase()) {
+      // The same waiting-tray step, sent twice (by the page and by Background Sync): taken once
+      if (body.queued && trayIdsOf(existing).includes(body.queued.trayId)) return existing;
+      const email = user?.email.toLowerCase();
+      if (existing.person_email && existing.person_email !== email && existing.filed_by_email !== email) {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
       }
-      const { code: _code, source: _source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, ...rest } = body;
+      // A code someone emailed in (Copy report / the digest) arrives from its device: the case is theirs
+      if (!existing.person_email && email && (existing.source === 'email' || existing.claimed_email === email) && !existing.filed_by_email) {
+        this.store.updateCase(existing.id, { person_email: email, claimed_email: null });
+        this.store.addMessage(existing.id, 'system', 'The full case arrived from the device that made this code.');
+      }
+      const { code: _code, source: _source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, queued, ...rest } = body;
       // (the card seen and the brain travel on as they are)
-      return this.enrichCase(existing, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])] }, user);
+      return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, ...(queued ? { trayId: queued.trayId } : {}), events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])] }, user);
     }
-    const line = await this.files.append(body.code, { op: 'create', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
+    const line = await this.appendIntake(body.code, { op: 'create', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const row = this.apply(body.code, line);
-    logger.info('help: case filed', { code: 'HELP_CASE_FILED', caseCode: row.code, moment: row.moment, source: row.source });
+    logger.info('help: case filed', { code: 'HELP_CASE_FILED', caseCode: row.code, moment: row.moment, source: row.source, queued: Boolean(body.queued) });
     this.scheduleEvidence(row.code, 0);
+    // It waited on a device while Halley was away: it may belong to an outage (folded before any AI work)
+    if (row.queued_json) this.outages.noteQueued(row);
     // Someone who emailed "Halley is broken": the same questions, as numbered choices, on their thread
     if (row.inbound_email_id && this.ctx.email) {
       void this.ctx.email
@@ -169,12 +232,82 @@ export class HelpService {
     return row;
   }
 
+  /**
+   * Email covers the app: an email saying Halley is broken becomes a help case (source `email`), with
+   * the server's snapshot from when it came in (or from the digest's time). One carrying a code that
+   * Halley already has joins that case; a code Halley doesn't have yet (the device's waiting tray
+   * hasn't been sent) starts the case under that code, and the device's case links up later.
+   */
+  async caseFromEmail(
+    email: { id: string; fromAddress: string; fromName: string; subject: string; receivedAt: string; user: UserDto | null },
+    text: string,
+    signal: HelpEmailSignal,
+  ): Promise<string> {
+    const existing = signal.code ? this.store.getCaseByCode(signal.code) : null;
+    const who = email.user?.name || email.fromName || email.fromAddress || 'someone';
+    if (existing) {
+      this.store.addMessage(existing.id, 'system', `An email came in about this from ${who}:\n${text.slice(0, 4000)}`);
+      if (!existing.inbound_email_id) this.store.updateCase(existing.id, { inbound_email_id: email.id });
+      logger.info('help: an email joined a help case', { code: 'HELP_EMAIL_JOINED', caseCode: existing.code });
+      return existing.code;
+    }
+    const now = this.ctx.clock.now();
+    let code = signal.code ?? '';
+    for (let i = 0; !code && i < 20; i++) {
+      const made = makeReferenceCode({ atMs: now, deviceId: 'EM' });
+      if (!this.store.getCaseByCode(made)) code = made;
+    }
+    const situation = signal.digest && isHelpSituationId(signal.digest.situation) ? signal.digest.situation : 'server_unreachable';
+    const received = Number.isFinite(Date.parse(email.receivedAt)) ? Date.parse(email.receivedAt) : now;
+    const row = await this.createCase(
+      {
+        code,
+        moment: HELP_SITUATIONS[situation].moment,
+        source: 'email',
+        situation,
+        evidence: {},
+        answers: [],
+        words: `${email.subject ? `${email.subject}\n\n` : ''}${text}`.slice(0, 5000),
+        inboundEmailId: email.id,
+        ...(email.user ? { forPerson: email.user.email } : { onBehalfOf: who.slice(0, 200) }),
+        sentByPerson: true,
+        // When it happened: the digest's time, or when the email came in (the snapshot is from then)
+        queued: { trayId: `email_${email.id}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), at: signal.digest?.at ?? received, sentAt: received, clockOffsetMs: 0, ...(signal.digest ? { verdict: signal.digest.verdict } : {}) },
+      },
+      null,
+    );
+    logger.info('help: an email became a help case', { code: 'HELP_EMAIL_CASE', caseCode: row.code, digest: Boolean(signal.digest) });
+    return row.code;
+  }
+
   /** Adds answers, events, the goal, words or the lights to a case. */
   async enrichCase(row: HelpCaseRecord, body: EnrichBody, user: UserDto | null): Promise<HelpCaseRecord> {
-    const line = await this.files.append(row.code, { op: 'enrich', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
+    if (body.trayId && trayIdsOf(row).includes(body.trayId)) return row;
+    const line = await this.appendIntake(row.code, { op: 'enrich', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const next = this.apply(row.code, line);
     if ((body.events?.length ?? 0) > 0) this.scheduleEvidence(row.code, 2_000);
+    if (body.helpFailedAt) {
+      logger.warn('help: Help itself failed on a device', { code: 'HELP_FAILED_ON_DEVICE', caseCode: row.code, step: body.helpFailedAt });
+      this.store.addMessage(row.id, 'system', `Help failed at step ${body.helpFailedAt}; it fell back to its simplest layer.`);
+    }
     return next;
+  }
+
+  /**
+   * Writes the intake step to the case file (decision 19: the file first). A full disk (or the
+   * practice switch pretending one) is its own error: the device keeps the step and sends it later.
+   */
+  private async appendIntake(code: string, step: Omit<IntakeLine, 'v' | 'seq'>): Promise<IntakeLine> {
+    try {
+      if (practiceFault('disk_full')) throw Object.assign(new Error('ENOSPC: no space left on device (practice)'), { code: 'ENOSPC' });
+      return await this.files.append(code, step);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOSPC' || (err as NodeJS.ErrnoException).code === 'EDQUOT') {
+        logger.error('help: the case file could not be written: the disk is full', { code: 'HELP_DISK_FULL', caseCode: code, err });
+        throw new HelpDiskFullError();
+      }
+      throw err;
+    }
   }
 
   /** Applies one intake line to the database (the one path for live intake and recovery). */
@@ -217,6 +350,7 @@ export class HelpService {
         brain: body.brain ?? null,
         after_recovery: body.brain && body.brain !== 'agent' ? 1 : 0,
         last_card_json: body.card ? JSON.stringify(body.card) : null,
+        ...queuedColumns(body, line, newEvents),
       });
     }
     const body = b as unknown as EnrichBody;
@@ -245,6 +379,8 @@ export class HelpService {
         : {}),
       ...(body.clarify ? { clarify_json: JSON.stringify(body.clarify) } : {}),
       ...(body.workaround ? { workaround: body.workaround } : {}),
+      ...(body.trayId ? { tray_ids_json: JSON.stringify([...trayIdsOf(existing), body.trayId].slice(-200)) } : {}),
+      ...(body.helpFailedAt ? { help_failed_at: body.helpFailedAt } : {}),
     });
   }
 
@@ -304,7 +440,9 @@ export class HelpService {
       } else if (e.kind === 'live_message' && e.msgId) msgIds.add(e.msgId);
       else if (e.kind === 'assistant_run' && e.runId) runIds.add(e.runId);
     }
-    const at = Date.parse(row.created_at);
+    // A case that waited on a device (or came in by email) is about when it happened, not when it arrived
+    const happened = parseJson<{ happenedAt?: string } | null>(row.queued_json, null)?.happenedAt;
+    const at = happened && Number.isFinite(Date.parse(happened)) ? Date.parse(happened) : Date.parse(row.created_at);
     const writer = logFilesStatus();
     const found = await collectEvidence(
       resolveLogDir(this.ctx.config),
@@ -517,6 +655,17 @@ export class HelpService {
       fingerprint: row.fingerprint,
       afterRecovery: row.after_recovery === 1,
       watch: parseJson<HelpCaseDetail['watch']>(row.watch_json, null),
+      queued: (() => {
+        const q = parseJson<{ happenedAt?: string; arrivedAt?: string; verdict?: string | null } | null>(row.queued_json, null);
+        return q?.happenedAt && q.arrivedAt ? { happenedAt: q.happenedAt, arrivedAt: q.arrivedAt, verdict: q.verdict ?? null } : null;
+      })(),
+      claimed: row.claimed_email && !row.person_email ? this.person(row.claimed_email) : null,
+      deviceStorage: deviceStorageLine(parseJson<HelpRecorderStatus | null>(row.recorder_json, null)),
+      helpFailedAt: row.help_failed_at,
+      outage: (() => {
+        const o = row.outage_id ? this.outages.get(row.outage_id) : null;
+        return o ? { id: o.id, from: o.from_at, to: o.to_at } : null;
+      })(),
     };
   }
 
@@ -567,12 +716,16 @@ export class HelpService {
     const halfFinished = new Set<string>();
     const situations = new Map<string, number>();
     const watchLater: HelpMe['watchLater'] = [];
+    const easierWays: HelpMe['easierWays'] = [];
     for (const row of rows) {
       const g = this.goalState(row);
+      // Won't fix: "Here's an easier way", pinned to the goal card in the sheet
+      const easier = row.outcome === 'wont_fix' && row.workaround ? easierWayText(row.workaround) : null;
+      if (easier && easierWays.length < 10) easierWays.push({ code: row.code, goalId: g && isHelpGoalId(g.goalId) ? g.goalId : null, text: easier });
       if (g) {
         goals.set(g.goalId, (goals.get(g.goalId) ?? 0) + 1);
         if (!g.achievedAt) halfFinished.add(g.goalId);
-        if (!activeGoal && g.paused && !g.achievedAt && Date.parse(row.updated_at) >= since) activeGoal = { code: row.code, state: g };
+        if (!activeGoal && g.paused && !g.achievedAt && Date.parse(row.updated_at) >= since) activeGoal = { code: row.code, state: g, easierWay: easier };
       }
       if (row.situation && row.situation !== 'general') situations.set(row.situation, (situations.get(row.situation) ?? 0) + 1);
       const w = parseJson<{ state?: string } | null>(row.watch_json, null);
@@ -582,6 +735,11 @@ export class HelpService {
     return {
       activeGoal,
       watchLater,
+      easierWays,
+      unconfirmed: this.store
+        .listClaimedBy(user.email)
+        .slice(0, 10)
+        .map((r) => ({ code: r.code as HelpMe['unconfirmed'][number]['code'], at: r.created_at, title: caseTitle(r) })),
       memory: {
         goals: top(goals).flatMap(([goalId, count]) => (isHelpGoalId(goalId) ? [{ goalId, count }] : [])),
         halfFinished: [...halfFinished].filter(isHelpGoalId).slice(0, 10),

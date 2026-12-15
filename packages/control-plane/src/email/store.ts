@@ -18,7 +18,9 @@ export type InboundStatus =
   | 'left_in_junk'
   | 'self_test'
   /** A reply to an email Halley Help sent about a case (numbered answers, a reply to the fixed message). */
-  | 'help_reply';
+  | 'help_reply'
+  /** Halley Help: an email saying Halley is broken became (or joined) a help case. */
+  | 'help_case';
 
 export interface InboundEmailRow {
   id: string;

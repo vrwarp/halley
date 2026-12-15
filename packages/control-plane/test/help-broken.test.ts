@@ -1,0 +1,400 @@
+/**
+ * Halley Help on broken days (slice 5), on the server: Halley's mark on every answer, the practice
+ * switch (each state, admin only, off by itself, labelled), the waiting tray taken once, cases filed
+ * under the identity a phone last knew (confirmed later), a full disk, outages folded from the reports
+ * people left (one outage issue, the snapshot taken after recovery, one message each, Joy's draft),
+ * the reconnect storm (one brief per fold), email covering the app (and the digest linking back), and
+ * the standalone help page.
+ */
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { HELP_EVENT_SCHEMA_VERSION, HelpLiteConfigSchema, HelpMeSchema, encodeHelpDigest, makeReferenceCode, outageMessage, parseHelpDigest, type CreateHelpCaseRequest } from '@halley/shared';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
+import { helpEmailSignal } from '../src/help/email-intake.js';
+import { resetServiceOutcomes } from '../src/help/outcomes.js';
+import { practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
+import { registerRepairHook } from '../src/help/repairs.js';
+import { createControlPlane } from '../src/index.js';
+import { createPreviewProxy } from '../src/proxy/preview-proxy.js';
+import type { AuthService } from '../src/auth/google.js';
+import type { ControlPlaneDb } from '../src/db.js';
+import { Hono } from 'hono';
+import { FakeHelpRepo } from './helpers/fake-help-github.js';
+
+const tmpDirs: string[] = [];
+const planes: Array<ReturnType<typeof createControlPlane>> = [];
+
+afterEach(async () => {
+  stopPractice();
+  setPracticeClock(() => Date.now());
+  resetServiceOutcomes();
+  registerRepairHook('retry_github', null);
+  for (const cp of planes.splice(0)) {
+    cp.dispose();
+    cp.db.close();
+  }
+  for (const dir of tmpDirs.splice(0)) await fs.rm(dir, { recursive: true, force: true });
+});
+
+const driver: WorkspaceDriver = {
+  ensureRunning: async () => ({ runnerUrl: 'http://runner.test', astroUrl: 'http://astro.test', astroBase: '/', baseSha: 'abc1234' }),
+  stop: async () => {},
+  destroy: async () => {},
+  duplicateWorkspace: async () => {},
+  pushSessionBranch: async () => {},
+  fetchIntoSession: async () => {},
+};
+
+let n = 100;
+const newCode = (dev = '7K') => makeReferenceCode({ atMs: Date.now(), deviceId: dev, random: () => ((n++ * 37) % 576) / 576 });
+
+async function setup() {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-broken-'));
+  tmpDirs.push(tmp);
+  const gh = new FakeHelpRepo('vrwarp/halley');
+  const cfg = {
+    ...loadConfig(),
+    dataDir: tmp,
+    logDir: path.join(tmp, 'logs'),
+    devLoginEnabled: true,
+    adminEmails: ['admin@church.org'],
+    allowedEmails: [],
+    allowedDomains: ['church.org'],
+    sessionSecret: 'test-secret-help-broken',
+    dbBackupIntervalMs: 0,
+    githubToken: 'tok',
+    githubAppId: '',
+    githubApiBaseUrl: 'http://gh.test',
+    anthropicApiKey: '',
+    opencodeApiKey: '',
+    publicUrl: 'https://halley.church.org',
+  };
+  const cp = createControlPlane(cfg, driver, undefined, { fetch: gh.fetch('http://gh.test'), helpLoop: false });
+  planes.push(cp);
+  const login = async (email: string, name: string) => {
+    const res = await cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name }) });
+    return (res.headers.get('set-cookie') || '').split(';')[0]!;
+  };
+  const admin = await login('admin@church.org', 'Pastor Mark');
+  const ruth = await login('ruth@church.org', 'Ruth');
+  const tom = await login('tom@church.org', 'Tom');
+  const call = (cookie: string | null, method: string, url: string, body?: unknown) =>
+    cp.app.request(url.startsWith('/') && !url.startsWith('/api') && !url.startsWith('/help') && !url.startsWith('/offline') ? `/api/help${url}` : url, {
+      method,
+      headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  /** A case that waited on a phone while Halley was away (the waiting tray). */
+  const queued = (code: string, o: { at: number; trayId?: string; verdict?: string; identity?: string; offset?: number } ): CreateHelpCaseRequest => ({
+    code,
+    moment: 'most_broken',
+    source: 'help_page',
+    situation: 'server_unreachable',
+    evidence: {},
+    answers: [],
+    sentByPerson: true,
+    queued: { trayId: o.trayId ?? `t${code.replace(/-/g, '')}`, at: o.at, sentAt: Date.now(), clockOffsetMs: o.offset ?? 0, verdict: (o.verdict ?? 'halley_not_answering') as 'halley_not_answering', ...(o.identity ? { identity: o.identity } : {}) },
+  });
+  return { cp, gh, admin, ruth, tom, call, queued, tmp };
+}
+
+describe("Halley's mark", () => {
+  it('is on every answer Halley gives (APIs, errors, the help page), so a NAS error page is recognised', async () => {
+    const t = await setup();
+    for (const url of ['/api/health', '/api/help/status', '/api/help/ping', '/api/nope', '/help', '/help-lite/config.json']) {
+      const res = await t.call(null, 'GET', url);
+      expect(res.headers.get('X-Halley'), url).toBe('1');
+    }
+  });
+});
+
+describe('the practice switch', () => {
+  it('is admins only, never on by default, labelled while on, and off by itself', async () => {
+    const t = await setup();
+    let clock = Date.now();
+    setPracticeClock(() => clock);
+    expect(practiceNow()).toBeNull();
+    expect((await t.call(t.ruth, 'PUT', '/practice', { state: 'ai_529', minutes: 5 })).status).toBe(403);
+    const on = await (await t.call(t.admin, 'PUT', '/practice', { state: 'ai_529', minutes: 5 })).json();
+    expect(on.practice).toMatchObject({ state: 'ai_529', label: 'The AI is overloaded (529)', by: 'Pastor Mark' });
+    // Every screen can say it is a rehearsal
+    expect((await (await t.call(t.ruth, 'GET', '/status')).json()).practice.state).toBe('ai_529');
+    expect(HelpLiteConfigSchema.parse(await (await t.call(null, 'GET', '/help-lite/config.json')).json()).practice?.state).toBe('ai_529');
+    clock += 5 * 60_000 + 1;
+    expect(practiceNow()).toBeNull();
+    expect((await (await t.call(t.ruth, 'GET', '/status')).json()).practice).toBeNull();
+  });
+
+  it('server_502: every page and API answers a plain 502 without Halley’s mark; health and the switch itself still answer', async () => {
+    const t = await setup();
+    startPractice('server_502', 5, 'test');
+    for (const url of ['/', '/api/help/status', '/api/help/ping', '/help', '/offline.html', '/p/s1/']) {
+      const res = await t.call(t.ruth, 'GET', url);
+      expect(res.status, url).toBe(502);
+      expect(res.headers.get('X-Halley'), url).toBeNull();
+      expect(res.headers.get('X-Halley-Practice')).toBe('server_502');
+    }
+    expect((await t.call(null, 'GET', '/api/health')).status).toBe(200);
+    expect((await t.call(t.admin, 'DELETE', '/practice')).status).toBe(200);
+    expect((await t.call(t.ruth, 'GET', '/api/help/ping')).status).toBe(200);
+  });
+
+  it('server_hang: requests hang (then a plain 504); turning it off lets them through at once', async () => {
+    const t = await setup();
+    startPractice('server_hang', 5, 'test');
+    let done = false;
+    const pending = t.call(t.ruth, 'GET', '/api/help/ping').then((r) => {
+      done = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(done).toBe(false);
+    stopPractice();
+    const res = await pending;
+    expect(res.status).toBe(200);
+    expect(res.headers.get('X-Halley')).toBe('1');
+  });
+
+  it('email_refused, preview_down and disk_full show in the lights; a full disk keeps the step on the device (507)', async () => {
+    const t = await setup();
+    startPractice('email_refused', 5, 'test');
+    expect(await (await t.call(t.ruth, 'GET', '/lens/email')).json()).toMatchObject({ state: 'down', code: 'email_refused' });
+    startPractice('disk_full', 5, 'test');
+    expect(await (await t.call(t.ruth, 'GET', '/lens/health')).json()).toMatchObject({ state: 'degraded', code: 'disk_full' });
+    const code = newCode();
+    const res = await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', evidence: {}, answers: [] });
+    expect(res.status).toBe(507);
+    expect((await res.json()).error).toMatch(/waits on your device/);
+    expect(t.cp.help.store.getCaseByCode(code)).toBeNull();
+    stopPractice();
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', evidence: {}, answers: [] })).status).toBe(201);
+    expect(practiceFault('disk_full')).toBe(false);
+  });
+
+  it('preview_down: the draft’s preview answers Halley’s own "The preview stopped" page with Get help', async () => {
+    const session = { id: 'sess_1', status: 'running', owner_user_id: 'u1' };
+    const auth = { getUserFromContext: () => ({ id: 'u1', isAdmin: false }) } as unknown as AuthService;
+    const db = { getSession: () => session, touchSessionActivity: () => {} } as unknown as ControlPlaneDb;
+    let booted = 0;
+    const proxy = createPreviewProxy(auth, db, { ensureRunning: async () => (booted++, { runnerUrl: 'http://127.0.0.1:9', astroUrl: 'http://127.0.0.1:9', astroBase: '/' }) } as unknown as WorkspaceDriver);
+    const app = new Hono();
+    app.all('/p/:sessionId/*', proxy.handleHttp);
+    startPractice('preview_down', 5, 'test');
+    const page = await app.request('/p/sess_1/', { headers: { Accept: 'text/html' } });
+    expect(page.status).toBe(503);
+    const html = await page.text();
+    expect(html).toContain("Your draft's preview stopped.");
+    expect(html).toContain('href="/offline.html#preview"');
+    expect((await app.request('/p/sess_1/__editor/health', { headers: { Accept: 'application/json' } })).status).toBe(503);
+    expect(booted).toBe(0);
+  });
+
+  it('github_401: GitHub refuses Halley; the outbox waits and says why, then goes when it is off', async () => {
+    const t = await setup();
+    const code = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: {}, answers: [] })).status).toBe(201);
+    startPractice('github_401', 5, 'test');
+    await t.cp.help.issues.sendCase(code, 'person');
+    await t.cp.help.issues.drainOutbox(true);
+    expect(t.gh.issues.size).toBe(0);
+    const outbox = t.cp.help.issues.outbox().map((o) => t.cp.help.issues.outboxView(o));
+    expect(outbox[0]!.reason).toMatch(/GitHub said 401/);
+    expect(await (await t.call(t.ruth, 'GET', '/lens/github')).json()).toMatchObject({ state: 'down', code: 'token_rejected' });
+    stopPractice();
+    await t.cp.help.issues.drainOutbox(true);
+    expect(t.gh.issues.size).toBe(1);
+  });
+});
+
+describe('the waiting tray, on the server', () => {
+  it('takes a step once, even when the page and Background Sync both send it', async () => {
+    const t = await setup();
+    const code = newCode();
+    const body = t.queued(code, { at: Date.now() - 60_000, trayId: 'tray-aaaa-1' });
+    expect((await t.call(t.ruth, 'POST', '/cases', body)).status).toBe(201);
+    expect((await t.call(t.ruth, 'POST', '/cases', body)).status).toBe(201);
+    const enrich = { answers: [{ card: 'help_page.doing', answer: 'publishing', label: 'Publishing', at: 1 }], trayId: 'tray-bbbb-2' };
+    await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, enrich);
+    await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, enrich);
+    expect((await t.cp.help.files.readIntake(code)).map((l) => l.op)).toEqual(['create', 'enrich']);
+    const detail = (await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
+    expect(detail.queued).toMatchObject({ verdict: 'halley_not_answering' });
+  });
+
+  it('files under the identity the phone last knew when the sign-in expired meanwhile, and asks them to confirm', async () => {
+    const t = await setup();
+    const code = newCode();
+    expect((await t.call(null, 'POST', '/cases', t.queued(code, { at: Date.now() - 1000, identity: 'ruth@church.org' }))).status).toBe(201);
+    const me = HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json());
+    expect(me.unconfirmed.map((u) => u.code)).toEqual([code]);
+    expect((await (await t.call(t.admin, 'GET', `/cases/${code}`)).json()).case.claimed).toMatchObject({ email: 'ruth@church.org' });
+    expect((await t.call(t.tom, 'POST', `/cases/${code}/claim`)).status).toBe(404);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/claim`)).status).toBe(200);
+    const mine = (await (await t.call(t.ruth, 'GET', '/cases')).json()).cases;
+    expect(mine.map((c: { code: string }) => c.code)).toContain(code);
+  });
+
+  it('logs "help failed at step X" into the case', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', evidence: {}, answers: [] });
+    await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { helpFailedAt: 'repair.running' });
+    const detail = (await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
+    expect(detail.helpFailedAt).toBe('repair.running');
+    expect(detail.thread.map((m: { body: string }) => m.body).join('\n')).toContain('Help failed at step repair.running');
+  });
+});
+
+describe('outages, from the reports people left (no watchdog)', () => {
+  it('folds queued cases into one outage and one outage issue, with the snapshot taken after recovery; everyone gets one message', async () => {
+    const t = await setup();
+    const now = Date.now();
+    const from = now - 40 * 60_000;
+    // Halley restarted 30 minutes ago (the restart counter)
+    const restartAt = now - 30 * 60_000;
+    await fs.mkdir(path.join(t.tmp, 'logs', 'restarts'), { recursive: true });
+    await fs.writeFile(path.join(t.tmp, 'logs', 'restarts', 'control-plane.json'), JSON.stringify({ component: 'control-plane', count: 2, since: new Date(now - 86_400_000).toISOString(), starts: [new Date(now - 86_400_000).toISOString(), new Date(restartAt).toISOString()] }));
+    const a = newCode();
+    const b = newCode();
+    const c = newCode();
+    // Ruth's phone was 2 minutes slow: its clock offset corrects the window's start
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(a, { at: from - 120_000, offset: 120_000 }))).status).toBe(201);
+    expect((await t.call(t.tom, 'POST', '/cases', t.queued(b, { at: from + 5 * 60_000 }))).status).toBe(201);
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(c, { at: from + 10 * 60_000 }))).status).toBe(201);
+    // A phone that was offline is not an outage
+    const off = newCode();
+    expect((await t.call(t.tom, 'POST', '/cases', { ...t.queued(off, { at: from, verdict: 'phone_offline' }), moment: 'broken', situation: 'connection_dropped' })).status).toBe(201);
+    const outages = t.cp.help.outages.list();
+    expect(outages).toHaveLength(1);
+    expect(Math.abs(Date.parse(outages[0]!.from_at) - from)).toBeLessThan(1000);
+    expect(outages[0]!.to_at).toBe(new Date(restartAt).toISOString());
+    expect(t.cp.help.store.getCaseByCode(off)!.outage_id).toBeNull();
+
+    // The storm: everything is sent at once; one issue opens, the rest fold in as +1s
+    await Promise.all([a, b, c].map((code) => t.cp.help.issues.sendCase(code, 'auto')));
+    await t.cp.help.issues.drainOutbox(true);
+    await t.cp.help.issues.drainOutbox(true);
+    expect(t.gh.issues.size).toBe(1);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.body).toContain('### Outage (known from the reports people left; no watchdog)');
+    expect(issue.body).toContain('**Server snapshot taken after recovery**');
+    expect(issue.body).toMatch(/Restarts in the window: control-plane 1/);
+    expect(issue.comments.filter((x) => x.body.includes('**+1**'))).toHaveLength(2);
+    expect(t.cp.help.outages.get(outages[0]!.id)!.issue_id).not.toBeNull();
+
+    // Settled: one message each (Ruth had two cases, she gets it once), and Joy's draft
+    expect(t.cp.help.outages.settle(true)).toBe(1);
+    const message = outageMessage(outages[0]!.from_at, new Date(restartAt).toISOString());
+    expect(message).toMatch(/^Halley was down from \d{1,2}:\d{2} to \d{1,2}:\d{2}\. It's fixed\. Your report helped\.$/);
+    const said = (code: string) => t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).filter((m) => m.body === message).length;
+    expect(said(a) + said(c)).toBe(1);
+    expect(said(b)).toBe(1);
+    const board = (await (await t.call(t.admin, 'GET', '/outages')).json()).outages;
+    expect(board[0]).toMatchObject({ cases: 3, people: 2, message });
+    expect(board[0].toldAt).not.toBeNull();
+  });
+
+  it('a GitHub comment queued before its issue opened no longer blocks the issue (the outbox opens issues first)', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: {}, answers: [] });
+    await t.cp.help.issues.sendCase(code, 'person');
+    const issueId = t.cp.help.store.getCaseByCode(code)!.issue_id!;
+    // A +1 that arrived while the opening was still being written
+    t.cp.db.prepared("UPDATE help_outbox SET created_at = '2000-01-02T00:00:00.000Z' WHERE kind = 'open_issue'").run();
+    t.cp.db.prepared("INSERT INTO help_outbox (id, issue_id, case_code, kind, payload_json, state, attempts, next_at, created_at) VALUES ('early', ?, ?, 'comment', '{\"body\":\"+1\"}', 'waiting', 0, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')").run(issueId, code);
+    await t.cp.help.issues.drainOutbox(true);
+    await t.cp.help.issues.drainOutbox(true);
+    expect(t.gh.issues.size).toBe(1);
+    expect([...t.gh.issues.values()][0]!.comments.map((x) => x.body)).toContain('+1');
+  });
+});
+
+describe('email covers the app', () => {
+  it('knows an email about Halley being broken (and a Copy report or digest) from an editing request', () => {
+    expect(helpEmailSignal('Halley is broken', 'It just shows an error page')).toEqual({ code: null, digest: null });
+    expect(helpEmailSignal('Service times', 'Please change Sunday to 10am')).toBeNull();
+    const digest = encodeHelpDigest({ code: 'HLP-7K2Q-M4XA', at: Date.UTC(2026, 11, 15, 9, 14), situation: 'server_unreachable', verdict: 'halley_not_answering', route: null, device: 'phone' });
+    const s = helpEmailSignal('fwd', `Halley help report HLP-7K2Q-M4XA\n\n${digest}`)!;
+    expect(s.code).toBe('HLP-7K2Q-M4XA');
+    expect(s.digest).toEqual(parseHelpDigest(digest));
+    const read = newCode();
+    expect(helpEmailSignal('', `my code was ${read.toLowerCase().replace(/-/g, ' ')}`)!.code).toBe(read);
+  });
+
+  it('an email becomes a help case with the server snapshot from that time; the device’s case links up with it later', async () => {
+    const t = await setup();
+    const code = newCode();
+    const digest = encodeHelpDigest({ code, at: Date.now() - 5 * 60_000, situation: 'server_unreachable', verdict: 'halley_not_answering', route: null, device: 'phone' });
+    t.cp.db.prepared("INSERT INTO inbound_emails (id, folder, received_at, from_address, from_name, subject, status, verdict, attempts, trace, moved, courtesy_sent, authenticated, spoof, created_at, updated_at) VALUES ('em1', 'inbox', ?, 'ruth@church.org', 'Ruth', 'Halley', 'received', 'unknown', 0, '', 0, 0, 0, 0, ?, ?)").run(new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
+    const made = await t.cp.help.caseFromEmail({ id: 'em1', fromAddress: 'ruth@church.org', fromName: 'Ruth', subject: 'Halley', receivedAt: new Date().toISOString(), user: null }, `Halley help report ${code}\n${digest}`, helpEmailSignal('Halley', digest)!);
+    expect(made).toBe(code);
+    await t.cp.help.flushEvidence();
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    expect(row).toMatchObject({ source: 'email', inbound_email_id: 'em1', person_email: null, situation: 'server_unreachable' });
+    expect(row.server_json).not.toBeNull();
+    expect(JSON.parse(row.queued_json!).happenedAt).toBe(new Date(parseHelpDigest(digest)!.at).toISOString());
+    // The phone's waiting tray arrives: the same code, now Ruth's, with the device's evidence
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(code, { at: Date.now() - 5 * 60_000 }))).status).toBe(201);
+    const linked = t.cp.help.store.getCaseByCode(code)!;
+    expect(linked.person_email).toBe('ruth@church.org');
+    expect(t.cp.help.store.listMessages(linked.id).map((m) => m.body)).toContain('The full case arrived from the device that made this code.');
+  });
+});
+
+describe('a never-seen device can still report', () => {
+  it('serves a tiny standalone page at /help (no app, no script) that files a case', async () => {
+    const t = await setup();
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' }] });
+    const page = await (await t.call(null, 'GET', '/help')).text();
+    expect(page).toContain("Tell us what isn't working");
+    expect(page).not.toContain('<script');
+    expect(page).toContain('href="tel:01234567890"');
+    expect(page).toContain('Mon to Fri, 9 to 1');
+    const form = new URLSearchParams({ doing: 'publishing', happened: 'wont_open', name: 'Ruth', words: 'It says bad gateway' });
+    const res = await t.cp.app.request('/help', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+    expect(res.status).toBe(201);
+    const code = /data-testid="help-page-code">(HLP-[A-Z0-9-]+)</.exec(await res.text())![1]!;
+    expect(t.cp.help.store.getCaseByCode(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', moment: 'most_broken' });
+    // The help bundle's settings carry the same contacts (decision 8)
+    const cfg = HelpLiteConfigSchema.parse(await (await t.call(null, 'GET', '/help-lite/config.json')).json());
+    expect(cfg.contacts[0]).toMatchObject({ name: 'Joy', phone: '01234 567890' });
+    expect(cfg.publicUrl).toBe('https://halley.church.org');
+  });
+
+  it('says neutral words when no contacts are set (no built-in default)', async () => {
+    const t = await setup();
+    const page = await (await t.call(null, 'GET', '/help')).text();
+    expect(page).toContain('tell the person who looks after Halley at your church');
+    expect(page).not.toContain('tel:');
+  });
+
+  it('offers the office card again when the contacts change', async () => {
+    const t = await setup();
+    expect((await (await t.call(t.admin, 'GET', '/office-card')).json()).stale).toBe(true);
+    await t.call(t.admin, 'POST', '/office-card/printed');
+    expect((await (await t.call(t.admin, 'GET', '/office-card')).json()).stale).toBe(false);
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: '', email: null, phone: '0700 000000', hours: '' }] });
+    const after = await (await t.call(t.admin, 'GET', '/office-card')).json();
+    expect(after).toMatchObject({ stale: true, helpPageUrl: 'https://halley.church.org/help' });
+  });
+});
+
+describe("won't fix: here's an easier way", () => {
+  it('is pinned to the goal card in the sheet (by the case and its goal)', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'upload_failed', evidence: {}, answers: [] });
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    t.cp.help.setGoal(row, { goalId: 'publish', words: 'post the announcement', confidence: 'confirmed', step: 1, steps: 4, since: Date.now(), achievedAt: null, paused: true, sessionId: null });
+    t.cp.help.store.updateCase(row.id, { outcome: 'wont_fix', workaround: 'upload_failed' });
+    const me = HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json());
+    expect(me.easierWays).toEqual([{ code, goalId: 'publish', text: expect.stringMatching(/^[A-Z].+\.$/) }]);
+    expect(me.activeGoal?.easierWay).toBe(me.easierWays[0]!.text);
+  });
+});
+
+void HELP_EVENT_SCHEMA_VERSION;

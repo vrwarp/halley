@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseModelRef, type ChatServerMessage, type PublishProgressPayload, type UserDto } from '@halley/shared';
+import { HALLEY_MARK_HEADER, parseModelRef, type ChatServerMessage, type PublishProgressPayload, type UserDto } from '@halley/shared';
+import { practiceMiddleware, setPracticeClock } from './help/practice.js';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -66,6 +67,7 @@ export function createControlPlane(
   deps: ControlPlaneDeps = {},
 ) {
   const clock = deps.clock ?? realClock;
+  setPracticeClock(() => clock.now());
   const randomUUID = deps.randomUUID ?? (() => crypto.randomUUID());
   const nowIso = () => new Date(clock.now()).toISOString();
   // Every workspace-runner call in this module goes through the injected transport
@@ -219,12 +221,18 @@ export function createControlPlane(
 
   const app = new Hono<Env>();
 
+  // Halley Help's practice switch: while an admin rehearses "the server answers 502" or "the server
+  // hangs", this answers like a broken box in front of Halley (without Halley's mark)
+  app.use('*', practiceMiddleware());
+
   // Correlation id + access log. The id lives in AsyncLocalStorage, so every log line written while
   // handling the request (and every supervisor/runner call it makes) carries it automatically.
   app.use('*', async (c, next) => {
     const requestId = resolveRequestId(c.req.header('x-request-id'));
     const startedAt = performance.now();
     c.header(REQUEST_ID_HEADER, requestId);
+    // Halley's mark: a page without it (a router's or NAS's error page) counts as Halley being down
+    c.header(HALLEY_MARK_HEADER, '1');
     // Server clock in ms: the device's flight recorder lines its clock up with ours (Halley Help)
     c.header(SERVER_TIME_HEADER, String(Date.now()));
     markRequestStarted(requestId);
@@ -241,14 +249,16 @@ export function createControlPlane(
     } finally {
       markRequestFinished(requestId);
     }
-    if (!c.res.headers.has(REQUEST_ID_HEADER)) {
+    if (!c.res.headers.has(REQUEST_ID_HEADER) || !c.res.headers.has(HALLEY_MARK_HEADER)) {
       try {
         c.res.headers.set(REQUEST_ID_HEADER, requestId);
+        c.res.headers.set(HALLEY_MARK_HEADER, '1');
       } catch (err) {
         // Immutable headers (a Response passed through from fetch): copy instead
         ignore(err, 'access log: response headers immutable; cloning response', {}, 'debug');
         c.res = new Response(c.res.body, c.res);
         c.res.headers.set(REQUEST_ID_HEADER, requestId);
+        c.res.headers.set(HALLEY_MARK_HEADER, '1');
       }
     }
     const p = c.req.path;

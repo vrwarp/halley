@@ -21,6 +21,7 @@ import {
   HelpRepairRequestSchema,
   HelpWatchRequestSchema,
   PutHelpGoalRequestSchema,
+  PutHelpPracticeRequestSchema,
   type HelpRepairId,
   type HelpAssistantChatLens,
   type HelpServerLens,
@@ -31,7 +32,9 @@ import {
 import type { Context } from 'hono';
 import type { ZodTypeAny, z } from 'zod';
 import { type App, type ControlPlaneContext, type Env } from '../control-plane-context.js';
-import { HelpCaseConflictError, helpRoleOf, isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
+import { HelpCaseConflictError, HelpDiskFullError, helpRoleOf, isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
+import { practiceNow, startPractice, stopPractice } from '../help/practice.js';
+import { registerBrokenDays } from './help-broken.js';
 import type { HelpCaseRecord } from '../help/store.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore } from '../log.js';
@@ -82,6 +85,9 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return row;
   };
 
+  // Broken days: the help bundle's settings, the standalone help page, outages
+  registerBrokenDays(app, ctx, help);
+
   // An admin's "listen closer" switches survive a restart (kept in settings)
   help.listens();
 
@@ -102,8 +108,30 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
         return { minutes: r.deviceMinutes, mb: r.deviceMb, frozenDays: r.frozenCaseDays };
       })(),
       news: user ? help.newsFor(user) : 0,
+      me: user ? { email: user.email.toLowerCase(), name: user.name || user.email } : null,
+      practice: practiceNow(),
     };
     return c.json(status);
+  });
+
+  // "Halley answering?": the layer-2 help page's last check (one tiny answer, with Halley's mark)
+  app.get(`${base}/ping`, (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ok: true, at: new Date(ctx.clock.now()).toISOString() });
+  });
+
+  // ---- the practice switch (decision 11): admins only, never on by default, off by itself ----
+
+  app.get(`${base}/practice`, auth.requireAdmin, (c) => c.json({ practice: practiceNow() }));
+  app.put(`${base}/practice`, auth.requireAdmin, async (c) => {
+    const parsed = await body(c, PutHelpPracticeRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    const user = c.get('user');
+    return c.json({ practice: startPractice(parsed.data.state, parsed.data.minutes, user.name || user.email) });
+  });
+  app.delete(`${base}/practice`, auth.requireAdmin, (c) => {
+    stopPractice();
+    return c.json({ practice: null });
   });
 
   // ---- cases ----
@@ -130,6 +158,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       return c.json({ case: help.toDetail(row, user) }, 201);
     } catch (err) {
       if (err instanceof HelpCaseConflictError) return c.json({ error: err.message }, 409);
+      if (err instanceof HelpDiskFullError) return c.json({ error: err.message, retryable: true }, 507);
       throw err;
     }
   });
@@ -143,7 +172,23 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     if (!user && !allowAnonymous()) return tooBusy(c);
     const parsed = await body(c, EnrichHelpCaseRequestSchema);
     if (!parsed.ok) return parsed.res;
-    const next = await help.enrichCase(row, parsed.data, user);
+    try {
+      const next = await help.enrichCase(row, parsed.data, user);
+      return c.json({ case: help.toDetail(next, user) });
+    } catch (err) {
+      if (err instanceof HelpDiskFullError) return c.json({ error: err.message, retryable: true }, 507);
+      throw err;
+    }
+  });
+
+  // "Was this you?": a case filed under this person while their sign-in had expired
+  app.post(`${base}/cases/:id/claim`, auth.requireAuth, (c) => {
+    const user = c.get('user');
+    const code = normalizeReferenceCode(c.req.param('id') ?? '');
+    const row = code ? help.store.getCaseByCode(code) : null;
+    if (!row || row.claimed_email !== user.email.toLowerCase() || row.person_email) return c.json({ error: 'Not found' }, 404);
+    const next = help.store.updateCase(row.id, { person_email: user.email.toLowerCase(), claimed_email: null });
+    help.store.addMessage(row.id, 'system', 'Confirmed: this was yours.');
     return c.json({ case: help.toDetail(next, user) });
   });
 

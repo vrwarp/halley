@@ -19,6 +19,7 @@ import type { AssistantMessage, Message, Tool } from '@earendil-works/pi-ai';
 import { formatModelRef, parseModelRef, type ModelRef } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore } from '../log.js';
+import { practiceFault } from './practice.js';
 import { computeCostUsd, getModelRate } from '../proxy/llm-proxy.js';
 
 /** A tool as the help agent declares it (Anthropic shape; translated for other protocols). */
@@ -101,12 +102,18 @@ export async function openHelpConversation(
   ref: ModelRef,
   opts: { system: string; user: string; tools: readonly HelpModelTool[]; maxTokens: number; requireTool: boolean },
 ): Promise<HelpModelConversation> {
+  let convo: HelpModelConversation;
   if (ref.provider === 'anthropic') {
     const model = await ctx.optimizeService.resolveConcreteAnthropicModel(ref.modelId);
-    return new AnthropicConversation(ctx, { ...ref, modelId: model }, opts);
+    convo = new AnthropicConversation(ctx, { ...ref, modelId: model }, opts);
+  } else {
+    await ctx.modelCatalog.ensureGoCatalogFresh().catch((err) => ignore(err, 'help model: the OpenCode Go list could not be refreshed', {}, 'debug'));
+    convo = new GoConversation(ctx, ref, opts);
   }
-  await ctx.modelCatalog.ensureGoCatalogFresh().catch((err) => ignore(err, 'help model: the OpenCode Go list could not be refreshed', {}, 'debug'));
-  return new GoConversation(ctx, ref, opts);
+  // The practice switch: the AI answers "overloaded" (529), so Help runs on its scripted brain
+  const turn = convo.turn.bind(convo);
+  convo.turn = (signal) => (practiceFault('ai_529') ? Promise.reject(new HelpModelError(529, 'failed', 'The AI is overloaded (practice)')) : turn(signal));
+  return convo;
 }
 
 type ContentBlock = { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> };
