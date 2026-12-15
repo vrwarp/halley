@@ -28,6 +28,7 @@ import type {
   WorkflowBranchDto,
 } from '@halley/shared';
 import type { PageVisibility } from '@halley/shared';
+import { tracedFetch } from './help/traced-fetch.js';
 
 /** Error thrown by {@link apiFetch}; carries the HTTP status (0 for network failures). */
 export class ApiError extends Error {
@@ -62,7 +63,8 @@ function serverErrorMessage(raw: string): string | undefined {
 async function apiFetch<T>(url: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, signal ? { ...init, signal } : init);
+    // Request id + flight recorder (Halley Help); behaves exactly like fetch
+    res = await tracedFetch(url, signal ? { ...init, signal } : init);
   } catch (err) {
     if (isAbortError(err)) throw err;
     throw new ApiError(
@@ -103,6 +105,8 @@ export interface AuthMeResponse {
   spend?: SpendStatusDto;
   /** How long the server keeps idle Browse & Ask chats and old workspaces, in days. */
   retention?: { browseDays: number; archiveDays: number };
+  /** Halley Help's flight recorder may run on this device (false: an admin turned it off). */
+  helpRecorder?: boolean;
 }
 
 export interface PriorThreadDto {

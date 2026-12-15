@@ -28,6 +28,7 @@ import { GoogleResourceService } from './google-resources.js';
 import { flushLogsSync, ignore, isLogLevelEnabled, log, logger, startLogFiles, writeOwnCrashNote } from './log.js';
 import {
   REQUEST_ID_HEADER,
+  SERVER_TIME_HEADER,
   inFlightRequestIds,
   markRequestFinished,
   markRequestStarted,
@@ -223,6 +224,8 @@ export function createControlPlane(
     const requestId = resolveRequestId(c.req.header('x-request-id'));
     const startedAt = performance.now();
     c.header(REQUEST_ID_HEADER, requestId);
+    // Server clock in ms: the device's flight recorder lines its clock up with ours (Halley Help)
+    c.header(SERVER_TIME_HEADER, String(Date.now()));
     markRequestStarted(requestId);
     try {
       await runWithContext({ requestId }, () => next());

@@ -15,6 +15,8 @@ const storage = new AsyncLocalStorage<RequestContext>();
 
 export const REQUEST_ID_HEADER = 'X-Request-Id';
 export const RUN_ID_HEADER = 'X-Halley-Run-Id';
+/** Server time (epoch ms) on every response, for Halley Help's clock alignment. */
+export const SERVER_TIME_HEADER = 'X-Halley-Time';
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 

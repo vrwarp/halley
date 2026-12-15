@@ -911,6 +911,7 @@ export function MobileChatCard({
                             disabled={!hasContent}
                             onClick={() => submitPrompt()}
                             aria-label="Send message"
+                            data-help-id="composer-send"
                             className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] px-3.5 text-[13px] font-semibold transition ${
                               hasContent
                                 ? 'bg-stone-900 text-white active:bg-stone-800'

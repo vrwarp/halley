@@ -459,3 +459,46 @@ function normalizeFramePath(rawPath: string): string | null {
   if (web) return web[1] ?? null;
   return null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Frozen cases: what the device keeps when something fails, before anyone asks for help
+// ---------------------------------------------------------------------------------------------
+
+export const FROZEN_CASE_TRIGGERS = [
+  'http_5xx',
+  'network_error',
+  'request_hanging',
+  'error_boundary',
+  'unhandled_rejection',
+  'window_error',
+  'manual',
+] as const;
+export type FrozenCaseTrigger = (typeof FROZEN_CASE_TRIGGERS)[number];
+
+export const FrozenCaseTriggerSchema = z
+  .object({
+    kind: z.enum(FROZEN_CASE_TRIGGERS),
+    requestId: HelpIdSchema.optional(),
+    route: RouteTemplateSchema.optional(),
+    method: z.string().regex(/^[A-Z]{3,7}$/).optional(),
+    status: z.number().int().min(0).max(999).optional(),
+    /** Error name or Halley code. */
+    name: HelpCodeSchema.optional(),
+    /** The intent in progress when it failed (`publish.start`), if any. */
+    action: IntentActionSchema.optional(),
+  })
+  .strict();
+export type FrozenCaseTriggerInfo = z.infer<typeof FrozenCaseTriggerSchema>;
+
+/** A frozen case as the device keeps it (events may carry inside-only text). */
+export const FrozenCaseSchema = z.object({
+  v: z.literal(HELP_EVENT_SCHEMA_VERSION),
+  /** The reference code, also the case's id on the device: `HLP-7K2Q-M4XA`. */
+  code: z.string().regex(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/),
+  createdAt: z.number().int().min(0),
+  expiresAt: z.number().int().min(0),
+  deviceId: z.string().regex(/^[A-Z2-9]{2,8}$/),
+  trigger: FrozenCaseTriggerSchema,
+  events: z.array(HelpEventSchema).max(20_000),
+});
+export type FrozenCase = Omit<z.infer<typeof FrozenCaseSchema>, 'events'> & { events: HelpEvent[] };

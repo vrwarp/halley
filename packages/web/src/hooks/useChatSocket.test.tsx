@@ -172,11 +172,16 @@ describe('useChatSocket', () => {
     // Not open yet: HTTP fallback
     vi.mocked(api.sendClientMessage).mockResolvedValueOnce(undefined as never);
     await expect(hook.result.current.dispatchClientMessage({ type: 'ping' })).resolves.toBe(true);
-    expect(api.sendClientMessage).toHaveBeenCalledWith('s1', { type: 'ping' });
+    // Every message carries an id the server logs (Halley Help's trace)
+    expect(api.sendClientMessage).toHaveBeenCalledWith('s1', { type: 'ping', msgId: expect.stringMatching(/^m-[a-z0-9]{6}-\d+$/) });
 
     act(() => ws().open());
     await expect(hook.result.current.dispatchClientMessage({ type: 'submit_input' })).resolves.toBe(true);
-    expect(ws().sent).toEqual([JSON.stringify({ type: 'submit_input' })]);
+    expect(ws().sent).toHaveLength(1);
+    const sent = JSON.parse(ws().sent[0]!) as { type: string; msgId: string };
+    expect(sent.type).toBe('submit_input');
+    expect(sent.msgId).toMatch(/^m-[a-z0-9]{6}-\d+$/);
+    expect(sent.msgId).not.toBe((vi.mocked(api.sendClientMessage).mock.calls[0]![1] as { msgId: string }).msgId);
 
     act(() => ws().drop(1006));
     vi.mocked(api.sendClientMessage).mockRejectedValueOnce(new Error('offline'));

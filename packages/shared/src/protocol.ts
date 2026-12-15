@@ -277,8 +277,15 @@ export const EditorContextSchema = z.object({
 });
 export type EditorContext = z.infer<typeof EditorContextSchema>;
 
+/**
+ * Id of one client message (`m-<session>-<counter>`), logged by the server so Halley Help can follow
+ * a message from the tap to the log lines it caused.
+ */
+export const ClientMessageIdSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
+
 export const ChatClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
+    msgId: ClientMessageIdSchema.optional().catch(undefined),
     type: z.literal('submit_input'),
     requestId: z.string(),
     text: z.string(),
@@ -289,17 +296,21 @@ export const ChatClientMessageSchema = z.discriminatedUnion('type', [
     whenBusy: z.enum(['steer', 'followUp']).optional(),
   }),
   z.object({
+    msgId: ClientMessageIdSchema.optional().catch(undefined),
     type: z.literal('abort'),
   }),
   z.object({
+    msgId: ClientMessageIdSchema.optional().catch(undefined),
     type: z.literal('continue_run'),
   }),
   z.object({
+    msgId: ClientMessageIdSchema.optional().catch(undefined),
     type: z.literal('cancel_queued'),
     submissionId: z.string().min(1),
   }),
   z.object({
     // Reply to a failed background site check: fix it now, or hold the automatic fix
+    msgId: ClientMessageIdSchema.optional().catch(undefined),
     type: z.literal('checks_action'),
     action: z.enum(['fix_now', 'hold']),
   }),

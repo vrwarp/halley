@@ -123,3 +123,20 @@ describe('help events', () => {
     expect(JSON.stringify(normalizeStack(node))).not.toContain('ruth');
   });
 });
+
+describe('frozen cases', () => {
+  it('parses a frozen case with its events', async () => {
+    const { FrozenCaseSchema } = await import('./help-events.js');
+    const ok = FrozenCaseSchema.safeParse({
+      v: 1,
+      code: 'HLP-7K2Q-M4XA',
+      createdAt: 1,
+      expiresAt: 2,
+      deviceId: 'K7',
+      trigger: { kind: 'http_5xx', requestId: 'b-abc-1', route: '/api/sessions/:x/publish', method: 'POST', status: 502, action: 'publish.start' },
+      events: samples,
+    });
+    expect(ok.success, JSON.stringify(ok.error?.issues?.slice(0, 2))).toBe(true);
+    expect(FrozenCaseSchema.safeParse({ v: 1, code: 'HLP-0000-1111', createdAt: 1, expiresAt: 2, deviceId: 'K7', trigger: { kind: 'manual' }, events: [] }).success).toBe(false);
+  });
+});

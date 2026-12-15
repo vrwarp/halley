@@ -18,6 +18,7 @@ import {
   type ImprovementReportDetail,
   type ImprovementsStatus,
 } from '@halley/shared';
+import { tracedFetch } from '../help/traced-fetch.js';
 
 /** The part of a shared (Zod) schema this file uses; the web app does not depend on Zod itself. */
 interface Schema<T> {
@@ -44,7 +45,8 @@ const UNREACHABLE = 'Halley could not be reached. Please check your connection a
 async function call<T = unknown>(url: string, schema: Schema<T> | null, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, { credentials: 'same-origin', ...init });
+    // Request id + flight recorder (Halley Help); behaves exactly like fetch
+    res = await tracedFetch(url, { credentials: 'same-origin', ...init });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new ImprovementsApiError(UNREACHABLE, 0);

@@ -6,7 +6,9 @@ import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
 import { ImprovementsProvider } from './improvements/ImprovementsContext.js';
 import { ImprovementScreens } from './improvements/ImprovementScreens.js';
-import { adminUrl, dashboardUrl, editorUrl, parseAppRoute } from './lib/app-route.js';
+import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, parseAppRoute } from './lib/app-route.js';
+import { getRecorder } from './help/instance.js';
+import { recordScreen } from './help/instrument.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
 import { AdminPage } from './pages/AdminPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
@@ -92,6 +94,8 @@ export function App() {
     try {
       const me = await api.me();
       if (gen !== refreshGenRef.current) return;
+      // The admin kill switch for Halley Help's flight recorder on this device
+      getRecorder().applyServerSwitch(me.helpRecorder !== false);
       setAuth(me);
       if (me.authenticated) {
         if (me.spend) setSpend(me.spend);
@@ -113,6 +117,12 @@ export function App() {
       }, delay);
     }
   };
+
+  // Halley Help's flight recorder: which screen, as a template (no ids, no page names)
+  const screenTemplate = appRouteTemplate(route);
+  useEffect(() => {
+    recordScreen(route.screen, screenTemplate);
+  }, [route.screen, screenTemplate]);
 
   const prevScreenRef = useRef(route.screen);
   useEffect(() => {

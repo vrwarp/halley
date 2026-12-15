@@ -8,6 +8,7 @@ import type {
 } from '@halley/shared';
 import { useEffect, useRef, useState } from 'react';
 import { reportIgnored, useStableCallback } from '../lib/retry.js';
+import { tracedFetch } from '../help/traced-fetch.js';
 
 export type PreviewPin = { key: string; n: number };
 
@@ -231,10 +232,12 @@ export function usePreviewBridge({
           if (recoveryAttemptsRef.current >= 20) return;
           recoveryAttemptsRef.current += 1;
           try {
-            const res = await fetch(`/p/${encodeURIComponent(sid)}/__editor/health`, {
-              cache: 'no-store',
-              headers: { Accept: 'application/json' },
-            });
+            // Polling a preview that is recovering: failures are expected, so no case is frozen
+            const res = await tracedFetch(
+              `/p/${encodeURIComponent(sid)}/__editor/health`,
+              { cache: 'no-store', headers: { Accept: 'application/json' } },
+              { expectFailures: true },
+            );
             if (res.ok) {
               const data = (await res.json()) as { astroReady?: boolean; astroState?: string };
               if (data.astroState === 'crashed') return;

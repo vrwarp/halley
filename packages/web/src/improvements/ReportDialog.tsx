@@ -7,6 +7,7 @@ import { Dialog, ErrorNote, PrimaryButton, QuietButton, SecondaryButton } from '
 import type { ReportPrefill } from './ImprovementsContext.js';
 import { canCaptureScreen, captureThisScreen, imageFileForReport } from './screen-capture.js';
 import { formatDate } from './wording.js';
+import { useIntentOnMount } from '../help/use-intent.js';
 
 interface Props {
   role: ImprovementRole;
@@ -39,6 +40,7 @@ const LABEL = 'mb-1.5 block text-xs font-semibold text-stone-800';
  * the text, the draft it is about, and the picture, which is only uploaded while its box is ticked.
  */
 export function ReportDialog({ role, prefill, drafts, onClose, onFiled, onFollow }: Props) {
+  useIntentOnMount('report.open');
   const formId = useId();
   const [kind, setKind] = useState<ReportKind>(prefill.kind ?? 'bug');
   const [title, setTitle] = useState(prefill.title ?? '');

@@ -31,6 +31,7 @@ import { ConflictCards } from './ConflictCards.js';
 import { VisualReview } from './VisualReview.js';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { reportIgnored } from '../lib/retry.js';
+import { useIntentOnMount } from '../help/use-intent.js';
 
 interface Props {
   session: EditorSessionDto;
@@ -103,6 +104,7 @@ export function PublishModal({
   onChangedFilesUpdated,
   onSubmittedProposal,
 }: Props) {
+  useIntentOnMount(mode === 'propose' ? 'proposal.open' : 'publish.open');
   const isProposeMode = mode === 'propose';
   const isResubmit = isProposeMode && session.proposalStatus === 'changes_requested';
   const isPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
@@ -937,6 +939,7 @@ export function PublishModal({
                       type="button"
                       disabled={isInFlight || changes.length === 0}
                       onClick={() => void handlePublish()}
+                      data-help-id="publish-confirm"
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${isInFlight ? 'animate-spin' : ''}`} />
@@ -949,6 +952,7 @@ export function PublishModal({
                       type="button"
                       disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                       onClick={() => void handlePublish()}
+                      data-help-id="publish-confirm"
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${isInFlight ? 'animate-spin' : ''}`} />
@@ -999,6 +1003,7 @@ export function PublishModal({
                       type="button"
                       disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                       onClick={() => void handlePublish()}
+                      data-help-id="publish-confirm"
                       className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold disabled:opacity-40 ${
                         isProposeMode
                           ? 'border border-[#E7E5E4] text-stone-700 hover:bg-stone-50'
@@ -1130,6 +1135,7 @@ export function PublishModal({
                 type="button"
                 disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                 onClick={handlePublish}
+                data-help-id="publish-confirm"
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >
                 {isProposeMode && !isInFlight && <Send className="h-3.5 w-3.5" />}

@@ -1,6 +1,8 @@
 import type { ChatServerMessage } from '@halley/shared';
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { api } from '../api.js';
+import { getRecorder } from '../help/instance.js';
+import { createAssistantRunTracker, intentForClientMessage } from '../help/live-trace.js';
 import type { WsStatus } from '../components/EditorStatusOverlays.js';
 import { parseServerFrame } from '../lib/client-frames.js';
 import { errorMessage } from '../lib/retry.js';
@@ -39,12 +41,15 @@ export function useChatSocket({ sessionId, haltedRef, onMessage, onResync, onSen
   // Latest-callback refs: the WS effect only re-runs on [sessionId, reconnectNonce], so its
   // handlers must not call functions captured at connect time (they would see stale state).
   const handlersRef = useRef({ onMessage, onResync, onSendError });
+  // Assistant runs (start/end with their id) for Halley Help's flight recorder
+  const runTracker = useRef(createAssistantRunTracker(getRecorder)).current;
   handlersRef.current = { onMessage, onResync, onSendError };
 
   useEffect(() => {
     let disposed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
+    let everOpened = false;
     const sequencer = new WsSequencer();
     const requestResync = createResyncScheduler((reason) =>
       disposed ? Promise.resolve() : handlersRef.current.onResync(reason),
@@ -59,6 +64,8 @@ export function useChatSocket({ sessionId, haltedRef, onMessage, onResync, onSen
       wsRef.current = ws;
 
       ws.onopen = () => {
+        getRecorder().record({ kind: 'live_connection', state: everOpened ? 'reconnect' : 'open', ...(attempt > 0 ? { attempt } : {}) });
+        everOpened = true;
         attempt = 0;
         if (!disposed) {
           setWsConnected(true);
@@ -71,6 +78,10 @@ export function useChatSocket({ sessionId, haltedRef, onMessage, onResync, onSen
       ws.onmessage = (evt) => {
         if (disposed) return;
         const msg = parseServerFrame(evt.data);
+        if (msg) {
+          getRecorder().record({ kind: 'live_message', dir: 'in', type: msg.type });
+          runTracker.observe(msg);
+        }
         if (!msg) {
           console.warn('[halley] ignoring malformed WebSocket frame', String(evt.data).slice(0, 200));
           return;
@@ -93,6 +104,7 @@ export function useChatSocket({ sessionId, haltedRef, onMessage, onResync, onSen
 
       ws.onclose = (evt) => {
         if (disposed) return;
+        getRecorder().record({ kind: 'live_connection', state: 'drop', code: evt.code, attempt: attempt + 1 });
         sequencer.onClose(evt.code);
         if (evt.code === 1012 || evt.code === 1013) {
           console.info(`[halley] WebSocket closed with ${evt.code}; will resync on reconnect`);
@@ -129,7 +141,16 @@ export function useChatSocket({ sessionId, haltedRef, onMessage, onResync, onSen
    * Sends over the open WebSocket, or falls back to HTTP. Resolves true once the message was
    * handed to an open socket or the HTTP fallback succeeded; false (with a visible notice) on failure.
    */
-  const dispatchClientMessage = async (payload: Record<string, unknown>): Promise<boolean> => {
+  const dispatchClientMessage = async (rawPayload: Record<string, unknown>): Promise<boolean> => {
+    // Every message carries an id the server logs (Halley Help's trace from tap to log line)
+    const recorder = getRecorder();
+    const msgId = recorder.nextMessageId();
+    const payload: Record<string, unknown> = { ...rawPayload, msgId };
+    const type = typeof payload.type === 'string' ? payload.type : 'unknown';
+    const intent = intentForClientMessage(payload);
+    if (intent) recorder.recordIntent(intent, msgId);
+    recorder.record({ kind: 'live_message', dir: 'out', type, msgId });
+    runTracker.noteSent(payload);
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       try {

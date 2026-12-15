@@ -388,6 +388,7 @@ export function DesktopComposer({
                 disabled={!hasContent || sendingPrompt}
                 onClick={() => onSend()}
                 title={hasContent ? 'Send message (Enter)' : 'Type a message to send'}
+                data-help-id="composer-send"
                 className={`inline-flex h-[30px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${
                   hasContent && !sendingPrompt
                     ? 'bg-stone-900 text-white hover:bg-stone-800'

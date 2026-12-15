@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { recordError } from '../help/instrument.js';
 import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
 
 interface Props {
@@ -21,6 +22,8 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
+    // The flight recorder freezes a case, so Help can later open already knowing what broke
+    recordError(error, 'boundary');
     console.error('[halley] Unhandled render error', error, info.componentStack);
   }
 

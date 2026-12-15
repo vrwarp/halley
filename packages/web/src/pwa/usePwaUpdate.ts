@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getRecorder } from '../help/instance.js';
 import { reportIgnored } from '../lib/retry.js';
 
 export interface PwaUpdateState {
@@ -19,7 +20,10 @@ export function usePwaUpdate(): PwaUpdateState {
   const reloadingRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      getRecorder().record({ kind: 'service_worker', event: 'unsupported' });
+      return;
+    }
 
     let cancelled = false;
     let registrationRef: ServiceWorkerRegistration | null = null;
@@ -31,6 +35,7 @@ export function usePwaUpdate(): PwaUpdateState {
     };
 
     const onControllerChange = () => {
+      getRecorder().record({ kind: 'service_worker', event: 'controller_change' });
       // Only reload when the user explicitly clicked "Reload" in the update toast.
       // Never reload on first-install clients.claim().
       if (!userRequestedReloadRef.current || reloadingRef.current) return;
@@ -45,6 +50,7 @@ export function usePwaUpdate(): PwaUpdateState {
         const reg = await navigator.serviceWorker.register('/halley-preview-sw.js', { scope: '/' });
         if (cancelled) return;
         registrationRef = reg;
+        getRecorder().record({ kind: 'service_worker', event: 'registered' });
 
         if (reg.waiting && navigator.serviceWorker.controller) {
           markWaiting(reg.waiting);
@@ -53,7 +59,9 @@ export function usePwaUpdate(): PwaUpdateState {
         reg.addEventListener('updatefound', () => {
           const installing = reg.installing;
           if (!installing) return;
+          getRecorder().record({ kind: 'service_worker', event: 'update_found' });
           installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed') getRecorder().record({ kind: 'service_worker', event: 'installed' });
             if (installing.state === 'installed' && navigator.serviceWorker.controller) {
               markWaiting(installing);
             }
@@ -61,6 +69,7 @@ export function usePwaUpdate(): PwaUpdateState {
         });
       } catch (err) {
         // Non-HTTPS LAN environments fall back cleanly to Referer-scoped routing
+        getRecorder().record({ kind: 'service_worker', event: 'error', inside: { message: String(err).slice(0, 500) } });
         console.info('[halley] service worker not registered; using Referer-scoped routing', err);
       }
     };

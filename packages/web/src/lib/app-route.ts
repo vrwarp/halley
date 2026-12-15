@@ -93,3 +93,22 @@ export function signInReturnTo(href: string): string {
   // Keep `page=/about` readable (URLSearchParams would re-encode the slashes).
   return `${u.pathname}${u.search.replace(/%2F/gi, '/')}`;
 }
+
+/**
+ * The route as a template for Halley Help's flight recorder: which screen and tab, never a
+ * session id, page path or report id (`/?session=:x&page=:x`, `/?tab=history`).
+ */
+export function appRouteTemplate(route: AppRoute): string {
+  switch (route.screen) {
+    case 'editor':
+      return route.page && route.page !== '/' ? '/?session=:x&page=:x' : '/?session=:x';
+    case 'admin':
+      return route.focusOptimize ? '/?view=optimize' : '/?view=admin';
+    case 'reports':
+      return route.reportId ? '/?view=reports&report=:x' : '/?view=reports';
+    case 'improvements':
+      return route.section ? `/?view=improvements&section=${route.section}` : '/?view=improvements';
+    default:
+      return route.tab === 'drafts' ? '/' : `/?tab=${route.tab}`;
+  }
+}
