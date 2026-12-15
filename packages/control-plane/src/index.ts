@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { WebSocket, WebSocketServer } from 'ws';
 import { AuthService } from './auth/google.js';
-import { ConfigError, loadConfig, resolveLiveSiteUrl, type HalleyConfig } from './config.js';
+import { ConfigError, loadConfig, resolveLiveSiteUrl, resolveLogDir, type HalleyConfig } from './config.js';
 import { realClock, type Clock, type ControlPlaneDeps } from './clock.js';
 import { ModelCatalogService, RuntimeModelConfigStore } from './proxy/model-catalog.js';
 import {
@@ -25,8 +25,15 @@ import { ControlPlaneMirror } from './drivers/control-plane-mirror.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
 import { GoogleResourceService } from './google-resources.js';
-import { ignore, isLogLevelEnabled, log, logger } from './log.js';
-import { REQUEST_ID_HEADER, resolveRequestId, runWithContext } from './request-context.js';
+import { flushLogsSync, ignore, isLogLevelEnabled, log, logger, startLogFiles, writeOwnCrashNote } from './log.js';
+import {
+  REQUEST_ID_HEADER,
+  inFlightRequestIds,
+  markRequestFinished,
+  markRequestStarted,
+  resolveRequestId,
+  runWithContext,
+} from './request-context.js';
 import { createRunnerClient } from './runner-client.js';
 import { startSessionReaper } from './reaper.js';
 import { OptimizeService } from './routes/optimize.js';
@@ -216,7 +223,12 @@ export function createControlPlane(
     const requestId = resolveRequestId(c.req.header('x-request-id'));
     const startedAt = performance.now();
     c.header(REQUEST_ID_HEADER, requestId);
-    await runWithContext({ requestId }, () => next());
+    markRequestStarted(requestId);
+    try {
+      await runWithContext({ requestId }, () => next());
+    } finally {
+      markRequestFinished(requestId);
+    }
     if (!c.res.headers.has(REQUEST_ID_HEADER)) {
       try {
         c.res.headers.set(REQUEST_ID_HEADER, requestId);
@@ -470,20 +482,31 @@ if (isMain) {
   // the process in an unknown state, so log it, close SQLite cleanly and exit(1) so the container
   // restart policy brings up a fresh process.
   let fatalDb: ControlPlaneDb | null = null;
+  const startedAt = Date.now();
   process.on('unhandledRejection', (reason) => {
-    logger.error('unhandled promise rejection', { err: reason });
+    logger.error('unhandled promise rejection', { code: 'CP_UNHANDLED_REJECTION', err: reason });
   });
   process.on('uncaughtException', (err, origin) => {
-    logger.error('uncaught exception; exiting', { origin, err });
+    logger.error('uncaught exception; exiting', { code: 'CP_UNCAUGHT_EXCEPTION', origin, err });
+    // Last gasp: the log files and a crash note are written synchronously before anything else
+    writeOwnCrashNote({ exitCode: 1, inFlightRequestIds: inFlightRequestIds(), uptimeMs: Date.now() - startedAt });
     try {
       fatalDb?.close();
     } catch (closeErr) {
-      logger.error('closing database after uncaught exception failed', { err: closeErr });
+      logger.error('closing database after uncaught exception failed', { code: 'CP_DB_CLOSE_FAILED', err: closeErr });
+      flushLogsSync();
     }
     process.exit(1);
   });
 
   const config = loadConfig();
+  const restarts = startLogFiles(resolveLogDir(config), config.logRetention);
+  logger.info('control plane starting', {
+    code: 'CP_START',
+    logDir: resolveLogDir(config),
+    starts: restarts?.count ?? null,
+    startsSince: restarts?.since ?? null,
+  });
   // The process-level timers below (shutdown grace, startup reconcile retry) share the clock
   // the control plane runs on.
   const clock: Clock = realClock;
@@ -543,6 +566,7 @@ if (isMain) {
       })
       .finally(() => {
         cp.db.close();
+        flushLogsSync();
         process.exit(0);
       });
   };

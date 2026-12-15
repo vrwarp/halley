@@ -19,6 +19,12 @@ if [ "$(id -u)" -eq 0 ]; then
     "${WORKSPACES_DIR}/git-mirror" \
     "${WORKSPACES_DIR}/verify-sandbox"
   chmod u+rwx "${WORKSPACES_DIR}"
+  # Durable evidence (log files, crash notes, restart counts), shared with the control plane
+  if [ -n "${HALLEY_LOG_DIR:-}" ]; then
+    mkdir -p "${HALLEY_LOG_DIR}"
+    chown node:node "${HALLEY_LOG_DIR}"
+    find "${HALLEY_LOG_DIR}" -mindepth 1 -maxdepth 1 -not -user node -exec chown -R node:node {} + 2>/dev/null || true
+  fi
 
   # Fast O(top-level) check: only repair non-node ownership on migrated host bind mounts
   # (never walk 200k node_modules files on normal container restarts or strip read-only nm-cache bits!)

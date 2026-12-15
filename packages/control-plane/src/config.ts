@@ -10,6 +10,7 @@ import {
   type LlmProvider,
   type ThinkingLevel,
 } from '@halley/shared';
+import { logRetentionFromEnv, type LogRetention } from '@halley/shared/log-files';
 
 export interface HalleyConfig {
   port: number;
@@ -86,6 +87,19 @@ export interface HalleyConfig {
   webDistDir: string;
   /** `HALLEY_IMPROVEMENTS`: `off` (default) or `reports` (people can report problems with Halley). */
   improvementsLevel: ImprovementsLevel;
+  /**
+   * `HALLEY_LOG_DIR` (default `<dataDir>/logs`): durable evidence for Halley Help, shared by the
+   * control plane, the supervisor and its runners (in Docker a volume both containers mount).
+   * Optional so hand-built test configs need not set it; read it through `resolveLogDir`.
+   */
+  logDir?: string;
+  /** `HALLEY_LOG_FILE_MB`, `HALLEY_LOG_FILES`, `HALLEY_LOG_RETENTION_DAYS`, `HALLEY_LOG_TOTAL_MB`. */
+  logRetention?: LogRetention;
+}
+
+/** The log directory of a config (`logDir`, or `<dataDir>/logs`). */
+export function resolveLogDir(config: Pick<HalleyConfig, 'dataDir' | 'logDir'>): string {
+  return config.logDir || path.join(config.dataDir, 'logs');
 }
 
 /**
@@ -321,5 +335,7 @@ export function loadConfig(): HalleyConfig {
     devLocalRepo: process.env.HALLEY_DEV_LOCAL_REPO || '',
     webDistDir: path.resolve(process.env.HALLEY_WEB_DIST || '../web/dist'),
     ...loadImprovementsConfig(process.env),
+    logDir: path.resolve(process.env.HALLEY_LOG_DIR || path.join(dataDir, 'logs')),
+    logRetention: logRetentionFromEnv(process.env),
   };
 }

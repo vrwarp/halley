@@ -1,12 +1,28 @@
 /**
  * Tiny structured JSON logger. One line per event so `docker logs` / log shippers can parse it.
  * Debug lines are only emitted when HALLEY_LOG_LEVEL=debug.
+ *
+ * Every line also goes to a memory ring (the admin download) and, once `startLogFiles` ran, to
+ * rolling JSONL files on disk (`<HALLEY_LOG_DIR>/control-plane/`), which Halley Help's evidence
+ * collector reads after a restart. Error lines carry a stable `code` (`PREVIEW_READY_TIMEOUT`);
+ * `scripts/check-log-codes.mjs` fails when an error-level log has none.
  */
+import {
+  RollingLogFile,
+  recordProcessStart,
+  redactSecrets as redactLogSecrets,
+  writeCrashNote,
+  type LogRetention,
+  type RestartRecord,
+  type RollingLogStatus,
+} from '@halley/shared/log-files';
 import { getRequestContext } from './request-context.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface LogContext {
+  /** Stable code for this kind of line (`PREVIEW_READY_TIMEOUT`); required on error lines. */
+  code?: string;
   sessionId?: string;
   runId?: string;
   [key: string]: unknown;
@@ -43,14 +59,66 @@ const RECENT_MAX_LINE_CHARS = 4000;
 const recent: string[] = [];
 
 /**
- * Blanks what looks like a credential before a line is kept for download: GitHub and API tokens,
- * `Bearer …` values, and JSON fields named like a key, token, secret or password.
+ * Blanks what looks like a credential before a line is kept: GitHub and API tokens, `Bearer …`
+ * values, and JSON fields named like a key, token, secret or password.
  */
-export function redactSecrets(line: string): string {
-  return line
-    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{20,})/g, '[redacted]')
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
-    .replace(/("[A-Za-z_]*(?:token|Token|apiKey|api_key|ApiKey|secret|Secret|password|Password|authorization|Authorization)"\s*:\s*")(?:[^"\\]|\\.)*"/g, '$1[redacted]"');
+export const redactSecrets = redactLogSecrets;
+
+let fileSink: RollingLogFile | null = null;
+let fileSinkRoot: string | null = null;
+
+/**
+ * Starts writing this process's log lines to rolling files under `dir` and counts the start in
+ * the restart counter. Never throws: when the disk cannot be written the lines stay in memory and
+ * `logFilesStatus()` reports `partial`.
+ */
+export function startLogFiles(dir: string, retention?: Partial<LogRetention>): RestartRecord | null {
+  fileSink?.close();
+  fileSink = new RollingLogFile({ dir, component: 'control-plane', retention });
+  fileSinkRoot = dir;
+  return recordProcessStart(dir, 'control-plane');
+}
+
+/** Stops writing log files (tests). */
+export function stopLogFiles(): void {
+  fileSink?.close();
+  fileSink = null;
+  fileSinkRoot = null;
+}
+
+/** Where log files are written, and whether lines are being lost; null before `startLogFiles`. */
+export function logFilesStatus(): (RollingLogStatus & { root: string }) | null {
+  return fileSink && fileSinkRoot ? { ...fileSink.status(), root: fileSinkRoot } : null;
+}
+
+/** Changes log retention at runtime (an admin setting). */
+export function setLogRetention(r: Partial<LogRetention>): void {
+  fileSink?.setRetention(r);
+}
+
+/** Writes queued log lines now, synchronously: the last gasp in fatal handlers. */
+export function flushLogsSync(): void {
+  fileSink?.flushSync();
+}
+
+/**
+ * Fatal exit of this process: flushes the log files and leaves a crash note with the last lines
+ * and the request ids in flight. Synchronous; never throws.
+ */
+export function writeOwnCrashNote(fields: { exitCode: number | null; inFlightRequestIds: string[]; uptimeMs: number }): void {
+  flushLogsSync();
+  if (!fileSinkRoot) return;
+  writeCrashNote(fileSinkRoot, {
+    at: new Date().toISOString(),
+    component: 'control-plane',
+    id: 'control-plane',
+    exitCode: fields.exitCode,
+    signal: null,
+    oom: false,
+    uptimeMs: fields.uptimeMs,
+    inFlightRequestIds: fields.inFlightRequestIds,
+    lastLines: recent.slice(-50),
+  });
 }
 
 function remember(line: string): void {
@@ -70,6 +138,7 @@ export function log(level: LogLevel, msg: string, ctx: LogContext & { err?: unkn
   const line = JSON.stringify({
     ts: new Date().toISOString(),
     level,
+    ...(typeof rest.code === 'string' ? { code: rest.code } : {}),
     msg,
     ...(rc?.requestId ? { requestId: rc.requestId } : {}),
     ...(rc?.runId ? { runId: rc.runId } : {}),
@@ -77,6 +146,7 @@ export function log(level: LogLevel, msg: string, ctx: LogContext & { err?: unkn
     ...(err !== undefined ? { err: serializeError(err) } : {}),
   });
   remember(line);
+  fileSink?.append(line);
   if (level === 'error' || level === 'warn') console.error(line);
   else console.log(line);
 }

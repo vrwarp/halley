@@ -16,9 +16,10 @@ import {
   hashWorkspaceToken,
 } from '@halley/shared/auth';
 import { realClock, timeoutSignal, type Clock, type FetchFn } from '../clock.js';
-import type { HalleyConfig } from '../config.js';
+import { resolveLogDir, type HalleyConfig } from '../config.js';
 import type { ControlPlaneDb, SessionRecord } from '../db.js';
 import type { GitHubService } from '../github/client.js';
+import { writeCrashNote } from '@halley/shared/log-files';
 import { ignore, logger, orDefault } from '../log.js';
 import { correlationHeaders } from '../request-context.js';
 import { isPublishInFlight } from '../session-state.js';
@@ -170,6 +171,8 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   private crashTracker: CrashLoopTracker;
 
   private localSupervisorProc: ChildProcess | null = null;
+  /** Local supervisors this driver stopped itself (their exit is not a crash). */
+  private readonly expectedSupervisorExits = new WeakSet<ChildProcess>();
   private readonly allocatePort: () => Promise<number>;
   private readonly supervisorEntry: string | null;
   private readonly modelCatalog: import('../proxy/model-catalog.js').ModelCatalogService | null;
@@ -401,6 +404,8 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         // We are its parent: if this control plane dies, the local supervisor (and its sessions) exit
         // instead of running on unsupervised.
         HALLEY_EXIT_WITH_PARENT: '1',
+        // Durable evidence: the supervisor writes its own and its runners' log files here
+        HALLEY_LOG_DIR: resolveLogDir(this.config),
         WORKSPACES_DIR: workspacesDir,
         CONTROL_PLANE_INTERNAL_URL: this.config.controlPlaneInternalUrl || `http://127.0.0.1:${this.config.port}`,
         WORKSPACE_HOST_SECRET: this.internalHostToken,
@@ -429,21 +434,49 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       scanned += d.length;
       if (d.includes('EADDRINUSE')) portInUse = true;
     };
+    // The last lines it wrote, for a crash note if it dies unexpectedly
+    const tail: string[] = [];
+    const keepTail = (d: Buffer) => {
+      for (const l of d.toString().split(/\r?\n/)) if (l) tail.push(l.slice(0, 4000));
+      if (tail.length > 50) tail.splice(0, tail.length - 50);
+    };
+    const spawnedAt = this.clock.now();
     child.stdout?.on('data', (d: Buffer) => {
       scan(d);
+      keepTail(d);
       process.stdout.write(d);
     });
     child.stderr?.on('data', (d: Buffer) => {
       scan(d);
+      keepTail(d);
       process.stderr.write(d);
     });
-    child.on('exit', () => {
+    child.on('exit', (code, signal) => {
+      if (!this.expectedSupervisorExits.has(child) && code !== 0) {
+        logger.error('local workspace supervisor exited unexpectedly', {
+          code: 'SUPERVISOR_EXITED',
+          exitCode: code,
+          signal,
+        });
+        writeCrashNote(resolveLogDir(this.config), {
+          at: new Date(this.clock.now()).toISOString(),
+          component: 'supervisor',
+          id: 'supervisor',
+          exitCode: code,
+          signal,
+          oom: code === 137 || signal === 'SIGKILL',
+          uptimeMs: this.clock.now() - spawnedAt,
+          inFlightRequestIds: [],
+          lastLines: tail,
+        });
+      }
       if (this.localSupervisorProc === child) {
         this.localSupervisorProc = null;
         this.resolvedHostUrl = null;
       }
     });
     const giveUp = async (kind: 'port_in_use' | 'failed', error: Error) => {
+      this.expectedSupervisorExits.add(child);
       if (child.exitCode === null) {
         const exited = new Promise<void>((r) => child.once('exit', () => r()));
         child.kill('SIGKILL');
@@ -1469,6 +1502,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
 
   async close(): Promise<void> {
     if (this.localSupervisorProc && this.localSupervisorProc.exitCode === null) {
+      this.expectedSupervisorExits.add(this.localSupervisorProc);
       this.localSupervisorProc.kill('SIGTERM');
       await new Promise<void>((resolve) => {
         const t = this.clock.setTimeout(resolve, 1500);

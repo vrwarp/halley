@@ -11,8 +11,11 @@ services:
     environment:
       - CONTROL_PLANE_INTERNAL_URL=http://control-plane:3000
       - WORKSPACE_HOST_URL=http://workspaces:4000
+      # Durable evidence for Halley Help (log files, crash notes, restart counts), shared with workspaces
+      - HALLEY_LOG_DIR=/logs
     volumes:
       - halley-data:/data
+      - halley-logs:/logs
     networks:
       - halley-net
     depends_on:
@@ -39,8 +42,14 @@ services:
       - HALLEY_GIT_BOT_EMAIL=${HALLEY_GIT_BOT_EMAIL:-halley-bot@users.noreply.github.com}
       - HALLEY_WARM_POOL_SIZE=${HALLEY_WARM_POOL_SIZE:-1}
       - MAX_ACTIVE_WORKSPACES=${MAX_ACTIVE_WORKSPACES:-5}
+      - HALLEY_LOG_DIR=/logs
+      - HALLEY_LOG_FILE_MB=${HALLEY_LOG_FILE_MB:-10}
+      - HALLEY_LOG_FILES=${HALLEY_LOG_FILES:-5}
+      - HALLEY_LOG_RETENTION_DAYS=${HALLEY_LOG_RETENTION_DAYS:-14}
+      - HALLEY_LOG_TOTAL_MB=${HALLEY_LOG_TOTAL_MB:-200}
     volumes:
       - halley-workspaces:/workspaces
+      - halley-logs:/logs
     networks:
       - halley-net
     restart: unless-stopped
@@ -48,6 +57,7 @@ services:
 volumes:
   halley-data:
   halley-workspaces:
+  halley-logs:
 
 networks:
   halley-net:

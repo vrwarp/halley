@@ -82,6 +82,12 @@ export interface SupervisorOptions {
   bindHost?: string;
   port?: number;
   /**
+   * Durable evidence (`HALLEY_LOG_DIR`): runners' output is written to rolling files under
+   * `<logDir>/runner/` and an unexpected runner exit leaves a crash note. Unset: memory only.
+   */
+  logDir?: string;
+  logRetention?: Partial<import('@halley/shared/log-files').LogRetention>;
+  /**
    * Child-process seam for git (mirror/fetch/push), npm/pnpm installs, du and the runner processes.
    * Installed process-wide when given (tests inject a recording/faulting runner).
    */
@@ -110,6 +116,8 @@ export interface ManagedSession {
   appliedConfigVersion?: number;
   /** Set by stopSessionProcess: an exit after this is expected, not a crash. */
   stopRequested?: boolean;
+  /** When the runner process was spawned (epoch ms), for crash notes. */
+  spawnedAt?: number;
 }
 
 export interface CrashedSessionInfo {

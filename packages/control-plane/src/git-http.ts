@@ -216,7 +216,8 @@ export function createInternalGitHttpHandler(
             }
           } else if (code !== 0) {
             logger.warn('git-http: git-http-backend exited non-zero', {
-              code,
+              code: 'GIT_HTTP_BACKEND_FAILED',
+              exitCode: code,
               pathInfo,
               stderr: Buffer.concat(errChunks).toString('utf8').slice(0, 2000),
             });

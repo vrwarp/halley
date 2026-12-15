@@ -203,7 +203,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const parsed = SessionExitedSchema.safeParse(await readJsonObject(c));
     if (!parsed.success) return c.json({ error: 'Invalid body' }, 400);
     const { sessionId, code, signal, oom } = parsed.data;
-    logger.warn('workspace runner exited unexpectedly', { sessionId, code, signal, oom });
+    logger.warn('workspace runner exited unexpectedly', { code: 'RUNNER_EXITED', sessionId, exitCode: code, signal, oom });
     await driver.reconcileSessions?.().catch((err) =>
       ignore(err, 'session-exited: reconcile failed', { sessionId }),
     );

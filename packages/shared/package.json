@@ -13,6 +13,10 @@
     "./auth": {
       "types": "./dist/auth.d.ts",
       "import": "./dist/auth.js"
+    },
+    "./log-files": {
+      "types": "./dist/log-files.d.ts",
+      "import": "./dist/log-files.js"
     }
   },
   "scripts": {

@@ -41,3 +41,19 @@ export function correlationHeaders(): Record<string, string> {
   if (ctx.runId) h[RUN_ID_HEADER] = ctx.runId;
   return h;
 }
+
+/** Request ids being served right now (for crash notes). Bounded. */
+const inFlight = new Set<string>();
+const MAX_IN_FLIGHT_TRACKED = 500;
+
+export function markRequestStarted(requestId: string): void {
+  if (inFlight.size < MAX_IN_FLIGHT_TRACKED) inFlight.add(requestId);
+}
+
+export function markRequestFinished(requestId: string): void {
+  inFlight.delete(requestId);
+}
+
+export function inFlightRequestIds(): string[] {
+  return [...inFlight];
+}

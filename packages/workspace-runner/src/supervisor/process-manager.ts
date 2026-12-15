@@ -41,6 +41,7 @@ export function createProcessManager(ctx: SupervisorContext) {
     controlPlaneBase,
     sessionDir,
     appendLog,
+    writeRunnerCrashNote,
     emitProgress,
   } = ctx;
   function killRunnerGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
@@ -221,11 +222,13 @@ export function createProcessManager(ctx: SupervisorContext) {
     };
     const existing = crashedSessions.findIndex((c) => c.id === managed.id);
     if (existing !== -1) crashedSessions.splice(existing, 1);
+    writeRunnerCrashNote({ sessionId: managed.id, code, signal, oom: info.oom, at: info.at, spawnedAt: managed.spawnedAt });
     crashedSessions.push(info);
     if (crashedSessions.length > MAX_CRASH_RECORDS) crashedSessions.splice(0, crashedSessions.length - MAX_CRASH_RECORDS);
     logger.error('supervisor: runner exited unexpectedly', {
+      code: 'RUNNER_EXITED_UNEXPECTEDLY',
       sessionId: managed.id,
-      code,
+      exitCode: code,
       signal,
       oom: info.oom,
       warmStandby: info.warmStandby,
@@ -347,6 +350,7 @@ export function createProcessManager(ctx: SupervisorContext) {
       isWarmStandby: params.isWarmStandby,
       booted: false,
       appliedConfigVersion: spawnedModelConfig.configVersion,
+      spawnedAt: Date.now(),
     };
     activeSessions.set(params.sessionId, managed);
 

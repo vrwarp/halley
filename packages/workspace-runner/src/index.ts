@@ -29,6 +29,7 @@ import {
   logger,
   readJsonBodyOrEmpty,
   requestContextMiddleware,
+  inFlightRequestIds,
 } from './log.js';
 import { computeDependencyHash, NodeModulesCacheManager, readNodeModulesMeta } from './nm-cache.js';
 import { PageCreationService } from './pages.js';
@@ -1666,7 +1667,12 @@ if (isMain) {
   // restarts cleanly on the next request.
   let fatal = false;
   process.on('uncaughtException', (err) => {
-    logger.error('runner: uncaughtException; shutting down', { err });
+    // Names the requests in flight: the supervisor copies them into the crash note
+    logger.error('runner: uncaughtException; shutting down', {
+      code: 'RUNNER_UNCAUGHT_EXCEPTION',
+      inFlightRequestIds: inFlightRequestIds(),
+      err,
+    });
     if (fatal) return;
     fatal = true;
     const hardExit = setTimeout(() => process.exit(1), 8_000);
@@ -1674,7 +1680,7 @@ if (isMain) {
     void (runner ? runner.shutdown() : Promise.resolve()).finally(() => process.exit(1));
   });
   process.on('unhandledRejection', (reason) => {
-    logger.error('runner: unhandledRejection', { err: reason });
+    logger.error('runner: unhandledRejection', { code: 'RUNNER_UNHANDLED_REJECTION', err: reason });
   });
   let runner: RunnerHandle | null = null;
   let exiting = false;
