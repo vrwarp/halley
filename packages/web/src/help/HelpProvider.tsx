@@ -12,7 +12,9 @@
  * The provider sits above the app's own error boundary (see `main.tsx`), with a boundary of its
  * own, so Help keeps working when the rest of the app has failed.
  */
-import type { EditorSessionDto, FrozenCase, HelpSituationId, HelpSource, HelpStatus, HelpSubject } from '@halley/shared';
+import { HELP_GOALS, goalCardLine, type EditorSessionDto, type FrozenCase, type HelpGoalId, type HelpGoalState, type HelpMe, type HelpSituationId, type HelpSource, type HelpStatus, type HelpSubject } from '@halley/shared';
+import { beginWatch, markHelped, startHelpedStream, TogetherStrip, WatchStrip, type Together, type Watching } from './Alongside.js';
+import { installRescue } from './rescue.js';
 import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { helpApi } from './api.js';
 import { disabledAnswer } from './brain/disabled.js';
@@ -47,6 +49,27 @@ export interface HelpOpenRequest {
   retry?: (() => void | Promise<void>) | null;
   /** Whether the person's work is known to be saved. */
   workSaved?: boolean | null;
+  /** Open on this card (after "Try it while I watch", Help comes back to sending). */
+  startAt?: string;
+  /** A goal resumed from the badge (on any device). */
+  goal?: HelpGoalState | null;
+}
+
+/** What the sheet can ask of Help outside it: the ghost hand, the goal badge, watching. */
+export interface HelpAlongside {
+  /** The ghost hand and the do-it-together strip for a goal. */
+  point: (goalId: HelpGoalId, words: string, code: string | null, opts?: { showMe?: boolean; step?: number; since?: number }) => void;
+  /** "I'll do it myself": Help closes; the next step (the goal's, or these words) stays visible. */
+  myself: (next: { goal: HelpGoalState | null; code: string | null; note: string }) => void;
+  /** "Not now": the goal card becomes the badge on the Help button. */
+  pauseGoal: (code: string, state: HelpGoalState) => void;
+  /** The goal is ticked off. */
+  clearGoal: () => void;
+  /** Try it while I watch. */
+  watch: (code: string) => Promise<void>;
+  /** A person has the case: the device sends its live steps for a while. */
+  helped: (code: string) => void;
+  me: HelpMe | null;
 }
 
 /** Where the person is, told by the app as it changes. */
@@ -89,6 +112,7 @@ const OFF: HelpApi = {
 };
 
 export const HelpContext = createContext<HelpApi>(OFF);
+export { noAlongside };
 
 export function useHelp(): HelpApi {
   return useContext(HelpContext);
@@ -139,6 +163,8 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
 
 const PULSE_MS = 12_000;
 
+const noAlongside: HelpAlongside = { point: noop, myself: noop, pauseGoal: noop, clearGoal: noop, watch: async () => {}, helped: noop, me: null };
+
 export function HelpProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<(HelpOpenRequest & { key: number }) | null>(null);
   const [place, setPlaceState] = useState<HelpPlace>(OFF.place);
@@ -150,6 +176,10 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const placeRef = useRef(place);
   placeRef.current = place;
   const keyRef = useRef(0);
+  const [me, setMe] = useState<HelpMe | null>(null);
+  const [together, setTogether] = useState<Together | null>(null);
+  const [watching, setWatching] = useState<Watching | null>(null);
+  const [paused, setPaused] = useState<{ code: string; state: HelpGoalState } | null>(null);
 
   const open = useCallback((req: HelpOpenRequest) => {
     setPulse(null);
@@ -171,16 +201,43 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     helpApi
-      .status()
+      .status(place.sessionId)
       .then((s) => {
-        if (!cancelled) setStatus(s);
+        if (cancelled) return;
+        setStatus(s);
+        // An admin is listening closer to this person or this draft: capture in high detail
+        if (s.highDetailUntil) getRecorder().setHighDetail(Date.parse(s.highDetailUntil));
       })
       .catch((err) => console.warn('[halley] help: status unavailable; Help works without it', err));
     void flushTray().catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
     return () => {
       cancelled = true;
     };
-  }, [place.signedIn]);
+  }, [place.signedIn, place.sessionId]);
+
+  // The person's paused goal (the badge, on any device) and what Help remembers, quietly
+  const loadMe = useCallback(() => {
+    helpApi
+      .me()
+      .then((m) => {
+        setMe(m);
+        setPaused(m.activeGoal);
+      })
+      .catch((err) => console.warn('[halley] help: the paused goal could not be read', err));
+  }, []);
+  useEffect(() => {
+    if (place.signedIn) loadMe();
+    else {
+      setMe(null);
+      setPaused(null);
+    }
+  }, [place.signedIn, loadMe]);
+
+  // Rescue (what the person types, kept on this device) and a helper's live view of the steps
+  useEffect(() => {
+    installRescue();
+    return startHelpedStream();
+  }, []);
 
   useEffect(() => {
     const onOnline = () => void flushTray().catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
@@ -251,6 +308,46 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     [open, close, request, setPlace, place, status],
   );
 
+  const alongside = useMemo<HelpAlongside>(
+    () => ({
+      point: (goalId, words, code, opts = {}) =>
+        setTogether({ goalId, words, code, step: opts.step ?? 0, since: opts.since ?? Date.now(), hand: true, showMe: Boolean(opts.showMe), sessionId: placeRef.current.sessionId }),
+      myself: ({ goal, code, note }) =>
+        setTogether(
+          goal
+            ? { goalId: goal.goalId, words: goal.words, code, step: goal.step, since: goal.since, hand: false, showMe: false, sessionId: goal.sessionId }
+            : { goalId: null, words: '', code, step: 0, since: Date.now(), hand: false, showMe: false, note, sessionId: placeRef.current.sessionId },
+        ),
+      pauseGoal: (code, state) => {
+        setTogether(null);
+        setPaused({ code, state: { ...state, paused: true } });
+        void helpApi.setGoal(code, { ...state, paused: true }).catch((err) => console.warn('[halley] help: the goal could not be kept for later', err));
+      },
+      clearGoal: () => setPaused(null),
+      watch: async (code) => {
+        try {
+          setWatching(await beginWatch(code));
+        } catch (err) {
+          console.warn('[halley] help: watching could not start; Help carries on without it', err);
+          getRecorder().setHighDetail(0);
+        }
+      },
+      helped: (code) => markHelped(code),
+      me,
+    }),
+    [me],
+  );
+
+  const finishWatch = (finished: boolean) => {
+    const w = watching;
+    setWatching(null);
+    getRecorder().setHighDetail(0);
+    if (!w) return;
+    void helpApi.watch(w.code, 'done').catch((err) => console.warn('[halley] help: could not say the watch ended', err));
+    // Back to Help, with what it saw, ready to send
+    if (finished) open({ source: 'button', code: w.code, startAt: 'send' });
+  };
+
   const dismissNudge = (go: boolean) => {
     if (!nudge || !place.userId) return;
     markNudged(place.userId, nudge.sessionId);
@@ -267,12 +364,24 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           data-testid="help-button"
           data-help-pulse={pulse ? pulse.kind : undefined}
           aria-label="Help"
-          onClick={() => open({ source: pulse ? 'struggle' : 'button' })}
+          onClick={() => open(paused ? { source: 'button', code: paused.code, goal: paused.state } : { source: pulse ? 'struggle' : 'button' })}
           className={`pointer-events-auto min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold shadow-md transition ${pulse ? 'halley-help-pulse' : ''}`}
           style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
         >
           Help
         </button>
+        {paused && !request && !pulse && (
+          <button
+            type="button"
+            data-testid="help-goal-badge"
+            title={goalCardLine(paused.state)}
+            onClick={() => open({ source: 'button', code: paused.code, goal: paused.state })}
+            className="pointer-events-auto max-w-[12rem] truncate rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm"
+            style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
+          >
+            {HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'} · {Math.min(paused.state.step + 1, paused.state.steps)}/{paused.state.steps}
+          </button>
+        )}
         {pulse && !request && (
           <button
             type="button"
@@ -324,6 +433,24 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           </button>
         </div>
       )}
+      {together && !request && (
+        <HelpBoundary code={together.code} onClose={() => setTogether(null)}>
+          <TogetherStrip
+            together={together}
+            onClose={() => setTogether(null)}
+            onToggleHand={() => setTogether((t) => (t ? { ...t, hand: !t.hand } : t))}
+            onNotNow={(state) => {
+              if (together.code) alongside.pauseGoal(together.code, state);
+              else setTogether(null);
+            }}
+            onAchieved={(state) => {
+              setPaused(null);
+              if (together.code) void helpApi.setGoal(together.code, state).catch((err) => console.warn('[halley] help: the goal could not be ticked on the case', err));
+            }}
+          />
+        </HelpBoundary>
+      )}
+      {watching && !request && <WatchStrip watching={watching} onDone={finishWatch} />}
       {request && (
         <HelpBoundary code={request.code ?? null} onClose={close}>
           <HelpSheet
@@ -333,6 +460,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             status={status}
             onClose={close}
             navigator={() => navRef.current}
+            alongside={alongside}
           />
         </HelpBoundary>
       )}

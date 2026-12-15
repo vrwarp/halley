@@ -26,6 +26,29 @@ import {
   type HelpStatus,
   type HelpStuckNote,
   type HelpStuckNoteRequest,
+  HELP_AGENT_API,
+  HelpAgentResponseSchema,
+  HelpAskPersonResponseSchema,
+  HelpCaseStepsSchema,
+  HelpKnownSchema,
+  HelpListenListSchema,
+  HelpLiveLinesSchema,
+  HelpMeSchema,
+  HelpRepairResponseSchema,
+  HelpRepairListSchema,
+  type HelpAgentRequest,
+  type HelpAgentResponse,
+  type HelpAskPersonResponse,
+  type HelpCaseSteps,
+  type HelpGoalStateInput,
+  type HelpKnown,
+  type HelpListen,
+  type HelpLiveLines,
+  type HelpMe,
+  type HelpRepairId,
+  type HelpRepairRecord,
+  type HelpRepairRequest,
+  type HelpSettingsInput,
 } from '@halley/shared';
 import { tracedFetch } from './traced-fetch.js';
 
@@ -90,7 +113,7 @@ function timeoutSignal(ms: number): AbortSignal {
 }
 
 export const helpApi = {
-  status: (): Promise<HelpStatus> => call(`${base}/status`, HelpStatusSchema),
+  status: (sessionId?: string | null): Promise<HelpStatus> => call(`${base}/status${sessionId ? `?session=${enc(sessionId)}` : ''}`, HelpStatusSchema),
   fileCase: async (req: CreateHelpCaseRequest): Promise<HelpCaseDetail> => (await call(`${base}/cases`, HelpCaseResponseSchema, json('POST', req))).case,
   enrichCase: async (code: string, req: EnrichHelpCaseRequest): Promise<HelpCaseDetail> =>
     (await call(`${base}/cases/${enc(code)}/enrich`, HelpCaseResponseSchema, json('POST', req))).case,
@@ -109,7 +132,24 @@ export const helpApi = {
   note: (req: HelpStuckNoteRequest): Promise<unknown> => call(`${base}/notes`, null, json('POST', req)),
   notes: async (): Promise<HelpStuckNote[]> => (await call(`${base}/notes`, HelpStuckNoteListSchema)).notes,
   settings: (): Promise<HelpSettings> => call(`${base}/settings`, HelpSettingsSchema),
-  saveSettings: (s: HelpSettings): Promise<HelpSettings> => call(`${base}/settings`, HelpSettingsSchema, json('PUT', s)),
+  saveSettings: (s: HelpSettingsInput): Promise<HelpSettings> => call(`${base}/settings`, HelpSettingsSchema, json('PUT', s)),
+  /** The paused goal (any device), "try it while I watch" saved for later, and quiet memory. */
+  me: (): Promise<HelpMe> => call(`${base}/me`, HelpMeSchema, { signal: timeoutSignal(4_000) }),
+  setGoal: async (code: string, state: HelpGoalStateInput | null): Promise<HelpCaseDetail> => (await call(`${base}/cases/${enc(code)}/goal`, HelpCaseResponseSchema, json('PUT', { state }))).case,
+  known: (code: string): Promise<HelpKnown> => call(`${base}/known?code=${enc(code)}`, HelpKnownSchema, { signal: timeoutSignal(HELP_LENS_TIMEOUT_MS) }),
+  askPerson: (code: string): Promise<HelpAskPersonResponse> => call(`${base}/cases/${enc(code)}/ask-person`, HelpAskPersonResponseSchema, json('POST', {})),
+  watch: async (code: string, state: 'later' | 'running' | 'done', prefix?: string): Promise<HelpCaseDetail> =>
+    (await call(`${base}/cases/${enc(code)}/watch`, HelpCaseResponseSchema, json('POST', { state, ...(prefix ? { prefix } : {}) }))).case,
+  live: (code: string): Promise<HelpLiveLines> => call(`${base}/cases/${enc(code)}/live`, HelpLiveLinesSchema),
+  steps: (code: string): Promise<HelpCaseSteps> => call(`${base}/cases/${enc(code)}/steps`, HelpCaseStepsSchema),
+  repair: async (code: string, repair: HelpRepairId, req: HelpRepairRequest): Promise<HelpRepairRecord> =>
+    (await call(`${base}/cases/${enc(code)}/repairs/${repair}`, HelpRepairResponseSchema, json('POST', req))).repair,
+  repairs: async (code: string): Promise<HelpRepairRecord[]> => (await call(`${base}/cases/${enc(code)}/repairs`, HelpRepairListSchema)).repairs,
+  /** One card from the agent, or why to use the scripted brain. Never waits longer than `timeoutMs`. */
+  agent: (req: HelpAgentRequest, timeoutMs = 12_000): Promise<HelpAgentResponse> => call(HELP_AGENT_API, HelpAgentResponseSchema, { ...json('POST', req), signal: timeoutSignal(timeoutMs) }),
+  listens: async (): Promise<HelpListen[]> => (await call(`${base}/listen`, HelpListenListSchema)).listening,
+  listen: async (kind: 'person' | 'draft', target: string, hours = 24): Promise<HelpListen[]> => (await call(`${base}/listen`, HelpListenListSchema, json('POST', { kind, target, hours }))).listening,
+  stopListening: async (kind: 'person' | 'draft', target: string): Promise<HelpListen[]> => (await call(`${base}/listen`, HelpListenListSchema, json('DELETE', { kind, target }))).listening,
   inboundEmails: async (): Promise<Array<{ id: string; from: string; subject: string; receivedAt: string }>> =>
     ((await call(`${base}/inbound-emails`, null)) as { emails: Array<{ id: string; from: string; subject: string; receivedAt: string }> }).emails,
 };

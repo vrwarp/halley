@@ -191,6 +191,7 @@ export function PreviewToolbar({
             <button
               type="button"
               onClick={toggleSwitcher}
+              data-help-id="page.switcher"
               title={isHome ? 'Home Page (/) — click to switch pages' : `${currentRoute} — click to switch pages`}
               aria-label="Switch page"
               aria-expanded={showPageSwitcher}
@@ -348,6 +349,7 @@ export function PreviewToolbar({
                         onShowPageSwitcherChange(false);
                         onOpenNewPage(prefill);
                       }}
+                      data-help-id="page.new"
                       className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900"
                     >
                       <FilePlus className="h-3.5 w-3.5" />
@@ -411,6 +413,7 @@ export function PreviewToolbar({
                 <span>Browse</span>
               </button>
               <button
+                data-help-id="preview.edit-mode"
                 type="button"
                 onClick={() => {
                   if (isBrowseOnly && onRequireEdit) {

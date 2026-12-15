@@ -275,6 +275,7 @@ export function DesktopComposer({
       >
         <textarea
           ref={textareaRef}
+          data-help-id="composer-input"
           rows={2}
           value={input}
           onChange={(e) => onChangeInput(e.target.value)}
@@ -389,7 +390,7 @@ export function DesktopComposer({
               )
             ) : (
               <>
-              <ThatDidntWork action="assistant" className="hidden lg:inline-flex" />
+              <ThatDidntWork action="assistant" compact />
               <button
                 type="button"
                 disabled={!hasContent || sendingPrompt}

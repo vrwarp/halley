@@ -8,7 +8,25 @@
  * The case is filed as soon as Help opens from an error (or after the first answer when someone is
  * stuck), and later answers are added to it; a step Halley can't take now waits on the device.
  */
-import { HELP_SITUATIONS, type CreateHelpCaseRequest, type EnrichHelpCaseRequest, type FrozenCase, type HelpAllowance, type HelpStatus } from '@halley/shared';
+import {
+  HELP_DEVICE_REPAIRS,
+  HELP_GOALS,
+  HELP_SITUATIONS,
+  goalCardLine,
+  goalProgress,
+  repairLine,
+  type CreateHelpCaseRequest,
+  type EnrichHelpCaseRequest,
+  type FrozenCase,
+  type HelpAllowance,
+  type HelpGoalId,
+  type HelpGoalState,
+  type HelpKnown,
+  type HelpProbe,
+  type HelpRepairId,
+  type HelpRepairRecord,
+  type HelpStatus,
+} from '@halley/shared';
 import {
   Check,
   Clock,
@@ -29,18 +47,26 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AgentBrain, agentStarts } from '../agent/agent-brain.js';
 import { helpApi } from '../api.js';
 import { scriptedBrain } from '../brain/cards.js';
+import { clarifySummary } from '../brain/clarify.js';
 import { matchFrozenCase } from '../brain/match.js';
+import { clearAfterSaving } from '../cache.js';
+import { inferGoals } from '../goals/infer.js';
+import { prepareRequest } from '../prepare.js';
+import { forgetRescued, rescueToOffer } from '../rescue.js';
+import { Thumb } from './Thumb.js';
 import { SITUATIONS } from '../brain/situations.js';
 import { deviceEvidence } from '../case-payload.js';
-import { answersOf, currentCard, startEngine, step, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
+import { answersOf, ASK_PERSON_ID, currentCard, MYSELF_ID, startEngine, step, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
 import { PHASES, PHASE_LABELS, RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
-import type { HelpNavigator, HelpOpenRequest, HelpPlace } from '../HelpProvider.js';
+import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { runLights, type LightsReport } from '../lights/lights.js';
 import { addToTray } from '../tray.js';
+import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
 import { LightsView } from './LightsView.js';
 
 const C = {
@@ -83,8 +109,10 @@ interface Props {
   status: HelpStatus | null;
   onClose: () => void;
   navigator: () => HelpNavigator | null;
-  /** Tests (and a later slice's AI agent) may give their own cards. */
+  /** Tests may give their own cards; by default the help agent, wrapping the scripted brain. */
   brain?: CardSource;
+  /** The ghost hand, the goal badge and watching, outside the sheet. */
+  alongside?: HelpAlongside;
 }
 
 interface Prepared {
@@ -94,7 +122,20 @@ interface Prepared {
 
 const HOUR = 60 * 60_000;
 
-async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpStatus | null): Promise<Prepared> {
+/** Waits at most `ms` for an optional piece of context; Help never waits long on a lookup. */
+async function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([p, new Promise<T>((resolve) => (timer = setTimeout(() => resolve(fallback), ms)))]);
+  } catch (err) {
+    console.warn('[halley] help: a lookup did not answer; Help carries on without it', err);
+    return fallback;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpStatus | null, alongside: HelpAlongside): Promise<Prepared> {
   const recorder = getRecorder();
   const all = await recorder.listFrozenCases();
   const frozen = request.frozen ?? (request.code ? (all.find((c) => c.code === request.code) ?? null) : null);
@@ -109,6 +150,13 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
   // "That didn't work" beside an action: the person told us what failed, so it is a known problem
   const matched = matchFrozenCase(frozen) ?? (request.source === 'mini_button' && request.situation ? { situation: request.situation, known: true, fix: null } : null);
   const situation = request.situation ?? matched?.situation ?? (request.disabled ? 'control_not_working' : 'general');
+  const events = recorder.snapshot().events;
+  // Goal first: the trail, the draft's assistant chat (decision 17) and, quietly, what Help remembers
+  const chat = place.signedIn && place.sessionId ? await within(helpApi.assistantChat(place.sessionId).then((c) => c.messages.map((m) => m.text)), 1_500, [] as string[]) : [];
+  const guess = inferGoals({ events, chat, screen: place.screen, memory: alongside.me?.memory ?? null });
+  // The known-problems shelf is checked first
+  const known: HelpKnown | null = place.signedIn && frozen ? await within(helpApi.known(code), 1_500, null) : null;
+  const rescued = request.source === 'button' || request.source === 'struggle' || request.source === 'menu' ? rescueToOffer() : null;
   return {
     frozen,
     ctx: {
@@ -130,12 +178,28 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
       workSaved: request.workSaved ?? null,
       canRetry: Boolean(request.retry),
       action: frozen?.trigger.action ?? recorder.recentIntent(),
+      contact: status?.contactName ?? null,
+      goalGuesses: guess.confident ? guess.ranked : [],
+      goal: request.goal ?? null,
+      known,
+      repairs: [],
+      rescue: rescued ? { key: rescued.key, text: rescued.text } : null,
+      clarify: { asked: [], standing: [], says: [] },
+      watchLater: Boolean(alongside.me?.watchLater.length) && request.source === 'button' && !request.code,
     },
   };
 }
 
-export function HelpSheet({ request, place, status, onClose, navigator, brain = scriptedBrain }: Props) {
+export function HelpSheet({ request, place, status, onClose, navigator, brain: givenBrain, alongside = noAlongside }: Props) {
+  // The help agent writes cards in front of the scripted brain (signed in only; it falls back by itself)
+  const agentRef = useRef<AgentBrain | null>(null);
+  if (!givenBrain && !agentRef.current && place.signedIn) agentRef.current = new AgentBrain(scriptedBrain);
+  const brain: CardSource = givenBrain ?? agentRef.current ?? scriptedBrain;
   const [prepared, setPrepared] = useState<Prepared | null>(null);
+  const [goal, setGoal] = useState<HelpGoalState | null>(request.goal ?? null);
+  const [repairs, setRepairs] = useState<HelpRepairRecord[]>([]);
+  const [clarify, setClarify] = useState<{ asked: string[]; standing: string[]; says: string[] }>({ asked: [], standing: [], says: [] });
+  const [contact, setContact] = useState<string | null>(status?.contactName ?? null);
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [lights, setLights] = useState<LightsReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -153,21 +217,45 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
   const frozenRef = useRef<FrozenCase | null>(null);
   frozenRef.current = frozen;
   const filedRef = useRef(false);
+  const brainNotedRef = useRef<string | null>(null);
+  const goalRef = useRef<HelpGoalState | null>(null);
+  goalRef.current = goal;
+  const cardLineRef = useRef<string | null>(null);
 
   const ctx = useMemo<HelpCtx | null>(
-    () => (prepared ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer } : null),
-    [prepared, frozen, lights, allowance, status],
+    () =>
+      prepared
+        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null }
+        : null,
+    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact],
   );
   const ctxRef = useRef<HelpCtx | null>(null);
   ctxRef.current = ctx;
 
   // ---- carrying out the engine's effects, one after another ----
 
+  /** The card the person is looking at now, as Joy will see it on the case. */
+  const seenCard = useCallback(() => {
+    const c = ctxRef.current;
+    const st = engineRef.current;
+    if (!c || !st) return undefined;
+    const card = brain.card(st.cardId, { ...c, situation: st.situation });
+    if (!card || card.special === 'thinking') return undefined;
+    const cc = { ...c, situation: st.situation };
+    return { id: st.cardId.slice(0, 80), line: card.line(cc).slice(0, 400), answers: answersOf(card, cc).slice(0, 8).map((a) => a.label.slice(0, 300)), at: Date.now() };
+  }, [brain]);
+
   const caseBody = useCallback((sentByPerson: boolean): CreateHelpCaseRequest => {
     const c = ctxRef.current!;
     const st = engineRef.current!;
     const l = lightsRef.current;
+    const agent = agentRef.current;
+    const brainMode = agent ? (agent.mode === 'scripted' ? 'scripted' : agent.used ? 'agent' : undefined) : undefined;
+    if (brainMode) brainNotedRef.current = brainMode;
+    const card = seenCard();
     return {
+      ...(brainMode ? { brain: brainMode } : {}),
+      ...(card ? { card } : {}),
       code: c.code,
       moment: st.moment,
       source: c.source,
@@ -181,7 +269,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
       ...(l ? { lights: { at: l.at, sentence: l.sentence, lights: l.lights } } : {}),
       sentByPerson,
     };
-  }, []);
+  }, [seenCard]);
 
   const deliver = useCallback(
     (kind: 'file' | 'enrich', code: string, body: CreateHelpCaseRequest | EnrichHelpCaseRequest) => {
@@ -232,6 +320,122 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
     [navigator, request],
   );
 
+  /** Runs after everything already queued for the server (so a case is filed before it is added to). */
+  const afterFiling = useCallback((fn: () => Promise<void>) => {
+    queue.current = queue.current.then(fn).catch((err) => console.warn('[halley] help: a step after filing did not work', err));
+  }, []);
+  const dispatchRef = useRef<(a: EngineAction) => void>(() => {});
+  const brainNoted = brainNotedRef;
+
+  /** Tells the case which brain wrote the cards (scripted: the write-up is completed after recovery). */
+  const noteBrain = useCallback(() => {
+    const agent = agentRef.current;
+    if (!agent || !filedRef.current || !ctxRef.current) return;
+    const mode = agent.mode === 'scripted' ? 'scripted' : agent.used ? 'agent' : null;
+    if (!mode || brainNoted.current === mode) return;
+    brainNoted.current = mode;
+    deliver('enrich', ctxRef.current.code, { brain: mode });
+  }, [deliver]);
+
+  /** The goal card: pinned on the sheet and kept on the case (so it resumes on any device). */
+  const pinGoal = useCallback(
+    (goalId: HelpGoalId, words: string, confidence: 'confirmed' | 'guessed') => {
+      const since = Date.now() - 10 * 60_000;
+      const progress = goalProgress(goalId, getRecorder().snapshot().events, since);
+      const state: HelpGoalState = {
+        goalId,
+        words,
+        confidence,
+        step: progress.next,
+        steps: HELP_GOALS[goalId].steps.length,
+        since,
+        achievedAt: null,
+        paused: false,
+        sessionId: place.sessionId,
+      };
+      setGoal(state);
+      const code = ctxRef.current?.code;
+      if (code) afterFiling(() => helpApi.setGoal(code, state).then(() => undefined));
+    },
+    [afterFiling, place.sessionId],
+  );
+
+  /** A safe repair: on the server (with its probes there), or on this device and recorded. */
+  const runRepair = useCallback(
+    (repair: HelpRepairId) => {
+      const c = ctxRef.current!;
+      const at = new Date().toISOString();
+      const show = (rec: HelpRepairRecord) => setRepairs((prev) => [...prev.filter((r) => !(r.repair === rec.repair && r.outcome === 'running')), rec]);
+      show({ repair, at, where: HELP_DEVICE_REPAIRS.includes(repair) ? 'device' : 'server', outcome: 'running', before: null, after: null, note: null, reportQuietly: false });
+      const done = (rec: HelpRepairRecord) => {
+        show(rec);
+        if (engineRef.current?.cardId === 'repair.running') dispatchRef.current({ type: 'goto', id: 'repair.result' });
+      };
+      const failed = (err: unknown) => {
+        console.warn('[halley] help: the repair did not run', err);
+        done({ repair, at, where: 'server', outcome: 'not_fixed', before: null, after: null, note: 'repair_failed', reportQuietly: false });
+      };
+      if (repair === 'retry_save') {
+        afterFiling(async () => {
+          const before: HelpProbe = { state: 'down', code: 'save_failed', ms: 0 };
+          let device: { outcome: HelpRepairRecord['outcome']; before: HelpProbe; after: HelpProbe | null; note: string | null };
+          if (globalThis.navigator?.onLine === false) device = { outcome: 'skipped_upstream', before, after: null, note: 'offline' };
+          else {
+            const t0 = Date.now();
+            try {
+              await request.retry?.();
+              device = { outcome: 'fixed', before, after: { state: 'ok', code: 'saved', ms: Date.now() - t0 }, note: null };
+            } catch (err) {
+              console.warn('[halley] help: saving again did not work', err);
+              device = { outcome: 'not_fixed', before, after: { state: 'down', code: 'save_failed', ms: Date.now() - t0 }, note: null };
+            }
+          }
+          const rec = await helpApi.repair(c.code, repair, { device }).catch((err) => {
+            console.warn('[halley] help: the repair could not be recorded yet', err);
+            return { repair, at, where: 'device' as const, ...device, reportQuietly: device.outcome === 'fixed' };
+          });
+          done(rec);
+        });
+        return;
+      }
+      if (repair === 'clear_cache') {
+        afterFiling(async () => {
+          const t0 = Date.now();
+          const evidence = deviceEvidence(getRecorder(), frozenRef.current);
+          // The case's device evidence first: to the server, or kept on this device
+          const result = await clearAfterSaving(
+            async () => {
+              await helpApi.enrichCase(c.code, { events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])].slice(-5000) });
+            },
+            () => addToTray({ kind: 'enrich', code: c.code, at: Date.now(), body: { events: (evidence.snapshot?.events ?? []).slice(-5000) } }),
+          );
+          const device = { outcome: 'fixed' as const, before: { state: 'unknown' as const, code: 'stale_copy', ms: 0 }, after: { state: 'ok' as const, code: result.saved === 'server' ? 'cleared' : 'cleared_offline', ms: Date.now() - t0 }, note: 'reload_to_check' };
+          const rec = await helpApi.repair(c.code, repair, { device }).catch((err) => {
+            console.warn('[halley] help: the repair could not be recorded yet', err);
+            return { repair, at, where: 'device' as const, ...device, reportQuietly: true };
+          });
+          done(rec);
+        });
+        return;
+      }
+      afterFiling(async () => {
+        try {
+          let rec = await helpApi.repair(c.code, repair, { confirmed: true, ...(c.sessionId ? { sessionId: c.sessionId } : {}) });
+          const started = Date.now();
+          while (rec.outcome === 'running' && Date.now() - started < REPAIR_WAIT_MS) {
+            await new Promise((r) => setTimeout(r, REPAIR_POLL_MS));
+            const list = await helpApi.repairs(c.code);
+            rec = list.filter((r) => r.repair === repair).at(-1) ?? rec;
+          }
+          done(rec);
+        } catch (err) {
+          failed(err);
+        }
+      });
+    },
+    [afterFiling, request],
+  );
+
   const run = useCallback(
     (effects: EngineEffect[]) => {
       const c = ctxRef.current!;
@@ -239,9 +443,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
         if (e.type === 'file') {
           filedRef.current = true;
           deliver('file', c.code, caseBody(e.sentByPerson));
+          noteBrain();
         } else if (e.type === 'enrich') {
           const { type: _t, ...rest } = e;
-          deliver('enrich', c.code, rest);
+          const card = seenCard();
+          deliver('enrich', c.code, { ...rest, ...(card ? { card } : {}) });
         } else if (e.type === 'use_case') {
           void getRecorder()
             .getFrozenCase(e.code)
@@ -250,15 +456,98 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
               setFrozen(fc);
               if (filedRef.current) deliver('enrich', c.code, { events: fc.events.slice(-2000) });
             });
+        } else if (e.type === 'goal') {
+          pinGoal(e.goalId, e.words, e.confidence);
+        } else if (e.type === 'repair') {
+          runRepair(e.repair);
+        } else if (e.type === 'workaround') {
+          deliver('enrich', c.code, { workaround: e.id.replace(/[^a-z0-9_.-]/g, '_').slice(0, 80) });
+        } else if (e.type === 'clarify') {
+          setClarify((prev) => {
+            const keeps = e.keeps.length > 0 ? e.keeps : prev.standing;
+            const standing = prev.standing.length > 0 && keeps.length > 0 ? keeps.filter((k) => prev.standing.includes(k)) : keeps;
+            return { asked: [...prev.asked, e.q], standing: standing.length > 0 ? standing : prev.standing, says: [...prev.says, e.says] };
+          });
+        } else if (e.type === 'ask_agent') {
+          const agent = agentRef.current;
+          const st = engineRef.current;
+          if (!agent) {
+            dispatchRef.current({ type: 'goto', id: e.fallback });
+            continue;
+          }
+          void agent.next(c.code, ctxRef.current!, st, getRecorder().snapshot().events, e.from).then((id) => {
+            if (engineRef.current?.cardId !== 'thinking') return;
+            dispatchRef.current({ type: 'goto', id: id ?? e.fallback });
+            noteBrain();
+          });
         } else if (e.type === 'act') {
-          void act(e.act).catch((err) => console.warn('[halley] help: that action did not work', err));
+          void special(e).catch((err) => console.warn('[halley] help: that action did not work', err));
         } else if (e.type === 'close') {
           onClose();
         }
       }
     },
-    [act, caseBody, deliver, onClose],
+    // special is stable enough: it reads everything through refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [act, caseBody, deliver, onClose, pinGoal, runRepair, noteBrain, seenCard],
   );
+
+  /** The support actions (on top of the slice-2 ones in `act`). */
+  const special = async (e: Extract<EngineEffect, { type: 'act' }>) => {
+    const c = ctxRef.current!;
+    const g = goalRef.current;
+    switch (e.act) {
+      case 'ask_person':
+        afterFiling(async () => {
+          const r = await helpApi.askPerson(c.code);
+          setContact(r.named ? r.name : null);
+          alongside.helped(c.code);
+        });
+        return;
+      case 'point': {
+        const goalId = e.goalId ?? g?.goalId;
+        if (!goalId) return;
+        const quiet = engineRef.current?.quiet || engineRef.current?.filing === 'none';
+        alongside.point(goalId, g?.goalId === goalId ? g.words : HELP_GOALS[goalId].title.toLowerCase(), quiet ? null : c.code, { showMe: Boolean(engineRef.current?.quiet), step: g?.goalId === goalId ? g.step : 0, since: g?.since });
+        return;
+      }
+      case 'prepare_request': {
+        if (!e.prepare) return;
+        prepareRequest(c.sessionId, e.prepare);
+        // Open the draft when the person isn't in it; the person reads it and presses Send
+        if (c.sessionId && c.screen !== 'editor') navigator()?.openDraft(c.sessionId);
+        alongside.point('ask_assistant', 'ask the assistant for a change', filedRef.current ? c.code : null, { step: 1 });
+        return;
+      }
+      case 'myself':
+        alongside.myself({ goal: g, code: filedRef.current ? c.code : null, note: cardLineRef.current ?? 'Carry on where you were.' });
+        return;
+      case 'not_now':
+        if (g) alongside.pauseGoal(c.code, g);
+        return;
+      case 'watch_now':
+        afterFiling(() => alongside.watch(c.code));
+        return;
+      case 'watch_later':
+        afterFiling(() => helpApi.watch(c.code, 'later').then(() => undefined));
+        return;
+      case 'rescue_put_back': {
+        const r = c.rescue;
+        if (!r) return;
+        if (r.key === 'composer-input') {
+          prepareRequest(c.sessionId, r.text);
+          if (c.sessionId && c.screen !== 'editor') navigator()?.openDraft(c.sessionId);
+        } else putBack(r.key, r.text);
+        forgetRescued(r.key);
+        return;
+      }
+      case 'rescue_copy':
+        if (c.rescue) await navigator_clipboard(c.rescue.text);
+        return;
+      default:
+        await act(e.act);
+    }
+  };
 
   const dispatch = useCallback(
     (action: EngineAction) => {
@@ -272,6 +561,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
     },
     [brain, run],
   );
+  dispatchRef.current = dispatch;
 
   // ---- the lights ----
 
@@ -292,18 +582,28 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
 
   useEffect(() => {
     let cancelled = false;
-    void prepare(request, place, status).then((p) => {
-      if (cancelled) return;
-      setPrepared(p);
-      setFrozen(p.frozen);
-      frozenRef.current = p.frozen;
-      const r = startEngine(brain, p.ctx);
-      engineRef.current = r.state;
-      ctxRef.current = p.ctx;
-      setEngine(r.state);
-      run(r.effects);
-      getRecorder().recordIntent('help.open');
-    });
+    void prepare(request, place, status, alongside)
+      .then(async (p) => {
+        // When Help is genuinely unsure, the agent writes the first card (or the scripted brain does)
+        const agent = agentRef.current;
+        if (agent && agentStarts(p.ctx)) await agent.next(p.ctx.code, p.ctx, null, getRecorder().snapshot().events, 'start', 8_000);
+        return p;
+      })
+      .then((p) => {
+        if (cancelled) return;
+        setPrepared(p);
+        setFrozen(p.frozen);
+        frozenRef.current = p.frozen;
+        ctxRef.current = { ...p.ctx, goal: goalRef.current };
+        const r = startEngine(brain, ctxRef.current);
+        let state = r.state;
+        // Back from "Try it while I watch": straight to what will be sent
+        if (request.startAt && brain.card(request.startAt, ctxRef.current)) state = step(brain, ctxRef.current, state, { type: 'goto', id: request.startAt }).state;
+        engineRef.current = state;
+        setEngine(state);
+        run(r.effects);
+        getRecorder().recordIntent('help.open');
+      });
     void checkLights().catch((err) => console.warn('[halley] help: the lights could not run', err));
     if (place.signedIn) {
       void helpApi
@@ -328,7 +628,18 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
 
   const card = ctx && engine ? currentCard(brain, ctx, engine) : null;
   const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation } : null;
-  const answers = card && cardCtx ? answersOf(card, cardCtx) : [];
+  const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
+  const footerAnswers = allAnswers.filter((a) => a.footer);
+  const answers = allAnswers.filter((a) => !a.footer);
+  const cardLine = card && cardCtx ? card.line(cardCtx) : null;
+  cardLineRef.current = cardLine;
+
+  // What the person thinks happened, beside what the evidence shows, once clarifying is over
+  useEffect(() => {
+    if (!engine || engine.cardId !== 'send' || clarify.asked.length === 0 || !cardCtx) return;
+    deliver('enrich', cardCtx.code, { clarify: clarifySummary(cardCtx, frozen?.events ?? getRecorder().snapshot().events) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine?.cardId === 'send', clarify.asked.length]);
   const now = () => Date.now();
   const phase = card ? RHYTHM_PHASE[card.rhythm] : 'gathering';
   const known = cardCtx && engine ? knownSoFar(cardCtx, frozen?.events ?? getRecorder().snapshot().events, engine.goal) : [];
@@ -393,7 +704,23 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
               One moment…
             </p>
           ) : (
-            <div key={engine.cardId} className="halley-help-card" data-testid="help-card" data-card={engine.cardId}>
+            <div key={engine.cardId} className="halley-help-card" data-testid="help-card" data-card={engine.cardId} data-brain={engine.cardId.startsWith('ai.') ? 'agent' : 'scripted'}>
+              {goal && (
+                <div data-testid="help-goal-card" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2" style={{ borderColor: C.border }}>
+                  <span className="flex min-w-0 items-center gap-2 text-sm font-semibold" style={{ color: C.accent }}>
+                    {goal.achievedAt && <Check className="h-4 w-4 shrink-0" />}
+                    <span className="truncate">{goalCardLine(goal)}</span>
+                  </span>
+                  {!goal.achievedAt && (
+                    <button type="button" data-testid="help-goal-not-now" className="shrink-0 text-sm underline underline-offset-4" style={{ color: C.soft }} onClick={() => {
+                      alongside.pauseGoal(cardCtx.code, goal);
+                      onClose();
+                    }}>
+                      Not now
+                    </button>
+                  )}
+                </div>
+              )}
               {reassure && (
                 <p data-testid="help-reassure" className="mb-1 text-base font-medium" style={{ color: C.accent }}>
                   {reassure}
@@ -425,6 +752,17 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
                   From the help page “{cardCtx.disabled.doc.title}”.
                 </p>
               )}
+              {card.special === 'thinking' && (
+                <p data-testid="help-thinking" className="mt-3 text-base" style={{ color: C.soft }}>
+                  Looking at what Halley saw…
+                </p>
+              )}
+              {card.special === 'rescue' && cardCtx.rescue && (
+                <p data-testid="help-rescued" className="mt-3 whitespace-pre-wrap rounded-2xl border bg-white p-3 text-base" style={{ borderColor: C.border }}>
+                  {cardCtx.rescue.text.slice(0, 600)}
+                </p>
+              )}
+              {card.special === 'repair' && <RepairProof repairs={cardCtx.repairs} />}
               {card.special === 'send' && <SendSummary ctx={cardCtx} engine={engine} known={known.map((k) => k.text)} />}
               {card.special === 'sent' && <Ticket code={cardCtx.code} delivery={delivery} />}
 
@@ -444,12 +782,26 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
                 </div>
               ) : (
                 <>
-                  <div className={`mt-5 grid gap-2.5 ${card.special === 'areas' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                    {mainAnswers.map((a) => (
-                      <BigButton key={a.id} testId={`help-answer-${a.id}`} icon={a.icon} tall={card.special === 'areas'} quiet={a.id === 'something_else' ? false : undefined} onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}>
-                        {a.label}
-                      </BigButton>
-                    ))}
+                  <div className={`mt-5 grid gap-2.5 ${card.special === 'areas' || card.special === 'goals' ? 'grid-cols-2' : card.special === 'thumbs' ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1'}`}>
+                    {mainAnswers.map((a) =>
+                      a.thumb ? (
+                        <button
+                          key={a.id}
+                          type="button"
+                          data-testid={`help-answer-${a.id}`}
+                          onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}
+                          className="flex min-h-14 w-full items-center gap-3 rounded-2xl border bg-white p-2.5 text-left text-base font-medium hover:brightness-[0.98] sm:flex-col sm:items-start"
+                          style={{ borderColor: a.label === 'Yes' ? C.accent : C.border, color: C.ink }}
+                        >
+                          <Thumb area={a.thumb} />
+                          <span>{a.label}</span>
+                        </button>
+                      ) : (
+                        <BigButton key={a.id} testId={`help-answer-${a.id}`} icon={a.icon} tall={card.special === 'areas'} quiet={a.id === 'something_else' ? false : undefined} onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}>
+                          {a.label}
+                        </BigButton>
+                      ),
+                    )}
                   </div>
                   {notSure && (
                     <button type="button" data-testid="help-answer-not_sure" className="mt-2.5 min-h-12 w-full rounded-2xl border border-dashed px-4 text-base font-medium" style={{ borderColor: C.border, color: C.ink }} onClick={() => dispatch({ type: 'answer', answerId: 'not_sure', at: now() })}>
@@ -522,6 +874,27 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain = 
                 </div>
               )}
 
+              {footerAnswers.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+                  {footerAnswers.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      data-testid={`help-answer-${a.id}`}
+                      className={`min-h-10 font-medium underline underline-offset-4 ${a.id === ASK_PERSON_ID ? 'font-semibold' : ''}`}
+                      style={{ color: a.id === ASK_PERSON_ID ? C.accent : C.soft }}
+                      onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {cardCtx.signedIn && (engine.cardId === 'hoping' || engine.cardId === 'goal_guess' || engine.cardId === 'goal_grid') && (
+                <button type="button" data-testid="help-show-me-how" className="mt-2 text-sm font-medium underline underline-offset-4" style={{ color: C.soft }} onClick={() => dispatch({ type: 'goto', id: 'show_me' })}>
+                  Show me how to do something
+                </button>
+              )}
               <div className="mt-4 rounded-2xl border bg-white/70 p-3" style={{ borderColor: C.border }}>
                 <button type="button" data-testid="help-known-toggle" className="flex w-full items-center justify-between text-sm font-semibold" onClick={() => setShowKnown((v) => !v)}>
                   <span>What I know so far</span>
@@ -577,13 +950,14 @@ function SendSummary({ ctx, engine, known }: { ctx: HelpCtx; engine: EngineState
   const lines = [
     `What it's about: ${HELP_SITUATIONS[situation.id].title}.`,
     ...(engine.goal?.words ? [`What you wanted: ${engine.goal.words}.`] : []),
-    ...engine.answers.filter((a) => a.answer !== 'not_sure').map((a) => `You said: ${a.typed ?? a.label}.`),
+    ...engine.answers.filter((a) => a.answer !== 'not_sure' && a.answer !== MYSELF_ID).map((a) => `You said: ${a.typed ?? a.label}.`),
+    ...ctx.repairs.filter((r) => r.outcome !== 'running').map((r) => `Already tried: ${repairLine(r)}`),
     ...known.filter((k) => !k.startsWith('You wanted') && !k.startsWith('It looks like')),
   ];
   return (
     <div data-testid="help-send-summary" className="mt-3 rounded-2xl border bg-white p-3 text-base" style={{ borderColor: C.border }}>
       <ul className="flex flex-col gap-1">
-        {lines.slice(0, 10).map((l) => (
+        {lines.slice(0, 12).map((l) => (
           <li key={l}>{l}</li>
         ))}
       </ul>
@@ -616,4 +990,31 @@ async function navigator_clipboard(text: string): Promise<void> {
 
 function navigator_language(): string {
   return typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-GB';
+}
+
+/** A repair's proof: what the check said before and after, with timings. */
+function RepairProof({ repairs }: { repairs: HelpRepairRecord[] }) {
+  const r = repairs.at(-1);
+  if (!r) return null;
+  return (
+    <div data-testid="help-repair" data-outcome={r.outcome} className="mt-3 rounded-2xl border bg-white p-3 text-sm" style={{ borderColor: C.border }}>
+      {r.outcome === 'running' ? (
+        <p className="flex items-center gap-2">
+          <RefreshCw className="h-4 w-4 animate-spin" style={{ color: C.accent }} /> Checking before and after…
+        </p>
+      ) : (
+        <p data-testid="help-repair-line">{repairLine(r)}</p>
+      )}
+    </div>
+  );
+}
+
+/** Rescued words back into the field they came from (as if typed, so the app sees them). */
+function putBack(key: string, text: string): void {
+  const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-help-id="${CSS.escape(key)}"], [data-testid="${CSS.escape(key)}"]`);
+  if (!el) return;
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, text);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.focus();
 }

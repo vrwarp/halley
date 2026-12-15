@@ -479,6 +479,7 @@ export function DashboardPage({
             <form onSubmit={handleCreate} className="flex flex-col gap-2.5 sm:flex-row">
               <input
                 type="text"
+                data-help-id="dashboard.title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={

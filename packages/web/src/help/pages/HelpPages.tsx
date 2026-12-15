@@ -9,13 +9,19 @@ import {
   HELP_MOMENT_LABELS,
   HELP_STAGES,
   HELP_STAGE_LABELS,
+  goalCardLine,
+  repairLine,
   type HelpCase,
   type HelpCaseDetail,
+  type HelpCaseSteps,
+  type HelpContact,
+  type HelpListen,
+  type HelpLiveLines,
   type HelpSettings,
   type HelpStage,
   type HelpStuckNote,
 } from '@halley/shared';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Check } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 import { useHelp } from '../HelpProvider.js';
@@ -91,9 +97,15 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
             {c.code}
           </span>
         </div>
+        {c.askedPerson && (
+          <p data-testid="help-case-asked" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: '#FCEFD6', color: '#7A4B00' }}>
+            Asked for a person · {c.askedPerson.name}
+          </p>
+        )}
         <p className="mt-0.5 text-xs" style={{ color: C.soft }}>
           {HELP_MOMENT_LABELS[c.moment]} · {when(c.createdAt)}
           {showPerson ? ` · ${c.person?.name ?? c.onBehalfOf ?? 'Not signed in'}` : ''}
+          {c.brain === 'scripted' || c.brain === 'mixed' ? ' · write-up to finish after recovery' : ''}
         </p>
         <div className="mt-3">
           <ParcelTracker stage={c.stage} />
@@ -130,6 +142,9 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
 }
 
 export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string; onBack: () => void; onOpenSession: (id: string) => void }) {
+  const role = useHelp().status?.role ?? null;
+  const staff = role === 'editor' || role === 'admin';
+  const admin = role === 'admin';
   const [detail, setDetail] = useState<HelpCaseDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
@@ -184,6 +199,20 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               ))}
               {detail.words && <li className="whitespace-pre-wrap">{detail.words}</li>}
               {detail.lights && <li>The lights said: {detail.lights.sentence}</li>}
+              {detail.workaround && <li>Help gave a workaround.</li>}
+              {detail.repairs.map((r, i) => (
+                <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
+                  Already tried: {repairLine(r)}
+                  {r.reportQuietly ? ' (it worked; told anyway)' : ''}
+                </li>
+              ))}
+              {detail.clarify && (
+                <>
+                  <li>What they think happened: {detail.clarify.personThinks}</li>
+                  <li>What the evidence shows: {detail.clarify.evidenceShows}</li>
+                </>
+              )}
+              {detail.afterRecovery && <li>Help ran without its AI for this case; the write-up is finished after recovery.</li>}
               <li>
                 What this device noticed: {detail.device.events} {detail.device.events === 1 ? 'note' : 'notes'}
                 {detail.server ? `; Halley's server added ${detail.server.lines} log ${detail.server.lines === 1 ? 'line' : 'lines'}` : ''}.
@@ -195,6 +224,10 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               </button>
             )}
           </section>
+          <WhatTheySaw detail={detail} />
+          {staff && <HelpingSomeone detail={detail} />}
+          {admin && <WatchLive detail={detail} />}
+          {admin && <ListenCloser detail={detail} />}
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">Conversation</h2>
             {detail.thread.length === 0 && <p className="mt-2 text-sm" style={{ color: C.soft }}>No messages yet.</p>}
@@ -226,6 +259,7 @@ const STRUGGLE_WORDS: Record<HelpStuckNote['kind'], string> = {
   back_and_forth: 'went back and forth between two screens',
   disabled_tapped: 'tapped a greyed-out button',
   same_question: 'asked the assistant the same thing three times',
+  hard_to_find: 'took a long time to find the next step while Help showed them how',
 };
 
 /** Editors and admins: everyone's cases, the quiet notes, and filing for someone else. */
@@ -332,6 +366,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [settings, setSettings] = useState<HelpSettings | null>(null);
   const [cap, setCap] = useState('');
   const [name, setName] = useState('');
+  const [contacts, setContacts] = useState<HelpContact[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     helpApi
@@ -340,12 +375,18 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         setSettings(s);
         setCap(String(s.helpDailyCapUsd));
         setName(s.developerName ?? '');
+        setContacts(s.contacts);
       })
       .catch((err) => setNotice(plainHelpError(err)));
   }, []);
   const save = async () => {
     try {
-      const s = await helpApi.saveSettings({ helpDailyCapUsd: Math.max(0, Number(cap) || 0), developerName: name.trim() || null });
+      const s = await helpApi.saveSettings({
+        helpDailyCapUsd: Math.max(0, Number(cap) || 0),
+        developerName: name.trim() || null,
+        contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: c.email })),
+      });
+      setContacts(s.contacts);
       setSettings(s);
       setNotice('Saved.');
     } catch (err) {
@@ -375,6 +416,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
           </label>
         </div>
       )}
+      {settings && <ContactsEditor contacts={contacts} onChange={setContacts} />}
       <div className="mt-3 flex items-center gap-3">
         <button type="button" onClick={() => void save()} disabled={!settings} className="min-h-[38px] rounded-xl border border-stone-300 px-4 text-sm font-semibold text-stone-800 hover:bg-stone-50 disabled:opacity-50">
           Save Help settings
@@ -382,5 +424,194 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         {notice && <span className="text-xs text-stone-600">{notice}</span>}
       </div>
     </section>
+  );
+}
+
+/** The same goal card and card the person saw (Joy opens the case and sees what Ruth saw). */
+function WhatTheySaw({ detail }: { detail: HelpCaseDetail }) {
+  if (!detail.goalState && !detail.lastCard) return null;
+  return (
+    <section data-testid="help-case-saw" className="rounded-2xl border p-5" style={{ borderColor: C.border, background: '#F3F8F5' }}>
+      <h2 className="text-sm font-semibold">What they saw in Help</h2>
+      {detail.goalState && (
+        <p data-testid="help-goal-card" className="mt-2 flex items-center gap-2 rounded-2xl border bg-white px-3 py-2 text-sm font-semibold" style={{ borderColor: C.border, color: C.accent }}>
+          {detail.goalState.achievedAt && <Check className="h-4 w-4" />}
+          {goalCardLine(detail.goalState)}
+          {detail.goalState.paused ? ' · saved for later' : ''}
+          {detail.goalState.confidence === 'guessed' ? ' · guessed' : ''}
+        </p>
+      )}
+      {detail.lastCard && (
+        <div data-testid="help-case-last-card" className="mt-3 rounded-2xl border bg-white p-3" style={{ borderColor: C.border }}>
+          <p className="text-base font-semibold" style={{ color: C.ink }}>
+            {detail.lastCard.line}
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-2 text-sm">
+            {detail.lastCard.answers.map((a) => (
+              <li key={a} className="rounded-xl border px-2.5 py-1" style={{ borderColor: C.border }}>
+                {a}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Helping someone mode: with the person on the phone, what to say one line at a time, ticking off
+ * as their device shows them doing it.
+ */
+function HelpingSomeone({ detail }: { detail: HelpCaseDetail }) {
+  const [on, setOn] = useState(false);
+  const [steps, setSteps] = useState<HelpCaseSteps | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let stop = false;
+    const load = () =>
+      helpApi
+        .steps(detail.code)
+        .then((s) => !stop && setSteps(s))
+        .catch((err) => console.warn('[halley] help: the steps could not be read', err));
+    load();
+    const t = setInterval(load, 3_000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [on, detail.code]);
+  if (!detail.goalState) return null;
+  const next = steps?.steps.find((s) => !s.done) ?? null;
+  return (
+    <section data-testid="help-helping" className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold">Help them now</h2>
+        <button type="button" data-testid="help-helping-toggle" onClick={() => setOn((v) => !v)} className="min-h-10 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }}>
+          {on ? 'Stop' : 'Help them now'}
+        </button>
+      </div>
+      {on && steps && (
+        <>
+          <p data-testid="help-helping-say" className="mt-3 text-lg font-semibold" style={{ color: C.ink }}>
+            {next ? next.say : 'Done. Thank them for sticking with it.'}
+          </p>
+          <ol className="mt-2 flex flex-col gap-1 text-sm">
+            {steps.steps.map((s) => (
+              <li key={s.id} data-done={s.done ? 'true' : 'false'} style={{ color: s.done ? C.accent : C.soft }}>
+                {s.done ? '✓ ' : '○ '}
+                {s.say}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-2 text-xs" style={{ color: C.soft }}>
+            {steps.lastHeardAt ? `Their device last sent its steps at ${when(steps.lastHeardAt)}.` : "Their device hasn't sent any steps yet; it does while they have Help's case open."}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Admins: the case's request ids arriving live while "Try it while I watch" runs. */
+function WatchLive({ detail }: { detail: HelpCaseDetail }) {
+  const [live, setLive] = useState<HelpLiveLines | null>(null);
+  useEffect(() => {
+    if (!detail.watch?.prefix) return;
+    let stop = false;
+    const load = () =>
+      helpApi
+        .live(detail.code)
+        .then((l) => !stop && setLive(l))
+        .catch((err) => console.warn('[halley] help: the live view could not be read', err));
+    load();
+    const t = setInterval(load, 2_000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [detail.code, detail.watch?.prefix]);
+  if (!detail.watch) return null;
+  return (
+    <section data-testid="help-watch-live" className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
+      <h2 className="text-sm font-semibold">Try it while I watch</h2>
+      <p className="mt-1" style={{ color: C.soft }}>
+        {detail.watch.state === 'later' ? 'Saved for later; offered again at their next visit.' : live?.watching ? 'Watching now: their requests are logged in detail for 2 minutes.' : 'Watched.'}
+      </p>
+      {live && live.lines.length > 0 && (
+        <ul className="mt-2 max-h-72 overflow-y-auto font-mono text-xs">
+          {live.lines.map((l, i) => (
+            <li key={`${l.ts}-${i}`}>
+              {l.ts.slice(11, 23)} {l.level} {l.code ?? ''} {l.requestId} {l.msg}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Admins: listen closer to this person or this draft for a day, without them doing anything. */
+function ListenCloser({ detail }: { detail: HelpCaseDetail }) {
+  const [list, setList] = useState<HelpListen[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    helpApi.listens().then(setList).catch((err) => setError(plainHelpError(err)));
+  }, []);
+  const targets: Array<{ kind: 'person' | 'draft'; target: string; label: string }> = [
+    ...(detail.person ? [{ kind: 'person' as const, target: detail.person.email, label: `${detail.person.name}` }] : []),
+    ...(detail.sessionId ? [{ kind: 'draft' as const, target: detail.sessionId, label: 'this draft' }] : []),
+  ];
+  if (targets.length === 0) return null;
+  const on = (k: string, t: string) => list?.find((l) => l.kind === k && l.target.toLowerCase() === t.toLowerCase()) ?? null;
+  const toggle = async (k: 'person' | 'draft', t: string) => {
+    try {
+      setList(on(k, t) ? await helpApi.stopListening(k, t) : await helpApi.listen(k, t, 24));
+    } catch (err) {
+      setError(plainHelpError(err));
+    }
+  };
+  return (
+    <section data-testid="help-listen" className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
+      <h2 className="text-sm font-semibold">Listen closer</h2>
+      <p className="mt-1 text-xs" style={{ color: C.soft }}>
+        For a day, their device keeps more detailed notes and Halley logs their requests in detail. They don't need to do anything.
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {targets.map((x) => {
+          const l = on(x.kind, x.target);
+          return (
+            <button key={x.kind} type="button" onClick={() => void toggle(x.kind, x.target)} className="min-h-10 rounded-2xl border px-3 text-sm font-medium" style={{ borderColor: C.border }}>
+              {l ? `Stop listening to ${x.label} (until ${when(l.until)})` : `Listen closer to ${x.label} for a day`}
+            </button>
+          );
+        })}
+      </div>
+      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+    </section>
+  );
+}
+
+/** Admins: who "Ask … now" hands a case to (decision 8: names and how to reach them). */
+function ContactsEditor({ contacts, onChange }: { contacts: HelpContact[]; onChange: (c: HelpContact[]) => void }) {
+  const set = (i: number, patch: Partial<HelpContact>) => onChange(contacts.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  return (
+    <div className="mt-4" data-testid="help-contacts">
+      <p className="text-xs font-medium text-stone-700">People to ask (the first is shown as “Ask … now”; with none, Help says “the office”)</p>
+      {contacts.map((c, i) => (
+        <div key={i} className="mt-2 grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
+          <input aria-label="Name" placeholder="Name" value={c.name} maxLength={40} onChange={(e) => set(i, { name: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
+          <input aria-label="How to reach them" placeholder="How to reach them" value={c.how} maxLength={200} onChange={(e) => set(i, { how: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
+          <button type="button" onClick={() => onChange(contacts.filter((_, j) => j !== i))} className="min-h-10 rounded-xl px-3 text-xs text-stone-600 underline">
+            Remove
+          </button>
+        </div>
+      ))}
+      {contacts.length < 5 && (
+        <button type="button" onClick={() => onChange([...contacts, { name: '', how: '', email: null }])} className="mt-2 text-xs font-semibold text-stone-700 underline">
+          Add a person
+        </button>
+      )}
+    </div>
   );
 }

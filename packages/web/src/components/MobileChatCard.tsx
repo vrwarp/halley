@@ -1,3 +1,4 @@
+import { ThatDidntWork } from '../help/ThatDidntWork.js';
 import type {
   ElementContext,
   GoogleResourceIntent,
@@ -810,6 +811,7 @@ export function MobileChatCard({
 
                       <textarea
                         ref={textareaRef}
+                        data-help-id="composer-input"
                         rows={1}
                         enterKeyHint="enter"
                         value={input}
@@ -907,6 +909,8 @@ export function MobileChatCard({
                             <span>Queue</span>
                           </button>
                         ) : (
+                          <>
+                          <ThatDidntWork action="assistant" compact />
                           <button
                             type="button"
                             disabled={!hasContent}
@@ -922,6 +926,7 @@ export function MobileChatCard({
                             <ArrowUp className="h-3.5 w-3.5" />
                             <span>Send</span>
                           </button>
+                          </>
                         )}
                       </div>
                     </div>

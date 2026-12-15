@@ -80,6 +80,15 @@ describe('MobileChatCard composer (DOM)', () => {
     expect(screen.queryByRole('menu', { name: 'Add to message' })).toBeNull();
   });
 
+  it('has the compact "That didn\'t work" mini-button beside Send on phones', () => {
+    render(<MobileChatCard {...makeProps()} />);
+    const mini = screen.getByRole('button', { name: "That didn't work" });
+    expect(mini.getAttribute('data-help-id')).toBe('didnt-work.assistant');
+    expect(mini.textContent).toContain("Didn't work");
+    // Right next to Send
+    expect(mini.nextElementSibling).toBe(screen.getByRole('button', { name: 'Send message' }));
+  });
+
   it('bypasses popover and shows direct Photo / PDF button when onAttachGoogleUrl is absent', () => {
     const props = makeProps({ onAttachGoogleUrl: undefined });
     render(<MobileChatCard {...props} />);

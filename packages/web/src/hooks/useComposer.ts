@@ -1,4 +1,6 @@
 import { noteAssistantQuestion } from '../help/gestures/struggle.js';
+import { onPreparedRequest } from '../help/prepare.js';
+import { forgetRescued } from '../help/rescue.js';
 import type {
   ElementContext,
   GoogleResourceAttachment,
@@ -63,6 +65,8 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
       reportIgnored(err, 'saving the prompt draft failed');
     }
   }, [sessionId, input]);
+  // "Open the editor with this ready": Help puts a request in the box; the person presses Send
+  useEffect(() => onPreparedRequest(sessionId, (text) => setInput(text)), [sessionId]);
   const [chips, setChips] = useState<ElementContext[]>([]);
   const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
   const [googleChips, setGoogleChips] = useState<GoogleChipState[]>([]);
@@ -279,7 +283,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
         sendingPromptRef.current = true;
         setSendingPrompt(true);
         try {
-          return await dispatch({
+          const accepted = await dispatch({
             type: 'submit_input',
             requestId: crypto.randomUUID(),
             text: textToSend || defaultEmptyPrompt,
@@ -293,6 +297,9 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
             },
             whenBusy,
           });
+          // Sent: Help's rescued copy of these words is no longer needed
+          if (accepted) forgetRescued('composer-input');
+          return accepted;
         } finally {
           sendingPromptRef.current = false;
           setSendingPrompt(false);

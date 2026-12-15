@@ -361,6 +361,29 @@ export class FlightRecorder {
   }
 
   /** The intent recorded last, if it was within the last minute. */
+  private highDetailUntil = 0;
+
+  /**
+   * High-detail capture until `untilMs` (try it while I watch: 2 minutes; an admin listening
+   * closer: a day): taps on anything are recorded, not only on controls. Recorded as a `recorder`
+   * event when it starts and ends.
+   */
+  setHighDetail(untilMs: number): void {
+    const was = this.highDetail();
+    this.highDetailUntil = untilMs;
+    const now = this.highDetail();
+    if (now !== was) this.record({ kind: 'recorder', state: this.state === 'off' ? 'off' : this.state, reason: now ? 'high_detail_on' : 'high_detail_off' }, true);
+  }
+
+  highDetail(): boolean {
+    return this.highDetailUntil > this.now();
+  }
+
+  /** The prefix of every request id this page sends (`b-<session>-`), for watching them on the server. */
+  requestIdPrefix(): string {
+    return `b-${this.sessionTag}-`;
+  }
+
   recentIntent(): string | null {
     const i = this.currentIntent;
     return i && this.now() - i.t <= 60_000 ? i.action : null;

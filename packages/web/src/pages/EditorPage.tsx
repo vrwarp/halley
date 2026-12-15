@@ -2266,6 +2266,7 @@ export function EditorPage({
               </button>
               <button
                 type="button"
+                data-help-id="editor.publish"
                 onClick={() => setShowPublish(true)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition ${
                   isBackgroundPublishFailed
@@ -2280,6 +2281,7 @@ export function EditorPage({
           ) : (session.canPublish ?? session.canEdit) ? (
             <button
               type="button"
+              data-help-id="editor.publish"
               onClick={() => setShowPublish(true)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition ${
                 isBackgroundPublishFailed

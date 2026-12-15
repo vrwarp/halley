@@ -1,0 +1,251 @@
+// @vitest-environment happy-dom
+/**
+ * Walking alongside in the DOM: goal guess → confirm → goal card → Not now → the badge → resumed
+ * on another device; Ask … now; a repair with its probes and its confirm card; the agent's cards
+ * and the fallback to the scripted brain; the ghost hand on the real button; narration.
+ */
+import { HELP_EVENT_SCHEMA_VERSION, type HelpGoalState } from '@halley/shared';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HelpProvider, useHelpPlace } from './HelpProvider.js';
+import { setRecorder } from './instance.js';
+import { FlightRecorder } from './recorder.js';
+import { setRepairTiming } from './sheet/repair-timing.js';
+import { findTarget, outlineBox, stripPlacement } from './ghost/GhostHand.js';
+import { narrate } from './ghost/narrate.js';
+
+type Call = { method: string; url: string; body: unknown };
+let calls: Call[] = [];
+let serverGoal: { code: string; state: HelpGoalState } | null = null;
+let agentAnswer: unknown = { ok: false, reason: 'ai_failed' };
+let repairs: unknown[] = [];
+
+function caseDetail(code: string) {
+  return {
+    id: 'c1', code, moment: 'stuck', source: 'button', situation: null, summary: 'x', stage: 'received', stageLabel: 'Received', person: null, filedBy: null, onBehalfOf: null,
+    sessionId: null, sentByPerson: false, mine: true, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z', answers: [], goal: null, subject: null, words: null,
+    lights: null, route: null, device: { events: 0, trigger: null, recorder: null }, server: null, thread: [],
+  };
+}
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+beforeEach(() => {
+  calls = [];
+  serverGoal = null;
+  agentAnswer = { ok: false, reason: 'ai_failed' };
+  repairs = [];
+  setRepairTiming(2_000, 5);
+  setRecorder(new FlightRecorder({ openStore: undefined, local: null }));
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ method, url, body });
+    if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam', contactName: 'Joy', highDetailUntil: null });
+    if (url === '/api/help/me') return json({ activeGoal: serverGoal, watchLater: [], memory: { goals: [], halfFinished: [], situations: [] } });
+    if (url.startsWith('/api/help/lens/assistant-chat')) return json({ state: 'ok', messages: [] });
+    if (url.startsWith('/api/help/lens/')) {
+      const lens = url.split('/').pop()!.split('?')[0];
+      return json({ lens, state: 'ok', code: 'fine', ms: 2, checkedAt: '', facts: {} });
+    }
+    if (url.startsWith('/api/help/allowance')) {
+      const r = '2026-12-16T00:00:00.000Z';
+      return json({ assistant: { capped: false, spentTodayUsd: 0, dailyCapUsd: 10, resetsAt: r }, help: { capped: false, spentTodayUsd: 0, dailyCapUsd: 0.5, resetsAt: r } });
+    }
+    if (url === '/api/help/agent') return json(agentAnswer);
+    if (url === '/api/help/cases' && method === 'POST') return json({ case: caseDetail((body as { code: string }).code) }, 201);
+    const m = /^\/api\/help\/cases\/([^/]+)\/(enrich|goal|ask-person|repairs\/[a-z_]+|repairs)$/.exec(url);
+    if (m) {
+      const code = decodeURIComponent(m[1]!);
+      if (m[2] === 'goal') {
+        const state = (body as { state: HelpGoalState | null }).state;
+        serverGoal = state && state.paused && !state.achievedAt ? { code, state } : null;
+        return json({ case: caseDetail(code) });
+      }
+      if (m[2] === 'ask-person') return json({ name: 'Joy', how: 'Church office', named: true });
+      if (m[2] === 'repairs') return json({ repairs });
+      if (m[2]!.startsWith('repairs/')) {
+        const repair = m[2]!.slice(8);
+        const running = { repair, at: '2026-12-15T10:00:00Z', where: 'server', outcome: 'running', before: { state: 'degraded', code: 'preview_not_ready', ms: 4 }, after: null, note: null, reportQuietly: false };
+        repairs = [{ ...running, outcome: 'fixed', after: { state: 'ok', code: 'preview_ready', ms: 1200 }, reportQuietly: true }];
+        return json({ repair: running }, 202);
+      }
+      return json({ case: caseDetail(code) });
+    }
+    if (url === '/api/help/notes') return json({ ok: true }, 201);
+    return json({ error: 'Not found' }, 404);
+  }) as typeof fetch;
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  setRecorder(null);
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+function Place({ children, screen: scr = 'editor' }: { children?: React.ReactNode; screen?: string }) {
+  useHelpPlace({ screen: scr, route: '/?session=:x', sessionId: 's1', signedIn: true });
+  return <>{children}</>;
+}
+
+describe('goal first, and the goal card', () => {
+  it('guess → confirm → goal card → Not now → a badge on the Help button → resumed on another device', async () => {
+    const { getRecorder } = await import('./instance.js');
+    getRecorder().record({ kind: 'intent', action: 'publish.open' });
+    getRecorder().record({ kind: 'tap', role: 'button', label: 'editor.publish' });
+    const first = render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    expect(await screen.findByText("It looks like you're trying to publish your changes. Right?")).toBeTruthy();
+    expect(screen.getByTestId('help-thumb-publishing')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('help-answer-goal.publish'));
+    const goalCard = await screen.findByTestId('help-goal-card');
+    expect(goalCard.textContent).toMatch(/^Goal: Publish your changes · Step 2 of 2/);
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/goal'))).toBe(true));
+    const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/goal'))!.body as { state: HelpGoalState };
+    expect(put.state).toMatchObject({ goalId: 'publish', confidence: 'confirmed', step: 1, steps: 2, paused: false });
+    fireEvent.click(screen.getByTestId('help-goal-not-now'));
+    await waitFor(() => expect(screen.queryByTestId('help-sheet')).toBeNull());
+    const badge = await screen.findByTestId('help-goal-badge');
+    expect(badge.textContent).toBe('Publish your changes · 2/2');
+    await waitFor(() => expect(serverGoal?.state.paused).toBe(true));
+    first.unmount();
+
+    // Another device (a fresh page): the badge comes from the server
+    setRecorder(new FlightRecorder({ openStore: undefined, local: null }));
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('help-goal-badge'));
+    expect(await screen.findByText("Here's how: Check the list, then tap Publish to Live Site.")).toBeTruthy();
+    expect(screen.getByTestId('help-goal-card').textContent).toMatch(/Goal: Publish your changes · Step 2 of 2/);
+  });
+
+  it('"Show me where" puts the ghost hand on the real button, and the strip ticks steps off', async () => {
+    render(
+      <HelpProvider>
+        <Place>
+          <button type="button" data-help-id="editor.publish">
+            Publish
+          </button>
+        </Place>
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-show-me-how'));
+    fireEvent.click(await screen.findByTestId('help-answer-goal.publish'));
+    const strip = await screen.findByTestId('help-together');
+    expect(strip.textContent).toContain('Tap Publish at the top right.');
+    // Nothing was filed: showing how is before anything is wrong
+    expect(calls.some((c) => c.url === '/api/help/cases')).toBe(false);
+    const { getRecorder } = await import('./instance.js');
+    getRecorder().record({ kind: 'intent', action: 'publish.open' });
+    await waitFor(() => expect(screen.getByTestId('help-together-next').textContent).toBe('Check the list, then tap Publish to Live Site.'));
+    getRecorder().record({ kind: 'intent', action: 'publish.start' });
+    expect((await screen.findByTestId('help-goal-done')).textContent).toBe('Done: your changes are on their way to the website. Thanks for sticking with it.');
+  });
+});
+
+describe('a person, repairs, and the agent', () => {
+  it('Ask Joy now hands the case over: "Joy has it. They usually reply within a day."', async () => {
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-answer-ask_person'));
+    expect(await screen.findByText('Joy has it. They usually reply within a day.')).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/ask-person'))).toBe(true));
+    // Filed first, then handed over
+    const iFile = calls.findIndex((c) => c.url === '/api/help/cases');
+    const iAsk = calls.findIndex((c) => c.url.endsWith('/ask-person'));
+    expect(iFile).toBeGreaterThanOrEqual(0);
+    expect(iAsk).toBeGreaterThan(iFile);
+  });
+
+  it('a restart: one confirm card ("This won’t lose your words"), then the probe before and after', async () => {
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-answer-edit'));
+    fireEvent.click(await screen.findByTestId('help-answer-preview'));
+    fireEvent.click(await screen.findByTestId('help-answer-try'));
+    fireEvent.click(await screen.findByTestId('help-answer-repair.restart_preview'));
+    expect(await screen.findByText("Restart your draft's preview?")).toBeTruthy();
+    expect(screen.getByTestId('help-reassure').textContent).toBe("This won't lose your words.");
+    expect(calls.some((c) => c.url.includes('/repairs/'))).toBe(false);
+    fireEvent.click(screen.getByTestId('help-answer-restart'));
+    expect(await screen.findByText("That fixed it. I've told Sam anyway.")).toBeTruthy();
+    expect(screen.getByTestId('help-repair-line').textContent).toBe("Restart my draft's preview: fixed it, ready in 1.2 s (it was not ready).");
+    expect(calls.find((c) => c.url.includes('/repairs/restart_preview'))!.body).toMatchObject({ confirmed: true, sessionId: 's1' });
+  });
+
+  it('the agent writes the first card when it can; when it can’t, the scripted brain does', async () => {
+    agentAnswer = { ok: true, tools: ['show_card'], card: { rhythm: 'hoping', line: "It looks like you're posting Sunday's notice. Right?", guess: true, useful: false, answers: [{ label: 'Yes', do: { kind: 'goal', goalId: 'ask_assistant', words: "post Sunday's notice" } }] } };
+    const a = render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    expect(await screen.findByText("It looks like you're posting Sunday's notice. Right?")).toBeTruthy();
+    expect(screen.getByTestId('help-card').getAttribute('data-brain')).toBe('agent');
+    a.unmount();
+    agentAnswer = { ok: false, reason: 'allowance_used' };
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    expect(await screen.findByText('What were you hoping to do?')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('help-answer-publish'));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/cases')).toBe(true));
+    // The case knows the scripted brain wrote it: the write-up is finished after recovery
+    expect(calls.find((c) => c.url === '/api/help/cases')!.body).toMatchObject({ brain: 'scripted' });
+  });
+});
+
+describe('the ghost hand and narration', () => {
+  it('outlines the real button without covering it, and the strip moves out of its way', () => {
+    document.body.innerHTML = '<button data-help-id="composer-send">Send</button>';
+    const el = document.querySelector('button')!;
+    el.getBoundingClientRect = () => ({ top: 700, left: 300, width: 80, height: 30, right: 380, bottom: 730, x: 300, y: 700, toJSON: () => ({}) });
+    const box = findTarget('composer-send')!;
+    const o = outlineBox(box);
+    expect(o.top).toBeLessThan(box.top);
+    expect(o.left).toBeLessThan(box.left);
+    expect(o.top + o.height).toBeGreaterThan(box.top + box.height);
+    expect(o.left + o.width).toBeGreaterThan(box.left + box.width);
+    // Near the bottom of a small screen: the strip goes to the top
+    expect(stripPlacement(box, 800)).toBe('top');
+    expect(stripPlacement({ ...box, top: 40 }, 800)).toBe('bottom');
+    document.body.innerHTML = '';
+  });
+
+  it('narrates from the live events', () => {
+    const t = Date.now();
+    const ev = (seq: number, rest: Record<string, unknown>) => ({ v: HELP_EVENT_SCHEMA_VERSION, t, seq, ...rest }) as never;
+    expect(
+      narrate([
+        ev(1, { kind: 'tap', role: 'button', label: 'editor.publish' }),
+        ev(2, { kind: 'intent', action: 'publish.start' }),
+        ev(3, { kind: 'request', requestId: 'b-x-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'hanging' }),
+      ]),
+    ).toEqual(['You tapped Publish…', "It's working on publishing…", "It's waiting and not getting an answer. That's the stuck step."]);
+  });
+});
+
