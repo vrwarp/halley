@@ -1,6 +1,6 @@
 # Halley support: critical user journeys
 
-Companion to `docs/support-plan.md` (revision 10). Each journey names the person, the situation,
+Companion to `docs/support-plan.md` (revision 11). Each journey names the person, the situation,
 what Halley does, and what counts as failure. The six marked **[browser test]** are tests on the
 real stack with the failure injected; the rest are checked by unit tests or by hand.
 
@@ -78,7 +78,8 @@ publish. Until it merges, **Unfinished: photo still on your live website** is on
 admins' dashboards. The church's website history on GitHub is public, so the screen says anyone
 can still find it in earlier versions, that taking it out of history needs whoever can sign in as
 *stmarks-web*, and points to the runbook page; **Unfinished: photo still in your website's
-history** stays until Halley's daily check finds it gone. The result screen starts with what is
+history** stays on the admins' dashboards until an admin clears it after checking, and shows only
+weekly once marked "Asked the person who holds the account". The result screen starts with what is
 still left, never "Done", and names Sam, who is not away.
 
 Failure: "done" while the photo is on the site or findable in its history; other people's
@@ -292,7 +293,7 @@ removed.
 not run. Status → **Back up now** makes a consistent copy of the database. Her data is in a NAS
 folder, so Status names it as File Station shows it; on an install using a Docker volume, it
 would say that File Station cannot show it and point to the runbook's SSH steps. After the update,
-that copy is kept as the pre-update copy, however often she presses the button.
+Halley's own automatic pre-update copy is kept, however often she presses **Back up now**.
 The runbook gives the clicks to go back, and says what is lost if the backup is put back.
 
 Failure: an update with no backup; a promise that nothing is lost.

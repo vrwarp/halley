@@ -93,7 +93,13 @@ never contains the church's pages, names or text, because the bundle does not co
 
 ## If something must never be published
 
-Editors and admins can delete a photo or page **for good**. Halley removes it from its drafts and
+**Not in Halley yet.** Deleting for good is planned for a later version; the release notes will
+say when it arrives, and this section describes it as it will work. Until then, if something must
+come down: an editor removes it from the page and publishes as usual (that takes it off the
+website), and asks the person who set up Halley to follow the runbook's page **Removing something
+from your website's history** for the copies in the website's history.
+
+When it arrives, editors and admins can delete a photo or page **for good**. Halley removes it from its drafts and
 its own stored copies, including what the AI assistant kept, then checks and says what it found.
 If it is already on the website, Halley helps publish its removal, and keeps a reminder on the
 admins' dashboards until that is done.
@@ -107,11 +113,12 @@ What it says plainly it cannot change:
 - **The AI service.** A photo given to the AI assistant was sent to the AI service at the time.
   Halley stops sending it, but cannot take it back. What the service does with it depends on its
   terms, which **Admin → AI service** links to.
-- **Backups.** Halley's backups made before the deletion still contain the chat records: daily
-  backups for 7 days, update backups for the next few updates. The NAS's own backups follow its
-  settings.
+- **Backups.** Halley's backups made before the deletion may still contain it in the chat records
+  they copy: daily backups for 7 days, update backups until five newer ones exist, and the copies
+  made before an update until two more updates, which can be months. The NAS's own backups follow
+  its settings.
 - **The church's mailbox.** If the photo arrived by email, Halley deletes its own copy; the email
-  in the church's mailbox is deleted only if an admin ticks the box to do so.
+  stays in the church's mailbox, and Halley says so.
 
 ## What Halley contacts by itself
 
