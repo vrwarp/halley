@@ -11,14 +11,13 @@
 # needs only bash and Docker with Compose v2; no jq, no sqlite3. It never removes a volume, a
 # container's data, or an image.
 #
-# See README.md ("Preflight Diagnostics & Updating") and docs/self-improvement.md ("Deployment").
+# See README.md ("Preflight Diagnostics & Updating") and docs/upgrading.md.
 set -euo pipefail
 
 PROG="$(basename "$0")"
 CONTROL_PLANE=control-plane
-# Services behind the `improvements` Compose profile (docker-compose*.yml).
-PROFILE_NAME=improvements
-PROFILE_SERVICES="canary-workspaces developer"
+# Containers of the removed AI developer and improved version (see docs/upgrading.md).
+REMOVED_SERVICES="canary-workspaces developer"
 ROLLBACK_REPO=halley-rollback
 
 DRY_RUN=0
@@ -297,9 +296,8 @@ wait_healthy() { # services...
 }
 
 # Recreates the containers in order: everything except the control plane first, the control plane
-# last. When the new control plane starts it shakes hands with workspaces hosts and a developer
-# that are already the new version, and only then does it see the new deployed commit and queue a
-# rebuild for the improved version.
+# last. When the new control plane starts it shakes hands with a workspaces host that is already
+# the new version.
 restart_in_order() {
   local first=() svc
   for svc in "${ACTIVE_SERVICES[@]}"; do
@@ -413,13 +411,18 @@ EOF
 }
 read_active_services
 
-# The profile may have been switched on from the command line (--profile) when the install was
-# started, rather than with COMPOSE_PROFILES in .env. If its containers exist, keep updating them.
-for svc in ${PROFILE_SERVICES}; do
-  if ! in_list "${svc}" "${ACTIVE_SERVICES[@]}" && [ -n "$(container_of "${svc}")" ]; then
-    COMPOSE+=(--profile "${PROFILE_NAME}")
-    read_active_services
-    break
+# The AI developer and the improved version were removed. An install that had them switched on
+# still names their profile in .env, and may still have their containers: say what to do.
+if [ -f "${ENV_FILE}" ] &&
+  sed -n 's/^[[:space:]]*COMPOSE_PROFILES=//p' "${ENV_FILE}" | tr -d "\r\"'" | tr ',' '\n' | grep -qx '[[:space:]]*improvements[[:space:]]*'; then
+  warn "COMPOSE_PROFILES in ${ENV_FILE} still contains 'improvements'. That profile no longer exists:"
+  warn "the AI developer and the improved version were removed. Remove 'improvements' from"
+  warn "COMPOSE_PROFILES (delete the line if it was the only profile). See docs/upgrading.md."
+fi
+for svc in ${REMOVED_SERVICES}; do
+  if [ -n "$(container_of "${svc}")" ]; then
+    warn "the old '${svc}' container still exists. It is no longer part of Halley; stop and remove it"
+    warn "after this update (docs/upgrading.md, \"Removing the AI developer and improved version\")."
   fi
 done
 in_list "${CONTROL_PLANE}" "${ACTIVE_SERVICES[@]}" || die "the Compose file has no '${CONTROL_PLANE}' service; is this a Halley install?"
@@ -729,7 +732,7 @@ else
   if command -v git >/dev/null 2>&1; then
     BUILD_SHA="$(git -C "${PROJECT_DIR}" rev-parse HEAD 2>/dev/null || true)"
   fi
-  # The build SHA is what the improved version's compatibility rule compares against.
+  # The build SHA is baked into every image: Diagnostics and this script compare it.
   if [ -n "${BUILD_SHA}" ] && [ "${DRY_RUN}" -eq 0 ]; then
     run "${COMPOSE[@]}" build --build-arg "HALLEY_BUILD_SHA=${BUILD_SHA}" ||
       die "building the images failed. Nothing was restarted; Halley keeps running as it was."
@@ -780,13 +783,6 @@ if [ "${CHANGED}" -eq 0 ]; then
   say "Halley was already up to date; the containers were left running as they were."
 else
   say "Halley is updated and healthy."
-  for svc in ${PROFILE_SERVICES}; do
-    if in_list "${svc}" "${ACTIVE_SERVICES[@]}"; then
-      say "The improved version keeps running its last good build until the developer has rebuilt"
-      say "the outstanding changes on top of the new version."
-      break
-    fi
-  done
 fi
 say "Check: open Halley and Admin -> Diagnostics, or <your Halley address>/api/health/doctor"
 say ""
