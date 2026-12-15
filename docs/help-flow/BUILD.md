@@ -78,7 +78,7 @@ random characters (about 1 in 330,000 per pair of codes made that day).
 - Storage (`recorder-store.ts`): IndexedDB database `halley-help` (stores `events` with index
   `t`, `cases` keyed by code, `meta`), or `MemoryRecorderStore`.
 - Limits (`RECORDER_LIMITS`, overridable per instance): window 10 min, ~5 MB, frozen cases 7 days
-  (max 30, one per failure kind/route/status a minute), hanging 30 s, freeze 2 s, overhead budget
+  (max 30, each up to 512 KB of the newest events, one per failure kind/route/status a minute), hanging 30 s, freeze 2 s, overhead budget
   2 % of wall time per 10 s, 5 own errors, 5 freezes a minute, heap 90 %, flush every 1 s, a
   repeated failure summarised after 30 s quiet.
 - API for later slices:
