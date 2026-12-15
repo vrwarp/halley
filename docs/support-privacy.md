@@ -50,7 +50,9 @@ Device: phone, Safari
 Bundle id: 7f3c9a
 ```
 
-The developer may ask for the **bundle** with that id. The bundle is a file the admin downloads
+The developer may ask for the **bundle** with that id. A bundle is a small technical record of
+what Halley was doing when the problem happened: which kinds of screens were open, which buttons
+were pressed, error codes and timings. It contains no names and no page content. It is a file the admin downloads
 from the report page and can open and read before sending. It holds the same kind of facts: codes,
 page types ("the editor of a draft", never the page's address), timings, versions. Drafts are
 labelled "draft A", "draft B". Halley's tests check, on every change to Halley, that made-up names,
@@ -62,7 +64,7 @@ none), passwords or keys.
 
 ## Who receives it, and for how long
 
-- One person: the maintainer of the Halley project, who owns its repository on GitHub
+- One person: the author of Halley, who owns its repository on GitHub
   (`github.com/vrwarp/halley`). If that ever changes to more than one person, or to someone
   else, this page and the release notes will say so before it happens.
 - They see the email address (or GitHub name) of the admin who sent it.
@@ -89,6 +91,14 @@ never contains the church's pages, names or text, because the bundle does not co
 - An admin can switch **Support reports** off, and **Alerts** off. The website, publishing and
   editing are unaffected; Halley's honest error messages and its self-check remain.
 
+## If something must never be published
+
+Editors and admins can delete a photo or page from a draft **for good**. Halley removes every copy
+it holds and says plainly about any copy it cannot remove: a photo already given to the AI
+assistant has been sent to the AI service; a copy already sent to GitHub stays visible to whoever
+can see the website's repository until GitHub removes it, and Halley says whether that repository
+is public. Until then, it stays on the admins' dashboard as unfinished.
+
 ## What Halley contacts by itself
 
 To check that it works, Halley regularly contacts the services it already uses: GitHub (where the
@@ -107,5 +117,5 @@ off switch of their own. None of these carry anything about the church's people 
 
 Support costs nothing to run: no new service, no subscription. The outside uptime check that the
 runbook recommends uses a free service, set up under the church's own email address. No church
-money is spent on it without the board or council agreeing; whoever reads that mailbox would see
-any bill.
+money is spent on it without the board or council agreeing. The runbook's table of outside
+accounts names the person who watches for any bill (for example the treasurer).

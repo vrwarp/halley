@@ -1,6 +1,6 @@
 # Plan: Halley support (a guided check that still works when things are broken)
 
-Status: revision 7, for implementation. Reviewed over six rounds by the panel:
+Status: revision 8, for implementation. Reviewed over seven rounds by the panel:
 
 - Dana, volunteer;
 - Marcus, office administrator;
@@ -12,8 +12,8 @@ Status: revision 7, for implementation. Reviewed over six rounds by the panel:
 - Riley, contrarian;
 - a security, privacy and product critic.
 
-Round 6 ended with Dana and Marcus at "ready to build" and seven at "ready with conditions". This
-revision answers those conditions; see "Gap to resolution (round 6)". Where a claim could be
+Round 7 ended with Dana, Marcus and Sam at "ready to build" and six at "ready with conditions".
+This revision answers those conditions; see "Gap to resolution (round 7)". Where a claim could be
 tested, it was: the preview's behaviour in a sandbox was checked in Chromium (no `Referer`, no
 cookie, `Origin: null`, `localStorage` throws), which is why the preview design below changed. The journeys are in
 `docs/support-cujs.md`; the statement for church boards is `docs/support-privacy.md`.
@@ -84,7 +84,7 @@ Rules, enforced in CI:
   marked `retired: <version>` and never reused.
 - A test fails if a leaving parameter is not on its allowlist.
 
-CODEOWNERS covers only the lock file and retirements. `AGENTS.md` gains one rule: reuse an
+CODEOWNERS (see the repository side) names the author for the lock file and retirements. `AGENTS.md` gains one rule: reuse an
 existing code; a new code needs a one-line reason in the PR. Catalog sentences are user-visible
 text, so `pnpm help:labels` and the matching help documents apply.
 
@@ -203,7 +203,8 @@ Opened from an error, a stall, the account menu (**Get help**) or the app's cras
   can switch reminders off.
 - **Emailed-in requests** (people like Helen who email the office instead of signing in) get an
   email back when someone replies, with the reply, and one email when the recipients are reminded
-  about it ("Your request is waiting; Marcus has been reminded."). Email is their only channel.
+  about it ("Your request is waiting. Marcus has it and will pick it up on his next working
+day."). Email is their only channel.
 - **Alerts on/off, alert recipients, and the delay**: recipients are chosen by name from editors
   and admins. On an install with **one admin**, that admin is the recipient by default. With more
   than one admin, nobody is chosen by default (so it is never just "whoever installed Halley"):
@@ -246,10 +247,14 @@ Plain, copyable text, with times shown in their time zone.
     Status says exactly that, and the runbook gives the SSH commands to copy a backup out and put
     one back (`docker cp`), instead of File Station clicks.
 
-  It says "This does not include your `.env` settings file." The 3 most recent are kept. When the
-  control plane first starts on a new version, it marks the newest **Back up now** copy from
-  before that start as that update's "pre-update" copy, which is kept until the next update and
-  never counted in the 3. This is for people who update through Container Manager, where
+  It says "This does not include your `.env` settings file." The 3 most recent are kept. Status
+  can also check the folder it names: the control plane writes `HALLEY-DATA-<install id>.txt` in
+  `/data`, and Status says "you should see this file there".
+- **The pre-update copy is automatic.** When the control plane first starts on a new version, it
+  makes its own consistent copy of the database **before running any migration**, and keeps it as
+  that update's pre-update copy until the next update, outside every other count. So an update
+  through Container Manager never goes ahead without a backup, and pressing **Back up now** first
+  is a good habit rather than the only safety. Status shows the copy's date and time. This is for people who update through Container Manager, where
   `update.sh` does not run.
 - The admin pages are sent with `Cache-Control: no-store`.
 - **Updates**:
@@ -275,7 +280,9 @@ Plain, copyable text, with times shown in their time zone.
   - **Going back**: `scripts/update.sh --rollback`, or click by click in Container Manager (the
     runbook has the steps with the previous tag filled in from Status). When the update changed
     the database, going back also needs the backup from before the update put back; the runbook
-    has those clicks too (File Station, with the container stopped).
+    has those clicks too (File Station, with the container stopped; or the SSH steps when the data
+    is in a Docker volume). Putting a database back moves its `-wal` and `-shm` files aside first,
+    as `update.sh` already does.
   - The promise, stated plainly: "Your pages are on GitHub and in your drafts' branches; your
     settings are in `.env`. Going back keeps both. If the database backup is put back, everything
     recorded in Halley since the update is lost: reports and replies, the activity log, people
@@ -413,13 +420,30 @@ Within the draft being published:
   - It offers **Publish without this page**. Publishing already has a mechanism to leave files out
     of a publish (`excludePaths`, today only reachable from undo drafts). It commits a revert of
     those files before pushing, and on success the draft becomes published and read-only, so on
-    its own the left-out change would be lost. So, after a successful publish that left files
-    out, Halley **creates a continuation draft automatically** from the commit before the
-    exclusion (`preExcludeSha`), with the existing "Continued:" title and `parentSessionId`. That
-    draft starts from the just-published site plus the left-out changes, so it cannot conflict at
-    that moment. A test publishes with a file left out and then finds the change in the
-    continuation draft. `docs/help/publishing.md` (which today says there is no way to publish
-    only part of a draft) changes with it.
+    its own the left-out change would be lost. So Halley **creates a continuation draft
+    automatically**, by this mechanism (not the existing **Make a copy**, which starts fresh and
+    belongs to whoever pressed it):
+    - before pushing, the commit with everything (`preExcludeSha`) is pushed to the control
+      plane's mirror under a kept ref, so it does not depend on the workspace surviving;
+    - in the same step that marks the draft published, the control plane builds the continuation's
+      branch in the mirror, with no workspace running: the merged `main` commit (publishing
+      squash-merges, so `preExcludeSha` is never part of `main`), plus the left-out paths taken
+      from `preExcludeSha`, deletions included, as one checkpoint;
+    - it is owned by the **original draft's owner** (Dana, not Marcus), with `parentSessionId` and
+      the title "Continued: Retreat", or "Continued: Retreat (2)" if that exists (never
+      "Continued: Continued:");
+    - if building it fails, the publish screen says so with a code, and that the change is still
+      kept in the published draft's history (the kept ref), and Marcus gets **Try again**;
+    - a test moves `main` (another draft published in between) and uses a contributor as the
+      original owner; it asserts that the continuation starts from the merged commit, that its
+      difference from `main` is exactly the left-out files, and that its owner can edit it.
+
+    The continuation opens with one line at the top: "This holds the *Retreat sign-up* page that
+    didn't go out on Friday 12 December. Make any fixes here. If it's no longer needed, you can
+    delete this draft." A continuation with no new changes after 30 days is listed on the editors'
+    dashboard once ("Not needed any more?"); nothing is deleted by itself.
+    `docs/help/publishing.md` (which today says there is no way to publish only part of a draft)
+    changes with it.
   - The screen says exactly what will happen, before he confirms: "The *Retreat sign-up* page
     will not be published. Its changes move to a new draft, *Continued: Retreat*, for next time."
     When the left-out file is an existing page, it says so loudly: "The live *Bulletin* page will
@@ -439,21 +463,46 @@ Within the draft being published:
   - These checks still block publishing; nothing that fails to build goes live.
 - **Removing something for good.** Leaving a page out of a publish only keeps it off the site.
   For something that must never be published (a photo without permission, a private detail),
-  editors and admins have **Delete from this draft for good** on a page or file of an unpublished
-  draft:
-  - it rebuilds the draft's own commits since it started as one commit without that file's
-    changes, so no commit in the draft contains it; the draft's earlier checkpoints are folded into
-    that one (the confirmation says so: "Undo will not be able to go back past this point");
-  - it replaces the draft's branch in the control plane's backup mirror and removes the unreachable
-    copies there and in the workspace;
-  - if the draft was already sent to GitHub (for review, or a publish that failed after pushing),
-    it says so and names where: "An earlier copy is on GitHub in *<pull request>*; ask Sam (admin)
-    to delete it there." Halley does not pretend to have removed it;
-  - it is recorded in the activity log without the file's content.
+  editors and admins have **Delete for good** on a page, photo or file of a draft. It is its own
+  pull request. It removes every copy Halley can, and names every copy it cannot; it never claims
+  more than it did (principle 3).
+  - **What it removes**:
+    - the file's changes from the draft's history: the draft's own commits since it started are
+      rebuilt as one commit without them, and the refs that pin old commits
+      (`refs/halley/autosave/*`, undo and kept publish refs) are deleted before pruning. The
+      confirmation says "Undo will not be able to go back past this point";
+    - the same from every other draft branch in the mirror that contains it (copies made with
+      **Make a copy**, continuation drafts): they are found by content and listed, and the
+      deletion applies to each one listed, with their owners told;
+    - the copies in the control plane's mirror and in the workspaces, after the refs are gone;
+    - the staged original of an uploaded photo (which still carries its location data);
+    - the draft's build output, preview screenshots and publish snapshots;
+    - the file where it was attached to a chat message (replaced by "removed for good").
+  - **What it says it cannot remove**, in plain words, when it applies:
+    - "This photo was given to the AI assistant on Thursday. It was sent to the AI service then,
+      and Halley cannot recall it."
+    - Chat text that describes it: "Earlier messages in this draft's chat may still describe it."
+    - **GitHub**: if the draft was ever sent to GitHub (for review, or a publish that failed after
+      pushing), Halley checks whether the website's repository is public and says which: "A copy
+      is on GitHub. Your website's repository is **public**, so anyone with the link to it can see
+      it now." (or "**private**: only people with access to your GitHub account can see it").
+      It offers **Remove it from GitHub**, which closes that pull request and deletes its branch
+      with the install's own GitHub access. Because GitHub keeps a pull request's commits
+      visible by direct link even after that, it then says so and gives the steps to ask GitHub
+      to remove them (the runbook has the form and the text to send). The item stays on every
+      admin's dashboard as **Unfinished: photo still on GitHub** until an admin confirms that
+      GitHub has removed it.
+  - **Who is told**: the draft's author and the owners of other affected drafts get a notice ("The
+    photo *bonfire.jpg* was deleted for good from your draft by Marcus."). Steps for someone else
+    name the person ("ask Sam"); when the reader is that person, the steps are theirs.
+  - **The confirmation** names what is deleted ("the photo *bonfire.jpg* on the *Youth camp*
+    page"), says "This can't be undone", and on a phone needs a second, separate tap on a button
+    that appears only after the first.
+  - It is recorded in the activity log without the file's content.
 
-  Publishing pushes the draft's history as the pull request's branch, so this must be done before
-  publishing, and **Publish without this page** is never the tool for it; the help documents say
-  so.
+  Publishing pushes the draft's history as the pull request's branch, so this should be done
+  before publishing, and **Publish without this page** is never the tool for it; the help
+  documents say so.
 
 ## The evidence
 
@@ -531,7 +580,8 @@ No screenshots and no screen recording.
   (open, or closed as completed or not planned) is shown with a fixed sentence for each.
   Comments are not relayed.
 - **The developer's side** (`docs/support-bundles.md`, CODEOWNERS: the author): who receives
-  bundles (the maintainer only), 90 days' retention, deletion on request, and that the developer
+  bundles (the author, who owns the repository, only; "maintainer" in this plan means the
+  repository maintainer role, who does not receive bundles), 90 days' retention, deletion on request, and that the developer
   sees the sender's email address or GitHub name. It says honestly that the developer works with
   AI coding tools on their own computer, where a bundle is opened, so those tools may read it;
   that is why a bundle is built to contain nothing about the church's people or content.
@@ -541,17 +591,20 @@ No screenshots and no screen recording.
 - **The issue form** `from-support.yml` has these fields:
   - code, version and commit;
   - signature, in its own field, written as `sig:<signature>`; the admin's search quotes it
-    (`"sig:E_DRAFT_START_TIMEOUT"`), and before relying on it the search is tried against real
-    GitHub issues (GitHub splits on punctuation);
+    (`"sig:E_DRAFT_START_TIMEOUT"`). Phase 3's first pull request tries that search against real
+    GitHub issues and records the result in `docs/support-bundles.md` (GitHub splits on
+    punctuation);
   - area, failing checks, device class and browser family, bundle id;
   - build (filled in from the image label; it is editable text, so triage trusts it, nothing
     else does);
   - a required confirmation that the text contains no names or church details;
   - a notice never to attach bundles.
-- **Labels**: `from-support`, `needs-triage`, `type:bug`, `type:confusing`, `type:feature`,
-  `type:support`, `area:*`, `needs-bundle`, `waiting-on-reporter`, `old-version`, `fork`,
-  `unknown-code`, `duplicate`, `security`.
-- **A small Action, with no AI**, applies these rules:
+- **Labels**, to start: `from-support`, `needs-triage`, `needs-bundle`, `waiting-on-reporter`,
+  `old-version`, `edge`, `fork`, `unknown-code`, `duplicate`, `security`. Others are added when a
+  real issue needs one.
+- **A small Action, with no AI**, with only `issues: write` permission, reading the issue's fields
+  through `env` or `github-script` and never by putting the issue body into a shell command,
+  applies these rules:
   - versions older than latest minus one get `old-version` and one canned comment;
   - issues whose build field says modified get `fork` (a hint for triage, not proof);
   - every issue from the form arrives with `from-support` and `needs-triage` (set by the form's
@@ -569,16 +622,25 @@ No screenshots and no screen recording.
   lock files and fixtures, with their help documents in the same pull request. A CI check
   enforces it; the maintainer can override it with the `large-pr` label.
   Deletions do not count, so phase 0's removals do not need it.
-- **`CODEOWNERS`** (new) with a default owner for everything (`*`: the owner and the repository
-  maintainer), then the specific paths. **Branch protection on `main`**, now, not at the end of
-  phase R: required status checks, one approving review, code-owner review. These are repository
-  settings the owner turns on.
+- **`CODEOWNERS`** (new): the author for the catalog's lock file and retirements, the release
+  workflow, `.changes/` schema and the four documents below.
+- **Branch protection on `main`**, now, not at the end of phase R: required status checks, no
+  force-push, no deletion, enforced for admins too. Halley is written mostly by its author with
+  coding agents, under one account, and GitHub does not let anyone approve their own pull
+  request, so a mandatory second-person review on every pull request would either stop all work
+  or be bypassed. The human gate is where releases leave the repository: the `release`
+  environment's approval and the `v*` tag ruleset. If a second maintainer joins, one approving
+  review and code-owner review are added then. **This is the owner's decision** (see open
+  questions).
 - **Bundles never enter the repository**: a fixed file name pattern for bundles in `.gitignore`,
   and a CI check that rejects any file that looks like a bundle (`bundle.json` with
   `schema_version`, or its tarball) outside the one synthetic fixture. The nightly sample bundle
   is generated from fixtures, never a real one.
-- **The new browser tests** may add at most about 3 minutes to pull-request CI (today the main
-  run takes about 11 minutes; the job's limit is 20); beyond that they run nightly.
+- **The new browser tests** may add at most about 3 minutes to the pull-request CI run, measured as
+  the median of the last 10 runs before phase 1 (the main job's limit is 20 minutes); beyond that
+  they run nightly. WebKit runs of J28 are nightly, plus once before each release.
+- **Review load, written down**: with one author and coding agents, the merge rate is the owner's
+  review rate. Phases R, 0 and P come first; the rest follows at that pace.
 - **Documents outside `help:stale`** (`runbook.md`, `upgrading.md`, `support-privacy.md`,
   `support-bundles.md`) are owned by the author in CODEOWNERS and checked by the release
   checklist.
@@ -590,9 +652,11 @@ site's scripts and packages, including AI-written page code, can therefore read 
 and call Halley's API as the person looking at the preview, including an admin. That is outside
 code acting as a member, which is the boundary this plan guards. It predates support. This plan,
 which describes it, is in a public repository, so the fix (phase P) **starts now, in parallel with
-phase 0, and ships as soon as it is ready**. It does not wait for phase R: if the release
-workflow is not ready, P ships the way updates ship today (a merge to `main` moves `latest`), with
-hand-written notes.
+phase 0, and ships as soon as it is ready**, as the first patch release cut from a tag. Phase R's
+first pull request (stop `main` moving `latest`, add the tag workflow) is small and lands first,
+on the same day as the first `v*` release, so installs are never left without updates. Admins hear
+about it through the GitHub release (the runbook tells them to **Watch → Custom → Releases** on the
+repository) and a pinned issue; Status's own update check comes later, in phase 1.
 
 **What a sandbox does, tested.** In Chromium, a document served with `Content-Security-Policy:
 sandbox allow-scripts` inside `<iframe sandbox="allow-scripts">`:
@@ -604,27 +668,45 @@ sandbox allow-scripts` inside `<iframe sandbox="allow-scripts">`:
 - but a stylesheet it loads sends its own address as the `Referer` for the stylesheet's `url()`s.
 
 So routing the preview's root-relative requests by `Referer`, as revision 6 planned, does not
-work, and the preview cannot rely on the session cookie at all. The design:
+work, and the preview cannot rely on the session cookie at all. Chromium is the only browser
+tested so far: the same checks run on WebKit (Safari's engine) in CI before P's release, and
+nightly after it. P does not ship until they pass there. The design:
 
 - **A preview key in the path, kept with the draft.** Each draft's preview lives at
   `/p/<draft>~<key>/`: `~` cannot appear in a draft id, and the key is 22 URL-safe characters.
   The key is random, read-only and for one draft. It is stored in the database with the draft,
   so it survives workspace restarts, idle reaping and cold starts, and preview tabs and review
   links keep working. It is Astro's `base` (`computePreviewBase`), so Astro's own links and assets
-  carry it. It is rotated only when someone loses access to the draft or an editor presses
-  **New preview link**; rotating restarts that draft's workspace, and the member-removal screen
-  says so ("Drafts they could open will reload"). Every internal caller that goes straight to the
-  preview (screenshots in `routes/internal.ts`, `review.ts`, `publish-snapshots.ts`) uses the keyed
-  base. A copied preview address gives read access to one draft, which is usually about to be
+  carry it. A warm-pool slot mints its key when it starts (`warm-pool.ts` bakes the base then), and
+  the draft adopts that key when it claims the slot, so warm starts stay fast. It is rotated when
+  an editor presses **New preview link** (restarting that draft's workspace), and when someone
+  loses access, for the drafts they owned or last opened only, applied the next time that
+  workspace sleeps, so nobody is restarted mid-edit. Every internal caller that goes straight to
+  the preview uses the keyed base: screenshots and the `sessionPrefix` check in
+  `routes/internal.ts`, the fallbacks in `review.ts` and `publish-snapshots.ts`, and the starting
+  page's health address. A copied preview address gives read access to one draft, which is usually about to be
   public anyway; that is acceptable for a small church.
 - **Everything under `/p/` authenticates by key alone**: pages, assets, the editor's read
-  endpoints (`inspect`, `styles`, `routes`, `images`), the health poll and any WebSocket upgrade.
-  None of it looks at the session cookie. A wrong or old key gets "This preview has expired. Open
-  the draft again."
+  endpoints (`inspect`, `styles`, `routes`, `images`) and the health poll. None of it looks at the
+  session cookie. A wrong or old key gets "This preview has expired. Open the draft again."
+- **Cross-origin from the sandbox.** Because the preview's origin is opaque, its module scripts,
+  fonts and the editor's own reads are cross-origin requests to Halley. Every `/p/` response
+  carries `Access-Control-Allow-Origin: *` (never with credentials), and `/p/` answers preflight
+  requests for the editor's JSON reads. Nothing under `/p/` is secret beyond the key in its
+  address.
+- **The old cookie route goes.** `/__halley_p/<draft>/…` (served by `handleServiceWorkerRewrite`,
+  authenticated by cookie, at the app's own address) existed only for the Service Worker's preview
+  routing. It is deleted, with the worker's rewrite and its `clientSessions` map, and `__halley_p`
+  is removed from the `Referer` pattern in `static.ts`. The worker's "preview tab isolation" job
+  ends; it keeps only the app shell and the offline page, and a comment says why it must not
+  control preview pages again.
+- **No WebSockets under `/p/`.** Astro runs with `hmr: false`, so every WebSocket upgrade under
+  `/p/` is refused, and the `/p/` and `vite-hmr` paths in `ws-bridge.ts` are deleted.
 - **Root-relative addresses are rewritten by the server.** The control plane already proxies every
   preview response. For `text/html` and `text/css` responses under `/p/`, it rewrites
-  root-relative addresses (`src`, `href`, `srcset`, `action`, `poster`, `url()`, `@import`, and
-  `Location` on redirects) to the keyed base, so `<img src="/images/x.png">` written by hand or by
+  root-relative addresses (`src`, `href`, `srcset`, `action`, `poster`, `url()` in stylesheets,
+  `<style>` blocks and `style=""` attributes, `@import`, and `Location` on redirects) to the
+  keyed base, so `<img src="/images/x.png">` written by hand or by
   the assistant loads. Stylesheet `url()`s it misses still work, because a stylesheet sends a keyed
   `Referer`; the existing `Referer` routing in `static.ts` stays for that case only and checks the
   key. Addresses built in the site's JavaScript at run time are not rewritten: they fail **in the
@@ -643,17 +725,22 @@ work, and the preview cannot rely on the session cookie at all. The design:
   the page, and the help documents explain it. The published site is unaffected.
 - **Live reload** is already driven by the app (Astro runs with `hmr: false`; the app posts
   `halley:reload` and polls `/__editor/health`). The app's direct `win.location.reload()` becomes
-  a message. No WebSocket rule is needed.
+  a message, and the preview's reload listener checks `e.source === parent` instead of
+  `e.origin === location.origin` (which is `"null"` in a sandbox).
 - **The bridge** (`usePreviewBridge.ts` and the preview's script) uses messages only: the app posts
   to that frame's window with target `*` and never puts anything secret in a message; it accepts
   a message only when its source is that frame's window. The preview accepts messages only from
   its parent. The app no longer reads the frame's document or window. **Messages from the frame
   are untrusted input**: the app maps a fixed list of message types (save an inline edit, restart
   the workspace, report load state and history) to fixed endpoints for the draft it has open, and
-  never takes a draft id, path or endpoint from a message.
+  never takes a draft id, path or endpoint from a message. The list covers everything the
+  preview's script calls today: save an inline edit, undo, redo, `mutate`, `patch`,
+  `upload-image` (the file is passed in the message and uploaded by the app), restart the
+  workspace, and report load state and history.
 - **Writes go through the app.** Inline-edit saves (today `POST /p/<draft>/__editor/*` with the
-  cookie) and the restart button on the starting and crash pages become messages to the app,
-  which calls new `/api/sessions/:id/editor/*` routes with the session cookie. The checks the
+  cookie), the other edits above, and the restart button on the starting and crash pages become
+  messages to the app, which calls new `/api/sessions/:id/editor/*` routes with the session
+  cookie. The checks the
   preview route applies today (`canSteerSession`, the proposal lock, published or browse-only
   drafts) move with the call. In its own tab, the starting page says "Open the draft to restart
   it." The preview's own routes become read-only.
@@ -664,23 +751,31 @@ work, and the preview cannot rely on the session cookie at all. The design:
 - **The log scrubber removes preview keys**, and a publish hygiene check rejects a committed file
   that contains a `/p/<draft>~` address (the assistant could copy one from `import.meta.env.BASE_URL`).
 - **Fallback for everything else**: anything the spike finds broken that is not listed above is
-  degraded or switched off in the preview. The spike runs on Chromium and WebKit (Safari) first.
-  J28 failing blocks the release; nothing else the spike finds delays it.
-- **J28 is an automated browser test**, on an ordinary site written by the assistant: a site script
-  cannot call the API from the frame, nor from the preview in its own tab, including after
-  `location = '/x'`; and in the same test `/images/x.png` renders, a CSS background loads, live
+  degraded or switched off in the preview; addresses built in the site's JavaScript fail in the
+  preview only, with a notice. J28 failing, on Chromium or WebKit, blocks the release; nothing else
+  the spike finds delays it.
+- **J28 is an automated browser test**, on Chromium and WebKit, on an ordinary site written by the
+  assistant. It holds a table of every way into the preview proxy, and fails when a new one appears
+  without a row. A site script cannot call the API from the frame, nor from the preview in its own
+  tab, including after `location = '/x'`, `location = '/__halley_p/<draft>/'` and a keyless
+  `/p/<draft>/`; none of these serves draft content at the app's address. In the same test `/images/x.png` renders, a CSS background loads, live
   reload works, and an inline edit saves through the app. It fails when the sandbox, the CSP
   header, the rewrite or the key check is removed.
 - **Pull requests**, each shippable: (1) the bridge rewrite, with writes, restart and reload going
-  through the app (works without the sandbox too); (2) the stored key in the base path, key-only
-  authentication under `/p/`, internal callers, the hygiene check; (3) the HTML and CSS rewrite;
-  (4) the sandbox, the CSP headers, the document redirect, the `Origin` middleware, J28.
+  through the app (works without the sandbox too); (2) the stored key in the base path with the
+  warm pool, key-only authentication and CORS under `/p/`, internal callers, the hygiene check;
+  (3) the HTML and CSS rewrite; (4) deleting `/__halley_p/` and the worker's preview routing and
+  WebSocket paths, the sandbox, the CSP headers, the document redirect, the `Origin` middleware,
+  J28 on both browsers.
 - **`SECURITY.md`** and private vulnerability reporting are turned on now, before any code. A
   GitHub security advisory, published with the patch release, is the owner's decision; the panel
   recommends it.
-- **Considered and not chosen**: serving the preview from a second origin (another port or host
-  name). It avoids the sandbox's breakage, but every install would need a second reverse-proxy rule
-  and certificate. It stays the answer if the rewrite proves too fragile.
+- **Considered and not chosen**: serving the preview from a second origin. Another port on the
+  same host still receives the session cookie, so it is weaker than the sandbox; another host name
+  needs DNS and a certificate at every install. It is not a fallback.
+- **Going back**: the final release that still has level `full` (phase 0's rollback target) is
+  cut **after** P where timing allows, so it includes the fix. If it cannot, `upgrading.md` says
+  that going back to it brings back the preview problem.
 
 ## Board statement (`docs/support-privacy.md`, written now)
 
@@ -706,17 +801,27 @@ R. **A release process**, before phase 0's first removal pull request merges:
    - one version number, stamped from the tag into every image and package, shown on Status, in
      **Copy details** and in the issue form;
    - the release workflow builds both images, labels them as official, stamps the build-time
-     support settings (issue-form and support addresses), adds a `HEALTHCHECK`, pushes them to
+     support settings (issue-form and support addresses), pushes them (each Dockerfile has its
+     own `HEALTHCHECK` line, so `edge` builds and forks have it too) to
      Docker Hub, and creates the GitHub release; later it attaches `release.json` and keeps the
      source maps in the image;
-   - a tag ruleset on `v*`, and the Docker Hub secret in a `release` environment with a required
-     reviewer, so no agent session can publish an official release;
+   - Docker Hub credentials only in environments, none at repository level: an `edge`
+     environment usable from `main` only, and a `release` environment usable from `v*` tags only,
+     which needs the owner's approval for each run; plus a tag ruleset on `v*`. A Docker Hub token
+     can push any tag, so this is what stops a pushed branch with an edited workflow from moving
+     `latest`;
+   - the first pull request (stop moving `latest`, add the tag workflow) lands on the same day as
+     the first `v*` release, so default installs never stop receiving updates;
+   - `edge` and sha builds carry the version `edge-<sha>`; the issue Action labels them `edge` and
+     never `old-version`;
+   - `release.json` is cumulative (each release lists every change since the oldest release Status
+     can go back to), so Status reading `/releases/latest` alone can show everything in between;
    - release tags on Docker Hub are never deleted, so digests pinned in `upgrading.md` stay;
    - `.changes/` with its schema and CI check (kinds include `setting`, `migration` and `compose`);
    - `CODEOWNERS` and the pull-request size check; `SECURITY.md`;
    - owner: the author builds it; the repository maintainer reviews it.
-   Owner actions, now and outside any phase: private vulnerability reporting on, branch protection
-   on `main`, the tag ruleset, the `release` environment. The migration test seeds its database
+   Owner actions, before any phase-P or phase-0 merge: private vulnerability reporting on and
+   `SECURITY.md` merged; branch protection on `main`; the tag ruleset; the two environments. The migration test seeds its database
    from the first tagged release.
 0. **Remove level `full`.**
    - First, tag and publish (with phase R) a final release that still contains it. That release
@@ -760,8 +865,9 @@ P. **The same-origin preview fix**, in parallel with phase 0, as its own patch r
       step;
    2. **Publish anyway** for broken links; naming the failing page, file and change, and "already
       on the live site";
-   2b. **Publish without this page** with the automatic continuation draft, the notice, the cap,
-      and **Delete from this draft for good**;
+   2b. **Publish without this page** with the automatic continuation draft, the notice and the
+      cap;
+   2c. **Delete for good** (its own pull request);
    3. the catalog with its CI rules (lock file, unions, lint rule, ratchet);
    4. honest errors on upload, draft start, publish and sign-in;
    5. the save line (branch-backup time) and stall detection;
@@ -792,8 +898,9 @@ phone's own screen recorder and send the video to their editor.
 
 **Usage review after 6 months**, written now: nothing leaves an install, so "used" is measured
 from the owner's own church's database and by asking the other admins (Sam, Priya). A feature
-counts as used when it was used on more than one occasion, not counting the owner's own testing. Reply, reminders and **Away until** are
-kept if they were used; if not, they are removed, and editors and admins are told in the release
+counts as used when it was used on more than one occasion, not counting the owner's own testing.
+It covers everything in phases 2 and 3, judged against **Also send a text** with the code and the
+check result; features that were not used are removed, and editors and admins are told in the release
 notes and the update email before they go. The replay follows its deletion rule. The review is
 run honestly against the simplest alternative: **Also send a text** with the code and the check
 result, and no reports subsystem at all.
@@ -823,6 +930,30 @@ result, and no reports subsystem at all.
   - the app crashes (J18);
 
   plus J28, the preview cannot act as you, with the preview fix.
+
+## Gap to resolution (round 7)
+
+| Condition (who) | Resolution |
+|---|---|
+| `/__halley_p/` serves draft content at the app's origin by cookie (critic, author) | Deleted with the worker's rewrite, `clientSessions` and the `Referer` match; J28 tries it and a keyless `/p/` |
+| CORS from an opaque origin (author) | `Access-Control-Allow-Origin: *` without credentials and preflight on `/p/` |
+| Bridge list, WebSockets, warm pool, reload listener, internal callers (author, critic) | Full message list; every `/p/` upgrade refused; key minted with the warm slot; `e.source === parent`; callers listed |
+| Key rotation restarts drafts mid-edit (author, Sam) | Only drafts the person owned or last opened, applied when the workspace next sleeps |
+| Chromium only (Riley) | J28 on WebKit in CI before P's release and nightly; P waits for it |
+| Window without updates; P's fallback contradicts R (Riley, Jordan) | R's first pull request and the first `v*` release on the same day; P is a tagged patch release; fallback removed |
+| Rollback target lacks the fix (Riley) | Cut after P where possible, otherwise said in `upgrading.md` |
+| Second origin as plan B (Riley) | Removed; the honest fallback is preview-only failure with a notice |
+| Continuation mechanism, owner, failure, test (author, critic) | Built in the mirror from the merged commit plus left-out paths; original owner; kept ref and code on failure; test with `main` moving and a contributor owner |
+| Continuation drafts confusing or piling up (Dana, Marcus, Priya, Helen) | Top line saying what it is and that it can be deleted; numbered titles; 30-day "not needed?" listing |
+| Delete for good overclaims (Riley, critic, author, Helen, Priya, Marcus) | Removes autosave and other refs, copies in other drafts, staged originals, screenshots, build output, chat attachments; names what it cannot (AI service, chat text, GitHub); public or private said plainly; **Remove it from GitHub**; stays "Unfinished" until confirmed; owners told; two-step confirmation; own pull request |
+| Docker Hub credentials (Jordan) | Only in `edge` and `release` environments |
+| Branch protection vs a single author (Jordan, author) | Checks, no force-push, enforced for admins; human gate on releases; second reviewer when one exists; owner decides |
+| Receiver wording (Jordan) | The author, who owns the repository |
+| Requester email wording (Marcus) | "Marcus has it and will pick it up on his next working day" |
+| Pre-update copy stale (Sam) | Automatic copy before migrations on the first start of a new version |
+| SSH put-back, WAL files, marker file (Sam) | Written |
+| How admins hear about the security fix (Sam) | GitHub release to watch, pinned issue |
+| Statement: what a bundle is, who sees bills (Priya, Helen) | One sentence on bundles; the runbook table names who watches for bills |
 
 ## Gap to resolution (round 6)
 
@@ -938,5 +1069,8 @@ result, and no reports subsystem at all.
 
 1. Publish a GitHub security advisory with the preview patch release (recommended), or a plain
    patch-release note?
-2. The board statement names the receiver by role. Whether to add the maintainer's own name (and
+2. Branch protection: checks only (with the human gate on releases), as written, or also a
+   mandatory approving review on every pull request, which needs a second person with write
+   access?
+3. The board statement names the receiver by role. Whether to add the maintainer's own name (and
    roughly where they are), as the pastor asked, is the owner's decision.

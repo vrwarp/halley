@@ -1,6 +1,6 @@
 # Halley support: critical user journeys
 
-Companion to `docs/support-plan.md` (revision 7). Each journey names the person, the situation,
+Companion to `docs/support-plan.md` (revision 8). Each journey names the person, the situation,
 what Halley does, and what counts as failure. The six marked **[browser test]** are tests on the
 real stack with the failure injected; the rest are checked by unit tests or by hand.
 
@@ -44,7 +44,9 @@ on the *Retreat sign-up* page (`sign-up.astro`), changed in this draft by *Add t
 form* (Thursday 8:12pm). The screen names the change, then the page and file, and offers **Publish
 without this page**: "The *Retreat sign-up* page will not be published. Its changes move to a new
 draft, *Continued: Retreat*, for next time." It names the page that links to it. He confirms; the
-checks run again and the rest goes live; *Continued: Retreat* exists with the sign-up form in it.
+checks run again and the rest goes live; *Continued: Retreat* exists, owned by Dana, starting from
+the site as just published plus the sign-up form, with a line at the top saying what it is and that
+it can be deleted if not needed.
 Dana gets a notice naming the page and the new draft: "You don't need to do anything now; Marcus
 will sort it out, or text him if it's urgent."
 
@@ -53,13 +55,16 @@ screen that says who "broke" the site; an existing page left at last week's vers
 loud warning.
 
 **J3c. Helen: a photo that must never go out.** A photo of children without permission is in
-Dana's draft. Marcus uses **Delete from this draft for good** on it. The draft's history no longer
-contains it, nor does the backup mirror; the confirmation said Undo cannot go back past this
-point. Had the draft already been sent to GitHub, the screen would have said where the earlier
-copy is and to ask Sam to delete it.
+Dana's draft, and also in a copy Grace made of it. Marcus uses **Delete for good** on it and
+confirms twice. It is gone from both drafts' history (autosave refs included), the backup mirror,
+the staged upload, screenshots and build output, and the chat attachment. Dana and Grace are told.
+The screen says Dana gave it to the assistant on Thursday, so it was sent to the AI service and
+cannot be recalled. Had the draft been sent to GitHub, it would have said whether the repository
+is public, offered **Remove it from GitHub**, and kept "Unfinished: photo still on GitHub" on the
+admins' dashboard until an admin confirmed GitHub had removed it.
 
-Failure: the photo still in a commit, the backup, or published "next time"; a claim that a GitHub
-copy was removed when it was not.
+Failure: the photo in any commit, ref, mirror, upload, screenshot or other draft; a claim that a
+copy was removed when it was not; a "for good" deletion that someone could tap by accident.
 
 **J4. A draft will not start. [browser test]** Dana's draft's workspace fails to start.
 - After 60 s the waiting state says it is taking longer than it should.
@@ -147,8 +152,8 @@ Failure: a required setting discovered by a crash; going back that loses pages o
 promise that nothing at all is lost.
 
 **J14. Phase 0: removing the old feature.** Sam follows the removal note: back up, pull, remove the
-old containers, delete the profile and keys, prune images, delete the bind-mounted folders and the
-`/next/` rule in DSM, and check. There is nothing to revoke: the old feature used the install's own
+old containers, delete the profile and keys, prune images, remove the old volumes (or folders, if
+he changed them into folders by hand) and the `/next/` rule in DSM, and check. There is nothing to revoke: the old feature used the install's own
 model key and GitHub credential.
 
 The note names the volumes (`halley-developer`, `halley-canary-workspaces`, `halley-builds`) and
@@ -252,8 +257,9 @@ banner is all that remains.
 
 Failure: anything else changes.
 
-**J28. The preview cannot act as you. [browser test]** A site's script tries to call Halley's API
-from the preview frame, and from the preview opened in its own tab. Both are refused: the frame is
+**J28. The preview cannot act as you. [browser test, Chromium and WebKit]** A site's script tries
+to call Halley's API from the preview frame, and from the preview opened in its own tab, including
+after navigating to `/__halley_p/<draft>/` (which no longer exists) or a keyless `/p/<draft>/`. Both are refused: the frame is
 sandboxed, every preview response carries a sandbox policy, the API refuses `Origin: null`, and
 everything under `/p/` accepts only the draft's read-only preview key in the address. A script in
 the preview in its own tab that runs `location = '/x'` gets a sandboxed preview or a fresh app
