@@ -36,11 +36,14 @@ describe('the error card', () => {
     expect(retry).toHaveBeenCalledTimes(2);
   });
 
-  it('imports nothing but React (it must render when the rest of the app is broken)', async () => {
+  it('imports nothing but React and its own words (it must render when the rest of the app is broken)', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const src = fs.readFileSync(path.resolve(__dirname, 'ErrorCard.tsx'), 'utf8');
     const imports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-    expect(imports).toEqual(['react']);
+    expect(imports).toEqual(['react', './words.js']);
+    // The words import nothing at all (the help bundle draws the same card without React)
+    const words = fs.readFileSync(path.resolve(__dirname, 'words.ts'), 'utf8');
+    expect([...words.matchAll(/^import /gm)]).toHaveLength(0);
   });
 });

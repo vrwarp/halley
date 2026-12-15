@@ -1,0 +1,230 @@
+/**
+ * The layer-2 help page (`/offline.html`, served by the Service Worker when Halley is down, or
+ * answered wrong). It checks one link at a time and says plainly what it found ("Your internet is
+ * fine. Halley's server isn't answering. That isn't your fault."), then offers, biggest first,
+ * **Leave it with Halley** (saved on this phone and sent later), **Text …**, **Call …**,
+ * **Copy report**, the **QR code**, and the contacts. The office's broken-day kit lives here too
+ * (`#office-log`, `#call-sheet`, `#office-card`), so it works on Joy's computer with Halley away.
+ */
+import { HELP_SITUATIONS, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpVerdict } from '@halley/shared';
+import { deviceEvidence } from '../help/case-payload.js';
+import { runChecks, CHECK_LINK_WORDS, type CheckStep } from '../help/broken/checks.js';
+import { cachedConfig, refreshConfig } from '../help/broken/config.js';
+import { callSheetHtml, officeCardHtml, printHtml } from '../help/broken/office.js';
+import { deviceKind, type ReportFacts } from '../help/broken/report.js';
+import { getRecorder } from '../help/instance.js';
+import { installHelpRecorder } from '../help/instrument.js';
+import { addToTray, flushTrayAfterJitter, lastIdentityInfo, onTrayChange, type TrayItem } from '../help/tray.js';
+import { C, S, clear, h } from './dom.js';
+import { officeLog } from './office-log.js';
+import { codeLine, practiceLabel, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
+
+/** What the Service Worker said when it served this page instead of Halley's. */
+export function pageReason(doc: Document = document): { reason: string; where: 'app' | 'preview'; practice: string | null } {
+  const meta = (n: string) => doc.querySelector<HTMLMetaElement>(`meta[name="${n}"]`)?.content ?? '';
+  const where = meta('halley-where') === 'preview' || location.hash === '#preview' ? 'preview' : 'app';
+  return { reason: meta('halley-reason') || 'direct', where, practice: meta('halley-practice') || null };
+}
+
+/** What the person was doing, as quick picks (one tap; "Something else" is fine). */
+const DOING = ['Changing the website', 'Publishing', 'Adding a picture', 'Signing in', 'Opening Halley', 'Something else'] as const;
+
+const CODE_KEY = 'halley.help.page.code';
+
+function codeForThisVisit(): string {
+  try {
+    const kept = sessionStorage.getItem(CODE_KEY);
+    if (kept) return kept;
+    const made = getRecorder().newReferenceCode();
+    sessionStorage.setItem(CODE_KEY, made);
+    return made;
+  } catch (err) {
+    console.warn('[halley] help: this visit has a fresh code', err);
+    return getRecorder().newReferenceCode();
+  }
+}
+
+function stepRow(s: CheckStep): HTMLElement {
+  const mark = s.state === 'ok' ? '✓' : s.state === 'down' ? '✗' : s.state === 'slow' ? '…' : s.state === 'skipped' ? '–' : '·';
+  const words = s.state === 'checking' ? 'checking…' : s.state === 'ok' ? `fine${s.ms !== null ? ` (${(s.ms / 1000).toFixed(1)} s)` : ''}` : s.state === 'down' ? 'no' : s.state === 'slow' ? 'no answer in time' : 'not checked';
+  return h('li', { 'data-link': s.link, 'data-state': s.state, style: 'display:flex;gap:8px;margin:2px 0;' }, h('span', { style: `width:1.2em;color:${s.state === 'ok' ? C.accent : C.ink};font-weight:700;` }, mark), `${CHECK_LINK_WORDS[s.link]}: ${words}`);
+}
+
+export interface PageState {
+  verdict: HelpVerdict | null;
+  steps: CheckStep[];
+  left: TrayItem | null;
+  doing: string | null;
+  code: string;
+  at: number;
+}
+
+/** Draws and runs the layer-2 help page in `root`. */
+export async function startHelpPage(root: HTMLElement): Promise<void> {
+  if (!(window as unknown as { __halleyApp?: boolean }).__halleyApp) installHelpRecorder();
+  const hash = location.hash.replace(/^#/, '');
+  let cfg: HelpLiteConfig = cachedConfig();
+  if (hash === 'office-log') return officeLog(root, cfg);
+  if (hash === 'call-sheet' || hash === 'office-card') {
+    cfg = await refreshConfig();
+    const html = hash === 'call-sheet' ? callSheetHtml(cfg) : officeCardHtml(cfg);
+    clear(root);
+    root.append(h('div', { style: 'padding:16px;text-align:center;' }, h('button', { type: 'button', style: `${S.big};max-width:20rem;margin:0 auto 12px;`, onclick: () => printHtml(html), 'data-testid': 'help-lite-print' }, hash === 'call-sheet' ? 'Print the call sheet' : 'Print the office card')));
+    const frame = h('iframe', { title: hash, style: 'width:100%;height:80vh;border:0;background:#fff;' });
+    frame.srcdoc = html;
+    root.append(frame);
+    return;
+  }
+  const why = pageReason();
+  const state: PageState = { verdict: null, steps: [], left: null, doing: null, code: codeForThisVisit(), at: Date.now() };
+  const facts = (): ReportFacts => ({
+    code: state.code,
+    at: state.at,
+    verdict: state.verdict ?? 'halley_not_answering',
+    situation: why.where === 'preview' ? 'preview_not_loading' : 'server_unreachable',
+    doing: state.doing,
+    route: why.where === 'preview' ? '/p/:x/*' : null,
+    device: deviceKind(),
+  });
+
+  let rendering = false;
+  const render = async () => {
+    if (rendering) return;
+    rendering = true;
+    try {
+      const sheet = h('section', { role: 'dialog', 'aria-label': 'Halley Help', 'data-testid': 'help-lite-page', 'data-verdict': state.verdict ?? 'checking', style: S.sheet });
+      sheet.append(h('p', { style: S.brand }, 'Halley Help'));
+      const practice = practiceLabel(cfg.practice ?? (why.practice ? { state: why.practice as never, label: 'Halley is being broken on purpose', since: '', until: new Date(Date.now() + 15 * 60_000).toISOString(), by: '' } : null));
+      if (practice) sheet.append(practice);
+      const outage = state.verdict ? verdictIsOutage(state.verdict) : true;
+      sheet.append(
+        statusLine(
+          state.left
+            ? `Saved on this phone. ${whoKnowsLine(cfg, false)}`
+            : state.verdict === 'halley_answering'
+              ? 'Halley is answering again.'
+              : state.verdict === 'phone_offline'
+                ? "Simple mode: this phone is offline. I can still help, and send this when it's back."
+                : "Simple mode: Halley's server is away. I can still help and send this.",
+        ),
+      );
+      if (outage && state.verdict) sheet.append(h('p', { style: S.reassure, 'data-testid': 'help-lite-reassure' }, "You didn't break anything."));
+      sheet.append(
+        h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
+      );
+      sheet.append(h('ul', { style: `list-style:none;padding:0;margin:10px 0 0;font-size:15px;`, 'data-testid': 'help-lite-checks' }, ...state.steps.map(stepRow)));
+
+      if (state.verdict === 'halley_answering') {
+        sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/#.*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
+      } else if (!state.left) {
+        sheet.append(h('button', { type: 'button', style: `${S.big};min-height:64px;font-size:19px;`, 'data-testid': 'help-lite-leave', onclick: () => void leave() }, 'Leave it with Halley'));
+        sheet.append(h('p', { style: S.soft }, "I'll keep it on this phone and send it the moment Halley is back."));
+      } else {
+        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `Saved. Your code is ${state.code}.`));
+        if (!state.doing) {
+          sheet.append(h('p', { style: `${S.soft};margin-top:10px;` }, 'What were you doing? (optional)'));
+          const picks = h('div', { style: S.grid2, 'data-testid': 'help-lite-doing' });
+          for (const d of DOING) picks.append(h('button', { type: 'button', style: S.button, onclick: () => void setDoing(d) }, d));
+          sheet.append(picks);
+        } else sheet.append(h('p', { style: S.soft }, `What you were doing: ${state.doing}. Thank you.`));
+      }
+
+      sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));
+      sheet.append(tellPanel(facts(), cfg));
+      const tray = await trayPanel(cfg, facts());
+      if (tray) sheet.append(tray);
+      sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
+      sheet.append(codeLine(state.code));
+      const me = lastIdentityInfo();
+      if (me?.role === 'admin' || me?.role === 'editor') {
+        sheet.append(
+          h(
+            'p',
+            { style: S.soft, 'data-testid': 'help-lite-office' },
+            'For the office: ',
+            h('a', { href: '/offline.html#office-log', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'office log'),
+            ' · ',
+            h('a', { href: '/offline.html#call-sheet', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'call sheet'),
+          ),
+        );
+      }
+      clear(root);
+      root.append(sheet);
+    } finally {
+      rendering = false;
+    }
+  };
+
+  const leave = async () => {
+    const evidence = deviceEvidence(getRecorder(), null);
+    const situation = why.where === 'preview' ? 'preview_not_loading' : 'server_unreachable';
+    const item = await addToTray({
+      kind: 'file',
+      code: state.code,
+      at: state.at,
+      label: HELP_SITUATIONS[situation].title,
+      body: {
+        code: state.code,
+        moment: 'most_broken',
+        source: 'help_page',
+        situation,
+        evidence,
+        answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict) : 'Not checked', at: Date.now() }],
+        sentByPerson: true,
+        queued: { trayId: 'pending', at: state.at, sentAt: state.at, clockOffsetMs: 0, ...(state.verdict ? { verdict: state.verdict } : {}) },
+      },
+    });
+    state.left = item;
+    await render();
+  };
+
+  const setDoing = async (d: string) => {
+    state.doing = d;
+    if (state.left) {
+      await addToTray({ kind: 'enrich', code: state.code, at: Date.now(), label: 'What you were doing', body: { answers: [{ card: 'help_page.doing', answer: d.toLowerCase().replace(/[^a-z]+/g, '_').slice(0, 40), label: d, at: Date.now() }] } });
+    }
+    await render();
+  };
+
+  let jitterCancel: (() => void) | null = null;
+  const check = async () => {
+    state.steps = [];
+    state.verdict = null;
+    await render();
+    const r = await runChecks({ fetch: (...a) => fetch(...a), onLine: () => navigator.onLine }, (steps) => {
+      state.steps = steps;
+      void render();
+    });
+    state.verdict = r.verdict;
+    state.steps = r.steps;
+    if (r.verdict === 'halley_answering') {
+      cfg = await refreshConfig();
+      // Halley is back: what waited goes (each phone after its own random moment)
+      jitterCancel?.();
+      jitterCancel = flushTrayAfterJitter(cfg.jitterMs, { onDone: () => void render() });
+    }
+    await render();
+  };
+
+  onTrayChange(() => void render());
+  window.addEventListener('online', () => void check());
+  // Keep checking quietly while the page is open
+  setInterval(() => {
+    if (state.verdict !== 'halley_answering') void check();
+  }, 30_000);
+  window.addEventListener('message', (e) => {
+    if ((e.data as { type?: string } | null)?.type === 'HELP_TRAY_SENT') void render();
+  });
+  navigator.serviceWorker?.addEventListener?.('message', (e) => {
+    if ((e.data as { type?: string } | null)?.type === 'HELP_TRAY_SENT') void render();
+  });
+  await render();
+  await check();
+  // The settings may be fresher in the Service Worker's copy
+  refreshConfig()
+    .then((c) => {
+      cfg = c;
+      return render();
+    })
+    .catch((err) => console.warn('[halley] help: the help settings could not be refreshed', err));
+}

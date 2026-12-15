@@ -6,6 +6,9 @@ import { HelpProvider } from './help/HelpProvider.js';
 import { installHelpRecorder } from './help/instrument.js';
 import './index.css';
 
+// The app's own scripts loaded: index.html's boot check leaves Help's own bundle unopened
+(window as unknown as { __halleyApp?: boolean }).__halleyApp = true;
+
 // Halley Help's flight recorder: always on, kept on this device (it never breaks the page)
 installHelpRecorder();
 

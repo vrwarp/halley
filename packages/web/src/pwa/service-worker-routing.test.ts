@@ -18,10 +18,9 @@ function loadSwSource(): string {
   const m = src.match(/export const HALLEY_PREVIEW_SW_JS = `([\s\S]*?)`\.trimStart\(\);/);
   if (!m) throw new Error('HALLEY_PREVIEW_SW_JS not found in preview-proxy.ts');
   // Evaluate the template literal body exactly as the TS module would (resolves `\\/` escapes).
-  return (new Function(`return \`${m[1]}\`;`) as () => string)().replace(
-    '__HALLEY_SW_VERSION__',
-    'test',
-  );
+  return (new Function(`return \`${m[1]}\`;`) as () => string)()
+    .replace('__HALLEY_SW_VERSION__', 'test')
+    .replace('__HALLEY_HELP_VERSION__', 'help-test');
 }
 
 interface FakeFetchEvent {
@@ -38,7 +37,7 @@ function createSw(clientUrls: Record<string, string>) {
   const cachesOpen = vi.fn(async () => ({ put: cachePut, match: cacheMatch, addAll: vi.fn() }));
   const fetchFn = vi.fn(
     async (input: unknown) =>
-      ({ ok: true, type: 'basic', url: String(input), clone: () => ({}) }) as unknown as Response,
+      ({ ok: true, status: 200, type: 'basic', url: String(input), headers: new Headers({ 'X-Halley': '1', 'Content-Type': 'text/html' }), clone: () => ({}) }) as unknown as Response,
   );
   const self = {
     location: new URL(`${ORIGIN}/halley-preview-sw.js`),
@@ -58,8 +57,11 @@ function createSw(clientUrls: Record<string, string>) {
     Map,
     Promise,
     Response,
+    Request,
     console,
     TypeError,
+    setTimeout,
+    clearTimeout,
   });
   vm.runInContext(loadSwSource(), ctx);
 
@@ -121,11 +123,22 @@ describe('unified service worker routing', () => {
     expect(sw.cachePut).not.toHaveBeenCalled();
   });
 
-  it('does not take over top-level navigations to API or preview routes', async () => {
+  it('does not take over top-level navigations to API routes', async () => {
     const sw = createSw(clients);
-    for (const p of ['/api/auth/google/callback', '/p/sess-1/about', '/__halley_p/sess-1/']) {
+    for (const p of ['/api/auth/google/callback', '/internal/health', '/halley-preview-sw.js']) {
       const { responded } = await sw.dispatchFetch(p, { mode: 'navigate', resultingClientId: 'n1' });
       expect(responded, p).toBe(false);
+    }
+    expect(sw.cachePut).not.toHaveBeenCalled();
+  });
+
+  // Changed by design (Halley Help, broken days): a dead preview tab gets the help page, so the SW
+  // now answers preview navigations too, passing Halley's own answers through untouched
+  it("answers preview navigations, passing the preview's own (Halley-marked) pages straight through", async () => {
+    const sw = createSw(clients);
+    for (const p of ['/p/sess-1/about', '/__halley_p/sess-1/']) {
+      const { responded } = await sw.dispatchFetch(p, { mode: 'navigate', resultingClientId: 'n1' });
+      expect(responded, p).toBe(true);
     }
     expect(sw.cachePut).not.toHaveBeenCalled();
   });
