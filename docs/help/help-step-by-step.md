@@ -2,7 +2,7 @@
 topic: help-step-by-step
 title: Help step by step: goals, fixes and a person
 summary: How Help guesses your goal and shows the next button, Not now and the goal badge, known problems, workarounds, safe fixes like restarting the preview, watching you try, and asking a person.
-reviewed: c478683
+reviewed: 06b5f6c
 sources:
   - packages/shared/src/help-goals.ts
   - packages/shared/src/help-api.ts
@@ -45,6 +45,8 @@ done it says so: *Done: your changes are on their way to the website. Thanks for
 
 - **Not now** on the goal card closes Help and keeps the goal as a small badge next to the **Help**
   tab. Tap the badge later, on this device or another one where you are signed in, to carry on.
+  Pressing **Help** itself while a goal waits asks first: **Carry on with: …** (the goal) or
+  **Something new**.
 - **Show me where** (or **Show me how to do something** on the first card, for when nothing is
   wrong) puts a soft green outline round the real button to press next and shows a slim strip with
   the step. The outline never covers the button; on a small screen the strip moves to the other end

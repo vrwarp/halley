@@ -483,3 +483,197 @@ decisions 3, 4, 13, 14 and 17 hold throughout: the agent never edits and never r
 - Not here: write-ups and the export gate, GitHub sending (`registerRepairHook('retry_github')` is
   ready) and Joy's board / the developer case page (slice 4); offline, precache and the practice
   switch (slice 5); replay (slice 6).
+
+## Slice 4: feedback and GitHub
+
+One case file with three renderings, completeness checked by code, the export gate as the only path
+to GitHub, issues opened automatically in Halley's own repository and tracked both ways, `/ask`, the
+"fixed" message the developer approves, the outbox, clarifying by email, Joy's board, the
+developer's case page and issue health board, and retention as admin settings. Owner decisions 1,
+3, 4, 7, 9, 10, 11, 12, 16 and 20 hold throughout: issues go live from the start (no dry run), the
+person only ever sees their code, stuck moments never open issues, Halley does not reproduce
+problems itself, fixes are told in Halley only.
+
+### Two fixes from slice 3
+
+- **Help's agent on every provider** (`control-plane/src/help/model.ts`): `resolveHelpModel(ctx,
+  setting)` picks the model (the Help setting `model`, else `HALLEY_HELP_MODEL`, else the install:
+  `anthropic/haiku-latest` when the assistant runs on Anthropic, the assistant's own model on
+  OpenCode Go; a provider without a key is skipped). `openHelpConversation(ctx, ref, {system, user,
+  tools, maxTokens, requireTool})` → `HelpModelConversation` (`turn(signal)` → `{calls, text,
+  costUsd}`, `addToolResults`, `estimateUsd`): Anthropic through the Messages API directly (as
+  before), OpenCode Go through `@earendil-works/pi-ai` like the optimizer (every protocol it serves,
+  with tools, `fetch` injectable for tests). `runHelpAgent` uses it; still Help's own allowance,
+  still `no_ai` → scripted brain. `HelpSettings.model` / `modelInUse`; the picker is **Halley Help
+  Model** in Admin → Models (saved with Help's settings). Tests: `help-agent-providers.test.ts`.
+- **Help while a goal is paused** (`web/src/help/sheet/GoalOffer.tsx`): the Help button opens
+  `{offerGoal}`: "Welcome back. What would you like to do?" with **Carry on with: <goal>** and
+  **Something new** as equal buttons; nothing is filed by the offer. The badge still resumes at once.
+
+### Shared (`packages/shared/src/help-feedback.ts`, additions to `help-api.ts`)
+
+- Stage `fixed_live` ("Fixed, try again") between `fixed` and `told`; `helpStageLine(stage,
+  developer)`. `HELP_OUTCOMES` (`sorted`, `kept_back`, `stuck_note`, `wont_fix`, `duplicate`) in
+  `help-api.ts`; `HelpCase.outcome`, `news`.
+- Completeness: `HELP_COMPLETENESS_ITEMS` (per kind, which are required), `HelpCompleteness`
+  (`items[{id,label,ok,required,why,fill}]`, `enough`, `line`), `completenessLine()`.
+- The brief: `HelpBrief` (triage line, goal, what happened, expected, steps, evidence facts with
+  `seen: live|afterwards` and `ref` into the bundle, already tried, component, likely cause with
+  confidence `near_certain|likely|possible|guess` and code area, questions, what the person thinks,
+  confirmed by, what would prove it, severity, since last good, summary, fingerprint).
+- Person: `HelpReceipt` (`sentence`, `completeness`, `outward: HelpOutward` = the exact gated
+  title/labels/body and its `state`, `attachments`), `HelpTracker` (stage, line, outcome, approved
+  `fixed: HelpFixedMessage` with `tryAgain`, `stillHappening`, `ask`, `easierWay`, `people`),
+  `HelpAttachment`, `HelpAsk`. Joy: `HelpJoyCard`, `HelpBoard`, `HelpPersonFailures`,
+  `HelpCheckNow`. Developer: `HelpIssue`, `HelpOutboxItem`, `HelpHealthBoard`, `HelpDeveloperCase`.
+  `HelpRetention` (+ `DEFAULT_HELP_RETENTION`), `HELP_EMAIL_QUESTIONS`, `HELP_ISSUE_TITLES`,
+  `HELP_ISSUE_AREAS`, `HELP_FINGERPRINT_VERSION` (1).
+- `HelpStatus.device` (retention for the recorder) and `news`; `HelpMe.attachTrail` (cases a
+  helper opened for this person: the device enriches them with its snapshot); `HelpSettings.repo` /
+  `repoInUse`; `CreateHelpCaseRequest.forPerson` (staff, "New case for…").
+
+### Control plane
+
+- Migration **20** (`help/schema.ts`): `help_issues`, `help_outbox`, `help_asks`,
+  `help_email_messages`, `help_brief_examples`, `help_pseudonyms`; case columns `issue_id`,
+  `outcome`, `sent_at`, `told_at`, `still_asked_at`, `still_answer`, `heartbeat_at`, `same_as`,
+  `attachments_json`, `confirmed_at`, `news_at`, `seen_at`.
+- **The export gate** (`help/gate.ts`), the only path to GitHub. `buildNeedles({people,
+  setupValues, insideTexts, exportTokens})`: emails, name tokens and phrases from the people list
+  (users, contacts, the developer's name, people filed for, email senders), the church's setup
+  values (site repo, addresses, allowed domains) and the case's inside text (words, typed answers,
+  `inside` fields, transcripts, notes and forwards, server `msg`/`err.message`); words of the case's
+  own exportable values are not treated as secrets. `ExportGate.v(kind, value)` admits one value by
+  kind (`id`, `code`, `number`, `route`, `version`, `label`, `hash`, `fixed` = Halley's own
+  wording, `iso`, `device`), `maybe()` drops instead, `summary(text)` checks the agent's summary,
+  `seal({title, body, labels})` checks the whole payload (emails, names, phrases; label shape) and
+  throws `GateRefusal` — a refused payload is recorded in the outbox as `held` with the reason.
+  `exportableFrame` keeps Halley's own files only. Names that are ordinary words ("Will", "Joy")
+  count when written as names, or anywhere in free text.
+- **Fingerprint** (`help/fingerprint.ts`): `caseFingerprint({trigger, events, serverErrorCodes,
+  serverFrames, situation, route})` → `{v, key, hash (12 hex), parts{code, frames, route, step},
+  rootKey}`; frames are `<sha of the file without bundler hash>:<fn>`, top 3, no line numbers;
+  `rootKey = root:<SERVER_CODE>` groups different-looking cases. Ideas fingerprint by area and goal.
+- **Renderings** (`help/brief.ts`): `CaseFile` (row, events, frozen case, server evidence, answers,
+  goal, repairs, clarify, lights, attachments, notes, person, role, build, model route, last good),
+  `completeness(f)`, `buildBrief(f)`, `hypothesis(f, {sameCauseTraces})` (rules: oom crash note →
+  server error code → app error frames → hanging/offline/5xx without lines; ≥3 traces raise to near
+  certain), `personSentence`, `plainSteps` (Joy), `stepStrip` (masked, outward), `stitchedTrace`,
+  `composeBundle` (schemaVersion, exportable events/lines/crash notes, reproduction steps with
+  `<typed text n>` placeholders, `pnpm repro --case`), `composeIssue` (the fixed shape, "Paste this
+  to your coding agent", the JSON bundle in `<details>`), `composeFold` (+1 with new evidence only,
+  "Confidence raised"), `issueTitle` (`[help][moment][area] <title> during <step> (xN)`),
+  `issueLabels` (moment, area, severity, `help:offline-captured`, `help:server-down`,
+  `help:replay-attached` (set when slice 6 attaches a replay), `brief:written-after-recovery`).
+- **GitHub** (`help/github-help.ts`): `HelpGitHub` on `config.githubApiBaseUrl` with the install's
+  credentials (`GitHubService.getAccessToken()`: the App installation token or `GITHUB_TOKEN`), or
+  `HALLEY_HELP_GITHUB_TOKEN` when the App is not installed on the help repository. Repository: the
+  Help setting `repo`, else `HALLEY_HELP_REPO`, else `vrwarp/halley`. `githubReason(err)` →
+  "GitHub said 401: token expired or not accepted".
+- **`HelpIssues`** (`help/issues.ts`, `help.issues`): `sendCase(code, 'person'|'auto'|'contact')`
+  (stuck → `stuck_note` with a `hard_to_find` note and a `doc.<topic>` gap note; same fingerprint →
+  fold, a returned fingerprint after its fix reopens; root cause → fold "grouped by root cause";
+  else a new issue composed through the gate, with the agent's summary when the AI is there), the
+  outbox (`drainOutbox(force)`, backoff 1 min/5 min/15 min/1 h/3 h, in order per issue, `retryNow`
+  wired to the `retry_github` repair), `syncIssue` (labels `help:triaged`, `brief:useful` /
+  `brief:not-useful` kept in `help_brief_examples` and used as examples for the summary writer;
+  linked pull requests from the timeline; merged → `fix_commit`; the running build
+  `HALLEY_BUILD_SHA` contains it (compare `ahead|identical`) → `fix_live_at` → the drafted fixed
+  message; comments `/ask …` (`parseAsk`: `[A | B]` choices, `via contact`), `/fixed-message ok`,
+  "Duplicate of #N"; closed `not_planned` → `wont_fix`; duplicate → `mergeInto`; write-up after
+  recovery; confirmed fixed after 3 quiet days records fingerprint version and fix commit),
+  `stageFor(observations)` (the triggers, pure), `approveFixedMessage` (cases → told, a message in
+  Halley, the same email thread for email-in cases, a comment on the issue), `answerAsk` (the answer
+  through the gate), `still()`, the heartbeat (5 quiet days) and "Still happening?" (7 days),
+  `autoSend` (broken cases nobody sent, after 10 quiet minutes; signed-out cases with no evidence
+  are `kept_back`; stuck cases become their note), views (`tracker`, `receipt`, `outward`,
+  `joyCard`, `board`, `healthBoard`, `developerCase`, `issueView`), `pseudonym` ("Person #7
+  (volunteer, iPad)", numbers in `help_pseudonyms`). `tick({force})` runs all of it; `start()` every
+  `HALLEY_HELP_TICK_MS` (60 s; polling each issue every `HALLEY_HELP_POLL_MS`, 5 min). Halley
+  receives no GitHub webhooks, so tracking is by poll. `deps.helpLoop: false` keeps tests in charge.
+- `HelpService`: `helpModel()`, `lastGood(f)` (control-plane access lines), `retentionSettings()` /
+  `setRetention()` (applies `setLogRetention` at start and on change), `usage()`, `retention()`
+  (cases past `caseDays` unless their issue is open, or `caseDaysAfterClose` after it closed;
+  `replay*` files past `replayDays`; then the cap: oldest replays first, then closed cases'
+  attachments), `emailAnswer(code, text, from)` / `emailQuestionsText` / `parseNumberedAnswers`
+  (a case filed from an inbound email gets the numbered questions on its thread),
+  `newsFor(user)`. The access log line carries `userId` (for "what Halley saw go wrong for them").
+- Email: `EmailService.sendHelpReply(inboundEmailId, code, text, kind)` (kind `help`, on the
+  inbound message's thread, remembered in `help_email_messages`); a reply on that thread goes to
+  `help.emailAnswer` (inbound status `help_reply`).
+- Routes (`routes/help-feedback.ts`): person `GET /cases/:id/receipt`, `POST /cases/:id/send`
+  (`{confirmed}`; the short path sends `confirmed: false`), `POST|GET /cases/:id/attachments[/:aid]`
+  (6 MB, in the case folder), `GET /cases/:id/tracker` (marks news seen), `POST /cases/:id/still`,
+  `POST /asks/:askId/answer`; staff `GET /board`, `GET /cases/:id/card`, `POST /board/reply`,
+  `POST /cases/:id/forward|same-as|send-to-developer|sorted`, `GET /board/people`,
+  `GET /board/person?email=`, `POST /board/new-case`, `POST /board/check`; admins
+  `GET /cases/:id/developer`, `GET /health-board`, `POST /issues/:id/fixed-message/approve`,
+  `POST /sync`, `POST /outbox/:id/retry`, `GET|PUT /retention`.
+- Tests: `help-github.test.ts` (gate with seeded fixtures and a control case, fingerprints and
+  folding, root cause, tracker triggers incl. the running build, approval both ways, reopen, won't
+  fix, duplicates, still happening, heartbeat, brief examples, outbox retries, stuck, completeness,
+  ideas, email, retention), `helpers/fake-help-github.ts` (`FakeHelpRepo`, also served by the e2e
+  harness's fake GitHub).
+
+### Web
+
+- `sheet/Receipt.tsx`: the send card's "Here's what I'll send: … Is that right?", the meter, at most
+  one more question (`FILLS`: `goal_grid`, `dark_when`, `idea.what`, `idea.often`; answered by
+  enrich), **Add a voice note** (MediaRecorder; words through the browser's speech recognition where
+  available go into the case as the transcript), **Add a screenshot** with `Scribble` (canvas), and
+  the "what leaves" line with the exact text. The sheet calls `send` after filing when the person
+  sends (and with `confirmed: false` when the short path or the known-problems card says "I've told
+  the developer"); the ticket says where it went; the sent card thanks the person.
+- Ideas: `idea.found` → **Let's write it up** → `idea.what` → `idea.often` → `send`.
+- `pages/FeedbackPanels.tsx`: `PersonPanel` (tracker line, **Fixed, try again** with **Try again**
+  back to the draft and goal step, thanks, `/ask`, **Still happening?**, **Here's an easier way**,
+  what was sent with attachments and exactly what went), `JoyPanel`, `DeveloperPanel`.
+- `pages/HelpBoard.tsx`: `JoyBoard` (Check now, New case for…, known problems, stages oldest first)
+  and `IssueHealthBoard` (issues, outbox with **Try now**, **Check GitHub now**, usage, retention).
+  `HelpAdminPage` is now the **Help board** (one admin area). `ParcelTracker` names the developer.
+- `HelpProvider`: applies `status.device` to the recorder (`recorder.setLimits`), enriches cases in
+  `me.attachTrail` with the device's snapshot, shows **Something new in My help**.
+- `pages/FeedbackPanels.dom.test.tsx`, `alongside.dom.test.tsx` (the goal offer).
+
+### End to end
+
+`tests/help-github.e2e.test.ts`: a broken case (sign-in call answering 502 → error card → Get help
+→ the short path) opens an issue in the fake `vrwarp/halley` through the gate; a second person folds
+in as a +1 with `(x2)`; no address, name or site name in anything that left; a merged pull request
+→ **Fixed**; the running build gains the fix → **Fixed, try again**, the fixed message drafted on
+the issue; the admin approves it on the case page; the person sees **Fixed, try again** with
+**Try again** and "Your report helped fix this for 2 people."
+
+### Readings and open points
+
+- "Opened without a submit-to-developer step": a broken case goes to GitHub when the person sends
+  it, when the short path tells them "I've told the developer", or by itself after 10 quiet minutes.
+  Stuck moments never go (decision 11). Joy's **Send to the developer** is for cases Help kept back
+  (signed-out cases with no evidence) and anything not sent yet; it is not offered for stuck ones.
+- The agent's technical summary is written from exportable facts only, then checked by the gate; a
+  summary the gate refuses is left out (the issue still opens). A summary writer that let a name
+  through would hold the whole issue (the control test).
+- "Help's own issue repository" defaults to `vrwarp/halley`; the GitHub App must be installed there
+  or `HALLEY_HELP_GITHUB_TOKEN` set (Issues read/write, Pull requests read, Contents read for
+  compare). The running build's commit is `HALLEY_BUILD_SHA` (set by the image build); without it
+  "Fixed, try again" never fires.
+- "Won't fix → workaround pinned to the goal card": the person's case and tracker show **Here's an
+  easier way** with the workaround; the goal card in the sheet does not show it yet.
+- Voice transcription uses the browser's own speech recognition (Chrome, Safari); elsewhere the
+  recording is kept without words.
+- `pnpm repro --case` is referenced on every issue; the script itself is slice 6. `help:replay-attached`
+  is set when a replay is attached (slice 6).
+- Not here: the device outbox when the server is down, offline page, practice switch (slice 5);
+  replay and the reproduction script (slice 6).
+
+## Slice 4 handover: what slices 5 and 6 build on
+
+- **Slice 5 (broken days)**: `tray.ts` still holds `file`/`enrich` steps; a waiting tray item that
+  carries `sentByPerson` is sent on by `autoSend` once filed. The outbox already explains waits
+  ("GitHub said 401: …"); the outage issue can reuse `sendCase` with a shared fingerprint
+  (`rootKey`) and `caseFlags().offlineCaptured` / `serverDown` labels. Joy's board has Check now and
+  New case for…; the office log can file through `POST /board/new-case`.
+- **Slice 6 (replay)**: put replay files as `replay*` in the case folder (retention and the cap
+  already evict them first); set `caseFlags().replayAttached` so issues get `help:replay-attached`;
+  the bundle's `reproduction.steps` (typed text as placeholders) is the input for
+  `pnpm repro --case <code>`; masked step strips go through `stepStrip(f, gate)`.

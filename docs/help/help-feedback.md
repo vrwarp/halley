@@ -1,0 +1,209 @@
+---
+topic: help-feedback
+title: After you send: the developer, fixes and the Help board
+summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
+reviewed: 06b5f6c
+sources:
+  - packages/web/src/help/sheet/Receipt.tsx
+  - packages/web/src/help/sheet/HelpSheet.tsx
+  - packages/web/src/help/sheet/GoalOffer.tsx
+  - packages/web/src/help/brain/cards.ts
+  - packages/web/src/help/pages/FeedbackPanels.tsx
+  - packages/web/src/help/pages/HelpBoard.tsx
+  - packages/web/src/help/pages/HelpPages.tsx
+  - packages/web/src/help/HelpProvider.tsx
+  - packages/web/src/components/AdminModelsPanel.tsx
+  - packages/shared/src/help-feedback.ts
+  - packages/shared/src/help-api.ts
+  - packages/control-plane/src/help/issues.ts
+  - packages/control-plane/src/help/brief.ts
+  - packages/control-plane/src/help/gate.ts
+  - packages/control-plane/src/help/service.ts
+  - packages/control-plane/src/routes/help-feedback.ts
+---
+
+# After you send: the developer, fixes and the Help board
+
+![The Help board: Check now with its one-sentence answer, New case for…, Known problems right now, and the cases in columns from Received to You've been told, oldest first](images/help-board.jpg)
+
+When Help sends a problem on, it goes to the developer who looks after Halley, and you can follow
+it in **My help** until it is fixed. This page explains what is sent, what stays in your church's
+Halley, the steps a problem goes through, and the Help board that editors and admins use.
+
+## "Here's what I'll send"
+
+Before anything goes, Help shows it to you in plain words, for example *You were trying to publish
+your changes. When you pressed Publish, it stopped. You tried twice.* **Is that right?** Tap
+**Send it**, or **Change something** to go back and put it right.
+
+Under it, a short list shows what the developer will get, each with a tick or a cross (for example
+*where it happened ✓ server logs ✗*). When something is missing that you can help with, Help asks
+*one* more question, with buttons (for example *One more thing: what were you hoping to do?*).
+**I'm not sure** is always fine. When something can't be added now, Help says why, for example
+*Server logs: will be added when Halley is back*.
+
+You can also add:
+
+- **Add a voice note**: say it in your own words; tap **Stop and keep it** when you are done. Where
+  the browser can hear the words, they are written into what the developer reads; the recording
+  itself stays in Halley.
+- **Add a screenshot**: pick a picture, draw on it to show where, then **Keep it** (or **Cancel**).
+  It stays in Halley.
+
+After sending, Help says **Thank you. That's really helpful.** and shows your code.
+
+When Help already knows the problem, it says *That didn't work. I've told the developer.* and sends
+it straight away, without asking you to check it first.
+
+## What leaves Halley, and what stays
+
+The developer works on GitHub, outside your church's Halley. Only a careful, nameless version goes
+there: the steps as Halley's own names for screens and buttons, codes, timings and versions, under
+a number such as *Person #7 (volunteer, iPad)* instead of your name. Your words, your voice note,
+your screenshot, names, email addresses and what is on your pages stay in Halley. Halley checks
+everything that would leave against the names and addresses of everyone it knows, and holds it back
+if anything matches.
+
+The last line of **Here's what I'll send** says this in one sentence. Tap it
+(**See exactly what goes**) to read exactly what will go; on your case in **My help** the same line
+shows exactly what went.
+
+The developer sees your problem by its code and its number on GitHub. You only ever need your code.
+
+## The steps, in My help
+
+Each case in **My help** shows where it is:
+
+- **Received**: Help has it.
+- **Understood**: Help, or the developer, knows what went wrong.
+- **Sent to the developer** (or the name an admin chose): it is on the developer's list.
+- **Being worked on**: the developer is making the fix.
+- **Fixed**: the fix is made; it reaches Halley with the next update.
+- **Fixed, try again**: the fix is now in your church's Halley.
+- **You've been told**: the "fixed" message went out to you.
+
+When something new happens on one of your cases, **Something new in My help** appears next to the
+**Help** tab, and the case shows **Something new**.
+
+When the fix has reached Halley and the developer has checked the message, your case shows
+**Fixed, try again** with a short message, for example *The problem you found on Tuesday is fixed.
+Thank you for spotting it.*, how many people your report helped (*Your report helped fix this for 6
+people.*), and **Try again**, which takes you back to the draft and the step where it went wrong.
+
+Other things you may see on your case:
+
+- **Still happening?** a week after sending, if it isn't fixed yet: tap **Yes, still happening** or
+  **No, it's fine now**.
+- *Still on the developer's list.* after a quiet spell, so you know it isn't forgotten.
+- A question from the developer, with buttons to answer. **Only your answer goes back, not your
+  name.**
+- **Here's an easier way**: when the developer decides not to change Halley, Help shows a simpler
+  way to do it.
+- When the same problem happened to other people, your case joins theirs, and the developer sees it
+  once, with how many people and how often.
+
+If Halley can't reach GitHub for a while, it keeps trying and says so (*Waiting to reach the
+developer. Halley keeps trying; nothing is lost.*).
+
+## Stuck, but nothing broke
+
+When nothing was broken and you were stuck finding something, Help does not send it to the
+developer's list. It stays in Halley as a quiet "hard to find" note (and a note against the help
+page for that task), which helps make the screens clearer. The case says so.
+
+## Ideas
+
+**I have an idea** on the first card walks you through it: **Let's write it up**, then
+**What would it let you do?** and **How often would you use it?**
+(**Every week**, **Every month**, **Now and then**), then **Here's what I'll send**. **Just send
+it** sends it as it is. Ideas go to the developer like problems; your words stay in Halley.
+
+## Picking up a paused goal
+
+If you paused a goal with **Not now** and press **Help** again, Help first asks
+**Welcome back. What would you like to do?** with **Carry on with: …** (your goal) and
+**Something new** side by side. Tapping the goal badge itself carries on straight away.
+
+## By email
+
+When someone emails Halley that something is broken and an editor files it as a help case, Halley
+replies on the same email with the questions as numbered choices (*Reply 1: Publish my changes*).
+Their reply's numbers go into the case. When it is fixed, they get the "fixed" message on the same
+email thread.
+
+## For editors and admins: the Help board
+
+**Help cases** in the account menu opens the **Help board** (admins: **Open the Help board** on the
+**Admin** screen).
+
+- **Check now** (under **Is Halley the problem?**): checks Halley's server, the assistant, email
+  and the link to the developer, and says in one sentence whether Halley is the problem, and how
+  many people had trouble in the last hour.
+- **New case for…**: **Pick a person…** (or type their name) to see their recent cases and what
+  Halley saw go wrong for them in the last day; or type the code they read out. **Open the
+  case** opens it. Their device adds its notes from the last few minutes the next time they open
+  Halley.
+- **Known problems right now**: open problems, how many people, and the way round, if there is one.
+- The cases in columns by step, oldest first. A case solved without the developer shows
+  **Sorted, not sent**.
+
+Opening a case shows **For the helper**: a one-line summary you can read in ten seconds (who, what
+they couldn't do, what was tried, where it went, the way round), the steps in plain sentences,
+**Suggested reply: text message** and **Suggested reply: email** with **Copy**, and:
+
+- **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who had the same
+  problem.
+- **Send to the developer** for a case Help kept back, or **Sorted, no need to send**.
+- **This is the same as… (a code)** with **Join**: attach a phone call to an open case.
+- Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
+  **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
+- When the developer asked for a question to go through you, it shows here with its answers.
+
+**Help them now** (with the person on the phone) is explained in the help topic on Help step by
+step.
+
+## For admins: the developer's view
+
+Admins also see, on every case, **The brief** (the problem written for the developer, with a
+first line that sums it up, the steps, the evidence, what was tried, the likely cause and how sure
+Help is, open questions, and how serious it is), the issue's number on GitHub, **The stitched
+trace** (the device's steps and Halley's own notes on one timeline), everything the person did and
+said, and **Copy everything for my coding agent**. When a fix has reached Halley, the drafted
+"fixed" message waits there: **Approve and send** sends it to everyone with that problem (in Halley;
+by email to people who emailed in). It can also be approved from GitHub.
+
+Below the board, admins have **Help issues on GitHub** (every problem with its step, how many
+people, when it was last seen and whether it is still happening), **Check GitHub now**,
+**The outbox** (anything waiting to reach GitHub and why, with **Try now**), and
+**Help's disk and retention**: how much space Help uses and how long it keeps things, saved with
+**Save retention**. By default the device keeps 10 minutes or 5 MB and problems frozen on the device
+for 7 days; Halley keeps logs 14 days (about 200 MB), cases 90 days or 30 days after the problem is
+closed (always while it is open), recordings of what happened 90 days, and at most 2 GB for Help,
+removing the oldest recordings first.
+
+On the **Admin** screen, **Halley Help** also has where help issues go on GitHub, and the AI
+models section has **Halley Help Model**: the AI Help's own agent uses, from any provider Halley is
+set up with (or follow the install). Help always uses its own small daily allowance.
+
+## Common questions
+
+**Will my name be on GitHub?** No. The developer sees a number, your role and your kind of device,
+never your name, your email address or your words.
+
+**Why does my case say "Fixed" but not "Fixed, try again"?** The fix is made but hasn't reached your
+church's Halley yet. It changes by itself when it has, and you get a message.
+
+**Why didn't my "stuck" case go to the developer?** Nothing was broken, so it stays in Halley as a
+note about what is hard to find.
+
+**Can I see what was sent?** Yes. Open the case in **My help** and tap the line about GitHub.
+
+**I emailed instead. Will I hear back?** Yes, on the same email thread, when it is fixed.
+
+## Technical notes (only for users who ask)
+
+- Issues open in Halley's own code repository (by default `vrwarp/halley`), one per problem
+  "fingerprint" (the error code, Halley's own code locations, the screen and the step), with
+  later reports added as comments.
+- Halley checks GitHub every few minutes; the step changes when the developer links a fix, merges
+  it, and when the running Halley contains it.

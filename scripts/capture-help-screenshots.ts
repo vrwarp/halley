@@ -133,6 +133,14 @@ async function main(): Promise<void> {
     await page.click('button:has-text("Show me")');
     await page.waitForSelector('[data-testid="help-lights-chain"]');
     await shot(page, 'help-lights');
+
+    // The Help board (editors and admins): Check now, New case for…, known problems, the stages
+    await page.click('[data-testid="help-close"]');
+    await page.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-testid="help-board-card"]');
+    await page.click('[data-testid="help-check-now-button"]');
+    await page.waitForSelector('[data-testid="help-check-sentence"]');
+    await shot(page, 'help-board');
     const unknown = [...only].filter((n) => !taken.has(n));
     if (unknown.length > 0) throw new Error(`No such screenshot: ${unknown.join(', ')}. Known: ${[...taken].join(', ')}`);
   } catch (err) {

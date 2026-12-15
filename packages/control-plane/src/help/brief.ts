@@ -189,7 +189,7 @@ function goalTitle(f: CaseFile): string | null {
 export function personSentence(f: CaseFile): string {
   const parts: string[] = [];
   const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
-  if (goalWords) parts.push(`You were trying to ${goalWords.replace(/\.$/, '')}.`);
+  if (goalWords) parts.push(`You were trying to ${lowerFirst(goalWords.replace(/\.$/, ''))}.`);
   else {
     const t = helpSituationTitle(f.row.situation);
     if (t && f.row.situation !== 'general') parts.push(`${t}.`);
@@ -859,6 +859,11 @@ export function insideTextsOf(f: CaseFile): string[] {
 /** Used by tests and the routes: the case's attachments as stored. */
 export function attachmentsOf(row: HelpCaseRecord): HelpAttachment[] {
   return parseJson<HelpAttachment[]>(row.attachments_json, []);
+}
+
+/** "Publish my changes" → "publish my changes" (an answer's label inside a sentence). */
+export function lowerFirst(s: string): string {
+  return /^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s;
 }
 
 export function routeOf(path: string): string {

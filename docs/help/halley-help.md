@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: c478683
+reviewed: 06b5f6c
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -87,7 +87,8 @@ Admins can set how messages name the developer (see "For admins" below); by defa
 "the developer".
 
 Help has a small AI of its own, with its own small daily allowance (separate from the
-assistant's). It only ever answers with cards like these. When it is not available, or has used
+assistant's). It runs on whichever AI service your Halley is set up with; admins can choose its
+model. It only ever answers with cards like these. When it is not available, or has used
 today's allowance, Help carries on with its own set questions: the cards may be less specific, but
 Help keeps working. Help never changes the website.
 
@@ -133,12 +134,17 @@ notices if a character was misheard.
 ## Sending, and what is sent
 
 When Help opened from something that failed, the case is filed straight away; when you are stuck,
-after your first answer. Later answers are added to it. **Send now** (or **Skip, just send it**)
-shows **Sent. Your code is …** with the code, and **Open My help**.
+after your first answer. Later answers are added to it. Before sending, Help shows
+**Here's what I'll send** in plain words for you to check (**Send it** or **Change something**).
+**Send now** (or **Skip, just send it**) shows **Thank you. That's really helpful.**,
+**Sent. Your code is …** with the code, and **Open My help**.
 
-What is sent stays inside your church's Halley: your answers and words, what your device noticed in
-the last minutes (screens, which buttons were tapped, which requests failed, not what you typed into
-pages), and the result of the quick check. Halley adds its own server notes for the same moment.
+Your case keeps your answers and words, what your device noticed in the last minutes (screens,
+which buttons were tapped, which requests failed, not what you typed into pages), and the result of
+the quick check. Halley adds its own server notes for the same moment. All of that stays in your
+church's Halley. The developer gets a careful, nameless version on GitHub: no names, email
+addresses or words. The help topic "After you send" explains what is sent, the steps up to
+**Fixed, try again**, and the Help board.
 
 If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
 it's back.* and keeps it on your device until it can.
@@ -175,12 +181,14 @@ Help may ask once: *You were working on "…". Pick up where you left off?* with
 
 **My help** in the account menu lists everything you asked Help about, newest first, each with its
 code and where it is: **Received**, **Understood**, **Sent to the developer**, **Being worked on**,
-**Fixed**, **You've been told**. A new case shows **Received**. Open one to see what was sent and
-its conversation; **Send message** adds to it.
+**Fixed**, **Fixed, try again**, **You've been told**. A new case shows **Received**; a case with
+news shows **Something new**. Open one to see what was sent, where it is and its conversation;
+**Send message** adds to it.
 
 ## For editors and admins: Help cases
 
-Editors and admins have **Help cases** in the account menu: everyone's cases, **Where people get
+Editors and admins have **Help cases** in the account menu. It opens the **Help board** (see the
+help topic "After you send"), then everyone's cases, **Where people get
 stuck** (the quiet counts, including steps people took a long time to find while Help showed them
 how), and **File help for someone**, for a person who phoned or emailed in (with
 **The email it came in with (optional)** to attach their email). It gets its own code.
@@ -191,10 +199,10 @@ what Help already tried, and, when it asked, what the person thinks happened bes
 evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
 line at a time, ticking off as their device shows them doing it.
 
-Admins also find **Halley Help** on the **Admin** screen, with **Open help cases** and the settings:
-Help's own small daily AI allowance (separate from the editing allowance), the name messages use
-for the developer, and the people **Ask … now** hands problems to (**Add a person**, with how to
-reach them). **Save Help settings** keeps them. On a case, admins can
+Admins also find **Halley Help** on the **Admin** screen, with **Open the Help board** and the
+settings: Help's own small daily AI allowance (separate from the editing allowance), the name
+messages use for the developer, where help issues go on GitHub, and the people **Ask … now** hands
+problems to (**Add a person**, with how to reach them). **Save Help settings** keeps them. On a case, admins can
 **Listen closer to … for a day** (for that person or that draft: Halley keeps more detailed notes,
 without them doing anything), and see Halley's notes arrive while someone tries it while Help
 watches.
@@ -204,8 +212,9 @@ watches.
 **Where is the Help button?** On the left edge of every screen, a green tab that says Help. On the
 sign-in screen too.
 
-**Is what I send public?** No. It stays on your church's own Halley. You, and the editors and
-admins there, can read it.
+**Is what I send public?** No. It stays on your church's own Halley; you, and the editors and
+admins there, can read it. The developer gets a nameless version on GitHub, without your name,
+email address or words.
 
 **Did I break something?** Almost never. When Help can tell, it says so: "You didn't break
 anything."
@@ -222,7 +231,8 @@ may still be working; try **Check again** in a moment.
 button to press, and can put a request in the assistant box for you to send.
 
 **I stopped half way. Can I carry on later?** Yes. Tap **Not now** on the goal card; the goal waits
-as a badge next to Help, on any device where you sign in.
+as a badge next to Help, on any device where you sign in. Pressing **Help** then offers
+**Carry on with: …** or **Something new**.
 
 **Can I talk to a person?** Yes, **Ask … now** is on every card.
 

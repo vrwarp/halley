@@ -65,6 +65,7 @@ import {
   fingerprintOf,
   hypothesis,
   insideTextsOf,
+  lowerFirst,
   issueLabels,
   issueTitle,
   personSentence,
@@ -1240,7 +1241,7 @@ export class HelpIssues {
     const who = f.person?.name ?? row.on_behalf_of ?? 'Someone (not signed in)';
     const first = who.split(/\s+/)[0] ?? who;
     const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
-    const what = goalWords ? `couldn't ${goalWords.replace(/\.$/, '')}` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').toLowerCase()}`;
+    const what = goalWords ? `couldn't ${lowerFirst(goalWords.replace(/\.$/, ''))}` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').toLowerCase()}`;
     const tried = f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${r.repair.replace(/_/g, ' ')} (${r.outcome === 'fixed' ? 'worked' : r.outcome.replace(/_/g, ' ')})`);
     const issue = this.getIssue(row.issue_id);
     const developer = this.help.developerName();
