@@ -1,8 +1,15 @@
+# Builds only; pushes nothing and uses no secrets. Docker Hub credentials live only in the `edge`
+# environment (ci.yml: sha tags and `edge`, from main) and the `release` environment (release.yml:
+# version tags and `latest`, from v* tags). Repository-level Docker Hub secrets must be deleted.
+# See docs/releasing.md.
 name: Docker Hub Build (PR)
 
 on:
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   docker-build-only:

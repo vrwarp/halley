@@ -1,9 +1,20 @@
+# Docker Hub credentials (DOCKERHUB_USERNAME, DOCKERHUB_TOKEN) live only in GitHub Actions
+# environments, never at repository level:
+#   - `edge`    (deployment branches: main only) - used by docker-push and docker-promote-edge
+#               below, which push the immutable sha tags and move `edge`;
+#   - `release` (deployment tags: v* only, required reviewer: the owner) - used by release.yml,
+#               the only workflow that moves `latest`.
+# Repository-level Docker Hub secrets must be deleted (any workflow on any branch could read them).
+# See docs/releasing.md.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   verify:
@@ -270,19 +281,21 @@ jobs:
       - name: Check the produced report with Halley's setup-report checker
         run: pnpm --filter @halley/control-plane exec tsx src/email/setup-report-cli.ts "$RUNNER_TEMP/setup-reports/fresh-tenant.json"
 
-  # Release: only runs for pushes to main, and only after verify + docker-smoke succeeded for
-  # this exact SHA (replaces the former independent dockerhub-push.yml, which raced CI).
+  # Edge builds: only for pushes to main, and only after verify + docker-smoke succeeded for this
+  # exact SHA. They push the immutable sha tag and then move `edge`; they never touch `latest`,
+  # which only release.yml moves (from a `v*` tag).
   docker-push:
     name: Push to Docker Hub (${{ matrix.image.name }}, sha tag)
     needs: [verify, docker-smoke]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    environment: edge
     concurrency:
       group: dockerhub-push-${{ matrix.image.name }}
       cancel-in-progress: false
     strategy:
-      # Either every image gets its sha tag or the run fails (and `latest` is not moved).
+      # Either every image gets its sha tag or the run fails (and `edge` is not moved).
       # docker-compose.prod.yml uses one tag for all of them.
       fail-fast: true
       matrix:
@@ -303,6 +316,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Version of this build
+        id: version
+        run: echo "version=edge-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
@@ -317,9 +334,11 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image.name }}
-          # Only the immutable sha tag here; `latest` is moved for both images together below.
+          # Only the immutable sha tag here; `edge` is moved for all images together below.
           tags: |
             type=sha,prefix=
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
 
       - name: Build and push image to Docker Hub
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -329,18 +348,21 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: HALLEY_BUILD_SHA=${{ github.sha }}
+          build-args: |
+            HALLEY_BUILD_SHA=${{ github.sha }}
+            HALLEY_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.image.name }}
           cache-to: ${{ matrix.image.cache_to }}
 
-  docker-promote-latest:
-    name: Move Docker Hub `latest` to this SHA (all images)
+  docker-promote-edge:
+    name: Move Docker Hub `edge` to this SHA (all images)
     needs: [docker-push]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    environment: edge
     concurrency:
-      group: dockerhub-promote-latest
+      group: dockerhub-promote-edge
       cancel-in-progress: false
 
     steps:
@@ -353,17 +375,17 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Retag sha -> latest (no rebuild)
+      - name: Retag sha -> edge (no rebuild)
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           set -euo pipefail
           # metadata-action `type=sha,prefix=` emits the 7-char short SHA.
           short_sha="${GITHUB_SHA::7}"
-          # Never move `latest` backwards: an older run that finishes after a newer one must not promote.
+          # Never move `edge` backwards: an older run that finishes after a newer one must not promote.
           head_sha="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
           if [ "${head_sha}" != "${GITHUB_SHA}" ]; then
-            echo "main has moved on to ${head_sha}; leaving latest for the newer run to promote."
+            echo "main has moved on to ${head_sha}; leaving edge for the newer run to promote."
             exit 0
           fi
           for image in halley-control-plane halley-workspace halley-developer; do
@@ -371,6 +393,6 @@ jobs:
           done
           for image in halley-control-plane halley-workspace halley-developer; do
             docker buildx imagetools create \
-              --tag "${DOCKERHUB_USERNAME}/${image}:latest" \
+              --tag "${DOCKERHUB_USERNAME}/${image}:edge" \
               "${DOCKERHUB_USERNAME}/${image}:${short_sha}"
           done

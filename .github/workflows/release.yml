@@ -1,0 +1,177 @@
+# Release: runs only for a pushed `v*` tag (protected by the `v*` tag ruleset).
+#
+# Docker Hub credentials (DOCKERHUB_USERNAME, DOCKERHUB_TOKEN) live only in GitHub Actions
+# environments, never at repository level:
+#   - `release` (deployment tags: v* only, required reviewer: the owner) - used by the jobs below,
+#               the only place that pushes version tags and moves `latest`;
+#   - `edge`    (deployment branches: main only) - used by ci.yml for sha tags and `edge`.
+# Repository-level Docker Hub secrets must be deleted (any workflow on any branch could read them).
+# How to cut a release: docs/releasing.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: Build and push ${{ matrix.image.name }} (version tag)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release
+    strategy:
+      # Every image gets the version tag, or `latest` is not moved and no release is created.
+      fail-fast: true
+      matrix:
+        image:
+          - name: halley-control-plane
+            dockerfile: docker/control-plane.Dockerfile
+          - name: halley-workspace
+            dockerfile: docker/workspace.Dockerfile
+          # Self-improvement's developer image, until the compose change of phase 0 removes it.
+          - name: halley-developer
+            dockerfile: docker/developer.Dockerfile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag (vX.Y.Z, on main)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "Tag ${TAG} is not vX.Y.Z (or vX.Y.Z-pre); not releasing." >&2
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "Tag ${TAG} points at ${GITHUB_SHA}, which is not on main; not releasing." >&2
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image.name }}
+          # Only the version tag here; `latest` is moved for all images together below.
+          tags: |
+            type=raw,value=${{ github.ref_name }}
+          # metadata-action also sets source, revision, created, title, url and licenses.
+          labels: |
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.halley.official=true
+
+      - name: Build and push image to Docker Hub
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ${{ matrix.image.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            HALLEY_BUILD_SHA=${{ github.sha }}
+            HALLEY_VERSION=${{ github.ref_name }}
+          cache-from: type=gha,scope=${{ matrix.image.name }}
+
+  promote-latest:
+    name: Move Docker Hub `latest` to this release (all images)
+    needs: [images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    concurrency:
+      group: dockerhub-promote-latest
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository (for the list of tags)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Retag version -> latest (no rebuild)
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Pre-releases (vX.Y.Z-rc.1) never become `latest`, and `latest` never moves backwards:
+          # a patch for an older line, or a re-run of an old tag, leaves it where it is.
+          if [[ "${TAG}" == *-* ]]; then
+            echo "${TAG} is a pre-release; leaving latest where it is."
+            exit 0
+          fi
+          git fetch --force --tags origin
+          highest="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          if [ "${highest}" != "${TAG}" ]; then
+            echo "The newest release is ${highest}, not ${TAG}; leaving latest where it is."
+            exit 0
+          fi
+          for image in halley-control-plane halley-workspace halley-developer; do
+            docker buildx imagetools inspect "${DOCKERHUB_USERNAME}/${image}:${TAG}" >/dev/null
+          done
+          for image in halley-control-plane halley-workspace halley-developer; do
+            docker buildx imagetools create \
+              --tag "${DOCKERHUB_USERNAME}/${image}:latest" \
+              "${DOCKERHUB_USERNAME}/${image}:${TAG}"
+          done
+
+  github-release:
+    name: Create the GitHub release
+    needs: [promote-latest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Create the release (notes from the tag message)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Fetch the annotated tag object itself (a shallow checkout may not carry its message).
+          git fetch --force --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          notes="${RUNNER_TEMP}/release-notes.md"
+          git tag --list --format='%(contents)' "${TAG}" > "${notes}"
+          if ! grep -q '[^[:space:]]' "${notes}"; then
+            echo "Release ${TAG}. Images: \`halley-control-plane\`, \`halley-workspace\`, \`halley-developer\` tagged \`${TAG}\` on Docker Hub." > "${notes}"
+          fi
+          prerelease=()
+          if [[ "${TAG}" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "${TAG}" --verify-tag --title "${TAG}" --notes-file "${notes}" "${prerelease[@]}"
