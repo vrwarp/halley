@@ -58,6 +58,9 @@ const samples: HelpEvent[] = [
   },
   { ...at, kind: 'recorder', state: 'memory_only', reason: 'indexeddb_unavailable' },
   { ...at, kind: 'repeat', key: 'request:/api/sessions/:x/draft:503', count: 14, firstT: 1, lastT: 99 },
+  // Replay medium layers (slice 6): B rebuilt from state, A a masked recording
+  { ...at, kind: 'state', screen: 'editor', route: '/?session=:x', draft: { status: 'running', preview: 'ready', changes: 2 }, help: { card: 'short' }, controls: [{ label: 'editor.publish', disabled: true }], inside: { title: 'Easter', turns: [{ who: 'person', text: 'Add the photos' }] } },
+  { ...at, kind: 'dom', cause: 'tap', vw: 390, vh: 844, scrollY: 0, nodes: [{ p: -1, tag: 'body', x: 0, y: 0, w: 390, h: 844 }, { p: 0, tag: 'p', x: 4, y: 4, w: 100, h: 20, text: 12, ti: 0 }], inside: { texts: ['Hello Easter'] } },
 ];
 
 describe('help events', () => {

@@ -71,6 +71,15 @@ export const InsideTextSchema = z
     /** The real path or address (a page of the site, a query string). */
     path: z.string().max(500).optional(),
     detail: z.string().max(2000).optional(),
+    /** A draft's or page's title (a replay's rebuilt screen). */
+    title: z.string().max(300).optional(),
+    /** The latest chat turns with the assistant, as the person saw them (replay B). */
+    turns: z
+      .array(z.object({ who: z.enum(['person', 'assistant']), text: z.string().max(1000) }).strict())
+      .max(12)
+      .optional(),
+    /** The words on the page, in the order a masked recording points at them (replay A). */
+    texts: z.array(z.string().max(300)).max(800).optional(),
   })
   .strict();
 export type InsideText = z.infer<typeof InsideTextSchema>;
@@ -245,6 +254,9 @@ export const RECORDER_REASONS = [
   /** High-detail capture (try it while I watch, or an admin listening closer) started or ended. */
   'high_detail_on',
   'high_detail_off',
+  /** Under pressure the replay's medium layers stop first: the masked recording (A), then the rebuilt screens (B). */
+  'medium_shed_a',
+  'medium_shed_b',
 ] as const;
 
 /** The recorder reporting on itself. */
@@ -270,6 +282,111 @@ const RepeatEvent = z.object({
   lastT: z.number().int().min(0),
 });
 
+// ---------------------------------------------------------------------------------------------
+// Replay, medium fidelity (owner decision 5): B rebuilt from state first, then A masked recording.
+// Both are ordinary events of this one schema, so the step strip, the storyboard and both medium
+// layers are read from the same log. They are the first thing shed under pressure.
+// ---------------------------------------------------------------------------------------------
+
+/** Event kinds that make up the medium layers of a replay (kept apart on the server as `replay*` files). */
+export const HELP_MEDIUM_EVENT_KINDS = ['state', 'dom'] as const;
+
+const screenName = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
+const px = z.number().int().min(-100_000).max(100_000);
+
+/**
+ * Replay B: Halley's own state at one moment, enough to rebuild the screen with Halley's own parts:
+ * which screen and panel, the draft's state, the Help card shown, which of Halley's controls were
+ * there and whether they were greyed out, notices, scroll. Words (the draft's title, the chat turns,
+ * the Help card's line) are inside-only.
+ */
+const StateEvent = z.object({
+  ...base,
+  kind: z.literal('state'),
+  screen: screenName,
+  route: RouteTemplateSchema,
+  /** The dialog or panel open, by Halley's own fixed label (`publish-modal`, `help-sheet`). */
+  panel: FixedLabelSchema.optional(),
+  draft: z
+    .object({
+      /** The draft's session status (`running`, `starting`, `error`). */
+      status: HelpCodeSchema.optional(),
+      preview: z.enum(['ready', 'starting', 'stopped', 'unknown']).optional(),
+      changes: count.optional(),
+      /** The publish progress state (`idle`, `building`, `failed_checks`). */
+      publish: HelpCodeSchema.optional(),
+      /** The assistant is working. */
+      busy: z.boolean().optional(),
+      /** `edit` or `browse`. */
+      mode: HelpCodeSchema.optional(),
+    })
+    .strict()
+    .optional(),
+  /** The Help card shown, by its id (`short`, `server_unreachable.found`, `ai.2`). */
+  help: z
+    .object({ card: FixedLabelSchema, rhythm: HelpCodeSchema.optional() })
+    .strict()
+    .optional(),
+  /** Halley's own controls on screen, by fixed label, and whether each was greyed out. */
+  controls: z
+    .array(z.object({ label: FixedLabelSchema, disabled: z.boolean().optional() }).strict())
+    .max(40)
+    .optional(),
+  /** Notices and alerts on screen, by fixed label. */
+  notices: z.array(FixedLabelSchema).max(8).optional(),
+  /** How many chat turns there were (their words are inside-only). */
+  turns: count.optional(),
+  scrollPct: z.number().int().min(0).max(100).optional(),
+  vw: z.number().int().min(0).max(100_000).optional(),
+  vh: z.number().int().min(0).max(100_000).optional(),
+});
+
+/**
+ * One element of a masked recording (replay A): its box and kind only. Text is a length (`text`),
+ * pointing at `inside.texts[ti]` for the people allowed to see words inside the church; inputs are
+ * never recorded with their value; images are grey; frames (the site preview) are a labelled box.
+ */
+export const HelpDomNodeSchema = z
+  .object({
+    /** The parent's index in `nodes` (-1 for the top). */
+    p: z.number().int().min(-1).max(2000),
+    tag: z.string().regex(/^[a-z][a-z0-9-]{0,15}$/),
+    x: px,
+    y: px,
+    w: px,
+    h: px,
+    label: FixedLabelSchema.optional(),
+    role: ElementRoleSchema.optional(),
+    /** Length of the element's own text (masked as same-length blocks). */
+    text: z.number().int().min(0).max(100_000).optional(),
+    /** Where its words are in `inside.texts` (inside only). */
+    ti: z.number().int().min(0).max(2000).optional(),
+    input: z.boolean().optional(),
+    img: z.boolean().optional(),
+    /** An embedded frame: the site preview can't be recorded and shows as a labelled box. */
+    frame: z.enum(['preview', 'other']).optional(),
+    disabled: z.boolean().optional(),
+    /** Background colour of Halley's own interface (`#2f5d4a`). */
+    bg: z.string().regex(/^#[0-9a-f]{6}$/).optional(),
+  })
+  .strict();
+export type HelpDomNode = z.infer<typeof HelpDomNodeSchema>;
+
+export const DOM_FRAME_CAUSES = ['screen', 'tap', 'failure', 'help', 'change'] as const;
+
+/** Replay A: one masked frame of the Halley page itself (not the preview inside it). */
+const DomEvent = z.object({
+  ...base,
+  kind: z.literal('dom'),
+  cause: z.enum(DOM_FRAME_CAUSES),
+  vw: z.number().int().min(0).max(100_000),
+  vh: z.number().int().min(0).max(100_000),
+  scrollY: px,
+  nodes: z.array(HelpDomNodeSchema).max(800),
+  /** More elements were on screen than a frame keeps. */
+  truncated: z.boolean().optional(),
+});
+
 const EVENT_SCHEMAS = [
   ScreenEvent,
   IntentEvent,
@@ -286,6 +403,8 @@ const EVENT_SCHEMAS = [
   DeviceEvent,
   RecorderEvent,
   RepeatEvent,
+  StateEvent,
+  DomEvent,
 ] as const;
 
 type WithInside<T extends z.AnyZodObject> = z.ZodObject<
@@ -325,6 +444,8 @@ export type HelpNetworkEvent = z.infer<typeof NetworkEvent> & Inside;
 export type HelpDeviceEvent = z.infer<typeof DeviceEvent> & Inside;
 export type HelpRecorderEvent = z.infer<typeof RecorderEvent> & Inside;
 export type HelpRepeatEvent = z.infer<typeof RepeatEvent> & Inside;
+export type HelpStateEvent = z.infer<typeof StateEvent> & Inside;
+export type HelpDomEvent = z.infer<typeof DomEvent> & Inside;
 
 export type HelpEvent =
   | HelpScreenEvent
@@ -341,7 +462,9 @@ export type HelpEvent =
   | HelpNetworkEvent
   | HelpDeviceEvent
   | HelpRecorderEvent
-  | HelpRepeatEvent;
+  | HelpRepeatEvent
+  | HelpStateEvent
+  | HelpDomEvent;
 
 export type HelpEventKind = HelpEvent['kind'];
 export const HELP_EVENT_KINDS = EVENT_SCHEMAS.map((s) => s.shape.kind.value) as HelpEventKind[];
@@ -354,6 +477,11 @@ export type HelpEventInput = HelpEvent extends infer E
   : never;
 
 export type ExportableHelpEvent = HelpEvent extends infer E ? (E extends HelpEvent ? Omit<E, 'inside'> : never) : never;
+
+/** True for the medium layers of a replay (`state`, `dom`): kept apart, shed first. */
+export function isMediumEvent(ev: { kind: string }): boolean {
+  return ev.kind === 'state' || ev.kind === 'dom';
+}
 
 /** Parses an event (returns null when it does not match the schema). */
 export function parseHelpEvent(raw: unknown): HelpEvent | null {
@@ -396,7 +524,8 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws ' +
     'agent ask-person goal known listen live repairs steps watch ' +
     'answer approve asks board card check developer fixed-message forward health-board issues new-case outbox people person receipt reply retention same-as send send-to-developer sorted still sync tracker ' +
-    'ping practice outages office-card printed help-lite config.json offline.html'
+    'ping practice outages office-card printed help-lite config.json offline.html ' +
+    'replay repro'
   ).split(' '),
 );
 

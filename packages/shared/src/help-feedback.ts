@@ -331,6 +331,21 @@ export const HelpOutboxItemSchema = z.object({
 });
 export type HelpOutboxItem = z.infer<typeof HelpOutboxItemSchema>;
 
+export const HelpReplayCheckSchema = z.object({
+  state: z.enum(['passes', 'fails']),
+  at: z.string(),
+  /** The commit the reproduction ran on, when it said. */
+  commit: z.string().nullable(),
+  by: z.string(),
+});
+export type HelpReplayCheck = z.infer<typeof HelpReplayCheckSchema>;
+
+/** The words shown for a replay check, before the "fixed" message is approved. */
+export function replayCheckLine(check: HelpReplayCheck | null, code: string): string {
+  if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\`.`;
+  return check.state === 'passes' ? `Replay now passes ✓${check.commit ? ` (on ${check.commit.slice(0, 12)})` : ''}` : `Replay still fails${check.commit ? ` (on ${check.commit.slice(0, 12)})` : ''}`;
+}
+
 export const HelpIssueSchema = z.object({
   id: z.string(),
   /** GitHub issue number: shown to the developer only (decision 16). */
@@ -358,6 +373,11 @@ export const HelpIssueSchema = z.object({
   fixedMessage: HelpFixedMessageSchema.nullable(),
   useful: z.enum(['up', 'down']).nullable(),
   cases: z.array(z.object({ id: z.string(), code: HelpCaseCodeSchema })),
+  /**
+   * The reproduction rerun after the fix (`pnpm repro --case <code> --report` comments `/replay passes`
+   * on the issue): "Replay now passes ✓" shows before the developer approves the "fixed" message.
+   */
+  replayCheck: HelpReplayCheckSchema.nullable().default(null),
 });
 export type HelpIssue = z.infer<typeof HelpIssueSchema>;
 
@@ -371,6 +391,8 @@ export const HelpRetentionSchema = z.object({
   caseDays: z.number().int().min(7).max(3650).default(90),
   caseDaysAfterClose: z.number().int().min(1).max(3650).default(30),
   replayDays: z.number().int().min(1).max(3650).default(90),
+  /** The most one case's replay may keep on the server (the masked recording is trimmed first). */
+  replayCaseMb: z.number().int().min(1).max(200).default(4),
   helpCapMb: z.number().int().min(100).max(100_000).default(2048),
 });
 export type HelpRetention = z.infer<typeof HelpRetentionSchema>;
@@ -382,6 +404,8 @@ export const HelpHealthBoardSchema = z.object({
   /** Where help issues go (`vrwarp/halley`) and whether Halley can reach it. */
   repo: z.string(),
   usage: z.object({ bytes: z.number(), capBytes: z.number(), cases: z.number().int(), logsBytes: z.number(), replaysBytes: z.number() }),
+  /** Whether new replays are kept in full now, or their medium layers shed (decision 10's cap, load). */
+  replayShedding: z.enum(['none', 'a', 'ab']).default('none'),
   retention: HelpRetentionSchema,
   /** Examples of good and bad briefs the developer marked (👍/👎). */
   briefExamples: z.object({ up: z.number().int(), down: z.number().int() }),
