@@ -201,6 +201,16 @@ describe('replay: kept apart, watched by the right people', () => {
     expect(core.kept).toEqual({ a: 1, b: 1 });
   });
 
+  it('a signed-out case takes replays by its code, a few at a time', async () => {
+    const t = await setup();
+    const code = newCode();
+    expect((await t.call(null, 'POST', '/cases', { code, moment: 'most_broken', source: 'error_card', situation: 'server_unreachable', evidence: {}, answers: [] })).status).toBe(201);
+    let last = 0;
+    for (let i = 0; i < 31; i++) last = (await t.call(null, 'POST', `/cases/${code}/replay`, { events: [stateEv(Date.now() + i)] })).status;
+    expect(last).toBe(429);
+    expect(replayKept(t.cp.help.store.getCaseByCode(code)!).b.count).toBeGreaterThan(0);
+  });
+
   it('shows the person, Joy and admins the replay with words, on one clock with the server’s lines; nobody else', async () => {
     const t = await setup();
     const now = Date.now();

@@ -933,7 +933,7 @@ gets the masked step strip and an admin-only link; unmasked viewing by the perso
   with why ("Removed after 90 days (Help's retention setting).", "Removed to stay within Help's
   storage limit.").
 - **Watching** (`routes/help-replay.ts`): `POST /cases/:code/replay` (the people who may enrich: the
-  person, a signed-out case by its code, editors, admins); `GET /cases/:id/replay[?masked=1]` for
+  person, a signed-out case by its code (30 uploads per 10 minutes signed out), editors, admins); `GET /cases/:id/replay[?masked=1]` for
   the person themself, Joy (editors) and admins, with words (masked on request); anyone else 404.
   `help.replays.build(caseFile, {masked})` adds the server's evidence lines (their `msg` inside),
   the waiting tray's offset, the layers' states, "the log was partial", `deviceStorageLine`, and the
@@ -951,7 +951,7 @@ gets the masked step strip and an admin-only link; unmasked viewing by the perso
   `**Replay now passes ✓**` comment, a note on each case). The drafted "fixed" message comment carries
   `replayCheckLine`. Approval is not blocked by it (see open points).
 - `GET /cases/:id/repro` (admins): the gated bundle and the command.
-- Tests: `control-plane/test/help-replay.test.ts` (14: split at intake, upload and dedupe, who may
+- Tests: `control-plane/test/help-replay.test.ts` (15: split at intake, upload and dedupe, signed-out uploads limited, who may
   watch, one clock and the join, masked, the issue's strip/link/label and nothing seeded, the label
   arriving later, the replay check, full disk, cap and load, per-case trim, retention by age and cap,
   the repro script from the gated bundle, tampered bundles, the CLI, verdicts).

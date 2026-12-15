@@ -29,6 +29,16 @@ export function registerReplay(app: App, ctx: ControlPlaneContext, help: HelpSer
     return (code ? help.store.getCaseByCode(code) : null) ?? help.store.getCase(key);
   };
 
+  // Signed-out cases (the code is the key) may add replays too, a few at a time
+  const anonymous: number[] = [];
+  const allowAnonymous = (): boolean => {
+    const now = ctx.clock.now();
+    while (anonymous.length > 0 && anonymous[0]! < now - 10 * 60_000) anonymous.shift();
+    if (anonymous.length >= 30) return false;
+    anonymous.push(now);
+    return true;
+  };
+
   /** Unmasked viewing: the person themself, Joy (editors) and admins (owner decision 5). */
   const mayWatch = (row: HelpCaseRecord, user: UserDto | null): boolean => Boolean(user && (help.isMine(row, user) || isHelpEditorOrAdmin(user)));
 
@@ -38,6 +48,7 @@ export function registerReplay(app: App, ctx: ControlPlaneContext, help: HelpSer
     const row = code ? help.store.getCaseByCode(code) : null;
     // Like enrich: the person's own case, a signed-out case by its code, or editors and admins
     if (!row || (row.person_email && !help.isMine(row, user) && !(user && isHelpEditorOrAdmin(user)))) return notFound(c);
+    if (!user && !allowAnonymous()) return c.json({ error: 'Halley is taking a lot of help requests right now. Please try again in a few minutes.' }, 429);
     const parsed = HelpReplayUploadRequestSchema.safeParse(await readJsonObject(c));
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
