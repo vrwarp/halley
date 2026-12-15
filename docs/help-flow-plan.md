@@ -276,6 +276,45 @@ The developer is the owner. On a report, admins have:
 - **The AI is down or out of allowance**: the help flow does not need it; **Ask the assistant** is
   hidden.
 
+## Instrumentation and replay: what is built, and what is explored
+
+The owner's request was logs, telemetry and a replay. This section keeps every idea in view, built
+or not, each with its privacy rule (nothing personal leaves the church; allowlists, never filters).
+
+**Built in slices A to C:**
+- browser steps (route templates, marked presses, codes, failed requests with request ids, Halley
+  stack frames, timings, device and browser), sent with failure records and every **Tell**, with an
+  outbox;
+- server failure records (control plane, supervisor and runner lines, allowlisted, 90 days);
+- the steps timeline: the low-fidelity replay, on the report and in `steps.txt`;
+- **Check Halley**'s last-worked times and recent failures; **Copy for the developer** and
+  **Download the details**.
+
+**Slice F: exploration, after B.** Each item starts as a short spike with a written result
+(what it shows, what it costs, what it could leak), and is built only if the spike shows it helps:
+
+1. **Telemetry fields dropped from the earlier plan**: live-connection drops and reconnects, how
+   long the draft's workspace and preview took to start, the Service Worker's version. Cheap; likely
+   built.
+2. **One trace id from end to end**: an id for a whole action (a publish, an upload, opening a draft)
+   carried from the browser through the control plane, the supervisor and the runner, so one
+   failure shows every hop.
+3. **The assistant's turn trace**: per turn, which tools were called, how long the model took,
+   retries, quota and key errors, as codes and timings (never the prompt or the reply text), so AI
+   trouble stops being a black box.
+4. **A per-draft server timeline**: workspace started, stopped, crashed; publish runs and their
+   stages; syncs with the live site. The server's counterpart to the browser steps, shown beside
+   them in the timeline.
+5. **Masked visual replay**: record the page's structure and the pointer, with every piece of text,
+   every input and every image replaced by blocks before it leaves the browser, so the developer sees
+   layout and clicks without content. Spike question: can masking be made default-deny and tested
+   (the leak test must pass against recorded replays)?
+6. **Medium-fidelity replay**: re-render Halley's own screens with made-up content, driven by the
+   steps (cut from slices A to E as costly; kept here because the owner asked for it). Compare with
+   item 5; build at most one of the two.
+7. **Trends**: how often each code happens and how slow key actions are over weeks, from failure
+   records and timings, on **Check Halley**.
+
 ## Settings (Admin → Help)
 
 Help reports on or off (on by default; shows when `.env` overrides it); who receives (everyone
@@ -298,6 +337,7 @@ Something useful exists after each one; **A and B are the help flow**, and C to 
 - **D**: the full **Get help** screen (**How do I…?**, the help viewer, **Ask Marcus and Grace**), the
   check, **This happened to me too**.
 - **E**: **Admin → Check Halley**, the server-not-answering page.
+- **F**: instrumentation and replay exploration (see that section); spikes may start after B.
 
 Each ships with its help documents and browser tests that inject a real failure and assert the
 exact sentence and buttons.
