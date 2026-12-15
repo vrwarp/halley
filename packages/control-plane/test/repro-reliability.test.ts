@@ -972,7 +972,9 @@ describe('control-plane reliability regressions', () => {
         getSupervisorReadiness: async () => (supOk ? { ok: true } : { ok: false, error: 'supervisor down' }),
       }),
     );
-    expect((await cp.app.request('/api/health')).status).toBe(200);
+    const health = await cp.app.request('/api/health');
+    expect(health.status).toBe(200);
+    expect(await health.json()).toMatchObject({ ok: true, version: expect.any(String) });
     const ready = await cp.app.request('/api/health/ready');
     expect(ready.status).toBe(200);
     expect(await ready.json()).toMatchObject({ ok: true, db: 'ok', schemaVersion: expect.any(Number) });

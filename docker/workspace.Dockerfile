@@ -92,6 +92,10 @@ ENV WORKSPACES_DIR=/workspaces
 ENV SUPERVISOR_PORT=4000
 ARG HALLEY_BUILD_SHA=""
 ENV HALLEY_BUILD_SHA=${HALLEY_BUILD_SHA}
+# The version people see (docs/releasing.md): vX.Y.Z for a release, edge-<short sha> for a main
+# build (both set by CI), dev for a local build.
+ARG HALLEY_VERSION=dev
+ENV HALLEY_VERSION=${HALLEY_VERSION}
 EXPOSE 4000
 
 # The supervisor's /health requires the host Bearer token once the control plane has handshaken,

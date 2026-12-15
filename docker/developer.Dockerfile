@@ -129,6 +129,10 @@ ENV DATA_DIR=/data/developer
 ENV HALLEY_BUILDS_DIR=/builds
 ARG HALLEY_BUILD_SHA=""
 ENV HALLEY_BUILD_SHA=${HALLEY_BUILD_SHA}
+# The version people see (docs/releasing.md): vX.Y.Z for a release, edge-<short sha> for a main
+# build (both set by CI), dev for a local build.
+ARG HALLEY_VERSION=dev
+ENV HALLEY_VERSION=${HALLEY_VERSION}
 EXPOSE 4100
 
 # /health is unauthenticated and carries nothing sensitive. Uses Node's built-in fetch.

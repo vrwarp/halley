@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ignore } from '../log.js';
 import { renderHalleyServiceWorker } from '../proxy/preview-proxy.js';
+import { halleyVersion } from '../version.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 
 /** Registers the health/readiness routes and the preview Service Worker script. */
@@ -33,7 +34,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const dbOk = db.ping();
     const buildSha = (process.env.HALLEY_BUILD_SHA || '').trim() || null;
     return c.json(
-      { ok: dbOk, db: dbOk ? 'ok' : 'unavailable', repo: config.repo, baseBranch: config.baseBranch, buildSha },
+      { ok: dbOk, db: dbOk ? 'ok' : 'unavailable', repo: config.repo, baseBranch: config.baseBranch, version: halleyVersion(), buildSha },
       dbOk ? 200 : 503,
     );
   });
@@ -121,6 +122,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       details: {
         workspaceHostUrl: config.workspaceHostUrl || '(local)',
         dataDir: config.dataDir,
+        version: halleyVersion(),
         buildSha: (process.env.HALLEY_BUILD_SHA || '').trim() || null,
       },
     });

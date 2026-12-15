@@ -28,6 +28,7 @@ import { ignore, logger, orDefault } from '../log.js';
 import { correlationHeaders } from '../request-context.js';
 import { isPublishInFlight } from '../session-state.js';
 import { ControlPlaneMirror, type EnsureMirrorOptions } from './control-plane-mirror.js';
+import { halleyVersion } from '../version.js';
 import {
   CrashLoopTracker,
   WorkspaceCrashLoopError,
@@ -1576,6 +1577,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       mode: this.configuredHostUrl ? 'remote-workspaces' : 'local-supervisor',
       workspaceHostUrl: this.configuredHostUrl || '(auto-spawned local)',
       protocolVersion: WORKSPACE_HOST_PROTOCOL_VERSION,
+      version: halleyVersion(),
       buildSha: cpBuildSha,
       dataDir: this.config.dataDir,
       maxActiveWorkspaces: this.config.maxActiveWorkspaces,
