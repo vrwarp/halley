@@ -49,6 +49,8 @@ import {
   type HelpSettingsInput,
 } from '@halley/shared';
 import type { z } from 'zod';
+import { parseModelRef, type ModelRef } from '@halley/shared';
+import { helpModelLabel, resolveHelpModel } from './model.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { resolveLogDir } from '../config.js';
 import { isContributorUser } from '../db.js';
@@ -323,12 +325,23 @@ export class HelpService {
       helpDailyCapUsd: Number.isFinite(cap) && this.store.getSetting('daily_cap_usd') !== null ? cap : DEFAULT_HELP_DAILY_CAP_USD,
       developerName: this.store.getSetting('developer_name'),
       contacts: this.contacts(),
+      model: this.store.getSetting('model'),
+      modelInUse: helpModelLabel(this.helpModel()),
     };
+  }
+
+  /** The model Help's agent runs on now, or null (no provider key: the scripted brain only). */
+  helpModel(): ModelRef | null {
+    return resolveHelpModel(this.ctx, this.store.getSetting('model'));
   }
 
   updateSettings(next: HelpSettingsInput): HelpSettings {
     this.store.setSetting('daily_cap_usd', String(next.helpDailyCapUsd));
     this.store.setSetting('developer_name', next.developerName ? next.developerName : null);
+    if (next.model !== undefined) {
+      if (next.model) parseModelRef(next.model, this.ctx.modelConfigStore.getActive().modelProvider);
+      this.store.setSetting('model', next.model ? next.model : null);
+    }
     if (next.contacts !== undefined) {
       const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));
       this.store.setSetting('contacts', contacts.length > 0 ? JSON.stringify(contacts) : null);

@@ -263,10 +263,22 @@ export const HelpSettingsSchema = z.object({
   developerName: z.string().trim().max(40).nullable(),
   /** The people "Ask … now" hands a case to, first one first. None set: cards say "the office". */
   contacts: z.array(HelpContactSchema).max(5).default([]),
+  /**
+   * The model Help's agent runs on (`haiku-latest`, `opencode-go/<id>`), picked in Admin → Models.
+   * Null: follow the install (a small Anthropic model when the assistant runs on Anthropic, the
+   * assistant's own model otherwise).
+   */
+  model: z.string().trim().max(160).nullable().default(null),
+  /** Read only: the model Help runs on now (`anthropic/haiku-latest`), or `none` (scripted brain only). */
+  modelInUse: z.string().default('none'),
 });
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
-/** `PUT /settings`: contacts left out are kept as they are. */
-export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({ contacts: z.array(HelpContactSchema).max(5).optional() });
+/** `PUT /settings`: contacts, model and the retention settings left out are kept as they are. */
+export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
+  contacts: z.array(HelpContactSchema).max(5).optional(),
+  model: z.string().trim().max(160).nullable().optional(),
+  modelInUse: z.string().optional(),
+});
 export type HelpSettingsInput = z.input<typeof PutHelpSettingsRequestSchema>;
 
 // ---------------------------------------------------------------------------------------------

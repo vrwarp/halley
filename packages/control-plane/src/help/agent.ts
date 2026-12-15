@@ -31,9 +31,11 @@ import {
 import { HELP_DOCS } from '@halley/shared/help-docs';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
-import { computeCostUsd } from '../proxy/llm-proxy.js';
+import { HelpModelError, openHelpConversation, type HelpModelConversation, type HelpModelTurn } from './model.js';
 import { noteServiceOutcome } from './outcomes.js';
 import type { HelpService } from './service.js';
+
+export { parseModelAnswer } from './model.js';
 
 /** Read-only lenses: what the agent may look at. */
 export const HELP_AGENT_READ_TOOLS = ['check_lens', 'read_help_doc', 'known_problems', 'past_fixes', 'read_assistant_chat'] as const;
@@ -180,58 +182,8 @@ function systemPrompt(developer: string, contact: string, memory: unknown): stri
   ].join('\n\n');
 }
 
-type ContentBlock = { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> };
-type Usage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
-
-/** Reads a Messages answer, streamed (SSE) or plain JSON. */
-export function parseModelAnswer(body: string, contentType: string): { content: ContentBlock[]; usage: Usage } {
-  if (!contentType.includes('event-stream')) {
-    const j = JSON.parse(body) as { content?: ContentBlock[]; usage?: Usage };
-    return { content: j.content ?? [], usage: j.usage ?? {} };
-  }
-  const blocks: Array<{ type: string; id?: string; name?: string; text: string; json: string }> = [];
-  const usage: Usage = {};
-  for (const chunk of body.split(/\n\n/)) {
-    const dataLine = chunk.split('\n').find((l) => l.startsWith('data:'));
-    if (!dataLine) continue;
-    let ev: Record<string, unknown>;
-    try {
-      ev = JSON.parse(dataLine.slice(5).trim()) as Record<string, unknown>;
-    } catch (err) {
-      ignore(err, 'help agent: an answer line was not readable', {}, 'debug');
-      continue;
-    }
-    const type = ev.type;
-    if (type === 'message_start') Object.assign(usage, ((ev.message as { usage?: Usage })?.usage ?? {}) as Usage);
-    else if (type === 'content_block_start') {
-      const cb = ev.content_block as { type: string; id?: string; name?: string; text?: string };
-      blocks[ev.index as number] = { type: cb.type, id: cb.id, name: cb.name, text: cb.text ?? '', json: '' };
-    } else if (type === 'content_block_delta') {
-      const b = blocks[ev.index as number];
-      const delta = ev.delta as { type: string; text?: string; partial_json?: string };
-      if (b && delta.type === 'text_delta') b.text += delta.text ?? '';
-      if (b && delta.type === 'input_json_delta') b.json += delta.partial_json ?? '';
-    } else if (type === 'message_delta') Object.assign(usage, (ev.usage ?? {}) as Usage);
-  }
-  const content: ContentBlock[] = blocks.filter(Boolean).map((b) => {
-    if (b.type === 'tool_use') {
-      let input: Record<string, unknown> = {};
-      try {
-        input = b.json ? (JSON.parse(b.json) as Record<string, unknown>) : {};
-      } catch (err) {
-        ignore(err, 'help agent: a tool call was not readable', {}, 'debug');
-      }
-      return { type: 'tool_use', id: b.id ?? '', name: b.name ?? '', input };
-    }
-    return { type: 'text', text: b.text };
-  });
-  return { content, usage };
-}
-
 const MAX_ROUNDS = 4;
 const MAX_TOKENS = 700;
-/** Before each call: a cautious guess at what it costs, checked against Help's allowance. */
-const EST_CHARS_PER_TOKEN = 3.6;
 
 /**
  * One agent turn: the next card for the person, or why the device should use the scripted brain.
@@ -239,50 +191,40 @@ const EST_CHARS_PER_TOKEN = 3.6;
  */
 export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user: UserDto): Promise<HelpAgentResponse> {
   const { ctx, help } = d;
-  if (!ctx.config.anthropicApiKey) return { ok: false, reason: 'no_ai' };
+  // Whichever provider the install runs on (or the model an admin picked for Help)
+  const ref = help.helpModel();
+  if (!ref) return { ok: false, reason: 'no_ai' };
   if (!help.canSpendHelpAllowance(0)) return { ok: false, reason: 'allowance_used' };
   const deadline = ctx.clock.now() + (d.timeoutMs ?? 10_000);
-  const modelAlias = (process.env.HALLEY_HELP_MODEL || 'haiku-latest').trim();
-  const model = await ctx.optimizeService.resolveConcreteAnthropicModel(modelAlias);
   const me = help.me(user);
   const system = systemPrompt(help.developerName(), help.contactName() ?? 'the office', me.memory);
   const q: ToolQuery = { user, sessionId: req.context.sessionId, code: req.code, situation: req.context.situation };
-  const messages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [
-    { role: 'user', content: `The person's situation, from Halley's own evidence (JSON):\n${JSON.stringify(req.context)}\n\nAsked from card: ${req.from}. Show the next card.` },
-  ];
+  const user0 = `The person's situation, from Halley's own evidence (JSON):\n${JSON.stringify(req.context)}\n\nAsked from card: ${req.from}. Show the next card.`;
+  let convo: HelpModelConversation;
+  try {
+    convo = await openHelpConversation(ctx, ref, { system, user: user0, tools: HELP_AGENT_TOOLS, maxTokens: MAX_TOKENS, requireTool: true });
+  } catch (err) {
+    ignore(err, 'help agent: the model could not be prepared', { caseCode: req.code });
+    return { ok: false, reason: 'ai_failed' };
+  }
   const used: string[] = [];
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const estimate = ((system.length + JSON.stringify(messages).length) / EST_CHARS_PER_TOKEN) * (2 / 1_000_000) + (MAX_TOKENS * 10) / 1_000_000;
-    if (!help.canSpendHelpAllowance(estimate)) return { ok: false, reason: 'allowance_used' };
+    if (!help.canSpendHelpAllowance(convo.estimateUsd(convo.size(), MAX_TOKENS))) return { ok: false, reason: 'allowance_used' };
     const left = deadline - ctx.clock.now();
     if (left <= 0) return { ok: false, reason: 'ai_timeout' };
-    let res: Response;
+    let answer: HelpModelTurn;
     try {
-      res = await (ctx.deps.fetch ?? fetch)(`${ctx.config.anthropicBaseUrl}/v1/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': ctx.config.anthropicApiKey, 'anthropic-version': '2023-06-01', 'x-halley-purpose': 'help' },
-        body: JSON.stringify({ model, max_tokens: MAX_TOKENS, stream: true, system, messages, tools: HELP_AGENT_TOOLS, tool_choice: { type: 'any' } }),
-        signal: ctx.clock.timeoutSignal(left),
-      });
+      answer = await convo.turn(ctx.clock.timeoutSignal(left));
     } catch (err) {
-      noteServiceOutcome('ai', 0, ctx.clock.now());
-      ignore(err, 'help agent: the AI did not answer', { caseCode: req.code });
-      return { ok: false, reason: err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'ai_timeout' : 'ai_failed' };
+      const status = err instanceof HelpModelError ? err.status : 0;
+      noteServiceOutcome('ai', status, ctx.clock.now());
+      if (status > 0) logger.warn('help agent: the AI answered with a failure', { code: 'HELP_AGENT_AI_FAILED', caseCode: req.code, status, provider: ref.provider });
+      else ignore(err, 'help agent: the AI did not answer', { caseCode: req.code, provider: ref.provider });
+      return { ok: false, reason: err instanceof HelpModelError && err.kind === 'timeout' ? 'ai_timeout' : 'ai_failed' };
     }
-    noteServiceOutcome('ai', res.status, ctx.clock.now());
-    if (!res.ok) {
-      logger.warn('help agent: the AI answered with a failure', { code: 'HELP_AGENT_AI_FAILED', caseCode: req.code, status: res.status });
-      return { ok: false, reason: 'ai_failed' };
-    }
-    let answer: ReturnType<typeof parseModelAnswer>;
-    try {
-      answer = parseModelAnswer(await res.text(), res.headers.get('content-type') ?? '');
-    } catch (err) {
-      ignore(err, 'help agent: the answer could not be read', { caseCode: req.code });
-      return { ok: false, reason: 'not_a_card' };
-    }
-    help.recordHelpSpend(computeCostUsd(model, answer.usage));
-    const calls = answer.content.filter((b): b is Extract<ContentBlock, { type: 'tool_use' }> => b.type === 'tool_use');
+    noteServiceOutcome('ai', 200, ctx.clock.now());
+    help.recordHelpSpend(answer.costUsd);
+    const calls = answer.calls;
     if (calls.length === 0) return { ok: false, reason: 'not_a_card' };
     // The boundary: any tool not on the list ends the turn; nothing it asked for runs
     const refused = calls.find((c) => !isHelpAgentTool(c.name));
@@ -296,8 +238,7 @@ export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user
       if (!parsed.success || !agentCardSpeaksWell(parsed.data)) return { ok: false, reason: 'not_a_card' };
       return { ok: true, card: tidy(parsed.data), tools: [...used, 'show_card'] };
     }
-    messages.push({ role: 'assistant', content: answer.content });
-    const results = [];
+    const results: Array<{ id: string; name: string; content: string }> = [];
     for (const c of calls) {
       used.push(c.name);
       let out: string;
@@ -308,9 +249,9 @@ export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user
         ignore(err, 'help agent: a read-only lens failed', { tool: c.name });
         out = JSON.stringify({ error: 'that check did not answer' });
       }
-      results.push({ type: 'tool_result', tool_use_id: c.id, content: out });
+      results.push({ id: c.id, name: c.name, content: out });
     }
-    messages.push({ role: 'user', content: results });
+    convo.addToolResults(results);
   }
   return { ok: false, reason: 'not_a_card' };
 }

@@ -330,7 +330,11 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
   app.put(`${base}/settings`, auth.requireAdmin, async (c) => {
     const parsed = await body(c, PutHelpSettingsRequestSchema);
     if (!parsed.ok) return parsed.res;
-    return c.json(help.updateSettings(parsed.data));
+    try {
+      return c.json(help.updateSettings(parsed.data));
+    } catch (err) {
+      return c.json({ error: `model: ${err instanceof Error ? err.message : 'not a model Halley knows'}` }, 400);
+    }
   });
 
   // ---- quiet notes: "people get stuck here" ----
