@@ -1,10 +1,5 @@
 /** Shared by the improvement screens' tests: canned API answers and a `fetch` that serves them. */
-import type {
-  ImprovementChange,
-  ImprovementReport,
-  ImprovementReportDetail,
-  ImprovementsStatus,
-} from '@halley/shared';
+import type { ImprovementReport, ImprovementReportDetail, ImprovementsStatus } from '@halley/shared';
 
 export interface Call {
   method: string;
@@ -63,17 +58,8 @@ export const person = (name: string) => ({ name, email: `${name.toLowerCase().re
 
 export function statusOf(over: Partial<ImprovementsStatus> = {}): ImprovementsStatus {
   return {
-    level: 'full',
+    level: 'reports',
     role: 'contributor',
-    side: 'normal',
-    canary: { state: 'ok', buildId: 'b-12', frozenReason: null, since: '2026-12-01T08:00:00.000Z' },
-    developer: { state: 'idle', currentReportNumber: null, queued: 0, message: null },
-    pause: { developerPaused: false, pausedUntil: null },
-    switchedOff: null,
-    invitation: null,
-    unseenChanges: 0,
-    openQuestions: 0,
-    editorQuestions: 0,
     ...over,
   };
 }
@@ -86,18 +72,11 @@ export function reportOf(over: Partial<ImprovementReport> = {}): ImprovementRepo
     title: 'The photo I added does not show up',
     status: 'filed',
     statusLabel: 'Received',
-    triageOutcome: null,
     reporter: person('Linda Park'),
     filedBy: null,
     onBehalfOf: null,
     sessionId: null,
-    duplicateOfNumber: null,
     mine: true,
-    waitingForAnswer: false,
-    bestGuess: false,
-    progress: null,
-    change: null,
-    feedback: null,
     createdAt: '2026-12-01T10:00:00.000Z',
     updatedAt: '2026-12-01T10:00:00.000Z',
     ...over,
@@ -110,36 +89,6 @@ export function detailOf(over: Partial<ImprovementReportDetail> = {}): Improveme
     body: 'I added a photo to the Easter page and it stays grey.',
     attachments: [],
     thread: [],
-    siteAgentSuggestion: null,
-    spendUsd: null,
-    ...over,
-  };
-}
-
-export function changeOf(over: Partial<ImprovementChange> = {}): ImprovementChange {
-  return {
-    id: 'c1',
-    reportId: 'r1',
-    reportNumber: 12,
-    kind: 'bug',
-    title: 'The photo I added does not show up',
-    summary: 'Photos now appear as soon as they are added',
-    askedBy: person('Linda Park'),
-    askedAt: '2026-12-01T10:00:00.000Z',
-    liveAt: '2026-12-02T10:00:00.000Z',
-    state: 'live',
-    stateLabel: 'Live',
-    enabled: true,
-    disabledBy: null,
-    disabledAt: null,
-    trial: true,
-    trialLabel: 'Trial, may change',
-    prUrl: null,
-    prNumber: null,
-    prDraft: false,
-    upstreamPrUrl: null,
-    seen: true,
-    mine: false,
     ...over,
   };
 }

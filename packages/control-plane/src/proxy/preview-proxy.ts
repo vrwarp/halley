@@ -199,9 +199,6 @@ export const HALLEY_PREVIEW_SW_JS = `
 const SW_VERSION = '__HALLEY_SW_VERSION__';
 const CACHE_NAME = 'halley-shell-' + SW_VERSION;
 const OFFLINE_URL = '/offline.html';
-// The improved UI lives under /next/ with its own bundle; this one worker serves both addresses
-const NEXT_PREFIX = '/next/';
-const NEXT_OFFLINE_URL = '/next/offline.html';
 const PRECACHE_URLS = [
   OFFLINE_URL,
   '/manifest.webmanifest',
@@ -218,14 +215,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) =>
-        cache.addAll(PRECACHE_URLS).then(() =>
-          // Best effort: without an improved build /next/ redirects to the root address
-          fetch(NEXT_OFFLINE_URL, { credentials: 'same-origin' })
-            .then((res) => (res.ok && !res.redirected ? cache.put(NEXT_OFFLINE_URL, res) : undefined))
-            .catch((err) => console.debug('[halley-sw] no improved offline page to precache', err)),
-        ),
-      )
+      .then((cache) => cache.addAll(PRECACHE_URLS))
       .catch((err) => {
         // Non-fatal: SW still installs cleanly even if an optional precache item fails
         console.warn('[halley-sw] precaching app-shell assets failed', err);
@@ -287,8 +277,7 @@ function isReservedTopLevelPath(pathname) {
   );
 }
 
-function isPwaIconOrManifest(rawPathname) {
-  const pathname = rawPathname.startsWith(NEXT_PREFIX) ? rawPathname.slice(NEXT_PREFIX.length - 1) : rawPathname;
+function isPwaIconOrManifest(pathname) {
   return (
     pathname.startsWith('/icons/') ||
     pathname === '/favicon.svg' ||
@@ -317,8 +306,7 @@ self.addEventListener('fetch', (event) => {
 
     event.respondWith(
       fetch(req).catch(async () => {
-        const nextCached = url.pathname.startsWith(NEXT_PREFIX) ? await caches.match(NEXT_OFFLINE_URL) : null;
-        const cached = nextCached || (await caches.match(OFFLINE_URL));
+        const cached = await caches.match(OFFLINE_URL);
         return (
           cached ||
           new Response('Offline — please reconnect and reload.', {
@@ -362,7 +350,7 @@ self.addEventListener('fetch', (event) => {
       }
 
       // Non-preview (Halley shell) GET requests: cache hashed bundles & icons
-      if (req.method === 'GET' && (url.pathname.startsWith('/assets/') || url.pathname.startsWith(NEXT_PREFIX + 'assets/'))) {
+      if (req.method === 'GET' && url.pathname.startsWith('/assets/')) {
         const cache = await caches.open(CACHE_NAME);
         const cached = await cache.match(req);
         if (cached) return cached;
@@ -399,16 +387,12 @@ export const HALLEY_SW_VERSION_PLACEHOLDER = '__HALLEY_SW_VERSION__';
  * The Service Worker script as served: the version placeholder is replaced with a hash of the SW
  * source plus the built web `index.html`, so each web deploy rolls the app-shell cache. Every route
  * that serves the SW must go through this (never serve HALLEY_PREVIEW_SW_JS raw).
- *
- * `nextIndexHtml` is the `index.html` of the improved UI's bundle under `/next/` ('' when there is
- * none): a new improved build rolls the cache as well.
  */
-export function renderHalleyServiceWorker(indexHtml: string, nextIndexHtml = ''): string {
+export function renderHalleyServiceWorker(indexHtml: string): string {
   const swVersion = crypto
     .createHash('sha256')
     .update(HALLEY_PREVIEW_SW_JS)
     .update(indexHtml)
-    .update(nextIndexHtml)
     .digest('hex')
     .slice(0, 12);
   return HALLEY_PREVIEW_SW_JS.split(HALLEY_SW_VERSION_PLACEHOLDER).join(swVersion);

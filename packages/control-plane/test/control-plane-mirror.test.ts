@@ -7,15 +7,13 @@ import { promisify } from 'node:util';
 import type { Browser } from 'playwright';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FetchFn } from '../src/clock.js';
-import { loadConfig, type HalleyConfig } from '../src/config.js';
-import type { ControlPlaneContext } from '../src/control-plane-context.js';
+import { loadConfig } from '../src/config.js';
 import { ControlPlaneMirror, MirrorGate } from '../src/drivers/control-plane-mirror.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { WorkspaceHostDriver } from '../src/drivers/workspace-host-driver.js';
 import { createControlPlane } from '../src/index.js';
 import { MIRROR_MAINTENANCE_INTERVAL_MS, newMaintenanceState, runMaintenancePass, runReaperPass } from '../src/reaper.js';
 import { ScreenshotService } from '../src/screenshot-service.js';
-import { resolveNewDraftSide } from '../src/session-factory.js';
 import { FakeClock } from './helpers/fake-clock.js';
 import { cleanupTestDbs, makeTestDb, makeTestSession } from './helpers/safety-fixtures.js';
 
@@ -67,7 +65,7 @@ async function setupMirrorWorld() {
   await git(workspace, 'config', 'user.email', 'halley@example.com');
   await git(workspace, 'checkout', '-b', branch);
 
-  const config = { ...loadConfig(), dataDir: path.join(tmp, 'data'), devLocalRepo: upstream, baseBranch: 'main' };
+  const config = { ...loadConfig(), dataDir: path.join(tmp, 'data'), devLocalRepo: upstream, baseBranch: 'main', workspaceHostUrl: SUPERVISOR };
   const mirror = new ControlPlaneMirror(config, {} as never, { clock });
   /** Pushes asked of the workspaces host (mirror-updated notices are not recorded). */
   const supervisorCalls: string[] = [];
@@ -87,7 +85,6 @@ async function setupMirrorWorld() {
   const driver = new WorkspaceHostDriver(config, db, {} as never, {
     clock,
     fetch: fakeSupervisor,
-    hostUrl: SUPERVISOR,
     mirror,
   });
   const upstreamBranches = async () =>
@@ -131,17 +128,6 @@ describe('branch backup to the control plane mirror', () => {
     expect(await w.mirror.branchHead(w.branch)).toBe(later);
     expect(await w.mirror.branchHead('main')).toBe(mainInMirror);
     expect(w.mirrorNotices.count).toBe(noticesAfterCreation);
-  });
-
-  it('with a commit asked for, skips the workspaces host when the mirror already holds it', async () => {
-    const w = await setupMirrorWorld();
-    const sha = await commitFile(w.workspace, 'page.md', 'one\n', 'halley-checkpoint: Add page /page');
-    await w.driver.backupSessionBranch(w.session, { sha });
-    expect(await w.mirror.branchHead(w.branch)).toBe(sha);
-    expect(w.supervisorCalls).toHaveLength(1);
-
-    await w.driver.backupSessionBranch(w.session, { sha });
-    expect(w.supervisorCalls).toHaveLength(1);
   });
 
   it('refuses to back up a branch that is not a draft branch', async () => {
@@ -351,13 +337,7 @@ describe('checkpoint and turn hooks, draft deletion, and where new drafts start'
         removedBackups.push(s.working_branch);
       },
     };
-    const fakeFetch: FetchFn = async (input) => {
-      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (href === 'http://runner.test/internal/transcript') {
-        return Response.json({ entries: [{ role: 'user', text: 'Please update the Easter times' }] });
-      }
-      return new Response('{}', { status: 404 });
-    };
+    const fakeFetch: FetchFn = async () => new Response('{}', { status: 404 });
     const screenshots = new ScreenshotService({
       clock,
       launchBrowser: async () => {
@@ -386,7 +366,7 @@ describe('checkpoint and turn hooks, draft deletion, and where new drafts start'
       body: JSON.stringify({ title: 'Update Easter Times' }),
     });
     expect(created.status).toBe(201);
-    const { session } = (await created.json()) as { session: { id: string; side?: string } };
+    const { session } = (await created.json()) as { session: { id: string } };
     return { cp, clock, cookie, session, token: tokens.get(session.id)!, backups, removedBackups };
   }
 
@@ -398,18 +378,7 @@ describe('checkpoint and turn hooks, draft deletion, and where new drafts start'
     }
   };
 
-  it('with improvements off there is one driver and drafts are plain normal-side drafts', async () => {
-    const { cp, session } = await setupControlPlane();
-    try {
-      expect(cp.routingDriver).toBeNull();
-      expect(session).not.toHaveProperty('side');
-      expect(cp.db.getSession(session.id)!.side).toBe('normal');
-    } finally {
-      await cp.dispose();
-    }
-  });
-
-  it('a checkpoint notification backs the branch up; the end of a turn captures the transcript', async () => {
+  it('a burst of checkpoint notifications backs the branch up once', async () => {
     const { cp, session, token, backups } = await setupControlPlane();
     try {
       cp.db.updateSession(session.id, { runner_url: 'http://runner.test' });
@@ -423,21 +392,10 @@ describe('checkpoint and turn hooks, draft deletion, and where new drafts start'
         });
         expect(res.status).toBe(200);
       }
-      const ended = await cp.app.request('/internal/session/turn-ended', { method: 'POST', headers: auth, body: '{}' });
-      expect(ended.status).toBe(200);
-      expect(await ended.json()).toEqual({ ok: true });
 
       await settle(cp);
       // Three checkpoints in a burst: one backup
       expect(backups).toEqual([session.id]);
-      const capture = cp.db.getLatestTranscriptCapture(session.id);
-      expect(JSON.parse(capture!.transcriptJson).entries[0].text).toBe('Please update the Easter times');
-
-      const unauth = await cp.app.request('/internal/session/turn-ended', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer wrong' },
-      });
-      expect(unauth.status).toBe(401);
     } finally {
       await cp.dispose();
     }
@@ -455,37 +413,5 @@ describe('checkpoint and turn hooks, draft deletion, and where new drafts start'
     } finally {
       await cp.dispose();
     }
-  });
-
-  it('new drafts start on the improved side only at level full, for an improved user, with the canary reachable', async () => {
-    const { db } = makeTestDb(new FakeClock());
-    const user = db.upsertUser({ email: 'alice@example.com', name: 'Alice', picture: null });
-    let reachability: 'ok' | 'down' = 'ok';
-    let asked = 0;
-    const routingDriver = {
-      getCanaryReachability: async () => {
-        asked++;
-        return reachability;
-      },
-    } as unknown as ControlPlaneContext['routingDriver'];
-    const ctx = (improvementsLevel: HalleyConfig['improvementsLevel'], routing = routingDriver) => ({
-      config: { improvementsLevel } as HalleyConfig,
-      db,
-      routingDriver: routing,
-    });
-
-    // A normal-side user never even asks the canary
-    expect(await resolveNewDraftSide(ctx('full'), user.id)).toBe('normal');
-    expect(asked).toBe(0);
-
-    db.setUserSide(user.id, 'improved');
-    expect(await resolveNewDraftSide(ctx('full'), user.id)).toBe('improved');
-    expect(await resolveNewDraftSide(ctx('off'), user.id)).toBe('normal');
-    expect(await resolveNewDraftSide(ctx('reports'), user.id)).toBe('normal');
-    expect(await resolveNewDraftSide(ctx('full', null), user.id)).toBe('normal');
-
-    reachability = 'down';
-    expect(await resolveNewDraftSide(ctx('full'), user.id)).toBe('normal');
-    expect(asked).toBe(2);
   });
 });

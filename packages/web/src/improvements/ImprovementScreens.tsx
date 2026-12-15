@@ -4,7 +4,6 @@ import { ImprovementsAdminPage } from './admin/ImprovementsAdminPage.js';
 import { useImprovements } from './ImprovementsContext.js';
 import { ReportPage } from './ReportPage.js';
 import { ReportsPage } from './ReportsPage.js';
-import { WhatChangedPage } from './WhatChangedPage.js';
 
 interface Props {
   route: AppRoute;
@@ -18,13 +17,13 @@ interface Props {
   onOpenSession: (sessionId: string) => void;
 }
 
-/** A report goes back to the list it was opened from: the reports, the improvements area or "What changed". */
+/** A report goes back to the list it was opened from: the reports or the improvements area. */
 function cameFromAList(href: string): boolean {
   const from = parseAppRoute(href);
-  return (from.screen === 'reports' && !from.reportId) || from.screen === 'improvements' || from.screen === 'changes';
+  return (from.screen === 'reports' && !from.reportId) || from.screen === 'improvements';
 }
 
-/** The screens behind `/?view=reports`, `/?view=changes` and `/?view=improvements`. */
+/** The screens behind `/?view=reports` and `/?view=improvements`. */
 export function ImprovementScreens({ route, fallback, onBack, onOpenSession }: Props) {
   const { status, ready } = useImprovements();
   if (!ready) {
@@ -38,8 +37,6 @@ export function ImprovementScreens({ route, fallback, onBack, onOpenSession }: P
       <ReportsPage onBack={() => onBack()} />
     );
   }
-  // The rest needs the improved version
-  if (route.screen === 'changes' && status.level === 'full') return <WhatChangedPage onBack={() => onBack()} />;
   if (route.screen === 'improvements' && status.role !== 'contributor') {
     return <ImprovementsAdminPage section={route.section} onBack={() => onBack()} onOpenSession={onOpenSession} />;
   }

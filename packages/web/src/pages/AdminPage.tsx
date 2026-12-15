@@ -7,7 +7,6 @@ import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
 import { AdminImprovementsPanel } from '../improvements/admin/AdminImprovementsPanel.js';
-import { DeveloperModelsPanel } from '../improvements/admin/DeveloperModels.js';
 
 interface Props {
   onBack: () => void;
@@ -107,9 +106,8 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
         />
 
         <AdminModelsPanel />
-        <DeveloperModelsPanel />
 
-        {/* Self-improvement: nothing is rendered while it is off */}
+        {/* Reports about Halley: nothing is rendered while they are off */}
         <AdminImprovementsPanel />
 
         {/* Allowlist */}
@@ -352,7 +350,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-stone-900">Server logs</h2>
               <p className="mt-1 text-xs leading-relaxed text-stone-500">
-                The most recent technical messages of Halley&rsquo;s server and of its developer, as a text file. Useful when something fails and you
+                The most recent technical messages of Halley&rsquo;s server, as a text file. Useful when something fails and you
                 are asked for the logs. Keys and tokens are blanked, but names, email addresses and report text can be in it: share it with care.
               </p>
             </div>

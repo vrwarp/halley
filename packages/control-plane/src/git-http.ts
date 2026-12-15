@@ -35,25 +35,10 @@ done
 exit 0
 `;
 
-/** Pre-receive rule of the code repository mirror: the developer may only push its own branches. */
-export const CODE_MIRROR_PRE_RECEIVE_HOOK = `#!/bin/sh
-while read oldrev newrev refname; do
-  case "$refname" in
-    refs/heads/halley-fix/*|refs/heads/halley-build/*) ;;
-    *)
-      echo "Rejected push to $refname: only halley-fix/* and halley-build/* may be pushed" >&2
-      exit 1
-      ;;
-  esac
-done
-exit 0
-`;
-
 /**
- * Ensures the bare mirror at `mirrorDir` allows smart-HTTP receive-pack for `refs/heads/halley/*` only
- * (or, with `hook`, for whatever that pre-receive script lets through).
+ * Ensures the bare mirror at `mirrorDir` allows smart-HTTP receive-pack for `refs/heads/halley/*` only.
  */
-export async function configureBareMirrorForHttp(mirrorDir: string, hook: string = PRE_RECEIVE_HOOK): Promise<void> {
+export async function configureBareMirrorForHttp(mirrorDir: string): Promise<void> {
   await execFileAsync('git', ['-c', 'safe.directory=*', 'config', 'http.receivepack', 'true'], {
     cwd: mirrorDir,
   }).catch((err) => {
@@ -63,7 +48,7 @@ export async function configureBareMirrorForHttp(mirrorDir: string, hook: string
   const hooksDir = path.join(mirrorDir, 'hooks');
   await fs.mkdir(hooksDir, { recursive: true });
   const hookPath = path.join(hooksDir, 'pre-receive');
-  await fs.writeFile(hookPath, hook, { mode: 0o755 });
+  await fs.writeFile(hookPath, PRE_RECEIVE_HOOK, { mode: 0o755 });
 }
 
 function extractGitAuthToken(authHeader?: string | null): string {
@@ -96,18 +81,8 @@ export function createInternalGitHttpHandler(
   clock: Clock = realClock,
   /** Held for the whole exchange so mirror housekeeping never runs under a push or fetch. */
   gate?: { enter(): Promise<() => void> },
-  /** A second repository behind the same machinery (the code repository at `/git/code.git`). */
-  alt?: {
-    /** Directory holding `repo.git`. */
-    projectRoot: string;
-    /** URL prefix that stands for `/repo.git` (for example `/git/code.git`). */
-    mountPath: string;
-    /** Replaces the workspace-token check. */
-    authorize: (token: string) => boolean;
-    remoteUser?: string;
-  },
 ): (c: Context) => Promise<Response> {
-  const projectRoot = alt?.projectRoot ?? path.join(config.dataDir, 'git-mirror');
+  const projectRoot = path.join(config.dataDir, 'git-mirror');
   const derivedHostToken = deriveInternalHostToken(config.sessionSecret);
 
   return async (c: Context): Promise<Response> => {
@@ -117,9 +92,8 @@ export function createInternalGitHttpHandler(
       ? safeEqualToken(token, config.workspaceHostSecret)
       : false;
     // The host token is the common case: only fall back to the per-session lookup when it didn't match
-    const ok = alt
-      ? alt.authorize(token)
-      : okDerived || okExplicit || Boolean(token && db.resolveSessionByWorkspaceToken(token));
+    const ok =
+      okDerived || okExplicit || Boolean(token && db.resolveSessionByWorkspaceToken(token));
     if (!ok) {
       return new Response('Unauthorized', {
         status: 401,
@@ -142,11 +116,9 @@ export function createInternalGitHttpHandler(
     }
     const url = new URL(c.req.url);
     const prefix = '/internal/git';
-    const pathInfo = alt
-      ? `/repo.git${url.pathname.startsWith(alt.mountPath) ? url.pathname.slice(alt.mountPath.length) : ''}`
-      : url.pathname.startsWith(prefix)
-        ? url.pathname.slice(prefix.length)
-        : url.pathname;
+    const pathInfo = url.pathname.startsWith(prefix)
+      ? url.pathname.slice(prefix.length)
+      : url.pathname;
     const queryString = url.search.startsWith('?') ? url.search.slice(1) : '';
     const contentType = c.req.header('content-type') || '';
 
@@ -162,7 +134,7 @@ export function createInternalGitHttpHandler(
       PATH_INFO: pathInfo,
       QUERY_STRING: queryString,
       REQUEST_METHOD: c.req.method,
-      REMOTE_USER: alt?.remoteUser ?? 'halley-workspaces',
+      REMOTE_USER: 'halley-workspaces',
       CONTENT_TYPE: contentType,
     };
     if (contentLength !== undefined) env.CONTENT_LENGTH = contentLength;

@@ -16,9 +16,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     } catch (err) {
       ignore(err, 'service worker: web dist index.html not found (dev mode)', { webDistDir: config.webDistDir }, 'debug');
     }
-    // The improved UI's bundle (/next/) rolls the cache too: one worker serves both addresses
-    const nextIndexHtml = config.improvementsLevel === 'full' ? ((await ctx.nextBundle?.indexHtml()) ?? '') : '';
-    return new Response(renderHalleyServiceWorker(indexHtml, nextIndexHtml), {
+    return new Response(renderHalleyServiceWorker(indexHtml), {
       status: 200,
       headers: {
         'Content-Type': 'application/javascript; charset=utf-8',

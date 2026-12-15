@@ -1,21 +1,10 @@
 import { ImprovementsStatusSchema, type EditorSessionDto, type ImprovementReportDetail, type ImprovementsStatus, type ReportKind, type UserDto } from '@halley/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getAppHistory } from '../lib/app-history.js';
-import {
-  appBaseOfSide,
-  changesUrl,
-  improvementsUrl,
-  parseAppRoute,
-  reportsUrl,
-  sideOfAppBase,
-  type AppSide,
-  type ImprovementsSection,
-} from '../lib/app-route.js';
+import { improvementsUrl, parseAppRoute, reportsUrl, type ImprovementsSection } from '../lib/app-route.js';
 import { reportIgnored } from '../lib/retry.js';
 import { ImprovementsApiError, UNREADABLE, improvementsApi } from './api.js';
-import { InvitationPrompt } from './InvitationPrompt.js';
 import { ReportDialog } from './ReportDialog.js';
-import { SwitchSideDialog } from './SwitchSideDialog.js';
 
 /** What a report starts with when it is opened from somewhere specific. */
 export interface ReportPrefill {
@@ -32,22 +21,11 @@ export interface ImprovementsValue {
   status: ImprovementsStatus | null;
   /** False until the first answer about the status has arrived. */
   ready: boolean;
-  /** The version of Halley's own screens that is running in this tab. */
-  uiSide: AppSide;
   refreshStatus: () => Promise<void>;
   openReportDialog: (prefill?: ReportPrefill) => void;
   openMyReports: () => void;
   openReport: (reportId: string) => void;
-  openWhatChanged: () => void;
   openImprovementsAdmin: (section?: ImprovementsSection) => void;
-  /** Asks first, then changes where the person's new drafts start and reloads on that version. */
-  askToSwitchSide: (side: AppSide) => void;
-  /** A full page load (the two versions are separate bundles). */
-  goTo: (url: string) => void;
-  /** The editor says when the assistant is in the middle of a turn, so nothing interrupts it. */
-  setTurnRunning: (running: boolean) => void;
-  /** The report page says which report is open, so the invitation for that same report stays out of its way. */
-  setReadingReport: (reportId: string | null) => void;
 }
 
 const noop = () => {};
@@ -56,17 +34,11 @@ const noop = () => {};
 const OFF: ImprovementsValue = {
   status: null,
   ready: true,
-  uiSide: 'normal',
   refreshStatus: async () => {},
   openReportDialog: noop,
   openMyReports: noop,
   openReport: noop,
-  openWhatChanged: noop,
   openImprovementsAdmin: noop,
-  askToSwitchSide: noop,
-  goTo: noop,
-  setTurnRunning: noop,
-  setReadingReport: noop,
 };
 
 const Ctx = createContext<ImprovementsValue>(OFF);
@@ -87,15 +59,12 @@ function rememberStatus(userId: string, status: ImprovementsStatus | null): void
   }
 }
 
-/**
- * The last status this browser could read, for when the live one cannot be. What may have
- * changed since is left out: no invitation is shown and nothing is counted as new.
- */
+/** The last status this browser could read, for when the live one cannot be. */
 function recallStatus(userId: string): ImprovementsStatus | null {
   try {
     const raw = window.localStorage.getItem(STATUS_MEMORY_KEY + userId);
     const parsed = raw ? ImprovementsStatusSchema.safeParse(JSON.parse(raw)) : null;
-    return parsed?.success ? { ...parsed.data, invitation: null, unseenChanges: 0, openQuestions: 0, editorQuestions: 0 } : null;
+    return parsed?.success ? parsed.data : null;
   } catch (err) {
     reportIgnored(err, 'the remembered improvements status could not be read');
     return null;
@@ -115,23 +84,17 @@ interface ProviderProps {
   /** The person's drafts, for "which draft is this about?". */
   drafts?: EditorSessionDto[];
   children: ReactNode;
-  /** Tests: the version of the screens that is running, and where a full page load goes. */
-  uiSide?: AppSide;
-  onFullPageLoad?: (url: string) => void;
 }
 
 /**
  * Asks the control plane what is on (`GET /api/improvements/status`; a 404 means off), keeps it
  * fresh every 45 s and when the window gets focus (never while the tab is hidden), and owns the
- * pieces that can appear on any screen: the report dialog, the invitation and the version switch.
+ * report dialog, which can appear on any screen.
  */
-export function ImprovementsProvider({ user, drafts = [], children, uiSide = sideOfAppBase(), onFullPageLoad }: ProviderProps) {
+export function ImprovementsProvider({ user, drafts = [], children }: ProviderProps) {
   const [status, setStatus] = useState<ImprovementsStatus | null>(null);
   const [ready, setReady] = useState(false);
   const [reportPrefill, setReportPrefill] = useState<ReportPrefill | null>(null);
-  const [switchTo, setSwitchTo] = useState<AppSide | null>(null);
-  const [turnRunning, setTurnRunning] = useState(false);
-  const [readingReport, setReadingReport] = useState<string | null>(null);
   const [statusUnreadable, setStatusUnreadable] = useState(false);
   const [unreadableDismissed, setUnreadableDismissed] = useState(false);
   const genRef = useRef(0);
@@ -150,8 +113,8 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
       if (gen !== genRef.current) return;
       if (err instanceof ImprovementsApiError && err.unreadable) {
         // An answer these screens cannot read (the server is newer or older than this page).
-        // Nothing has been shown yet: carry on with what this browser last knew, so reports and
-        // the way back to the normal version do not vanish. Editors and admins are told.
+        // Nothing has been shown yet: carry on with what this browser last knew, so reports do
+        // not vanish. Editors and admins are told.
         setStatus((prev) => prev ?? recallStatus(user.id));
         setStatusUnreadable(true);
       }
@@ -193,38 +156,24 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
     };
   }, [refreshStatus, user.id]);
 
-  const goTo = useCallback(
-    (url: string) => {
-      if (onFullPageLoad) onFullPageLoad(url);
-      else window.location.assign(url);
-    },
-    [onFullPageLoad],
-  );
-
   const value = useMemo<ImprovementsValue>(() => {
-    if (!status) return { ...OFF, ready, uiSide, refreshStatus, goTo, setTurnRunning, setReadingReport };
+    if (!status) return { ...OFF, ready, refreshStatus };
     // Each screen remembers where it was opened from, so its back arrow returns there
     const nav = (url: string) => getAppHistory().navigate(url, { fromRoot: true });
     return {
       status,
       ready,
-      uiSide,
       refreshStatus,
       openReportDialog: (prefill) => setReportPrefill(prefill ?? {}),
       openMyReports: () => nav(reportsUrl()),
       openReport: (reportId) => nav(reportsUrl(reportId)),
-      openWhatChanged: () => nav(changesUrl()),
       openImprovementsAdmin: (section) => {
         // Changing tabs inside the area replaces the address instead of piling up Back steps
         if (parseAppRoute(window.location.href).screen === 'improvements') getAppHistory().navigate(improvementsUrl(section), { replace: true });
         else nav(improvementsUrl(section));
       },
-      askToSwitchSide: (side) => setSwitchTo(side),
-      goTo,
-      setTurnRunning,
-      setReadingReport,
     };
-  }, [status, ready, uiSide, refreshStatus, goTo]);
+  }, [status, ready, refreshStatus]);
 
   const onFiled = (_report: ImprovementReportDetail) => {
     void refreshStatus();
@@ -263,22 +212,6 @@ export function ImprovementsProvider({ user, drafts = [], children, uiSide = sid
             setReportPrefill(null);
             value.openReport(reportId);
           }}
-        />
-      )}
-      {status?.level === 'full' && switchTo && !(switchTo === 'improved' && status.switchedOff) && (
-        <SwitchSideDialog
-          to={switchTo}
-          onCancel={() => setSwitchTo(null)}
-          onSwitched={(side) => goTo(appBaseOfSide(side))}
-        />
-      )}
-      {/* On the page of the report itself the same offer is already part of the page */}
-      {status?.level === 'full' && status.invitation && status.invitation.reportId !== readingReport && !reportPrefill && !switchTo && (
-        <InvitationPrompt
-          invitation={status.invitation}
-          turnRunning={turnRunning}
-          onAccepted={() => goTo(appBaseOfSide('improved'))}
-          onDeclined={() => void refreshStatus()}
         />
       )}
     </Ctx.Provider>

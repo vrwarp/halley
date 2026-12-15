@@ -1,5 +1,5 @@
 import type { ImprovementReport } from '@halley/shared';
-import { ChevronRight, MessageCircleQuestion, Plus } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { reportsUrl } from '../lib/app-route.js';
 import { improvementsApi } from './api.js';
@@ -16,7 +16,6 @@ export function ReportRow({ report, showReporter, onOpen }: { report: Improvemen
     e.preventDefault();
     onOpen();
   };
-  const needsAnswer = report.waitingForAnswer && report.mine && report.triageOutcome !== 'contradicts';
   return (
     <li>
       <a
@@ -33,16 +32,9 @@ export function ReportRow({ report, showReporter, onOpen }: { report: Improvemen
           <p className="mt-1 text-xs text-stone-500">
             {showReporter ? `${report.onBehalfOf ? `For ${report.onBehalfOf}, by ${report.reporter.name}` : report.reporter.name} · ` : ''}
             {formatDate(report.createdAt)}
-            {report.progress ? ` · ${report.progress}` : ''}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <StatusPill tone={TONE_CLASS[reportStatusTone(report)]}>{reportStatusWords(report)}</StatusPill>
-            {needsAnswer && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
-                <MessageCircleQuestion className="h-3.5 w-3.5" />
-                Please answer
-              </span>
-            )}
           </div>
         </div>
         <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" />
@@ -83,7 +75,7 @@ export function ReportsPage({ onBack }: Props) {
       }
     >
       <p className="text-sm leading-relaxed text-stone-600">
-        Problems you have reported and ideas you have suggested for Halley, and how each one is coming along.
+        Problems you have reported and ideas you have suggested for Halley.
       </p>
 
       {canSeeAll && (

@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { WorkspaceSide } from '@halley/shared';
 import type { Clock } from '../../src/clock.js';
 import type { HalleyConfig } from '../../src/config.js';
 import { ControlPlaneDb, type SessionRecord } from '../../src/db.js';
@@ -33,7 +32,7 @@ let seq = 0;
 
 export function makeTestSession(
   db: ControlPlaneDb,
-  opts: { side?: WorkspaceSide; kind?: 'edit' | 'browse'; ownerEmail?: string } = {},
+  opts: { kind?: 'edit' | 'browse'; ownerEmail?: string } = {},
 ): SessionRecord {
   const owner = db.upsertUser({ email: opts.ownerEmail ?? 'alice@example.com', name: 'Alice', picture: null });
   const n = ++seq;
@@ -49,6 +48,5 @@ export function makeTestSession(
     workingBranch: `halley/draft-${n}`,
     volumeName: `vol-${n}`,
     workspaceTokenHash: `hash-${n}`,
-    ...(opts.side ? { side: opts.side } : {}),
   });
 }

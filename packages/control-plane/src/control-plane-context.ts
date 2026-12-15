@@ -10,7 +10,6 @@ import type { Clock, ControlPlaneDeps, IdGenerator } from './clock.js';
 import type { HalleyConfig } from './config.js';
 import type { ControlPlaneDb, SessionRecord } from './db.js';
 import type { WorkspaceDriver } from './drivers/workspace-driver.js';
-import type { RoutingWorkspaceDriver } from './drivers/routing-driver.js';
 import type { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import type { GitHubService } from './github/client.js';
 import type { EmailService } from './email/service.js';
@@ -24,8 +23,6 @@ import type { RunnerClient } from './runner-client.js';
 import type { ScreenshotService } from './screenshot-service.js';
 import type { SessionSafetyService } from './session-safety.js';
 import type { PublishSnapshotService } from './publish-snapshots.js';
-import type { DraftMoveService } from './moves.js';
-import type { NextBundle } from './next-static.js';
 
 export type Env = {
   Variables: {
@@ -72,13 +69,8 @@ export interface ControlPlaneContext {
   github: GitHubService;
   /** The built-in supervisor driver, or null when a custom driver was injected. */
   hostDriver: WorkspaceHostDriver | null;
-  /**
-   * The normal/canary router, only when `HALLEY_IMPROVEMENTS=full` and no custom driver was
-   * injected; `driver` is then this same object.
-   */
-  routingDriver: RoutingWorkspaceDriver | null;
   driver: WorkspaceDriver;
-  /** Branch backup after checkpoints and transcript capture after agent turns. */
+  /** Branch backup to the control plane's mirror after checkpoints. */
   sessionSafety: SessionSafetyService;
   /** Open chat sockets per session (entries are removed with their last socket). */
   browserWsBySession: Map<string, Set<WebSocket>>;
@@ -107,12 +99,8 @@ export interface ControlPlaneContext {
   modelConfigStore: RuntimeModelConfigStore;
   /** Email intake (set right after the context is built). */
   email?: EmailService;
-  /** Self-improvement; absent when `HALLEY_IMPROVEMENTS=off`. */
+  /** Reports about Halley; absent when `HALLEY_IMPROVEMENTS=off`. */
   improvements?: ImprovementsService;
-  /** Draft moves between the normal and the improved side (set by routes/moves.ts). */
-  moves?: DraftMoveService;
-  /** The improved UI's web bundle under `/next/` (set by next-static.ts). */
-  nextBundle?: NextBundle;
   /** Owner/admin check for routes that change a draft (409 if contributor proposal is locked for review). */
   requireSessionEdit: (c: Context<Env>) => Promise<SessionEditCheck>;
   /** Decoupled publish check: owner (if editor), reviewer on submitted proposal, or staff editor/admin. */

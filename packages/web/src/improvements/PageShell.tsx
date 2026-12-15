@@ -1,6 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { ImprovedLabel, ImprovedVersionNotice } from './ImprovedLabel.js';
 
 interface Props {
   title: string;
@@ -12,7 +11,7 @@ interface Props {
   children: ReactNode;
 }
 
-/** The frame of the improvement pages: Halley's usual top bar with a way back. */
+/** The frame of the report pages: Halley's usual top bar with a way back. */
 export function PageShell({ title, onBack, backLabel = 'Back', actions, wide = false, children }: Props) {
   const width = wide ? 'max-w-5xl' : 'max-w-3xl';
   return (
@@ -32,8 +31,6 @@ export function PageShell({ title, onBack, backLabel = 'Back', actions, wide = f
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </div>
       </header>
-      <ImprovedLabel variant="bar" />
-      <ImprovedVersionNotice />
       <main className={`mx-auto ${width} px-4 py-6 sm:px-6 sm:py-8`}>{children}</main>
     </div>
   );

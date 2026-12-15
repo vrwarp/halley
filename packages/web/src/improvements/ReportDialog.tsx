@@ -184,8 +184,8 @@ export function ReportDialog({ role, prefill, drafts, onClose, onFiled, onFollow
               This is <strong className="font-semibold text-stone-900">Report {filed.number}</strong>: &ldquo;{filed.title}&rdquo;.
             </p>
             <p>
-              You can follow it any time under <strong className="font-semibold text-stone-900">My reports</strong> in the account menu. If we
-              need to ask you something, the question will show up there.
+              You can follow it any time under <strong className="font-semibold text-stone-900">My reports</strong> in the account menu. Replies
+              to it will show up there.
             </p>
           </div>
         </div>
@@ -392,7 +392,7 @@ export function ReportDialog({ role, prefill, drafts, onClose, onFiled, onFollow
               className={FIELD}
             />
             <p className="mt-1.5 text-[11px] leading-snug text-stone-500">
-              For someone who does not sign in to Halley. You will get the questions and updates for them.
+              For someone who does not sign in to Halley. The report is listed under your name, with theirs on it.
             </p>
             {emails.length > 0 && (
               <div className="mt-3">

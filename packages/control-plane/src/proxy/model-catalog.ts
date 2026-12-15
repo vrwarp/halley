@@ -36,21 +36,16 @@ const CATALOG_TTL_MS = 15 * 60_000;
 const CATALOG_FETCH_TIMEOUT_MS = 8_000;
 const GRACE_WINDOW_MS = 5 * 60_000;
 
-/** Free OpenCode Go models (their terms allow training on what is sent): never used in Halley. */
-export function isBlockedFreeGoModel(id: string): boolean {
+function isBlockedFreeGoModel(id: string): boolean {
   const lower = id.toLowerCase();
   return lower.endsWith('-free') || lower === 'big-pickle';
 }
 
-/**
- * A catalog entry from pi-ai's model data. Null for a model that cannot be used, and for one that
- * does not read images unless `textOnly` asks for those (the developer's models need no images).
- */
-function toCatalogModelDto(raw: Record<string, unknown>, provider: LlmProvider, opts: { textOnly?: boolean } = {}): CatalogModelDto | null {
+function toCatalogModelDto(raw: Record<string, unknown>, provider: LlmProvider): CatalogModelDto | null {
   const id = typeof raw.id === 'string' ? raw.id.trim() : '';
   if (!id) return null;
   const inputArr = Array.isArray(raw.input) ? raw.input.filter((x): x is 'text' | 'image' => x === 'text' || x === 'image') : [];
-  if (opts.textOnly ? inputArr.includes('image') || !inputArr.includes('text') : !inputArr.includes('image')) return null;
+  if (!inputArr.includes('image')) return null;
 
   const api = raw.api;
   if (
@@ -126,53 +121,6 @@ interface RawLiveGoModel {
   api?: Record<string, { base_url?: unknown }>;
 }
 
-/** A catalog entry for a model from OpenCode Go's live list (`vision`: it reads images). */
-function liveGoModel(
-  item: RawLiveGoModel,
-  id: string,
-  proto: { api: CatalogModelDto['api']; baseUrl: string },
-  staticMatch: CatalogModelDto | undefined,
-  vision: boolean,
-): CatalogModelDto {
-  const textCost = item.cost?.text;
-  const inputPrice = Number(textCost?.input?.price ?? staticMatch?.cost.input ?? 0);
-  const outputPrice = Number(textCost?.output?.price ?? staticMatch?.cost.output ?? 0);
-  const cacheRead = Number(textCost?.input?.cache?.read ?? staticMatch?.cost.cacheRead ?? 0);
-  const cacheWrite = Number(textCost?.input?.cache?.write ?? staticMatch?.cost.cacheWrite ?? 0);
-
-  const reasoningSupported =
-    typeof item.capabilities?.reasoning?.supported === 'boolean'
-      ? item.capabilities.reasoning.supported
-      : (staticMatch?.reasoning ?? false);
-
-  const compat = staticMatch?.compat ?? synthesizeDynamicGoCompat(proto.api);
-  const thinkingLevelMap =
-    staticMatch?.thinkingLevelMap ??
-    synthesizeDynamicThinkingLevelMap(item.capabilities?.reasoning?.effort, reasoningSupported);
-
-  return {
-    provider: 'opencode-go',
-    id,
-    name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : (staticMatch?.name ?? id),
-    api: proto.api,
-    baseUrl: proto.baseUrl,
-    contextWindow: Number(item.limit?.context ?? staticMatch?.contextWindow ?? 200_000),
-    maxTokens: Number(item.limit?.output ?? staticMatch?.maxTokens ?? 16_384),
-    reasoning: reasoningSupported,
-    input: vision ? ['text', 'image'] : ['text'],
-    cost: {
-      input: Number.isFinite(inputPrice) ? inputPrice : 0,
-      output: Number.isFinite(outputPrice) ? outputPrice : 0,
-      cacheRead: Number.isFinite(cacheRead) ? cacheRead : 0,
-      cacheWrite: Number.isFinite(cacheWrite) ? cacheWrite : 0,
-      ...(staticMatch?.cost.tiers ? { tiers: staticMatch.cost.tiers } : {}),
-    },
-    ...(compat ? { compat } : {}),
-    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
-    ...(vision ? { inputLimits: staticMatch?.inputLimits ?? DEFAULT_VISION_IMAGE_LIMITS } : {}),
-  };
-}
-
 function mapLiveGoProtocol(
   apiObj: RawLiveGoModel['api'],
   staticMatch?: CatalogModelDto,
@@ -238,13 +186,7 @@ function hasImageModality(rawInput: unknown): boolean {
 }
 
 export interface GoCatalogState {
-  /** Chat models that read images: the only ones Halley's chat may use. */
   models: CatalogModelDto[];
-  /**
-   * Chat models with tools that read text only. Never offered for chat; the developer, which reads
-   * code, may use them (its default model is one).
-   */
-  textModels: CatalogModelDto[];
   catalogSource: 'live' | 'static-fallback';
   fetchedAt: number | null;
   lastError?: string;
@@ -255,7 +197,6 @@ export class ModelCatalogService {
   private readonly staticAnthropicTextOnlyIds: Set<string>;
   private readonly staticGoById: Map<string, CatalogModelDto>;
   private readonly staticGoVision: CatalogModelDto[];
-  private readonly staticGoText: CatalogModelDto[] = [];
   private readonly knownTextOnlyGoIds = new Set<string>();
   private goState: GoCatalogState;
   private inflightRefresh: Promise<GoCatalogState> | null = null;
@@ -290,14 +231,11 @@ export class ModelCatalogService {
         this.staticGoVision.push(dto);
       } else {
         this.knownTextOnlyGoIds.add(id);
-        const text = toCatalogModelDto(m, 'opencode-go', { textOnly: true });
-        if (text) this.staticGoText.push(text);
       }
     }
 
     this.goState = {
       models: [...this.staticGoVision],
-      textModels: [...this.staticGoText],
       catalogSource: 'static-fallback',
       fetchedAt: null,
     };
@@ -356,7 +294,6 @@ export class ModelCatalogService {
       const json = (await res.json()) as { data?: unknown };
       const items = Array.isArray(json.data) ? (json.data as RawLiveGoModel[]) : [];
       const visionModels: CatalogModelDto[] = [];
-      const textModels: CatalogModelDto[] = [];
 
       for (const item of items) {
         const id = typeof item.id === 'string' ? item.id.trim() : '';
@@ -369,11 +306,6 @@ export class ModelCatalogService {
         const isVision = item.modalities?.input !== undefined ? hasImageModality(item.modalities.input) : Boolean(staticMatch);
         if (!isVision) {
           this.knownTextOnlyGoIds.add(id);
-          const staticText = this.staticGoText.find((m) => m.id === id);
-          const textProto = mapLiveGoProtocol(item.api, staticText);
-          if (textProto) {
-            textModels.push(liveGoModel(item, id, textProto, staticText, false));
-          }
           continue;
         }
         this.knownTextOnlyGoIds.delete(id);
@@ -381,7 +313,43 @@ export class ModelCatalogService {
         const proto = mapLiveGoProtocol(item.api, staticMatch);
         if (!proto) continue;
 
-        visionModels.push(liveGoModel(item, id, proto, staticMatch, true));
+        const textCost = item.cost?.text;
+        const inputPrice = Number(textCost?.input?.price ?? staticMatch?.cost.input ?? 0);
+        const outputPrice = Number(textCost?.output?.price ?? staticMatch?.cost.output ?? 0);
+        const cacheRead = Number(textCost?.input?.cache?.read ?? staticMatch?.cost.cacheRead ?? 0);
+        const cacheWrite = Number(textCost?.input?.cache?.write ?? staticMatch?.cost.cacheWrite ?? 0);
+
+        const reasoningSupported =
+          typeof item.capabilities?.reasoning?.supported === 'boolean'
+            ? item.capabilities.reasoning.supported
+            : (staticMatch?.reasoning ?? false);
+
+        const compat = staticMatch?.compat ?? synthesizeDynamicGoCompat(proto.api);
+        const thinkingLevelMap =
+          staticMatch?.thinkingLevelMap ??
+          synthesizeDynamicThinkingLevelMap(item.capabilities?.reasoning?.effort, reasoningSupported);
+
+        visionModels.push({
+          provider: 'opencode-go',
+          id,
+          name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : (staticMatch?.name ?? id),
+          api: proto.api,
+          baseUrl: proto.baseUrl,
+          contextWindow: Number(item.limit?.context ?? staticMatch?.contextWindow ?? 200_000),
+          maxTokens: Number(item.limit?.output ?? staticMatch?.maxTokens ?? 16_384),
+          reasoning: reasoningSupported,
+          input: ['text', 'image'],
+          cost: {
+            input: Number.isFinite(inputPrice) ? inputPrice : 0,
+            output: Number.isFinite(outputPrice) ? outputPrice : 0,
+            cacheRead: Number.isFinite(cacheRead) ? cacheRead : 0,
+            cacheWrite: Number.isFinite(cacheWrite) ? cacheWrite : 0,
+            ...(staticMatch?.cost.tiers ? { tiers: staticMatch.cost.tiers } : {}),
+          },
+          ...(compat ? { compat } : {}),
+          ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+          inputLimits: staticMatch?.inputLimits ?? DEFAULT_VISION_IMAGE_LIMITS,
+        });
       }
 
       if (visionModels.length === 0) {
@@ -390,7 +358,6 @@ export class ModelCatalogService {
 
       this.goState = {
         models: visionModels,
-        textModels,
         catalogSource: 'live',
         fetchedAt: this.clock.now(),
       };
@@ -400,7 +367,6 @@ export class ModelCatalogService {
       ignore(err, 'model-catalog: live opencode-go /v1/models fetch failed; using static fallback', { url }, 'debug');
       this.goState = {
         models: [...this.staticGoVision],
-        textModels: [...this.staticGoText],
         catalogSource: 'static-fallback',
         fetchedAt: this.goState.fetchedAt,
         lastError: msg,
@@ -416,18 +382,10 @@ export class ModelCatalogService {
     return this.knownTextOnlyGoIds.has(ref.modelId);
   }
 
-  /**
-   * The catalog entry of a model, including OpenCode Go models that read text only (for prices
-   * and for the developer). Whether chat may use it is `isVisionModel`'s answer.
-   */
   findModel(ref: ModelRef): CatalogModelDto | undefined {
     const list = ref.provider === 'anthropic' ? this.staticAnthropic : this.goState.models;
     const exact = list.find((m) => m.id === ref.modelId);
     if (exact) return exact;
-    if (ref.provider === 'opencode-go') {
-      const text = this.goState.textModels.find((m) => m.id === ref.modelId);
-      if (text) return text;
-    }
     if (ref.provider === 'anthropic') {
       const lower = ref.modelId.toLowerCase();
       const family = lower.includes('opus')

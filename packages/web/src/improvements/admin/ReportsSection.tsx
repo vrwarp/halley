@@ -7,15 +7,12 @@ import { useImprovements } from '../ImprovementsContext.js';
 import { ReportRow } from '../ReportsPage.js';
 import { useLoad } from '../useLoad.js';
 
-type Group = 'all' | 'open' | 'waiting' | 'trying' | 'maintainer' | 'done';
+type Group = 'all' | 'open' | 'done';
 
 const GROUPS: Array<{ id: Group; label: string; statuses: ReportStatus[] | null }> = [
   { id: 'all', label: 'All', statuses: null },
-  { id: 'open', label: 'In progress', statuses: ['filed', 'triage', 'queued', 'working', 'reworking'] },
-  { id: 'waiting', label: 'Waiting for an answer', statuses: ['question'] },
-  { id: 'trying', label: 'Ready to try', statuses: ['live', 'checking', 'ready'] },
-  { id: 'maintainer', label: 'Needs the maintainer', statuses: ['needs_maintainer'] },
-  { id: 'done', label: 'Finished', statuses: ['released', 'withdrawn', 'closed'] },
+  { id: 'open', label: 'Open', statuses: ['filed'] },
+  { id: 'done', label: 'Closed', statuses: ['closed'] },
 ];
 
 const SELECT = 'rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800';

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { TRANSCRIPT_CAPTURES_KEPT } from '../src/db.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { KeyedCoalescer, SessionSafetyService } from '../src/session-safety.js';
 import { FakeClock } from './helpers/fake-clock.js';
@@ -133,11 +132,10 @@ describe('KeyedCoalescer (branch backup debounce)', () => {
 });
 
 describe('SessionSafetyService', () => {
-  function setup(opts: { backup?: WorkspaceDriver['backupSessionBranch'] | null; transcript?: () => Response } = {}) {
+  function setup(opts: { backup?: WorkspaceDriver['backupSessionBranch'] | null } = {}) {
     const clock = new FakeClock();
     const { db } = makeTestDb(clock);
     const backups: string[] = [];
-    const fetched: string[] = [];
     const driver = {
       ...(opts.backup === null
         ? {}
@@ -149,26 +147,8 @@ describe('SessionSafetyService', () => {
               }),
           }),
     } as WorkspaceDriver;
-    let transcript = opts.transcript ?? (() => Response.json({ entries: [{ role: 'user', text: 'hello' }] }));
-    const safety = new SessionSafetyService({
-      db,
-      driver,
-      clock,
-      runnerFetch: (async (url: string) => {
-        fetched.push(url);
-        return transcript();
-      }) as never,
-    });
-    return {
-      clock,
-      db,
-      backups,
-      fetched,
-      safety,
-      setTranscript: (next: () => Response) => {
-        transcript = next;
-      },
-    };
+    const safety = new SessionSafetyService({ db, driver, clock });
+    return { clock, db, backups, safety };
   }
 
   it('backs the branch up once after a burst of checkpoints, off the request path', async () => {
@@ -232,116 +212,10 @@ describe('SessionSafetyService', () => {
     const { clock, db, backups, safety } = setup();
     const b = makeTestSession(db);
     safety.noteCheckpoint(b.id);
-    safety.noteTurnEnded(b.id);
     safety.forget(b.id);
     db.deleteSession(b.id);
     await clock.advance(10_000);
     await safety.settled();
     expect(backups).toEqual([]);
-  });
-
-  it('captures the transcript at the end of a turn', async () => {
-    const { clock, db, fetched, safety } = setup();
-    const s = makeTestSession(db);
-    db.updateSession(s.id, { runner_url: 'http://runner:4001' });
-    safety.noteTurnEnded(s.id);
-    expect(fetched).toEqual([]);
-    await clock.advance(500);
-    await safety.settled();
-    expect(fetched).toEqual(['http://runner:4001/internal/transcript']);
-    const latest = db.getLatestTranscriptCapture(s.id);
-    expect(JSON.parse(latest!.transcriptJson)).toEqual({ entries: [{ role: 'user', text: 'hello' }] });
-    expect(latest!.sessionId).toBe(s.id);
-    expect(latest!.capturedAt).toBe(new Date(clock.now()).toISOString());
-  });
-
-  it('does not store empty, failed or malformed transcripts', async () => {
-    const { db, safety, setTranscript } = setup({ transcript: () => Response.json({ entries: [] }) });
-    const s = makeTestSession(db);
-    expect(await safety.captureTranscript(s.id)).toBe('skipped'); // no runner yet
-    db.updateSession(s.id, { runner_url: 'http://runner:4001' });
-    expect(await safety.captureTranscript(s.id)).toBe('skipped');
-    setTranscript(() => new Response('nope', { status: 502 }));
-    await expect(safety.captureTranscript(s.id)).rejects.toThrow(/HTTP 502/);
-    setTranscript(() => new Response('<html>'));
-    await expect(safety.captureTranscript(s.id)).rejects.toThrow(/not JSON/);
-    expect(db.getLatestTranscriptCapture(s.id)).toBeNull();
-  });
-
-  it('a failing capture is logged, not thrown, and the next turn tries again', async () => {
-    const { clock, db, safety, setTranscript } = setup({ transcript: () => new Response('down', { status: 503 }) });
-    const s = makeTestSession(db);
-    db.updateSession(s.id, { runner_url: 'http://runner:4001' });
-    safety.noteTurnEnded(s.id);
-    await clock.advance(500);
-    await safety.settled();
-    expect(db.getLatestTranscriptCapture(s.id)).toBeNull();
-    setTranscript(() => Response.json({ entries: [1] }));
-    safety.noteTurnEnded(s.id);
-    await clock.advance(500);
-    await safety.settled();
-    expect(db.getLatestTranscriptCapture(s.id)).not.toBeNull();
-  });
-});
-
-describe('transcript captures and sides in the database', () => {
-  it('keeps the last five captures per draft, newest first', async () => {
-    const clock = new FakeClock();
-    const { db } = makeTestDb(clock);
-    const a = makeTestSession(db);
-    const b = makeTestSession(db);
-    expect(TRANSCRIPT_CAPTURES_KEPT).toBe(5);
-    for (let i = 1; i <= 8; i++) {
-      db.saveTranscriptCapture(a.id, JSON.stringify({ turn: i }));
-      await clock.advance(1_000);
-    }
-    db.saveTranscriptCapture(b.id, JSON.stringify({ turn: 'b' }));
-
-    const kept = db.listTranscriptCaptures(a.id);
-    expect(kept.map((c) => JSON.parse(c.transcriptJson).turn)).toEqual([8, 7, 6, 5, 4]);
-    expect(db.getLatestTranscriptCapture(a.id)!.transcriptJson).toBe('{"turn":8}');
-    // Another draft's captures are not counted or pruned
-    expect(db.listTranscriptCaptures(b.id)).toHaveLength(1);
-    expect(kept[0]!.capturedAt > kept[4]!.capturedAt).toBe(true);
-  });
-
-  it('does not store the same transcript twice in a row', () => {
-    const { db } = makeTestDb(new FakeClock());
-    const s = makeTestSession(db);
-    const first = db.saveTranscriptCapture(s.id, '{"entries":[1]}');
-    const again = db.saveTranscriptCapture(s.id, '{"entries":[1]}');
-    expect(again.id).toBe(first.id);
-    expect(db.listTranscriptCaptures(s.id)).toHaveLength(1);
-  });
-
-  it('removes captures with their draft', () => {
-    const { db } = makeTestDb(new FakeClock());
-    const s = makeTestSession(db);
-    db.saveTranscriptCapture(s.id, '{"entries":[1]}');
-    db.deleteSession(s.id);
-    expect(db.listTranscriptCaptures(s.id)).toEqual([]);
-  });
-
-  it('drafts and users start on the normal side; DTOs only mention the improved side', () => {
-    const { db } = makeTestDb(new FakeClock());
-    const normal = makeTestSession(db);
-    const improved = makeTestSession(db, { side: 'improved' });
-    const alice = db.getUserByEmail('alice@example.com')!;
-    expect(db.getSession(normal.id)!.side).toBe('normal');
-    expect(db.getSession(improved.id)!.side).toBe('improved');
-    expect(db.toSessionDto(db.getSession(normal.id)!, alice)).not.toHaveProperty('side');
-    expect(db.toSessionDto(db.getSession(improved.id)!, alice).side).toBe('improved');
-
-    expect(db.getUserSide(alice.id)).toBe('normal');
-    expect(alice).not.toHaveProperty('side');
-    db.setUserSide(alice.id, 'improved');
-    expect(db.getUserSide(alice.id)).toBe('improved');
-    expect(db.getUserById(alice.id)!.side).toBe('improved');
-    // The user's side does not move drafts that already exist
-    expect(db.getSession(normal.id)!.side).toBe('normal');
-
-    expect(db.resetAllUserSides()).toBe(1);
-    expect(db.getUserSide(alice.id)).toBe('normal');
-    expect(db.getUserSide('no-such-user')).toBe('normal');
   });
 });

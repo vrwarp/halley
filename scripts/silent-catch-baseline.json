@@ -11,12 +11,6 @@
     "catchToDefault": 0,
     "catchReturnSilently": 0
   },
-  "developer": {
-    "emptyCatch": 0,
-    "emptyCatchCallback": 0,
-    "catchToDefault": 0,
-    "catchReturnSilently": 0
-  },
   "shared": {
     "emptyCatch": 0,
     "emptyCatchCallback": 0,

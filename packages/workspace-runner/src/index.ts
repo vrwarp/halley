@@ -533,20 +533,6 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     );
   }
 
-  /** Tells the control plane the agent finished a turn, so it saves the transcript (best effort). */
-  function notifyTurnEnded(): void {
-    if (!CONTROL_PLANE_INTERNAL_URL || !workspaceToken) return;
-    const endpoint = `${CONTROL_PLANE_INTERNAL_URL.replace(/\/$/, '')}/internal/session/turn-ended`;
-    void fetch(endpoint, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${workspaceToken}` },
-      signal: clock.timeoutSignal(5000),
-    }).catch((err) =>
-      // the next turn's end is captured instead; an older control plane has no such route
-      ignoreExpected(err, 'runner: notify control plane that a turn ended'),
-    );
-  }
-
   async function notifyOptimizationSettled(): Promise<void> {
     if (!CONTROL_PLANE_INTERNAL_URL || !workspaceToken) return;
     const endpoint = `${CONTROL_PLANE_INTERNAL_URL.replace(/\/$/, '')}/internal/session/optimization-settled`;
@@ -915,10 +901,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       broadcastTranscript(payload);
 
       const agentIdle = !snapshot.live.busy && snapshot.live.queuedCount === 0;
-      if (agentIdle && !lastAgentIdle) {
-        backgroundChecks.onAgentIdle();
-        notifyTurnEnded();
-      }
+      if (agentIdle && !lastAgentIdle) backgroundChecks.onAgentIdle();
       lastAgentIdle = agentIdle;
 
       if (!snapshot.live.busy && snapshot.entries.length > 0 && workspaceToken) {

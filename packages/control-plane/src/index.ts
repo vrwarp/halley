@@ -22,7 +22,6 @@ import {
 } from './db.js';
 import { type WorkspaceDriver } from './drivers/workspace-driver.js';
 import { ControlPlaneMirror } from './drivers/control-plane-mirror.js';
-import { RoutingWorkspaceDriver } from './drivers/routing-driver.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
 import { GoogleResourceService } from './google-resources.js';
@@ -46,8 +45,6 @@ import { register as registerImprovements } from './routes/improvements.js';
 import { ImprovementsService } from './improvements/service.js';
 import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
-import { register as registerMoves, runMoveDrill } from './routes/moves.js';
-import { register as registerNextStatic } from './next-static.js';
 import { register as registerWs } from './ws-bridge.js';
 import { type ControlPlaneContext, type Env } from './control-plane-context.js';
 import { PublishSnapshotService } from './publish-snapshots.js';
@@ -86,41 +83,17 @@ export function createControlPlane(
   const auth = deps.auth ?? new AuthService(config, db, { clock, fetch: deps.fetch });
   const github = deps.github ?? new GitHubService(config, undefined, { clock, fetch: deps.fetch });
 
-  // With HALLEY_IMPROVEMENTS=full there are two workspaces hosts (normal and canary) behind one
-  // routing driver; they share the control plane's mirror. Otherwise: the single driver, as always.
-  const twoHosts = !customDriver && config.improvementsLevel === 'full';
   const mirror = customDriver ? null : new ControlPlaneMirror(config, github, { clock });
-  const hostDriverDeps = { clock, fetch: deps.fetch, modelCatalog, modelConfigStore };
   const hostDriver = customDriver
     ? null
     : new WorkspaceHostDriver(config, db, github, {
-        ...hostDriverDeps,
+        clock,
+        fetch: deps.fetch,
+        modelCatalog,
+        modelConfigStore,
         mirror: mirror!,
-        ...(twoHosts ? { side: 'normal' as const } : {}),
       });
-  const routingDriver =
-    twoHosts && hostDriver
-      ? new RoutingWorkspaceDriver(
-          hostDriver,
-          new WorkspaceHostDriver(config, db, github, {
-            ...hostDriverDeps,
-            mirror: mirror!,
-            side: 'improved',
-            // Remote canary host, or (empty) a second local supervisor with its own data directory
-            hostUrl: config.canaryWorkspaceHostUrl,
-            localWorkspacesDir: path.join(config.dataDir, 'canary'),
-            // The local canary runs the launcher, which starts the developer's latest build and
-            // falls back to this image's own supervisor
-            supervisorEntry:
-              deps.canarySupervisorEntry ??
-              path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../workspace-runner/dist/canary-launcher.js'),
-            localSupervisorEnv: { HALLEY_BUILDS_DIR: config.buildsDir },
-          }),
-          db,
-          { clock },
-        )
-      : null;
-  const driver: WorkspaceDriver = customDriver ?? routingDriver ?? hostDriver!;
+  const driver: WorkspaceDriver = customDriver ?? hostDriver!;
 
   const browserWsBySession = new Map<string, Set<WebSocket>>();
 
@@ -156,8 +129,6 @@ export function createControlPlane(
         ? driver.isSessionAstroReady(s.id)
         : Boolean(s.astro_url && s.status === 'running'),
       bootProgress: driver.getBootProgress?.(s.id) ?? null,
-      // An improved draft whose workspace did not start because the improved version is down
-      ...(routingDriver?.canContinueOnNormal(s.id) ? { canContinueOnNormal: true } : {}),
     };
   };
 
@@ -235,7 +206,7 @@ export function createControlPlane(
   });
   publishService.setPublishSnapshots(publishSnapshots);
 
-  const sessionSafety = new SessionSafetyService({ db, driver, runnerFetch, clock });
+  const sessionSafety = new SessionSafetyService({ db, driver, clock });
 
   const app = new Hono<Env>();
 
@@ -283,7 +254,6 @@ export function createControlPlane(
   app.use('/internal/session/*', apiBodyLimit);
   app.use('/internal/workspaces/*', apiBodyLimit);
   app.use('/internal/screenshot', apiBodyLimit);
-  app.use('/internal/developer/*', apiBodyLimit);
   app.use('/internal/llm/*', llmBodyLimit);
 
   app.onError((err, c) => {
@@ -401,7 +371,6 @@ export function createControlPlane(
     auth,
     github,
     hostDriver,
-    routingDriver,
     driver,
     sessionSafety,
     browserWsBySession,
@@ -426,8 +395,8 @@ export function createControlPlane(
 
   const email = new EmailService(ctx, { driver: deps.mailDriver ?? null, turnPollMs: deps.emailTurnPollMs });
   ctx.email = email;
-  // Self-improvement: nothing is built at `off` (its routes then answer 404)
-  const improvements = config.improvementsLevel === 'off' ? null : new ImprovementsService(ctx, deps.improvements);
+  // Reports about Halley: nothing is built at `off` (their routes then answer 404)
+  const improvements = config.improvementsLevel === 'off' ? null : new ImprovementsService(ctx);
   if (improvements) ctx.improvements = improvements;
 
   // Route modules, registered in the original order (Hono matches in registration order)
@@ -441,20 +410,14 @@ export function createControlPlane(
   registerAdmin(app, ctx);
   registerEmail(app, ctx, email);
   registerImprovements(app, ctx, improvements);
-  const { moves } = registerMoves(app, ctx);
-  // Before the root static files: /next/ and the landing redirects answer first
-  registerNextStatic(app, ctx);
   const { previewProxy } = registerStatic(app, ctx);
   const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
 
   /** Stops control-plane-owned background timers (the armed-run reconcile loop). Idempotent. */
-  let improvementsStopped: Promise<void> = Promise.resolve();
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     email.stop();
-    // The local developer service is a child process: `whenDisposed` lets the shutdown wait for it
-    if (improvements) improvementsStopped = improvements.stop().catch((err) => ignore(err, 'improvements: stopping failed'));
     sessionSafety.dispose();
     clock.clearTimeout(reconcileTimer);
     reconcileTimer = null;
@@ -479,17 +442,11 @@ export function createControlPlane(
     publishService,
     screenshotService,
     sessionSafety,
-    routingDriver,
     email,
     improvements,
-    moves,
-    /** The move drill for the improvements orchestrator: `{ ok, steps: [{ name, ok, detail }] }`. */
-    runMoveDrill: () => runMoveDrill(ctx),
     handleWsUpgrade,
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
-    /** Resolves once what `dispose` stops asynchronously (the local developer service) has stopped. */
-    whenDisposed: () => improvementsStopped,
     drainInFlight,
   };
 }
@@ -540,7 +497,6 @@ if (isMain) {
       ...(cp.improvements ? [{ name: 'improvements maintenance', run: () => cp.improvements!.maintenancePass() }] : []),
     ],
   });
-  cp.improvements?.start();
   void fs
     .mkdir(path.join(config.dataDir, 'backups'), { recursive: true })
     .catch((err) => ignore(err, 'creating backups directory failed', { dataDir: config.dataDir }));
@@ -583,8 +539,6 @@ if (isMain) {
           Promise.resolve(cp.driver.stopWarmPool?.()),
           Promise.resolve(cp.driver.close?.()),
           cp.screenshotService.close(),
-          // Not before its child has gone: a developer left behind would keep building
-          cp.whenDisposed(),
         ]);
       })
       .finally(() => {

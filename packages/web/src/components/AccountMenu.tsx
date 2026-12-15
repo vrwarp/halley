@@ -1,5 +1,5 @@
 import type { SpendStatusDto, UserDto } from '@halley/shared';
-import { ArrowLeftRight, ChevronDown, Download, FlaskConical, LifeBuoy, ListChecks, LogOut, PlusSquare, Settings, Share, Wrench, Zap } from 'lucide-react';
+import { ChevronDown, Download, LifeBuoy, ListChecks, LogOut, PlusSquare, Settings, Share, Wrench, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useImprovements } from '../improvements/ImprovementsContext.js';
 import { usePwaInstall } from '../pwa/usePwaInstall.js';
@@ -32,10 +32,6 @@ export function getUserInitials(name: string, email: string): string {
  * Keeps the sticky header calm by housing rare/admin/account actions cleanly
  * on a single vertical text axis with ≥44px touch targets.
  */
-/** Fired on `document` when the account menu opens or closes (see `isAccountMenuOpen`). */
-export const ACCOUNT_MENU_EVENT = 'halley:account-menu';
-export const isAccountMenuOpen = (doc: Document = document): boolean => doc.body.dataset.halleyAccountMenu === 'open';
-
 export function AccountMenu({
   user,
   spend,
@@ -52,36 +48,11 @@ export function AccountMenu({
   const initials = getUserInitials(user.name, user.email);
   const totalBudget = spend.dailyCapUsd + spend.extraGrantedUsd;
 
-  // Self-improvement: nothing of this exists while the feature is off (`status` is null)
+  // Reports about Halley: nothing of this exists while reporting is off (`status` is null)
   const improvements = useImprovements();
   const improvementsStatus = improvements.status;
-  const fullImprovements = improvementsStatus?.level === 'full';
-  const attention = improvementsStatus
-    ? improvementsStatus.openQuestions + (fullImprovements && improvementsStatus.side === 'improved' ? improvementsStatus.unseenChanges : 0)
-    : 0;
   const menuItemClass =
     'flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80';
-  const countBadge = (count: number, label: string) =>
-    count > 0 ? (
-      <span
-        aria-label={label}
-        className="ml-auto inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-none text-white"
-      >
-        {count > 99 ? '99+' : count}
-      </span>
-    ) : null;
-
-  // Tells floating notices (the invitation to the improved version) that the menu is open, so
-  // they step aside instead of lying over it or under it
-  useEffect(() => {
-    if (!open) return;
-    document.body.dataset.halleyAccountMenu = 'open';
-    document.dispatchEvent(new Event(ACCOUNT_MENU_EVENT));
-    return () => {
-      delete document.body.dataset.halleyAccountMenu;
-      document.dispatchEvent(new Event(ACCOUNT_MENU_EVENT));
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,15 +110,6 @@ export function AccountMenu({
           {initials}
         </span>
         <span className="hidden max-w-[140px] truncate sm:inline">{user.name}</span>
-        {attention > 0 && (
-          <span
-            data-testid="account-attention"
-            aria-label={`${attention} ${attention === 1 ? 'thing needs' : 'things need'} your attention`}
-            className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-none text-white"
-          >
-            {attention > 99 ? '99+' : attention}
-          </span>
-        )}
         <ChevronDown
           className={`h-3.5 w-3.5 text-stone-500 transition-transform duration-150 ${
             open ? 'rotate-180' : ''
@@ -213,7 +175,7 @@ export function AccountMenu({
             </>
           )}
 
-          {/* Self-improvement: reporting, following reports, and the improved version */}
+          {/* Reports about Halley: reporting, one's own reports, and the editors' area */}
           {improvementsStatus && (
             <>
               <div className="p-2">
@@ -243,53 +205,7 @@ export function AccountMenu({
                 >
                   <ListChecks className="h-4 w-4 shrink-0 text-stone-500" />
                   <span>My reports</span>
-                  {countBadge(
-                    improvementsStatus.openQuestions,
-                    `${improvementsStatus.openQuestions} ${improvementsStatus.openQuestions === 1 ? 'question' : 'questions'} for you`,
-                  )}
                 </button>
-                {fullImprovements && (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpen(false);
-                        improvements.openWhatChanged();
-                      }}
-                      className={menuItemClass}
-                    >
-                      <FlaskConical className="h-4 w-4 shrink-0 text-stone-500" />
-                      <span>What changed</span>
-                      {countBadge(
-                        improvementsStatus.side === 'improved' ? improvementsStatus.unseenChanges : 0,
-                        `${improvementsStatus.unseenChanges} new ${improvementsStatus.unseenChanges === 1 ? 'change' : 'changes'}`,
-                      )}
-                    </button>
-                    {/* While an admin has switched improvements off, nobody is offered the improved version */}
-                    {!(improvementsStatus.switchedOff && improvementsStatus.side !== 'improved') && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpen(false);
-                          improvements.askToSwitchSide(improvementsStatus.side === 'improved' ? 'normal' : 'improved');
-                        }}
-                        className={menuItemClass}
-                      >
-                        <ArrowLeftRight className="h-4 w-4 shrink-0 text-stone-500" />
-                        <span className="min-w-0">
-                          <span className="block">
-                            {improvementsStatus.side === 'improved' ? 'Go back to the normal version' : 'Try the improved version'}
-                          </span>
-                          <span className="block text-[11px] font-normal leading-snug text-stone-500">
-                            Changes where your new drafts start
-                          </span>
-                        </span>
-                      </button>
-                    )}
-                  </>
-                )}
                 {improvementsStatus.role !== 'contributor' && (
                   <button
                     type="button"
@@ -302,10 +218,6 @@ export function AccountMenu({
                   >
                     <Wrench className="h-4 w-4 shrink-0 text-stone-500" />
                     <span>Improvements</span>
-                    {countBadge(
-                      improvementsStatus.editorQuestions,
-                      `${improvementsStatus.editorQuestions} waiting for an editor`,
-                    )}
                   </button>
                 )}
               </div>
