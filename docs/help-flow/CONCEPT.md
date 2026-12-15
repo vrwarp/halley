@@ -1,8 +1,30 @@
-# The help flow: concept (phase 2 synthesis)
+# The help flow: concept (phase 2 synthesis, revised after concept review round 1)
 
 Built from all eight personas' ideas (`ideas.md`) under `CHARTER.md`. Every requirement R1 to R11
 is served; where ideas compete, both are kept as **options** for the owner. Nothing that serves a
 requirement was dropped. Working name: **Halley Help** (the name is a question for the owner).
+
+## Concept review, round 1: scores
+
+Eight reviewers scored the synthesis against the charter (1 = poorly served, 5 = fully served). Their
+improvements are folded into each section below under **From the concept review (round 1)**; the full
+reviews are in `reviews/round-1/`. Nothing was cut; conflicts became owner questions (§10).
+
+| | R1 | R2 | R3 | R4 | R5 | R6 | R7 | R8 | R9 | R10 | R11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ruth | 4 | 4 | 5 | 4 | 4 | 5 | 4 | 4 | 5 | 4 | 5 |
+| Tomás | 4 | 5 | 5 | 4 | 4 | 5 | 4 | 4 | 5 | 4 | 5 |
+| Joy | 4 | 4 | 4 | 4 | 4 | 4 | 5 | 3 | 5 | 4 | 4 |
+| Developer | 4 | 4 | 4 | 5 | 5 | 4 | 5 | 3 | 4 | 4 | 4 |
+| Imani | 4 | 5 | 4 | 4 | 4 | 3 | 4 | 4 | 5 | 4 | 5 |
+| Ken | 4 | 4 | 4 | 4 | 4 | 4 | 5 | 3 | 3 | 4 | 4 |
+| Blackout | 4 | 4 | 4 | 4 | 4 | 4 | 5 | 3 | 3 | 4 | 5 |
+| Expander | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 |
+
+The weakest were **R8** (most things broken: four 3s), **R9** (logs and telemetry: two 3s, because
+server logs live only in memory today and the browser half of the request id doesn't exist) and **R6**
+(one 3, because "Do it for me" contradicts "never edits the website"). §4, §7 and owner question 13
+answer those.
 
 ## The idea in one paragraph
 
@@ -44,6 +66,42 @@ the AI, email or GitHub are down, and keeps the evidence across crashes.
   disabled button tapped, the same question asked three times; the lifebuoy pulses gently: "Looks
   fiddly. Want a hand?", never a pop-up. Option: offer help, or only file a quiet "people get stuck
   here" note (owner question) (Ruth, Tomás, Joy, Imani, Ken, Expander).
+
+
+**From the concept review (round 1):**
+
+- **One report system, not two** (developer): today's "Report a problem" dialog becomes the lifebuoy,
+  the "Report this" button on failed screens becomes the error card, and the admin Reports page
+  becomes the developer's case page (§6). Joy and the developer never juggle two systems.
+- **One obvious way in** (Ruth): whatever else exists, one clearly labelled button is always in the
+  same place. After a **second failed Try again**, **Get help** becomes the big button on the card.
+- **The mini-button where it matters** (Tomás): "That didn't work" sits beside Publish, Save, Upload
+  and the assistant box.
+- **Disabled things explain themselves** (Imani, Tomás): tapping or long-pressing a disabled control
+  opens a one-line answer card drawn from Halley's help documents first ("Publish is greyed out
+  because the preview hasn't finished checking. It usually takes under a minute."), before any goal
+  question. Telling comes before asking.
+- **One reference code, said out loud** (Joy, Blackout): every problem has one short code, the only
+  number Ruth, Joy and the developer use for it. It is **made on the device**, works offline, avoids
+  0/O and 1/I, and encodes the date and a short device id, so Joy can match a code read to her on the
+  phone with the case that arrives later. The GitHub number is shown only to the developer.
+- **Joy files for someone** (Joy, Expander, Imani): on her board, **New case for…**: she picks the
+  person, sees their recent cases and the failures their recorder caught ("Ruth, iPad, 10:04, preview
+  didn't answer"), and taps the one meant, or types the code Ruth reads her. She can **forward a text
+  or email** into intake and it attaches to that person's case. The agent asks Joy the guided
+  questions ("What was she trying to do?"), and Ruth's recorder trail is attached the next time her
+  device is online. One-tap **"Same as before"** pre-fills from a person's last case.
+- **The recorder records meaning, not just taps** (Ken): Halley's own action names at the point of
+  intent (`publish.start`, `image.replace.open`, `draft.save.retry`), so the agent can infer the goal.
+- **The recorder is never the incident** (Ken, Blackout, Tomás): an overhead budget (under 2% CPU,
+  about 5 MB, a phone budget), a self-disable under memory pressure or stalled frames that records
+  that it did, its own line on the lights, and an admin kill switch. Background retries are **sampled**
+  (a count plus the first and last instance), so silent failures can't flood it. It asks the browser
+  to keep its storage (`navigator.storage.persist()`); where storage is unavailable (private
+  browsing, full quota) it falls back to memory and says so ("I can't keep notes on this device"),
+  and it tells the developer when iPad Safari evicted the trail.
+- **Struggle detection** (Expander): the gentle pulse is the default, and the quiet "people get stuck
+  here" note is filed as well, not instead.
 
 ## 2. The agent walks alongside (R4, R5, R6, R7)
 
@@ -96,6 +154,75 @@ a progress line (Gathering → Understanding → Helping → Sending).
   disappears. It has its own small daily allowance, so it never fails because the day's editing
   used the allowance.
 
+
+**From the concept review (round 1):**
+
+- **The short path** (Imani, Tomás): when the evidence is already clear (a known fingerprint), the
+  flow is two cards: "That didn't work. You didn't break anything. I've told the developer." then
+  "Here's what you can do now." The full rhythm runs only when Help is genuinely unsure. The default
+  first card offers **Send it / Walk me through it**.
+- **File first, enrich after** (Imani): the case is filed with its evidence the moment Help opens
+  from an error (or after the first answer when someone is stuck); later cards add to it. Every card
+  has **Send now** next to **Tell me more**, and **Skip, just send it**. Rule: **no more than 3 taps
+  before something useful has happened** (an answer, a workaround or a sent report).
+- **Gentle by default** (Ruth): reassurance comes first every time it's true; cards are one line,
+  with **More** for detail; **"No, something else"** gets equal weight to the guess; the lights show
+  as **one sentence first** ("Your phone and the server are fine; your draft's preview stopped"), with
+  the chain behind **Show me**.
+- **Wrong-guess recovery** (Imani): two alternatives as screen thumbnails, then **Something else**
+  opens a picture grid of Halley's main areas, not a text box. **"I'm not sure"** is a real answer on
+  every card, and Help works around it.
+- **Typing is a side door** (Imani, Expander, Tomás): typed or spoken input only ever fills one answer
+  slot ("So: the photo didn't upload. Right?"); Help always replies with a card, never prose, so it
+  can't drift into a chat.
+- **Pause, resume, leave, finish** (Imani, Tomás): **Not now** keeps the goal card as a small badge on
+  the lifebuoy, resumable on any device on another day; **I'll do it myself** on every card closes
+  Help but keeps the next step visible; an **ending card** when the goal is ticked ("Done: Sunday's
+  announcement is up. Thanks for sticking with it.").
+- **Show me how** (Expander): an entry from the lifebuoy before anything goes wrong; the person names
+  a goal and Help walks them through it with the ghost hand. No report unless something goes wrong,
+  but it feeds the "hard to find" notes.
+- **A person, at every layer** (Imani, Ruth, Joy): **Ask Joy now** is a normal answer on any card,
+  not only when things are down. Joy gets the 10-second card with the case; the person hears "Joy has
+  it. She usually replies within a day." Joy can open the **same goal card** on her computer and see
+  what Ruth saw.
+- **Helping someone mode** (Joy): with Ruth on the phone, Joy opens her case and the agent gives her
+  what to say one line at a time ("Ask her to tap *Post without photo*"), ticking off as Ruth does it.
+- **Help looks like itself** (Imani, Expander): it opens as a **sheet sliding up** over the current
+  screen (the person keeps their place), with its own calm colour, slow motion and a **written voice
+  guide** (short sentences, never blame, always say what happens next and roughly when). Signature
+  pieces: the lights, a **case folder** that visibly fills as evidence arrives, and a ticket stub with
+  the code.
+- **The lights, made dependable** (Ken, developer, Blackout, Joy): each lens is a named, read-only
+  server endpoint with a real source behind it (health → `routes/health.ts`; control-plane lines →
+  the log store; runner and supervisor → the supervisor; GitHub → the client's last error; AI → the
+  allowance), each with a **2-second timeout**, and "no answer in 2 s" is its own state, separate from
+  "down". When the server is gone the **device lenses** still speak: last heard from Halley 09:12,
+  recent failures and status codes, when the live connection dropped, storage and memory pressure.
+  Joy has a **Check now** on her board that runs the same chain and says in one sentence whether
+  Halley is the problem, plus who else had trouble in the last hour.
+- **The agent knows more** (Expander, developer): a **known-problems shelf** checked first ("This is
+  a known problem. Here's the workaround. I've added you; you're the 5th."); it reads Halley's help
+  documents (and says when the app behaved as documented), past closed help issues and their fixes
+  ("this looks like the one fixed in March"), and Joy's notes on a case. All read-only.
+- **Repairs that prove themselves** (Ken, Blackout, Ruth, Tomás): each repair records a probe before
+  and after ("Restart preview: fixed it, preview ready in 1.2 s, was failing at 40 s"); runs at most
+  once per case; is skipped when the lights show the cause is upstream ("the part that runs previews
+  is down; restarting won't help"); is reassured in words ("This won't lose your words"). **Clear this
+  phone's app cache** always keeps Help's own store (waiting tray, recorder, rescued text) and runs
+  only after the case's device evidence is saved. A repair that worked still tells the developer,
+  quietly ("It worked the second time. I've told the developer anyway").
+- **The boundary is enforced in code** (developer): the help agent's tool list contains only support
+  actions, so "never edits the website" is a fact, not a promise. (How "Do it for me" and the ghost
+  hand fit this is owner question 13.)
+- **Try it while I watch, gently and fully** (Ruth, Tomás, Imani, Ken, Expander): always optional
+  ("Only if you're happy to. This can't make anything worse."), with a real **Skip**, never blocking
+  sending, and it can be **saved for later**. While it runs, the server turns on debug logging for that
+  case's request ids for 2 minutes, and the developer, if online, can watch them arrive live.
+- **The developer can listen closer** (developer): a per-person or per-draft high-detail switch for
+  a day, without asking the person to do anything.
+- **Small screens** (Imani): the ghost-hand strip moves out of the way of what it highlights.
+
 ## 3. Crafting the feedback (R3, R5, R11)
 
 One **case file** per problem, with **three renderings of one truth**:
@@ -121,6 +248,44 @@ One **case file** per problem, with **three renderings of one truth**:
   let you do? How often?") into a crisp request with the why; being stuck where nothing broke
   becomes a "this was hard to find" note, and gaps in the help documents are flagged.
 
+
+**From the concept review (round 1):**
+
+- **"Enough" is defined per case type and checked by code** (developer, Expander, Blackout):
+  - Broken: route template, request ids, server lines, build version, the step where it failed.
+  - Stuck: the confirmed goal, the step strip, the screen state.
+  - Most things broken: device facts, when it went dark, the last good request.
+
+  The completeness meter shows this list and is **the gate**: the agent grades its brief against it
+  and fills any gap (asking at most one more question) before the issue opens. It knows what can be
+  gathered *right now* ("Server logs: will be added when Halley is back"); anything that can't be
+  filled says why.
+- **More lines in the brief** (developer, Imani, Expander, Blackout, Ken):
+  - a **top triage line** readable on a phone ("Likely cause (possible): runner killed for memory
+    during build · Evidence: exit 137 at 10:04:12 · Reproduced: no");
+  - **Since last good** (when this action last worked for anyone);
+  - **What the person thinks happened** (summarised) beside what the evidence shows;
+  - **Goal confidence** (confirmed by the person, or guessed) and **confirmed by the reporter** or
+    **agent-written, not confirmed**;
+  - each fact marked **seen live** or **filled in afterwards**;
+  - **What would prove it**: the one log line or test that would confirm or rule out the hypothesis;
+  - evidence links resolve to fields in the bundle, not prose.
+- **Briefs get better** (developer): a "Was this brief useful?" 👍/👎 label the developer sets on
+  GitHub; Halley keeps those as examples of good and bad briefs.
+- **Joy's renderings** (Joy): steps as plain sentences ("Opened the Youth page. Tapped Change image.
+  The upload failed."); suggested replies in **two lengths** (text message and email); **one reply for
+  everyone** hit by the same problem, names listed; cases solved without the developer still on her
+  board as **Sorted, not sent**; **Send to the developer** for cases the agent kept back; **This is the
+  same as…** to attach a phone call to an open case.
+- **Clarifying by email** (Joy): someone who emails "Halley is broken" gets the same questions as
+  numbered choices ("Reply 1, 2 or 3"); never a form.
+- **In their own words** (Expander): a voice note turned into the structured brief, the original kept
+  inside the church.
+- **Where stuck cases go** (developer, Imani): an answer plus a quiet "hard to find" note and a gap
+  note against the help document; a usability issue only when the same fingerprint recurs or someone
+  confirms an idea.
+- **The thank-you is a designed moment** (Expander): "Your report helped fix this for 6 people."
+
 ## 4. Logs and telemetry (R9)
 
 - **One id from tap to log line**: the web app sends a request id with every call and live message;
@@ -144,6 +309,37 @@ One **case file** per problem, with **three renderings of one truth**:
 - **Size budget**: on a weak connection a small core case goes first; the full recorder and replay
   follow on Wi-Fi or when asked ("full replay arriving").
 - **A machine-readable bundle** (`case-212.json`) for the developer's coding agent.
+
+
+**From the concept review (round 1):** grounded in the code as it is today (the server half of the
+request id exists; the browser half doesn't; server logs are a 1,500-line memory ring lost on every
+restart; free-text log fields are not safe to export).
+
+- **The browser end of the id** (Ken, developer): the web app creates `X-Request-Id` for every call
+  (`b-<session>-<counter>`) and writes `{requestId, route template, method, status, ms, echoed id}`
+  into the recorder; every live-connection message gets a `msgId` the server logs; each assistant
+  run id is recorded when the run starts. The email intake path joins the same trace (Expander).
+- **Two clocks, lined up** (Ken, Blackout, Expander): every response's server time is recorded against
+  the device clock, and timelines join by request id first, so the browser and server scrubbers agree
+  to tens of milliseconds, even after an outage.
+- **Durable server evidence, concretely** (Ken, Blackout, developer): rolling JSONL files per process
+  (for example 5 × 10 MB) beside the memory ring; a synchronous last-gasp write in fatal handlers; the
+  supervisor writes a crash note on every runner exit (code or signal, last 50 lines, in-flight
+  request ids); a tiny restart counter ("control plane restarted 6 times since 09:10"). If the disk is
+  full, logging falls back to the ring and the case says "server disk full: logs partial". Logging
+  never crashes the process.
+- **Log lines that can leave** (Ken): a structured `code` field (`PREVIEW_READY_TIMEOUT`) and typed id
+  and number fields on the lines that matter; a check fails when a new error log has no `code`. Issues
+  get only `{ts, component, level, code, requestId, runId, durations, status}` and normalised stack
+  frames from Halley's own files; `msg` and `err.message` stay inside the church.
+- **The snapshot keys off the case** (Ken): it pulls lines by the case's request ids first and falls
+  back to the time window only when there are none; it reads the files, so it works after a restart.
+- **More telemetry** (Expander): browser console errors and Service Worker events, allowlisted.
+- **Help reports its own failure** (Blackout): a crash inside Help is logged into the case as "help
+  failed at step X".
+- **One schema** (developer, Ken): one allowlisted event format in `packages/shared`, read by the
+  recorder, the gate and every replay; the bundle carries `schemaVersion`, so `pnpm repro --case N`
+  keeps working as Halley changes. A **core case of 50 KB or less** goes first.
 
 ## 5. Replay (R10)
 
@@ -170,6 +366,22 @@ All of these are kept; the owner chooses which medium-fidelity options to build 
   it settles "was it me?". Joy can watch replays with words inside the church.
 - **Where it lives**: the full replay stays in the church; the issue carries the masked version or
   an admin-only link (owner question).
+
+
+**From the concept review (round 1):**
+
+- **One event log feeds every fidelity** (Ken), so the step strip always exists even when a medium
+  replay fails, and the medium layer is the first to shed load (Blackout).
+- **The order is committed, nothing is cut** (Expander, developer): low fidelity ships in the first
+  replay slice, one medium option in the next, the other after it. Which medium option first is owner
+  question 5: most reviewers say **B first** (safe by construction; nothing to mask), the Expander
+  says **A first** (covers any screen). Note: the site preview is an iframe that A can't record either.
+- **The replay confirms the fix** (Expander, developer): replay and reproduction are the same record;
+  after a fix the reproduction is rerun, and the issue gets "Replay now passes ✓" before anyone is told
+  it's fixed.
+- **The person's own replay has a place** (Imani, Ruth, Tomás): an optional "Want to see what
+  happened?" card after "Here's what I found"; a short storyboard with a big arrow at the failure on
+  a phone, the full replay a tap away.
 
 ## 6. GitHub issues, opened and tracked automatically (R2)
 
@@ -199,6 +411,42 @@ All of these are kept; the owner chooses which medium-fidelity options to build 
 - **Boards**: an **issue health board** for the developer (open help issues, people affected, last
   seen, still happening?) and a **ticket board** for Joy (stages, oldest first).
 
+
+**From the concept review (round 1):**
+
+- **The fingerprint, precisely** (Ken): `code` (or error name) + the top 3 Halley stack frames
+  (normalised: no line numbers, hashed paths) + route template + failing step; **versioned**, so a
+  change doesn't silently split a group; the hash is shown on every issue. A searchable title pattern
+  (developer): `[help][broken][preview] Preview never loads after renaming a page (x4)`.
+- **Every tracker step has a trigger** (Expander, developer):
+  - Understood: the agent has a "likely" hypothesis, or the developer adds `help:triaged`;
+  - Being worked on: a linked pull request (`Fixes #142`);
+  - Fixed (waiting for the update): the pull request merges;
+  - **Fixed, try again**: the running build contains the fix commit. Only then does the "fixed"
+    message go out, so "Try again" never fails again (developer). Reading the running build's commit is
+    part of this; the update process itself stays parked;
+  - Confirmed fixed records the fingerprint version and fix commit, so a fingerprint change isn't
+    mistaken for a return (Ken).
+- **Every outcome has plain words** (Expander, Imani): won't fix → "Here's an easier way", with the
+  workaround pinned to the goal card; a duplicate merged by hand moves both cases to the surviving
+  issue; **Still happening?** one tap a week later if still open; a **heartbeat** if nothing has moved
+  for 5 days ("Still on the developer's list. Your workaround still works.").
+- **The agent stays on the issue** (Expander): new +1 evidence rewrites the hypothesis ("Confidence
+  raised: likely → near certain, 3 new traces share runner exit 137").
+- **`/ask` is gentle** (Imani): at most one open question per person, with the option to route it
+  through Joy.
+- **Joy hears first** (Joy): Joy sees "fixed" at or before the moment it goes out, so she isn't caught
+  out when Ruth rings. "Fixed" takes the person back to the exact draft and step (Tomás).
+- **Dry run before live** (developer): issues are composed and shown inside Halley but not sent, until
+  the developer switches to live.
+- **The reconnect storm** (Blackout): after an outage, phones send their waiting trays with random
+  jitter (0 to 60 s); the server writes files first, folds by fingerprint and outage window **before
+  any AI work**, and writes **one brief per fold**, so the AI allowance and GitHub's rate limits
+  survive. The outbox tells the developer why it's waiting ("GitHub said 401: token expired").
+- **The developer's case page** (developer): one admin page (growing out of today's Reports page):
+  unmasked replay, full words, trace, the conversation with the person, `/ask`, and **Copy everything
+  for my coding agent**. The fixed message can be approved there or by a `/fixed-message ok` comment.
+
 ## 7. When most things are broken (R8)
 
 Help in **layers**, each working without the ones below it:
@@ -226,6 +474,52 @@ everyone gets one message ("Halley was down from 9:10 to 9:40. It's fixed. Your 
 an admin-only **practice switch** ("break it on purpose": kill the preview, block the AI, fake an
 email outage) to rehearse Help in each broken state.
 
+
+**From the concept review (round 1):** grounded in today's code (two containers; the Service Worker
+shows `offline.html` only when a fetch *throws*, so a NAS 502 page passes straight through;
+`offline.html` blames the person's internet; a dead preview tab is blank; `ErrorBoundary` shows the
+raw error message).
+
+- **Layer 3 exists on the day it's needed** (Blackout, Imani): the help bundle is precached as its own
+  versioned entry, shares no chunks with the main app, is refreshed after every update, and a test
+  opens it with the main bundle deleted from the cache.
+- **"Answered, but wrong" counts as down** (Blackout): a 5xx navigation or HTML that isn't Halley's
+  serves the help page; every Halley response carries `X-Halley: 1`, so a router or NAS error page is
+  recognised.
+- **The offline page becomes the layer-2 help page** (Blackout, Ruth, Tomás): it checks one link at a
+  time (phone online? Halley's address reachable? Halley answering?) and gives a plain verdict ("Your
+  internet is fine. Halley's server isn't answering. That isn't your fault."), then **Leave it with
+  Halley** (the biggest button: saved and sent later), **Text Joy** (pre-filled with the code, what they
+  were doing and the time), **Copy report**, and Joy's name and number. The preview tab gets the same
+  page.
+- **Help falls to the layer below when it fails itself** (Blackout): the lifebuoy's own error boundary
+  drops to Copy report / Text Joy.
+- **One look in every layer** (Imani): the same sheet, cards and voice from the offline page to the
+  full AI; each layer adds ability, not a different look, with an honest status line ("Simple mode:
+  the assistant is resting. I can still help and send this.") and who knows and when to try again
+  ("Joy and the developer know. Try again after lunch.").
+- **Honest about sending** (Blackout): iPhone has no background sync, so the tray says "I'll send this
+  next time you open Halley" and offers Text Joy now; if sign-in expired while the server was down,
+  the phone files under the last known identity and confirms it later.
+- **A never-seen device can still report** (Expander): the help receiver serves a tiny help page at a
+  plain, memorable address.
+- **The help receiver as a third container** (Blackout; owner question 19): it only writes case files
+  to its own volume, keeps accepting reports while the control plane crash-loops or the main disk is
+  full, and the control plane imports them.
+- **Joy's broken-day kit** (Joy): an **office log** on her computer that works offline (same fields as a
+  case, sent when Halley is back); a **printable call sheet** with the same fields; a plain note on what
+  to do with a Copy report / QR digest someone sends her; the **one outage message drafted for her**
+  when it's over.
+- **The office card comes from Halley** (Expander): an admin prints it in one tap (Joy's number, the
+  QR), and Halley offers a reprint when the details change.
+- **Broken-state tests, part of every layer** (Blackout, developer): with the practice switch, an
+  automated test per state (server 502, server hangs 60 s, AI 529, email refused, GitHub 401, disk
+  full, phone offline, main bundle fails to load, runner killed), each asserting the person still gets
+  a verdict, a way to tell someone, and a saved case that comes out the other side.
+- **The outage window** (Blackout): taken from the earliest queued case's device time (corrected by
+  clock offset) and the restart counter; the outage issue carries the snapshot taken after recovery,
+  labelled as such, with restart counts and the outbox's history.
+
 ## 8. Getting an answer (M8)
 
 Immediately: what Halley found, whether it was them (almost never), a workaround. Then the parcel
@@ -233,6 +527,12 @@ tracker moves on its own, and updates reach people in **their own channel** (in 
 the lifebuoy, and email for people who emailed in or chose it); Joy gets a copy for people like
 Ruth. When fixed: plain words and **Try again**. If it won't be fixed soon: honestly, with the
 workaround kept handy. Never "works as intended"; for odd usage, "Here's an easier way".
+
+
+**From the concept review (round 1):** updates suit the channel (a short text-style line or an email);
+a heartbeat after 5 quiet days; **Still happening?** a week later; the known-problems shelf means the
+answer can arrive before a report is even needed; Joy hears before Ruth does; and the thank-you trail
+("Your report helped fix this for 6 people").
 
 ## 9. What leaves the church (R11)
 
@@ -250,35 +550,50 @@ workaround kept handy. Never "works as intended"; for odd usage, "Here's an easi
   for the developer, a preview of exactly what an issue will contain before automation is switched
   on. No consent ceremonies, logins or captchas inside.
 
-## 10. Questions for the owner (collected from all personas)
 
-1. **Name and voice**: what is it called ("I'm stuck", "Halley Help", "Help Desk"…)? Its own look
-   and personality? Should it name the developer ("Sent to [name]") or say "the developer"?
-2. **Proactivity**: when struggle is detected, offer help straight away, or only note it quietly?
-   Nudge on half-finished drafts?
-3. **Actions**: which repairs may Halley Help do itself (restart preview or workspace, retry save,
-   resend email, retry GitHub, clear app cache), and should those also open an issue?
-4. **Reproduction**: may the agent try to reproduce problems in a throwaway draft, with its own
-   support allowance?
-5. **Replay**: medium fidelity option A (masked DOM), B (rebuilt from state), or both? Kept inside
-   Halley with a link, or a masked copy attached to the issue? May replays show Halley's own fixed
-   labels? Who may watch unmasked replays inside the church (the person, Joy, admins)?
-6. **Recorder scope**: always on for everyone (never leaves the device unless help is used), or only
-   once Help opens?
-7. **GitHub**: the same repository as Halley's code, or a separate support repository? One issue per
-   fingerprint with +1 comments? May the outside watchdog open issues with nobody reporting?
-8. **When fully down**: may the phone go around the server (pre-filled GitHub link or email), or wait?
-   Whose phone number appears on the offline page and the office card?
-9. **Notifications**: in Halley only, or email too (or phone push)? Should Joy get a copy of every
-   report?
-10. **Storage**: how long are cases, replays and logs kept, and how much NAS disk may they use?
-11. **Extras**: a separate tiny help-receiver process on the NAS? The practice switch? A weekly
-    summary for Joy? Should "stuck" moments also open (usability) issues?
-12. **Who writes the "fixed" message**: the developer, or the agent from the fix with the developer
-    approving?
+**From the concept review (round 1):**
+
+- **Everything outward passes the one gate** (developer, Expander, Joy): issue title and body, labels,
+  +1 comments, the agent's summary, `/ask` answers, "fixed" messages, the JSON bundle, the
+  reproduction script (typed text replaced by placeholders), the masked replay and the step strip.
+  Joy's notes, email-in text and anything forwarded go through it exactly like typed text. Log lines
+  go field by field, never as raw lines (Ken).
+- **Seeded tests on real-shaped fixtures** (Ken, developer, Expander): a page titled with a seeded name,
+  an upload named after a seeded person, an error message containing a seeded email, a church
+  member's name typed into a form; none may appear in the issue, the bundle, the replay or the
+  reproduction script.
+- **Dry-run mode** (developer): watch exactly what would be sent before switching to live (§6).
+
+## 10. Questions for the owner, with the panel's recommendations
+
+Every reviewer answered these. Where the panel agrees, its recommendation is the default unless the
+owner says otherwise; where it splits, both sides are given. Nothing is cut by any answer here.
+
+| # | Question | Panel recommendation |
+|---|---|---|
+| 1 | **Name and voice.** What's on the button, and is the developer named? | Split. Button: **"Help"** (Imani, developer, Joy), **"Something's not right"** (Expander), **"I'm stuck"** (Ruth). "Halley Help" as the name. Developer: **by first name** inside the church (Joy, Imani, Expander, Ruth) or **"the developer"** (developer persona). |
+| 2 | **Proactivity.** | Agreed: **pulse gently, never a pop-up**, and always file the quiet note. Half-finished drafts: **one nudge at the next visit** (Joy, Imani, Expander) vs **not at first** (developer). |
+| 3 | **Repairs.** Which, and do they open issues? | Agreed: **all of them**, with the rules in §2 (probe before and after, once per case, skip when upstream, cache clear keeps Help's store). Split: **one tap, no confirm** (Tomás) vs **one confirm card for restarts** (Imani). A repair that worked **still folds into the issue** (developer, Expander, Blackout) vs **only when a fingerprint matched** (Imani). |
+| 4 | **Reproduction** in a throwaway draft with its own small allowance? | Agreed: **yes**, the draft deleted afterwards; the result recorded as evidence. |
+| 5 | **Replay.** | Agreed: low fidelity first, both medium options built in sequence; the full replay stays in Halley, the issue gets the masked step strip plus an admin-only link; Halley's fixed labels may show; unmasked viewing by **the person, Joy and admins**. Split on order: **B first** (Ken, developer, Imani, Tomás) vs **A first** (Expander). |
+| 6 | **Recorder scope.** | Unanimous: **always on, kept on the device**, nothing sent unless Help is used or a case freezes at a failure. |
+| 7 | **GitHub.** | Unanimous: **the same repository as the code**, one issue per fingerprint with +1 comments. |
+| 8 | **When fully down**, may the phone go around the server? Whose number? | Unanimous: **yes**: a pre-filled text or email to Joy (words fine, it stays in the church); for admins and the developer also a pre-filled GitHub link carrying only the non-personal digest. **Joy's office number with office hours**, an out-of-hours fallback the owner picks, the developer as second contact. |
+| 9 | **Notifications.** | Agreed: **in Halley plus email** for people who emailed in or chose it. Joy: every report on her board, a **daily digest** by email, copies for the people she looks after, and "fixed" before or with the reporter. |
+| 10 | **Storage.** | Device: 10 minutes or 5 MB rolling, frozen cases 7 days. Server logs: **7 to 14 days**, capped (about 200 MB). Cases **90 days**, or until 30 days after the issue closes; replays 30 to 90 days. A **2 GB** cap for Help on the NAS, oldest replays evicted first, usage on the developer's board. |
+| 11 | **Extras.** | Unanimous **yes** to the practice switch (with the automated broken-state tests), the weekly summary for Joy, and stuck moments becoming usability issues **only when repeated**, folded by fingerprint. |
+| 12 | **Who writes "fixed"?** | Unanimous: **the agent drafts it from the fix; the developer approves with one tap**; Joy sees it at the same moment. |
+| 13 | **"Do it for me" and the ghost hand vs "never edits the website"** (new, Imani, Expander). May Help press a button that changes the site, or hand a finished request to the editor's assistant itself? | Imani recommends: Help may **point, prepare and hand over** ("Open the editor with this ready"); the **person presses the last button**. |
+| 14 | **"It knows the person"** (new, Imani). Say memories out loud ("Last month photos gave you trouble"), or only use them quietly to guess better? | Imani leans quiet; no one argued for loud. |
+| 15 | **Shake to open** (new, Joy, Imani). On by default, or each person turns it on? | Both lean **opt-in**: a surprise screen frightens the people Help is meant to calm. |
+| 16 | **One code said out loud** (new, Joy). One short code everywhere, the GitHub number for the developer only? | Joy and Blackout: **yes** (§1). |
+| 17 | **Struggle from chat** (new, developer). May "the same question asked three times" read what people type to the assistant, inside the church only, never in an issue? | Developer: **yes**, inside only. |
+| 18 | **The outside watchdog** (new, developer, Expander, Blackout). Is a watchdog that files with nobody reporting part of Help, or the parked uptime monitoring? | All three: keep it **only as "attach the outage to a report that exists"**; filing with nobody reporting is parked. |
+| 19 | **The help receiver as a third container** (new, Blackout). | Blackout, Ken, Expander: **yes**; it's the one layer that survives the control plane being down. |
+| 20 | **Dry run first** (new, developer). Start with issues composed but not sent? | Developer: **yes**, switch to live once trusted. |
 
 ## 11. Parked (raised, out of scope)
 
 Update and release notices; rolling back a bad version; uptime monitoring and alerting outside a help
 request; database backups; preview isolation of a throwaway reproduction draft (the reproduction
-idea itself stays); publishing changes.
+idea itself stays); publishing changes; a watchdog that files issues with nobody reporting (owner question 18).
