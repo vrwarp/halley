@@ -223,12 +223,17 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         sheet.append(h('button', { type: 'button', style: `${S.big};min-height:64px;font-size:19px;`, 'data-testid': 'help-lite-leave', onclick: () => void leave() }, answering ? 'Send it to Halley' : 'Leave it with Halley'));
         sheet.append(h('p', { style: S.soft }, answering ? 'Halley is answering, so it goes straight away.' : "I'll keep it on this phone and send it the moment Halley is back."));
       } else {
-        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved' : 'Sent'}. Your code is ${state.code}.`));
+        // "Sent" is said once, in the status line (fix round 3: it said "Sent" twice)
+        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved. ' : ''}Your code is ${state.code}.`));
       }
 
-      // Tell someone stays right under the verdict; the optional question comes after it
-      sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));
-      sheet.append(tellPanel(facts(), cfg));
+      // Once it has gone and Halley answers, there is nobody left to tell (fix round 3)
+      const settled = Boolean(state.left && !waitingNow && state.verdict === 'halley_answering');
+      if (!settled) {
+        // Tell someone stays right under the verdict; the optional question comes after it
+        sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));
+        sheet.append(tellPanel(facts(), cfg));
+      }
       if (state.left) {
         if (!state.doing) {
           sheet.append(h('p', { style: `${S.soft};margin-top:10px;` }, 'What were you doing? (optional)'));
@@ -239,7 +244,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       }
       const tray = await trayPanel(cfg, facts());
       if (tray) sheet.append(tray);
-      sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
+      if (!settled) sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
       sheet.append(codeLine(state.code));
       const me = lastIdentityInfo();
       // The office's own tools: for admins and the people set up as contacts, not every editor
@@ -269,7 +274,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       kind: 'file',
       code: state.code,
       at: state.at,
-      label: HELP_SITUATIONS[situation].title,
+      // The phone itself was offline: say that, not "Halley wasn't answering" (fix round 3, as in the app's sheet)
+      label: state.verdict === 'phone_offline' ? 'Your phone was offline' : HELP_SITUATIONS[situation].title,
       body: {
         code: state.code,
         moment: state.verdict === 'preview_stopped' ? 'broken' : 'most_broken',

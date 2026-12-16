@@ -259,6 +259,13 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
           </button>
         </div>
       </div>
+      {/* Nobody signed in (the /help page): there is no one to reply to in Halley (fix round 3) */}
+      {card.who.startsWith('Someone') ? (
+        <p data-testid="help-joy-no-reply" className="mt-4 text-sm" style={{ color: C.soft }}>
+          No one to reply to in Halley: they weren't signed in. If they ring, ask for code {card.code}.
+        </p>
+      ) : (
+      <>
       <label className="mt-4 block text-xs font-medium" htmlFor="help-joy-reply">
         Reply in Halley{card.same.length > 0 ? ` (to ${card.who} or to everyone with this problem)` : ''}
       </label>
@@ -273,6 +280,8 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
           </Button>
         )}
       </div>
+      </>
+      )}
       <div className="mt-4 flex flex-wrap gap-2">
         {/* Decision 32: a stuck case too, by hand (it never goes by itself) */}
         {!card.issue && (

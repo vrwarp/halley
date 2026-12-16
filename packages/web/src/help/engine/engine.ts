@@ -26,7 +26,8 @@ export const MYSELF_LABEL = "I'll do it myself";
 
 /** "Ask Joy now", with the configured name; "Ask a person" when nobody is set up (decision 8). */
 export function askPersonLabel(contact: string | null): string {
-  return contact ? `Ask ${contact} now` : 'Ask a person';
+  // With nobody set up, say where it goes (fix round 3)
+  return contact ? `Ask ${contact} now` : 'Ask a person (on the Help board)';
 }
 
 export interface EngineState {

@@ -1214,7 +1214,7 @@ export function composeIssue(
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
         `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
-        `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${gate.maybe('code', fp.parts.code) ?? gate.maybe('label', fp.parts.code) ?? 'held back'}\`` : '-'} · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ') || '-'}${ctx.groupedByRootCause ? ' · grouped by root cause' : ''}`,
+        `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${gate.maybe('code', fp.parts.code) ?? gate.maybe('label', fp.parts.code) ?? 'held back'}\`` : '-'} · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\`${fp.parts.frames.length ? ` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ')}` : ''}${ctx.groupedByRootCause ? ' · grouped by root cause' : ''}`,
       ],
     },
     // An outage: what the phones saw before and during it, at the top (fix round 1, blackout review)
@@ -1371,7 +1371,16 @@ const GOAL_CONFIDENCE_WORDS: Record<ReturnType<typeof briefGoal>['confidence'], 
 
 /** "2 people, 3 times, first …, last …" (plurals right: "1 person, 1 time"). */
 export function seenLine(people: number, times: number, firstAt: string | null, lastAt: string | null): string {
-  return `${people} ${people === 1 ? 'person' : 'people'}, ${times} ${times === 1 ? 'time' : 'times'}${firstAt ? `, first ${firstAt}` : ''}${lastAt ? `, last ${lastAt}` : ''}`;
+  return `${people} ${people === 1 ? 'person' : 'people'}, ${times} ${times === 1 ? 'time' : 'times'}${firstAt ? `, first ${readableIso(firstAt)}` : ''}${lastAt ? `, last ${readableIso(lastAt)}` : ''}`;
+}
+
+/** "16 Dec 03:35:26 UTC", not a raw ISO timestamp (fix round 3). */
+export function readableIso(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return iso;
+  const d = new Date(t);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.toISOString().slice(11, 19)} UTC`;
 }
 
 /** Device requests (on the server's clock) and the server's lines, by time, exportable fields only. */

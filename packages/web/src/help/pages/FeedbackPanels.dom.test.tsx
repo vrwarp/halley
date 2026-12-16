@@ -175,6 +175,16 @@ describe('for Joy', () => {
     await waitFor(() => expect(calls.find((c) => c.url === '/api/help/board/reply')?.body).toEqual({ caseIds: ['c1', 'c2'], body: 'It is being looked at.' }));
   });
 
+  it('fix round 3: a /help report from someone not signed in offers no "Reply to Someone"; it says what to ask for if they ring', async () => {
+    routes[`/api/help/cases/${CODE}/card`] = {
+      caseId: 'c1', code: CODE, tenSeconds: 'Someone had trouble.', who: 'Someone (not signed in)', steps: [], tried: [], workaround: null, stage: 'received', stageLabel: 'Received', outcome: null,
+      replies: { text: '', email: '' }, same: [], issue: null, ask: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z',
+    };
+    render(<JoyPanel detail={detail} onChanged={() => {}} />);
+    expect((await screen.findByTestId('help-joy-no-reply')).textContent).toBe(`No one to reply to in Halley: they weren't signed in. If they ring, ask for code ${CODE}.`);
+    expect(screen.queryByText(/Reply to Someone/)).toBeNull();
+  });
+
   it('the board: stages oldest first, Check now in one sentence, known problems right now', async () => {
     const card = (code: string, stage: string, ten: string) => ({ caseId: code, code, tenSeconds: ten, who: 'X', steps: [], tried: [], workaround: null, stage, stageLabel: stage, outcome: stage === 'received' ? 'sorted' : null, replies: { text: '', email: '' }, same: [], issue: null, ask: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z' });
     routes['/api/help/board'] = { cards: [card('HLP-7K2Q-M4XA', 'sent', 'First sent'), card('HLP-7K2Q-M4XB', 'sent', 'Second sent'), card('HLP-7K2Q-M4XC', 'received', 'A stuck one')], known: [{ issueId: 'i1', title: '[help][broken][publish] Publish does not finish', people: 3, lastAt: '2026-12-15T10:00:00Z', workaround: 'publish again in a few minutes' }] };

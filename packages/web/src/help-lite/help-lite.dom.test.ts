@@ -92,6 +92,11 @@ describe('the layer-2 help page', () => {
     await until(async () => (await trayItems(tray)).length === 0, 'the tray to empty');
     expect(posts.map((p) => p.url)).toEqual(['/api/help/cases', `/api/help/cases/${code}/enrich`]);
     expect(byId('help-lite-tray')).toBeNull();
+    // Fix round 3: it went and Halley answers: "Sent" once, and nothing left to tell or check
+    await until(() => byId('help-lite-left')?.textContent === `Your code is ${code}.`, 'the code line');
+    expect(byId('help-lite-tell')).toBeNull();
+    expect(byId('help-lite-text')).toBeNull();
+    expect(byId('help-lite-try-again')).toBeNull();
   });
 
   it("fix round 3 (theme D): the page's checks carry the phone's request ids and are recorded as the failed requests they were; so is the page load it stands in for", async () => {
@@ -146,6 +151,21 @@ describe('the layer-2 help page', () => {
       await until(() => byId('help-lite-practice') === null, 'the banner to go');
     } finally {
       meta.remove();
+    }
+  });
+
+  it('fix round 3: a report left while the phone was offline is labelled "Your phone was offline", not "Halley wasn\'t answering"', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    try {
+      const root = document.createElement('div');
+      document.body.append(root);
+      await startHelpPage(root);
+      await until(() => byId('help-lite-verdict')?.textContent === "Your phone isn't connected to the internet. Halley is probably fine.", 'the verdict');
+      byId('help-lite-leave')!.click();
+      await until(async () => (await trayItems(tray)).length === 1, 'saved');
+      expect((await trayItems(tray))[0]!.label).toBe('Your phone was offline');
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
     }
   });
 

@@ -972,6 +972,20 @@ describe('the brief tells one consistent truth (fix round 3, theme H)', () => {
   });
 });
 
+describe('issue text details (fix round 3, should fix)', () => {
+  it('"Seen" is readable, "frames -" is left out when there are none', async () => {
+    const { readableIso } = await import('../src/help/brief.js');
+    expect(readableIso('2026-12-16T03:23:21.956Z')).toBe('16 Dec 03:23:21 UTC');
+    const t = await setup();
+    await t.serverLine('b-txt01-1');
+    await t.fileBroken(t.ruth, { requestId: 'b-txt01-1' });
+    const issue = [...t.gh.issues.values()].at(-1)!;
+    expect(issue.body).toMatch(/\*\*Seen:\*\* 1 person, 1 time, first \d{1,2} [A-Z][a-z]{2} \d\d:\d\d:\d\d UTC/);
+    expect(issue.body).not.toMatch(/\*\*Seen:\*\* .*\d{4}-\d\d-\d\dT/);
+    expect(issue.body).not.toContain('frames -');
+  });
+});
+
 describe('Help never breaks the app (fix round 3, theme C)', () => {
   it('when Help\'s own code threw, the issue says Help caused it and files it under area:help', async () => {
     const { gh, ruth, fileBroken } = await setup();
