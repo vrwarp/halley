@@ -74,6 +74,31 @@ function renderModal(
 }
 
 describe('PublishModal', () => {
+  it('when publishing does not start, the window itself says so calmly, with Get help one tap away (fix round 1)', async () => {
+    getReview.mockResolvedValue({
+      cards: [{ id: 'c1', path: 'src/pages/index.astro', status: 'modified', title: 'Home', summary: 'Updated 1 line', attribution: 'User', diff: '', included: true }],
+      targetRoutes: ['/'],
+      mergeReview: null,
+    });
+    publish.mockRejectedValueOnce(new Error('Request failed (HTTP 502)'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    renderModal();
+    await act(async () => {});
+    fireEvent.click(await screen.findByText('Publish to Live Site'));
+    const card = await screen.findByTestId('publish-error-card');
+    expect(card.textContent).toContain("That didn't work.");
+    expect(card.textContent).toContain("You didn't break anything.");
+    expect(card.textContent).toContain("Publishing didn't finish. Your changes are still in your draft.");
+    expect(card.textContent).not.toMatch(/502|HTTP/);
+    expect(screen.getByText('Get help')).toBeTruthy();
+    // Try again that works takes the card away
+    publish.mockResolvedValueOnce({ ok: true });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(screen.queryByTestId('publish-error-card')).toBeNull();
+  });
+
   it('aborts in-flight screenshot requests when closed (unmounted), without reporting them', async () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const view = renderModal();

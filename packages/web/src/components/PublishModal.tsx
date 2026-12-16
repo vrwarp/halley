@@ -33,6 +33,10 @@ import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { reportIgnored } from '../lib/retry.js';
 import { useIntentOnMount } from '../help/use-intent.js';
 import { ThatDidntWork } from '../help/ThatDidntWork.js';
+import { ErrorCard } from '../help/error-card/ErrorCard.js';
+import { useHelp } from '../help/HelpProvider.js';
+import { getRecorder } from '../help/instance.js';
+import type { FrozenCase } from '@halley/shared';
 
 interface Props {
   session: EditorSessionDto;
@@ -136,6 +140,9 @@ export function PublishModal({
   const [loadingChanges, setLoadingChanges] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  /** Publishing didn't start (Halley's server answered with a fault, or not at all): the calm card in this window. */
+  const [startFailed, setStartFailed] = useState<{ frozen: FrozenCase | null } | null>(null);
+  const help = useHelp();
   const [retryingDeploy, setRetryingDeploy] = useState(false);
   const [publishElapsedSec, setPublishElapsedSec] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -463,11 +470,15 @@ export function PublishModal({
         excludePaths: toExclude.length > 0 ? toExclude : undefined,
         background: true,
       });
+      setStartFailed(null);
       // Safety fallback if WS publish_state is delayed or state started non-idle
       setTimeout(() => setSubmitting(false), 3_000);
     } catch (err) {
       setSubmitting(false);
-      throw err;
+      // Every error is a doorway: the publish window itself says so, with Help one tap away (fix round 1).
+      // The failed request already froze a case on this device; its code is the one Help uses.
+      console.warn('[halley] publish did not start', err);
+      setStartFailed({ frozen: getRecorder().latestFrozenCase(10_000) });
     }
   };
 
@@ -1047,6 +1058,19 @@ export function PublishModal({
           )}
         </div>
 
+        {startFailed && !isProposeMode && (
+          <div className="shrink-0 border-t border-stone-100 bg-white px-4 py-3 sm:px-6" data-testid="publish-start-failed">
+            <ErrorCard
+              code={startFailed.frozen?.code ?? null}
+              safety="server_kept"
+              what="Publishing didn't finish. Your changes are still in your draft."
+              onTryAgain={() => handlePublish()}
+              onGetHelp={() => help.open({ source: 'error_card', frozen: startFailed.frozen, code: startFailed.frozen?.code ?? null, situation: 'publish_failed', retry: () => handlePublish() })}
+              onCarryOn={() => setStartFailed(null)}
+              testId="publish-error-card"
+            />
+          </div>
+        )}
         <div
           className="flex shrink-0 items-center justify-end gap-2.5 border-t border-stone-100 bg-white px-4 py-3 sm:px-6 sm:py-4"
           style={{
