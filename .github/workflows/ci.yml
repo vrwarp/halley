@@ -51,6 +51,37 @@ jobs:
       - name: Run E2E tests (with fakes)
         run: pnpm test:e2e
 
+  # Decision 87: the offline /help journeys once on WebKit (Safari's engine), apart from the main run
+  e2e-webkit:
+    name: Offline /help journeys on WebKit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build all packages
+        run: pnpm build
+
+      - name: Install Playwright WebKit (the repo's pinned Playwright)
+        run: pnpm --filter @halley/control-plane exec playwright install webkit --with-deps
+
+      - name: Run the offline /help journeys on WebKit
+        run: pnpm test:e2e:webkit
+
   example-starter:
     name: Verify Starter Template (example/)
     runs-on: ubuntu-24.04

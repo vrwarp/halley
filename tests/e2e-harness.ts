@@ -15,7 +15,7 @@ import { FakeHelpRepo } from '../packages/control-plane/test/helpers/fake-help-g
 
 export const execFileAsync = promisify(execFile);
 const require = createRequire(path.resolve('packages/control-plane/package.json'));
-export const { chromium } = require('playwright') as typeof import('playwright');
+export const { chromium, webkit } = require('playwright') as typeof import('playwright');
 
 export async function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {

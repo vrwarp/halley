@@ -22,6 +22,15 @@ pnpm test
 pnpm test:e2e   # Self-contained Playwright + Astro E2E suite using local fakes (no API keys needed)
 ```
 
+The E2E suite runs on Chromium (`HALLEY_E2E_CHROMIUM_PATH` points it at a Chromium you already have).
+The offline `/help` journeys (Halley's server not answering, the phone offline) also run once on
+WebKit, Safari's engine, outside the main run and in their own CI job:
+
+```bash
+pnpm --filter @halley/control-plane exec playwright install webkit --with-deps   # once
+pnpm test:e2e:webkit
+```
+
 ## Starter Template
 
 Starting a new site for Halley? Copy [`example/`](example) into a new GitHub repository. It ships as a minimal, neutral monochrome Astro 5 + Tailwind CSS v4 starter with curated `.halley.json` presets, `<slot />`-based inline editing, a typed Content Collection, Pagefind search, zero-JS YouTube/iframe embeds, auto-generated `robots.txt` + sitemap, SEO/link verification scripts, and GitHub Pages workflows. See [`example/README.md`](example/README.md).

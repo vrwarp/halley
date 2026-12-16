@@ -8,9 +8,12 @@
  * One stack, one state at a time (the practice switch is global). The waiting tray goes as soon as
  * Halley answers (decision 62: no random wait), so nothing here waits on the clock longer than the
  * Service Worker's own 8-second "no answer" limit.
+ *
+ * Decision 87: `pnpm test:e2e:webkit` runs the offline /help journeys (server 502 and the phone
+ * offline) once more on WebKit, Safari's engine (`HALLEY_E2E_BROWSER=webkit`); the default run is Chromium.
  */
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
+import { chromium, signIn, startStack, webkit, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
 
 type BrowserContext = import('playwright').BrowserContext;
 
@@ -115,7 +118,10 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
   }
 
   beforeAll(async () => {
-    browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
+    browser =
+      process.env.HALLEY_E2E_BROWSER === 'webkit'
+        ? await webkit.launch({ headless: true })
+        : await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
     // The real stop (decision 29) is on as in the Docker setup; the harness starts the control plane
     // again like Docker's restart policy, and the stop lasts seconds here, not minutes
     stack = await startStack('help-broken', { env: { HALLEY_HELP_TICK_MS: '600000', HALLEY_HELP_REAL_STOP: 'on', HALLEY_HELP_PRACTICE_QUICK: '1' }, restartLikeDocker: true });
