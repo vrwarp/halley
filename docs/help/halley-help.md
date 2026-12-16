@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 73eb892
+reviewed: 4d71d8e
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -199,7 +199,7 @@ which buttons were tapped, which requests failed, not what you typed into pages)
 was on your screen, and the result of the quick check. Halley adds its own server notes for the same moment. All of that stays in your
 church's Halley. The developer gets a careful, nameless version on GitHub: no names, email
 addresses or words. The help topic "After you send" explains what is sent, the steps up to
-**Fixed, try again**, and the Help board.
+**Changed, try again**, and the Help board.
 
 When Help says what it found, **Want to see what happened?** under the card shows up to five small
 pictures of your last steps, each in words (*You pressed Publish.*), with a big red arrow and
@@ -270,7 +270,7 @@ Help may ask once: *You were working on "…". Pick up where you left off?* with
 **My help** in the account menu lists everything you asked Help about, newest first, each with its
 code and where it is, in one line of words (for example *Sent to the developer. You'll see here when
 it moves.*) with seven dots under it. The steps are **Received**, **Understood**,
-**Sent to the developer**, **Being worked on**, **Fixed**, **Fixed, try again** and
+**Sent to the developer**, **Being worked on**, **Changed**, **Changed, try again** and
 **You've been told**. When the developer wrote one sentence about what changed, it sits under that
 line once you have been told. A case with news shows **Something new**. A case from a rehearsal (an admin
 was breaking Halley on purpose) is marked *Practice: a rehearsal, nothing was really down*.

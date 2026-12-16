@@ -1,8 +1,8 @@
 ---
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
-summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, ideas, and the Help board for editors and admins.
-reviewed: 73eb892
+summary: What Help sends and what stays in Halley, the progress steps up to Changed, try again, ideas, and the Help board for editors and admins.
+reviewed: 4d71d8e
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -128,9 +128,9 @@ name:
 - **Received**: Help has it.
 - **Understood**: Help, or the developer, knows what went wrong.
 - **Sent to the developer** (or the name an admin chose): it is on the developer's list.
-- **Being worked on**: the developer is making the fix.
-- **Fixed**: the fix is made; it reaches Halley with the next update.
-- **Fixed, try again**: the fix is now in your church's Halley.
+- **Being worked on**: the developer is making the change.
+- **Changed**: the change is made; it reaches Halley with the next update.
+- **Changed, try again**: the change is now in your church's Halley.
 - **You've been told**: the message about it went out to you.
 
 When something new happens on one of your cases, a small dot appears on the corner of the **Help**
@@ -207,7 +207,7 @@ and anything they write back goes into the case in their own words.
 - **Asked for a person**: anyone who asked for a person comes first, in their own row, with the time
   they asked.
 - The cases in columns by step, oldest first, with short names for the helper: Received,
-  Understood, Sent, Being fixed, Fixed, Fix is live, Person told. A case solved without the
+  Understood, Sent, Being changed, Changed, Change is live, Person told. A case solved without the
   developer shows **Sorted, not sent**. A moment where someone was only stuck, and didn't ask for
   anyone, is counted under **Where people get stuck** instead.
 - A case or outage from a rehearsal (the practice switch was on) is marked **Practice** while the
@@ -279,7 +279,8 @@ line says *Reproduced: flaky on the reported build*, and
 check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its message
 sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
 for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
-one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
+one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*,
+or *Sent without proof from the replay check* when a check ran but didn't prove the fix).
 Above the buttons, **What changed, in one plain sentence (optional)** lets the developer add one
 short sentence for the people (one line, up to 160 characters; the empty box shows an example). It is said under the message on their case and in My help, and goes with the message in
 the email; it stays in Halley and is not put on the issue. Left empty, nothing more is shown.
@@ -315,7 +316,7 @@ set up with (or follow the install). Help always uses its own small daily allowa
 **Will my name be on GitHub?** No. The developer sees your role and your kind of device,
 never your name, your email address or your words.
 
-**Why does my case say "Fixed" but not "Fixed, try again"?** The fix is made but hasn't reached your
+**Why does my case say "Changed" but not "Changed, try again"?** The change is made but hasn't reached your
 church's Halley yet. It changes by itself when it has, and you get a message.
 
 **Why didn't my "stuck" case go to the developer?** Nothing was broken, so it stays in Halley as a
