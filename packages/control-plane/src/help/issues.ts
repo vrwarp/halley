@@ -2,8 +2,7 @@
  * Halley Help and GitHub (concept §6, §8): issues opened automatically through the export gate,
  * folded by fingerprint (+1 comments with new evidence only, a counter in the title, grouped by root
  * cause), tracked both ways (a poll: Halley receives no GitHub webhooks), the "fixed" message
- * the developer approves, "Still happening?", the heartbeat, confirmed fixed and reopening when a
- * fingerprint returns, and the outbox that never loses an intent.
+ * the developer approves, and reopening when a fingerprint returns, and the outbox that never loses an intent.
  *
  * The tracker's stages and their triggers:
  * - **Understood**: the hypothesis is "likely" (or better), or the developer adds `help:triaged`;
@@ -131,7 +130,6 @@ export interface HelpIssueRecord {
   pr_merged_at: string | null;
   fix_commit: string | null;
   fix_live_at: string | null;
-  confirmed_fixed_json: string | null;
   fixed_message_json: string | null;
   /** The reproduction rerun after the fix (migration 22). */
   replay_check_json?: string | null;
@@ -143,12 +141,10 @@ export interface HelpIssueRecord {
   title?: string | null;
   /** The build the issue opened on (migration 24): a pass on it proves no fix. */
   reported_build?: string | null;
-  useful: string | null;
   duplicate_of: string | null;
   comment_cursor: string | null;
   seen_evidence_json: string;
   summary_written: number;
-  heartbeat_at: string | null;
   last_moved_at: string | null;
   last_polled_at: string | null;
   created_at: string;
@@ -173,12 +169,6 @@ interface OutboxRecord {
 export const OUTBOX_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000, 3 * 60 * 60_000];
 /** A broken case nobody pressed Send on goes to the developer after this long without new steps. */
 export const AUTO_SEND_AFTER_MS = 10 * 60_000;
-/** "Still happening?" a week after sending, while the issue is open. */
-export const STILL_HAPPENING_AFTER_MS = 7 * 24 * 60 * 60_000;
-/** A heartbeat after 5 quiet days. */
-export const HEARTBEAT_AFTER_MS = 5 * 24 * 60 * 60_000;
-/** Confirmed fixed: nobody hit it for this long after the fix reached Halley. */
-export const CONFIRMED_FIXED_AFTER_MS = 3 * 24 * 60 * 60_000;
 const MARK = '<!-- halley-help';
 
 /** The stage an issue's cases are at, from what was observed (the tracker's triggers, in one place). */
@@ -246,7 +236,7 @@ export class HelpIssues {
     return new Date(ms).toISOString();
   }
 
-  /** Starts the background loop (outbox, tracking, auto-send, still happening, retention). */
+  /** Starts the background loop (outbox, tracking, auto-send, retention). */
   start(intervalMs = Number(process.env.HALLEY_HELP_TICK_MS) || 60_000): void {
     if (this.timer) return;
     this.timer = setInterval(() => void this.tick().catch((err) => logger.error('help: the GitHub loop failed', { code: 'HELP_TICK_FAILED', err })), intervalMs);
@@ -267,7 +257,6 @@ export class HelpIssues {
         await this.drainOutbox(opts.force);
         await this.syncAll(opts.force);
         await this.drainOutbox(opts.force);
-        this.stillAndHeartbeat();
         this.closeEndedRehearsals();
         // Outages that have settled: one message to everyone affected, drafted for Joy too
         this.help.outages.settle(opts.force);
@@ -377,20 +366,6 @@ export class HelpIssues {
     const people = this.ctx.db.listUsers().map((u) => ({ name: u.name, email: u.email }));
     const cfg = this.ctx.config;
     return new ExportGate(buildNeedles({ people, setupValues: [cfg.repo, ...cfg.adminEmails, ...cfg.allowedEmails, ...cfg.allowedDomains].filter(Boolean), insideTexts: [], exportTokens: [] }));
-  }
-
-  /** "Person #7 (volunteer, iPad)": a stable number per person, their role and their device. */
-  pseudonym(f: CaseFile): string {
-    const who = f.row.person_email ?? f.row.filed_by_email ?? f.row.on_behalf_of ?? `anon:${f.row.code}`;
-    const hash = crypto.createHash('sha256').update(who.toLowerCase()).digest('hex').slice(0, 16);
-    let row = this.db.prepared('SELECT n FROM help_pseudonyms WHERE hash = ?').get(hash) as { n: number } | undefined;
-    if (!row) {
-      const n = ((this.db.prepared('SELECT COALESCE(MAX(n), 0) AS m FROM help_pseudonyms').get() as { m: number }).m ?? 0) + 1;
-      this.db.prepared('INSERT OR IGNORE INTO help_pseudonyms (hash, n) VALUES (?, ?)').run(hash, n);
-      row = { n };
-    }
-    const role = f.role ? ROLE_WORDS[f.role] : f.row.source === 'email' ? 'emailed in' : f.row.on_behalf_of ? 'filed for them' : 'not signed in';
-    return `Person #${row.n} (${role}, ${deviceWords(f)})`;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -529,7 +504,7 @@ export class HelpIssues {
       const gate = this.gateFor(f);
       try {
         fold = composeFold(f, gate, {
-          reporter: this.pseudonym(f),
+          reporter: this.reporter(f),
           people: people.size,
           times,
           firstAt: issue.first_at,
@@ -554,7 +529,7 @@ export class HelpIssues {
         last_at: now,
         seen_evidence_json: JSON.stringify(fold.seen),
         hypothesis_json: JSON.stringify(next),
-        ...(returned ? { fix_live_at: null, pr_merged_at: null, pr_number: null, fix_commit: null, confirmed_fixed_json: null, fixed_message_json: null, state: issue.state === 'closed' ? 'open' : issue.state } : {}),
+        ...(returned ? { fix_live_at: null, pr_merged_at: null, pr_number: null, fix_commit: null, fixed_message_json: null, state: issue.state === 'closed' ? 'open' : issue.state } : {}),
       });
       this.help.store.updateCase(fresh.id, { issue_id: issue.id, sent_at: now, outcome: null });
       if (outage) this.help.outages.setIssue(outage.id, issue.id);
@@ -636,7 +611,7 @@ export class HelpIssues {
     if (summary) this.updateIssue(issueId, { summary_written: 1 });
     try {
       const c = composeIssue(f, gate, {
-        reporter: this.pseudonym(f),
+        reporter: this.reporter(f),
         people: this.peopleOf(issue).length,
         times: issue.times,
         firstAt: issue.first_at,
@@ -671,6 +646,12 @@ export class HelpIssues {
     if (outage) return outage.to_at === null;
     // Fix round 3: "still happening" means seen in the last hour, not any time today
     return Boolean(i.last_at && this.now() - Date.parse(i.last_at) < 60 * 60_000);
+  }
+
+  /** "a volunteer on an iPad": who reported it, with no name and no number (decision 59). */
+  reporter(f: CaseFile): string {
+    const role = f.role ? ROLE_WORDS[f.role] : f.row.source === 'email' ? 'emailed in' : f.row.on_behalf_of ? 'filed for them' : 'not signed in';
+    return `${role}, ${deviceWords(f)}`;
   }
 
   /** The issue's body as last sent (the opening, or the latest edit), to edit one line of it. */
@@ -752,12 +733,9 @@ export class HelpIssues {
       triage: brief.triage,
     };
     const convo = await openHelpConversation(this.ctx, ref, {
-      // Briefs the developer marked useful (👍) are the examples to follow
       system: [
         'You write a short technical summary of one bug for a developer: 2 to 4 plain sentences, using only the codes, components, routes and steps in the JSON. Never invent names, never quote people, no markdown.',
         'Say what was different about this moment. A request whose browser outcome is "aborted" but has a serverStatus was given up by the browser and finished by the server later: say exactly that, never "no answer". A request with serverLine false got its answer from in front of Halley. Never call a step "unknown" when the JSON names it, and never say no request failed when requests are listed.',
-        ...this.briefExamples('up', 2).map((b) => `An example of a brief the developer found useful: ${JSON.stringify({ triage: (b as { triage?: string }).triage, likelyCause: (b as { likelyCause?: unknown }).likelyCause })}`),
-        ...this.briefExamples('down', 1).map((b) => `An example the developer did not find useful (avoid its shape): ${JSON.stringify({ triage: (b as { triage?: string }).triage })}`),
       ].join('\n'),
       user: JSON.stringify(facts),
       tools: [],
@@ -945,8 +923,9 @@ export class HelpIssues {
   // ---------------------------------------------------------------------------------------------
 
   async syncAll(force = false): Promise<void> {
+    // Read back until the "fixed" message is approved: a closed issue can still carry `/fixed-message ok`
     const pollMs = Number(process.env.HALLEY_HELP_POLL_MS) || 5 * 60_000;
-    const due = (this.db.prepared("SELECT * FROM help_issues WHERE number IS NOT NULL AND duplicate_of IS NULL AND (state = 'open' OR fix_live_at IS NULL OR fixed_message_json IS NULL OR confirmed_fixed_json IS NULL) ORDER BY COALESCE(last_polled_at, '') ASC LIMIT 30").all() as unknown as HelpIssueRecord[]).filter(
+    const due = (this.db.prepared("SELECT * FROM help_issues WHERE number IS NOT NULL AND duplicate_of IS NULL AND (state = 'open' OR fix_live_at IS NULL OR json_extract(fixed_message_json, '$.approvedAt') IS NULL) ORDER BY COALESCE(last_polled_at, '') ASC LIMIT 30").all() as unknown as HelpIssueRecord[]).filter(
       (i) => force || !i.last_polled_at || this.now() - Date.parse(i.last_polled_at) >= pollMs,
     );
     for (const issue of due) {
@@ -965,9 +944,7 @@ export class HelpIssues {
     const gi = await this.gh.getIssue(n);
     const labels = gi.labels.map((l) => (typeof l === 'string' ? l : l.name));
     const triaged = labels.includes('help:triaged') ? 1 : 0;
-    const useful = labels.includes('brief:useful') ? 'up' : labels.includes('brief:not-useful') ? 'down' : null;
-    if (useful && useful !== issue.useful) await this.keepBriefExample(issue, useful);
-    issue = this.updateIssue(issue.id, { triaged, useful, state: gi.state, closed_reason: gi.state === 'closed' ? (gi.state_reason ?? 'completed') : null });
+    issue = this.updateIssue(issue.id, { triaged, state: gi.state, closed_reason: gi.state === 'closed' ? (gi.state_reason ?? 'completed') : null });
     // Linked pull requests: being worked on; merged: fixed (waiting for the update)
     if (!issue.pr_merged_at) {
       const prs = await this.gh.linkedPulls(n);
@@ -1024,20 +1001,7 @@ export class HelpIssues {
     if (stage === 'fixed_live' && !issue.fixed_message_json) await this.draftFixedMessage(issue);
     // The agent's write-up after recovery, once the AI is back
     if (!issue.summary_written && this.help.helpModel()) await this.writeAfterRecovery(issue);
-    this.confirmFixed(issue);
     return this.getIssue(issue.id)!;
-  }
-
-  private async keepBriefExample(issue: HelpIssueRecord, verdict: 'up' | 'down'): Promise<void> {
-    const first = this.help.store.listCasesByIssue(issue.id)[0];
-    if (!first) return;
-    const brief = buildBrief(await this.caseFile(first));
-    this.db.prepared('INSERT OR REPLACE INTO help_brief_examples (issue_id, verdict, brief_json, at) VALUES (?, ?, ?, ?)').run(issue.id, verdict, JSON.stringify(brief), this.iso());
-  }
-
-  /** Brief examples the developer marked, newest first (the agent learns what a good brief looks like). */
-  briefExamples(verdict: 'up' | 'down', limit = 3): unknown[] {
-    return (this.db.prepared('SELECT brief_json FROM help_brief_examples WHERE verdict = ? ORDER BY at DESC LIMIT ?').all(verdict, limit) as Array<{ brief_json: string }>).map((r) => JSON.parse(r.brief_json) as unknown);
   }
 
   private async writeAfterRecovery(issue: HelpIssueRecord): Promise<void> {
@@ -1302,17 +1266,6 @@ export class HelpIssues {
     return approved;
   }
 
-  /** Confirmed fixed: nobody hit the fingerprint for a while after the fix reached Halley. */
-  private confirmFixed(issue: HelpIssueRecord): void {
-    if (!issue.fix_live_at || issue.confirmed_fixed_json || !issue.fix_commit) return;
-    if (this.now() - Date.parse(issue.fix_live_at) < CONFIRMED_FIXED_AFTER_MS) return;
-    const since = issue.last_at && issue.last_at > issue.fix_live_at ? issue.last_at : issue.fix_live_at;
-    if (since > issue.fix_live_at) return;
-    const confirmed = { fingerprintV: issue.fingerprint_v, fixCommit: issue.fix_commit, at: this.iso() };
-    this.updateIssue(issue.id, { confirmed_fixed_json: JSON.stringify(confirmed) });
-    this.enqueue(issue.id, null, 'comment', { body: `${MARK} confirmed -->\nConfirmed fixed: nobody has hit fingerprint \`${issue.fingerprint}\` (v${issue.fingerprint_v}) since the fix \`${issue.fix_commit.slice(0, 12)}\` reached Halley at ${issue.fix_live_at}.` });
-  }
-
   /** A duplicate closed by hand: its cases move to the surviving issue. */
   private mergeInto(dup: HelpIssueRecord, surviving: HelpIssueRecord): void {
     this.updateIssue(dup.id, { duplicate_of: surviving.id });
@@ -1325,7 +1278,7 @@ export class HelpIssues {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Background: auto-send, still happening, heartbeat
+  // Background: auto-send, rehearsals
   // ---------------------------------------------------------------------------------------------
 
   /** Broken cases nobody sent (they closed Help) go to the developer after a quiet spell: the case needs them. */
@@ -1367,39 +1320,6 @@ export class HelpIssues {
     }
   }
 
-  private stillAndHeartbeat(): void {
-    const now = this.now();
-    for (const issue of this.db.prepared("SELECT * FROM help_issues WHERE state = 'open' AND duplicate_of IS NULL").all() as unknown as HelpIssueRecord[]) {
-      for (const row of this.help.store.listCasesByIssue(issue.id)) {
-        if (row.sent_at && !row.still_asked_at && now - Date.parse(row.sent_at) >= STILL_HAPPENING_AFTER_MS && !issue.pr_merged_at) {
-          this.help.store.updateCase(row.id, { still_asked_at: this.iso(), news_at: this.iso() });
-        }
-      }
-      const quietSince = Date.parse(issue.last_moved_at ?? issue.created_at);
-      const lastBeat = issue.heartbeat_at ? Date.parse(issue.heartbeat_at) : 0;
-      if (now - quietSince >= HEARTBEAT_AFTER_MS && now - lastBeat >= HEARTBEAT_AFTER_MS && !issue.pr_merged_at) {
-        this.updateIssue(issue.id, { heartbeat_at: this.iso() });
-        for (const row of this.help.store.listCasesByIssue(issue.id)) {
-          this.help.store.addMessage(row.id, 'system', `Still on ${this.help.developerName()}'s list.`);
-          this.help.store.updateCase(row.id, { heartbeat_at: this.iso() });
-        }
-      }
-    }
-  }
-
-  /** "Still happening?" answered with one tap. Yes goes to the issue (through the gate). */
-  async still(row: HelpCaseRecord, still: boolean): Promise<void> {
-    this.help.store.updateCase(row.id, { still_answer: still ? 'yes' : 'no' });
-    this.help.store.addMessage(row.id, 'system', still ? 'Still happening. Thank you: the developer will see it.' : "It's fine now. Thank you for saying.");
-    const issue = this.getIssue(row.issue_id);
-    if (!issue) return;
-    const f = await this.caseFile(row);
-    const gate = this.gateFor(f);
-    const body = gate.seal({ body: `${MARK} still -->\n**Still happening?** ${this.pseudonym(f)}: ${still ? 'yes, still happening' : 'no, fine now'} (case \`${row.code}\`).` }).body;
-    this.enqueue(issue.id, row.code, 'comment', { body });
-    if (still) this.updateIssue(issue.id, { last_at: this.iso() });
-  }
-
   // ---------------------------------------------------------------------------------------------
   // Views
   // ---------------------------------------------------------------------------------------------
@@ -1430,9 +1350,7 @@ export class HelpIssues {
       prNumber: i.pr_number,
       fixCommit: i.fix_commit,
       fixLiveAt: i.fix_live_at,
-      confirmedFixed: parseJson(i.confirmed_fixed_json, null),
       fixedMessage: parseJson<HelpFixedMessage | null>(i.fixed_message_json, null),
-      useful: i.useful === 'up' || i.useful === 'down' ? i.useful : null,
       cases: cases.map((r) => ({ id: r.id, code: r.code as HelpIssue['cases'][number]['code'] })),
       replayCheck: parseJson<HelpReplayCheck | null>(i.replay_check_json ?? null, null),
     };
@@ -1456,7 +1374,6 @@ export class HelpIssues {
       outcome: (row.outcome as HelpTracker['outcome']) ?? null,
       outcomeLabel: row.outcome ? (HELP_OUTCOME_LABELS[row.outcome as keyof typeof HELP_OUTCOME_LABELS] ?? null) : null,
       fixed: fixed?.approvedAt ? fixed : null,
-      stillHappening: Boolean(row.still_asked_at && !row.still_answer && issue?.state === 'open'),
       people: issue ? this.peopleOf(issue).length : 1,
     };
   }
@@ -1465,7 +1382,7 @@ export class HelpIssues {
   async outward(row: HelpCaseRecord): Promise<HelpOutward> {
     const stays = ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
     const replay = hasMediumReplay(replayKept(row));
-    const line = `Going to GitHub: the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}, under a number, not your name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
+    const line = `Going to GitHub: the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}, with no name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
     if (row.moment === 'stuck' || row.outcome === 'stuck_note') return { line: 'Nothing goes to GitHub: this stays in Halley.', title: null, labels: [], body: null, state: 'not_sent', held: [] };
     if (row.outcome === 'kept_back' || row.outcome === 'sorted') return { line: 'Nothing has gone to GitHub.', title: null, labels: [], body: null, state: 'not_sent', held: [] };
     const sent = (this.db.prepared("SELECT * FROM help_outbox WHERE case_code = ? AND kind IN ('open_issue', 'comment') ORDER BY created_at ASC LIMIT 1").get(row.code) as OutboxRecord | undefined) ?? null;
@@ -1479,7 +1396,7 @@ export class HelpIssues {
     const fp = f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
     try {
       const c = composeIssue(f, gate, {
-        reporter: this.pseudonym(f),
+        reporter: this.reporter(f),
         people: 1,
         times: 1,
         firstAt: row.created_at,
@@ -1671,7 +1588,6 @@ export class HelpIssues {
   async healthBoard(): Promise<HelpHealthBoard> {
     const issues = this.listIssues().filter((i) => !i.duplicate_of);
     const usage = await this.help.usage();
-    const counts = this.db.prepared('SELECT verdict, COUNT(*) AS n FROM help_brief_examples GROUP BY verdict').all() as Array<{ verdict: string; n: number }>;
     return {
       issues: issues.map((i) => this.issueView(i)),
       outbox: this.outbox(50).map((r) => this.outboxView(r)),
@@ -1679,7 +1595,6 @@ export class HelpIssues {
       usage,
       retention: this.help.retentionSettings(),
       replayShedding: (await this.help.replays.shedding()).level,
-      briefExamples: { up: counts.find((c) => c.verdict === 'up')?.n ?? 0, down: counts.find((c) => c.verdict === 'down')?.n ?? 0 },
     };
   }
 }

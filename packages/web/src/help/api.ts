@@ -181,7 +181,6 @@ export const helpApi = {
     (await call(`${base}/cases/${enc(code)}/attachments`, HelpAttachmentResponseSchema, json('POST', req))).attachment,
   attachmentUrl: (code: string, id: string): string => `${base}/cases/${enc(code)}/attachments/${enc(id)}`,
   tracker: (idOrCode: string): Promise<HelpTracker> => call(`${base}/cases/${enc(idOrCode)}/tracker`, HelpTrackerSchema),
-  still: (idOrCode: string, still: boolean): Promise<HelpTracker> => call(`${base}/cases/${enc(idOrCode)}/still`, HelpTrackerSchema, json('POST', { still })),
   board: (): Promise<HelpBoard> => call(`${base}/board`, HelpBoardSchema),
   card: (idOrCode: string): Promise<HelpJoyCard> => call(`${base}/cases/${enc(idOrCode)}/card`, HelpJoyCardSchema),
   reply: (caseIds: string[], body: string): Promise<unknown> => call(`${base}/board/reply`, null, json('POST', { caseIds, body })),

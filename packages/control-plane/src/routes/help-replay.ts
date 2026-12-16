@@ -73,7 +73,7 @@ export function registerReplay(app: App, ctx: ControlPlaneContext, help: HelpSer
     const f = await help.issues.caseFile(row);
     const gate = help.issues.gateFor(f);
     const fp = row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
-    const bundle = composeBundle(f, gate, { reporter: help.issues.pseudonym(f), fingerprint: fp, versions: help.issues.versions(f) });
+    const bundle = composeBundle(f, gate, { reporter: help.issues.reporter(f), fingerprint: fp, versions: help.issues.versions(f) });
     return c.json({ code: row.code, command: `pnpm repro --case ${row.code}`, bundle });
   });
 }

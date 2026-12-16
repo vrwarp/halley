@@ -99,8 +99,8 @@ export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
 ];
 
 /**
- * Migration 20 (feedback and GitHub): issues, the outbox, email threads, brief
- * examples, pseudonyms; and columns on `help_cases`.
+ * Migration 20 (feedback and GitHub): issues, the outbox, email threads, and columns on
+ * `help_cases`.
  *
  * - `help_issues`: one per fingerprint (decision 7), with its GitHub number (shown to the developer
  *   only), counters, the hypothesis, the linked pull request, the fix commit, when the running build
@@ -109,8 +109,6 @@ export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
  *   the reason it is waiting. Never lost.
  * - `help_email_messages`: emails Help sent about a case (the fixed reply), so a
  *   reply on that thread comes back to the case.
- * - `help_brief_examples`: briefs the developer marked useful (👍) or not (👎).
- * - `help_pseudonyms`: "Person #7": a stable number per person (by a hash of their address).
  */
 export const HELP_SCHEMA_V20_SQL = `
   CREATE TABLE IF NOT EXISTS help_issues (
@@ -138,14 +136,11 @@ export const HELP_SCHEMA_V20_SQL = `
     pr_merged_at TEXT,
     fix_commit TEXT,
     fix_live_at TEXT,
-    confirmed_fixed_json TEXT,
     fixed_message_json TEXT,
-    useful TEXT,
     duplicate_of TEXT,
     comment_cursor TEXT,
     seen_evidence_json TEXT NOT NULL DEFAULT '{}',
     summary_written INTEGER NOT NULL DEFAULT 0,
-    heartbeat_at TEXT,
     last_moved_at TEXT,
     last_polled_at TEXT,
     created_at TEXT NOT NULL,
@@ -175,23 +170,11 @@ export const HELP_SCHEMA_V20_SQL = `
     kind TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-
-  CREATE TABLE IF NOT EXISTS help_brief_examples (
-    issue_id TEXT PRIMARY KEY,
-    verdict TEXT NOT NULL,
-    brief_json TEXT NOT NULL,
-    at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS help_pseudonyms (
-    hash TEXT PRIMARY KEY,
-    n INTEGER NOT NULL
-  );
 `;
 
 /**
  * Migration 20 columns on `help_cases`: the issue it went into, how it ended (`outcome`), when it was
- * sent and when the person was told, "Still happening?" (asked, answered), the heartbeat, "This is
+ * sent and when the person was told, "This is
  * the same as…", attachments (screenshots), the idea's answers, the person's confirmation
  * of "Here's what I'll send".
  */
@@ -200,9 +183,6 @@ export const HELP_CASE_COLUMNS_V20: ReadonlyArray<[string, string]> = [
   ['outcome', 'TEXT'],
   ['sent_at', 'TEXT'],
   ['told_at', 'TEXT'],
-  ['still_asked_at', 'TEXT'],
-  ['still_answer', 'TEXT'],
-  ['heartbeat_at', 'TEXT'],
   ['same_as', 'TEXT'],
   ['attachments_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['confirmed_at', 'TEXT'],
@@ -270,8 +250,15 @@ export const HELP_ISSUE_COLUMNS_V24: ReadonlyArray<[string, string]> = [['report
  * Migration 25 (the owner's scope cuts, decisions 58 to 67): the tables and columns of what was
  * removed. No backward compatibility is needed; whatever they held goes.
  */
-export const HELP_CUT_TABLES_V25: ReadonlyArray<string> = ['help_asks'];
-export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [];
+export const HELP_CUT_TABLES_V25: ReadonlyArray<string> = ['help_asks', 'help_brief_examples', 'help_pseudonyms'];
+export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [
+  ['help_cases', 'still_asked_at'],
+  ['help_cases', 'still_answer'],
+  ['help_cases', 'heartbeat_at'],
+  ['help_issues', 'confirmed_fixed_json'],
+  ['help_issues', 'useful'],
+  ['help_issues', 'heartbeat_at'],
+];
 /** Settings of what was removed (in the `settings` table, under `help.`). */
 export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen'];
 

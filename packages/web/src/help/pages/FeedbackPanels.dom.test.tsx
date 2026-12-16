@@ -2,7 +2,7 @@
 /**
  * The three renderings of one case file and the boards, in the DOM: the person's "Here's what I'll
  * send" with the meter, one more question and the "what leaves" note; the tracker with the "fixed"
- * message and Try again, "Still happening?" and a question from the developer; Joy's 10-second card,
+ * message and Try again; Joy's 10-second card,
  * replies in two lengths and one reply for everyone; the developer's brief, the fixed-message
  * approval; Joy's board by stage and the issue health board with the outbox's reasons.
  */
@@ -32,7 +32,7 @@ const receipt = (over: Record<string, unknown> = {}) => ({
     enough: false,
     line: 'What the developer will get: where it happened ✓ server logs ✗ the step that failed ✗',
   },
-  outward: { line: 'Going to GitHub: the steps, codes and timings, under a number, not your name. Staying in Halley: your words, your name.', title: '[help][broken][publish] Publish does not finish', labels: ['help', 'help:broken'], body: '**Triage:** Likely cause (likely): server error PUBLISH_FAILED', state: 'will_send' },
+  outward: { line: 'Going to GitHub: the steps, codes and timings, with no name. Staying in Halley: your words, your name.', title: '[help][broken][publish] Publish does not finish', labels: ['help', 'help:broken'], body: '**Triage:** Likely cause (likely): server error PUBLISH_FAILED', state: 'will_send' },
   attachments: [],
   confirmed: false,
   ...over,
@@ -102,9 +102,8 @@ describe('for the person', () => {
 
   // Changed by design (decision 49): the goal is asked before sending (or known), so the receipt never asks it; the one-tap test went with it
   it('the tracker: the "fixed" message with Try again and the thank-you trail; no developer\'s question (changed by design, decision 66)', async () => {
-    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "Fixed, and you've been told. Thank you.", outcome: null, outcomeLabel: null, fixed, stillHappening: true, easierWay: null, people: 6 });
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "Fixed, and you've been told. Thank you.", outcome: null, outcomeLabel: null, fixed, easierWay: null, people: 6 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, state: 'sent' } });
-    routes[`POST /api/help/cases/${CODE}/still`] = { stage: 'told', stageLabel: '', line: '', outcome: null, outcomeLabel: null, fixed, stillHappening: false,  easierWay: null, people: 6 };
     const opened: string[] = [];
     render(<PersonPanel detail={detail} onOpenSession={(id) => opened.push(id)} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-tracker-line')).textContent).toBe("Fixed, and you've been told. Thank you.");
@@ -113,8 +112,8 @@ describe('for the person', () => {
     fireEvent.click(screen.getByTestId('help-try-again'));
     expect(opened).toEqual(['s1']);
     expect(screen.queryByTestId('help-ask')).toBeNull();
-    fireEvent.click(screen.getByTestId('help-still-yes'));
-    await waitFor(() => expect(calls.find((c) => c.url.endsWith('/still'))?.body).toEqual({ still: true }));
+    // Changed by design (decision 59): no "Still happening?"
+    expect(screen.queryByTestId('help-still')).toBeNull();
     expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('You were trying to post the Easter notice.');
   });
 });
@@ -190,7 +189,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     completeness: receipt().completeness,
     trace: [{ at: '2026-12-15T10:00:00.000Z', side: 'device', text: 'POST /api/sessions/:x/publish → 502', requestId: 'b-a-1' }, { at: '2026-12-15T10:00:00.010Z', side: 'server', text: 'control-plane error PUBLISH_FAILED publish failed for Ruth', requestId: 'b-a-1' }],
     trail: ['Opened the editor.', 'In their words: the Easter notice'],
-    issue: { id: 'i1', number: 42, url: 'https://github.com/vrwarp/halley/issues/42', title: '[help][broken][publish] Publish does not finish', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 1, times: 1, firstAt: null, lastAt: null, stage: 'fixed_live', hypothesis: null, stillHappening: true, prNumber: 7, fixCommit: 'abc', fixLiveAt: '2026-12-15T10:00:00Z', confirmedFixed: null, fixedMessage: { ...fixed, approvedAt: null, approvedBy: null }, useful: null, cases: [{ id: 'c1', code: CODE }], ...issue },
+    issue: { id: 'i1', number: 42, url: 'https://github.com/vrwarp/halley/issues/42', title: '[help][broken][publish] Publish does not finish', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 1, times: 1, firstAt: null, lastAt: null, stage: 'fixed_live', hypothesis: null, stillHappening: true, prNumber: 7, fixCommit: 'abc', fixLiveAt: '2026-12-15T10:00:00Z', fixedMessage: { ...fixed, approvedAt: null, approvedBy: null }, cases: [{ id: 'c1', code: CODE }], ...issue },
     outward: receipt().outward,
     forCodingAgent: 'Halley Help case HLP-7K2Q-M4XA (issue #42). pnpm repro --case HLP-7K2Q-M4XA',
     attachments: [],
@@ -255,12 +254,11 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
 
   it('the issue health board: open issues, people, still happening, and why the outbox waits', async () => {
     routes['/api/help/health-board'] = {
-      issues: [{ id: 'i1', number: 42, url: null, title: '[help][broken][publish] Publish does not finish (x3)', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 2, times: 3, firstAt: null, lastAt: '2026-12-15T10:00:00Z', stage: 'sent', hypothesis: { text: 'server error PUBLISH_FAILED', confidence: 'near_certain' }, stillHappening: true, prNumber: null, fixCommit: null, fixLiveAt: null, confirmedFixed: null, fixedMessage: null, useful: null, cases: [] }],
+      issues: [{ id: 'i1', number: 42, url: null, title: '[help][broken][publish] Publish does not finish (x3)', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 2, times: 3, firstAt: null, lastAt: '2026-12-15T10:00:00Z', stage: 'sent', hypothesis: { text: 'server error PUBLISH_FAILED', confidence: 'near_certain' }, stillHappening: true, prNumber: null, fixCommit: null, fixLiveAt: null, fixedMessage: null, cases: [] }],
       outbox: [{ id: 'o1', kind: 'open_issue', caseCode: CODE, state: 'waiting', attempts: 3, reason: 'Waiting to reach the developer, tried 3 times — GitHub said 401: token expired or not accepted', nextAt: '2026-12-15T11:00:00Z', createdAt: '2026-12-15T10:00:00Z' }],
       repo: 'vrwarp/halley',
       usage: { bytes: 50 * 1024 * 1024, capBytes: 2048 * 1024 * 1024, cases: 4, logsBytes: 40 * 1024 * 1024, replaysBytes: 0, logs: [{ component: 'control-plane', files: 3, bytes: 30 * 1024 * 1024 }, { component: 'runner', files: 1, bytes: 2048 }] },
       retention: { deviceMinutes: 10, deviceMb: 5, frozenCaseDays: 7, logDays: 14, logMb: 200, caseDays: 90, caseDaysAfterClose: 30, replayDays: 90, helpCapMb: 2048 },
-      briefExamples: { up: 1, down: 0 },
     };
     render(<IssueHealthBoard />);
     expect((await screen.findByTestId('help-issues-table')).textContent).toContain('#42');
@@ -280,7 +278,6 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
       repo: 'vrwarp/halley',
       usage: { bytes: 1024, capBytes: 2048 * 1024 * 1024, cases: 1, logsBytes: 1024, replaysBytes: 0 },
       retention: { deviceMinutes: 10, deviceMb: 5, frozenCaseDays: 7, logDays: 14, logMb: 200, caseDays: 90, caseDaysAfterClose: 30, replayDays: 90, helpCapMb: 2048 },
-      briefExamples: { up: 0, down: 0 },
     };
     render(<IssueHealthBoard canChange={false} />);
     expect((await screen.findByTestId('help-outbox-item')).textContent).toContain('Waiting to reach the developer');

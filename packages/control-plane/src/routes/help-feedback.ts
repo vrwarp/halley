@@ -2,7 +2,7 @@
  * Halley Help, feedback and GitHub (slice 4), under `/api/help`:
  *
  * - the person: the receipt ("Here's what I'll send", the meter, what leaves), Send it, attachments
- *   (a screenshot with a scribble), the tracker, "Still happening?";
+ *   (a screenshot with a scribble), the tracker;
  * - Joy (editors and admins): the board, replies (one for many), forwards, "This is the same as…",
  *   Send to the developer, Sorted, New case for…, Check now;
  * - the developer (admins): the case page, the issue health board, approving the "fixed" message,
@@ -21,7 +21,6 @@ import {
   HelpRetentionSchema,
   HelpSameAsRequestSchema,
   HelpSendRequestSchema,
-  HelpStillRequestSchema,
   makeReferenceCode,
   normalizeReferenceCode,
   routeTemplate,
@@ -152,16 +151,6 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     const row = caseOf(c, user);
     if (!row) return notFound(c);
     if (user && help.isMine(row, user)) help.store.updateCase(row.id, { seen_at: help.store.nowIso() });
-    return c.json(issues.tracker(help.store.getCase(row.id)!));
-  });
-
-  app.post(`${base}/cases/:id/still`, async (c) => {
-    const row = caseOf(c, viewer(c));
-    if (!row) return notFound(c);
-    const parsed = await body(c, HelpStillRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    await issues.still(row, parsed.data.still);
-    drainSoon();
     return c.json(issues.tracker(help.store.getCase(row.id)!));
   });
 

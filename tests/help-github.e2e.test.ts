@@ -77,7 +77,9 @@ describe('Halley Help and GitHub (E2E)', () => {
       expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:broken', 'area:auth', 'severity:medium']));
       expect(issue.labels).not.toContain('help:server-down');
       expect(issue.body).toContain(`case \`${ruthCode}\``);
-      expect(issue.body).toMatch(/\*\*Reporter:\*\* Person #\d+ \(/);
+      // Changed by design (decision 59): no "Person #N"
+      expect(issue.body).toMatch(/\*\*Reporter:\*\* [a-z ]+, /);
+      expect(issue.body).not.toMatch(/Person #\d/);
       expect(issue.body).toContain('pnpm repro --case');
       expect(issue.body).toContain('Paste this to your coding agent');
 

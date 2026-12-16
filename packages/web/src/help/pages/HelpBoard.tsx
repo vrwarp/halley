@@ -313,7 +313,7 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
               {busy ? 'Checking…' : 'Check GitHub now'}
             </Btn>
           )}
-          {board && <span style={{ color: C.soft }}>Issues go to {board.repo}. Briefs marked useful: {board.briefExamples.up} 👍, {board.briefExamples.down} 👎.</span>}
+          {board && <span style={{ color: C.soft }}>Issues go to {board.repo}.</span>}
         </div>
         {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
         <div className="mt-3 overflow-x-auto">

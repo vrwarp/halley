@@ -1,7 +1,7 @@
 /**
  * A case's three renderings in the app:
  *
- * - `PersonPanel`: the tracker line, the "fixed" message with **Try again**, "Still happening?",
+ * - `PersonPanel`: the tracker line, the "fixed" message with **Try again**,
  *   the thank-you trail, what was sent and the "what leaves" note with the exact text;
  * - `JoyPanel` (editors and admins): the 10-second card, steps as plain sentences, what was already
  *   tried, suggested replies in two lengths, one reply for everyone with the same problem, Send to
@@ -108,18 +108,6 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
           <div className="mt-3">
             <Button testId="help-try-again" onClick={tryAgain}>
               Try again
-            </Button>
-          </div>
-        </Section>
-      )}
-      {tracker.stillHappening && (
-        <Section title="Still happening?" testId="help-still">
-          <div className="flex flex-wrap gap-2">
-            <Button testId="help-still-yes" onClick={() => void helpApi.still(detail.code, true).then(setTracker).then(onChanged)}>
-              Yes, still happening
-            </Button>
-            <Button quiet testId="help-still-no" onClick={() => void helpApi.still(detail.code, false).then(setTracker).then(onChanged)}>
-              No, it's fine now
             </Button>
           </div>
         </Section>

@@ -62,8 +62,8 @@ it straight away, without asking you to check it first.
 ## What leaves Halley, and what stays
 
 The developer works on GitHub, outside your church's Halley. Only a careful, nameless version goes
-there: the steps as Halley's own names for screens and buttons, codes, timings and versions, under
-a number such as *Person #7 (volunteer, iPad)* instead of your name. Your words, your screenshot, the replay of what was on your screen, names, email addresses and what is on your
+there: the steps as Halley's own names for screens and buttons, codes, timings and versions, and
+who reported it only as a role and a device (for example *volunteer, iPad*), never your name. Your words, your screenshot, the replay of what was on your screen, names, email addresses and what is on your
 pages stay in Halley. GitHub only gets the list of steps with every word left out, and a link to the
 replay. The link carries your Halley's web address, but it only opens for people signed in to Halley
 who are allowed to watch it. Apart from that one link, Halley checks everything that would leave
@@ -139,9 +139,6 @@ that failed: *Tap Publish at the top right.*).
 
 Other things you may see on your case:
 
-- **Still happening?** a week after sending, if it isn't fixed yet: tap **Yes, still happening** or
-  **No, it's fine now**.
-- *Still on the developer's list.* after a quiet spell, so you know it isn't forgotten.
 - **Not planned**: when the developer decides not to change Halley: *This won't change soon. Thank
   you for telling us.*
 - *Halley is answering again; please try once more.*: when the problem was in front of Halley (a

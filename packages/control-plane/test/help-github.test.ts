@@ -198,7 +198,9 @@ describe('the export gate', () => {
     expect(outwardHasNoSeeds(out)).toEqual([]);
     expect(out).toContain('pnpm repro --case');
     expect(out).toContain('schemaVersion');
-    expect(out).toMatch(/Person #\d \(volunteer, iPad\)/);
+    // Changed by design (decision 59): no "Person #N"; the reporter is their role and device only
+    expect(out).toContain('**Reporter:** volunteer, iPad');
+    expect(out).not.toMatch(/Person #\d/);
     expect(out).toContain('PUBLISH_FAILED');
     expect(out).toContain('TypeError');
     expect(out).toContain('Stitched trace');
@@ -459,7 +461,8 @@ describe('the tracker', () => {
     expect(tr.line).toBe("This won't change soon. Thank you for telling us.");
   });
 
-  it('"Still happening?" a week later; a heartbeat after 5 quiet days; the brief useful label is kept as an example', async () => {
+  // Changed by design (decision 59): no "Still happening?", no heartbeat, no 👍/👎 brief examples, no "confirmed fixed"
+  it('a week later asks nothing, sends no heartbeat, keeps no brief examples and writes no "confirmed fixed"', async () => {
     const t = await setup();
     await t.serverLine('b-still-1');
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-still-1' });
@@ -468,15 +471,17 @@ describe('the tracker', () => {
     t.cp.help.store.updateCase(row.id, { sent_at: weekAgo });
     t.cp.db.prepared('UPDATE help_issues SET last_moved_at = ?, created_at = ?').run(weekAgo, weekAgo);
     await t.issues.tick({ force: true });
-    const tr = HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json());
-    expect(tr.stillHappening).toBe(true);
-    expect(t.cp.help.store.listMessages(row.id).some((m) => /^Still on the developer's list\./.test(m.body))).toBe(true);
-    expect((await t.call(t.ruth, 'POST', `/cases/${code}/still`, { still: true })).status).toBe(200);
-    await t.issues.drainOutbox(true);
-    expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('yes, still happening'))).toBe(true);
+    const tr = (await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json()) as Record<string, unknown>;
+    expect('stillHappening' in tr).toBe(false);
+    expect(t.cp.help.store.listMessages(row.id).some((m) => /Still on/.test(m.body))).toBe(false);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/still`, { still: true })).status).toBe(404);
     t.gh.addLabel(1, 'brief:useful');
     await t.issues.syncAll(true);
-    expect(t.issues.briefExamples('up')).toHaveLength(1);
+    await t.issues.drainOutbox(true);
+    for (const table of ['help_brief_examples', 'help_pseudonyms']) expect(t.cp.db.prepared("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)).toBeUndefined();
+    const comments = [...t.gh.issues.values()][0]!.comments.map((c) => c.body).join('\n');
+    expect(comments).not.toMatch(/still happening|Confirmed fixed/i);
+    expect([...t.gh.issues.values()][0]!.body).not.toContain('brief:useful');
   });
 });
 

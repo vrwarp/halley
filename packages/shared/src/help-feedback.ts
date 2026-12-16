@@ -224,7 +224,7 @@ export type HelpReceipt = z.infer<typeof HelpReceiptSchema>;
 export const HelpSendRequestSchema = z.object({ confirmed: z.boolean(), change: z.string().max(2000).optional() }).strict();
 
 // ---------------------------------------------------------------------------------------------
-// The tracker as the person sees it: the fixed message, Try again, Still happening?
+// The tracker as the person sees it: the fixed message, Try again
 // ---------------------------------------------------------------------------------------------
 
 export const HelpFixedMessageSchema = z.object({
@@ -255,14 +255,11 @@ export const HelpTrackerSchema = z.object({
   outcomeLabel: z.string().nullable(),
   /** Sent: the fixed message, once approved (with Try again). */
   fixed: HelpFixedMessageSchema.nullable(),
-  /** "Still happening?" one tap, a week after sending while the issue is open. */
-  stillHappening: z.boolean(),
   /** People on the same problem (no names): "You're the 5th." */
   people: z.number().int(),
 });
 export type HelpTracker = z.infer<typeof HelpTrackerSchema>;
 
-export const HelpStillRequestSchema = z.object({ still: z.boolean() }).strict();
 
 /** The person-facing line for each stage (decision 1: `developer` is "the developer" or a first name). */
 export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer: string): string {
@@ -474,9 +471,7 @@ export const HelpIssueSchema = z.object({
   prNumber: z.number().int().nullable(),
   fixCommit: z.string().nullable(),
   fixLiveAt: z.string().nullable(),
-  confirmedFixed: z.object({ fingerprintV: z.number().int(), fixCommit: z.string(), at: z.string() }).nullable(),
   fixedMessage: HelpFixedMessageSchema.nullable(),
-  useful: z.enum(['up', 'down']).nullable(),
   cases: z.array(z.object({ id: z.string(), code: HelpCaseCodeSchema })),
   /**
    * The reproduction rerun after the fix (`pnpm repro --case <code> --report` comments `/replay passes`
@@ -520,8 +515,6 @@ export const HelpHealthBoardSchema = z.object({
   /** Whether new replays are kept in full now, or their medium layers shed (decision 10's cap, load). */
   replayShedding: z.enum(['none', 'a', 'ab']).default('none'),
   retention: HelpRetentionSchema,
-  /** Examples of good and bad briefs the developer marked (👍/👎). */
-  briefExamples: z.object({ up: z.number().int(), down: z.number().int() }),
 });
 export type HelpHealthBoard = z.infer<typeof HelpHealthBoardSchema>;
 
