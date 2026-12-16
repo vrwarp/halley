@@ -593,8 +593,10 @@ export const HelpCaseSchema = z.object({
   brain: z.enum(['agent', 'scripted', 'mixed']).nullable().default(null),
   /** How it ended besides the tracker (sorted, kept back, a stuck note, won't fix, answering again). */
   outcome: HelpOutcomeSchema.nullable().default(null),
-  /** Decision 81: an outage's own ending, said instead of decision 72's (null for every other case). */
+  /** A case's own ending, said instead of decision 72's: answering again (43), an outage (81), a rehearsal over (null otherwise). */
   ending: z.string().nullable().default(null),
+  /** The tracker's one line, worked out once on the server (fix round 6). */
+  line: z.string().nullable().default(null),
   /** Something new for the person: the ending message or a reply (the dot on the Help tab). */
   news: z.boolean().default(false),
   createdAt: z.string(),

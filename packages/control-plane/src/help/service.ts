@@ -50,6 +50,7 @@ import {
   type HelpRepairRecord,
   type HelpSeenCard,
   type HelpSettingsInput,
+  outageMessage,
 } from '@halley/shared';
 import type { z } from 'zod';
 import { parseModelRef, type ModelRef } from '@halley/shared';
@@ -705,6 +706,17 @@ export class HelpService {
     return situation ?? HELP_MOMENT_LABELS[row.moment];
   }
 
+  /**
+   * A case's own ending, in place of the dots running to Fixed: "answering again" (decision 43), a
+   * rehearsal that is over (fix round 6: a cleared practice case said "You'll see here when it
+   * moves"), or its outage's message (decision 81).
+   */
+  endingOf(row: HelpCaseRecord): string | null {
+    if (row.outcome === 'answering_again') return 'Halley is answering again. Please try once more.';
+    if (practiceEnded(row)) return outageMessage('', '', undefined, { practice: true, developer: this.developerName() });
+    return this.outages.endingOf(row);
+  }
+
   toCase(row: HelpCaseRecord, viewer: UserDto | null): HelpCase {
     return {
       id: row.id,
@@ -726,7 +738,8 @@ export class HelpService {
       askedPerson: row.asked_person_at ? { name: row.asked_person_name || 'the office', at: row.asked_person_at } : null,
       brain: row.brain === 'agent' || row.brain === 'scripted' || row.brain === 'mixed' ? row.brain : null,
       outcome: (HELP_OUTCOMES as readonly string[]).includes(row.outcome ?? '') ? (row.outcome as HelpCase['outcome']) : null,
-      ending: this.outages.endingOf(row),
+      ending: this.endingOf(row),
+      line: this.issues.tracker(row).line,
       news: Boolean(row.news_at && (!row.seen_at || row.seen_at < row.news_at)),
       createdAt: row.created_at,
       updatedAt: row.updated_at,

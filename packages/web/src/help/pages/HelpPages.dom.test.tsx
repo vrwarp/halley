@@ -67,8 +67,8 @@ describe('My help', () => {
     expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Person told');
   });
 
-  it('after "Halley is answering again" the tracker says so, never "It\'s fixed" (decision 43, fix round 4)', () => {
-    render(<ParcelTracker stage="sent" outcome="answering_again" developer="Sam" />);
+  it('after "Halley is answering again" the tracker says so, never "It\'s fixed" (decision 43, fix round 4; changed by design in fix round 6: the server sends the ending)', () => {
+    render(<ParcelTracker stage="sent" ending="Halley is answering again. Please try once more." developer="Sam" />);
     expect(screen.getByTestId('help-tracker-words').textContent).toBe('Halley is answering again. Please try once more.');
     expect(screen.getByTestId('help-tracker-wrap').textContent).not.toMatch(/fixed/i);
   });

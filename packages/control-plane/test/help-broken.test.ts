@@ -418,6 +418,12 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(await onBoard()).toBe(false);
     // Still in Halley's records
     expect((await t.call(t.ruth, 'GET', `/cases/${code}`)).status).toBe(200);
+    // Opened by its address, it ends on its practice sentence, never "You'll see here when it moves" (fix round 6)
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    const c = t.cp.help.toCase(row, null);
+    expect(c.ending).toMatch(/^This was a practice run\. Nothing was really down\./);
+    expect(c.line).toBe(c.ending);
+    expect(t.cp.help.issues.tracker(row).line).toBe(c.ending);
   });
 
   it('fix round 3 (theme F): a real case filed a second after the switch went off is real, never folds into the rehearsal\'s issue, and rehearsals never count as others\' trouble', async () => {
