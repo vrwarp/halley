@@ -105,6 +105,25 @@ export function failedFromCase(frozen: FrozenCase | null): HelpFailedLight | nul
   return { action: t.action ?? null, route: last.route, status: last.status ?? 0, at: last.t };
 }
 
+/** The action a failure card is about, when Help knows only the card (its notes were off; fix round 3). */
+const ACTION_OF_SITUATION: Record<string, string> = {
+  publish_failed: 'publish.start',
+  upload_failed: 'image.upload',
+  save_failed: 'draft.sync',
+  assistant_not_answering: 'assistant.send',
+  new_page_failed: 'page.create',
+  draft_wont_open: 'draft.wake',
+};
+
+/**
+ * Help opened from a failure (an error card, "That didn't work") but has no frozen case because its
+ * notes on this device are off: the failure is still named, as unseen, never "everything is fine".
+ */
+export function failedFromSituation(situation: string | null | undefined, recorderOff: boolean, at: number): HelpFailedLight | null {
+  if (!recorderOff || !situation || !ACTION_OF_SITUATION[situation]) return null;
+  return { action: ACTION_OF_SITUATION[situation]!, route: null, status: 0, at, unseen: true };
+}
+
 /** "Publishing", "The picture upload": what failed, from Halley's action name. */
 export function failedNoun(f: Pick<HelpFailedLight, 'action' | 'route'>): string {
   const a = f.action ?? '';
@@ -125,6 +144,7 @@ export function failedNoun(f: Pick<HelpFailedLight, 'action' | 'route'>): string
 /** "Publishing didn't go through on Halley's side." — the failure in plain words (no codes). */
 export function failedWords(f: HelpFailedLight): string {
   const noun = failedNoun(f);
+  if (f.unseen) return `${noun} didn't go through. I can't see why: Help's notes are switched off on this device.`;
   if (f.status === 0) return `${noun} didn't get an answer from Halley's server.`;
   if (f.status >= 500) return `${noun} didn't go through on Halley's side.`;
   return `${noun} didn't go through.`;
@@ -298,6 +318,7 @@ export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'othe
   const base = lightsSentenceBase(r);
   if (!r.failed || r.byLens.phone?.state === 'down') return base;
   const fine = base.startsWith('Your phone and the server are fine, and so is everything else');
+  if (fine && r.failed.unseen) return `${failedWords(r.failed)} Your phone and Halley's server answer now.${othersLine(r)}`;
   if (fine) return `${failedWords(r.failed)} Your phone is fine, and everything I can check answers now, so I couldn't see why yet.${othersLine(r)}`;
   return `${failedWords(r.failed)} ${base}`;
 }

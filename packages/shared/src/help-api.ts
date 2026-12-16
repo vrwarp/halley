@@ -265,6 +265,11 @@ export const HelpFailedLightSchema = z
     status: z.number().int().min(0).max(999),
     /** Device time it failed. */
     at: z.number().int().min(0),
+    /**
+     * Fix round 3: Help knows the step failed (the card it opened from says so) but its notes on this
+     * device were off, so it saw nothing of why. The lights then never say "everything is fine".
+     */
+    unseen: z.boolean().optional(),
   })
   .strict();
 export type HelpFailedLight = z.infer<typeof HelpFailedLightSchema>;

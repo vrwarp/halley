@@ -69,7 +69,7 @@ import { knownSoFar } from '../engine/known.js';
 import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
-import { failedFromCase, runLights, type LightsReport } from '../lights/lights.js';
+import { failedFromCase, failedFromSituation, runLights, type LightsReport } from '../lights/lights.js';
 import { addToTray } from '../tray.js';
 import { setHelpStep } from '../lite-loader.js';
 import { TellSomeone, useTray } from './TellSomeone.js';
@@ -654,7 +654,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     setChecking(true);
     try {
       const recorder = getRecorder();
-      const report = await runLights({ sessionId: place.sessionId, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status(), failed: () => failedFromCase(frozenRef.current ?? request.frozen ?? null) });
+      const report = await runLights({ sessionId: place.sessionId, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status(), failed: () => failedFromCase(frozenRef.current ?? request.frozen ?? null) ?? failedFromSituation(request.situation ?? engineRef.current?.situation, recorder.status().state === 'off', Date.now()) });
       setLights(report);
       if (filedRef.current && ctxRef.current) deliver('enrich', ctxRef.current.code, { lights: { at: report.at, sentence: report.sentence, lights: report.lights, failed: report.failed } });
       return report;

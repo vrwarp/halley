@@ -13,6 +13,8 @@ const C = { border: '#CFE0D5', soft: '#4B6B5C', accent: '#2F5D4A' };
 export function OwnReplay({ code, frozen, onOpenFull }: { code: string; frozen: FrozenCase | null; onOpenFull: (() => void) | null }) {
   const [open, setOpen] = useState(false);
   const replay = useMemo(() => (open ? buildHelpReplay({ code, events: [...(frozen?.events ?? []), ...getRecorder().snapshot().events] }) : null), [open, code, frozen]);
+  // Nothing was kept (Help's notes are switched off): don't offer to show what happened (fix round 3)
+  if (!frozen && getRecorder().status().state === 'off') return null;
   if (!open) {
     return (
       <button type="button" data-testid="help-own-replay" onClick={() => setOpen(true)} className="mt-3 text-sm font-medium underline underline-offset-4" style={{ color: C.soft }}>

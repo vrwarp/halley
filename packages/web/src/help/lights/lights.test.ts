@@ -1,7 +1,7 @@
 import { HELP_EVENT_SCHEMA_VERSION, type HelpEvent, type HelpLensResult, type HelpServerLens } from '@halley/shared';
 import { describe, expect, it } from 'vitest';
 import { HelpApiError } from '../api.js';
-import { deviceLines, failedFromCase, lightsSentence, recorderLine, runLights, type LightsDeps } from './lights.js';
+import { deviceLines, failedFromCase, failedFromSituation, lightsSentence, recorderLine, runLights, type LightsDeps } from './lights.js';
 
 const ok = (lens: HelpServerLens, over: Partial<HelpLensResult> = {}): HelpLensResult => ({ lens, state: 'ok', code: 'fine', ms: 3, checkedAt: '', facts: {}, ...over });
 
@@ -116,6 +116,16 @@ describe('the lights never state a cause they did not measure (fix round 1)', ()
     const events = [ev(9_000, { kind: 'request', requestId: 'b-a-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502 })];
     expect(failedFromCase({ ...base, trigger: { kind: 'manual', action: 'publish.start' }, events })).toEqual({ action: 'publish.start', route: '/api/sessions/:x/publish', status: 502, at: 9_000 });
     expect(failedFromCase({ ...base, trigger: { kind: 'manual', action: 'assistant.send' }, events: [] })).toBeNull();
+  });
+
+  it('fix round 3 (theme L): with Help\'s notes off, a failed publish is still named, never "everything is fine"', async () => {
+    const unseen = failedFromSituation('publish_failed', true, 7_000);
+    expect(unseen).toEqual({ action: 'publish.start', route: null, status: 0, at: 7_000, unseen: true });
+    // Only when the notes are off (with them on, the frozen case says what failed)
+    expect(failedFromSituation('publish_failed', false, 7_000)).toBeNull();
+    const r = await runLights(deps({}, { failed: () => unseen }));
+    expect(r.sentence).toBe("Publishing didn't go through. I can't see why: Help's notes are switched off on this device. Your phone and Halley's server answer now.");
+    expect(r.sentence).not.toMatch(/fine, and so is everything/);
   });
 
   it('an admin\'s switch is not the device\'s fault', () => {

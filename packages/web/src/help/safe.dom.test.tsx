@@ -109,3 +109,16 @@ describe('the waiting-tray pill says where the report went (fix round 3, theme J
     expect(trayPillWords(null, item, 'Sam', null)).not.toContain('reached');
   });
 });
+
+describe('with Help\'s notes switched off (fix round 3, theme L)', () => {
+  it('"Want to see what happened?" is not offered: nothing was kept', async () => {
+    const { OwnReplay } = await import('./replay/OwnReplay.js');
+    getRecorder().turnOff('kill_switch');
+    render(<OwnReplay code="HLP-7K2Q-M4XA" frozen={null} onOpenFull={null} />);
+    expect(screen.queryByTestId('help-own-replay')).toBeNull();
+    cleanup();
+    setRecorder(new FlightRecorder({ openStore: undefined, local: null }));
+    render(<OwnReplay code="HLP-7K2Q-M4XA" frozen={null} onOpenFull={null} />);
+    expect(screen.getByTestId('help-own-replay').textContent).toBe('Want to see what happened?');
+  });
+});
