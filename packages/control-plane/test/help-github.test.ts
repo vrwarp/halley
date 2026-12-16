@@ -1148,6 +1148,25 @@ describe('source maps kept on the server (decision 25)', () => {
   });
 });
 
+describe('the stitched trace keeps a Help call the server flagged (found in fix round 3)', () => {
+  it("a Help request the phone saw answered stays listed when the server logged an error for it (the agent's 529 falls back to cards)", async () => {
+    const t = await setup();
+    await t.serverLine('b-pub77-1');
+    await t.serverLine('b-agt77-2', 'PRACTICE_AI_529');
+    const code = newCode();
+    const fc = frozen(code, { requestId: 'b-pub77-1' });
+    fc.events.push(ev(Date.now() - 1000, 30, { kind: 'request', requestId: 'b-agt77-2', method: 'POST', route: '/api/help/agent', outcome: 'ok', status: 200, ms: 30 }));
+    fc.events.push(ev(Date.now() - 900, 31, { kind: 'request', requestId: 'b-agt77-3', method: 'GET', route: '/api/help/status', outcome: 'ok', status: 200, ms: 5 }));
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: { frozenCase: fc }, answers: [] })).status).toBe(201);
+    await t.cp.help.flushEvidence();
+    const dev = HelpDeveloperCaseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json());
+    expect(dev.trace.some((r) => r.side === 'device' && r.requestId === 'b-agt77-2')).toBe(true);
+    expect(dev.trace.some((r) => r.side === 'server' && r.requestId === 'b-agt77-2' && r.text.includes('PRACTICE_AI_529'))).toBe(true);
+    // An ordinary Help call the server had nothing to say about still folds
+    expect(dev.trace.some((r) => r.requestId === 'b-agt77-3')).toBe(false);
+  });
+});
+
 describe('versions in the brief (fix round 1 leftovers)', () => {
   it('the Service Worker the phone ran and the Astro version the site declares, not "unknown"', async () => {
     const t = await setup();

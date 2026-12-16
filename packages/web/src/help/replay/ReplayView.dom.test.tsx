@@ -124,6 +124,24 @@ describe("the person's own replay on their case (decision 36)", () => {
     window.location.hash = '';
   });
 
+  it("the person's masked page never shows Halley's internal names for buttons (found in fix round 3)", () => {
+    const r = buildHelpReplay({
+      code: 'HLP-7K2Q-M4XA',
+      events: [
+        ev({ t: T, kind: 'screen', screen: 'dashboard', route: '/' }),
+        ev({ t: T + 60, kind: 'dom', cause: 'screen', vw: 1000, vh: 600, scrollY: 0, nodes: [{ p: -1, tag: 'body', x: 0, y: 0, w: 1000, h: 600 }, { p: 0, tag: 'button', x: 10, y: 50, w: 300, h: 40, label: 'help-answer-what_now', role: 'button' }, { p: 0, tag: 'button', x: 10, y: 100, w: 300, h: 40, label: 'dashboard.new-edit', role: 'button' }], inside: { texts: [] } }),
+        ev({ t: T + 1000, kind: 'tap', role: 'button', label: 'dashboard.new-edit' }),
+      ],
+      server: [],
+    });
+    render(<ReplayView replay={r} person />);
+    expect(screen.getByTestId('replay-frame').textContent ?? '').not.toMatch(/answer what now|new edit/i);
+    cleanup();
+    // The developer's view keeps them
+    render(<ReplayView replay={r} />);
+    expect(screen.getByTestId('replay-frame').textContent ?? '').toMatch(/new edit/i);
+  });
+
   it("Help in the person's rebuilt screen is one plain chip, never its internal names; a step with no picture is a small drawing, never a bare number", () => {
     const r = buildHelpReplay({
       code: 'HLP-7K2Q-M4XA',

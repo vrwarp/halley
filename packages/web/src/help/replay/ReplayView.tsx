@@ -47,7 +47,7 @@ function clock(at: number): string {
 // Replay A: a masked frame
 // ---------------------------------------------------------------------------------------------
 
-export function FrameView({ frame, words, ring, width, failure, testId }: { frame: HelpDomEvent; words: boolean; ring?: { x: number; y: number; w: number; h: number } | null; width: number; failure?: boolean; testId?: string }) {
+export function FrameView({ frame, words, ring, width, failure, testId, plain }: { frame: HelpDomEvent; words: boolean; ring?: { x: number; y: number; w: number; h: number } | null; width: number; failure?: boolean; testId?: string; plain?: boolean }) {
   const scale = frame.vw > 0 ? width / frame.vw : 1;
   const height = Math.max(40, Math.round(frame.vh * scale));
   const texts = frame.inside?.texts ?? [];
@@ -65,7 +65,8 @@ export function FrameView({ frame, words, ring, width, failure, testId }: { fram
         }
         if (n.img) return <div key={i} className="absolute" style={{ ...style, background: '#D9DEDB' }} />;
         const word = words && n.ti !== undefined ? texts[n.ti] : undefined;
-        const label = n.label && (n.role === 'button' || n.tag === 'button') ? labelWords(n.label) : null;
+        // A person's view never shows Halley's internal names for buttons (found in fix round 3: "answer what now")
+        const label = !plain && n.label && (n.role === 'button' || n.tag === 'button') ? labelWords(n.label) : null;
         return (
           <div key={i} className="absolute overflow-hidden" style={{ ...style, border: n.input ? `1px solid ${C.border}` : n.label ? `1px dashed ${C.border}` : undefined, opacity: n.disabled ? 0.5 : 1 }}>
             {word ? (
@@ -257,7 +258,7 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
             <li key={p.step} className="flex min-w-0 items-center gap-3">
               <button type="button" data-testid="replay-panel" data-failure={p.failure ? 'true' : undefined} onClick={() => onPick?.(p.step)} className="relative w-28 shrink-0 text-left">
                 {frame ? (
-                  <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} />
+                  <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain />
                 ) : state ? (
                   <StateView state={state} words={words} compact plain />
                 ) : (
@@ -384,7 +385,7 @@ export function ReplayView({ replay, person = false }: { replay: HelpReplay; per
                   </button>
                 )}
               </div>
-              {frame ? <FrameWidth>{(w) => <FrameView testId="replay-frame" frame={frame} words={words && showWords} ring={ring} width={w} failure={step?.failed} />}</FrameWidth> : <p className="text-xs" style={{ color: C.soft }}>{person ? 'No picture of this step.' : (replay.layers.a.why ?? 'No masked frame for this step.')}</p>}
+              {frame ? <FrameWidth>{(w) => <FrameView testId="replay-frame" frame={frame} words={words && showWords} ring={ring} width={w} failure={step?.failed} plain={person} />}</FrameWidth> : <p className="text-xs" style={{ color: C.soft }}>{person ? 'No picture of this step.' : (replay.layers.a.why ?? 'No masked frame for this step.')}</p>}
             </section>
           </div>
           {!person && <section>

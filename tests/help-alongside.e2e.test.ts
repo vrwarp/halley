@@ -1,6 +1,6 @@
 /**
  * Halley Help walking alongside, end to end in a real browser against a real stack: goal first
- * (guess → confirm → goal card → Not now → resumed on another device), a repair with its probes
+ * (guess → confirm → goal card → Not now → resumed in the same sitting), a repair with its probes
  * before and after, Ask Joy now (the case at the top of the admin list, with what the person saw),
  * and the ghost hand on the real button. The fake AI here answers Help's agent with prose, so every
  * flow also shows the scripted brain taking over.
@@ -37,7 +37,8 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
     await stack?.close();
   });
 
-  it('goal guess → confirm → goal card → Not now → resumed on another device', async ({ expect }) => {
+  // Changed by design (decision 63): a goal lasts one sitting; resumed on this page, never on another device
+  it('goal guess → confirm → goal card → Not now → resumed in the same sitting, not on another device', async ({ expect }) => {
     const laptop = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: stack.baseUrl, isMobile: true, hasTouch: true });
     try {
@@ -62,14 +63,18 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       const saved = await helpCase(page, code);
       expect(saved.goalState).toMatchObject({ goalId: 'start_draft', confidence: 'confirmed', paused: true });
 
-      // Another device, the same person: the badge is there and resumes the goal
+      // The same sitting: the badge resumes the goal
+      await badge.click();
+      await page.getByText("Here's how: Tap New edit.").waitFor();
+      expect(await page.getByTestId('help-sheet').getByTestId('help-goal-card').textContent()).toContain('Goal: Start a new draft · Step 2 of 2');
+      // The scripted brain carried this: the fake AI answered with prose, which Help refuses
+      expect((await helpCase(page, code)).brain).toBe('scripted');
+      // Another device, the same person: no badge
       const p2 = await phone.newPage();
       await signIn(p2, stack.baseUrl, 'goal@thecrossing.website');
-      await p2.getByTestId('help-goal-badge').click();
-      await p2.getByText("Here's how: Tap New edit.").waitFor();
-      expect(await p2.getByTestId('help-sheet').getByTestId('help-goal-card').textContent()).toContain('Goal: Start a new draft · Step 2 of 2');
-      // The scripted brain carried this: the fake AI answered with prose, which Help refuses
-      expect((await helpCase(p2, code)).brain).toBe('scripted');
+      await p2.getByTestId('help-button').waitFor();
+      await p2.waitForResponse((r) => r.url().endsWith('/api/help/me')).catch(() => null);
+      expect(await p2.getByTestId('help-goal-badge').count()).toBe(0);
     } finally {
       await laptop.close();
       await phone.close();

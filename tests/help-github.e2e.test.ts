@@ -137,7 +137,8 @@ describe('Halley Help and GitHub (E2E)', () => {
       await admin.getByTestId('help-send-anyway').click();
       await admin.getByText('it went out').waitFor();
       expect(await admin.getByTestId('help-dev-fixed-sent').textContent()).toContain("Sent without a replay check (“Can't be replayed”)");
-      await until(() => issue.comments.some((c) => c.body.includes('**Sent without a replay check.** an admin in Halley chose')), 'the send-anyway note on the issue');
+      // Changed by design (fix round 3 should-fix): the sentence after the bold line starts with a capital
+      await until(() => issue.comments.some((c) => c.body.includes('**Sent without a replay check.** An admin in Halley chose')), 'the send-anyway note on the issue');
 
       // 6. Ruth sees "Fixed, try again", with Try again and the thank-you trail
       await ruth.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });

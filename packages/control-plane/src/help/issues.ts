@@ -1407,11 +1407,14 @@ export class HelpIssues {
     const raw: Array<HelpDeveloperCase['trace'][number] & { routine: boolean }> = [];
     // Help's own taps and calls fold into one "In Help" line, as in the issue and the step list (fix round 3)
     const inHelp = { at: 0, n: 0 };
+    const serverFlagged = new Set((f.server?.lines ?? []).filter((l) => l.requestId && (l.level === 'warn' || l.level === 'error')).map((l) => l.requestId!));
     for (const e of f.events) {
       if (e.kind !== 'request' && e.kind !== 'intent' && e.kind !== 'tap' && e.kind !== 'error' && e.kind !== 'screen') continue;
       const at = e.kind === 'request' && e.serverTime ? e.serverTime : e.t + ((e.kind === 'request' ? e.clockOffsetMs : undefined) ?? 0);
-      // (a Help request that failed stays listed: it may be the evidence, as the agent's 529 is)
-      if (e.kind !== 'error' && isHelpOwnEvent(e) && !(e.kind === 'request' && (e.requestId === failedId || (e.outcome !== 'ok' && e.outcome !== 'aborted')))) {
+      // (a Help request that failed stays listed: it may be the evidence, as the agent's 529 is; so does
+      // one the server logged a warning or error for, even when the device got an answer: the agent
+      // falls back to the scripted cards after a 529, so the phone sees 200)
+      if (e.kind !== 'error' && isHelpOwnEvent(e) && !(e.kind === 'request' && (e.requestId === failedId || (e.outcome !== 'ok' && e.outcome !== 'aborted') || (e.requestId && serverFlagged.has(e.requestId))))) {
         if (inHelp.n === 0) inHelp.at = at;
         inHelp.n += 1;
         continue;
