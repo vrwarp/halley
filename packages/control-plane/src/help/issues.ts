@@ -1570,7 +1570,7 @@ export class HelpIssues {
     const who = f.person?.name ?? row.on_behalf_of ?? 'Someone (not signed in)';
     const first = who.split(/\s+/)[0] ?? who;
     const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
-    const what = goalWords ? `couldn't ${lowerFirst(goalWords.replace(/\.$/, ''))}` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').toLowerCase()}`;
+    const what = goalWords ? `couldn't ${lowerFirst(goalWords.replace(/\.$/, ''))}` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
     // What really ran and what came of it, and what the person tried from Help's cards (fix round 1)
     const tried = [
       ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${REPAIR_RESULT_WORDS[r.outcome] ?? 'tried'})`),
@@ -1578,7 +1578,9 @@ export class HelpIssues {
     ];
     const issue = this.getIssue(row.issue_id);
     const developer = this.help.developerName();
-    const sentTo = row.outcome === 'stuck_note' ? 'Kept in Halley as a "hard to find" note' : row.outcome === 'sorted' ? 'Sorted, not sent' : row.outcome === 'kept_back' ? 'Kept back' : row.issue_id ? `Sent to ${developer}` : 'Not sent yet';
+    // A broken case goes by itself after a quiet spell (autoSend), as the person was told (fix round 5)
+    const unsent = row.moment === 'broken' || row.moment === 'most_broken' ? `Goes to ${developer} by itself` : 'Not sent yet';
+    const sentTo = row.outcome === 'stuck_note' ? 'Kept in Halley as a "hard to find" note' : row.outcome === 'sorted' ? 'Sorted, not sent' : row.outcome === 'kept_back' ? 'Kept back' : row.issue_id ? `Sent to ${developer}` : unsent;
     // One record of what was tried and offered, the same one the brief and the issue read (fix round 3)
     const tenSeconds = `${first} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}.`;
     const same = issue

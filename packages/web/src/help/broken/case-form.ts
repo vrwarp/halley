@@ -93,6 +93,8 @@ export function caseForm(o: { office: boolean; what: HelpSituationId; people?: R
     what.value = v.what ?? o.what;
     code.value = v.code ?? '';
     notes.value = v.notes ?? '';
+    // The next caller starts at "Just now", never the last one's time (fix round 5)
+    when.value = '0';
   };
   fill({});
   const shared = [
