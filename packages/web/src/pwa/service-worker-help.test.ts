@@ -5,21 +5,24 @@ import { fileURLToPath } from 'node:url';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Halley Help on broken days, in the Service Worker (HALLEY_PREVIEW_SW_JS): the help bundle and the
-// layer-2 help page are precached in Help's own versioned cache; "answered, but wrong" counts as down
+// Halley Help on broken days, in the Service Worker (HALLEY_PREVIEW_SW_JS): the broken-day page at
+// /help and the built files it needs (decision 58: one build; the server names them from the build's
+// manifest) are precached in Help's own versioned cache; "answered, but wrong" counts as down
 // (5xx, no answer in time, or HTML without Halley's mark); a dead preview tab gets the same help page;
 // and (decision 62) no Background Sync: the page sends the waiting tray.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const previewProxyPath = path.resolve(__dirname, '../../../control-plane/src/proxy/preview-proxy.ts');
 const ORIGIN = 'https://halley.test';
-const HELP_PAGE = '<!doctype html><html><head><title>Halley Help</title></head><body><div id="halley-help-page"></div></body></html>';
+const HELP_PAGE = '<!doctype html><html><head><title>Halley Help</title><script type="module" src="/assets/help-h1.js"></script></head><body><div id="halley-help-page"></div></body></html>';
+/** What the server names from the build's manifest: the page's entry and the chunk it shares with the app. */
+const HELP_ASSETS = ['/assets/help-h1.js', '/assets/tray-h1.js'];
 
 function swSource(helpVersion = 'h1'): string {
   const src = fs.readFileSync(previewProxyPath, 'utf8');
   const m = src.match(/export const HALLEY_PREVIEW_SW_JS = `([\s\S]*?)`\.trimStart\(\);/);
   if (!m) throw new Error('HALLEY_PREVIEW_SW_JS not found');
-  return (new Function(`return \`${m[1]}\`;`) as () => string)().replace('__HALLEY_SW_VERSION__', 'v1').replace('__HALLEY_HELP_VERSION__', helpVersion);
+  return (new Function(`return \`${m[1]}\`;`) as () => string)().replace('__HALLEY_SW_VERSION__', 'v1').replace('__HALLEY_HELP_VERSION__', helpVersion).replace('__HALLEY_HELP_FILES__', JSON.stringify(HELP_ASSETS));
 }
 
 function halley(body: string, init: ResponseInit = {}, type = 'text/html'): Response {
@@ -104,8 +107,8 @@ function helpFilesFetch(extra: (url: string, init?: RequestInit) => Promise<Resp
     const p = new URL(url, ORIGIN).pathname;
     const other = extra(p, init);
     if (other) return other;
-    if (p === '/offline.html') return halley(HELP_PAGE);
-    if (p === '/help-lite/help.js') return halley('window.HalleyHelpLite={}', {}, 'application/javascript');
+    if (p === '/help') return halley(HELP_PAGE);
+    if (HELP_ASSETS.includes(p)) return halley(`/* ${p} */ startHelpPage()`, {}, 'application/javascript');
     if (p === '/help-lite/config.json') return halley('{"v":1}', {}, 'application/json');
     return halley('<html>Halley</html>');
   };
@@ -122,14 +125,14 @@ afterEach(() => {
 });
 
 describe('the Service Worker on broken days', () => {
-  it('precaches the help page, the help bundle and its settings in Help’s own versioned cache, fetched fresh', async () => {
+  // Changed by design (decision 58): the page is /help and its files are the build's own (there is no help bundle)
+  it('precaches the help page, its built files and its settings in Help’s own versioned cache, fetched fresh', async () => {
     const sw = await installed({ fetch: helpFilesFetch() });
     const help = sw.caches.stores.get('halley-help-h1')!;
-    expect([...help.keys()].sort()).toEqual(['/help-lite/config.json', '/help-lite/help.js', '/offline.html']);
+    expect([...help.keys()].sort()).toEqual(['/assets/help-h1.js', '/assets/tray-h1.js', '/help', '/help-lite/config.json']);
     const fresh = sw.fetchFn.mock.calls.filter(([r]) => r instanceof Request).map(([r]) => (r as Request).cache);
-    expect(fresh).toEqual(['reload', 'reload', 'reload']);
-    // The app's bundles live elsewhere: no shared entries
-    expect([...(sw.caches.stores.get('halley-shell-v1')?.keys() ?? [])]).not.toContain('/help-lite/help.js');
+    expect(fresh).toEqual(['reload', 'reload', 'reload', 'reload']);
+    expect(swSource()).not.toMatch(/offline\.html|help-lite\/help\.js/);
   });
 
   it('refreshes the help files after an update and only then drops the old help cache', async () => {
@@ -146,15 +149,17 @@ describe('the Service Worker on broken days', () => {
     expect(caches.stores.has('halley-help-old')).toBe(false);
   });
 
-  it('opens the help bundle with the main bundle deleted from the cache and Halley away', async () => {
+  // Changed by design (decision 58): the page's own built files, not a separate help bundle
+  it('opens the help page and its built files with the app’s cache deleted and Halley away', async () => {
     const caches = new FakeCaches();
     const sw = await installed({ fetch: helpFilesFetch(), caches, clientUrls: { app: `${ORIGIN}/` } });
     caches.stores.delete('halley-shell-v1');
     sw.fetchFn.mockImplementation(async () => Promise.reject(new TypeError('Failed to fetch')));
-    const bundle = await sw.get('/help-lite/help.js', 'app');
-    expect(await bundle!.text()).toContain('HalleyHelpLite');
+    for (const file of HELP_ASSETS) expect(await (await sw.get(file, 'app'))!.text()).toContain('startHelpPage');
     const page = await sw.navigate('/');
     expect(await page.text()).toContain('halley-help-page');
+    // Opened on purpose while Halley is away: the same page
+    expect(await (await sw.navigate('/help')).text()).toContain('halley-help-page');
   });
 
   it('serves the help page when a page load fails, saying why (offline, unreachable)', async () => {
@@ -228,10 +233,10 @@ describe('the Service Worker on broken days', () => {
     expect((await sw.navigate('/p/sess-1/')).status).toBe(302);
   });
 
-  it('never rewrites Help’s own files into a preview (the help page over a dead preview loads its bundle)', async () => {
+  it('never rewrites Help’s own files into a preview (the help page over a dead preview loads its script)', async () => {
     const sw = await installed({ fetch: helpFilesFetch(), clientUrls: { preview: `${ORIGIN}/p/sess-1/` } });
-    const res = await sw.get('/help-lite/help.js', 'preview');
-    expect(await res!.text()).toContain('HalleyHelpLite');
+    const res = await sw.get('/assets/help-h1.js', 'preview');
+    expect(await res!.text()).toContain('startHelpPage');
     expect(sw.fetchFn.mock.calls.some(([u]) => String(u).includes('/__halley_p/'))).toBe(false);
   });
 

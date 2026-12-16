@@ -21,6 +21,7 @@ import { logger, recentLogLines, startLogFiles, stopLogFiles } from '../src/log.
 import { registerRepairHook } from '../src/help/repairs.js';
 import { createControlPlane } from '../src/index.js';
 import { createPreviewProxy } from '../src/proxy/preview-proxy.js';
+import { helpPageAssets } from '../src/routes/health.js';
 import type { AuthService } from '../src/auth/google.js';
 import type { ControlPlaneDb } from '../src/db.js';
 import { Hono } from 'hono';
@@ -57,7 +58,7 @@ const driver: WorkspaceDriver = {
 let n = 100;
 const newCode = (dev = '7K') => makeReferenceCode({ atMs: Date.now(), deviceId: dev, random: () => ((n++ * 37) % 576) / 576 });
 
-async function setup() {
+async function setup(opts: { webDistDir?: string } = {}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-broken-'));
   tmpDirs.push(tmp);
   const gh = new FakeHelpRepo('vrwarp/halley');
@@ -77,6 +78,7 @@ async function setup() {
     anthropicApiKey: '',
     opencodeApiKey: '',
     publicUrl: 'https://halley.church.org',
+    ...(opts.webDistDir ? { webDistDir: opts.webDistDir } : {}),
   };
   const cp = createControlPlane(cfg, driver, undefined, { fetch: gh.fetch('http://gh.test'), helpLoop: false });
   planes.push(cp);
@@ -88,7 +90,7 @@ async function setup() {
   const ruth = await login('ruth@church.org', 'Ruth');
   const tom = await login('tom@church.org', 'Tom');
   const call = (cookie: string | null, method: string, url: string, body?: unknown) =>
-    cp.app.request(url.startsWith('/') && !url.startsWith('/api') && !url.startsWith('/help') && !url.startsWith('/offline') ? `/api/help${url}` : url, {
+    cp.app.request(url.startsWith('/') && !url.startsWith('/api') && !url.startsWith('/help') ? `/api/help${url}` : url, {
       method,
       headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -137,7 +139,7 @@ describe('the practice switch', () => {
   it('server_502: every page and API answers a plain 502 without Halley’s mark; health and the switch itself still answer', async () => {
     const t = await setup();
     startPractice('server_502', 5, 'test');
-    for (const url of ['/', '/api/help/status', '/api/help/ping', '/help', '/offline.html', '/p/s1/']) {
+    for (const url of ['/', '/api/help/status', '/api/help/ping', '/help', '/p/s1/']) {
       const res = await t.call(t.ruth, 'GET', url);
       expect(res.status, url).toBe(502);
       expect(res.headers.get('X-Halley'), url).toBeNull();
@@ -199,7 +201,8 @@ describe('the practice switch', () => {
     expect(page.status).toBe(503);
     const html = await page.text();
     expect(html).toContain("Your draft's preview stopped.");
-    expect(html).toContain('href="/offline.html#preview"');
+    // Changed by design (decision 58): Get help opens the one page at /help
+    expect(html).toContain('href="/help#preview"');
     expect((await app.request('/p/sess_1/__editor/health', { headers: { Accept: 'application/json' } })).status).toBe(503);
     expect(booted).toBe(0);
   });
@@ -527,32 +530,38 @@ describe('email covers the app', () => {
 });
 
 describe('a never-seen device can still report', () => {
-  it('serves a tiny standalone page at /help (no app, no script) that files a case', async () => {
-    const t = await setup();
+  // Changed by design (decision 58): /help is the one broken-day page, built with the app (help.html);
+  // the server-rendered three-step form and its POST /help are gone. The page's case form files through
+  // the same route as every report (its test is in the web package's page.dom.test.ts).
+  it('serves the built help page at /help, the same page the Service Worker keeps; there is no server-rendered form', async () => {
+    const dist = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-dist-'));
+    tmpDirs.push(dist);
+    await fs.mkdir(path.join(dist, '.vite'), { recursive: true });
+    await fs.writeFile(path.join(dist, 'help.html'), '<!doctype html><html><head><title>Halley Help</title><script type="module" src="/assets/help-Ab12.js"></script></head><body><div id="halley-help-page"></div></body></html>');
+    await fs.writeFile(path.join(dist, 'index.html'), '<!doctype html><div id="root"></div>');
+    await fs.writeFile(
+      path.join(dist, '.vite', 'manifest.json'),
+      JSON.stringify({
+        'index.html': { file: 'assets/index-Zz99.js', isEntry: true, imports: ['_tray-Cd34.js'], css: ['assets/index-Ee55.css'] },
+        'help.html': { file: 'assets/help-Ab12.js', isEntry: true, imports: ['_tray-Cd34.js'] },
+        '_tray-Cd34.js': { file: 'assets/tray-Cd34.js' },
+      }),
+    );
+    const t = await setup({ webDistDir: dist });
+    const page = await t.call(null, 'GET', '/help');
+    expect(page.status).toBe(200);
+    expect(page.headers.get('X-Halley')).toBe('1');
+    expect(await page.text()).toContain('<div id="halley-help-page">');
+    const form = new URLSearchParams({ doing: 'publishing', happened: 'wont_open' });
+    expect((await t.cp.app.request('/help', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() })).status).toBe(404);
+    expect(await helpPageAssets(dist)).toEqual(['/assets/help-Ab12.js', '/assets/tray-Cd34.js']);
+    // The Service Worker keeps the page and exactly the built files it loads (not the app's own)
+    const sw = await (await t.cp.app.request('/halley-preview-sw.js')).text();
+    expect(sw).toContain(`const HELP_ASSETS = ["/assets/help-Ab12.js","/assets/tray-Cd34.js"];`);
+    expect(sw).toContain("const OFFLINE_URL = '/help';");
+    expect(sw).not.toContain('index-Zz99');
+    // The help page's settings carry the contacts (decision 8)
     await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: 'office@church.org' }] });
-    // Changed by design (fix round 1): one question per screen, big answers, Help's own "I"
-    const page = await (await t.call(null, 'GET', '/help')).text();
-    expect(page).toContain('<h1>What happened?</h1>');
-    expect(page).toContain("This page works when the Halley app won't load on your phone.");
-    expect(page).not.toContain('<script');
-    expect(page).not.toMatch(/\bus\b/);
-    // Changed by design (decision 51): email only, no phone links
-    expect(page).toContain('href="mailto:office@church.org"');
-    expect(page).not.toMatch(/tel:|sms:/);
-    expect(page).not.toContain('Mon to Fri');
-    expect(page).toContain('href="/help?happened=wont_open"');
-    const second = await (await t.call(null, 'GET', '/help?happened=wont_open')).text();
-    expect(second).toContain('<h1>What were you trying to do?</h1>');
-    expect(second).toContain('href="/help?happened=wont_open&amp;doing=publishing"');
-    const third = await (await t.call(null, 'GET', '/help?happened=wont_open&doing=publishing')).text();
-    expect(third).toContain('name="happened" value="wont_open"');
-    expect(third).toContain('name="doing" value="publishing"');
-    const form = new URLSearchParams({ doing: 'publishing', happened: 'wont_open', name: 'Ruth', words: 'It says bad gateway' });
-    const res = await t.cp.app.request('/help', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
-    expect(res.status).toBe(201);
-    const code = /data-testid="help-page-code">(HLP-[A-Z0-9-]+)</.exec(await res.text())![1]!;
-    expect(t.cp.help.store.getCaseByCode(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', moment: 'most_broken' });
-    // The help bundle's settings carry the same contacts (decision 8)
     const cfg = HelpLiteConfigSchema.parse(await (await t.call(null, 'GET', '/help-lite/config.json')).json());
     expect(cfg.contacts[0]).toMatchObject({ name: 'Joy', email: 'office@church.org' });
     expect(cfg.contacts[0]).not.toHaveProperty('phone');
@@ -560,11 +569,12 @@ describe('a never-seen device can still report', () => {
     expect(cfg.publicUrl).toBe('https://halley.church.org');
   });
 
-  it('says neutral words when no contacts are set (no built-in default)', async () => {
+  it('a report from the page with no one signed in is "[most-broken] Halley unreachable" (decision 52)', async () => {
     const t = await setup();
-    const page = await (await t.call(null, 'GET', '/help')).text();
-    expect(page).toContain('tell the person who looks after Halley at your church');
-    expect(page).not.toContain('tel:');
+    const code = makeReferenceCode({ atMs: Date.now(), deviceId: 'WP' });
+    const res = await t.call(null, 'POST', '/cases', { code, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], words: 'Name given: Ruth', sentByPerson: true });
+    expect(res.status).toBe(201);
+    expect(t.cp.help.store.getCaseByCode(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', moment: 'most_broken' });
   });
 
   it('offers the office card again when the contacts change', async () => {

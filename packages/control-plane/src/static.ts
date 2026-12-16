@@ -23,8 +23,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       p.startsWith('/__halley_p/') ||
       p.startsWith('/internal/') ||
       p === '/halley-preview-sw.js' ||
-      // Halley Help's own pages and bundle, even when opened from a preview tab (its Get help link)
-      p === '/offline.html' ||
+      // Halley Help's page and its settings, even when opened from a preview tab (its Get help link)
       p === '/help' ||
       p.startsWith('/help-lite/')
     ) {

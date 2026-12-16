@@ -761,9 +761,9 @@ export function momentLabel(m: HelpCaseRecord['moment']): string {
   return m === 'most_broken' ? 'most-broken' : m;
 }
 
-/** A file of Halley Help's own web code (`web/src/help/…`, `web/src/help-lite/…`). */
+/** A file of Halley Help's own web code (`web/src/help/…`, the broken-day page included). */
 export function isHelpFile(file: string): boolean {
-  return /(^|\/)src\/help(-lite)?\//.test(file);
+  return /(^|\/)src\/help\//.test(file);
 }
 
 /** The last app error's top real frame is in Help's own code: Help, not the screen, threw (fix round 3). */

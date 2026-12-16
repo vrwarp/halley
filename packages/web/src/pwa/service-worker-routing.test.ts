@@ -20,7 +20,8 @@ function loadSwSource(): string {
   // Evaluate the template literal body exactly as the TS module would (resolves `\\/` escapes).
   return (new Function(`return \`${m[1]}\`;`) as () => string)()
     .replace('__HALLEY_SW_VERSION__', 'test')
-    .replace('__HALLEY_HELP_VERSION__', 'help-test');
+    .replace('__HALLEY_HELP_VERSION__', 'help-test')
+    .replace('__HALLEY_HELP_FILES__', '[]');
 }
 
 interface FakeFetchEvent {

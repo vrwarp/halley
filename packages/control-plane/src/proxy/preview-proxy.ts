@@ -205,13 +205,13 @@ export const PREVIEW_STOPPED_HTML = `<!doctype html>
   <div class="card" role="alert" data-testid="preview-stopped">
     <h1>Your draft's preview stopped.</h1>
     <p>You didn't break anything. Everything Halley had already saved is safe.</p>
-    <a href="/offline.html#preview" target="_top" data-testid="preview-stopped-help">Get help</a>
+    <a href="/help#preview" target="_top" data-testid="preview-stopped-help">Get help</a>
   </div>
   <script>
     (function () {
       var m = location.pathname.match(/^\\/(?:p|__halley_p)\\/([^/]+)/);
       var a = document.querySelector('[data-testid="preview-stopped-help"]');
-      if (m && a) a.setAttribute('href', '/offline.html#preview=' + encodeURIComponent(m[1]));
+      if (m && a) a.setAttribute('href', '/help#preview=' + encodeURIComponent(m[1]));
     })();
   </script>
 </body>
@@ -228,9 +228,9 @@ const ASTRO_TOOLBAR_STUB_JS = 'export default {};\nexport const loadDevToolbarAp
  *    a unique `clientId` whose URL starts with `/p/<sessionId>/`.
  * 2. PWA app shell: precaches icons/manifest, caches Halley's own hashed `/assets/*` bundles, and
  *    supports non-disruptive `SKIP_WAITING` updates when a new deployment rolls out.
- * 3. Halley Help on broken days: precaches the layer-2 help page (`/offline.html`), the help bundle
- *    (`/help-lite/help.js`) and its settings in a cache of their own, versioned by their content and
- *    refreshed after every update. A page load that fails, hangs, answers 5xx, or answers without
+ * 3. Halley Help on broken days: precaches the broken-day page (`/help`), the built files it needs
+ *    (named by the build's manifest; decision 58: one build) and its settings in a cache of their
+ *    own, versioned by their content and refreshed after every update. A page load that fails, hangs, answers 5xx, or answers without
  *    Halley's mark (`X-Halley: 1`: a NAS's or router's error page) gets the help page instead, the
  *    preview tab included (Halley's own preview pages pass through). The waiting tray is sent by the
  *    page only (decision 62).
@@ -239,13 +239,14 @@ export const HALLEY_PREVIEW_SW_JS = `
 const SW_VERSION = '__HALLEY_SW_VERSION__';
 const HELP_VERSION = '__HALLEY_HELP_VERSION__';
 const CACHE_NAME = 'halley-shell-' + SW_VERSION;
-// Halley Help's own cache: the layer-2 help page, the help bundle and its settings, versioned on
-// their own and refreshed after every update (never shared with the app's bundles)
+// Halley Help's own cache: the broken-day page, its built files and its settings, versioned on
+// their own and refreshed after every update
 const HELP_CACHE = 'halley-help-' + HELP_VERSION;
-const OFFLINE_URL = '/offline.html';
-const HELP_BUNDLE_URL = '/help-lite/help.js';
+const OFFLINE_URL = '/help';
 const HELP_CONFIG_URL = '/help-lite/config.json';
-const HELP_URLS = [OFFLINE_URL, HELP_BUNDLE_URL, HELP_CONFIG_URL];
+// The page's script, chunks and styles, from the build's manifest (decision 58: one build)
+const HELP_ASSETS = __HALLEY_HELP_FILES__;
+const HELP_URLS = [OFFLINE_URL, HELP_CONFIG_URL].concat(HELP_ASSETS);
 const PRECACHE_URLS = [
   '/manifest.webmanifest',
   '/favicon.svg',
@@ -307,7 +308,7 @@ self.addEventListener('activate', (event) => {
       // The new help files arrived: older help caches go. If they did not, the last good ones stay.
       const helpReady = await caches
         .open(HELP_CACHE)
-        .then((c) => c.match(HELP_BUNDLE_URL))
+        .then((c) => c.match(OFFLINE_URL))
         .then(Boolean, () => false);
       await Promise.all(
         keys
@@ -328,7 +329,7 @@ self.addEventListener('message', (event) => {
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   } else if (data.type === 'HELP_CONFIG' && data.config) {
-    // The app read fresher contacts: keep them with the help bundle
+    // The app read fresher contacts: keep them with the help page
     event.waitUntil(
       caches.open(HELP_CACHE).then((cache) =>
         cache.put(
@@ -337,8 +338,6 @@ self.addEventListener('message', (event) => {
         ),
       ),
     );
-  } else if (data.type === 'HELP_TRAY_SYNC') {
-    event.waitUntil(sendTray().catch((err) => console.warn('[halley-sw] the waiting tray could not be sent yet', err)));
   }
 });
 
@@ -379,7 +378,7 @@ function isPwaIconOrManifest(pathname) {
 }
 
 function isHelpFile(pathname) {
-  return pathname.startsWith('/help-lite/') || pathname === OFFLINE_URL;
+  return pathname.startsWith('/help-lite/') || HELP_URLS.indexOf(pathname) !== -1;
 }
 
 const MINIMAL_HELP_HTML =
@@ -388,7 +387,7 @@ const MINIMAL_HELP_HTML =
   '<p>You didn\\'t break anything. Please tell the person who looks after Halley at your church.</p></body></html>';
 
 /**
- * The layer-2 help page, from Help's own cache, told why it is showing (a meta tag the page reads):
+ * The broken-day page, from Help's own cache, told why it is showing (a meta tag the page reads):
  * \`offline\` (the fetch failed with no network), \`unreachable\` (it failed), \`hang\` (no answer in
  * time), \`5xx\`, \`not_halley\` (an answer without Halley's mark: a router's or NAS's page); \`preview\`
  * when it stands in for a draft's preview tab; and the practice state, when it is a rehearsal.
@@ -575,24 +574,32 @@ self.addEventListener('fetch', (event) => {
 
 export const HALLEY_SW_VERSION_PLACEHOLDER = '__HALLEY_SW_VERSION__';
 export const HALLEY_HELP_VERSION_PLACEHOLDER = '__HALLEY_HELP_VERSION__';
+export const HALLEY_HELP_FILES_PLACEHOLDER = '__HALLEY_HELP_FILES__';
 
 /**
  * The Service Worker script as served: the version placeholder is replaced with a hash of the SW
  * source plus the built web `index.html`, so each web deploy rolls the app-shell cache; the help
- * version is a hash of the help bundle and the help page, so Help's own cache rolls whenever they
- * change (and a new Service Worker is installed, which refreshes them). Every route that serves the
+ * version is a hash of the help page and its built files' names (`helpAssets`, from the build's
+ * manifest), so Help's own cache rolls whenever they change (and a new Service Worker is installed,
+ * which refreshes them). Every route that serves the
  * SW must go through this (never serve HALLEY_PREVIEW_SW_JS raw).
  */
-export function renderHalleyServiceWorker(indexHtml: string, helpFiles: string = ''): string {
+export function renderHalleyServiceWorker(indexHtml: string, helpFiles: string = '', helpAssets: string[] = []): string {
   const swVersion = crypto
     .createHash('sha256')
     .update(HALLEY_PREVIEW_SW_JS)
     .update(indexHtml)
     .update(helpFiles)
+    .update(helpAssets.join('\n'))
     .digest('hex')
     .slice(0, 12);
-  const helpVersion = crypto.createHash('sha256').update(helpFiles).digest('hex').slice(0, 12);
-  return HALLEY_PREVIEW_SW_JS.split(HALLEY_SW_VERSION_PLACEHOLDER).join(swVersion).split(HALLEY_HELP_VERSION_PLACEHOLDER).join(helpVersion);
+  const helpVersion = crypto.createHash('sha256').update(helpFiles).update(helpAssets.join('\n')).digest('hex').slice(0, 12);
+  return HALLEY_PREVIEW_SW_JS.split(HALLEY_SW_VERSION_PLACEHOLDER)
+    .join(swVersion)
+    .split(HALLEY_HELP_VERSION_PLACEHOLDER)
+    .join(helpVersion)
+    .split(HALLEY_HELP_FILES_PLACEHOLDER)
+    .join(JSON.stringify(helpAssets));
 }
 
 const HOP_BY_HOP_HEADERS = new Set([

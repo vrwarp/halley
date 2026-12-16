@@ -78,6 +78,23 @@ async function setup() {
   return { cp, gh, admin, ruth, call, newCase, tmp };
 }
 
+describe('decision 58: one broken-day page at /help, one build', () => {
+  it('has no server-rendered form (no POST /help), no help bundle route, and the Service Worker keeps no help bundle', async () => {
+    const t = await setup();
+    const form = new URLSearchParams({ doing: 'publishing', happened: 'wont_open' });
+    expect((await t.cp.app.request('/help', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() })).status).toBe(404);
+    expect((await t.cp.app.request('/help?happened=wont_open&doing=publishing')).headers.get('content-type') ?? '').not.toContain('json');
+    expect(await (await t.cp.app.request('/help?happened=wont_open')).text()).not.toContain('What were you trying to do?');
+    expect((await t.cp.app.request('/help-lite/help.js')).status).toBe(404);
+    const sw = await (await t.cp.app.request('/halley-preview-sw.js')).text();
+    expect(sw).not.toMatch(/help-lite\/help\.js|offline\.html|HELP_TRAY_SYNC/);
+    // Kept: the request-id chain on the page's requests (every Halley answer echoes the id and the time)
+    const ping = await t.cp.app.request('/api/help/ping', { headers: { 'X-Request-Id': 'b-abc123-7' } });
+    expect(ping.headers.get('X-Request-Id')).toBe('b-abc123-7');
+    expect(Number(ping.headers.get('X-Halley-Time'))).toBeGreaterThan(0);
+  });
+});
+
 describe('decision 67: voice notes are gone, screenshots stay', () => {
   it('refuses an audio attachment and keeps a screenshot, with no transcript anywhere', async () => {
     const t = await setup();
