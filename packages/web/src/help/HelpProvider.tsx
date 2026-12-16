@@ -31,6 +31,7 @@ import { helpStep, openLiteHelp } from './lite-loader.js';
 import { flushTrayAfterJitter, notifyTrayChanged, onTrayChange, rememberClockOffset, rememberIdentity, sentSinceLastLook, trayItems } from './tray.js';
 import { refreshConfig } from './broken/config.js';
 import { practiceLine } from '@halley/shared';
+import { helpSafe, noteHelpFailed, placeKey, saneDrafts } from './safe.js';
 
 export const HELP_COLORS = {
   sheet: '#F3F8F5',
@@ -145,11 +146,48 @@ export function useHelp(): HelpApi {
 /** Tells Help where the person is (call from each screen; only the given fields change). */
 export function useHelpPlace(place: Partial<HelpPlace>): void {
   const { setPlace } = useHelp();
-  const key = JSON.stringify({ ...place, drafts: place.drafts?.map((d) => `${d.id}:${d.lastActiveAt}:${d.changedFilesCount}`) });
+  // Help never breaks the screen it sits on (fix round 3): odd data from the server is cleaned, never thrown on
+  const safe = helpSafe('useHelpPlace', () => ({ ...place, ...('drafts' in place ? { drafts: saneDrafts(place.drafts) } : {}) }), {} as Partial<HelpPlace>);
+  const key = helpSafe('useHelpPlace', () => placeKey({ ...safe, drafts: safe.drafts?.map((d) => `${d.id}:${d.lastActiveAt}:${d.changedFilesCount}`) }), '');
   useEffect(() => {
-    setPlace(place);
+    helpSafe('useHelpPlace', () => setPlace(safe), undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, setPlace]);
+}
+
+/**
+ * Around Help's own pieces on a Halley screen (the tab, its badges, the nudge): if one of them fails,
+ * it is noted and a plain Help tab stays (it opens Help's own small page). Never the host's error screen.
+ */
+class QuietBoundary extends Component<{ children: ReactNode; at: string; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    noteHelpFailed(this.props.at, error);
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+/** The Help tab at its plainest, when Help's own tab could not be drawn. */
+function PlainHelpTab({ signedIn }: { signedIn: boolean }) {
+  return (
+    <div data-help-ui className="fixed left-0 z-[300]" style={{ top: '62dvh' }}>
+      <button
+        type="button"
+        data-testid="help-button"
+        aria-label="Help"
+        className="min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold text-white shadow-md"
+        style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent }}
+        onClick={() => void openLiteHelp({ mode: 'help_failed', code: null, filed: false, helpFailedAt: 'tab', evidence: deviceEvidence(getRecorder(), null), signedIn })}
+      >
+        Help
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -246,7 +284,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const setPlace = useCallback((p: Partial<HelpPlace>) => {
     setPlaceState((prev) => {
       const next = { ...prev, ...p };
-      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+      return placeKey(next) === placeKey(prev) ? prev : next;
     });
   }, []);
 
@@ -395,9 +433,15 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       timer = null;
       const el = tabRef.current;
       if (!el) return;
-      const r = el.getBoundingClientRect();
-      // Measured at full size, so tucking never decides itself
-      setTucked(overlapsContent({ left: r.left, top: r.top, width: Math.max(r.width, 64), height: r.height }, (x, y) => document.elementsFromPoint(x, y)));
+      // Measured at full size, so tucking never decides itself (and a failure here only leaves the tab as it is)
+      helpSafe(
+        'tuck',
+        () => {
+          const r = el.getBoundingClientRect();
+          setTucked(overlapsContent({ left: r.left, top: r.top, width: Math.max(r.width, 64), height: r.height }, (x, y) => document.elementsFromPoint(x, y)));
+        },
+        undefined,
+      );
     };
     const soon = () => {
       if (!timer) timer = setTimeout(check, 250);
@@ -431,8 +475,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
 
   // One nudge about a half-finished draft at the next visit (decision 2)
   useEffect(() => {
-    if (!place.signedIn || place.screen !== 'dashboard' || !place.drafts || !place.userId) return;
-    const draft = halfFinishedDraft(place.drafts, place.userId);
+    if (!place.signedIn || place.screen !== 'dashboard' || !Array.isArray(place.drafts) || !place.userId) return;
+    const draft = helpSafe('nudge', () => halfFinishedDraft(place.drafts!, place.userId!), null);
     if (draft) setNudge({ sessionId: draft.id, title: draft.title });
   }, [place.signedIn, place.screen, place.drafts, place.userId]);
 
@@ -511,6 +555,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   return (
     <HelpContext.Provider value={value}>
       {children}
+      <QuietBoundary at="practice-banner" fallback={null}>
       {status?.practice && (
         <div data-help-ui role="note" data-testid="help-practice-banner" className="fixed inset-x-0 top-0 z-[450] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-sm font-semibold" style={{ background: '#FFF7E6', borderColor: '#F2D49B', color: '#6B4A10' }}>
           <span>{practiceLine(status.practice)} This is a rehearsal.</span>
@@ -531,6 +576,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           )}
         </div>
       )}
+      </QuietBoundary>
+      <QuietBoundary at="help-tab" fallback={<PlainHelpTab signedIn={place.signedIn} />}>
       <div data-help-ui className="pointer-events-none fixed left-0 z-[300] flex items-center gap-2" style={{ top: '62dvh' }}>
         <button
           type="button"
@@ -618,6 +665,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           </div>
         )}
       </div>
+      </QuietBoundary>
       {bubble && !request && (
         <div data-help-ui className="fixed inset-0 z-[310]" onClick={() => setBubble(null)}>
           <button

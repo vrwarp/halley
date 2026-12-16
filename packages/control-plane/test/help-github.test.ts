@@ -76,7 +76,7 @@ let codeN = 300;
 const newCode = () => makeReferenceCode({ atMs: Date.now(), deviceId: '7K', random: () => ((codeN++ * 37) % 576) / 576 });
 const ev = (t: number, seq: number, rest: Record<string, unknown>) => ({ v: HELP_EVENT_SCHEMA_VERSION, t, seq, ...rest }) as HelpEvent;
 
-function frozen(code: string, opts: { requestId?: string; status?: number; route?: string; action?: string; error?: boolean; os?: string } = {}): FrozenCase {
+function frozen(code: string, opts: { requestId?: string; status?: number; route?: string; action?: string; error?: boolean; os?: string; helpFrames?: boolean; noRequest?: boolean } = {}): FrozenCase {
   const t = Date.now();
   const route = opts.route ?? '/api/sessions/:x/publish';
   const requestId = opts.requestId ?? `b-r${codeN}x-7`;
@@ -93,9 +93,9 @@ function frozen(code: string, opts: { requestId?: string; status?: number; route
       ev(t - 3000, 3, { kind: 'intent', action: opts.action ?? 'publish.start', ref: requestId }),
       ev(t - 2500, 4, { kind: 'tap', role: 'button', label: 'editor.publish' }),
       ...(opts.error
-        ? [ev(t - 2300, 7, { kind: 'intent', action: 'assistant.send' }), ev(t - 2200, 5, { kind: 'error', source: 'boundary', name: 'TypeError', frames: [{ file: 'assets/index-Ab12Cd.js', line: 1, col: 99, fn: 'publishNow' }, { file: 'assets/index-Ab12Cd.js', line: 1, col: 5, fn: 'onClick' }], inside: { message: `Cannot publish "${SEED.pageTitle}" for ${SEED.memberEmail}`, detail: SEED.upload } })]
+        ? [ev(t - 2300, 7, { kind: 'intent', action: 'assistant.send' }), ev(t - 2200, 5, { kind: 'error', source: 'boundary', name: 'TypeError', frames: opts.helpFrames ? [{ file: 'web/src/help/HelpProvider.tsx', line: 148, col: 40, fn: 'useHelpPlace' }, { file: 'web/src/App.tsx', line: 130, col: 3, fn: 'App' }] : [{ file: 'assets/index-Ab12Cd.js', line: 1, col: 99, fn: 'publishNow' }, { file: 'assets/index-Ab12Cd.js', line: 1, col: 5, fn: 'onClick' }], inside: { message: `Cannot publish "${SEED.pageTitle}" for ${SEED.memberEmail}`, detail: SEED.upload } })]
         : []),
-      ev(t - 2000, 6, { kind: 'request', requestId, method: 'POST', route, outcome: 'http_error', status: opts.status ?? 502, ms: 40, inside: { detail: `upload ${SEED.upload}` } }),
+      ...(opts.noRequest ? [] : [ev(t - 2000, 6, { kind: 'request', requestId, method: 'POST', route, outcome: 'http_error', status: opts.status ?? 502, ms: 40, inside: { detail: `upload ${SEED.upload}` } })]),
     ],
   };
 }
@@ -164,7 +164,7 @@ async function setup(opts: { failGitHub?: Array<{ status: number; message: strin
     // The send route drains the outbox once by itself; tests then send what is due
     await new Promise((r) => setTimeout(r, 20));
     if (o.drain !== false) await issues.drainOutbox(true);
-    return { code, requestId: (fc.events.find((e) => e.kind === 'request') as { requestId: string }).requestId };
+    return { code, requestId: (fc.events.find((e) => e.kind === 'request') as { requestId: string } | undefined)?.requestId ?? '' };
   };
   return { cp, gh, admin, ruth, tom, quince, call, issues, serverLine, fileBroken, tmp };
 }
@@ -836,6 +836,17 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect((bundle.evidence as { linesFromOtherSessions?: number }).linesFromOtherSessions).toBe(4);
     // The stitched trace says so on each such line
     expect(issue.body).toMatch(/_\(not matched by request id\)_ control-plane error `PUBLISH_FAILED`/);
+  });
+});
+
+describe('Help never breaks the app (fix round 3, theme C)', () => {
+  it('when Help\'s own code threw, the issue says Help caused it and files it under area:help', async () => {
+    const { gh, ruth, fileBroken } = await setup();
+    await fileBroken(ruth, { error: true, helpFrames: true, noRequest: true });
+    const issue = [...gh.issues.values()].at(-1)!;
+    expect(issue.labels).toContain('area:help');
+    expect(issue.title).toMatch(/^\[help\]\[[a-z-]+\]\[help\] /);
+    expect(issue.body).toContain('Halley Help itself caused this');
   });
 });
 

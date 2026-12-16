@@ -450,10 +450,12 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     const frame = err.frames.map(exportableFrame).find((x) => x) ?? null;
     // Minified names (`Te`) mean nothing: name the file instead
     const where = frame ? (isMinifiedFile(frame.file) || !frame.fn ? stableFile(frame.file) : frame.fn) : null;
+    // Help's own code threw (fix round 3): say so, so nobody hunts the host screen for it
+    const byHelp = helpCausedIt(f);
     return {
-      text: `app error ${err.name}${where ? ` in ${where}` : ''}`,
+      text: `${byHelp ? 'Halley Help itself caused this: ' : ''}app error ${err.name}${where ? ` in ${where}` : ''}`,
       confidence: raise(frame ? 'likely' : 'possible'),
-      component: 'web',
+      component: byHelp ? 'web (Halley Help)' : 'web',
       codeArea: frame ? stableFile(frame.file) : null,
       refs: ['evidence.events (kind error)'],
       wouldProve: `The same ${err.name} with the same top frame when the step strip is replayed.`,
@@ -642,7 +644,20 @@ export function momentLabel(m: HelpCaseRecord['moment']): string {
   return m === 'most_broken' ? 'most-broken' : m;
 }
 
+/** A file of Halley Help's own web code (`web/src/help/…`, `web/src/help-lite/…`). */
+export function isHelpFile(file: string): boolean {
+  return /(^|\/)src\/help(-lite)?\//.test(file);
+}
+
+/** The last app error's top real frame is in Help's own code: Help, not the screen, threw (fix round 3). */
+export function helpCausedIt(f: CaseFile): boolean {
+  const err = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'error' }> => e.kind === 'error');
+  const frame = err?.frames.map(exportableFrame).find((x) => x) ?? null;
+  return Boolean(frame && isHelpFile(frame.file));
+}
+
 export function areaOf(f: CaseFile): string {
+  if (helpCausedIt(f)) return 'help';
   const s = f.row.situation ?? 'general';
   if (s !== 'general') return HELP_ISSUE_AREAS[s] ?? 'app';
   const r = caseRoute(f) ?? '';
