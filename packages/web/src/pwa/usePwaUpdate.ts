@@ -13,6 +13,23 @@ export interface PwaUpdateState {
  * which provides both preview-tab isolation and PWA app-shell caching/offline fallback.
  * Surfaces a non-disruptive update toast whenever a newer deployment is waiting.
  */
+/**
+ * The Service Worker version this page runs under, from its app-shell cache's name
+ * (`halley-shell-<version>`), for Halley Help's brief (fix round 1 left it "unknown"). Null when there
+ * is none yet.
+ */
+export async function swVersionInUse(): Promise<string | null> {
+  try {
+    if (typeof caches === 'undefined') return null;
+    const shell = (await caches.keys()).filter((k) => k.startsWith('halley-shell-')).at(-1);
+    const v = shell?.slice('halley-shell-'.length) ?? '';
+    return /^[A-Za-z0-9_.-]{1,60}$/.test(v) ? `sw-${v}` : null;
+  } catch (err) {
+    console.warn('[halley] help: the service worker version could not be read', err);
+    return null;
+  }
+}
+
 export function usePwaUpdate(): PwaUpdateState {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const waitingWorkerRef = useRef<ServiceWorker | null>(null);
@@ -35,7 +52,7 @@ export function usePwaUpdate(): PwaUpdateState {
     };
 
     const onControllerChange = () => {
-      getRecorder().record({ kind: 'service_worker', event: 'controller_change' });
+      void swVersionInUse().then((version) => getRecorder().record({ kind: 'service_worker', event: 'controller_change', ...(version ? { version } : {}) }));
       // Only reload when the user explicitly clicked "Reload" in the update toast.
       // Never reload on first-install clients.claim().
       if (!userRequestedReloadRef.current || reloadingRef.current) return;
@@ -50,7 +67,9 @@ export function usePwaUpdate(): PwaUpdateState {
         const reg = await navigator.serviceWorker.register('/halley-preview-sw.js', { scope: '/' });
         if (cancelled) return;
         registrationRef = reg;
-        getRecorder().record({ kind: 'service_worker', event: 'registered' });
+        const version = await swVersionInUse();
+        if (cancelled) return;
+        getRecorder().record({ kind: 'service_worker', event: 'registered', ...(version ? { version } : {}) });
 
         if (reg.waiting && navigator.serviceWorker.controller) {
           markWaiting(reg.waiting);

@@ -509,6 +509,22 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
             Help issues go to (GitHub repository; empty for {settings.repoInUse})
             <input value={repo} placeholder={settings.repoInUse} onChange={(e) => setRepo(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
           </label>
+          {/* Help's settings in one place (fix round 1 leftover): the model is picked with the other models; a link takes you there */}
+          <p className="text-xs font-medium text-stone-700 sm:col-span-2" data-testid="admin-help-model-link">
+            Help's AI model: <span className="font-mono">{settings.modelInUse}</span>.{' '}
+            <button
+              type="button"
+              className="underline underline-offset-2"
+              onClick={() => {
+                const el = document.getElementById('admin-help-model');
+                el?.scrollIntoView?.({ block: 'center' });
+                el?.focus();
+              }}
+            >
+              Change Help's model
+            </button>{' '}
+            · Retention and disk are on the Help board.
+          </p>
           <label className="flex items-start gap-2 text-xs font-medium text-stone-700 sm:col-span-2" data-testid="admin-help-recorder">
             <input type="checkbox" checked={recorder && !settings.recorderServerOff} disabled={settings.recorderServerOff} onChange={(e) => setRecorder(e.target.checked)} className="mt-0.5 h-4 w-4" />
             <span>

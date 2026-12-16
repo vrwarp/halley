@@ -22,6 +22,7 @@ import type { DisabledAnswer } from './engine/types.js';
 import { installPressGestures, type PressTarget } from './gestures/press.js';
 import { setStruggleWatcher, StruggleWatcher, struggleQuietHere, type StruggleSignal } from './gestures/struggle.js';
 import { getRecorder } from './instance.js';
+import { overlapsContent } from './tuck.js';
 import { halfFinishedDraft, markNudged } from './nudge.js';
 import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
@@ -211,6 +212,10 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const [place, setPlaceState] = useState<HelpPlace>(OFF.place);
   const [status, setStatus] = useState<HelpStatus | null>(null);
   const [pulse, setPulse] = useState<StruggleSignal | null>(null);
+  /** The Help tab sits over the page's content: it tucks away to a small "?" (fix round 1 leftover). */
+  const [tucked, setTucked] = useState(false);
+  const [tabHeld, setTabHeld] = useState(false);
+  const tabRef = useRef<HTMLButtonElement | null>(null);
   /** Decision 27: a failure the person just caused only pulses (the button and the pill), for a while. */
   const [failed, setFailed] = useState<string | null>(null);
   const [nudge, setNudge] = useState<{ sessionId: string; title: string } | null>(null);
@@ -382,6 +387,33 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => setPulse(null), PULSE_MS);
     return () => clearTimeout(t);
   }, [pulse]);
+  // The tab tucks away while it covers the page's content (checked on scroll, resize and every few seconds)
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof document.elementsFromPoint !== 'function') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = () => {
+      timer = null;
+      const el = tabRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      // Measured at full size, so tucking never decides itself
+      setTucked(overlapsContent({ left: r.left, top: r.top, width: Math.max(r.width, 64), height: r.height }, (x, y) => document.elementsFromPoint(x, y)));
+    };
+    const soon = () => {
+      if (!timer) timer = setTimeout(check, 250);
+    };
+    window.addEventListener('scroll', soon, true);
+    window.addEventListener('resize', soon);
+    const every = setInterval(soon, 3_000);
+    soon();
+    return () => {
+      window.removeEventListener('scroll', soon, true);
+      window.removeEventListener('resize', soon);
+      clearInterval(every);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
   // A failure the person just caused: the button (and the action's pill) pulse; nothing opens by itself
   useEffect(
     () =>
@@ -503,13 +535,20 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         <button
           type="button"
           data-testid="help-button"
+          ref={tabRef}
           data-help-pulse={pulse ? pulse.kind : failed ? 'failure' : undefined}
+          data-tucked={tucked ? 'true' : undefined}
+          onMouseEnter={() => setTabHeld(true)}
+          onMouseLeave={() => setTabHeld(false)}
+          onFocus={() => setTabHeld(true)}
+          onBlur={() => setTabHeld(false)}
           aria-label="Help"
           onClick={() => open(paused ? { source: 'button', offerGoal: paused } : { source: pulse ? 'struggle' : 'button' })}
-          className={`pointer-events-auto min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold shadow-md transition ${pulse || failed ? 'halley-help-pulse' : ''}`}
+          className={`pointer-events-auto min-h-11 rounded-r-2xl border border-l-0 text-sm font-semibold shadow-md transition-all ${tucked && !tabHeld && !pulse && !failed ? 'px-1.5 opacity-80' : 'px-3.5'} ${pulse || failed ? 'halley-help-pulse' : ''}`}
           style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
         >
-          Help
+          {/* Tucked away over the page's content: a small "?" (fix round 1 leftover); full size again when held, pulsing or clear */}
+          {tucked && !tabHeld && !pulse && !failed ? <span aria-hidden>?</span> : 'Help'}
         </button>
         {/* News lives on the tab itself, small, so it never covers what's on the page (fix round 1) */}
         {(status?.news ?? 0) > 0 && !request && (

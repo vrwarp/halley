@@ -470,7 +470,15 @@ export const HelpHealthBoardSchema = z.object({
   outbox: z.array(HelpOutboxItemSchema),
   /** Where help issues go (`vrwarp/halley`) and whether Halley can reach it. */
   repo: z.string(),
-  usage: z.object({ bytes: z.number(), capBytes: z.number(), cases: z.number().int(), logsBytes: z.number(), replaysBytes: z.number() }),
+  usage: z.object({
+    bytes: z.number(),
+    capBytes: z.number(),
+    cases: z.number().int(),
+    logsBytes: z.number(),
+    replaysBytes: z.number(),
+    /** The log files per part of Halley (fix round 1 leftover: "per-component file counts"). */
+    logs: z.array(z.object({ component: z.string(), files: z.number().int(), bytes: z.number() })).default([]),
+  }),
   /** Whether new replays are kept in full now, or their medium layers shed (decision 10's cap, load). */
   replayShedding: z.enum(['none', 'a', 'ab']).default('none'),
   retention: HelpRetentionSchema,

@@ -261,4 +261,34 @@ describe('the Service Worker on broken days', () => {
     expect(sent[0]!.body.queued!.sentAt).toBeGreaterThan(1);
     expect(sw.posted).toEqual([{ type: 'HELP_TRAY_SENT', sent: 2 }]);
   });
+
+  it('a waiting case sent by Background Sync carries the replay frames the phone kept with it (fix round 1 leftover)', async () => {
+    const idb = new IDBFactory();
+    const frames = [{ v: 1, t: 1, seq: 1, kind: 'dom', vw: 390, vh: 844, nodes: [] }];
+    await new Promise<void>((resolve, reject) => {
+      const open = idb.open('halley-help-tray', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('items', { keyPath: 'id' });
+      open.onsuccess = () => {
+        const tx = open.result.transaction('items', 'readwrite');
+        tx.objectStore('items').put({ id: 'a', order: 1, kind: 'file', code: 'HLP-7K2Q-M4XA', at: 1, body: { code: 'HLP-7K2Q-M4XA', queued: { trayId: 'aaaaaaaa', at: 1, sentAt: 1 } }, replay: frames });
+        tx.oncomplete = () => {
+          open.result.close();
+          resolve();
+        };
+      };
+      open.onerror = () => reject(open.error);
+    });
+    const sent: Array<{ url: string; body: unknown }> = [];
+    const sw = await installed({
+      idb,
+      fetch: helpFilesFetch((p, init) => {
+        if (!p.startsWith('/api/help/')) return null;
+        sent.push({ url: p, body: JSON.parse(String(init!.body)) });
+        return Promise.resolve(halley('{}', { status: 201 }, 'application/json'));
+      }),
+    });
+    await sw.waitUntil('sync', { tag: 'halley-help-tray' });
+    expect(sent.map((s) => s.url)).toEqual(['/api/help/cases', '/api/help/cases/HLP-7K2Q-M4XA/replay']);
+    expect(sent[1]!.body).toEqual({ events: frames });
+  });
 });

@@ -381,6 +381,11 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
             Help uses {mb(board.usage.bytes)} of {mb(board.usage.capBytes)} ({board.usage.cases} cases, logs {mb(board.usage.logsBytes)}, replays {mb(board.usage.replaysBytes)}).
           </p>
         )}
+        {board && board.usage.logs.length > 0 && (
+          <p data-testid="help-log-files" className="mt-1 text-xs" style={{ color: C.soft }}>
+            Log files: {board.usage.logs.map((l) => `${l.component} ${l.files} ${l.files === 1 ? 'file' : 'files'} (${mb(l.bytes)})`).join(', ')}.
+          </p>
+        )}
         {board && board.replayShedding !== 'none' && (
           <p data-testid="help-replay-shedding" className="mt-1" style={{ color: '#7A4B00' }}>
             {board.replayShedding === 'a' ? 'New replays keep the steps and rebuilt screens, not the masked recording, until there is room again.' : 'New replays keep only the steps and the logs until there is room again.'}

@@ -4,7 +4,7 @@
  * "Ask Joy now" out of hours says when she'll see it (35); the person's replay is the storyboard with
  * the full replay one tap away (36); "Restart my draft" waits for the preview restart (37); on a
  * phone the quick card comes first (38); "Try it while I watch" right away (39); the status line (40);
- * the ticket stub (41).
+ * the ticket stub (41); and the Help tab tucking away over content (a fix round 1 leftover).
  */
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
@@ -47,6 +47,19 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await expect.poll(() => page.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('failure');
       await page.waitForTimeout(1_000);
       expect(await page.getByTestId('help-sheet').count()).toBe(0);
+
+      // Fix round 1 leftover: the Help tab tucks away while it sits over the page's content, and is still one tap away
+      await page.evaluate(() => {
+        const b = document.createElement('button');
+        b.id = 'under-the-tab';
+        b.textContent = 'Something on the page';
+        b.style.cssText = 'position:fixed;left:0;top:55dvh;width:320px;height:20dvh;z-index:1';
+        document.body.appendChild(b);
+      });
+      await expect.poll(() => page.getByTestId('help-button').getAttribute('data-tucked'), { timeout: 10_000 }).toBe('true');
+      expect(await page.getByTestId('help-button').getAttribute('aria-label')).toBe('Help');
+      await page.evaluate(() => document.getElementById('under-the-tab')?.remove());
+      await expect.poll(() => page.getByTestId('help-button').getAttribute('data-tucked'), { timeout: 10_000 }).toBeNull();
     } finally {
       await ctx.close();
     }

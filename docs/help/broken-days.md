@@ -238,6 +238,8 @@ or scan the QR code on the office card.
 
 - The help page and Help's own small bundle are kept by the browser's service worker, separately
   from the app, and refreshed after every update.
+- A report that waits on the phone keeps the replay's pictures the phone had at that moment; when
+  it goes (from the page, or from the service worker in the background), the pictures go with it.
 - Halley marks its own answers, so an error page from a router or network box is recognised as
   Halley being away.
 - During practice, the health checks used by the server and the practice switch itself keep

@@ -869,3 +869,23 @@ describe('source maps kept on the server (decision 25)', () => {
     expect(dev.brief.fingerprint.v).toBe(3);
   });
 });
+
+describe('versions in the brief (fix round 1 leftovers)', () => {
+  it('the Service Worker the phone ran and the Astro version the site declares, not "unknown"', async () => {
+    const t = await setup();
+    (t.cp.github as unknown as { readRepoFile: (p: string, ref: string) => Promise<string | null> }).readRepoFile = async (p) => (p === 'package.json' ? JSON.stringify({ dependencies: { astro: '^5.2.0' } }) : null);
+    await t.serverLine('b-ver01-1');
+    const code = newCode();
+    const fc = frozen(code, { requestId: 'b-ver01-1' });
+    fc.events.push(ev(Date.now() - 100, 40, { kind: 'service_worker', event: 'controller_change', version: 'sw-3f2a91c0b7de' }));
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'publish_failed', route: '/?session=:x', evidence: { frozenCase: fc }, answers: [] })).status).toBe(201);
+    await t.cp.help.flushEvidence();
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true })).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    const bundle = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(issue.body)![1]!) as { versions: Record<string, string | null> };
+    expect(bundle.versions.Astro).toBe('^5.2.0');
+    expect(bundle.versions['service worker']).toBe('sw-3f2a91c0b7de');
+    expect(bundle.versions['event schema']).toBe(String(HELP_EVENT_SCHEMA_VERSION));
+  });
+});

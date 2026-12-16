@@ -1031,7 +1031,7 @@ export class HelpService {
   }
 
   /** Help's disk use: case folders (with replays and attachments) and the logs. */
-  async usage(): Promise<{ bytes: number; capBytes: number; cases: number; logsBytes: number; replaysBytes: number }> {
+  async usage(): Promise<{ bytes: number; capBytes: number; cases: number; logsBytes: number; replaysBytes: number; logs: Array<{ component: string; files: number; bytes: number }> }> {
     let bytes = 0;
     let replaysBytes = 0;
     const codes = await this.files.listCodes();
@@ -1044,8 +1044,16 @@ export class HelpService {
         if (name.startsWith('replay')) replaysBytes += st.size;
       }
     }
-    const logsBytes = listLogFiles(resolveLogDir(this.ctx.config)).reduce((n, x) => n + x.size, 0);
-    return { bytes: bytes + logsBytes, capBytes: this.retentionSettings().helpCapMb * 1024 * 1024, cases: codes.length, logsBytes, replaysBytes };
+    const files = listLogFiles(resolveLogDir(this.ctx.config));
+    const logsBytes = files.reduce((n, x) => n + x.size, 0);
+    const per = new Map<string, { component: string; files: number; bytes: number }>();
+    for (const f of files) {
+      const c = per.get(f.component) ?? { component: f.component, files: 0, bytes: 0 };
+      c.files++;
+      c.bytes += f.size;
+      per.set(f.component, c);
+    }
+    return { bytes: bytes + logsBytes, capBytes: this.retentionSettings().helpCapMb * 1024 * 1024, cases: codes.length, logsBytes, replaysBytes, logs: [...per.values()] };
   }
 
   /**

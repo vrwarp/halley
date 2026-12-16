@@ -369,6 +369,7 @@ export class HelpIssues {
         return { b: k.b.count, a: k.a.count };
       })(),
     };
+    await this.siteAstroVersion();
     f.lastGoodAt = await this.help.lastGood(f).catch((err) => {
       ignore(err, 'help: since last good could not be read', { caseCode: row.code }, 'debug');
       return null;
@@ -781,18 +782,42 @@ export class HelpIssues {
     return turn.text;
   }
 
+  private astro: { at: number; version: string | null } | null = null;
+
+  /**
+   * The Astro version the site declares (its package.json on the base branch), read at most once an
+   * hour (fix round 1 left it "unknown"). `HALLEY_ASTRO_VERSION` wins when set.
+   */
+  async siteAstroVersion(): Promise<string | null> {
+    if (process.env.HALLEY_ASTRO_VERSION) return process.env.HALLEY_ASTRO_VERSION;
+    if (this.astro && this.now() - this.astro.at < 60 * 60_000) return this.astro.version;
+    let version: string | null = null;
+    try {
+      const text = await this.ctx.github.readRepoFile('package.json', this.ctx.config.baseBranch);
+      const pkg = text ? (JSON.parse(text) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }) : null;
+      const v = pkg?.dependencies?.astro ?? pkg?.devDependencies?.astro ?? null;
+      version = v && /^[~^]?\d+\.\d+(\.\d+)?([-.][A-Za-z0-9.]+)?$/.test(v.trim()) ? v.trim() : null;
+    } catch (err) {
+      ignore(err, "help: the site's Astro version could not be read", {}, 'debug');
+    }
+    this.astro = { at: this.now(), version };
+    return version;
+  }
+
   versions(f: CaseFile): Record<string, string | null> {
     const dev = f.events.find((e): e is Extract<HelpEvent, { kind: 'device' }> => e.kind === 'device');
+    // The Service Worker the phone ran (fix round 1 left it "unknown"): its own report, newest first
+    const sw = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'service_worker' }> => e.kind === 'service_worker' && Boolean(e.version));
     const active = this.ctx.modelConfigStore.getActive();
     const helpModel = this.help.helpModel();
     return {
       'Halley commit': f.buildSha,
       'runner image': (process.env.HALLEY_WORKSPACE_IMAGE || '').split('@')[0]?.split(':').pop() || f.buildSha,
-      Astro: process.env.HALLEY_ASTRO_VERSION || null,
+      Astro: process.env.HALLEY_ASTRO_VERSION || this.astro?.version || null,
       'model route': `${active.modelProvider}/${active.modelId}`,
       'help model': helpModel ? `${helpModel.provider}/${helpModel.modelId}` : null,
       'app build': dev?.appBuild ?? null,
-      'service worker': dev?.swVersion ?? null,
+      'service worker': dev?.swVersion ?? sw?.version ?? null,
       node: process.version,
       'event schema': String(HELP_EVENT_SCHEMA_VERSION),
     };

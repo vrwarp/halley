@@ -57,6 +57,9 @@ website. To change the website, ask in a draft as usual. Help never changes the 
 
 **Help** is a small green tab on the left edge of every screen: the dashboard, the editor, the
 sign-in screen and the screens that appear when something fails. It is always in the same place.
+When the tab sits over something on the page, it tucks away to a small *?* on the edge, so it
+doesn't cover what you are reading; it is still the Help tab, and it grows back when you point at
+it or when nothing is underneath.
 Tap it and Help slides up from the bottom of the screen. Your screen stays where it was underneath;
 close Help (the cross, top right, **Close Help**) and you are back where you were.
 
@@ -273,8 +276,8 @@ watches.
 
 ## Common questions
 
-**Where is the Help button?** On the left edge of every screen, a green tab that says Help. On the
-sign-in screen too.
+**Where is the Help button?** On the left edge of every screen, a green tab that says Help (or a
+small *?* when it has tucked away over the page). On the sign-in screen too.
 
 **Is what I send public?** No. It stays on your church's own Halley; you, and the editors and
 admins there, can read it. The developer gets a nameless version on GitHub, without your name,

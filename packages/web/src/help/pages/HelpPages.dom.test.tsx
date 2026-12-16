@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MyHelpPage, ParcelTracker } from './HelpPages.js';
+import { AdminHelpPanel, MyHelpPage, ParcelTracker } from './HelpPages.js';
 
 beforeEach(() => {
   globalThis.fetch = vi.fn(async () =>
@@ -42,6 +42,8 @@ describe('My help', () => {
     render(<MyHelpPage onBack={() => {}} onOpenCase={() => {}} />);
     expect(await screen.findByText("Publishing didn't finish")).toBeTruthy();
     expect(screen.getByTestId('help-case-code').textContent).toBe('HLP-7K2Q-M4XA');
+    // Decision 41: the code sits on Help's ticket stub, read out spelled
+    expect(screen.getByTestId('help-case-stub').getAttribute('aria-label')).toBe('Your reference code: H L P, 7 K 2 Q, M 4 X A');
     const steps = [...screen.getByTestId('help-tracker').querySelectorAll('li')].map((li) => li.textContent);
     expect(steps).toEqual(['Received', 'Understood', 'Sent to the developer', 'Being worked on', 'Fixed', 'Fixed, try again', "You've been told"]);
     expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Received');
@@ -63,5 +65,24 @@ describe('My help', () => {
     render(<ParcelTracker stage="told" developer="Sam" helper />);
     expect(screen.queryByTestId('help-tracker-words')).toBeNull();
     expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Person told');
+  });
+});
+
+describe("Halley Help's settings in one place (fix round 1 leftover)", () => {
+  it('the Help panel names the model in use and takes you to the model picker', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/help/settings')) return new Response(JSON.stringify({ helpDailyCapUsd: 0.5, developerName: null, contacts: [], model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', recorder: true, recorderServerOff: false, practiceCloseIssues: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ available: false, why: 'no', last: null, practice: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+    const picker = document.createElement('select');
+    picker.id = 'admin-help-model';
+    document.body.appendChild(picker);
+    render(<AdminHelpPanel onOpenCases={() => {}} />);
+    const link = await screen.findByTestId('admin-help-model-link');
+    expect(link.textContent).toContain('anthropic/haiku-latest');
+    fireEvent.click(screen.getByText("Change Help's model"));
+    expect(document.activeElement).toBe(picker);
+    picker.remove();
   });
 });

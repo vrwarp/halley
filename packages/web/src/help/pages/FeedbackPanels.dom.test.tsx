@@ -223,7 +223,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
       issues: [{ id: 'i1', number: 42, url: null, title: '[help][broken][publish] Publish does not finish (x3)', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 2, times: 3, firstAt: null, lastAt: '2026-12-15T10:00:00Z', stage: 'sent', hypothesis: { text: 'server error PUBLISH_FAILED', confidence: 'near_certain' }, stillHappening: true, prNumber: null, fixCommit: null, fixLiveAt: null, confirmedFixed: null, fixedMessage: null, useful: null, cases: [] }],
       outbox: [{ id: 'o1', kind: 'open_issue', caseCode: CODE, state: 'waiting', attempts: 3, reason: 'Waiting to reach the developer, tried 3 times — GitHub said 401: token expired or not accepted', nextAt: '2026-12-15T11:00:00Z', createdAt: '2026-12-15T10:00:00Z' }],
       repo: 'vrwarp/halley',
-      usage: { bytes: 50 * 1024 * 1024, capBytes: 2048 * 1024 * 1024, cases: 4, logsBytes: 40 * 1024 * 1024, replaysBytes: 0 },
+      usage: { bytes: 50 * 1024 * 1024, capBytes: 2048 * 1024 * 1024, cases: 4, logsBytes: 40 * 1024 * 1024, replaysBytes: 0, logs: [{ component: 'control-plane', files: 3, bytes: 30 * 1024 * 1024 }, { component: 'runner', files: 1, bytes: 2048 }] },
       retention: { deviceMinutes: 10, deviceMb: 5, frozenCaseDays: 7, logDays: 14, logMb: 200, caseDays: 90, caseDaysAfterClose: 30, replayDays: 90, helpCapMb: 2048 },
       briefExamples: { up: 1, down: 0 },
     };
@@ -232,6 +232,8 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.getByTestId('help-issues-table').textContent).toContain('2 · 3×');
     expect(screen.getByTestId('help-outbox-item').textContent).toContain('GitHub said 401: token expired or not accepted');
     expect(screen.getByTestId('help-retention').textContent).toContain('Help uses 50 MB of 2048 MB');
+    // Per part of Halley (fix round 1 leftover)
+    expect(screen.getByTestId('help-log-files').textContent).toBe('Log files: control-plane 3 files (30 MB), runner 1 file (2 KB).');
     expect(screen.getByTestId('help-sync-github')).toBeTruthy();
     expect(screen.queryByTestId('help-dev-sections-readonly')).toBeNull();
   });

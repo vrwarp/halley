@@ -478,6 +478,14 @@ async function sendTray() {
       if (!isHalleyAnswer(res) || res.status >= 500 || res.status === 429 || res.status === 401) throw new Error('Halley is not taking the waiting tray yet (' + res.status + ')');
       await trayRequest(db, 'readwrite', (s) => s.delete(item.id));
       sent++;
+      // The replay's frames the phone kept with the case go too (best effort: the case already went)
+      if (item.kind === 'file' && res.ok && Array.isArray(item.replay) && item.replay.length > 0) {
+        try {
+          await fetch('/api/help/cases/' + encodeURIComponent(item.code) + '/replay', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: item.replay }) });
+        } catch (err) {
+          console.warn('[halley] help: the waiting case went; its replay could not', err);
+        }
+      }
     }
     if (sent > 0) {
       const all = await self.clients.matchAll({ includeUncontrolled: true });

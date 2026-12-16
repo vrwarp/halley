@@ -10,7 +10,7 @@
  * Each item carries an id that the server uses to take a step only once (the page and Background
  * Sync may both send it).
  */
-import { HALLEY_MARK_HEADER, HELP_TRAY_JITTER_MS, type CreateHelpCaseRequest, type EnrichHelpCaseRequest } from '@halley/shared';
+import { HALLEY_MARK_HEADER, HELP_TRAY_JITTER_MS, type CreateHelpCaseRequest, type EnrichHelpCaseRequest, type HelpEvent } from '@halley/shared';
 import { mediumEvidence } from './case-payload.js';
 import { getRecorder } from './instance.js';
 
@@ -31,6 +31,11 @@ export interface TrayItemBase {
   label?: string;
   /** An office-log entry as Joy wrote it (kept on this computer, never sent as such): to read back and change. */
   officeLog?: { who: string; how: string; doing: string; what: string; notes: string; code: string };
+  /**
+   * The replay's frames this phone held when the case was left (fix round 1 leftover): they go with
+   * the case whoever sends it, the page or the Service Worker's Background Sync.
+   */
+  replay?: HelpEvent[];
 }
 export type TrayItemInput = (TrayItemBase & { kind: 'file'; body: CreateHelpCaseRequest }) | (TrayItemBase & { kind: 'enrich'; body: EnrichHelpCaseRequest });
 export type TrayItem = TrayItemInput & { id: string; order: number; tries?: number; lastError?: string | null };
@@ -181,6 +186,14 @@ export async function addToTray(item: TrayItemInput, store: TrayStore = trayStor
   const full = { ...item, id, order: Date.now() * 1000 + counter } as TrayItem;
   // A case that waited carries its tray id (taken once), when it happened and Halley's clock offset
   if (full.kind === 'file') {
+    if (!full.replay) {
+      try {
+        const frames = mediumEvidence(getRecorder(), null);
+        if (frames.length > 0) full.replay = frames;
+      } catch (err) {
+        console.warn('[halley] help: the replay could not be kept with the waiting case; its steps go with it', err);
+      }
+    }
     full.body = {
       ...full.body,
       queued: {
@@ -304,8 +317,8 @@ let flushing: Promise<number> | null = null;
  * A case that waited goes with the replay frames this phone still holds (fix round 1: broken-day
  * cases carried only the step strip). Best effort: the case itself has already gone.
  */
-export async function sendTrayReplay(code: string): Promise<void> {
-  const events = mediumEvidence(getRecorder(), null);
+export async function sendTrayReplay(code: string, kept?: HelpEvent[]): Promise<void> {
+  const events = kept && kept.length > 0 ? kept : mediumEvidence(getRecorder(), null);
   if (events.length === 0) return;
   try {
     const res = await fetch(`/api/help/cases/${encodeURIComponent(code)}/replay`, {
@@ -321,7 +334,7 @@ export async function sendTrayReplay(code: string): Promise<void> {
 }
 
 /** Sends what is waiting, in order; stops at the first step Halley still can't take. */
-export function flushTray(opts: { store?: TrayStore; send?: TraySender; replay?: (code: string) => Promise<void> } = {}): Promise<number> {
+export function flushTray(opts: { store?: TrayStore; send?: TraySender; replay?: (code: string, kept?: HelpEvent[]) => Promise<void> } = {}): Promise<number> {
   const store = opts.store ?? trayStore();
   const send = opts.send ?? fetchSender;
   const replay = opts.replay ?? (opts.send ? null : sendTrayReplay);
@@ -338,7 +351,7 @@ export function flushTray(opts: { store?: TrayStore; send?: TraySender; replay?:
         }
         await store.remove(item.id);
         if (r === 'sent') sent++;
-        if (r === 'sent' && item.kind === 'file' && replay) await replay(item.code);
+        if (r === 'sent' && item.kind === 'file' && replay) await replay(item.code, item.replay);
       }
     } finally {
       flushing = null;
@@ -353,7 +366,7 @@ export function flushTray(opts: { store?: TrayStore; send?: TraySender; replay?:
  * After an outage: waits a random moment (0 to `jitterMs`, default 60 s) and sends. Every phone
  * waits its own moment, so a reconnect storm arrives spread out. Returns a cancel function.
  */
-export function flushTrayAfterJitter(jitterMs = HELP_TRAY_JITTER_MS, opts: { store?: TrayStore; send?: TraySender; replay?: (code: string) => Promise<void>; random?: () => number; onDone?: (sent: number) => void } = {}): () => void {
+export function flushTrayAfterJitter(jitterMs = HELP_TRAY_JITTER_MS, opts: { store?: TrayStore; send?: TraySender; replay?: (code: string, kept?: HelpEvent[]) => Promise<void>; random?: () => number; onDone?: (sent: number) => void } = {}): () => void {
   const wait = Math.floor((opts.random ?? Math.random)() * Math.max(0, jitterMs));
   const timer = setTimeout(() => {
     void flushTray(opts)

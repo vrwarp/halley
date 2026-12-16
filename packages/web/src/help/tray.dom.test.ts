@@ -114,3 +114,15 @@ describe('saying once that a waiting report went (fix round 1)', () => {
     expect(sentSinceLastLook([])).toEqual([]);
   });
 });
+
+describe('the replay goes with a waiting case (fix round 1 leftover)', () => {
+  it('the frames kept with the case when it was left are sent with it, not whatever the phone holds later', async () => {
+    const store = memoryTrayStore();
+    const frames = [{ v: 1, t: 1, seq: 1, kind: 'dom', vw: 390, vh: 844, nodes: [] }] as unknown as NonNullable<Parameters<typeof addToTray>[0]['replay']>;
+    await addToTray({ kind: 'file', code: 'HLP-7K2Q-M4XA', at: 1, body: { code: 'HLP-7K2Q-M4XA', moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [] }, replay: frames }, store);
+    expect((await trayItems(store))[0]!.replay).toEqual(frames);
+    const replay = vi.fn(async () => {});
+    await flushTray({ store, send: async () => 'sent', replay });
+    expect(replay).toHaveBeenCalledWith('HLP-7K2Q-M4XA', frames);
+  });
+});

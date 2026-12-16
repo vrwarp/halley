@@ -577,6 +577,8 @@ describe('practice faults write server log lines (decision 30)', () => {
     expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'server_unreachable', evidence: { frozenCase }, answers: [] })).status).toBe(201);
     await t.cp.help.flushEvidence();
     const ev = (await t.cp.help.files.readServerEvidence(code)) as { matchedBy: string; lines: Array<{ code?: string; raw: Record<string, unknown> }> };
+    // The board counts the log files per part of Halley (fix round 1 leftover)
+    expect((await t.cp.help.usage()).logs.find((l) => l.component === 'control-plane')?.files).toBeGreaterThan(0);
     expect(ev.matchedBy).toBe('ids');
     expect(ev.lines.some((l) => l.raw.code === 'PRACTICE_SERVER_502' && l.raw.requestId === 'b-prac09-1')).toBe(true);
   });
