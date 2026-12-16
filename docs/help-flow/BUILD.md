@@ -1593,3 +1593,100 @@ and `node scripts/check-log-codes.mjs` pass; `pnpm help:stale` lists nothing; `p
 astro-dev-edit 347 with 5 skipped, web 437, control-plane 452, workspace-runner 209). Full e2e
 (`pnpm test:e2e`, all 12 files, background-checks and browse-and-ask included): 96 of 96 passed on the
 first run.
+
+## Fix round 4 (walkthrough review round 3, owner decisions 68 to 79)
+
+All nine reviewers of round 3 were "not satisfied". Their Blocking and Should-fix items were merged
+into themes A to L in `wt-review-3/FIX-3.md`, which marks the items that waited for the owner
+([OWNER]) and the ones that would add a part ([SCOPE?], not built). Truthfulness came first. The owner
+then answered the panel's questions (decisions 68 to 79, recorded in CONCEPT.md in `56759c2` and
+`78bbb62`).
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| A Decision 43 is never "fixed" | `d62f86f` | After "Halley is answering again", the case gets the outcome `answering_again`. The tracker, My help and the case page say "Halley is answering again. Please try once more." with no dots that run to Fixed. The GitHub issue closes as not planned, and reading it back keeps the message (never "won't change"). |
+| B `/help` after Halley's own page failed | `386ccd7` | The boot check sends `/help?from=boot`. With that (or `?code=`) and the server answering, the verdict is "Halley's server is answering, but Halley didn't open on this phone. You didn't break anything." The page offers Reload and the existing "Clear this phone's copy of Halley", not a big Open Halley, and files the report as `app_crashed` / broken. "Again" and "Halley is back, your report went." appear only if the page saw Halley away. Each line is said once: no status line repeating the verdict or the ending, one Email, the code once, one big button. The offline wording waits for the phone, the tray's own sentence is used (decision 62), and the office card says "usually works". |
+| C Replay check | `9ee5501` | "Own code" (decision 42) comes from the failure the replay checks: a server error line for its request, or, with no failing request, an error with a stack frame. A pass on the reported build clears "failed before" and is remembered (`passedOnReported`): a simulated before never counts again until a real build fails. `pnpm repro` reads the reported build from the bundle and exits 8 ("Not proof: this is the reported build"). The person hears "failed before the fix" only when the reported build ran. |
+| D Recorder order | `0dc2aa6` | The reproduction puts the typed placeholder right after the last tap on a text box, so New edit is no longer tapped while it is grey. |
+| E and F Joy's hand-sent stuck case | `d1b1e05` | Decision 49's question is asked before a stuck note is sent. A part that leaks only when the whole body is checked is held on its own, never the whole issue. Joy's page says "Sent to Sam. Your reason wasn't sent: it had a name … in it." or "Not sent yet: …", never just "Sent". Her reason reads "The office added: …". "Wasn't sure" is shown without a count. |
+| G Rehearsal and real reports | `bc44fb6` | A queued, tray or office-log report is practice only if it happened inside the rehearsal (its own time, ten seconds' clock grace). When it was sent never counts. Joy's kit says "Practice cases were cleared; nobody needs telling." for a practice outage. |
+| H Outage window | `e6fba99` | A queued report keeps the phone's first failed request (`failedAt`). The window runs from the phones' first failure; office-log and email estimates never move it. An outage case's lifecycle lines keep to the outage's window. |
+| I One story on GitHub | `2d6b87b` | The Brief line follows the Goal line after a confirm. A +1 keeps the first case's cause text and code and only raises the confidence. Late evidence raises the issue's cause (`raiseCause`), so the case page, the board and the issue agree. "Cause (likely)". The trace says when the server finished a request the browser gave up on. "No answer" is never "something in front of Halley answered". Rehearsal and in-front issues tell the coding agent there is nothing to fix. "Since last good" is a readable time. |
+| J Cards | `4bd75f5`, `cafdbb6`, `38f943a`, `62f4431`, `5a2f01e` | The lights never say "everything is fine" on a failure card. Others' trouble is counted only when it is the same kind. A 5xx is not "Halley's side". Email says "isn't working just now". The countdown is said once (the bar with Undo), with "See what I'll send" before sending. "On Joy's Help board" replaces "Ready to send". The news dot leaves with practice cases. The real-stop banner says "Halley stops in a few seconds and is back by about 8:45." There is no My-help box on a fresh failure card. Skip has a neutral icon. After sending, the card says "What Sam got" and "Anything to add?". |
+| K The person's case page | `6b20772` | "Halley went wrong", not "Something broke". The notes and log-line counts and the "ran without its AI" line are for helpers only. "Waited on the device" appears only when it really waited. |
+| L Pat's half-done cuts | `223560b` | The disk cap (64) is in Admin's Help form and saved with Save Help settings. `/retention` and its client are gone; the board shows "Help's disk" read-only. The column is "Seen in the last hour". Docs, README and `.env.example` no longer describe cut features. Dead columns and stale comments are gone (`kill_switch` is kept only as a reason older devices may send). |
+
+### Owner decisions 68 to 79
+
+- **68** `b97e2bc`: the board's "Someone rang or emailed you?", `POST /board/new-case` and `GET /board/person` are gone. The office log on `/help` is the case form's office version. Its "Who" field picks from Halley's people (`GET /board/people`) when Halley answers, and the case is then theirs. It uses **Leave it with Halley** and the page's own waiting tray, with no Save to the log, Change it or list of its own.
+- **69** `4c30890`: the call sheet (`callSheetHtml`, its buttons, `#call-sheet`) and the office card's printed mark (`office_card_hash`, `POST /office-card/printed`) are gone. Migration 26 drops the setting. The office card stays, and its admin text says who to email.
+- **70** `dd9d273`: the HLPD1 digest (`encodeHelpDigest`/`parseHelpDigest`) and the admins' GitHub digest link are gone. Copy report keeps the code, and an email joins its case by the code.
+- **71** and **72** `b35d385`:
+  - Stuck issues skip the replay check (no send anyway and no "Sent without a replay check").
+  - Every case ends on "Sam changed Halley because of what you told us. Please try it again." under **What changed**, with "Your report helped N people.".
+  - Stuck cases have no Try again.
+  - Answering again keeps its own message.
+- **73** `4c6d95a`: a stuck note passed on stays quiet for the person. Their tracker reads as received until the change is in Halley, the box is "What the office sees", and nothing is said about GitHub.
+- **74** `9865c5f`: a greyed-out button's answer files nothing (only "It still seems wrong" does).
+- **75** `78bbb62`: "It's on Joy's Help board." (never "Joy has it. Joy usually replies within a day."). No email is sent.
+- **76** `36a4f94`: "What didn't work?" takes its answer during the countdown and sends nothing early.
+- **77** `ade33c3`: the practice 502 carries Halley's mark, the request id and Halley's time. A rehearsed 5xx on a preview still shows the help page.
+- **78** `5ccfe9c`: the person's storyboard boxes show Halley's own fixed labels, with no grey bars. "This is where Halley stopped" appears once. Notices are in plain words.
+- **79** `6b43154`: the error card and `/help` show the code on the ticket stub. The error card draws the stub itself, because it imports nothing but React and its words.
+- Not built, as decided: Try again routing back to the failing screen after "answering again".
+
+### Not done, and why
+
+- **[SCOPE?] and held:**
+  - hints on the two preview fixes;
+  - stubs on the Ask Joy receipt;
+  - "Carry on" after Ask Joy;
+  - drawings instead of bare numbers in non-person storyboards;
+  - runner log codes;
+  - the crash message template;
+  - folding asset 502 rows;
+  - naming case and issue on outbox rows;
+  - the replay server panel's route;
+  - Seen as the failure time;
+  - iPhone runs;
+  - capturing "Try it while I watch".
+- **Smaller card items not reached this round:**
+  - one way to ask Joy per card;
+  - "I'm not sure" only on cards that ask something;
+  - the goal strip parking during failure and ending cards;
+  - the goal badge reading 1/2 before step 2;
+  - step 2's outline;
+  - the tray pill's position.
+- **The "changed by design" consolidation (Pat SF6):** not done. The removal checks for decisions 68 to 70 went into `help-scope-cuts.test.ts`, and older ones were left where they are. None was weakened.
+- **The two message boxes on Joy's case page (Joy SF5, Pat SF4):** not changed. The "text message" suggested reply stays.
+- **The office log's "Change it" before sending:** gone with its own list (decision 68: the page's tray instead).
+- **`GET /inbound-emails`:** stays on the server with its test, though no screen uses it since decision 68.
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped):
+
+| | Before (`d502e1b`) | After (`3b06951`) |
+|---|---|---|
+| Code lines added / removed | +29182 / −3600 | +29176 / −3600 |
+| Docs | +4417 / −172 | +4463 / −172 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +11621 / −1374 | +11948 / −1374 |
+| Help route registrations (`routes/help*.ts`) | 61 | 56 |
+| Unit `it`/`test` blocks | 1224 | 1239 |
+| Help e2e `it` blocks | 31 | 31 |
+
+- **Code:** about the same size. The truth fixes added about as much as the cuts of decisions 68, 69 and 70 and the `/retention` routes took away.
+- **Tests:** grew with the new checks.
+
+### Checks
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing.
+- `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- Screenshots retaken: the Help board, the sheet and the lights.
+- `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 443, control-plane 462, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run, on `3b06951`.
