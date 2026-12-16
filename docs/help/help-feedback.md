@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, ideas, and the Help board for editors and admins.
-reviewed: 547b3a3
+reviewed: 73eb892
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -88,7 +88,9 @@ On your own case you see up to five small pictures in one column, each with your
 (*You opened the editor.*, *You pressed Publish.*) and a big red arrow at the step that failed:
 *This is where Halley stopped. Not you.* (once, at that step, on the full replay too). Each picture
 is labelled with Halley's own name for what that step touched (for example *New edit*), and the one
-where it went wrong says *That didn't work* with the screen it was on. A button you pressed is told
+where it went wrong says *That didn't work* with the screen it was on. A picture of the help page
+(when Halley was away) is drawn as a small *Help* box saying *the help page*, not as a screen of
+Halley. A button you pressed is told
 once: what it started is not told again, and never as done when it failed. The pictures show Halley's own
 button and heading names, never your page's words or anything you typed. There are no times or
 codes, Help's own steps are left out, and it fits a phone's width. This picture story is always what your case shows first; the full
@@ -137,12 +139,12 @@ tab (screen readers hear "Help (something new in My help)"); the first Help card
 
 When the change has reached Halley and the developer has checked the message, your case's line says
 the same short message for everyone, for example *Sam changed Halley because of what you told us.
-Please try it again.*, and **What changed** under it says how many people your report helped, you
+Please try it again.*, and under it a line says how many people your report helped, you
 included (*Your report helped 6 people.*, or *1 person* when it was only you), with **Try again**, which takes you back to the draft and shows the step where it went
 wrong, with the outline on its button (for a publish that failed: *Tap Publish at the top right.*).
 The developer may also have written one short sentence about what changed (for example *The New
-edit button now works when a draft title is long.*); it shows under the message on your case and in
-My help. When they wrote none, nothing is shown.
+edit button now works when a draft title is long.*); it shows under the message on your case (headed
+**What changed**) and in My help. When they wrote none, nothing is shown, not even the heading.
 A case where you were stuck (nothing broke) gets the same message, without **Try again**, and the
 developer approves it without a replay check: there is nothing to replay.
 
@@ -151,7 +153,7 @@ Other things you may see on your case:
 - **Not planned**: when the developer decides not to change Halley: *This won't change soon. Thank
   you for telling us.*
 - *Halley is answering again; please try once more.*: when the problem was in front of Halley (a
-  network box) or Halley was down, there is no fix to make, so this is the message instead of
+  network box), there is no fix to make, so this is the message instead of
   "fixed". The case and My help then say *Halley is answering again. Please try once more.* in
   place of the progress steps; they never say it was fixed.
 - *This was a practice run. Nothing was really down. Thank you, your report reached the developer.*:
@@ -253,8 +255,10 @@ into one *In Help* line, except a Help request that failed or that Halley's serv
 for), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out), except when there is
-nothing to replay: a rehearsal, a failure from in front of Halley, or a stuck case, whose brief says
-why instead (*Reproduced: no replay check (in front of Halley)*). When a fix has reached
+nothing to replay: a rehearsal, a failure from in front of Halley, an outage (*no replay check (an
+outage: Halley wasn't answering)*), a report that Halley was down from a device where nothing failed
+(*no replay check (nothing failed on this device)*), or a stuck case, whose brief says why instead
+(*Reproduced: no replay check (in front of Halley)*). When a fix has reached
 Halley, the drafted message waits there under **The message to send:**, with a line above **Approve and send** saying
 whether the replay was run again on the fix: *failed before ✓ · passes after ✓* with where each half
 ran (*simulated: the recorded failure was replayed* when the reported build wasn't run), *Failed on
@@ -277,12 +281,11 @@ sends without the check (no **Can't be replayed, send anyway** and no *Sent with
 for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
 Above the buttons, **What changed, in one plain sentence (optional)** lets the developer add one
-short sentence for the people (for example *The New edit button now works when a draft title is
-long.*). It is said under the message on their case and in My help, and goes with the message in
+short sentence for the people (one line, up to 160 characters; the empty box shows an example). It is said under the message on their case and in My help, and goes with the message in
 the email; it stays in Halley and is not put on the issue. Left empty, nothing more is shown.
 **Approve and send** sends the message to everyone with that problem (in Halley; by email to people
 who emailed in). It can also be approved from GitHub, by the same rule: a reply of `/fixed-message ok`
-(or `/message ok`) waits for the replay check, and `/fixed-message ok anyway` sends it without one.
+waits for the replay check, and `/fixed-message ok anyway` sends it without one.
 
 Below the board, under *For the developer and admins: GitHub, the outbox and Help's disk*,
 everyone who uses the Help board (editors and admins) sees **Help issues on GitHub** (every problem with its step, how many

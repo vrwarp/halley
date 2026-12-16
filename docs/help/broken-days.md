@@ -2,7 +2,7 @@
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
 summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the office card, practice.
-reviewed: 547b3a3
+reviewed: 73eb892
 sources:
   - packages/web/help.html
   - packages/web/index.html
@@ -47,7 +47,7 @@ Halley. Draft previews opened in their own tab get the same page.
 
 It checks one thing at a time and shows each one: **Your phone online**, **Halley's address
 reachable**, **Halley answering**, each with *fine* or *no*. When nothing answered in time it says
-*no answer in 5 s*, not *fine*. Then it says what it found in one sentence, for example:
+*no answer in 5 s* with a ✗, not *fine*. Then it says what it found in one sentence, for example:
 
 - *Your internet is fine. Halley's server isn't answering.*
 - *Your internet is fine. Halley's server can't be reached.*
@@ -70,7 +70,7 @@ Then, biggest first:
 - **Leave it with Halley**: keeps your report on this phone. Under it: *I'll send this as soon as
   Halley is back while this page is open, or next time you open Halley.* (when your phone is the one
   offline: *I'll send it when your phone is back online. What you typed is kept on this phone.*).
-  It shows *Saved. Your code:* with your code on Help's ticket stub; once it has gone, the page says *Sent. Joy and the developer
+  It shows *Your code:* with your code on Help's ticket stub (the line at the top says *Saved on this phone*); once it has gone, the page says *Sent. Joy and the developer
   have it.* (with the names your church set) and *Your code:* with the stub. Above it,
   **Add details (optional)** opens the rest of the form, all optional: **What were you trying to do?**,
   **What happened** (choices such as *Halley wouldn't open* or *Couldn't sign in*),
@@ -165,9 +165,13 @@ gathered after it recovered. Everyone who reported it gets one message in Halley
 about a minute around 23:59*, *for a few minutes around 9:12* when it was short). Their case and
 My help then end on the same words in place of the progress steps. Nobody changed Halley, so it
 never says it was fixed. At the same moment the developer's issue says the people were told and
-closes by itself (as not planned: there was no code to fix). A practice run's issue closes as
-completed instead, and a single failure in front of Halley still waits for an admin's *Halley is
-answering again*.
+closes by itself (as not planned: there was no code to fix), so an outage's issue offers the
+developer no *Halley is answering again* button: it ends once, by itself. The issue says Halley
+wasn't answering (*no replay check (an outage: Halley wasn't answering)*), not that the problem was
+in front of Halley, and a restart caused by a practice run is never counted as its cause. When Halley
+was stopped on purpose for a practice run, the outage lasts until the stop ended. A practice run's
+issue closes as completed instead, and a single failure in front of Halley still waits for an
+admin's *Halley is answering again*.
 
 An email to Halley that says Halley is broken (or that contains a pasted report or its short line)
 becomes a help case too, with Halley's notes from that time. When the phone that made the code

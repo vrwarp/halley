@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 547b3a3
+reviewed: 73eb892
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -99,8 +99,8 @@ button's answer, *Restart your draft's preview?*) show only their own answers.
 
 The line at the top says what Help is looking at and where your report is, for example *Looking at:
 publishing*, *Trying: your draft's preview*, *One question first*, *Ready to send*, *Sending to the
-developer in 8 s*, *Told the developer about publishing*, *Kept in Halley* (for a "hard to find"
-note) or *Taken back: nothing was sent*. It never says a report went before it has, once
+developer in 8 s*, *Told the developer about publishing*, just the topic for a "hard to find" note
+(its ticket says *Kept in Halley.*) or *Taken back: nothing was sent*. It never says a report went before it has, once
 something worked (*That fixed it.*) it no longer says *Trying*, and under *It's on Joy's Help
 board.* it says nothing more.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
@@ -277,7 +277,8 @@ was breaking Halley on purpose) is marked *Practice: a rehearsal, nothing was re
 
 If you open Help again in the same sitting (within half an hour), what you tell it joins the case
 you already have, so it keeps one code. Open one to see what was sent, where it is and its conversation;
-**Send message** adds to it. **What happened (replay)** on the case shows the pictures of your steps;
+**Send message** adds to it. **What happened (replay)** on the case shows the pictures of your steps
+(a case the office logged or an email made has no device, so it has no replay);
 **Watch it** steps through the whole replay (the help topic "After you send" explains it).
 
 ## For editors and admins: Help cases
