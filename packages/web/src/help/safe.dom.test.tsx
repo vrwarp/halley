@@ -105,7 +105,7 @@ describe('the waiting-tray pill says where the report went (fix round 3, theme J
     expect(trayPillWords('kept', item, 'Sam', 'Joy')).toMatch(/^Saved\. Your note from \d\d:\d\d \(HLP-37PE-4AKX\) is in Halley for Joy\. It didn't go to Sam\.$/);
     expect(trayPillWords('kept', item, 'Sam', 'Joy')).not.toContain('reached');
     expect(trayPillWords('sent', item, 'Sam', null)).toContain('reached Sam.');
-    expect(trayPillWords('with_help', item, 'Sam', null)).toContain('is with Halley Help.');
+    expect(trayPillWords('with_help', item, 'Sam', null)).toContain('is in Halley. My help shows where it goes next.');
     expect(trayPillWords(null, item, 'Sam', null)).not.toContain('reached');
   });
 });

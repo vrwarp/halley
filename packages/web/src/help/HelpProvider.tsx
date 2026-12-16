@@ -246,7 +246,8 @@ export function trayPillWords(fate: 'kept' | 'sent' | 'with_help' | null, item: 
   const when = new Date(item.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (fate === 'kept') return `Saved. Your note from ${when} (${item.code}) is in Halley for ${contact ?? 'the office'}. It didn't go to ${developer}.`;
   if (fate === 'sent') return `Sent. Your report from ${when} (${item.code}) reached ${developer}.`;
-  return `Sent. Your report from ${when} (${item.code}) is with Halley Help.`;
+  // Said plainly where it is (fix round 4: "with Halley Help" didn't say whether anyone had it)
+  return `Sent. Your report from ${when} (${item.code}) is in Halley. My help shows where it goes next.`;
 }
 
 const PULSE_MS = 12_000;
@@ -641,6 +642,24 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       </QuietBoundary>
+      {/* Fix round 4: what the waiting tray sent docks at the bottom, clear of the page's controls
+          (it sat beside the tab, over a filter box); a tap dismisses it */}
+      {traySent.length > 0 && !request && (
+        <QuietBoundary at="help-tray-pill" fallback={null}>
+        <div data-help-ui className="pointer-events-none fixed inset-x-0 z-[300] flex justify-center px-4" style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}>
+          <button
+            type="button"
+            data-testid="help-tray-sent"
+            role="status"
+            onClick={() => setTraySent([])}
+            className="pointer-events-auto max-w-[22rem] rounded-2xl border px-3 py-2 text-left text-xs font-semibold shadow-md"
+            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
+          >
+            {trayPillWords(trayFate, traySent.at(-1)!, status?.developerName ?? 'the developer', status?.contactName ?? null)}
+          </button>
+        </div>
+        </QuietBoundary>
+      )}
       <QuietBoundary at="help-tab" fallback={<PlainHelpTab />}>
       <div data-help-ui className="pointer-events-none fixed left-0 z-[300] flex items-center gap-2" style={{ top: '62dvh' }}>
         <button
@@ -687,17 +706,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           >
             {/* "step 2 of 2" is the step being worked on; "2/2" read as done (fix round 4) */}
             {HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'} · step {Math.min(paused.state.step + 1, paused.state.steps)} of {paused.state.steps}
-          </button>
-        )}
-        {traySent.length > 0 && !request && (
-          <button
-            type="button"
-            data-testid="help-tray-sent"
-            onClick={() => setTraySent([])}
-            className="pointer-events-auto max-w-[16rem] rounded-2xl border px-2.5 py-1 text-left text-xs font-semibold shadow-sm"
-            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
-          >
-            {trayPillWords(trayFate, traySent.at(-1)!, status?.developerName ?? 'the developer', status?.contactName ?? null)}
           </button>
         )}
         {pulse && !request && (

@@ -204,8 +204,8 @@ filed, **See the full replay** opens the case in **My help** at its replay.
 If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
 it's back.* and keeps it on your device until it can, with **Tell someone now** (**Email …**,
 **Copy report**, which also shows the text it copied) and a note of what is waiting and
-when it goes. Once a report that waited has gone, a note next to the **Help** tab says where it
-went, for example *Sent. Your report from 23:59 (HLP-…) reached the developer.*, or for a note that
+when it goes. Once a report that waited has gone, a note at the bottom of the screen (clear of the
+page's buttons; tap it to close it) says where it went, for example *Sent. Your report from 23:59 (HLP-…) reached the developer.*, or for a note that
 stays in Halley *Saved. Your note from 23:59 (HLP-…) is in Halley for Joy. It didn't go to the
 developer.* It goes by itself after a few seconds. A report that waited on your phone because
 Halley itself was failing always goes to the developer. When Help's AI is

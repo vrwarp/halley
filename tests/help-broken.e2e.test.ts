@@ -432,7 +432,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // Fix round 3 (theme J): the pill says where the report went, and never "reached" anyone it didn't
       const pill = ruth.page.getByTestId('help-tray-sent');
       await pill.waitFor({ timeout: 15_000 });
-      await expect.poll(async () => (await pill.textContent()) ?? '', { timeout: 10_000 }).toMatch(new RegExp(`\\(${code}\\) (is with Halley Help|reached the developer|is in Halley for )`));
+      await expect.poll(async () => (await pill.textContent()) ?? '', { timeout: 10_000 }).toMatch(new RegExp(`\\(${code}\\) (is in Halley|reached the developer|is in Halley for )`));
       // Decision 30: the rehearsed fault wrote a server log line with its practice code, under the
       // refused request's own id
       const lines = stack.logs.join('').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as Record<string, unknown>);
