@@ -403,6 +403,11 @@ export const HelpReplayCheckSchema = z.object({
    * simulated "before" never counts after that, until a run fails on a real build.
    */
   passedOnReported: z.boolean().default(false),
+  /**
+   * Decision 86: the reported build both failed and passed the replay (flaky), so no "failed before"
+   * comes from it. Sending anyway stays possible (and is recorded).
+   */
+  flaky: z.boolean().default(false),
 });
 export type HelpReplayCheck = z.infer<typeof HelpReplayCheckSchema>;
 
@@ -425,8 +430,10 @@ export function replayCheckLine(check: HelpReplayCheck | null, code: string): st
   const on = (c: string | null | undefined) => (c === 'recorded' ? " (simulated: the recorded failure was replayed; the reported build wasn't run)" : c ? ` (on ${shortSha(c)})` : '');
   if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\` on the reported build, then on the fix.`;
   // Fix round 3: replaying the recorded failure only shows the replay reaches the failing step
+  const flaky = `the replay both failed and passed on the reported build (flaky), so it doesn't show a fix`;
   if (check.state === 'fails') {
     if (check.commit === 'recorded') return 'The recorded failure was replayed (simulated: the reported build wasn\'t run).';
+    if (check.flaky && check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7))) return `Failed on the reported build${on(check.commit)}. Not proof: ${flaky}.`;
     // Fix round 5: a fail on the reported build is the "before" half, not "still fails"
     if (check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7))) return `Failed on the reported build${on(check.commit)}.`;
     return `Replay still fails${on(check.commit)}.`;
@@ -435,6 +442,7 @@ export function replayCheckLine(check: HelpReplayCheck | null, code: string): st
     const why = replayCheckNotProof(check);
     return `failed before ✓${on(check.failedBefore.commit)} · passes after ✓${on(check.commit)}${why ? `. Not proof: ${why}.` : ''}`;
   }
+  if (check.flaky) return `Passes${on(check.commit)}. Not proof: ${flaky}.`;
   if (check.passedOnReported && check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7)))
     return `Couldn't reproduce on the reported build${on(check.commit)}: the replay passes there too, so it doesn't catch this failure.`;
   return `Couldn't reproduce: the replay never failed, so passing${on(check.commit)} proves nothing yet. Run it on the reported build first.`;

@@ -1064,7 +1064,7 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(replayCheckNotProof(check)).toContain("wasn't in Halley's own code");
   });
 
-  it('fix round 4: after a pass on the reported build, a simulated "before" and a pass on the fix still prove nothing; a real failure does', async () => {
+  it('fix round 4: after a pass on the reported build, a simulated "before" and a pass on the fix still prove nothing; nor does a real failure there (decision 86: flaky)', async () => {
     const t = await setUpFixed('b-trg06-1');
     for (const c of ['/replay fails recorded', '/replay passes abcd12340000', '/replay fails recorded', '/replay passes fee1dead0000']) t.gh.comment(t.n, c);
     await t.issues.syncAll(true);
@@ -1074,12 +1074,41 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(replayCheckNotProof(check)).toContain('also passed on the reported build');
     expect((await approve(t)).status).toBe(409);
     expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(t.code)!.id).some((m) => /replayed your steps/.test(m.body))).toBe(false);
-    // A run that really fails on the reported build, then a pass on the fix: proof
+    // Changed by design (decision 86): a run that really fails on the reported build, after it passed
+    // there, makes that build flaky: no "failed before" from it, so a pass on the fix proves nothing
     t.gh.comment(t.n, '/replay fails abcd12340000');
     t.gh.comment(t.n, '/replay passes fee1dead0000');
     await t.issues.syncAll(true);
-    expect(replayCheckProvesFix(t.issues.issueView(t.issues.listIssues()[0]!).replayCheck)).toBe(true);
-    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(t.code)!.id).map((m) => m.body)).toContain('The developer replayed your steps: they failed before the fix and work now.');
+    await t.issues.drainOutbox(true);
+    const flaky = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(flaky).toMatchObject({ flaky: true, failedBefore: null, onFix: true });
+    expect(replayCheckProvesFix(flaky)).toBe(false);
+    expect(replayCheckLine(flaky, t.code)).toBe("Passes (on fee1dead0000). Not proof: the replay both failed and passed on the reported build (flaky), so it doesn't show a fix.");
+    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(t.code)!.id).some((m) => /replayed your steps/.test(m.body))).toBe(false);
+    expect((await approve(t)).status).toBe(409);
+    // Sam can still send anyway, and it is recorded on the issue
+    expect((await t.call(t.admin, 'POST', `/issues/${t.view.id}/fixed-message/approve`, { anyway: true })).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without a replay check.** An admin in Halley chose'))).toBe(true);
+  });
+
+  it('decision 86: a reported build that fails, then passes, then a pass on the fix: flaky, never "failed before"', async () => {
+    const t = await setUpFixed('b-trg09-1');
+    for (const c of ['/replay fails abcd12340000', '/replay passes abcd12340000', '/replay passes fee1dead0000']) t.gh.comment(t.n, c);
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(check).toMatchObject({ flaky: true, failedBefore: null, onFix: true });
+    expect(replayCheckProvesFix(check)).toBe(false);
+    const checks = t.gh.issues.get(t.n)!.comments.map((c) => c.body).filter((b) => b.includes('replay-check'));
+    expect(checks.at(-1)).toContain('Not proof: the replay both failed and passed on the reported build (flaky)');
+    expect(checks.join('\n')).not.toContain('failed before ✓');
+    // Another failure on the reported build stays flaky: still no "before" from it
+    t.gh.comment(t.n, '/replay fails abcd12340000');
+    t.gh.comment(t.n, '/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    expect(replayCheckProvesFix(t.issues.issueView(t.issues.listIssues()[0]!).replayCheck)).toBe(false);
+    expect((await approve(t)).status).toBe(409);
   });
 
   it("fix round 4: \"own code\" is the failure the replay checks: a stack frame elsewhere on the case doesn't count for a request with no server line", async () => {

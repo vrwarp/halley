@@ -255,7 +255,10 @@ failure was in Halley's own code (Halley's server logged an error for the very r
 checks, or, with no failing request, the error has a stack frame); otherwise the line ends *Not
 proof: …* with the reason, in red. A replay that passes on the reported build doesn't catch the
 failure: the line says *Couldn't reproduce on the reported build*, and a replayed recording never
-counts after that, until a run fails on a real build.
+counts after that, until a run fails on a real build. When the reported build has both failed and
+passed the replay (flaky), its failure is never the "before": the line ends *Not proof: the replay
+both failed and passed on the reported build (flaky), so it doesn't show a fix.* and
+**Can't be replayed, send anyway** is still there.
 **Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
 check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its message
 sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*

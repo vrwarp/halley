@@ -975,8 +975,14 @@ export class HelpIssues {
     // any earlier "failed before", and a simulated one never counts again until a real build fails
     const onReported = check.state === 'passes' && Boolean(reported && check.commit && check.commit !== 'recorded' && sameSha(check.commit, reported));
     const realFail = check.state === 'fails' && Boolean(check.commit && check.commit !== 'recorded');
+    // Decision 86: the reported build both failed and passed (flaky, in either order): no "failed before" from it
+    const isReported = (c: string | null | undefined) => Boolean(reported && c && c !== 'recorded' && sameSha(c, reported));
+    const failOnReported = realFail && isReported(check.commit);
+    const prevFailOnReported = (prev?.state === 'fails' && isReported(prev.commit)) || isReported(prev?.failedBefore?.commit);
+    const flaky = Boolean(prev?.flaky) || (onReported && prevFailOnReported) || (failOnReported && Boolean(prev?.passedOnReported));
     const passedOnReported = onReported || (Boolean(prev?.passedOnReported) && !realFail);
-    const failedBefore = check.state === 'fails' || onReported ? null : prev?.state === 'fails' ? { commit: prev.commit, at: prev.at } : (prev?.failedBefore ?? null);
+    let failedBefore = check.state === 'fails' || onReported ? null : prev?.state === 'fails' ? { commit: prev.commit, at: prev.at } : (prev?.failedBefore ?? null);
+    if (flaky && failedBefore && (failedBefore.commit === 'recorded' || isReported(failedBefore.commit))) failedBefore = null;
     const rec: HelpReplayCheck = {
       state: check.state,
       at: this.iso(),
@@ -988,6 +994,7 @@ export class HelpIssues {
       reported,
       ownCode: await this.failedInOwnCode(issue),
       passedOnReported,
+      flaky,
     };
     this.updateIssue(issue.id, { replay_check_json: JSON.stringify(rec) });
     const code = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '';
