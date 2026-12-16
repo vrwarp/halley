@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: dda3629
+reviewed: 338ca3f
 sources:
   - packages/web/src/help/replay/OwnReplay.tsx
   - packages/web/src/help/HelpProvider.tsx
