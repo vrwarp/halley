@@ -267,8 +267,9 @@ export class HelpIssues {
         await this.autoSend();
         await this.drainOutbox(opts.force);
         await this.syncAll(opts.force);
-        await this.drainOutbox(opts.force);
+        // Before the second drain, so a rehearsal's issue that opened late closes in the same tick (fix round 5)
         this.closeEndedRehearsals();
+        await this.drainOutbox(opts.force);
         // Outages that have settled: one message to everyone affected, drafted for Joy too
         this.help.outages.settle(opts.force);
         if (opts.force || this.now() - this.lastRetentionAt > 60 * 60_000) {
