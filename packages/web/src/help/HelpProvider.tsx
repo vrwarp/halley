@@ -548,7 +548,11 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
         >
           {/* Tucked away over the page's content: a small "?" (fix round 1 leftover); full size again when held, pulsing or clear */}
-          {tucked && !tabHeld && !pulse && !failed ? <span aria-hidden>?</span> : 'Help'}
+          {/* The same nodes either way (never swapped while a finger is on it, or the tap would be lost) */}
+          <span aria-hidden className={`pointer-events-none ${tucked && !tabHeld && !pulse && !failed ? '' : 'hidden'}`}>
+            {tucked && !tabHeld && !pulse && !failed ? '?' : ''}
+          </span>
+          <span className={`pointer-events-none ${tucked && !tabHeld && !pulse && !failed ? 'sr-only' : ''}`}>Help</span>
         </button>
         {/* News lives on the tab itself, small, so it never covers what's on the page (fix round 1) */}
         {(status?.news ?? 0) > 0 && !request && (

@@ -39,15 +39,6 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
     const page = await ctx.newPage();
     try {
       await signIn(page, stack.baseUrl, 'pulse@thecrossing.website');
-      await page.route('**/api/sessions', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }) : r.continue()));
-      await page.fill('input[placeholder*="Easter service times"]', 'Pulse only');
-      const failed = page.waitForResponse((r) => r.url().endsWith('/api/sessions') && r.request().method() === 'POST');
-      await page.click('button:has-text("New edit")');
-      expect((await failed).status()).toBe(502);
-      await expect.poll(() => page.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('failure');
-      await page.waitForTimeout(1_000);
-      expect(await page.getByTestId('help-sheet').count()).toBe(0);
-
       // Fix round 1 leftover: the Help tab tucks away while it sits over the page's content, and is still one tap away
       await page.evaluate(() => {
         const b = document.createElement('button');
@@ -58,8 +49,21 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       });
       await expect.poll(() => page.getByTestId('help-button').getAttribute('data-tucked'), { timeout: 10_000 }).toBe('true');
       expect(await page.getByTestId('help-button').getAttribute('aria-label')).toBe('Help');
+      expect(await page.getByTestId('help-button').locator('span[aria-hidden]').isVisible()).toBe(true);
+      // Tucked (small, nothing pulsing), it still opens Help with one tap (the tap is never lost while it grows back)
+      await page.getByTestId('help-button').click();
+      await page.getByTestId('help-sheet').waitFor();
+      await page.getByTestId('help-close').click();
       await page.evaluate(() => document.getElementById('under-the-tab')?.remove());
       await expect.poll(() => page.getByTestId('help-button').getAttribute('data-tucked'), { timeout: 10_000 }).toBeNull();
+      await page.route('**/api/sessions', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }) : r.continue()));
+      await page.fill('input[placeholder*="Easter service times"]', 'Pulse only');
+      const failed = page.waitForResponse((r) => r.url().endsWith('/api/sessions') && r.request().method() === 'POST');
+      await page.click('button:has-text("New edit")');
+      expect((await failed).status()).toBe(502);
+      await expect.poll(() => page.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('failure');
+      await page.waitForTimeout(1_000);
+      expect(await page.getByTestId('help-sheet').count()).toBe(0);
     } finally {
       await ctx.close();
     }
@@ -151,8 +155,8 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await ruth.getByText("Joy has it. Joy isn't in just now and will see it tomorrow from 9:00.").waitFor();
       const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
       // It went to Joy all the same
-      const c = ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case: { askedPerson: { name: string } | null } }).case;
-      expect(c.askedPerson?.name).toBe('Joy');
+      const asked = async () => ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case?: { askedPerson?: { name: string } | null } }).case?.askedPerson?.name;
+      await expect.poll(asked).toBe('Joy');
       await ruth.getByTestId('help-close').click();
       // 41: the ticket stub with the code in My help, read out as "Your reference code"
       await ruth.goto(`${stack.baseUrl}/?view=help`, { waitUntil: 'networkidle' });
