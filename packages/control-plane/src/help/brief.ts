@@ -644,7 +644,8 @@ export function serverDownOnEvidence(f: CaseFile): boolean {
 
 /** "Since last good": when this step last worked for anyone (from the server's access lines). */
 export function sinceLastGoodLine(f: CaseFile): string | null {
-  return f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${f.lastGoodAt}.` : null;
+  // A readable time, as the issue has it (fix round 5: a raw ISO time on the case page)
+  return f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}.` : null;
 }
 
 /**
@@ -762,10 +763,10 @@ export interface OutageSection {
 export function outageLines(o: OutageSection, gate: ExportGate): string[] {
   return [
     '### Outage (known from the reports people left; no watchdog)',
-    `- Window: \`${gate.v('iso', o.from)}\` to \`${o.to ? gate.v('iso', o.to) : 'not known'}\` (from the phones' first failed request, corrected by their clock offset, and the restart counter; office-log and email times are estimates and never move it)`,
+    `- Window: ${readableIso(gate.v('iso', o.from))} to ${o.to ? readableIso(gate.v('iso', o.to)) : 'not known'} (from the phones' first failed request, corrected by their clock offset, and the restart counter; office-log and email times are estimates and never move it)`,
     `- Reports folded in so far: ${o.cases} from ${o.people} ${o.people === 1 ? 'person' : 'people'}`,
     `- Restarts in the window: ${Object.entries(o.restarts).map(([k, v]) => `${gate.v('label', k)} ${v}`).join(', ') || 'none recorded'}`,
-    `- **Server snapshot taken after recovery** (at \`${gate.v('iso', o.takenAt)}\`, covering the window): ${o.lines} log lines${o.partial ? ' (partial)' : ''}, error codes ${o.errorCodes.map((c) => `\`${gate.maybe('code', c) ?? 'held back'}\``).join(', ') || '_none_'}, crash notes ${o.crashNotes}`,
+    `- **Server snapshot taken after recovery** (at ${readableIso(gate.v('iso', o.takenAt))}, covering the window): ${o.lines} log lines${o.partial ? ' (partial)' : ''}, error codes ${o.errorCodes.map((c) => `\`${gate.maybe('code', c) ?? 'held back'}\``).join(', ') || '_none_'}, crash notes ${o.crashNotes}`,
     `- Outbox history: ${o.outbox.map((x) => `${gate.v('label', x.kind)} ${gate.v('label', x.state)} after ${x.attempts} ${x.attempts === 1 ? 'try' : 'tries'}${x.reason ? ` (\`${gate.maybe('label', x.reason) ?? 'reason held back'}\`)` : ''}`).join('; ') || '_nothing waited_'}`,
   ];
 }
@@ -1303,7 +1304,7 @@ export function composeIssue(
         '### Suspected component',
         `\`${h.component}\``,
         `### Cause (${HELP_CONFIDENCE_WORDS[h.confidence]})`,
-        `${hypText} · log lines: ${h.refs.map((r) => `\`${r}\``).join(', ') || '-'} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
+        `${hypText} · evidence: ${h.refs.map((r) => `\`${r}\``).join(', ') || '-'} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
       ],
     },
     // Decision 45: the office's own reason for sending a stuck case by hand, through the gate (held if distrusted)
