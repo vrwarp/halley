@@ -86,7 +86,11 @@ describe("the person's replay (fix round 1)", () => {
     expect(board.textContent).toContain('You pressed Publish.');
     expect(board.textContent).toContain('This is where Halley stopped. Not you.');
     expect(screen.getByTestId('replay-failure-arrow')).toBeTruthy();
-    expect(screen.getByTestId('replay-current').textContent).toBe('This is where Halley stopped. Not you.');
+    // Changed by design (fix round 5): said once, beside the arrow, not again above the storyboard
+    expect(screen.queryByTestId('replay-current')).toBeNull();
+    expect(board.textContent!.split('This is where Halley stopped. Not you.')).toHaveLength(2);
+    // Decision 78: the failing box carries Halley's own words, never an internal name
+    expect(screen.getAllByTestId('replay-panel-label').some((l) => l.textContent === "That didn't work")).toBe(true);
     const all = screen.getByTestId('replay').textContent ?? '';
     expect(all).not.toMatch(/\d\d:\d\d:\d\d|502|Clocks lined up|Step \d+ of/);
     expect(screen.queryByTestId('replay-server')).toBeNull();

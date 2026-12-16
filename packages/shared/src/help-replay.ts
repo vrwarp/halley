@@ -214,6 +214,8 @@ export function isRoutineRequest(r: { method?: string; route?: string; outcome?:
 
 /** Halley's own label in words: `editor.publish` → "Publish", `page.switcher` → "page switcher". */
 export function labelWords(label: string): string {
+  // An error card is "That didn't work", its own title, never its internal name (fix round 5: "publish error card")
+  if (/error-card$/.test(label)) return "That didn't work";
   return LABEL_WORDS[label] ?? label.replace(/^help-answer-/, 'answer ').replace(/[._:-]+/g, ' ').trim();
 }
 

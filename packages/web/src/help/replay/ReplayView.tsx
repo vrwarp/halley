@@ -257,13 +257,22 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
         {panels.map((p) => {
           const frame = p.frame !== null ? replay.frames[p.frame]?.ev : undefined;
           const state = p.state !== null ? replay.states[p.state]?.ev : undefined;
+          // Decision 78 (fix round 5): every box carries Halley's own label for what the step touched; the
+          // failing one says "That didn't work", the error card's own title
+          const s = replay.steps[p.step];
+          const caption = p.failure ? "That didn't work" : s?.label && !HELP_OWN.test(s.label) ? labelWords(s.label) : state ? (SCREEN_WORDS[state.screen] ?? null) : null;
           return (
             <li key={p.step} className="flex min-w-0 items-center gap-3">
               <button type="button" data-testid="replay-panel" data-failure={p.failure ? 'true' : undefined} onClick={() => onPick?.(p.step)} className="relative w-28 shrink-0 text-left">
-                {frame ? (
-                  <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain />
-                ) : state ? (
-                  <StateView state={state} words={words} compact plain />
+                {frame || state ? (
+                  <>
+                    {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain /> : <StateView state={state!} words={words} compact plain />}
+                    {caption && (
+                      <span data-testid="replay-panel-label" className="mt-0.5 block truncate text-[11px] font-semibold" style={{ color: p.failure ? C.fail : C.ink }}>
+                        {caption}
+                      </span>
+                    )}
+                  </>
                 ) : (
                   // No picture kept: a small drawn screen with its name, never an empty box (fix round 3)
                   <div data-testid="replay-panel-drawn" className="flex h-16 flex-col overflow-hidden rounded-lg border bg-white" style={{ borderColor: p.failure ? C.fail : C.border }}>
@@ -366,20 +375,21 @@ export function ReplayView({ replay, person = false }: { replay: HelpReplay; per
               ›
             </button>
           </div>
-          {step && (
+          {/* The failing step's words are said once, beside the storyboard's arrow (fix round 5) */}
+          {step && !(person && step.failed) && (
             <p data-testid="replay-current" className="font-medium" style={{ color: step.failed ? C.fail : C.ink }}>
               {person ? (step.person ?? (step.help ? 'In Help.' : '…')) : `Step ${i + 1} of ${replay.steps.length} · ${clock(step.at)} · ${step.line}`}
             </p>
           )}
           <Storyboard replay={replay} words={words} current={i} onPick={setI} person={person} bigArrow={person} />
           <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-            <section>
+            <section className="min-w-0 overflow-hidden">
               <h3 className="mb-1 text-xs font-semibold" style={{ color: C.soft }}>
                 {person ? 'What you saw' : "What they saw (rebuilt from Halley's state)"}
               </h3>
               {state ? <StateView state={state} words={words} plain={person} /> : <p className="text-xs" style={{ color: C.soft }}>{person ? 'No picture of this step.' : (replay.layers.b.why ?? 'No rebuilt screen for this step.')}</p>}
             </section>
-            <section>
+            <section className="min-w-0 overflow-hidden">
               <div className="mb-1 flex items-center justify-between">
                 <h3 className="text-xs font-semibold" style={{ color: C.soft }}>
                   {person ? 'The page' : 'The Halley page (masked recording)'}
