@@ -66,7 +66,7 @@ import { sendReplay } from '../replay/send.js';
 import { OwnReplay } from '../replay/OwnReplay.js';
 import { answersOf, ASK_PERSON_ID, currentCard, footerOf, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
-import { PHASES, PHASE_LABELS, RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
+import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { failedFromCase, runLights, type LightsReport } from '../lights/lights.js';
@@ -75,6 +75,9 @@ import { setHelpStep } from '../lite-loader.js';
 import { TellSomeone, useTray } from './TellSomeone.js';
 import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
 import { Receipt } from './Receipt.js';
+import { TicketStub } from '../TicketStub.js';
+import { UNDO_PILL_BY_SITUATION, undoMs } from './undo.js';
+import { statusLine } from './status-line.js';
 import { LightsView } from './LightsView.js';
 
 const C = {
@@ -129,6 +132,11 @@ interface Prepared {
 }
 
 const HOUR = 60 * 60_000;
+
+/** A phone-sized screen (decision 38: the quick card first after an error). */
+function isPhone(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches;
+}
 
 /** Waits at most `ms` for an optional piece of context; Help never waits long on a lookup. */
 async function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -195,6 +203,8 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
       rescue: rescued ? { key: rescued.key, text: rescued.text } : null,
       clarify: { asked: [], standing: [], says: [] },
       watchLater: Boolean(alongside.me?.watchLater.length) && request.source === 'button' && !request.code,
+      phone: isPhone(),
+      contactHours: status?.contactHours ?? null,
     },
   };
 }
@@ -222,6 +232,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [repairs, setRepairs] = useState<HelpRepairRecord[]>([]);
   const [clarify, setClarify] = useState<{ asked: string[]; standing: string[]; says: string[] }>({ asked: [], standing: [], says: [] });
   const [contact, setContact] = useState<string | null>(status?.contactName ?? null);
+  const [contactHours, setContactHours] = useState<string | null>(status?.contactHours ?? null);
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [lights, setLights] = useState<LightsReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -238,6 +249,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [typed, setTyped] = useState('');
   const [listening, setListening] = useState(false);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  /** Decision 28: the short undo after "That didn't work" (nothing leaves until it is over). */
+  const [undo, setUndo] = useState<{ until: number; left: number } | null>(null);
+  const [withdrawn, setWithdrawn] = useState(false);
+  const withdrawnRef = useRef(false);
+  const holdRef = useRef<(() => void) | null>(null);
   const engineRef = useRef<EngineState | null>(null);
   engineRef.current = engine;
   const lightsRef = useRef<LightsReport | null>(null);
@@ -253,9 +269,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const ctx = useMemo<HelpCtx | null>(
     () =>
       prepared
-        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, told }
+        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, contactHours: contactHours ?? status?.contactHours ?? null, told }
         : null,
-    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, told],
+    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, contactHours, told],
   );
   const ctxRef = useRef<HelpCtx | null>(null);
   ctxRef.current = ctx;
@@ -304,6 +320,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const deliver = useCallback(
     (kind: 'file' | 'enrich', code: string, body: CreateHelpCaseRequest | EnrichHelpCaseRequest) => {
       queue.current = queue.current.then(async () => {
+        // Taken back during the undo: nothing leaves
+        if (withdrawnRef.current) return;
         setDelivery('sending');
         try {
           if (kind === 'file') {
@@ -359,7 +377,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
 
   /** Runs after everything already queued for the server (so a case is filed before it is added to). */
   const afterFiling = useCallback((fn: () => Promise<void>) => {
-    queue.current = queue.current.then(fn).catch((err) => console.warn('[halley] help: a step after filing did not work', err));
+    queue.current = queue.current.then(() => (withdrawnRef.current ? undefined : fn())).catch((err) => console.warn('[halley] help: a step after filing did not work', err));
   }, []);
   const dispatchRef = useRef<(a: EngineAction) => void>(() => {});
   const brainNoted = brainNotedRef;
@@ -544,6 +562,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         afterFiling(async () => {
           const r = await helpApi.askPerson(c.code);
           setContact(r.named ? r.name : null);
+          setContactHours(r.named ? r.hours : null);
           alongside.helped(c.code);
         });
         return;
@@ -608,6 +627,26 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     [brain, run],
   );
   dispatchRef.current = dispatch;
+
+  // ---- the undo (decision 28) ----
+
+  useEffect(() => {
+    if (!undo) return;
+    const t = setInterval(() => setUndo((u) => (u ? { ...u, left: Math.max(0, Math.ceil((u.until - Date.now()) / 1000)) } : u)), 500);
+    return () => clearInterval(t);
+  }, [undo !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** "Undo": nothing is filed or sent; Halley keeps only a quiet note that it happened. */
+  const takeBack = useCallback(() => {
+    withdrawnRef.current = true;
+    holdRef.current?.();
+    setUndo(null);
+    setWithdrawn(true);
+    const c = ctxRef.current;
+    void helpApi
+      .note({ kind: 'withdrawn', ...(c?.route ? { route: c.route } : {}), ...(c && UNDO_PILL_BY_SITUATION[c.situation] ? { helpId: UNDO_PILL_BY_SITUATION[c.situation] } : {}) })
+      .catch((err) => console.warn('[halley] help: the quiet note could not be filed', err));
+  }, []);
 
   // ---- the lights ----
 
@@ -682,6 +721,24 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         if (request.startAt && brain.card(request.startAt, ctxRef.current)) state = step(brain, ctxRef.current, state, { type: 'goto', id: request.startAt }).state;
         engineRef.current = state;
         setEngine(state);
+        // Decision 28: after "That didn't work", nothing leaves for a few seconds (Undo takes it back)
+        if (request.source === 'mini_button') {
+          const wait = undoMs();
+          let release: () => void = () => {};
+          const held = new Promise<void>((resolve) => (release = resolve));
+          const timer = setTimeout(() => {
+            holdRef.current = null;
+            setUndo(null);
+            release();
+          }, wait);
+          holdRef.current = () => {
+            clearTimeout(timer);
+            holdRef.current = null;
+            release();
+          };
+          queue.current = queue.current.then(() => held);
+          setUndo({ until: Date.now() + wait, left: Math.ceil(wait / 1000) });
+        }
         run(r.effects);
         getRecorder().recordIntent('help.open');
       });
@@ -739,7 +796,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     () => () => {
       setReplayState({ help: null });
       const c = ctxRef.current;
-      if (c && filedRef.current) void queue.current.then(() => sendReplay(c.code, frozenRef.current));
+      if (c && filedRef.current) void queue.current.then(() => (withdrawnRef.current ? undefined : sendReplay(c.code, frozenRef.current)));
     },
     [],
   );
@@ -793,32 +850,42 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           <p className="text-sm font-semibold tracking-wide" style={{ color: C.accent }}>
             Halley Help
           </p>
-          <ol aria-label="Progress" data-testid="help-progress" className="flex flex-1 items-center gap-1">
-            {PHASES.map((p) => {
-              const idx = PHASES.indexOf(p);
-              const cur = PHASES.indexOf(phase);
-              return (
-                <li key={p} aria-current={p === phase ? 'step' : undefined} className="flex flex-1 flex-col gap-0.5">
-                  <span className="h-1 rounded-full" style={{ background: idx <= cur ? C.accent : C.border }} />
-                  <span className="hidden text-[10px] sm:block" style={{ color: p === phase ? C.ink : C.soft }}>
-                    {PHASE_LABELS[p]}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
+          {/* Decision 40: a status line, where the problem is (not a count of cards) */}
+          <p data-testid="help-status" role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm" style={{ color: C.soft }}>
+            {engine ? statusLine(phase, engine.situation, goal, told && !undo) : 'Looking at: what you were doing'}
+          </p>
           <button type="button" aria-label="Close Help" data-testid="help-close" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/70">
             <X className="h-5 w-5" />
           </button>
         </header>
 
         <div className="flex-1 overflow-y-auto px-5 pb-5 pt-3">
-          {!card || !cardCtx || !engine ? (
+          {withdrawn ? (
+            <div data-testid="help-withdrawn" className="halley-help-card">
+              <p className="text-xl font-semibold leading-snug">Taken back. Nothing was sent.</p>
+              <p className="mt-1 text-base" style={{ color: C.soft }}>
+                Halley keeps a quiet note that it happened, nothing more.
+              </p>
+              <div className="mt-5">
+                <BigButton testId="help-withdrawn-done" icon="check" onClick={onClose}>
+                  Carry on
+                </BigButton>
+              </div>
+            </div>
+          ) : !card || !cardCtx || !engine ? (
             <p className="py-8 text-base" style={{ color: C.soft }}>
               One moment…
             </p>
           ) : (
             <div key={engine.cardId} className="halley-help-card" data-testid="help-card" data-card={engine.cardId} data-brain={engine.cardId.startsWith('ai.') ? 'agent' : 'scripted'}>
+              {undo && (
+                <div data-testid="help-undo" role="status" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2 text-sm" style={{ borderColor: C.border }}>
+                  <span>Sending in {undo.left} s. Tapped it by mistake?</span>
+                  <button type="button" data-testid="help-undo-button" onClick={takeBack} className="min-h-10 shrink-0 rounded-xl border px-3 font-semibold" style={{ borderColor: C.accent, color: C.accent }}>
+                    Undo
+                  </button>
+                </div>
+              )}
               {simple && (
                 <p data-testid="help-status-line" className="mb-3 rounded-2xl px-3 py-2 text-sm" style={{ background: C.accentSoft, color: C.ink }}>
                   {simple}
@@ -1123,15 +1190,13 @@ export function waitingWords(why: 'away' | 'full'): string {
 
 function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; delivery: 'none' | 'sending' | 'sent' | 'waiting'; waitWhy: 'away' | 'full'; developer: string; sent: string | null }) {
   return (
-    <div data-testid="help-ticket" className="mt-4 rounded-2xl border-2 border-dashed bg-white p-4 text-center" style={{ borderColor: C.accent }}>
-      <p className="text-sm" style={{ color: C.soft }}>
-        Your code
-      </p>
-      <p data-testid="help-ticket-code" className="select-all font-mono text-2xl font-semibold tracking-wider">
-        {code}
-      </p>
-      <p className="mt-1 text-sm" style={{ color: C.soft }}>
-        {delivery === 'waiting'
+    // Decision 41: the ticket stub, Help's signature, with the code
+    <TicketStub
+      code={code}
+      testId="help-ticket"
+      codeTestId="help-ticket-code"
+      caption={
+        delivery === 'waiting'
           ? waitingWords(waitWhy)
           : delivery === 'sending'
             ? 'Sending…'
@@ -1141,9 +1206,9 @@ function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; de
                 ? `Sent to ${developer}. You'll see it move in My help.`
                 : sent === 'held'
                   ? `Kept safe in Halley for ${developer}.`
-                  : 'Received.'}
-      </p>
-    </div>
+                  : 'Received.'
+      }
+    />
   );
 }
 

@@ -5,6 +5,7 @@
  * screenshot with a scribble (both stay inside the church), and the one-line "what leaves" note with
  * the exact text behind it.
  */
+import { TicketStub } from '../TicketStub.js';
 import { HELP_COMPLETENESS_PERSON_LABELS, HELP_GOALS, HELP_GOAL_IDS, HELP_RECEIPT_NOTHING_TO_REFLECT, type HelpAttachment, type HelpCompletenessItemId, type HelpReceipt } from '@halley/shared';
 import { Camera, Check, Mic, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -101,6 +102,10 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
 
   return (
     <div data-testid="help-receipt" className="mt-3 rounded-2xl border bg-white p-3 text-base" style={{ borderColor: C.border }}>
+      {/* Decision 41: the ticket stub, small, on what will be sent */}
+      <div className="mb-2 inline-flex">
+        <TicketStub code={code} size="small" testId="help-receipt-stub" notch="#FFFFFF" />
+      </div>
       {receipt ? (
         <p data-testid="help-receipt-sentence" className="leading-relaxed">
           {receipt.sentence}

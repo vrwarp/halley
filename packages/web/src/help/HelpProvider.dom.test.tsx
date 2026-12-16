@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
 import { HelpProvider, useHelpPlace } from './HelpProvider.js';
 import { setRecorder } from './instance.js';
 import { FlightRecorder } from './recorder.js';
+import { setUndoMs } from './sheet/undo.js';
 import { ThatDidntWork } from './ThatDidntWork.js';
 import { memoryTrayStore, setTrayStore, trayItems } from './tray.js';
 
@@ -204,6 +205,8 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(await screen.findByTestId('help-answer-stopped'));
     fireEvent.click(await screen.findByTestId('help-send-now'));
     const ticket = await screen.findByTestId('help-ticket-code');
+    // Decision 41: the ticket stub, read out as "Your reference code" spelled out
+    expect(screen.getByTestId('help-ticket').getAttribute('aria-label')).toMatch(/^Your reference code: H L P, /);
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect(filed()[0]!.body).toMatchObject({ code: ticket.textContent });
     await waitFor(() => expect(enriched().some((e) => (e.body as { sentByPerson?: boolean }).sentByPerson === true)).toBe(true));
@@ -249,6 +252,9 @@ describe('Halley Help (DOM)', () => {
   });
 
   it('"That didn\'t work" marks the moment and takes the short path', async () => {
+    // Changed by design (decision 28): nothing leaves during the short undo (shortened here)
+    setUndoMs(300);
+    onTestFinished(() => setUndoMs(10_000));
     render(
       <HelpProvider>
         <Place>
@@ -259,10 +265,55 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(screen.getByTestId('didnt-work-upload'));
     // Changed by design (fix round 1): Halley saw no failed request, so Help thanks rather than asserting a failure
     expect(await screen.findByText("Thanks for telling me. I've told Sam.")).toBeTruthy();
+    expect(screen.getByTestId('help-undo').textContent).toContain('Sending in');
+    expect(filed()).toHaveLength(0);
     await waitFor(() => expect(filed()).toHaveLength(1));
+    expect(screen.queryByTestId('help-undo')).toBeNull();
     expect(filed()[0]!.body).toMatchObject({ source: 'mini_button', situation: 'upload_failed', evidence: { frozenCase: { trigger: { kind: 'manual', action: 'image.upload' } } } });
     fireEvent.click(screen.getByTestId('help-answer-what_now'));
     expect(await screen.findByText("Here's what you can do now.")).toBeTruthy();
+  });
+
+  it('decision 28: Undo after a mis-tapped "That didn\'t work": nothing is filed or sent; only a quiet note stays in Halley', async () => {
+    setUndoMs(5_000);
+    onTestFinished(() => setUndoMs(10_000));
+    render(
+      <HelpProvider>
+        <Place>
+          <ThatDidntWork action="publish" />
+        </Place>
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('didnt-work-publish'));
+    fireEvent.click(await screen.findByTestId('help-undo-button'));
+    expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Taken back. Nothing was sent.');
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/notes')).toBe(true));
+    expect(calls.find((c) => c.url === '/api/help/notes')!.body).toMatchObject({ kind: 'withdrawn', helpId: 'didnt-work.publish' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(filed()).toHaveLength(0);
+    expect(calls.some((c) => c.url.includes('/send'))).toBe(false);
+    fireEvent.click(screen.getByTestId('help-withdrawn-done'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('decision 27: a failure the person just caused only pulses the Help button and its pill; nothing opens by itself', async () => {
+    const recorder = new FlightRecorder({ openStore: undefined, local: null });
+    setRecorder(recorder);
+    render(
+      <HelpProvider>
+        <Place>
+          <ThatDidntWork action="publish" />
+        </Place>
+      </HelpProvider>,
+    );
+    act(() => {
+      recorder.freezeCase({ kind: 'http_5xx', route: '/api/sessions/:x/publish', method: 'POST', status: 502, action: 'publish.start' });
+    });
+    await waitFor(() => expect(screen.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('failure'));
+    expect(screen.getByTestId('didnt-work-publish').getAttribute('data-help-pulse')).toBe('failure');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByTestId('help-sheet')).toBeNull();
+    expect(filed()).toHaveLength(0);
   });
 
   it('typing is a side door: it fills one answer and is reflected back as a card', async () => {

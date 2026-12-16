@@ -1,0 +1,189 @@
+/**
+ * Halley Help, the owner's round-2 decisions in the person's own screens, end to end in a real
+ * browser against a real stack: a failure only pulses (27); the short undo after "Didn't work" (28);
+ * "Ask Joy now" out of hours says when she'll see it (35); the person's replay is the storyboard with
+ * the full replay one tap away (36); "Restart my draft" waits for the preview restart (37); on a
+ * phone the quick card comes first (38); "Try it while I watch" right away (39); the status line (40);
+ * the ticket stub (41).
+ */
+import { afterAll, beforeAll, describe, it } from 'vitest';
+import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
+
+async function until(check: () => boolean | Promise<boolean>, what: string, ms = 20_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+const caseStatus = async (page: Page, code: string) => (await page.request.get(`/api/help/cases/${code}`)).status();
+
+describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
+  let browser: Browser;
+  let stack: HalleyStack;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
+    stack = await startStack('help-round2');
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+    await stack?.close();
+  });
+
+  it('27: a failure the person just caused only pulses the Help button; nothing opens by itself', async ({ expect }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+    const page = await ctx.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'pulse@thecrossing.website');
+      await page.route('**/api/sessions', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }) : r.continue()));
+      await page.fill('input[placeholder*="Easter service times"]', 'Pulse only');
+      const failed = page.waitForResponse((r) => r.url().endsWith('/api/sessions') && r.request().method() === 'POST');
+      await page.click('button:has-text("New edit")');
+      expect((await failed).status()).toBe(502);
+      await expect.poll(() => page.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('failure');
+      await page.waitForTimeout(1_000);
+      expect(await page.getByTestId('help-sheet').count()).toBe(0);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  it('28, 37, 39, 40: in the editor: the status line, the undo after "Didn\'t work", the preview restart before the draft\'s, and "Try it while I watch" right away', async ({ expect }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+    const page = await ctx.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'undo@thecrossing.website');
+      await page.fill('input[placeholder*="Easter service times"]', 'Round two');
+      await page.click('button:has-text("New edit")');
+      await page.waitForSelector('iframe', { timeout: 60_000 });
+      const pill = page.getByTestId('didnt-work-assistant');
+      await pill.waitFor({ timeout: 60_000 });
+
+      // 28: a mis-tap: Undo within the few seconds, and nothing is filed or sent
+      await pill.click();
+      const undo = page.getByTestId('help-undo');
+      await undo.waitFor();
+      expect(await undo.textContent()).toMatch(/Sending in \d+ s\./);
+      // 40: the status line says where the problem is
+      expect(await page.getByTestId('help-status').textContent()).toBe('Looking at: the assistant');
+      const code = (await page.getByTestId('help-sheet-code').textContent())!;
+      await page.getByTestId('help-undo-button').click();
+      expect(await page.getByTestId('help-withdrawn').textContent()).toContain('Taken back. Nothing was sent.');
+      await page.waitForTimeout(1_500);
+      expect(await caseStatus(page, code)).toBe(404);
+      await page.getByTestId('help-withdrawn-done').click();
+      // Only a quiet note stays, on the Help board
+      const admin = await adminCtx.newPage();
+      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
+      await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
+      await expect.poll(async () => (await admin.getByTestId('help-stuck-notes').textContent()) ?? '').toContain('tapped “That didn’t work”, then took it back');
+
+      // Not taken back: it goes after the undo
+      await pill.click();
+      await page.getByTestId('help-undo').waitFor();
+      const second = (await page.getByTestId('help-sheet-code').textContent())!;
+      await until(async () => (await caseStatus(page, second)) === 200, 'the report to go after the undo', 20_000);
+      expect(await page.getByTestId('help-undo').count()).toBe(0);
+      await page.getByTestId('help-close').click();
+
+      // 37 and 39: the preview's problem: the preview restart first, "Try it while I watch" offered at once
+      await page.getByTestId('help-button').click();
+      const first = page.getByTestId('help-card');
+      await first.waitFor();
+      if ((await first.getAttribute('data-card')) === 'goal_guess') {
+        await page.getByTestId('help-answer-something_else').click();
+        await page.getByTestId('help-answer-goal.change_words').click();
+        await page.getByTestId('help-answer-in_the_way').click();
+      } else {
+        await page.getByTestId('help-answer-edit').click();
+      }
+      await page.getByTestId('help-answer-preview').click();
+      await page.getByTestId('help-answer-try').click();
+      await page.getByTestId('help-answer-repair.restart_preview').waitFor();
+      expect(await page.getByTestId('help-answer-watch').textContent()).toBe('Try it while I watch');
+      expect(await page.getByTestId('help-answer-repair.restart_workspace').count()).toBe(0);
+      expect(await page.getByTestId('help-answer-more_tries').count()).toBe(0);
+      expect(await page.getByTestId('help-status').textContent()).toBe("Trying: your draft's preview");
+      await page.getByTestId('help-answer-watch').click();
+      // 39: now, or next time, as equal choices
+      expect(await page.getByTestId('help-answer-watch_now').textContent()).toBe("Yes, I'll try it now");
+      expect(await page.getByTestId('help-answer-watch_later').textContent()).toBe('Next time');
+    } finally {
+      await ctx.close();
+      await adminCtx.close();
+    }
+  });
+
+  it('35 and 41: "Ask Joy now" at night still goes to Joy and says when she will see it; the ticket stub in My help', async ({ expect }) => {
+    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+    const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+    try {
+      const admin = await adminCtx.newPage();
+      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
+      const put = await admin.request.put('/api/help/settings', { data: { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null, phone: '', hours: 'Mon to Fri, 9 to 1' }] } });
+      expect(put.status()).toBe(200);
+      const ruth = await ruthCtx.newPage();
+      // A Wednesday, just before midnight, on Ruth's own clock
+      await ruth.clock.setFixedTime(new Date(2026, 11, 16, 23, 40));
+      await signIn(ruth, stack.baseUrl, 'ruth-night@thecrossing.website');
+      await ruth.locator('[data-help-id="dashboard.title"]').click();
+      await ruth.getByTestId('help-button').click();
+      await ruth.getByTestId('help-answer-goal.start_draft').click();
+      await ruth.getByTestId('help-answer-ask_person').click();
+      await ruth.getByText("Joy has it. Joy isn't in just now and will see it tomorrow from 9:00.").waitFor();
+      const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
+      // It went to Joy all the same
+      const c = ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case: { askedPerson: { name: string } | null } }).case;
+      expect(c.askedPerson?.name).toBe('Joy');
+      await ruth.getByTestId('help-close').click();
+      // 41: the ticket stub with the code in My help, read out as "Your reference code"
+      await ruth.goto(`${stack.baseUrl}/?view=help`, { waitUntil: 'networkidle' });
+      const stub = ruth.getByTestId('help-case-stub').first();
+      await stub.waitFor();
+      expect(await stub.getAttribute('aria-label')).toMatch(/^Your reference code: H L P, /);
+      expect(await ruth.getByTestId('help-case-code').first().textContent()).toBe(code);
+    } finally {
+      await adminCtx.close();
+      await ruthCtx.close();
+    }
+  });
+
+  it('36 and 38: on a phone, the quick card first after an error (the full walk on request); the person\'s replay is the storyboard, the full replay one tap away', async ({ expect }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL: stack.baseUrl });
+    const page = await ctx.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'phone-quick@thecrossing.website');
+      await page.route('**/api/auth/me', (route) => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
+      await page.reload();
+      const card = page.getByTestId('load-error');
+      await card.waitFor();
+      const code = (await page.getByTestId('help-reference-code').textContent())!;
+      await page.unroute('**/api/auth/me');
+      await card.getByRole('button', { name: 'Get help' }).click();
+      const first = page.getByTestId('help-card');
+      await first.waitFor();
+      expect(await first.getAttribute('data-card')).toBe('short');
+      expect(await page.getByTestId('help-card-line').textContent()).toBe("That didn't work. I've told the developer.");
+      await page.getByTestId('help-answer-walk').click();
+      await expect.poll(() => first.getAttribute('data-card')).not.toBe('short');
+      await page.getByTestId('help-close').click();
+      await until(async () => (await caseStatus(page, code)) === 200, 'the case to be filed');
+      // 36: the person's own case: the storyboard with "where Halley stopped", the full replay a tap away
+      await page.goto(`${stack.baseUrl}/?view=help&case=${code}#replay`, { waitUntil: 'networkidle' });
+      const replay = page.getByTestId('help-replay');
+      await replay.waitFor();
+      await page.getByTestId('replay-storyboard').waitFor();
+      expect(await page.getByTestId('replay-scrubber').count()).toBe(0);
+      expect(await page.getByTestId('help-replay-toggle').textContent()).toBe('See the full replay');
+      await page.getByTestId('help-replay-toggle').click();
+      await page.getByTestId('replay-scrubber').waitFor();
+    } finally {
+      await ctx.close();
+    }
+  });
+});

@@ -40,6 +40,10 @@ const PRINT_STYLE = `
   .card ol { margin: 0; padding-left: 5mm; font-size: 11.5pt; line-height: 1.45; }
   .card ul { margin: 1mm 0 0; padding-left: 5mm; }
   .qr { width: 38mm; text-align: center; font-size: 8pt; }
+  .stub { display: inline-flex; margin-top: 4mm; border: 1.5px solid #2F5D4A; border-radius: 3mm; overflow: hidden; font-size: 9pt; }
+  .stub-label { background: #E3EEE7; color: #2F5D4A; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; font-size: 7pt; padding: 2mm 3mm; border-right: 1.5px dashed #9FB8AB; display: flex; align-items: center; }
+  .stub-code { padding: 2mm 4mm; line-height: 1.35; }
+  .stub-code strong { font-family: ui-monospace, Menlo, monospace; font-size: 12pt; letter-spacing: 0.06em; }
   .qr svg { width: 38mm; height: 38mm; }
   .sheet { padding: 10mm; }
   .sheet h1 { font-size: 16pt; margin: 0 0 2mm; }
@@ -52,6 +56,15 @@ const PRINT_STYLE = `
 `;
 
 /** The office card: who to call, what to try, the QR to the help page. */
+/**
+ * Decision 41: Help's ticket stub on the printed card, as people will see it on their phone, so the
+ * code is easy to recognise and read out.
+ */
+const OFFICE_CARD_STUB = `<div class="stub" data-testid="office-card-stub" role="group" aria-label="Help's ticket with your code">
+      <div class="stub-label">Halley<br>Help</div>
+      <div class="stub-code"><span class="soft">Your code looks like</span><br><strong>HLP-7K2Q-M4XA</strong><br><span class="soft">Read it out when you call.</span></div>
+    </div>`;
+
 export function officeCardHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl'>, origin?: string): string {
   const url = helpPageUrl(cfg, origin);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Halley office card</title><style>${PRINT_STYLE}</style></head><body>
@@ -66,6 +79,7 @@ export function officeCardHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl
         <ul>${contactLines(cfg.contacts)}</ul>
       </li>
     </ol>
+    ${OFFICE_CARD_STUB}
   </div>
   <div class="qr">${qrSvg(url)}<div>${esc(url)}</div></div>
 </div>

@@ -307,6 +307,10 @@ describe('fingerprints and folding', () => {
     expect(issue.title).toMatch(/^\[help\]\[broken\]\[publish\] Publish does not finish during publish\.start \(x3\)$/);
     expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:broken', 'area:publish', 'severity:high']));
     expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[a-f0-9]{12}` \(v3\)/);
+    // Decision 41: Help's ticket stub with the reference code, as a small text block at the top
+    const stub = /```text\n(╭[^\n]*\n│ Halley Help │  │ (HLP-[A-Z0-9-]+) │\n╰[^\n]*)\n```/.exec(issue.body);
+    expect(stub).not.toBeNull();
+    expect(issue.body.indexOf('```text')).toBeLessThan(issue.body.indexOf('**Triage:**'));
     const folds = issue.comments.filter((c) => c.body.includes('**+1**'));
     expect(folds).toHaveLength(2);
     expect(folds[0]!.body).toContain('2 people, 2 times');

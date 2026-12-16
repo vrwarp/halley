@@ -149,7 +149,8 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   draft_wont_open: {
     id: 'draft_wont_open',
-    repairs: ['restart_workspace'],
+    // Decision 37: the preview restart first; the whole draft only if that didn't help
+    repairs: ['restart_preview', 'restart_workspace'],
     found: (ctx) => (ctx.lights?.byLens.draft?.state === 'degraded' ? 'Your draft is still starting. It usually takes under a minute.' : "Your draft didn't start this time."),
     more: () => 'Each draft has its own small workspace on the server. It sleeps when nobody uses it and wakes when you open it.',
     reassure: () => 'Your draft and its changes are safe.',

@@ -692,7 +692,7 @@ export const PostHelpMessageRequestSchema = z.object({ body: z.string().trim().m
 // Quiet notes ("people get stuck here")
 // ---------------------------------------------------------------------------------------------
 
-export const HELP_STRUGGLE_KINDS = ['repeated_taps', 'undo_loop', 'back_and_forth', 'disabled_tapped', 'same_question', 'hard_to_find'] as const;
+export const HELP_STRUGGLE_KINDS = ['repeated_taps', 'undo_loop', 'back_and_forth', 'disabled_tapped', 'same_question', 'hard_to_find', 'withdrawn'] as const;
 export const HelpStruggleKindSchema = z.enum(HELP_STRUGGLE_KINDS);
 export type HelpStruggleKind = z.infer<typeof HelpStruggleKindSchema>;
 
@@ -725,6 +725,8 @@ export const HelpStatusSchema = z.object({
   developerName: z.string(),
   /** The first contact's name for "Ask … now", or null ("the office"). */
   contactName: z.string().nullable().default(null),
+  /** That contact's hours as an admin wrote them ("Mon to Fri, 9 to 1"), for "when they'll see it" (decision 35). */
+  contactHours: z.string().nullable().default(null),
   /** An admin asked for high-detail capture for this person or this draft (until then). */
   highDetailUntil: z.string().nullable().default(null),
   /** Decision 10: how much the device keeps (minutes, MB) and how long frozen cases live (days). */
@@ -808,7 +810,7 @@ export const HelpKnownSchema = z.object({
 export type HelpKnown = z.infer<typeof HelpKnownSchema>;
 
 /** `POST /api/help/cases/:code/ask-person`: hand the case to a person. */
-export const HelpAskPersonResponseSchema = z.object({ name: z.string(), how: z.string(), named: z.boolean() });
+export const HelpAskPersonResponseSchema = z.object({ name: z.string(), how: z.string(), named: z.boolean(), hours: z.string().nullable().default(null) });
 export type HelpAskPersonResponse = z.infer<typeof HelpAskPersonResponseSchema>;
 
 /** `POST /api/help/cases/:code/watch`: "Try it while I watch" (or save it for later). */

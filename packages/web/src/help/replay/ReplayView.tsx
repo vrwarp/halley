@@ -437,7 +437,9 @@ function FrameWidth({ children }: { children: (w: number) => ReactNode }) {
 export function ReplaySection({ code, person = false }: { code: string; person?: boolean }) {
   const [replay, setReplay] = useState<HelpReplay | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(() => takeOpenReplay(code));
+  // Decision 36: the person's own replay is the storyboard (with "where Halley stopped"); the full
+  // replay is one tap away, never opened instead of it
+  const [open, setOpen] = useState(() => takeOpenReplay(code) && !person);
   const ref = useRef<HTMLElement | null>(null);
   useEffect(() => {
     helpApi
@@ -454,14 +456,15 @@ export function ReplaySection({ code, person = false }: { code: string; person?:
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">What happened (replay)</h2>
         <button type="button" data-testid="help-replay-toggle" onClick={() => setOpen((v) => !v)} className="text-sm underline underline-offset-4" style={{ color: C.soft }}>
-          {open ? 'Hide' : 'Watch it'}
+          {open ? (person ? 'Back to the pictures' : 'Hide') : person ? 'See the full replay' : 'Watch it'}
         </button>
       </div>
       {!replay ? (
         <p className="mt-2 text-xs" style={{ color: C.soft }}>Loading…</p>
       ) : open ? (
         <div className="mt-3">
-          <ReplayView replay={replay} person={person} />
+          {/* The full replay, for the person too (decision 36), one tap from their pictures */}
+          <ReplayView replay={replay} person={false} />
         </div>
       ) : (
         <div className="mt-3">

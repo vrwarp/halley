@@ -861,7 +861,8 @@ export class HelpService {
     const who = user?.name || user?.email || 'Someone';
     this.store.addMessage(row.id, 'system', `${who} asked for a person. ${contact ? `${contact.name} has it.` : 'It is with the office.'}`);
     logger.info('help: a person was asked', { code: 'HELP_PERSON_ASKED', caseCode: row.code, named: Boolean(contact) });
-    return { name, how: contact?.how ?? '', named: Boolean(contact) };
+    // Decision 35: it goes to them whatever the time; the device says honestly when they'll see it
+    return { name, how: contact?.how ?? '', named: Boolean(contact), hours: contact?.hours || null };
   }
 
   /** "Try it while I watch": later, running (debug logging for the device's request ids for 2 minutes), done. */

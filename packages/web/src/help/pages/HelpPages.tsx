@@ -40,6 +40,7 @@ import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { DeveloperBar, DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
 import { ReplaySection } from '../replay/ReplayView.js';
+import { TicketStub } from '../TicketStub.js';
 import { IssueHealthBoard, JoyBoard } from './HelpBoard.js';
 
 function useHelpDeveloper(): string {
@@ -124,9 +125,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           <span className="text-base font-semibold" style={{ color: C.ink }}>
             {c.summary}
           </span>
-          <span data-testid="help-case-code" className="font-mono text-sm font-semibold" style={{ color: C.accent }}>
-            {c.code}
-          </span>
+          <TicketStub code={c.code} size="small" testId="help-case-stub" codeTestId="help-case-code" notch="#FFFFFF" />
         </div>
         {c.news && (
           <p data-testid="help-case-news" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: C.accentSoft, color: C.accent }}>
@@ -259,9 +258,9 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
         <div className="flex flex-col gap-4" data-testid="help-case-page">
           {admin && <DeveloperBar detail={detail} developer={developer} />}
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
-            <p className="font-mono text-lg font-semibold" style={{ color: C.accent }}>
-              {detail.code}
-            </p>
+            <div className="inline-flex">
+              <TicketStub code={detail.code} size="small" testId="help-case-page-stub" notch="#FFFFFF" />
+            </div>
             <p className="mt-1 text-lg font-semibold" style={{ color: C.ink }}>
               {detail.summary}
             </p>
@@ -376,6 +375,8 @@ const STRUGGLE_WORDS: Record<HelpStuckNote['kind'], string> = {
   disabled_tapped: 'tapped a greyed-out button',
   same_question: 'asked the assistant the same thing three times',
   hard_to_find: 'took a long time to find the next step while Help showed them how',
+  // Decision 28: a report taken back during its undo stays only as this quiet note
+  withdrawn: 'tapped “That didn’t work”, then took it back',
 };
 
 /** Where someone got stuck, in Joy's words: "while trying to publish your changes", "the Publish button". */

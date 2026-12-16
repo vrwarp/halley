@@ -5,9 +5,9 @@
  * step, the note that the site preview can't be recorded, and why a layer is missing.
  */
 import { HELP_EVENT_SCHEMA_VERSION, buildHelpReplay, maskReplay, parseHelpEvent, type HelpEvent } from '@halley/shared';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { ReplayView, Storyboard } from './ReplayView.js';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ReplaySection, ReplayView, Storyboard } from './ReplayView.js';
 
 afterEach(cleanup);
 
@@ -97,5 +97,23 @@ describe("the person's replay (fix round 1)", () => {
     const sketch = screen.getByTestId('replay-sketch');
     expect(sketch.querySelector('[data-replay-control="editor.publish"]')!.textContent).toBe('Publish (greyed out)');
     expect(sketch.textContent).toContain('The preview of the site');
+  });
+});
+
+describe("the person's own replay on their case (decision 36)", () => {
+  it('is the storyboard with "where Halley stopped", even when opened at #replay; the full replay is one tap away', async () => {
+    const data = replay();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+    window.location.hash = '#replay';
+    render(<ReplaySection code="HLP-7K2Q-M4XA" person />);
+    await waitFor(() => expect(screen.getByTestId('replay-failure-arrow')).toBeTruthy());
+    expect(screen.queryByTestId('replay-scrubber')).toBeNull();
+    const toggle = screen.getByTestId('help-replay-toggle');
+    expect(toggle.textContent).toBe('See the full replay');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('replay-scrubber')).toBeTruthy();
+    expect(screen.getByTestId('replay-sketch')).toBeTruthy();
+    expect(toggle.textContent).toBe('Back to the pictures');
+    window.location.hash = '';
   });
 });

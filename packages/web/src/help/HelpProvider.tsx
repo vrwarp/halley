@@ -104,6 +104,11 @@ export interface HelpApi {
    * ("Try again" after a fix points at the step that failed).
    */
   walk: (goalId: HelpGoalId, step: number, code: string | null) => void;
+  /**
+   * Decision 27: the action that just failed (`publish.start`), while its "That didn't work" pill and
+   * the Help button pulse. Nothing opens by itself.
+   */
+  failed: string | null;
 }
 
 export interface HelpNavigator {
@@ -124,6 +129,7 @@ const OFF: HelpApi = {
   status: null,
   setNavigator: noop,
   walk: noop,
+  failed: null,
 };
 
 export const HelpContext = createContext<HelpApi>(OFF);
@@ -205,6 +211,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const [place, setPlaceState] = useState<HelpPlace>(OFF.place);
   const [status, setStatus] = useState<HelpStatus | null>(null);
   const [pulse, setPulse] = useState<StruggleSignal | null>(null);
+  /** Decision 27: a failure the person just caused only pulses (the button and the pill), for a while. */
+  const [failed, setFailed] = useState<string | null>(null);
   const [nudge, setNudge] = useState<{ sessionId: string; title: string } | null>(null);
   const navRef = useRef<HelpNavigator | null>(null);
   const openRef = useRef(false);
@@ -222,6 +230,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback((req: HelpOpenRequest) => {
     setPulse(null);
+    setFailed(null);
     setNudge(null);
     keyRef.current += 1;
     setRequest({ ...req, key: keyRef.current });
@@ -373,6 +382,20 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => setPulse(null), PULSE_MS);
     return () => clearTimeout(t);
   }, [pulse]);
+  // A failure the person just caused: the button (and the action's pill) pulse; nothing opens by itself
+  useEffect(
+    () =>
+      getRecorder().onFrozen((c) => {
+        if (c.trigger.kind === 'manual' || openRef.current) return;
+        setFailed(c.trigger.action ?? 'unknown');
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!failed) return;
+    const t = setTimeout(() => setFailed(null), PULSE_MS);
+    return () => clearTimeout(t);
+  }, [failed]);
 
   // One nudge about a half-finished draft at the next visit (decision 2)
   useEffect(() => {
@@ -396,8 +419,9 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         setRequest(null);
         setTogether({ goalId, words: HELP_GOALS[goalId].title.toLowerCase(), code, step, since: Date.now(), hand: true, showMe: false, sessionId: placeRef.current.sessionId });
       },
+      failed,
     }),
-    [open, close, request, setPlace, place, status],
+    [open, close, request, setPlace, place, status, failed],
   );
 
   const alongside = useMemo<HelpAlongside>(
@@ -479,10 +503,10 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         <button
           type="button"
           data-testid="help-button"
-          data-help-pulse={pulse ? pulse.kind : undefined}
+          data-help-pulse={pulse ? pulse.kind : failed ? 'failure' : undefined}
           aria-label="Help"
           onClick={() => open(paused ? { source: 'button', offerGoal: paused } : { source: pulse ? 'struggle' : 'button' })}
-          className={`pointer-events-auto min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold shadow-md transition ${pulse ? 'halley-help-pulse' : ''}`}
+          className={`pointer-events-auto min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold shadow-md transition ${pulse || failed ? 'halley-help-pulse' : ''}`}
           style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
         >
           Help

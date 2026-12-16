@@ -194,6 +194,7 @@ export class FlightRecorder {
   private lastCaseByKey = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<(s: RecorderStatus) => void>();
+  private frozenListeners = new Set<(c: FrozenCase) => void>();
   private eventListeners = new Set<(ev: HelpEvent) => void>();
   private flushing: Promise<void> | null = null;
   private currentIntent: { action: string; t: number } | null = null;
@@ -348,6 +349,12 @@ export class FlightRecorder {
   }
 
   /** Called with every event as it is recorded (Help's struggle detection). Returns an unsubscribe. */
+  /** Called with each case frozen for a failure (decision 27: the Help button and the pill pulse; nothing opens). */
+  onFrozen(fn: (c: FrozenCase) => void): () => void {
+    this.frozenListeners.add(fn);
+    return () => this.frozenListeners.delete(fn);
+  }
+
   onEvent(fn: (ev: HelpEvent) => void): () => void {
     this.eventListeners.add(fn);
     return () => this.eventListeners.delete(fn);
@@ -515,6 +522,13 @@ export class FlightRecorder {
       }
       void this.storeOp((s) => s.putCase(c));
       this.emit();
+      for (const fn of this.frozenListeners) {
+        try {
+          fn(c);
+        } catch (err) {
+          this.ownError(err);
+        }
+      }
       return c;
     } catch (err) {
       this.ownError(err);

@@ -89,7 +89,8 @@ case in **My help** and find **What happened (replay)**.
 On your own case you see up to five small pictures in one column, each with your step in words
 (*You opened the editor.*, *You pressed Publish.*) and a big red arrow at the step that failed:
 *This is where Halley stopped. Not you.* There are no times or codes, Help's own steps are left out,
-and it fits a phone's width. **Watch it** goes step by step with **‹** and **›**, in the same words.
+and it fits a phone's width. This picture story is always what your case shows first; the full
+replay is one tap away with **See the full replay** (**Back to the pictures** returns).
 
 The office and admins see a strip of pictures with a red ring where a button was tapped and
 **It went wrong here** at the step that failed (Help's own steps are left out of the strip). For
@@ -305,6 +306,7 @@ can't be recorded, so it shows as a grey box.
   the issue, which Halley shows as *failed before ✓ · passes after ✓*. A run that never saw it fail
   says *Couldn't reproduce*.
 
+- Each issue starts with Help's ticket stub, as text, carrying the case's reference code.
 - Issues open in Halley's own code repository (by default `vrwarp/halley`), one per problem
   "fingerprint" (the error code, Halley's own code locations, the screen and the step), with
   later reports added as comments.

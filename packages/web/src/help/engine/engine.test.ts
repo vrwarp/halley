@@ -137,6 +137,19 @@ describe('the card engine', () => {
     expect(next.effects).toEqual([{ type: 'enrich', answers: [{ card: 'short', answer: 'what_now', label: "Here's what you can do now", at: 5 }] }]);
   });
 
+  it('decision 38: on a phone the first card after an error is the quick card ("Sent" + what you can do now), the full walk on request', () => {
+    const c = { ...CONTEXTS.unknownError!, phone: true };
+    const r = startEngine(scriptedBrain, c);
+    expect(r.state.cardId).toBe('short');
+    const card = currentCard(scriptedBrain, c, r.state);
+    expect(card.line(c)).toBe("That didn't work. I've told the developer.");
+    expect(answersOf(card, c).map((a) => a.id)).toEqual(expect.arrayContaining(['what_now', 'walk']));
+    const walk = step(scriptedBrain, c, r.state, { type: 'answer', answerId: 'walk', at: 3 });
+    expect(walk.state.cardId).toBe(`${c.situation}.found`);
+    // Not on a wide screen (the guess and the full rhythm stay first there)
+    expect(startEngine(scriptedBrain, { ...CONTEXTS.unknownError!, phone: false }).state.cardId).not.toBe('short');
+  });
+
   it('when stuck, files after the first answer, not before', () => {
     const c = CONTEXTS.button!;
     const r = startEngine(scriptedBrain, c);

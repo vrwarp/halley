@@ -23,11 +23,14 @@ const ACTION: Record<MiniButtonAction, { intent: string; situation: HelpSituatio
 export function ThatDidntWork({ action, className = '', compact = false }: { action: MiniButtonAction; className?: string; compact?: boolean }) {
   const help = useHelp();
   const { intent, situation } = ACTION[action];
+  // Decision 27: when this action just failed, the pill pulses gently; it never opens Help by itself
+  const pulsing = help.failed !== null && help.failed.split('.')[0] === intent.split('.')[0];
   return (
     <button
       type="button"
       data-help-id={`didnt-work.${action}`}
       data-testid={`didnt-work-${action}`}
+      data-help-pulse={pulsing ? 'failure' : undefined}
       title="That didn't work"
       aria-label="That didn't work"
       onClick={() => {
@@ -35,7 +38,7 @@ export function ThatDidntWork({ action, className = '', compact = false }: { act
         const frozen = recorder.freezeCase({ kind: 'manual', action: intent }) ?? recorder.latestFrozenCase(5_000);
         help.open({ source: 'mini_button', frozen, code: frozen?.code ?? null, situation });
       }}
-      className={`inline-flex shrink-0 items-center rounded-full border border-[#CFE0D5] bg-[#F3F8F5] font-medium text-[#2F5D4A] hover:bg-[#E3EEE7] ${compact ? 'min-h-9 px-2 text-[11px] lg:py-1' : 'px-2 py-1 text-[11px]'} ${className}`}
+      className={`${pulsing ? 'halley-help-pulse ' : ''}inline-flex shrink-0 items-center rounded-full border border-[#CFE0D5] bg-[#F3F8F5] font-medium text-[#2F5D4A] hover:bg-[#E3EEE7] ${compact ? 'min-h-9 px-2 text-[11px] lg:py-1' : 'px-2 py-1 text-[11px]'} ${className}`}
     >
       {compact ? (
         <>

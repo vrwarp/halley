@@ -173,8 +173,9 @@ In **Admin**, **Halley Help**: each person in the contacts list has a name, how 
 **Phone number (for Text and Call)** and **When they can be reached (Mon to Fri, 9 to 1)**. Nobody is
 set up by default.
 
-**The office card** is a card for the office wall: who to call, what to try, and a QR code to the
-*/help* page. The */help* page works when the Halley app won't load on a phone; it is served by
+**The office card** is a card for the office wall: who to call, what to try, a QR code to the
+*/help* page, and Help's ticket stub with an example code (*Your code looks like … Read it out when
+you call.*), so people recognise the code on their phone. The */help* page works when the Halley app won't load on a phone; it is served by
 Halley's server, so if it doesn't load either, the card says to call or text a person. **Print the office card** prints it in one tap. When the contacts change it says
 **The contacts changed since the card was printed. Print it again.**
 

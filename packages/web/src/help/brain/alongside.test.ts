@@ -224,7 +224,30 @@ describe('rescue and try it while I watch', () => {
       ['watch_later', 'watch_later', 'clarify'],
       ['skip_watch', null, 'clarify'],
     ]);
+    // Changed by design (decision 39): "Save it for later" is "Next time", an equal choice beside "now"
+    expect(card.answers(c).map((a) => a.label)).toEqual(["Yes, I'll try it now", 'Next time', 'Skip']);
     // Offered again at the next visit
     expect(startEngine(scriptedBrain, ctx({ watchLater: true })).state.cardId).toBe('watch_again');
+  });
+
+  it('decision 39: "Try it while I watch" is offered right away among the things to try', () => {
+    const c = ctx({ frozen: null, situation: 'publish_failed', signedIn: true });
+    const tries = scriptedBrain.card('publish_failed.try', c)!.answers(c);
+    expect(tries.some((a) => a.id === 'watch' && a.next === 'watch_offer')).toBe(true);
+    expect(tries.length).toBeLessThanOrEqual(4);
+  });
+
+  it('decision 37: "Restart my draft" only after "Restart my draft\'s preview" was tried and didn\'t help', () => {
+    const c = ctx({ situation: 'preview_not_loading' });
+    const ids = (cc: typeof c) => [...scriptedBrain.card('preview_not_loading.try', cc)!.answers(cc), ...scriptedBrain.card('preview_not_loading.more', cc)!.answers(cc)].map((a) => a.id);
+    expect(ids(c)).toContain('repair.restart_preview');
+    expect(ids(c)).not.toContain('repair.restart_workspace');
+    expect(ids(c)).not.toContain('more_tries');
+    const tried = { ...c, repairs: [{ repair: 'restart_preview' as const, at: '', where: 'server' as const, outcome: 'not_fixed' as const, before: null, after: null, note: null, reportQuietly: false }] };
+    expect(ids(tried)).toContain('repair.restart_workspace');
+    // Straight from the preview restart's result card
+    expect(scriptedBrain.card('repair.result', tried)!.answers(tried).map((a) => a.id)).toContain('repair.restart_workspace');
+    const fixed = { ...c, repairs: [{ ...tried.repairs[0]!, outcome: 'fixed' as const }] };
+    expect(ids(fixed)).not.toContain('repair.restart_workspace');
   });
 });

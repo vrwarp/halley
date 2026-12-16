@@ -8,6 +8,7 @@
  * these run alone.
  */
 import {
+  askedPersonLine,
   HELP_GOALS,
   HELP_GOAL_IDS,
   HELP_REPAIR_LABELS,
@@ -55,7 +56,15 @@ export function repairAnswer(repair: HelpRepairId): AnswerDef {
 /** The repairs of a situation not yet tried on this case (each runs at most once per case). */
 export function repairsFor(ctx: HelpCtx, situation: HelpSituationId): AnswerDef[] {
   const tried = new Set(ctx.repairs.map((r) => r.repair));
-  return (SITUATIONS[situation].repairs ?? []).filter((r) => !tried.has(r) && (r !== 'retry_save' || ctx.canRetry)).map(repairAnswer);
+  return (SITUATIONS[situation].repairs ?? []).filter((r) => !tried.has(r) && (r !== 'retry_save' || ctx.canRetry) && (r !== 'restart_workspace' || previewRestartDidNotHelp(ctx))).map(repairAnswer);
+}
+
+/**
+ * Decision 37: "Restart my draft" (the whole workspace) is offered only after "Restart my draft's
+ * preview" was tried on this problem and didn't help.
+ */
+export function previewRestartDidNotHelp(ctx: Pick<HelpCtx, 'repairs'>): boolean {
+  return ctx.repairs.some((r) => r.repair === 'restart_preview' && r.outcome !== 'fixed' && r.outcome !== 'running');
 }
 
 export function workaroundAnswer(ctx: HelpCtx, situation: HelpSituationId): AnswerDef[] {
@@ -212,12 +221,14 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     },
     answers: (ctx) => {
       const r = lastRepair(ctx);
-      return r?.outcome === 'fixed'
-        ? [{ id: 'carry_on', label: 'Carry on', icon: 'check', useful: true, close: true }]
-        : [
-            { id: 'clarify', label: 'Answer a few quick questions', icon: 'question', next: 'clarify' },
-            { id: 'send', label: "Here's what I'll send", icon: 'send', next: 'send' },
-          ];
+      if (r?.outcome === 'fixed') return [{ id: 'carry_on', label: 'Carry on', icon: 'check', useful: true, close: true }];
+      // The preview restart didn't help: now the bigger restart may be offered (decision 37)
+      const bigger = r?.repair === 'restart_preview' && (SITUATIONS[ctx.situation]?.repairs ?? []).includes('restart_workspace') ? repairsFor(ctx, ctx.situation).filter((a) => a.id === 'repair.restart_workspace') : [];
+      return [
+        ...bigger,
+        { id: 'clarify', label: 'Answer a few quick questions', icon: 'question', next: 'clarify' },
+        { id: 'send', label: "Here's what I'll send", icon: 'send', next: 'send' },
+      ];
     },
     notSureNext: 'send',
   },
@@ -229,9 +240,10 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     line: () => 'Would you try it once more while I watch?',
     reassure: () => null,
     more: () => "Only if you're happy to. This can't make anything worse. I take closer notes for two minutes and tell you what I see.",
+    // Decision 39: now or next time, as equal choices; a real Skip stays (it is always optional)
     answers: () => [
       { id: 'watch_now', label: "Yes, I'll try it now", icon: 'hand', act: 'watch_now', close: true, useful: true },
-      { id: 'watch_later', label: 'Save it for later', icon: 'clock', act: 'watch_later', next: 'clarify' },
+      { id: 'watch_later', label: 'Next time', icon: 'clock', act: 'watch_later', next: 'clarify' },
       { id: 'skip_watch', label: 'Skip', icon: 'send', next: 'clarify' },
     ],
     notSureNext: 'clarify',
@@ -255,7 +267,8 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     useful: true,
     noFooter: true,
     // Honest about who sees it and when; with nobody set up it waits on the Help board (decision 8)
-    line: (ctx) => (ctx.contact ? `${ctx.contact} has it. ${ctx.contact} usually replies within a day.` : `It's on Halley's Help board. Nobody is set up to answer straight away; ${ctx.developer} or an admin will see it there.`),
+    // Decision 35: outside their hours it still goes to them, and says when they'll see it
+    line: (ctx) => (ctx.contact ? askedPersonLine(ctx.contact, ctx.contactHours, new Date()) : `It's on Halley's Help board. Nobody is set up to answer straight away; ${ctx.developer} or an admin will see it there.`),
     more: (ctx) => `Your code is ${ctx.code}. ${ctx.contact ?? 'Whoever picks it up'} can see what you saw here.`,
     answers: (ctx) => [
       { id: 'done', label: 'Done', icon: 'check', close: true },

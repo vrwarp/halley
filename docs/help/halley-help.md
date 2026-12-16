@@ -4,6 +4,10 @@ title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
 reviewed: 2b86deb
 sources:
+  - packages/web/src/help/TicketStub.tsx
+  - packages/web/src/help/sheet/undo.ts
+  - packages/web/src/help/sheet/status-line.ts
+  - packages/web/src/help/ThatDidntWork.tsx
   - packages/web/src/help/replay/OwnReplay.tsx
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -85,14 +89,16 @@ The card's own answers come first. Under them, only what fits the moment:
 Cards that end something (*That fixed it.*, *Joy has it.*, the receipt after sending, a greyed-out
 button's answer, *Restart your draft's preview?*) show only their own answers.
 
-The line at the top shows where you are: Gathering, Understanding, Helping, Sending.
+The line at the top says what Help is looking at, for example *Looking at: publishing*,
+*Trying: your draft's preview* or *Sent: publishing*.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
 failed and when), with your code underneath. Tap **Not right** next to anything that is wrong.
 
 When Help knows the problem (for example a publish that stopped, or a picture that didn't upload)
 it takes the short way: **That didn't work. I've told …** (the developer), then
-**Here's what you can do now.** with things to try. Otherwise it walks through what you were
-hoping to do, what happened, a quick check, what it found, and something to try.
+**Here's what you can do now.** with things to try, or **Walk me through it** for the whole walk.
+On a phone, Help always starts this way after something failed. Otherwise it walks through what you
+were hoping to do, what happened, a quick check, what it found, and something to try.
 
 Admins can set how messages name the developer (see "For admins" below); by default they say
 "the developer".
@@ -157,8 +163,10 @@ When Help opened from something that failed, the case is filed straight away; wh
 after your first answer. Later answers are added to it. Before sending, Help shows
 **Here's what I'll send** in plain words for you to check (**Send it** or **Change something**).
 **Send it** shows **Thank you. That's really helpful.**, *Sent. The developer has it.* (or the
-name an admin set), your code once on a ticket, *You'll see it move in My help.*, and
-**Open My help**.
+name an admin set), your code once on Help's ticket stub (a small ticket with *Halley Help* on
+one side and your code on the other), *You'll see it move in My help.*, and **Open My help**. The
+same ticket stub, smaller, sits on **Here's what I'll send**, on each case in **My help** and at the
+top of a case's page.
 
 Your case keeps your answers and words, what your device noticed in the last minutes (screens,
 which buttons were tapped, which requests failed, not what you typed into pages), a replay of what
@@ -200,7 +208,13 @@ greyed-out button isn't a problem to report. This works for **Publish to Live Si
 - A small **That didn't work** button sits in the publish window next to **Publish to Live Site**,
   at the bottom of the **Add** menu (for uploads), by the assistant's box (on a phone it is shorter,
   **Didn't work**, and sits on the far side of **Add**, away from the send button), and on Halley's
-  red notices in the editor. It marks the moment and opens Help.
+  red notices in the editor. It marks the moment and opens Help. For about ten seconds Help shows
+  *Sending in … s. Tapped it by mistake?* with **Undo**; nothing leaves your phone until then.
+  **Undo** shows **Taken back. Nothing was sent.**: Halley keeps only a quiet note that it happened
+  (on the Help board under **Where people get stuck**), and **Carry on** closes Help.
+- When something you just did fails (for example publishing), the **Help** tab and the
+  **That didn't work** button beside it pulse gently. Nothing opens by itself; tap one if you
+  want help.
 
 ## When things look fiddly
 

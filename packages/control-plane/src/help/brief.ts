@@ -11,6 +11,7 @@
  * Completeness ("enough") is defined per case type and checked here by code (`completeness`).
  */
 import {
+  ticketStubText,
   HELP_COMPLETENESS_ITEMS,
   HELP_RECEIPT_NOTHING_TO_REFLECT,
   HELP_CONFIDENCE_WORDS,
@@ -1138,7 +1139,8 @@ export function composeIssue(
       ],
     },
   ];
-  const parts: string[] = [`<!-- halley-help case=${code} fingerprint=${fp.hash} v=${fp.v} -->`];
+  // Decision 41: Help's ticket stub with the reference code, small, as text
+  const parts: string[] = [`<!-- halley-help case=${code} fingerprint=${fp.hash} v=${fp.v} -->`, ['```text', ticketStubText(code), '```'].join('\n')];
   for (const sec of sections) {
     let text: string;
     try {
@@ -1157,7 +1159,7 @@ export function composeIssue(
     '---',
     'Was this brief useful? Add the label `brief:useful` 👍 or `brief:not-useful` 👎. Comment `/ask <question>` to ask the reporter one question (`/ask via contact …` to go through the office); `/fixed-message ok` approves the "fixed" message once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
   );
-  if (held.length > 0) parts.splice(1, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
+  if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
   if (held.length > 0 && ctx.policy === 'wait_for_admin') throw new GateRefusal(held[0]!.field, held[0]!.reason);
   const body = parts.join('\n');
   let title: string;

@@ -97,6 +97,9 @@ describe("Joy's printed kit", () => {
   it('the office card: who to call (with hours), what to try, the QR to the help page', () => {
     const html = officeCardHtml({ contacts: [joy], publicUrl: 'https://halley.church.org' });
     expect(html).toContain("Halley isn't working?");
+    // Decision 41: Help's ticket stub, so the code is easy to recognise and read out
+    expect(html).toContain('data-testid="office-card-stub"');
+    expect(html).toContain('Read it out when you call.');
     expect(html).toContain('<strong>Joy</strong> · 01234 567890');
     expect(html).toContain('Mon to Fri, 9 to 1');
     expect(html).toContain('https://halley.church.org/help');

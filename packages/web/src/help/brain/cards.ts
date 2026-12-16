@@ -183,10 +183,13 @@ const COMMON: Record<string, CardDef> = {
     line: (ctx) => (ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. I've told ${ctx.developer}.` : `That didn't work. I've told ${ctx.developer}.`),
     more: (ctx) => foundLine(ctx),
     // With Send it / Walk me through it underneath (a first card)
-    answers: (ctx) =>
-      triesWithHelp(ctx, ctx.situation).length > 0
-        ? [{ id: 'what_now', label: "Here's what you can do now", icon: 'hand', next: 'short.try' }]
-        : [{ id: 'what_now', label: 'What happens now?', icon: 'hand', next: 'sent' }],
+    // The full walk on request (decision 38)
+    answers: (ctx) => [
+      ...(triesWithHelp(ctx, ctx.situation).length > 0
+        ? [{ id: 'what_now', label: "Here's what you can do now", icon: 'hand' as const, next: 'short.try' }]
+        : [{ id: 'what_now', label: 'What happens now?', icon: 'hand' as const, next: 'sent' }]),
+      { id: 'walk', label: 'Walk me through it', icon: 'question' as const, next: to(ctx.situation) },
+    ],
     notSureNext: (ctx) => to(ctx.situation),
   },
   'short.try': {
@@ -329,9 +332,17 @@ function triesWithHelp(ctx: HelpCtx, sid: HelpSituationId): AnswerDef[] {
   const repairs = repairsFor(ctx, sid);
   const big = repairs.filter((r) => r.id === 'repair.restart_workspace');
   const gentle = repairs.filter((r) => !big.includes(r));
+  // Decision 39: "Try it while I watch" is offered right away (with "Next time" beside it on its card)
+  const watch = watchAnswer(ctx, sid);
   const list = [...workaroundAnswer(ctx, sid), ...gentle, ...SITUATIONS[sid].tries(ctx)];
-  if (big.length === 0) return list.slice(0, 4);
-  return [...list.slice(0, 3), { id: 'more_tries', label: 'More things I can try', icon: 'refresh', next: `${sid}.more` }];
+  if (big.length === 0) return [...list.slice(0, watch ? 3 : 4), ...watch];
+  return [...list.slice(0, watch ? 2 : 3), ...watch, { id: 'more_tries', label: 'More things I can try', icon: 'refresh', next: `${sid}.more` }];
+}
+
+/** "Try it while I watch", for a problem Halley saw fail (or the person named), signed in. */
+function watchAnswer(ctx: HelpCtx, sid: HelpSituationId): AnswerDef[] {
+  if (!ctx.signedIn || sid === 'idea' || sid === 'general' || HELP_SITUATIONS[sid].moment === 'stuck') return [];
+  return [{ id: 'watch', label: 'Try it while I watch', icon: 'hand', next: 'watch_offer' }];
 }
 
 function situationCard(id: string): CardDef | null {
@@ -405,6 +416,9 @@ export const scriptedBrain: CardSource = {
     // The known-problems shelf is checked first
     if (ctx.frozen && ctx.known?.known && ctx.matched) return 'known';
     if (ctx.matched?.known && ctx.frozen) return 'short';
+    // Decision 38: on a phone, the first card after an error is the quick card ("Sent" + what you can
+    // do now); the full walk is one tap away
+    if (ctx.phone && ctx.frozen && ctx.frozen.trigger.kind !== 'manual') return 'short';
     if (ctx.frozen && ctx.action && goalWords(ctx.action)) return 'guess_goal';
     if (ctx.subject?.helpId) return 'control';
     if (ctx.frozen) return to(ctx.situation);

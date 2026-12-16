@@ -4,6 +4,7 @@ title: Help step by step: goals, fixes and a person
 summary: How Help guesses your goal and shows the next button, Not now and the goal badge, known problems, workarounds, safe fixes like restarting the preview, watching you try, and asking a person.
 reviewed: 2b86deb
 sources:
+  - packages/shared/src/contact-hours.ts
   - packages/shared/src/help-goals.ts
   - packages/shared/src/help-api.ts
   - packages/web/src/help/Alongside.tsx
@@ -74,7 +75,8 @@ done it says so: *Done: your changes are on their way to the website. Thanks for
   **Post it now, add the photo later**. It still tells the developer.
 - Help can try some safe fixes, each at most once per problem: **Restart my draft's preview**,
   **Restart my draft**, **Try saving again**, **Check Halley's email again** and
-  **Clear this phone's copy of Halley**. A restart asks first (**Restart it** or **Not now**) and says
+  **Clear this phone's copy of Halley**. **Restart my draft** (the whole draft) is offered only
+  after **Restart my draft's preview** was tried and didn't help. A restart asks first (**Restart it** or **Not now**) and says
   **This won't lose your words.** Help checks before and after, and tells you what happened, for
   example *Restart my draft's preview: fixed it, ready in 1.2 s.* It tells the developer even when it
   worked. If the part that runs previews is down, Help says restarting won't help instead of
@@ -82,17 +84,21 @@ done it says so: *Done: your changes are on their way to the website. Thanks for
   happens after Help has saved what it needs.
 - Before sending, Help may ask up to three quick questions, such as
   *Did it happen on another draft too?* Your answers go with what Halley saw.
-- **Would you try it once more while I watch?** is always optional. Help takes closer notes for two
-  minutes and tells you what it sees (*You tapped Publish… It's working on publishing…*).
-  **Save it for later** offers it again on your next visit; **Skip** goes straight on. While it
+- **Try it while I watch** is among the first things Help offers when something went wrong. It asks
+  **Would you try it once more while I watch?** and is always optional. Help takes closer notes for
+  two minutes and tells you what it sees (*You tapped Publish… It's working on publishing…*).
+  **Yes, I'll try it now** and **Next time** are equal choices: **Next time** offers it again on your
+  next visit; **Skip** goes straight on. While it
   watches, **That's it** finishes and **Stop watching** stops.
 
 ## Asking a person
 
 **Ask … now** is in the small row at the bottom of every card that asks you something. It hands
 your problem to the person your church set (for example Joy in the office). Help then says, for
-example, *Joy has it. Joy usually replies within a day.* They see the same goal card and the card
-you were looking at.
+example, *Joy has it. Joy usually replies within a day.* It goes to them at any hour. When your
+church wrote their hours (for example *Mon to Fri, 9 to 1*) and it is outside them, Help says when
+they'll see it, for example *Joy has it. Joy isn't in just now and will see it tomorrow from 9:00.*
+They see the same goal card and the card you were looking at.
 
 When nobody is set up, the button says **Ask a person**, and Help says honestly where it goes:
 *It's on Halley's Help board. Nobody is set up to answer straight away; the developer or an admin
@@ -120,4 +126,4 @@ restart when the part that runs previews is down, because it wouldn't help.
 office. Admins set the names on the Admin screen.
 
 **Do I have to try it again while Help watches?** No. It is always optional; **Skip** goes straight
-on, and **Save it for later** asks again next time.
+on, and **Next time** asks again on your next visit.
