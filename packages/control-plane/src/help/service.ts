@@ -68,7 +68,7 @@ import { practiceAt, practiceFails, practiceKnown, practiceNow } from './practic
 import type { CaseFile } from './brief.js';
 import { startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
-import { collectEvidence } from './evidence.js';
+import { collectEvidence, isPracticeLine } from './evidence.js';
 import { runServerLens, type LensDeps, type LensQuery } from './lenses.js';
 import { HelpStore, parseJson, type HelpCaseRecord } from './store.js';
 
@@ -538,10 +538,14 @@ export class HelpService {
       { now: this.ctx.clock.now(), writerStatus: writer ? [writer] : [] },
     );
     if (this.closed) return null;
+    // A real case never takes a rehearsal's lines as its evidence or cause (decision 30 marks each one;
+    // fix round 6: Margaret's report was blamed on PRACTICE_SERVER_502). They stay counted.
+    const counted = found.lines.length;
+    if (!row.practice_json) found.lines = found.lines.filter((l) => !isPracticeLine(l.code));
     await this.files.writeServerEvidence(code, found);
     const summary: HelpServerEvidenceSummary = {
       matchedBy: found.matchedBy,
-      lines: found.lines.length,
+      lines: counted,
       errorCodes: [...new Set(found.lines.filter((l) => l.level === 'error' && l.code).map((l) => l.code!))].slice(0, 20),
       crashNotes: found.crashNotes.length,
       partial: found.partial.length > 0,
@@ -848,11 +852,6 @@ export class HelpService {
         halfFinished: [...halfFinished].filter(isHelpGoalId).slice(0, 10),
         situations: top(situations).map(([situation, count]) => ({ situation, count })),
       },
-      // Cases a helper opened for this person in the last two days that have no device trail yet
-      attachTrail: rows
-        .filter((r) => r.filed_by_email && r.filed_by_email !== user.email.toLowerCase() && r.device_events === 0 && this.ctx.clock.now() - Date.parse(r.created_at) < 2 * 86_400_000)
-        .slice(0, 5)
-        .map((r) => r.code as HelpMe['attachTrail'][number]),
     };
   }
 

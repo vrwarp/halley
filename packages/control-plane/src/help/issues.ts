@@ -70,6 +70,7 @@ import {
   buildBrief,
   caseFlags,
   completeness,
+  noDeviceOf,
   composeFold,
   composeIssue,
   confidenceRank,
@@ -1344,7 +1345,8 @@ export class HelpIssues {
 
   /** What leaves for GitHub, exactly (or would leave), for the receipt's "what leaves" note. */
   async outward(row: HelpCaseRecord): Promise<HelpOutward> {
-    const stays = ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
+    // Filed by the office or by email: what stays is theirs, not the person's (fix round 6)
+    const stays = row.source === 'email' ? ['your email', 'your name'] : noDeviceOf(row) ? ['what the office wrote', 'their name'] : ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
     const replay = hasMediumReplay(replayKept(row));
     const line = `Going to GitHub: the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}, with no name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
     // Fix round 4: once the office sent a stuck case on, it went: it reads as sent, never "stays in Halley"

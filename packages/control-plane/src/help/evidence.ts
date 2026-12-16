@@ -53,6 +53,11 @@ export interface EvidenceQuery {
 /** Lines that say Halley stopped, waited, came back or was failing on purpose (an outage's own story). */
 export const LIFECYCLE_CODES = /^(CP_START|PRACTICE_[A-Z0-9_]+|HELP_REAL_STOP_[A-Z_]+|HELP_PRACTICE_(ON|OFF))$/;
 
+/** A line a rehearsal wrote (decision 30): never a real case's evidence or cause. */
+export function isPracticeLine(code: string | undefined): boolean {
+  return Boolean(code && /^(PRACTICE_|HELP_PRACTICE_|HELP_REAL_STOP_)/.test(code));
+}
+
 export interface EvidenceLine {
   ts: string;
   component: LogComponent;

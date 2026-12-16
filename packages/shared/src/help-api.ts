@@ -769,8 +769,6 @@ export const HelpMeSchema = z.object({
     /** Situations from past cases, most frequent first. */
     situations: z.array(z.object({ situation: z.string(), count: z.number().int() })).max(10),
   }),
-  /** Cases a helper opened for this person: the device attaches its recent trail to them. */
-  attachTrail: z.array(HelpCaseCodeSchema).max(5).default([]),
 });
 export type HelpMe = z.infer<typeof HelpMeSchema>;
 

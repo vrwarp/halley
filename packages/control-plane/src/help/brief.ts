@@ -381,6 +381,11 @@ const ITEMS_FOR: Record<HelpCaseKind, HelpCompletenessItemId[]> = {
   idea: ['goal', 'how_often'],
 };
 
+/** A case the office logged or an email made: no device of theirs was there (no trail, no device facts). */
+export function noDeviceOf(row: Pick<HelpCaseRecord, 'source' | 'on_behalf_of'>): boolean {
+  return row.source === 'office_log' || row.source === 'email' || Boolean(row.on_behalf_of);
+}
+
 export function completeness(f: CaseFile): HelpCompleteness {
   const kind = caseKind(f.row);
   const serverDown = f.lights?.lights.some((l) => l.lens === 'server' && (l.state === 'down' || l.state === 'no_answer')) ?? false;
@@ -417,7 +422,9 @@ export function completeness(f: CaseFile): HelpCompleteness {
         return f.answers.some((a) => a.card === 'idea.often') ? ok() : no('How often it would help', 'idea.often');
     }
   };
-  const items: HelpCompletenessItem[] = ITEMS_FOR[kind].map((id) => {
+  // Filed by the office or by email: their device wasn't there, so nothing is asked of it (fix round 6)
+  const ids = noDeviceOf(f.row) ? ITEMS_FOR[kind].filter((id) => id !== 'device' && id !== 'last_good' && id !== 'steps') : ITEMS_FOR[kind];
+  const items: HelpCompletenessItem[] = ids.map((id) => {
     const def = HELP_COMPLETENESS_ITEMS[id];
     return { id, label: def.label, required: (def.required as readonly string[]).includes(kind), ...check(id) };
   });

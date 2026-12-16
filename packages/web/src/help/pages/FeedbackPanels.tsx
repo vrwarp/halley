@@ -124,7 +124,7 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
       )}
       {receipt && (
         <Section title={quietStuck ? 'What the office sees' : 'What was sent'} testId="help-case-receipt">
-          <p className="leading-relaxed">{receipt.sentence}</p>
+          <p className="leading-relaxed whitespace-pre-line">{receipt.sentence}</p>
           {/* The person's words, past tense once sent, a circle for "not yet" (fix round 3: no "goal ×");
               nothing about the developer while nothing goes to them (fix round 4) */}
           {!quietStuck && (

@@ -512,6 +512,46 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(t.cp.help.store.listMessages(real.id).map((m) => m.body).join('\n')).not.toMatch(/practice/i);
   });
 
+  it('fix round 6: an office-log entry joins an outage the phones reported but never starts one; it has no device trail and no practice cause', async () => {
+    const t = await setup();
+    startLogFiles(path.join(t.tmp, 'logs'));
+    onTestFinished(() => stopLogFiles());
+    let clock = Date.now() - 20 * 60_000;
+    setPracticeClock(() => clock);
+    const before = clock - 15 * 60_000;
+    startPractice('server_502', 15, 'an admin');
+    expect((await t.cp.app.request('/api/help/status', { headers: { 'X-Request-Id': 'b-prac61-1' } })).status).toBe(502);
+    clock += 20_000;
+    stopPractice();
+    setPracticeClock(() => Date.now());
+    // Margaret's email, logged by the office after the rehearsal (its lines are in her evidence window)
+    void before;
+    const office = newCode();
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(office, { at: Date.now() - 2_000 }), source: 'office_log', onBehalfOf: 'Margaret', forPerson: 'ruth@church.org', words: 'How they reached the office: Email\nWhat they were trying to do: the rota' })).status).toBe(201);
+    let row = t.cp.help.store.getCaseByCode(office)!;
+    expect(row.outage_id).toBeNull();
+    expect(t.cp.help.outages.list()).toHaveLength(0);
+    t.cp.help.outages.settle(true);
+    expect(t.cp.help.store.listMessages(row.id).map((m) => m.body).join('\n')).not.toMatch(/Halley was down/);
+    // Her own phone, signed in later, attaches nothing to it
+    const me = await (await t.call(t.ruth, 'GET', '/me')).json();
+    expect(me.attachTrail).toBeUndefined();
+    // No device items, and what stays is the office's
+    const receipt = await t.cp.help.issues.receipt(t.cp.help.store.getCaseByCode(office)!);
+    const ids = receipt.completeness.items.map((i: { id: string }) => i.id);
+    expect(ids).not.toContain('device');
+    expect(ids).not.toContain('last_good');
+    expect(receipt.outward.line).toContain('Staying in Halley: what the office wrote, their name.');
+    expect(receipt.sentence).toContain('Email\nWhat they were trying to do');
+    // The rehearsal's lines are never its evidence or cause
+    await t.cp.help.collectServerEvidence(office);
+    row = t.cp.help.store.getCaseByCode(office)!;
+    const f = await t.cp.help.issues.caseFile(row);
+    expect((f.server?.lines ?? []).some((l) => /^PRACTICE_/.test(l.code ?? ''))).toBe(false);
+    const { hypothesis } = await import('../src/help/brief.js');
+    expect(hypothesis(f).text).not.toMatch(/PRACTICE_/);
+  });
+
   it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {
     const t = await setup();
     expect(t.cp.help.settings().practiceCloseIssues).toBe(true);
@@ -686,9 +726,10 @@ describe('practice faults write server log lines (decision 30)', () => {
     onTestFinished(() => stopLogFiles());
     startPractice('server_502', 5, 'test');
     expect((await t.cp.app.request('/api/help/status', { headers: { 'X-Request-Id': 'b-prac09-1' } })).status).toBe(502);
-    stopPractice();
+    // It happened while the rehearsal ran (a real case never takes a practice line, fix round 6)
     const code = newCode();
     const t0 = Date.now();
+    stopPractice();
     const frozenCase = {
       v: HELP_EVENT_SCHEMA_VERSION,
       code,
@@ -698,7 +739,8 @@ describe('practice faults write server log lines (decision 30)', () => {
       trigger: { kind: 'http_5xx', route: '/api/help/status', method: 'GET', status: 502, requestId: 'b-prac09-1' },
       events: [{ v: HELP_EVENT_SCHEMA_VERSION, t: t0 - 100, seq: 1, kind: 'request', requestId: 'b-prac09-1', method: 'GET', route: '/api/help/status', outcome: 'http_error', status: 502, ms: 5 }],
     };
-    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'server_unreachable', evidence: { frozenCase }, answers: [] })).status).toBe(201);
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(code, { at: t0 }), moment: 'broken', source: 'error_card', situation: 'server_unreachable', evidence: { frozenCase } })).status).toBe(201);
+    expect(t.cp.help.store.getCaseByCode(code)!.practice_json).not.toBeNull();
     await t.cp.help.flushEvidence();
     const ev = (await t.cp.help.files.readServerEvidence(code)) as { matchedBy: string; lines: Array<{ code?: string; raw: Record<string, unknown> }> };
     // The board counts the log files per part of Halley (fix round 1 leftover)
@@ -754,8 +796,11 @@ describe('the outage case carries the outage (fix round 3, theme D)', () => {
     logger.info('control plane started', { code: 'CP_START' });
     const code = newCode();
     const ev = (t: number, seq: number, rest: Record<string, unknown>) => ({ v: HELP_EVENT_SCHEMA_VERSION, t, seq, ...rest });
+    // A rehearsal's report (the real stop is always one; a real case never takes a practice line, fix round 6)
+    forgetPracticeHistory();
     const body = {
       ...t.queued(code, { at: t0 + 2_000 }),
+      practice: { state: 'real_stop' },
       evidence: {
         frozenCase: {
           v: HELP_EVENT_SCHEMA_VERSION,

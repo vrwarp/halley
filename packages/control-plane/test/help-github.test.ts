@@ -1304,7 +1304,8 @@ describe('the stitched trace keeps a Help call the server flagged (found in fix 
   it("a Help request the phone saw answered stays listed when the server logged an error for it (the agent's 529 falls back to cards)", async () => {
     const t = await setup();
     await t.serverLine('b-pub77-1');
-    await t.serverLine('b-agt77-2', 'PRACTICE_AI_529');
+    // The agent's own failure line (a real case never takes a practice line, fix round 6)
+    await t.serverLine('b-agt77-2', 'HELP_AGENT_AI_FAILED');
     const code = newCode();
     const fc = frozen(code, { requestId: 'b-pub77-1' });
     fc.events.push(ev(Date.now() - 1000, 30, { kind: 'request', requestId: 'b-agt77-2', method: 'POST', route: '/api/help/agent', outcome: 'ok', status: 200, ms: 30 }));
@@ -1313,7 +1314,7 @@ describe('the stitched trace keeps a Help call the server flagged (found in fix 
     await t.cp.help.flushEvidence();
     const dev = HelpDeveloperCaseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json());
     expect(dev.trace.some((r) => r.side === 'device' && r.requestId === 'b-agt77-2')).toBe(true);
-    expect(dev.trace.some((r) => r.side === 'server' && r.requestId === 'b-agt77-2' && r.text.includes('PRACTICE_AI_529'))).toBe(true);
+    expect(dev.trace.some((r) => r.side === 'server' && r.requestId === 'b-agt77-2' && r.text.includes('HELP_AGENT_AI_FAILED'))).toBe(true);
     // An ordinary Help call the server had nothing to say about still folds
     expect(dev.trace.some((r) => r.requestId === 'b-agt77-3')).toBe(false);
   });

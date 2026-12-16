@@ -4,8 +4,8 @@
  * fold into **one outage** (and one outage issue) before any AI work.
  *
  * - The window starts at the phones' first failed request (on Halley's clock: the device's time
- *   corrected by its clock offset); an office-log or email time is someone's estimate and only counts
- *   when no phone saw a failure (fix round 4). It ends at the first control-plane start after that
+ *   corrected by its clock offset); an office-log or email time is someone's estimate: such a report
+ *   joins an outage the phones reported, never starts one and never moves its times (fix round 6). It ends at the first control-plane start after that
  *   (the restart counter), or, without a restart, when the first queued case arrived.
  * - Every case of an outage shares one fingerprint (`outage:<id>`), so the first opens the issue and
  *   the rest fold in as +1s: one brief per fold.
@@ -22,7 +22,7 @@ import { readRestartRecord, restartsBetween } from '@halley/shared/log-files';
 import { resolveLogDir } from '../config.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
-import { collectEvidence } from './evidence.js';
+import { collectEvidence, isPracticeLine } from './evidence.js';
 import type { HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 
@@ -43,6 +43,9 @@ export function outageEvidenceWindow(o: Pick<HelpOutageRecord, 'from_at' | 'to_a
   const start = Number.isFinite(since) && since <= from ? Math.max(since - 1_000, from - 2 * 60_000) : from - OUTAGE_EVIDENCE_MARGIN_MS;
   return { fromMs: start, toMs: to + OUTAGE_EVIDENCE_MARGIN_MS };
 }
+
+/** Reports whose time is someone's estimate: they join an outage, never start one or move its window. */
+const ESTIMATED_SOURCES = new Set<string>(['email', 'office_log']);
 
 /** An outage settles (and everyone is told) once no queued case has arrived for this long. */
 export const OUTAGE_SETTLE_MS = 10 * 60_000;
@@ -131,12 +134,18 @@ export class HelpOutages {
     const open = this.openNear(happened, Boolean(row.practice_json));
     const now = this.iso();
     let outage: HelpOutageRecord;
-    // An email can join an outage people's devices reported, but never starts one by itself
-    if (!open && row.source === 'email') return null;
+    // An email or an office-log entry can join an outage people's devices reported, but never starts
+    // one by itself: its time is someone's estimate (fix round 6: Margaret's lone entry became an outage)
+    if (!open && ESTIMATED_SOURCES.has(row.source)) return null;
     if (open) {
       const codes = [...parseJson<string[]>(open.case_codes_json, []), row.code];
       // The window from evidence: the phones' first failure; estimates only when no phone saw one
-      const members = [...this.help.store.listCasesByOutage(open.id), row].map((r) => parseJson<Queued | null>(r.queued_json, null)).filter((m): m is Queued => m !== null);
+      const members = [...this.help.store.listCasesByOutage(open.id), row]
+        .filter((r) => !ESTIMATED_SOURCES.has(r.source))
+        .map((r) => parseJson<Queued | null>(r.queued_json, null))
+        .filter((m): m is Queued => m !== null);
+      // (an outage always has the device report that started it; its own times stand otherwise)
+      if (members.length === 0) members.push({ happenedAt: open.from_at, arrivedAt: open.to_at ?? open.last_case_at, verdict: null });
       const seen = members.flatMap((m) => (m.failedAt ? [Date.parse(m.failedAt)] : []));
       const from = seen.length > 0 ? Math.min(...seen) : Math.min(...members.map((m) => Date.parse(m.happenedAt)));
       const firstArrival = Math.min(...members.map((m) => Date.parse(m.arrivedAt)));
@@ -234,7 +243,8 @@ export class HelpOutages {
       restarts,
       lines: found?.lines.length ?? 0,
       // Codes of every line that shows trouble in the window (a full disk logs HELP_DISK_FULL), not only errors
-      errorCodes: [...new Set((found?.lines ?? []).filter((l) => (l.level === 'error' || l.level === 'fatal' || l.level === 'warn') && l.code && l.code !== 'HTTP_REQUEST').map((l) => l.code!))].slice(0, 20),
+      // (a real outage never names a rehearsal's codes; its lines stay counted above)
+      errorCodes: [...new Set((found?.lines ?? []).filter((l) => (l.level === 'error' || l.level === 'fatal' || l.level === 'warn') && l.code && l.code !== 'HTTP_REQUEST' && (o.practice_json || !isPracticeLine(l.code))).map((l) => l.code!))].slice(0, 20),
       crashNotes: found?.crashNotes.length ?? 0,
       partial: (found?.partial.length ?? 0) > 0 || !found,
       outbox,

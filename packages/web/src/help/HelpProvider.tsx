@@ -375,15 +375,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const loadMe = useCallback(() => {
     helpApi
       .me()
-      .then((m) => {
-        setMe(m);
-        // A helper opened a case for this person ("New case for…"): this device adds its recent trail
-        for (const code of m.attachTrail) {
-          void helpApi
-            .enrichCase(code, { events: getRecorder().snapshot().events.slice(-2000) })
-            .catch((err) => console.warn('[halley] help: the trail could not be added to the case', err));
-        }
-      })
+      .then((m) => setMe(m))
       .catch((err) => console.warn('[halley] help: what Help remembers could not be read', err));
   }, []);
   useEffect(() => {
