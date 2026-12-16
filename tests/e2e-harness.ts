@@ -830,6 +830,8 @@ export interface HalleyStack {
   fakeGitHub: Awaited<ReturnType<typeof startFakeGitHubServer>>;
   logs: string[];
   restartControlPlane: (opts?: { abrupt?: boolean }) => Promise<string>;
+  /** The control plane's process id now (a test may freeze it, as a hung machine would be). */
+  controlPlanePid: () => number | undefined;
   close: () => Promise<void>;
 }
 
@@ -1074,6 +1076,7 @@ export async function startStack(label: string, opts: StackOptions = {}): Promis
       fakeGitHub,
       logs,
       restartControlPlane,
+      controlPlanePid: () => currentProc.pid,
       close,
     };
   } catch (err) {

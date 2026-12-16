@@ -581,4 +581,59 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await ruth.ctx.close();
     }
   });
+
+  // Fix round 7 (decision 88): a real outage, outside the practice switch, just after the real-stop
+  // rehearsal above. Halley's server is frozen (SIGSTOP, as a hung machine would be), then let go.
+  it('a real outage (decision 88): the server freezes outside the practice switch; the report waits and goes, the people get the outage\'s own words, and its issue blames no rehearsal and closes by itself', async ({ expect }) => {
+    const ruth = await device('ruthreal@thecrossing.website', { mobile: true });
+    const gh = stack.fakeGitHub.help;
+    const known = new Set(gh.issues.keys());
+    try {
+      const pid = stack.controlPlanePid();
+      if (!pid) throw new Error('no control plane process');
+      let code = '';
+      process.kill(pid, 'SIGSTOP');
+      try {
+        await ruth.page.reload({ waitUntil: 'commit', timeout: 15_000 }).catch((err: Error) => void err);
+        if ((await ruth.page.getByTestId('help-lite-verdict').count()) === 0) await ruth.page.goto(`${stack.baseUrl}/help`, { waitUntil: 'commit', timeout: 15_000 }).catch((err: Error) => void err);
+        code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering.");
+        // Not a rehearsal: no practice banner
+        expect(await ruth.page.getByTestId('help-lite-practice').count()).toBe(0);
+        await leaveIt(ruth.page);
+      } finally {
+        process.kill(pid, 'SIGCONT');
+      }
+      await backAndSent(ruth.page, code);
+      expect(await ruth.page.getByTestId('help-lite-ending').textContent()).toContain('Halley is back, your report went.');
+      expect(await helpCase(code)).toMatchObject({ moment: 'most_broken', practice: false });
+
+      await sync();
+      const fresh = () => [...gh.issues.entries()].filter(([n, i]) => !known.has(n) && i.body.includes('### Outage'));
+      await until(() => fresh().length > 0, 'the real outage issue');
+      const [, issue] = fresh()[0]!;
+      expect(issue.title.startsWith('[practice]')).toBe(false);
+      // Nothing restarted in this outage: the rehearsal's restart is not its cause, and the counts agree
+      expect(issue.body).not.toMatch(/restarted (once|\d+ times) in the window/);
+      expect(issue.body).toMatch(/Restarts in the window: control-plane 0/);
+      // Halley wasn't answering: not "in front of Halley", no proxy to check, and Halley ends it itself
+      expect(issue.body).toContain("Reproduced: no replay check (an outage: Halley wasn't answering)");
+      expect(issue.body).not.toContain('Check the proxy or gateway');
+      expect(issue.body).toContain('when the outage is over, Halley tells the people itself and closes this issue.');
+      // No rehearsal's issue is "similar"
+      const similar = /### Similar past issues\n([\s\S]*?)\n###/.exec(issue.body)![1]!;
+      for (const [, n] of similar.matchAll(/#(\d+)/g)) expect(gh.issues.get(Number(n))!.title.startsWith('[practice]')).toBe(false);
+
+      // It settles: one message to Ruth in the outage's own words, and the issue closes by itself, once
+      await sync();
+      await until(() => issue.state === 'closed', 'the real outage issue to close by itself');
+      expect(issue.state_reason).toBe('not_planned');
+      expect(issue.comments.filter((x) => x.body.includes('Halley answers again. The outage is over'))).toHaveLength(1);
+      const thread = (((await helpCase(code))!.thread as Array<{ body: string }>) ?? []).map((m) => m.body);
+      const told = thread.filter((m) => /^Halley was down .*Halley is working again\. Thank you for telling us\.$/.test(m));
+      expect(told).toHaveLength(1);
+      expect(thread.some((m) => m.includes('Halley is answering again'))).toBe(false);
+    } finally {
+      await ruth.ctx.close();
+    }
+  });
 });
