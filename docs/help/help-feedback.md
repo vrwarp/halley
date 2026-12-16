@@ -336,7 +336,9 @@ can't be recorded, so it shows as a grey box.
   the issue, which Halley shows as *failed before ✓ · passes after ✓*. A run that never saw it fail
   says *Couldn't reproduce*; a failure from in front of Halley that answers now is *Not proof* (exit
   6, reported with `in-front`); a `--commit` that isn't what ran exits 7; a pass on the reported build
-  itself (the bundle names it) is *Not proof: this is the reported build* (exit 8).
+  itself (the bundle names it) is *Not proof: this is the reported build* (exit 8); with `--report`,
+  a fail on the reported build after an earlier pass there on the issue is *Not proof: … (flaky)*
+  (exit 9), with no ticks.
 - The issue's evidence table folds Halley Help's own lines into one *+N Help lines* count; every line
   is still in the bundle. An issue remembers the build it opened on, so a pass on that build is not
   proof.
