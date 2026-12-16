@@ -217,8 +217,9 @@ Tap (or press and hold) a greyed-out button and Help opens with a one-line answe
 help pages, before any question. For example, **Publish to Live Site** with nothing to publish:
 *There are no changes to publish yet. Make a change and it will light up.* Tap **Thanks, that's it**
 to close, **Show me where** to close Help and see a green outline round the thing to use (for
-**New edit**, the box for the title), or **It still seems wrong** to go on. Nothing is sent: a
-greyed-out button isn't a problem to report. This works for **Publish to Live Site**, **New edit**,
+**New edit**, the box for the title), or **It still seems wrong** to go on. Nothing is sent and
+nothing is kept: a greyed-out button isn't a problem to report, so it doesn't appear in **My help**
+or on the Help board unless you tap **It still seems wrong**. This works for **Publish to Live Site**, **New edit**,
 **Get latest**, **Undo**, **Add**, **Create page**, **Retry writing content** and **Start editing**.
 
 ## "This isn't working" and "That didn't work"

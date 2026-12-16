@@ -155,8 +155,15 @@ describe.concurrent('Halley Help (E2E)', () => {
       expect(await page.getByText('From the help page “The dashboard, drafts and your account”.').isVisible()).toBe(true);
       // Nothing was asked before the answer, and nothing filed for a greyed-out button
       expect(await page.getByTestId('help-card').getAttribute('data-card')).toBe('disabled');
+      const filed: string[] = [];
+      page.on('request', (r) => {
+        if (r.method() === 'POST' && r.url().endsWith('/api/help/cases')) filed.push(r.url());
+      });
       await page.getByTestId('help-answer-thanks').click();
       expect(await page.getByTestId('help-sheet').count()).toBe(0);
+      // Decision 74: a question Help answered keeps nothing: no case in My help, nothing on the board
+      await page.waitForTimeout(500);
+      expect(filed).toEqual([]);
     } finally {
       await context.close();
     }

@@ -207,7 +207,9 @@ export function startEngine(src: CardSource, ctx: HelpCtx): EngineResult {
     expanded: false,
     typing: false,
     reflect: null,
-    quiet: false,
+    // Decision 74: a greyed-out button's answer keeps nothing (no case, nothing on the board) unless
+    // the person says it still seems wrong
+    quiet: startId === 'disabled',
   };
   const effects: EngineEffect[] = [];
   if (ctx.goal) state.goal = { words: ctx.goal.words, confirmed: ctx.goal.confidence === 'confirmed' };

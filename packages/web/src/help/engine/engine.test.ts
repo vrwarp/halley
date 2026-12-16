@@ -149,6 +149,14 @@ describe('the card engine', () => {
     expect(startEngine(scriptedBrain, { ...CONTEXTS.unknownError!, phone: false }).state.cardId).not.toBe('short');
   });
 
+  it('decision 74: a greyed-out button that Help answered keeps nothing; "It still seems wrong" files it', () => {
+    const c = CONTEXTS.disabled!;
+    const r = startEngine(scriptedBrain, c);
+    expect(r.state.cardId).toBe('disabled');
+    for (const id of ['thanks', 'show_where']) expect(step(scriptedBrain, c, r.state, { type: 'answer', answerId: id, at: 1 }).effects.filter((e) => e.type === 'file')).toEqual([]);
+    expect(step(scriptedBrain, c, r.state, { type: 'answer', answerId: 'still', at: 1 }).effects.some((e) => e.type === 'file')).toBe(true);
+  });
+
   it('when stuck, files after the first answer, not before', () => {
     const c = CONTEXTS.button!;
     const r = startEngine(scriptedBrain, c);
