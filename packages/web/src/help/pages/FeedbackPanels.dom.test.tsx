@@ -117,8 +117,8 @@ describe('for the person', () => {
     const opened: string[] = [];
     render(<PersonPanel detail={detail} onOpenSession={(id) => opened.push(id)} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-tracker-line')).textContent).toBe("You've been told.");
-    // Decision 72: the neutral ending, under "What changed"
-    expect(screen.getByTestId('help-fixed-message').textContent).toContain('What changed');
+    // Changed by design (decision 91, fix round 7): no "What changed" heading when Sam wrote no sentence
+    expect(screen.getByTestId('help-fixed-message').textContent).not.toContain('What changed');
     expect(screen.getByTestId('help-thanks').textContent).toBe('Your report helped 6 people.');
     fireEvent.click(screen.getByTestId('help-try-again'));
     expect(opened).toEqual(['s1']);
@@ -135,6 +135,7 @@ describe('for the person', () => {
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: fixed.text, outcome: null, outcomeLabel: null, fixed: { ...fixed, changed: 'The New edit button now works when a draft title is long.' }, easierWay: null, people: 6 });
     render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-what-changed')).textContent).toBe('The New edit button now works when a draft title is long.');
+    expect(screen.getByTestId('help-fixed-message').textContent).toContain('What changed');
     // Changed by design (decision 59): no "Still happening?"
     expect(screen.queryByTestId('help-still')).toBeNull();
     expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('You were trying to post the Easter notice.');

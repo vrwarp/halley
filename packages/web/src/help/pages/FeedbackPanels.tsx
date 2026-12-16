@@ -34,11 +34,11 @@ import { useHelp } from '../HelpProvider.js';
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A', accentSoft: '#E3EEE7', note: '#FCEFD6', noteInk: '#7A4B00' };
 
-function Section({ title, children, testId, tone }: { title: string; children: ReactNode; testId?: string; tone?: 'note' }) {
+function Section({ title, children, testId, tone }: { title: string | null; children: ReactNode; testId?: string; tone?: 'note' }) {
   return (
     <section data-testid={testId} className="rounded-2xl border p-5 text-sm" style={{ borderColor: C.border, background: tone === 'note' ? C.note : '#FFFFFF' }}>
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <div className="mt-2">{children}</div>
+      {title && <h2 className="text-sm font-semibold">{title}</h2>}
+      <div className={title ? 'mt-2' : undefined}>{children}</div>
     </section>
   );
 }
@@ -103,7 +103,8 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
         </p>
       )}
       {tracker.fixed && (
-        <Section title="What changed" testId="help-fixed-message" tone="note">
+        // Decision 91: no "What changed" heading when Sam wrote no sentence (fix round 7)
+        <Section title={tracker.fixed.changed ? 'What changed' : null} testId="help-fixed-message" tone="note">
           {/* Decision 72: said once; the tracker line above already says the one ending (fix round 5) */}
           {tracker.fixed.text !== tracker.line && (
             <p className="text-base" style={{ color: C.ink }}>
@@ -431,7 +432,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                     {/* Decision 91: optional; nothing is shown to the person when it is empty */}
                     <label className="text-xs" style={{ color: C.soft }}>
                       What changed, in one plain sentence (optional)
-                      <input data-testid="help-what-changed-input" className="mt-1 block w-full rounded-lg border px-2 py-1 text-sm" style={{ borderColor: C.border, color: C.ink }} maxLength={HELP_CHANGED_MAX} value={changed} placeholder="The New edit button now works when a draft title is long." onChange={(e) => setChanged(e.target.value)} />
+                      <input data-testid="help-what-changed-input" className="mt-1 block w-full rounded-lg border px-2 py-1 text-sm" style={{ borderColor: C.border, color: C.ink }} maxLength={HELP_CHANGED_MAX} value={changed} placeholder="For example: “The New edit button works again.”" onChange={(e) => setChanged(e.target.value)} />
                     </label>
                     <div className="flex flex-wrap gap-2">
                       <Button testId="help-approve-fixed" disabled={!approvable} onClick={() => void helpApi.approveFixed(dev.issue!.id, { changed }).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>

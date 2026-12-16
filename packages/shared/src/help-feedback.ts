@@ -617,11 +617,10 @@ export const HelpSendResponseSchema = z.object({ result: z.string(), receipt: He
 export const HelpAttachmentResponseSchema = z.object({ attachment: HelpAttachmentSchema });
 export const HelpPeopleSchema = z.object({ people: z.array(z.object({ email: z.string(), name: z.string() })) });
 export const HelpFixedApproveResponseSchema = z.object({ fixedMessage: HelpFixedMessageSchema });
-/** `POST /issues/:id/fixed-message/approve`: `anyway` is the one-tap "Can't be replayed, send anyway". */
-export const HelpFixedApproveRequestSchema = z.object({ anyway: z.boolean().optional(), changed: z.string().max(400).optional() });
-
 /** Decision 91: "what changed" is one short plain sentence on one line, or nothing. */
 export const HELP_CHANGED_MAX = 160;
+/** `POST /issues/:id/fixed-message/approve`: `anyway` is the one-tap "Can't be replayed, send anyway". */
+export const HelpFixedApproveRequestSchema = z.object({ anyway: z.boolean().optional(), changed: z.string().max(HELP_CHANGED_MAX).optional() });
 export function helpChangedLine(text: string | null | undefined): string | null {
   const line = (text ?? '').replace(/\s+/g, ' ').trim().slice(0, HELP_CHANGED_MAX).trim();
   return line || null;
