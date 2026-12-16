@@ -132,7 +132,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await ruth.page.reload();
       const ruthCode = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
       expect(await ruth.page.getByTestId('help-lite-practice').textContent()).toContain('This is a rehearsal.');
-      expect(await ruth.page.getByTestId('help-lite-reassure').textContent()).toBe("You didn't break anything.");
+      // Changed by design (fix round 1): the reassurance also says what is safe
+      expect(await ruth.page.getByTestId('help-lite-reassure').textContent()).toBe("You didn't break anything. Anything Halley had already saved is safe.");
       expect(await ruth.page.locator('[data-testid="help-lite-checks"] [data-link]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-link')}:${e.getAttribute('data-state')}`))).toEqual(['phone:ok', 'address:ok', 'halley:down']);
       await leaveIt(ruth.page);
       expect(await ruth.page.getByTestId('help-lite-status').textContent()).toContain('Saved on this phone. Joy and the developer will know as soon as this is sent.');
@@ -159,13 +160,21 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       const outageIssues = [...gh.issues.values()].filter((i) => i.body.includes('### Outage'));
       expect(outageIssues).toHaveLength(1);
       expect(outageIssues[0]!.body).toContain('**Server snapshot taken after recovery**');
+      // A rehearsal is marked as one everywhere (fix round 1): the title, the label, the first line
+      expect(outageIssues[0]!.title.startsWith('[practice]')).toBe(true);
+      expect(outageIssues[0]!.labels).toContain('help:practice');
+      expect(outageIssues[0]!.body).toContain('> **Practice:** This was a practice run of');
+      expect(outageIssues[0]!.state).toBe('open');
       const ruthCase = await helpCase(ruthCode);
       const tomCase = await helpCase(tomCode);
-      expect(ruthCase).toMatchObject({ source: 'help_page', situation: 'server_unreachable' });
+      expect(ruthCase).toMatchObject({ source: 'help_page', situation: 'server_unreachable', practice: true });
+      expect(tomCase).toMatchObject({ practice: true });
       expect((ruthCase!.outage as { id: string }).id).toBe((tomCase!.outage as { id: string }).id);
-      const outages = ((await (await admin.request.get(`${stack.baseUrl}/api/help/outages`)).json()) as { outages: Array<{ cases: number; people: number; message: string; toldAt: string | null }> }).outages;
-      expect(outages[0]).toMatchObject({ cases: 2, people: 2 });
-      expect(outages[0]!.message).toMatch(/^Halley was down from \d{1,2}:\d{2} to \d{1,2}:\d{2}\. It's fixed\. Your report helped\.$/);
+      const outages = ((await (await admin.request.get(`${stack.baseUrl}/api/help/outages`)).json()) as { outages: Array<{ cases: number; people: number; message: string; toldAt: string | null; practice: boolean }> }).outages;
+      expect(outages[0]).toMatchObject({ cases: 2, people: 2, practice: true });
+      // Never "It's fixed" for a rehearsal: nothing was fixed
+      expect(outages[0]!.message).toBe('This was a practice run. Nothing was really down. Thank you, your report reached the developer.');
+      expect(outages[0]!.message).not.toContain("It's fixed");
       expect(outages[0]!.toldAt).not.toBeNull();
       for (const c of [ruthCase!, tomCase!]) {
         const thread = (((await helpCase(c.code as string))!.thread as Array<{ body: string }>) ?? []).map((m) => m.body);
@@ -174,6 +183,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // Joy's board has the same words, drafted for her
       await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
       expect(await admin.getByTestId('help-outage-message').first().textContent()).toBe(outages[0]!.message);
+      expect(await admin.getByTestId('help-outage-practice').first().isVisible()).toBe(true);
     } finally {
       await practice(null);
       await ruth.ctx.close();

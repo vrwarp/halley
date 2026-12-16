@@ -166,9 +166,17 @@ describe('the card engine', () => {
       expect(r.state.sent).toBe(true);
       expect(r.state.usefulAtTap).toBe(1);
       expect(r.effects).toEqual([{ type: 'file', sentByPerson: true }]);
-      expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe('Sent. The developer has it.');
+      // Changed by design (fix round 1): a stuck moment from the Help button stays in Halley, so the
+      // card no longer says the developer has it
+      expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe('Noted. This stays in Halley: it helps us see where things are hard to find.');
       expect(currentCard(scriptedBrain, c, r.state).more?.(c)).toBe("You'll see it move in My help. You don't need to do anything else.");
     }
+    // A real failure Help has no name for (a 5xx on a route no rule knows) is broken, and goes to the developer
+    const unknown5xx = { ...CONTEXTS.button!, matched: { situation: 'general' as const, known: false, fix: null } };
+    const u = startEngine(scriptedBrain, unknown5xx).state;
+    expect(u.moment).toBe('broken');
+    const us = step(scriptedBrain, unknown5xx, u, { type: 'send_now', at: 1 }).state;
+    expect(currentCard(scriptedBrain, unknown5xx, us).line(unknown5xx)).toBe('Sent. The developer has it.');
     // Already filed: sending marks it sent by the person
     const c = CONTEXTS.crash!;
     const st = startEngine(scriptedBrain, c).state;

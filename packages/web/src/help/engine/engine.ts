@@ -178,6 +178,16 @@ export function currentCard(src: CardSource, ctx: HelpCtx, state: EngineState): 
   return mustCard(src, state.cardId, cardCtx(ctx, state));
 }
 
+/**
+ * The moment a situation is, for this case: a real failure Help has no name for ("general" matched
+ * from a frozen request, a 5xx on a route no rule knows) is broken, not "stuck" (fix round 1: it
+ * was kept in Halley as a hard-to-find note while the card said the developer had it).
+ */
+export function momentFor(situation: HelpSituationId, ctx: Pick<HelpCtx, 'matched'>): HelpMoment {
+  if (situation === 'general' && ctx.matched?.situation === 'general') return 'broken';
+  return HELP_SITUATIONS[situation].moment;
+}
+
 export function startEngine(src: CardSource, ctx: HelpCtx): EngineResult {
   const situation = ctx.matched?.situation ?? ctx.situation;
   const startId = src.start({ ...ctx, situation });
@@ -186,7 +196,7 @@ export function startEngine(src: CardSource, ctx: HelpCtx): EngineResult {
     cardId: startId,
     history: [],
     situation,
-    moment: HELP_SITUATIONS[situation].moment,
+    moment: momentFor(situation, ctx),
     goal: ctx.action ? { action: ctx.action, confirmed: false } : null,
     answers: [],
     taps: 0,

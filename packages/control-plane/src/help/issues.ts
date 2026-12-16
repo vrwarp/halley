@@ -714,7 +714,10 @@ export class HelpIssues {
     await this.drainOutbox(true);
   }
 
-  /** The agent's technical summary, written from exportable evidence only and checked by the gate. */
+  /**
+   * The agent's technical summary, written from exportable evidence only. The caller gates it
+   * (composeIssue names a held summary; the write-up after recovery is held whole).
+   */
   async writeSummary(f: CaseFile, gate: ExportGate): Promise<string | null> {
     const ref = this.help.helpModel();
     if (!ref || !this.help.canSpendHelpAllowance(0.01)) return null;
@@ -745,12 +748,14 @@ export class HelpIssues {
     const turn = await convo.turn(this.ctx.clock.timeoutSignal(15_000));
     this.help.recordHelpSpend(turn.costUsd);
     try {
-      return gate.summary(turn.text);
+      gate.summary(turn.text);
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
+      // Fix round 1: the text still goes to composeIssue, whose gate leaves the field out and names it
+      // ("Held back by the export gate: technical summary (why)") instead of it vanishing unsaid
       logger.warn('help: the export gate held back the technical summary', { code: 'HELP_GATE_HELD_SUMMARY', caseCode: f.row.code, why: err.why });
-      return null;
     }
+    return turn.text;
   }
 
   versions(f: CaseFile): Record<string, string | null> {
@@ -993,7 +998,7 @@ export class HelpIssues {
     const labels = [...new Set([...parseJson<string[]>(issue.labels_json, []), 'brief:written-after-recovery'])];
     this.updateIssue(issue.id, { summary_written: 1, labels_json: JSON.stringify(labels) });
     try {
-      const body = gate.seal({ body: `${MARK} write-up -->\n**Written after recovery** (Help ran without its AI when this was filed):\n\n${summary}` }).body;
+      const body = gate.seal({ body: `${MARK} write-up -->\n**Written after recovery** (Help ran without its AI when this was filed):\n\n${gate.summary(summary)}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
       this.enqueue(issue.id, null, 'update_issue', { labels });
     } catch (err) {

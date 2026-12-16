@@ -60,7 +60,7 @@ import { helpModelLabel, resolveHelpModel } from './model.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { resolveLogDir } from '../config.js';
 import { isContributorUser } from '../db.js';
-import { ignore, logFilesStatus, logger, recentLogLines, setLogRetention } from '../log.js';
+import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines, setLogRetention } from '../log.js';
 import { listLogFiles } from '@halley/shared/log-files';
 import { DEFAULT_HELP_RETENTION, HELP_EMAIL_QUESTIONS, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
 import { HelpIssues, workaroundWords } from './issues.js';
@@ -479,6 +479,9 @@ export class HelpService {
     // A case that waited on a device (or came in by email) is about when it happened, not when it arrived
     const happened = parseJson<{ happenedAt?: string } | null>(row.queued_json, null)?.happenedAt;
     const at = happened && Number.isFinite(Date.parse(happened)) ? Date.parse(happened) : Date.parse(row.created_at);
+    // This process's own lines are buffered for up to a quarter second: write them first, so the
+    // failing request's line is found by its id, not missed and replaced by a time window (fix round 1)
+    flushLogsSync();
     const writer = logFilesStatus();
     const found = await collectEvidence(
       resolveLogDir(this.ctx.config),

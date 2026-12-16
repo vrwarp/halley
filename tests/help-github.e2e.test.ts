@@ -37,10 +37,19 @@ async function until(check: () => boolean | Promise<boolean>, what: string, ms =
 describe('Halley Help and GitHub (E2E)', () => {
   let browser: Browser;
   let stack: HalleyStack;
+  /** When set, the technical summary the model writes carries a person's address (the gate must hold it). */
+  let leakySummary: string | null = null;
 
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
-    stack = await startStack('help-github', { env: { HALLEY_BUILD_SHA: RUNNING } });
+    stack = await startStack('help-github', {
+      env: { HALLEY_BUILD_SHA: RUNNING },
+      anthropic: (req) => {
+        if (!leakySummary || req.purpose !== 'help' || !req.lastUserPrompt.includes('"serverCodes"')) return false;
+        req.reply([{ type: 'text', text: leakySummary }]);
+        return true;
+      },
+    });
   });
 
   afterAll(async () => {
@@ -62,7 +71,11 @@ describe('Halley Help and GitHub (E2E)', () => {
       const issue = [...gh.issues.values()][0]!;
       // Halley's own sign-in call answered 502: "Halley wasn't answering" (most things broken)
       expect(issue.title).toBe('[help][most-broken][server] Halley unreachable');
-      expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:most-broken', 'area:server', 'severity:critical', 'help:server-down']));
+      // Changed by design (fix round 1, theme H): the 502 came from in front of Halley (the server has
+      // no line for it and answered everything else), so the issue no longer claims the server was
+      // down: severity comes from the evidence, not from the situation's name
+      expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:most-broken', 'area:server', 'severity:high']));
+      expect(issue.labels).not.toContain('help:server-down');
       expect(issue.body).toContain(`case \`${ruthCode}\``);
       expect(issue.body).toMatch(/\*\*Reporter:\*\* Person #\d+ \(/);
       expect(issue.body).toContain('pnpm repro --case');
@@ -112,7 +125,7 @@ describe('Halley Help and GitHub (E2E)', () => {
       await admin.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
       // The triage line sits at the top; the full brief is folded under "For the developer" (fix round 1)
       await admin.getByTestId('help-dev-bar').waitFor();
-      await admin.getByTestId('help-dev-fold').locator('summary').click();
+      await admin.getByTestId('help-dev-fold').locator(':scope > summary').click();
       await admin.getByTestId('help-brief-triage').waitFor();
       expect(await admin.getByTestId('help-dev-issue-number').textContent()).toBe(`#${issue.number}`);
       await admin.getByTestId('help-approve-fixed').click();
@@ -132,6 +145,64 @@ describe('Halley Help and GitHub (E2E)', () => {
       await ruthCtx.close();
       await tomCtx.close();
       await adminCtx.close();
+    }
+  });
+
+  it('a field the gate holds back is left out and the issue still opens; the trace matches the failing request by its exact id (fix round 1)', async ({ expect }) => {
+    const gh = stack.fakeGitHub.help;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+    try {
+      const page = await ctx.newPage();
+      await signIn(page, stack.baseUrl, 'ruthgate@thecrossing.website');
+      leakySummary = 'ruthgate@thecrossing.website pressed reload and the drafts list failed';
+      const before = new Set(gh.issues.keys());
+      // The drafts list really reaches Halley, which logs it under the request id the phone sent
+      // (a 404 on a route that isn't there); the phone is then answered 500 with Halley's own headers
+      await page.route('**/api/sessions', async (route) => {
+        const response = await route.fetch({ url: `${stack.baseUrl}/api/sessions-gone`, headers: await route.request().allHeaders() });
+        await route.fulfill({ response, status: 500, body: '{"error":"Something went wrong"}' });
+      });
+      await page.reload();
+      await page.locator('[data-help-id="load-error-bar.get-help"]').click();
+      await page.unroute('**/api/sessions');
+      await page.getByTestId('help-sheet-code').waitFor();
+      const code = (await page.getByTestId('help-sheet-code').textContent())!;
+      const send = page.getByTestId('help-send-now');
+      const sentRes = page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.request().method() === 'POST');
+      if (await send.isVisible().catch(() => false)) await send.click();
+      else expect((await page.request.post(`/api/help/cases/${code}/send`, { data: {} })).status()).toBeLessThan(300);
+      await sentRes.catch(() => undefined);
+      await until(() => [...gh.issues.values()].some((i) => !before.has(i.number) && i.body.includes(code)), 'the issue for the gate case');
+      const issue = [...gh.issues.values()].find((i) => !before.has(i.number) && i.body.includes(code))!;
+
+      // The gate left one field out, said which and why, and opened the issue anyway
+      expect(issue.body).toContain('> **Held back by the export gate:** technical summary (an email address');
+      expect(issue.body).toContain('Those parts stay in Halley; the rest is below.');
+      expect(issue.body.toLowerCase()).not.toContain('ruthgate');
+      expect(issue.body.toLowerCase()).not.toContain('thecrossing');
+      expect(issue.body).toContain('### Stitched trace');
+
+      // Exact request-id match: the phone's failing request and the server's line for it carry one id
+      const bundle = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(issue.body)![1]!) as { evidence: { requests: Array<{ requestId: string; route: string; status?: number; outcome: string }>; serverLines: Array<{ requestId?: string; status?: number }> } };
+      const failed = [...bundle.evidence.requests].reverse().find((r) => r.outcome !== 'ok' && r.route.startsWith('/api/sessions'))!;
+      expect(failed).toBeTruthy();
+      expect(failed.status).toBe(500);
+      const matched = bundle.evidence.serverLines.filter((l) => l.requestId === failed.requestId);
+      expect(matched.length, `server lines: ${JSON.stringify(bundle.evidence.serverLines.map((l) => l.requestId))}`).toBeGreaterThan(0);
+      // Never a substring match: an id that only starts with the failing one is not "its" line
+      const marked = issue.body.split('\n').filter((l) => l.includes('**→**'));
+      expect(marked.length).toBeGreaterThan(0);
+      for (const l of marked) expect([...l.matchAll(/`(b-[a-z0-9]+-\d+)`/g)].map((m) => m[1])).toEqual([failed.requestId]);
+      // The server's own line for it is in the evidence table, marked, with the status Halley logged
+      expect(marked.some((l) => l.startsWith('|') && l.includes('`HTTP_REQUEST`') && l.includes('404'))).toBe(true);
+      expect(issue.body).not.toContain('the server has no line for this request');
+
+      // The person's receipt says what was held back, by field and reason, never the words
+      const receipt = (await (await page.request.get(`/api/help/cases/${code}/receipt`)).json()) as { outward: { held?: Array<{ field: string; reason: string }> } };
+      expect(receipt.outward.held?.map((h) => h.field)).toContain('technical summary');
+    } finally {
+      leakySummary = null;
+      await ctx.close();
     }
   });
 });
