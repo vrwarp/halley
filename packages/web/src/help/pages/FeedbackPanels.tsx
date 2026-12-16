@@ -394,10 +394,11 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
               )}{' '}
               · {dev.issue.title} · {dev.issue.people} {dev.issue.people === 1 ? 'person' : 'people'}, {dev.issue.times} {dev.issue.times === 1 ? 'time' : 'times'} · fingerprint <code>{dev.issue.fingerprint}</code> (v{dev.issue.fingerprintV})
             </p>
-            {/* Decision 43: in front of Halley there is no code fix to replay: one plain message instead */}
-            {inFrontOfHalley(dev.issue) && dev.issue.state !== 'closed' && !fixed?.approvedAt && (
+            {/* Decision 43: in front of Halley there is no code fix to replay: one plain message instead
+                (an outage ends by itself, decision 88: one ending, so no button for it) */}
+            {inFrontOfHalley(dev.issue) && !detail.outage && dev.issue.state !== 'closed' && !fixed?.approvedAt && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-answering-again">
-                <p>The failure was in front of Halley (or Halley was down): there is no code fix to replay.</p>
+                <p>The failure was in front of Halley: there is no code fix to replay.</p>
                 <Button testId="help-answering-again" onClick={() => void helpApi.answeringAgain(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
                   Tell them: “{HELP_ANSWERING_AGAIN_MESSAGE}”
                 </Button>

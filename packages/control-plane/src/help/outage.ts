@@ -23,7 +23,7 @@ import { readRestartRecord, restartsBetween } from '@halley/shared/log-files';
 import { resolveLogDir } from '../config.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
-import { collectEvidence, isPracticeLine } from './evidence.js';
+import { collectEvidence, isPracticeLine, withoutRealStops } from './evidence.js';
 import type { HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 
@@ -218,7 +218,8 @@ export class HelpOutages {
     const restarts: Record<string, number> = {};
     for (const component of ['control-plane', 'supervisor'] as const) {
       try {
-        restarts[component] = restartsBetween(readRestartRecord(dir, component), from, to);
+        const rec = readRestartRecord(dir, component);
+        restarts[component] = restartsBetween(rec && !o.practice_json ? withoutRealStops(rec) : rec, from, to);
       } catch (err) {
         ignore(err, 'help: restart counts for the outage', { component });
         restarts[component] = 0;

@@ -752,10 +752,10 @@ export class HelpIssues {
     };
   }
 
-  /** Similar past issues: ones in the same area. */
+  /** Similar past issues: ones in the same area (a real issue never lists a rehearsal's, fix round 7). */
   private similar(issue: HelpIssueRecord): Array<{ number: number; state: string; fixCommit: string | null }> {
     const rows = this.db
-      .prepared('SELECT * FROM help_issues WHERE id != ? AND number IS NOT NULL AND area = ? ORDER BY updated_at DESC LIMIT 5')
+      .prepared(`SELECT * FROM help_issues WHERE id != ? AND number IS NOT NULL AND area = ? ${issue.practice ? '' : 'AND COALESCE(practice, 0) = 0'} ORDER BY updated_at DESC LIMIT 5`)
       .all(issue.id, issue.area) as unknown as HelpIssueRecord[];
     return rows.map((r) => ({ number: r.number!, state: r.state, fixCommit: r.fix_commit }));
   }
@@ -1064,7 +1064,8 @@ export class HelpIssues {
    */
   outageOver(issueId: string, message: string): void {
     const issue = this.getIssue(issueId);
-    if (!issue || issue.practice) return;
+    // One ending: an issue already closed (by an admin's "answering again") gets no second comment
+    if (!issue || issue.practice || issue.state === 'closed') return;
     this.toldAndClosed(issue, `The outage is over (no code fix to replay), so the people were told "${message}" by Halley itself.`);
   }
 

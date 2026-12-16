@@ -31,6 +31,7 @@ import {
   type RestartRecord,
   type RollingLogStatus,
 } from '@halley/shared/log-files';
+import { practiceAt } from './practice.js';
 
 export interface EvidenceQuery {
   /** The case's request ids (browser `b-…` ids and any server ids). Matched first. */
@@ -48,10 +49,19 @@ export interface EvidenceQuery {
    * rehearsed fault) are added even when the ids matched, so the outage case carries the outage.
    */
   lifecycle?: { fromMs: number; toMs: number };
+  /** Restarts are counted here when given (an outage's own window, so the cause and the outage agree). */
+  restartWindow?: { fromMs: number; toMs: number };
+  /** A real case (fix round 7): a restart a practice real stop caused is not counted. */
+  real?: boolean;
 }
 
 /** Lines that say Halley stopped, waited, came back or was failing on purpose (an outage's own story). */
 export const LIFECYCLE_CODES = /^(CP_START|PRACTICE_[A-Z0-9_]+|HELP_REAL_STOP_[A-Z_]+|HELP_PRACTICE_(ON|OFF))$/;
+
+/** A restart record without the starts a practice real stop caused (a real case never blames a rehearsal). */
+export function withoutRealStops(rec: RestartRecord): RestartRecord {
+  return { ...rec, starts: rec.starts.filter((s) => practiceAt(Date.parse(s))?.state !== 'real_stop') };
+}
 
 /** A line a rehearsal wrote (decision 30): never a real case's evidence or cause. */
 export function isPracticeLine(code: string | undefined): boolean {
@@ -286,11 +296,12 @@ export async function collectEvidence(
     return t >= span.fromMs - 60_000 && t <= span.toMs + 60_000;
   });
 
-  const restartFrom = span ? span.fromMs - 10 * 60_000 : now - 3600_000;
-  const restartTo = span ? span.toMs + 10 * 60_000 : now;
+  const restartFrom = query.restartWindow?.fromMs ?? (span ? span.fromMs - 10 * 60_000 : now - 3600_000);
+  const restartTo = query.restartWindow?.toMs ?? (span ? span.toMs + 10 * 60_000 : now);
   const restarts = Object.fromEntries(
     LOG_COMPONENTS.map((c) => {
-      const rec: RestartRecord | null = readRestartRecord(logDir, c);
+      const read: RestartRecord | null = readRestartRecord(logDir, c);
+      const rec = read && query.real ? withoutRealStops(read) : read;
       return [
         c,
         {

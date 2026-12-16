@@ -528,6 +528,10 @@ export class HelpService {
         window: { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: anchor + 60_000 },
         // An outage carries the outage: the server's own stop, restart and rehearsed-fault lines (fix round 3)
         ...(row.moment === 'most_broken' ? { lifecycle } : {}),
+        // Fix round 7: an outage counts restarts in its own window (as its snapshot does), and a real
+        // case never counts the restart a practice real stop caused
+        ...(outage ? { restartWindow: outageEvidenceWindow(outage) } : {}),
+        real: !row.practice_json,
       },
       { now: this.ctx.clock.now(), writerStatus: writer ? [writer] : [] },
     );

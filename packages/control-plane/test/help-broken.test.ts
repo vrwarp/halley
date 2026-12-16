@@ -15,7 +15,7 @@ import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { helpEmailSignal } from '../src/help/email-intake.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
-import { forgetPracticeHistory, practiceAt, practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
+import { forgetPracticeHistory, practiceAt, practiceFault, practiceNow, rememberPracticeWindow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
 import { lastRealStop, realStopAvailability, rememberRealStop, setRealStopAnnounceMs, setRealStopHandler, startRealStop, waitOutRealStop, type RealStopNote } from '../src/help/real-stop.js';
 import { logger, recentLogLines, startLogFiles, stopLogFiles } from '../src/log.js';
 import { registerRepairHook } from '../src/help/repairs.js';
@@ -331,6 +331,51 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(b)!.id).map((m) => m.body)).not.toContain("This won't change soon. Thank you for telling us.");
     expect(t.cp.help.store.getCaseByCode(b)!.outcome).toBeNull();
     expect(((await (await t.call(t.tom, 'GET', `/cases/${b}/tracker`)).json()) as { line: string }).line).toBe(message);
+  });
+
+  it('fix round 7: a real outage just after a real-stop rehearsal blames no restart, lists no rehearsal, says no "proxy", and ends once', async () => {
+    const t = await setup();
+    const now = Date.now();
+    // The rehearsal: a real stop from 5 to 3 minutes ago; Halley restarted inside it
+    rememberPracticeWindow('real_stop', now - 5 * 60_000, now - 3 * 60_000, 'Pastor Mark');
+    await fs.mkdir(path.join(t.tmp, 'logs', 'restarts'), { recursive: true });
+    await fs.writeFile(path.join(t.tmp, 'logs', 'restarts', 'control-plane.json'), JSON.stringify({ component: 'control-plane', count: 2, since: new Date(now - 86_400_000).toISOString(), starts: [new Date(now - 86_400_000).toISOString(), new Date(now - 3 * 60_000 - 5_000).toISOString()] }));
+    // The rehearsal's own issue, on GitHub already
+    t.cp.db
+      .prepared("INSERT INTO help_issues (id, fingerprint, fingerprint_v, number, state, moment, area, severity, title_base, practice, created_at, updated_at) VALUES ('rehearsal', 'x', 3, 1, 'closed', 'most_broken', 'server', 'critical', 'server_unreachable', 1, ?, ?)")
+      .run(new Date(now - 4 * 60_000).toISOString(), new Date(now - 4 * 60_000).toISOString());
+    // The real outage: Halley stopped answering 2 minutes ago (frozen, not restarted)
+    const a = newCode();
+    const outageAt = now - 2 * 60_000;
+    const failed = { v: HELP_EVENT_SCHEMA_VERSION, t: outageAt, seq: 1, kind: 'request', requestId: 'b-real-1', method: 'GET', route: '/', outcome: 'timeout', ms: 8000 };
+    const frozenCase = { v: HELP_EVENT_SCHEMA_VERSION, code: a, createdAt: outageAt + 4_000, expiresAt: outageAt + 86_400_000, deviceId: '7K', trigger: { kind: 'request_hanging', route: '/', method: 'GET', requestId: 'b-real-1' }, events: [failed] };
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(a, { at: outageAt + 4_000 }), evidence: { frozenCase } })).status).toBe(201);
+    const row = t.cp.help.store.getCaseByCode(a)!;
+    expect(row.outage_id).not.toBeNull();
+    expect(row.practice_json).toBeNull();
+    await t.cp.help.collectServerEvidence(a);
+    await t.cp.help.issues.sendCase(a, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    // One restart count, from the outage's own window: the cause and the Outage section agree
+    expect(issue.body).toMatch(/Restarts in the window: control-plane 0/);
+    expect(issue.body).not.toMatch(/restarted once in the window/);
+    expect(issue.body).toContain("Cause (possible): Halley's server stopped answering and nothing restarted in the window");
+    // Never a rehearsal's issue as a similar one
+    expect(issue.body).toMatch(/### Similar past issues\n_none found_/);
+    // Halley wasn't answering: not "in front of Halley", and no proxy to check
+    expect(issue.body).toContain("Reproduced: no replay check (an outage: Halley wasn't answering)");
+    expect(issue.body).not.toContain('in front of Halley (no server line');
+    expect(issue.body).not.toContain('Check the proxy or gateway');
+    expect(issue.body).toContain('when the outage is over, Halley tells the people itself and closes this issue.');
+    expect(issue.body).not.toContain('an admin tells the people');
+    // One ending: once closed (say an admin did it), the outage's close adds no second comment
+    expect(t.cp.help.outages.settle(true)).toBe(1);
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.state).toBe('closed');
+    t.cp.help.issues.outageOver(row.issue_id ?? t.cp.help.store.getCaseByCode(a)!.issue_id!, 'again');
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.comments.filter((x) => x.body.includes('Halley answers again.'))).toHaveLength(1);
   });
 
   it('a most-broken case filed straight away during an open outage joins it: one issue, with "From the phones" at the top (fix round 1)', async () => {

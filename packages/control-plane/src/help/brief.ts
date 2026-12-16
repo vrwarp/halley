@@ -225,12 +225,16 @@ export function reproducedWords(check: HelpReplayCheck | null | undefined, code:
  */
 export function noCheckWords(f: CaseFile): string | null {
   if (f.row.practice_json) return 'none (a rehearsal: nothing to prove)';
+  // Fix round 7: an outage is Halley not answering, not something in front of it (decision 88 ends it)
+  if (f.row.outage_id) return OUTAGE_NO_CHECK;
   const failed = failedRequest(f);
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
   if (inFront) return 'no replay check (in front of Halley)';
   if (f.row.moment === 'stuck') return 'no replay check (nothing broke)';
   return null;
 }
+
+export const OUTAGE_NO_CHECK = "no replay check (an outage: Halley wasn't answering)";
 
 /** Why a failed request has no server line: nothing answered, or something in front of Halley did. */
 export function noServerLineWhy(r: { status?: number }): string {
@@ -572,6 +576,17 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       codeArea: stopLine ? 'control-plane/src/help/real-stop.ts' : null,
       refs: idx >= 0 ? [`evidence.serverLines[${idx}]`] : ['evidence.restarts'],
       wouldProve: stopLine ? 'The stop line and the restart counter in the same window as the phones\' failed checks.' : 'A crash note or the last lines before the restart, in the same window as the phones\' failed checks.',
+    };
+  }
+  // Fix round 7: a real outage with no restart and no server error: Halley stopped answering
+  if (f.row.outage_id && !f.row.practice_json && serverErrorLines(f).length === 0) {
+    return {
+      text: "Halley's server stopped answering and nothing restarted in the window: it hung, or something in front of it didn't pass the requests on",
+      confidence: raise('possible'),
+      component: 'control-plane',
+      codeArea: null,
+      refs: ['evidence.requests'],
+      wouldProve: "The control-plane's last lines before the window, a crash note, or a proxy log for the failed requests.",
     };
   }
   const errLines = serverErrorLines(f);
@@ -1231,9 +1246,12 @@ export function composeIssue(
   // in Halley's code; the coding agent is told so instead of being sent to "fix" it
   const noCheck = noCheckWords(f);
   const inFront = noCheck === 'no replay check (in front of Halley)';
+  const outageCase = noCheck === OUTAGE_NO_CHECK;
   const stuck = f.row.moment === 'stuck';
   const nothingToFix = f.row.practice_json
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
+    : outageCase
+      ? "Nothing to replay: Halley wasn't answering for a while (an outage). Its requests got no answer: Halley hung or stopped, or something in front of it didn't pass them on. The Outage section above has Halley's side of the window (restarts, crash notes, the server snapshot)."
     : inFront
       ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
       : stuck
@@ -1389,6 +1407,8 @@ export function composeIssue(
     '---',
     f.row.practice_json
       ? 'A rehearsal: this issue closes itself when practice is switched off.'
+      : outageCase
+        ? 'No replay check and no message to approve: when the outage is over, Halley tells the people itself and closes this issue.'
       : inFront
         ? 'No replay check and no message to approve: an admin tells the people "Halley is answering again" in Halley.'
         : stuck
