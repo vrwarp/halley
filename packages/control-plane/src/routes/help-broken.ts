@@ -2,22 +2,15 @@
  * Halley Help on broken days (slice 5): the help page's settings (`/help-lite/config.json`, cached
  * on every device with the page), the one broken-day page at `/help` (decision 58: the app's own
  * build serves it, `help.html`; no server-rendered copy and no second form), outages for the board,
- * and the office card's "printed" mark (re-offered when the contacts change).
+ * and the office card's address (decision 69: no "printed" mark).
  */
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { HELP_API_BASE, HELP_LITE_CONFIG, HELP_PAGE_PATH, type HelpContact, type HelpLiteConfig } from '@halley/shared';
+import { HELP_API_BASE, HELP_LITE_CONFIG, HELP_PAGE_PATH, type HelpLiteConfig } from '@halley/shared';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 import { practiceNow } from '../help/practice.js';
 import { isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
 import { ignore } from '../log.js';
-
-/** The office card's contents, as a hash: when it changes, admins are offered a reprint. */
-export function officeCardHash(contacts: HelpContact[], publicUrl: string): string {
-  const shape = { contacts: contacts.map((c) => [c.name, c.how, c.email]), url: publicUrl };
-  return crypto.createHash('sha256').update(JSON.stringify(shape)).digest('hex').slice(0, 16);
-}
 
 export function registerBrokenDays(app: App, ctx: ControlPlaneContext, help: HelpService): void {
   const { auth } = ctx;
@@ -62,16 +55,7 @@ export function registerBrokenDays(app: App, ctx: ControlPlaneContext, help: Hel
     return c.json({ outages: help.outages.list(10).map((o) => help.outages.view(o)) });
   });
 
-  // ---- the office card: printed for these contacts? (re-offered when they change) ----
+  // ---- the office card: where its QR points (decision 69: no "printed" mark) ----
 
-  app.get(`${base}/office-card`, auth.requireAdmin, (c) => {
-    const current = officeCardHash(help.contacts(), ctx.config.publicUrl);
-    const printed = help.store.getSetting('office_card_hash');
-    return c.json({ current, printed, stale: printed !== current, helpPageUrl: `${ctx.config.publicUrl.replace(/\/$/, '')}${HELP_PAGE_PATH}` });
-  });
-  app.post(`${base}/office-card/printed`, auth.requireAdmin, (c) => {
-    const current = officeCardHash(help.contacts(), ctx.config.publicUrl);
-    help.store.setSetting('office_card_hash', current);
-    return c.json({ current, printed: current, stale: false, helpPageUrl: `${ctx.config.publicUrl.replace(/\/$/, '')}${HELP_PAGE_PATH}` });
-  });
+  app.get(`${base}/office-card`, auth.requireAdmin, (c) => c.json({ helpPageUrl: `${ctx.config.publicUrl.replace(/\/$/, '')}${HELP_PAGE_PATH}` }));
 }

@@ -604,14 +604,10 @@ describe('a never-seen device can still report', () => {
     expect(t.cp.help.store.getCaseByCode(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', moment: 'most_broken' });
   });
 
-  it('offers the office card again when the contacts change', async () => {
+  it('the office card says where its QR points; it keeps no "printed" mark (decision 69)', async () => {
     const t = await setup();
-    expect((await (await t.call(t.admin, 'GET', '/office-card')).json()).stale).toBe(true);
-    await t.call(t.admin, 'POST', '/office-card/printed');
-    expect((await (await t.call(t.admin, 'GET', '/office-card')).json()).stale).toBe(false);
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: '', email: 'joy@church.org' }] });
-    const after = await (await t.call(t.admin, 'GET', '/office-card')).json();
-    expect(after).toMatchObject({ stale: true, helpPageUrl: 'https://halley.church.org/help' });
+    expect(await (await t.call(t.admin, 'GET', '/office-card')).json()).toEqual({ helpPageUrl: 'https://halley.church.org/help' });
+    expect((await t.call(t.admin, 'POST', '/office-card/printed')).status).toBe(404);
   });
 });
 

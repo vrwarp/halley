@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runChecks, type CheckStep } from './checks.js';
-import { callSheetHtml, CALL_SHEET_FIELDS, officeCardHtml } from './office.js';
+import { officeCardHtml } from './office.js';
 import { deviceKind, emailBody, mailtoHref, reportText, type ReportFacts } from './report.js';
 
 const res = (status: number, mark: boolean) => new Response('{}', { status, headers: mark ? { 'X-Halley': '1' } : {} });
@@ -96,10 +96,5 @@ describe("Joy's printed kit", () => {
     expect(html).toContain('https://halley.church.org/help');
     expect(html).toContain('<svg');
     expect(officeCardHtml({ contacts: [], publicUrl: 'https://h.example' })).toContain('The person who looks after Halley at your church.');
-  });
-
-  it('the call sheet has the same fields as a case, three to a page', () => {
-    const html = callSheetHtml({ contacts: [joy], publicUrl: 'https://halley.church.org' });
-    for (const f of CALL_SHEET_FIELDS) expect(html.split(f).length - 1).toBe(3);
   });
 });

@@ -1,7 +1,7 @@
 ---
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
-summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the call sheet, the office card, practice.
+summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the office card, practice.
 reviewed: 13cd2e5
 sources:
   - packages/web/help.html
@@ -94,8 +94,8 @@ Then, biggest first:
 
 Your code is at the bottom until you leave your report; then it is in *Your code is …*. Read it out to whoever helps you.
 
-Admins and the people set up as contacts see **For the office:** with links to the
-**office log** and the **call sheet**.
+Admins and the people set up as contacts see **For the office:** with a link to the
+**office log**.
 
 ## When Halley doesn't open on your phone
 
@@ -175,7 +175,6 @@ The **Help board** has **For days when Halley is down**:
   and press **Save to the log**. Each one goes into Halley as a case for that person when Halley is
   back and you are signed in. Entries waiting to go show what you wrote, with **Change it** to fix a
   typo first. Entries waiting for you to sign in say so.
-- **Print a call sheet**: the same fields on paper, three to a page.
 - **Someone sent you a report?** explains what to do: forward the email to
   Halley's email address, or type the code into **Someone rang or emailed you?**; if Halley is down, write it in
   the office log.
@@ -193,8 +192,7 @@ no phone numbers or hours. Nobody is set up by default.
 */help* page, and Help's ticket stub with an example code (*Your code looks like HLP-XXXX-XXXX.
 Give it when you write.*), so people recognise the code on their phone. The */help* page is
 Halley's help page; on a phone that never opened Halley it needs Halley's server, so if it doesn't
-load either, the card says to email a person. **Print the office card** prints it in one tap. When the contacts change it says
-**The contacts changed since the card was printed. Print it again.**
+load either, the card says to email a person. **Print the office card** prints it in one tap; print it again when the contacts change.
 
 **Practice: break it on purpose** lets an admin rehearse Help on a broken day. Pick what breaks and
 for how long (5, 15 or 30 minutes), then **Start practice**. The choices: the preview stops,

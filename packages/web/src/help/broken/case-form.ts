@@ -9,7 +9,6 @@
  * changeable until it goes. Next to it: the printable call sheet, with the same fields on paper.
  */
 import { HELP_SITUATIONS, normalizeReferenceCode, type HelpLiteConfig, type HelpSituationId } from '@halley/shared';
-import { callSheetHtml, printHtml } from './office.js';
 import { getRecorder } from '../instance.js';
 import { addToTray, expectedSendLine, flushTray, onTrayChange, trayItems, trayStore } from '../tray.js';
 import { C, S, clear, h } from './dom.js';
@@ -189,7 +188,6 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
     }
     if (items.length > 0) list.append(h('p', { style: 'margin:6px 0 0;' }, expectedSendLine()));
     sheet.append(list);
-    sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'office-log-print', onclick: () => printHtml(callSheetHtml(cfg)) }, 'Print a call sheet'));
     sheet.append(h('a', { href: '/help', style: `${S.quiet};display:inline-block;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'Back to the help page'));
     clear(root);
     root.append(sheet);

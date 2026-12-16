@@ -19,7 +19,7 @@ beforeEach(() => {
       if (method === 'DELETE') practice = null;
       return json({ practice });
     }
-    if (url === '/api/help/office-card') return json({ current: 'b', printed: 'a', stale: true, helpPageUrl: 'https://halley.church.org/help' });
+    if (url === '/api/help/office-card') return json({ helpPageUrl: 'https://halley.church.org/help' });
     if (url === '/api/help/outages') return json({ outages: [{ id: 'o1', from: '2026-12-15T09:10:00Z', to: '2026-12-15T09:40:00Z', cases: 3, people: 2, issueId: null, message: "Halley was down from 9:10 to 9:40. It's fixed. Your report helped.", toldAt: '2026-12-15T09:52:00Z' }] });
     return json({}, 404);
   }) as typeof fetch;
@@ -40,17 +40,19 @@ describe('broken days for admins and Joy', () => {
     await waitFor(() => expect(screen.queryByTestId('help-practice-on')).toBeNull());
   });
 
-  it('the office card is offered again when the contacts changed', async () => {
+  it('the office card: email only, printed in one tap, no "printed" mark (decisions 51, 69)', async () => {
     render(<OfficeCard refreshKey={0} />);
-    expect((await screen.findByTestId('help-office-card-stale')).textContent).toBe('The contacts changed since the card was printed. Print it again.');
-    expect(screen.getByTestId('help-office-card').textContent).toContain('https://halley.church.org/help');
+    await waitFor(() => expect(screen.getByTestId('help-office-card').textContent).toContain('https://halley.church.org/help'));
+    expect(screen.getByTestId('help-office-card').textContent).not.toMatch(/who to call|numbers|Not printed yet/);
+    expect(screen.queryByTestId('help-office-card-stale')).toBeNull();
   });
 
-  it("Joy's kit: the office log, the call sheet, what to do with a digest, and the outage message drafted for her", async () => {
+  it("Joy's kit: the office log, what to do with a Copy report, and the outage message drafted for her", async () => {
     render(<BrokenDayKit />);
     // Changed by design (decision 58): the office log is the case form on the one page at /help
     expect(screen.getByTestId('help-office-log-link').getAttribute('href')).toBe('/help#office-log');
-    expect(screen.getByTestId('help-call-sheet-print')).toBeTruthy();
+    // Decision 69: no paper call sheet
+    expect(screen.queryByTestId('help-call-sheet-print')).toBeNull();
     expect(screen.getByTestId('help-digest-note').textContent).not.toContain('HLPD1');
     expect((await screen.findByTestId('help-outage-message')).textContent).toBe("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");
     expect(screen.getByTestId('help-outage').textContent).toContain('3 reports from 2 people');

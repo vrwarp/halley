@@ -280,6 +280,6 @@ export function practiceLine(p: HelpPractice, timeZone?: string): string {
 export const HelpPracticeResponseSchema = z.object({ practice: HelpPracticeSchema.nullable() });
 export const HelpOutageListSchema = z.object({ outages: z.array(HelpOutageSchema) });
 
-/** The office card: the contacts it was last printed for, and whether they changed since (offer a reprint). */
-export const HelpOfficeCardSchema = z.object({ current: z.string(), printed: z.string().nullable(), stale: z.boolean(), helpPageUrl: z.string() });
+/** The office card: where its QR code points (decision 69: no "printed" mark). */
+export const HelpOfficeCardSchema = z.object({ helpPageUrl: z.string() });
 export type HelpOfficeCard = z.infer<typeof HelpOfficeCardSchema>;

@@ -1,7 +1,7 @@
 /**
- * Joy's broken-day kit, printed: the **office card** (who to email, what to try, the QR to the help
- * page), generated from Halley and printed in one tap from admin; and the **printable call sheet**
- * with the same fields as a case. Both are plain HTML documents (no app needed to print them).
+ * The **office card** (who to email, what to try, the QR to the help page), generated from Halley and
+ * printed in one tap from admin, as a plain HTML document (no app needed to print it). Decision 69
+ * cut the paper call sheet.
  */
 import { HELP_PAGE_PATH, type HelpContact, type HelpLiteConfig } from '@halley/shared';
 import { renderSVG } from 'uqr';
@@ -82,30 +82,6 @@ export function officeCardHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl
     ${OFFICE_CARD_STUB}
   </div>
   <div class="qr">${qrSvg(url)}<div>${esc(url)}</div></div>
-</div>
-</body></html>`;
-}
-
-/** What a call sheet entry asks (the same fields as a case, on paper). */
-export const CALL_SHEET_FIELDS = [
-  'Who called',
-  'How they reached you',
-  'When it happened',
-  'What they were trying to do',
-  'What happened',
-  'Their code (HLP-…), if they had one',
-  'Their phone or computer',
-  'What you told them',
-] as const;
-
-/** The printable call sheet: three entries a page, the contacts and the help page on top. */
-export function callSheetHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl'>, origin?: string): string {
-  const entry = `<div class="entry">${CALL_SHEET_FIELDS.map((f) => `<div class="row"><b>${esc(f)}</b><span class="line"></span></div>`).join('')}</div>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Halley call sheet</title><style>${PRINT_STYLE}</style></head><body>
-<div class="sheet" data-testid="call-sheet">
-  <h1>Halley call sheet</h1>
-  <p class="soft">For days when Halley is down. Type these into the office log (or Halley) when it's back. Help page: ${esc(helpPageUrl(cfg, origin))}</p>
-  ${entry}${entry}${entry}
 </div>
 </body></html>`;
 }

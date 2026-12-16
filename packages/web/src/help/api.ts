@@ -220,7 +220,6 @@ export const helpApi = {
   realStopNow: (minutes: number): Promise<{ stopping: boolean; until: string }> => call(`${base}/practice/real-stop`, HelpRealStopResponseSchema, json('PUT', { minutes })),
   outages: async (): Promise<HelpOutage[]> => (await call(`${base}/outages`, HelpOutageListSchema)).outages,
   officeCard: (): Promise<HelpOfficeCard> => call(`${base}/office-card`, HelpOfficeCardSchema),
-  officeCardPrinted: (): Promise<HelpOfficeCard> => call(`${base}/office-card/printed`, HelpOfficeCardSchema, json('POST', {})),
   /** "Yes, this was mine": a case filed under this person while their sign-in had expired. */
   // Replay (slice 6)
   uploadReplay: (code: string, events: HelpEvent[]): Promise<HelpReplayUploadResponse> => call(`${base}/cases/${enc(code)}/replay`, HelpReplayUploadResponseSchema, json('POST', { events })),

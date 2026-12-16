@@ -258,6 +258,8 @@ export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [
 ];
 /** Settings of what was removed (in the `settings` table, under `help.`). */
 export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen', 'help.recorder_off'];
+/** Migration 26 (decision 69): the office card's "printed" mark. */
+export const HELP_CUT_SETTINGS_V26: ReadonlyArray<string> = ['help.office_card_hash'];
 
 export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['practice', 'INTEGER NOT NULL DEFAULT 0'],

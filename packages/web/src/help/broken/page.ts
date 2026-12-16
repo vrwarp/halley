@@ -4,14 +4,14 @@
  * what it found ("Your internet is fine. Halley's server isn't answering. That isn't your fault."),
  * then offers the case form with **Leave it with Halley** (saved on this phone and sent later),
  * **Email …**, **Copy report** and the contacts. The office's broken-day kit lives here too
- * (`#office-log`, the same case form; `#call-sheet`, `#office-card`), so it works on Joy's computer
+ * (`#office-log`, the same case form; `#office-card`), so it works on Joy's computer
  * with Halley away. Every request it makes to Halley carries the phone's request id.
  */
 import { HELP_PRACTICE_STATES, HELP_SITUATIONS, normalizeReferenceCode, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpPractice, type HelpPracticeState, type HelpVerdict } from '@halley/shared';
 import { deviceEvidence } from '../case-payload.js';
 import { runChecks, CHECK_LINK_WORDS, type CheckStep } from './checks.js';
 import { cachedConfig, refreshConfig, rememberedPractice, rememberPractice } from './config.js';
-import { callSheetHtml, officeCardHtml, printHtml } from './office.js';
+import { officeCardHtml, printHtml } from './office.js';
 import { deviceKind, type ReportFacts } from './report.js';
 import { getRecorder } from '../instance.js';
 import { tracedFetch } from '../traced-fetch.js';
@@ -173,11 +173,11 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   const hash = location.hash.replace(/^#/, '');
   let cfg: HelpLiteConfig = cachedConfig();
   if (hash === 'office-log') return officeLog(root, cfg);
-  if (hash === 'call-sheet' || hash === 'office-card') {
+  if (hash === 'office-card') {
     cfg = await refreshConfig(halleyFetch('help.config'));
-    const html = hash === 'call-sheet' ? callSheetHtml(cfg) : officeCardHtml(cfg);
+    const html = officeCardHtml(cfg);
     clear(root);
-    root.append(h('div', { style: 'padding:16px;text-align:center;' }, h('button', { type: 'button', style: `${S.big};max-width:20rem;margin:0 auto 12px;`, onclick: () => printHtml(html), 'data-testid': 'help-lite-print' }, hash === 'call-sheet' ? 'Print the call sheet' : 'Print the office card')));
+    root.append(h('div', { style: 'padding:16px;text-align:center;' }, h('button', { type: 'button', style: `${S.big};max-width:20rem;margin:0 auto 12px;`, onclick: () => printHtml(html), 'data-testid': 'help-lite-print' }, 'Print the office card')));
     const frame = h('iframe', { title: hash, style: 'width:100%;height:80vh;border:0;background:#fff;' });
     frame.srcdoc = html;
     root.append(frame);
@@ -329,8 +329,6 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
             { style: S.soft, 'data-testid': 'help-lite-office' },
             'For the office: ',
             h('a', { href: '/help#office-log', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'office log'),
-            ' · ',
-            h('a', { href: '/help#call-sheet', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'call sheet'),
           ),
         );
       }

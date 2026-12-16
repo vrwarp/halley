@@ -4,17 +4,16 @@
  * - **The practice switch** (admins; decision 11): break Halley on purpose for a few minutes to
  *   rehearse Help in each broken state. Never on by default, labelled on every screen while on, off
  *   by itself.
- * - **The office card** (admins): who to call, what to try and the QR to the help page, printed in one
- *   tap, and offered again when the contacts change.
- * - **Joy's broken-day kit** (on her board): the office log (works with Halley away), the printable
- *   call sheet, what to do with a Copy report or QR digest someone sends her, and the one outage
- *   message drafted for her.
+ * - **The office card** (admins): who to email, what to try and the QR to the help page, printed in
+ *   one tap (decision 69: no "printed" mark).
+ * - **Joy's broken-day kit** (on her board): the office log (works with Halley away), what to do with
+ *   a Copy report someone sends her, and the one outage message drafted for her.
  */
 import { HELP_PRACTICE_LABELS, HELP_PRACTICE_MINUTES, HELP_PRACTICE_DEFAULT_MINUTES, HELP_PRACTICE_SWITCH_STATES, HELP_REAL_STOP_DEFAULT_MINUTES, HELP_REAL_STOP_MINUTES, clockTime, type HelpRealStopStatus, outageSpan, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState } from '@halley/shared';
 import { useEffect, useState } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
-import { cachedConfig, refreshConfig } from '../broken/config.js';
-import { callSheetHtml, officeCardHtml, printHtml } from '../broken/office.js';
+import { refreshConfig } from '../broken/config.js';
+import { officeCardHtml, printHtml } from '../broken/office.js';
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A' };
 
@@ -168,7 +167,7 @@ export function RealStop() {
   );
 }
 
-/** Admins: the office card, printed in one tap, and offered again when the contacts change. */
+/** Admins: the office card, printed in one tap. */
 export function OfficeCard({ refreshKey }: { refreshKey: number }) {
   const [card, setCard] = useState<HelpOfficeCard | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -182,7 +181,6 @@ export function OfficeCard({ refreshKey }: { refreshKey: number }) {
     try {
       const cfg = await refreshConfig();
       printHtml(officeCardHtml(cfg));
-      setCard(await helpApi.officeCardPrinted());
     } catch (err) {
       setNotice(plainHelpError(err));
     }
@@ -191,13 +189,9 @@ export function OfficeCard({ refreshKey }: { refreshKey: number }) {
     <div className="mt-5 rounded-2xl border p-4" style={{ borderColor: C.border }} data-testid="help-office-card">
       <p className="text-sm font-semibold text-stone-900">The office card</p>
       <p className="mt-1 text-xs leading-relaxed text-stone-600">
-        A card for the office wall: who to call, what to try, and a QR code to the help page ({card?.helpPageUrl ?? '/help'}), which works when the Halley app won't load on a phone (if Halley's server itself is down, the card's numbers are the way).
+        {/* Decision 51: email only; the card lists who to email */}
+        A card for the office wall: who to email, what to try, and a QR code to the help page ({card?.helpPageUrl ?? '/help'}), which usually works when the Halley app won't load on a phone (if Halley's server itself is down, the card's email addresses are the way). Print it again when the contacts change.
       </p>
-      {card?.stale && (
-        <p data-testid="help-office-card-stale" className="mt-2 text-sm font-semibold" style={{ color: '#6B4A10' }}>
-          {card.printed ? 'The contacts changed since the card was printed. Print it again.' : 'Not printed yet.'}
-        </p>
-      )}
       <button type="button" onClick={() => void print()} data-testid="help-office-card-print" className="mt-2 min-h-[38px] rounded-xl border border-stone-300 px-4 text-sm font-semibold text-stone-800">
         Print the office card
       </button>
@@ -231,9 +225,6 @@ export function BrokenDayKit() {
         <a href="/help#office-log" data-testid="help-office-log-link" className="inline-flex min-h-10 items-center rounded-2xl border px-3 font-semibold" style={{ borderColor: C.border, color: C.accent }}>
           Open the office log
         </a>
-        <button type="button" onClick={() => printHtml(callSheetHtml(cachedConfig()))} data-testid="help-call-sheet-print" className="min-h-10 rounded-2xl border px-3 font-semibold" style={{ borderColor: C.border, color: C.accent }}>
-          Print a call sheet
-        </button>
       </div>
       <p className="mt-2" style={{ color: C.soft }}>
         The office log works on this computer even when Halley is down. What you write there goes into Halley as a case for that person when it's back.
