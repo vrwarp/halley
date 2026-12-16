@@ -461,6 +461,18 @@ export function replayCheckProvesFix(check: HelpReplayCheck | null | undefined):
   return check?.state === 'passes' && Boolean(check.failedBefore) && replayCheckNotProof(check) === null;
 }
 
+/**
+ * Decision 43: failures in front of Halley (a proxy 502, a server that was down) get their own message,
+ * with no replay check; it is not the "fixed" message.
+ */
+export const HELP_ANSWERING_AGAIN_MESSAGE = 'Halley is answering again; please try once more.';
+
+/** Whether an issue's failure was in front of Halley (no server line) or Halley was down: decision 43 applies. */
+export function inFrontOfHalley(issue: { hypothesis: { text: string } | null; labels?: string[]; title?: string }): boolean {
+  const t = issue.hypothesis?.text ?? '';
+  return /in front of Halley|was stopped on purpose|restarted .* in the window|Halley was not running/.test(t) || (issue.labels ?? []).includes('help:most-broken') || /\[most-broken\]/.test(issue.title ?? '');
+}
+
 /** The one reason "Can't be replayed, send anyway" records (one tap, no typing: nothing free leaves). */
 export const HELP_SEND_ANYWAY_REASON = "Can't be replayed";
 /** The plain line shown beside a disabled Approve and send. */

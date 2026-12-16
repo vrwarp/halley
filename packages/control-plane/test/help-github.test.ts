@@ -26,7 +26,7 @@ import { caseFingerprint } from '../src/help/fingerprint.js';
 import { encodeVlq } from '../src/help/sourcemaps.js';
 import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
 import { foundWhen, goalForSituation, parseAsk, parseFixedMessageOk, stageFor } from '../src/help/issues.js';
-import { replayCheckLine, replayCheckNotProof, replayCheckProvesFix } from '@halley/shared';
+import { inFrontOfHalley, replayCheckLine, replayCheckNotProof, replayCheckProvesFix } from '@halley/shared';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { emailQuestionsText, parseNumberedAnswers } from '../src/help/service.js';
@@ -1084,6 +1084,25 @@ describe('decision 53: Help\'s own lines fold into one count in the evidence tab
     expect(out).not.toContain('HELP_CASE_FILED');
     expect(out).not.toContain('/api/help/cases/:x/enrich');
     expect(out).toContain('_+2 Help lines');
+  });
+});
+
+describe('decision 43: a failure in front of Halley gets its own message, with no replay check', () => {
+  it('"Halley is answering again; please try once more", the issue says why and closes; never the "fixed" message', async () => {
+    const t = await setup();
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-front1-1' });
+    const issue = [...t.gh.issues.values()].at(-1)!;
+    const view = t.issues.issueView(t.issues.listIssues()[0]!);
+    expect(inFrontOfHalley(view)).toBe(true);
+    expect((await t.call(t.ruth, 'POST', `/issues/${view.id}/answering-again`)).status).toBe(403);
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/answering-again`)).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const thread = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).map((m) => m.body);
+    expect(thread).toContain('Halley is answering again; please try once more.');
+    expect(thread.some((m) => /is fixed/.test(m))).toBe(false);
+    expect(t.cp.help.store.getCaseByCode(code)!.stage).toBe('told');
+    expect(issue.comments.some((c) => c.body.includes('no code fix to replay'))).toBe(true);
+    expect(issue.state).toBe('closed');
   });
 });
 

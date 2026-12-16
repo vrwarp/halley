@@ -361,6 +361,15 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     return c.json(await issues.healthBoard());
   });
 
+  // Decision 43: a failure in front of Halley: "Halley is answering again; please try once more" (no replay check)
+  app.post(`${base}/issues/:issueId/answering-again`, async (c) => {
+    const user = admin(c);
+    if (!user) return c.json({ error: 'Only admins can do this.' }, 403);
+    if (!(await issues.answeringAgain(c.req.param('issueId'), user.name || user.email))) return c.json({ error: 'No such issue.' }, 404);
+    drainSoon();
+    return c.json({ told: true });
+  });
+
   app.post(`${base}/issues/:issueId/fixed-message/approve`, async (c) => {
     const user = admin(c);
     if (!user) return c.json({ error: 'Only admins can approve this.' }, 403);

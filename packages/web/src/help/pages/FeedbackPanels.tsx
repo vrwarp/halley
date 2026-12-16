@@ -19,6 +19,8 @@ import {
   replayCheckProvesFix,
   replayCheckNotProof,
   personCompletenessLine,
+  inFrontOfHalley,
+  HELP_ANSWERING_AGAIN_MESSAGE,
   HELP_APPROVE_WAITS_LINE,
   type HelpCaseDetail,
   type HelpDeveloperCase,
@@ -440,6 +442,15 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
               )}{' '}
               · {dev.issue.title} · {dev.issue.people} {dev.issue.people === 1 ? 'person' : 'people'}, {dev.issue.times} {dev.issue.times === 1 ? 'time' : 'times'} · fingerprint <code>{dev.issue.fingerprint}</code> (v{dev.issue.fingerprintV})
             </p>
+            {/* Decision 43: in front of Halley there is no code fix to replay: one plain message instead */}
+            {inFrontOfHalley(dev.issue) && dev.issue.state !== 'closed' && !fixed?.approvedAt && (
+              <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-answering-again">
+                <p>The failure was in front of Halley (or Halley was down): there is no code fix to replay.</p>
+                <Button testId="help-answering-again" onClick={() => void helpApi.answeringAgain(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
+                  Tell them: “{HELP_ANSWERING_AGAIN_MESSAGE}”
+                </Button>
+              </div>
+            )}
             {fixed && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
                 <p className="font-medium">The "fixed" message:</p>

@@ -264,6 +264,16 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.getByTestId('help-send-anyway')).toBeTruthy();
   });
 
+  it('decision 43: in front of Halley, one plain message for the people, with no replay check', async () => {
+    routes[`/api/help/cases/${CODE}/developer`] = devCase({ hypothesis: { text: 'GET /api/auth/me answered 502 with no server line for its request id: the answer came from in front of Halley (a proxy or gateway)', confidence: 'possible' }, fixedMessage: null, state: 'open' });
+    routes['POST /api/help/issues/i1/answering-again'] = { told: true };
+    render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
+    const button = await screen.findByTestId('help-answering-again');
+    expect(button.textContent).toBe('Tell them: “Halley is answering again; please try once more.”');
+    fireEvent.click(button);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/answering-again')).toBe(true));
+  });
+
   it('the issue health board: open issues, people, still happening, and why the outbox waits', async () => {
     routes['/api/help/health-board'] = {
       issues: [{ id: 'i1', number: 42, url: null, title: '[help][broken][publish] Publish does not finish (x3)', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 2, times: 3, firstAt: null, lastAt: '2026-12-15T10:00:00Z', stage: 'sent', hypothesis: { text: 'server error PUBLISH_FAILED', confidence: 'near_certain' }, stillHappening: true, prNumber: null, fixCommit: null, fixLiveAt: null, confirmedFixed: null, fixedMessage: null, useful: null, cases: [] }],

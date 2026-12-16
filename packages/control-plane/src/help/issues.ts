@@ -33,6 +33,7 @@ import {
   isHelpOwnEvent,
   isRoutineRequest,
   type HelpGoalId,
+  HELP_ANSWERING_AGAIN_MESSAGE,
   HELP_CONFIDENCE_WORDS,
   replayCheckLine,
   replayCheckProvesFix,
@@ -1162,6 +1163,29 @@ export class HelpIssues {
     if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
     logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state, proved });
     return rec;
+  }
+
+  /**
+   * Decision 43: a failure in front of Halley (a proxy, a server that was down) has no code fix to
+   * replay: the people are told "Halley is answering again; please try once more", the issue says so,
+   * and it closes. Never the "fixed" message, and no replay check.
+   */
+  async answeringAgain(issueId: string, by: string): Promise<boolean> {
+    const issue = this.getIssue(issueId);
+    if (!issue) return false;
+    const now = this.iso();
+    for (const row of this.help.store.listCasesByIssue(issue.id)) {
+      if (row.outcome === 'duplicate') continue;
+      this.help.store.updateCase(row.id, { stage: 'told', told_at: now, news_at: now });
+      this.help.store.addMessage(row.id, 'system', HELP_ANSWERING_AGAIN_MESSAGE);
+    }
+    this.enqueue(issue.id, null, 'comment', { body: `${MARK} answering-again -->\nHalley answers again. The failure was in front of Halley (no code fix to replay), so the people were told "${HELP_ANSWERING_AGAIN_MESSAGE}" by an admin in Halley. Closing.` });
+    if (issue.state !== 'closed') {
+      this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
+      this.updateIssue(issue.id, { state: 'closed', closed_reason: 'completed' });
+    }
+    logger.info('help: people told Halley answers again', { code: 'HELP_ANSWERING_AGAIN', issueId: issue.id, by: by ? 'admin' : 'unknown' });
+    return true;
   }
 
   /**

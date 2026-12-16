@@ -206,6 +206,8 @@ export const helpApi = {
   developerCase: (idOrCode: string): Promise<HelpDeveloperCase> => call(`${base}/cases/${enc(idOrCode)}/developer`, HelpDeveloperCaseSchema),
   healthBoard: (): Promise<HelpHealthBoard> => call(`${base}/health-board`, HelpHealthBoardSchema),
   /** `anyway`: the one-tap "Can't be replayed, send anyway" (decision 23; recorded with who and why). */
+  /** Decision 43: tell the people "Halley is answering again; please try once more" (no replay check). */
+  answeringAgain: (issueId: string): Promise<unknown> => call(`${base}/issues/${enc(issueId)}/answering-again`, null, json('POST', {})),
   approveFixed: async (issueId: string, opts: { anyway?: boolean } = {}): Promise<HelpFixedMessage> =>
     (await call(`${base}/issues/${enc(issueId)}/fixed-message/approve`, HelpFixedApproveResponseSchema, json('POST', opts.anyway ? { anyway: true } : {}))).fixedMessage,
   syncGitHub: (): Promise<HelpHealthBoard> => call(`${base}/sync`, HelpHealthBoardSchema, json('POST', {})),
