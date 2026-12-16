@@ -130,6 +130,25 @@ describe('the layer-2 help page', () => {
     }
   });
 
+  it('fix round 3 (theme F): the rehearsal banner goes once Halley answers and says the rehearsal is over', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'halley-practice';
+    meta.content = 'server_502';
+    document.head.append(meta);
+    try {
+      const root = document.createElement('div');
+      document.body.append(root);
+      await startHelpPage(root);
+      await until(() => Boolean(byId('help-lite-practice')), 'the practice banner');
+      halley = 'up';
+      byId('help-lite-try-again')!.click();
+      await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'Halley back');
+      await until(() => byId('help-lite-practice') === null, 'the banner to go');
+    } finally {
+      meta.remove();
+    }
+  });
+
   it('the phone offline: says so (not Halley), and still offers every way to tell someone', async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     try {

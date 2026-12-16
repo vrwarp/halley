@@ -147,7 +147,8 @@ function githubLens(d: LensDeps): LensBody {
 
 function recentErrorsLens(d: LensDeps, q: LensQuery): LensBody {
   const now = d.ctx.clock.now();
-  const cases = d.store.listCasesSince(new Date(now - 60 * 60_000).toISOString()).filter((c) => c.moment !== 'idea');
+  // Rehearsals never count as real trouble (fix round 3)
+  const cases = d.store.listCasesSince(new Date(now - 60 * 60_000).toISOString()).filter((c) => c.moment !== 'idea' && !c.practice_json);
   const mine = q.user?.email.toLowerCase();
   const others = cases.filter((c) => c.person_email !== mine);
   const people = new Set(others.map((c) => c.person_email ?? `anon:${c.id}`));

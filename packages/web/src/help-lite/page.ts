@@ -154,6 +154,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       return render();
     });
   }
+  /** Halley answered a check on this page: the Service Worker's practice mark is history. */
+  let heardBack = false;
   const state: PageState = { verdict: null, steps: [], left: null, doing: null, code: codeForThisVisit(), at: Date.now() };
   const facts = (): ReportFacts => ({
     code: state.code,
@@ -186,7 +188,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     {
       const sheet = h('section', { role: 'dialog', 'aria-label': 'Halley Help', 'data-testid': 'help-lite-page', 'data-verdict': state.verdict ?? 'checking', style: S.sheet });
       sheet.append(h('p', { style: S.brand }, 'Halley Help'));
-      const practice = practiceLabel(cfg.practice ?? (why.practice ? 'Practice: an admin is breaking Halley on purpose.' : null));
+      // Once Halley answers, it alone says whether a rehearsal is still on (fix round 3: the banner goes when it ends)
+      const practice = practiceLabel(cfg.practice ?? (why.practice && !heardBack ? 'Practice: an admin is breaking Halley on purpose.' : null));
       if (practice) sheet.append(practice);
       const outage = state.verdict ? verdictIsOutage(state.verdict) || state.verdict === 'preview_stopped' : true;
       // Once what was left has gone, say so (fix round 1: "Sent", not "Saved … as soon as this is sent")
@@ -313,6 +316,9 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     if (r.verdict === 'halley_answering' && why.where === 'preview' && why.session && !(await previewAnswers(why.session))) state.verdict = 'preview_stopped';
     if (r.verdict === 'halley_answering') {
       cfg = await refreshConfig();
+      // Is the rehearsal still on? Halley answers now, so ask it (the address practice never breaks)
+      cfg = { ...cfg, practice: await practiceNow() };
+      heardBack = true;
       // Halley is back: what waited goes (each phone after its own random moment)
       jitterCancel?.();
       jitterCancel = flushTrayAfterJitter(cfg.jitterMs, { onDone: () => void render() });

@@ -242,6 +242,8 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
 }
 
 const PULSE_MS = 12_000;
+/** How often a phone showing the rehearsal banner asks whether it is still on. */
+export const PRACTICE_RECHECK_MS = 15_000;
 
 const noAlongside: HelpAlongside = { point: noop, myself: noop, pauseGoal: noop, clearGoal: noop, watch: async () => {}, helped: noop, me: null };
 
@@ -318,6 +320,18 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [place.signedIn, place.sessionId]);
+
+  // A rehearsal is on: ask now and then whether it still is, so its banner goes when it ends (fix round 3)
+  useEffect(() => {
+    if (!status?.practice) return;
+    const t = setInterval(() => {
+      void helpApi
+        .status(placeRef.current.sessionId)
+        .then((s) => setStatus((prev) => (prev ? { ...prev, practice: s.practice ?? null } : s)))
+        .catch((err) => console.warn('[halley] help: could not ask whether the rehearsal is still on', err));
+    }, PRACTICE_RECHECK_MS);
+    return () => clearInterval(t);
+  }, [status?.practice]);
 
   // The person's paused goal (the badge, on any device) and what Help remembers, quietly
   const loadMe = useCallback(() => {

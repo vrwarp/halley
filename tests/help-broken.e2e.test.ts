@@ -160,6 +160,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await backAndSent(ruth.page, ruthCode);
       await backAndSent(tom.page, tomCode);
       expect(await ruth.page.getByTestId('help-lite-verdict').textContent()).toBe('Halley is answering again.');
+      // Fix round 3 (theme F): the rehearsal is over, so its banner has gone
+      await expect.poll(() => ruth.page.getByTestId('help-lite-practice').count(), { timeout: 10_000 }).toBe(0);
       await sync();
       const gh = stack.fakeGitHub.help;
       await until(() => [...gh.issues.values()].some((i) => i.body.includes('### Outage')), 'the outage issue');

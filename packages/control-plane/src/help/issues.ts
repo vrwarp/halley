@@ -452,11 +452,16 @@ export class HelpIssues {
     return this.getIssue(id)!;
   }
 
-  private findIssueFor(fp: Fingerprint): { issue: HelpIssueRecord; byRoot: boolean } | null {
-    const same = this.db.prepared("SELECT * FROM help_issues WHERE fingerprint = ? AND fingerprint_v = ? AND duplicate_of IS NULL ORDER BY created_at DESC LIMIT 1").get(fp.hash, fp.v) as HelpIssueRecord | undefined;
+  /**
+   * The issue a case folds into. Fix round 3: a real case never folds into a rehearsal's issue (which
+   * closes itself), and a rehearsal's case never into a real issue or a closed rehearsal's issue.
+   */
+  private findIssueFor(fp: Fingerprint, practice = false): { issue: HelpIssueRecord; byRoot: boolean } | null {
+    const kind = practice ? "AND COALESCE(practice, 0) = 1 AND state != 'closed'" : 'AND COALESCE(practice, 0) = 0';
+    const same = this.db.prepared(`SELECT * FROM help_issues WHERE fingerprint = ? AND fingerprint_v = ? AND duplicate_of IS NULL ${kind} ORDER BY created_at DESC LIMIT 1`).get(fp.hash, fp.v) as HelpIssueRecord | undefined;
     if (same) return { issue: same, byRoot: false };
     if (fp.rootKey) {
-      const root = this.db.prepared("SELECT * FROM help_issues WHERE root_key = ? AND state != 'closed' AND duplicate_of IS NULL ORDER BY created_at DESC LIMIT 1").get(fp.rootKey) as HelpIssueRecord | undefined;
+      const root = this.db.prepared(`SELECT * FROM help_issues WHERE root_key = ? AND state != 'closed' AND duplicate_of IS NULL ${kind} ORDER BY created_at DESC LIMIT 1`).get(fp.rootKey) as HelpIssueRecord | undefined;
       if (root) return { issue: root, byRoot: true };
     }
     return null;
@@ -539,7 +544,7 @@ export class HelpIssues {
     // Every case of one outage shares one fingerprint: the first opens the outage issue, the rest fold in
     const outage = f.row.outage_id ? this.help.outages.get(f.row.outage_id) : null;
     const fp = outage ? outageFingerprint(outage.id) : f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
-    const found = this.findIssueFor(fp);
+    const found = this.findIssueFor(fp, Boolean(f.row.practice_json));
     const who = f.row.person_email ?? f.row.filed_by_email ?? f.row.on_behalf_of ?? f.row.code;
     const personHash = crypto.createHash('sha256').update(who.toLowerCase()).digest('hex').slice(0, 12);
     const now = this.iso();

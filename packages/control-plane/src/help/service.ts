@@ -68,7 +68,7 @@ import { workaroundWords } from './brief.js';
 import { HelpOutages } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
-import { practiceAt, practiceFails } from './practice.js';
+import { practiceAt, practiceFails, practiceKnown } from './practice.js';
 import type { CaseFile } from './brief.js';
 import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
@@ -175,11 +175,23 @@ async function statSafe(p: string): Promise<import('node:fs').Stats | null> {
 }
 
 /** The practice mark for a case being filed: what the device saw, or the switch on when it happened. */
-function practiceMarkFor(body: CreateBody, filedAt: string): string | null {
+export function practiceMarkFor(body: CreateBody, filedAt: string): string | null {
   const given = (body as { practice?: { state: string; since?: string; until?: string; by?: string } }).practice;
-  const happened = body.queued?.at ?? Date.parse(filedAt);
-  const server = practiceAt(happened) ?? practiceAt(Date.parse(filedAt));
-  const mark = server ?? (given ? { state: given.state, since: given.since ?? null, until: given.until ?? null, by: given.by ?? null } : null);
+  const asGiven = given ? { state: given.state, since: given.since ?? null, until: given.until ?? null, by: given.by ?? null } : null;
+  let server: ReturnType<typeof practiceAt>;
+  if (body.queued) {
+    // It waited on a phone: when it happened is on the phone's clock, so a minute's grace either side
+    server = practiceAt(body.queued.at) ?? practiceAt(Date.parse(filedAt));
+  } else {
+    // Filed live (fix round 3): the server's own clock is exact, so no grace after the switch went off.
+    // A case filed a second after a rehearsal ended is real, unless its failure happened inside it.
+    const frozen = body.evidence?.frozenCase;
+    const offset = frozen ? ([...frozen.events].reverse().find((e) => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number') as { clockOffsetMs?: number } | undefined)?.clockOffsetMs ?? 0 : 0;
+    server = practiceAt(Date.parse(filedAt), { graceMs: 0 }) ?? (frozen ? practiceAt(frozen.createdAt + offset, { graceMs: 0 }) : null);
+    // What the phone said counts only when this process knows of no practice at all (it restarted)
+    if (!server && practiceKnown()) return null;
+  }
+  const mark = server ?? asGiven;
   return mark ? JSON.stringify(mark) : null;
 }
 

@@ -386,6 +386,49 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(t.cp.help.store.getCaseByCode(a)!.stage).not.toBe('told');
   });
 
+  it('fix round 3 (theme F): a real case filed a second after the switch went off is real, never folds into the rehearsal\'s issue, and rehearsals never count as others\' trouble', async () => {
+    const t = await setup();
+    forgetPracticeHistory();
+    startPractice('server_502', 15, 'Pastor Mark');
+    const during = Date.now();
+    await new Promise((r) => setTimeout(r, 5));
+    stopPractice();
+    // A rehearsal report that waited on a phone during it
+    const rehearsal = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(rehearsal, { at: during }))).status).toBe(201);
+    expect(t.cp.help.store.getCaseByCode(rehearsal)!.practice_json).not.toBeNull();
+    // A second later Tom's phone still believes practice is on (its status is a few seconds old): it is real
+    const real = newCode();
+    const t0 = Date.now() + 1_000;
+    const frozenCase = {
+      v: HELP_EVENT_SCHEMA_VERSION,
+      code: real,
+      createdAt: t0,
+      expiresAt: t0 + 86_400_000,
+      deviceId: '7K',
+      trigger: { kind: 'http_5xx', route: '/api/sessions/:x/publish', method: 'POST', status: 502, requestId: 'b-real01-1' },
+      events: [{ v: HELP_EVENT_SCHEMA_VERSION, t: t0, seq: 1, kind: 'request', requestId: 'b-real01-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502, ms: 9 }],
+    };
+    expect((await t.call(t.tom, 'POST', '/cases', { code: real, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: { frozenCase }, answers: [], practice: { state: 'server_502' } })).status).toBe(201);
+    expect(t.cp.help.store.getCaseByCode(real)!.practice_json).toBeNull();
+    // A failure that happened inside the window is still the rehearsal's, even filed just after
+    const inside = newCode();
+    const t1 = during;
+    expect((await t.call(t.ruth, 'POST', '/cases', { code: inside, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: { frozenCase: { ...frozenCase, code: inside, createdAt: t1, events: [{ ...frozenCase.events[0]!, t: t1, requestId: 'b-ins01-1' }], trigger: { ...frozenCase.trigger, requestId: 'b-ins01-1' } } }, answers: [] })).status).toBe(201);
+    expect(t.cp.help.store.getCaseByCode(inside)!.practice_json).not.toBeNull();
+    // Rehearsal reports are not "others had trouble"
+    const lens = await t.cp.help.lens('recent-errors', { user: { email: 'nobody@church.org' } as never, sessionId: null });
+    expect(lens.facts.cases).toBe(1);
+    // The real one and the rehearsal's one never share an issue, even with the same fingerprint
+    await t.cp.help.issues.sendCase(inside, 'auto');
+    await t.cp.help.issues.sendCase(real, 'auto');
+    const insideIssue = t.cp.help.store.getCaseByCode(inside)!.issue_id;
+    const realIssue = t.cp.help.store.getCaseByCode(real)!.issue_id;
+    expect(insideIssue).toBeTruthy();
+    expect(realIssue).toBeTruthy();
+    expect(realIssue).not.toBe(insideIssue);
+  });
+
   it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {
     const t = await setup();
     expect(t.cp.help.settings().practiceCloseIssues).toBe(true);

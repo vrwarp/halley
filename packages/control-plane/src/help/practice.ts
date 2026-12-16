@@ -50,12 +50,17 @@ function remember(p: PracticeOn, endedAt: number): void {
  * The practice state that was on at `atMs` (now, or a window that ended): a case that happened then is
  * a rehearsal. A minute's grace either side covers the clocks of phones.
  */
-export function practiceAt(atMs: number): { state: HelpPracticeState; since: string; until: string; by: string } | null {
-  const grace = 60_000;
+export function practiceAt(atMs: number, opts: { graceMs?: number } = {}): { state: HelpPracticeState; since: string; until: string; by: string } | null {
+  const grace = opts.graceMs ?? 60_000;
   for (const p of [...(current ? [current] : []), ...[...past].reverse()]) {
     if (atMs >= p.since - grace && atMs <= p.until + grace) return { state: p.state, since: new Date(p.since).toISOString(), until: new Date(p.until).toISOString(), by: p.by };
   }
   return null;
+}
+
+/** Whether this process knows of any practice window (on now, or ended in the last day). */
+export function practiceKnown(): boolean {
+  return current !== null || past.length > 0;
 }
 
 /** Tests: forget the windows that ended. */

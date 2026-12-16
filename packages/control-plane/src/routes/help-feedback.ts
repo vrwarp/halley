@@ -328,7 +328,8 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     const bad = results.filter((r) => r.lens !== 'recent-errors' && (r.state === 'down' || r.state === 'no_answer' || r.state === 'degraded'));
     const words: Record<string, string> = { health: "Halley's server", assistant: 'the assistant', email: 'email', github: 'the link to the developer' };
     const sentence = bad.length === 0 ? 'Halley is fine right now: the server, the assistant, email and the link to the developer all answered.' : `Halley has trouble right now: ${bad.map((b) => words[b.lens] ?? b.lens).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not answering properly.`;
-    const hour = help.store.listCasesSince(new Date(ctx.clock.now() - 60 * 60_000).toISOString());
+    // Rehearsals never count as real trouble (fix round 3)
+    const hour = help.store.listCasesSince(new Date(ctx.clock.now() - 60 * 60_000).toISOString()).filter((r) => !r.practice_json);
     const people = new Set(hour.map((r) => r.person_email ?? r.code)).size;
     const others = hour.length === 0 ? 'Nobody else reported trouble in the last hour.' : `${people} ${people === 1 ? 'person' : 'people'} had trouble in the last hour.`;
     const out: HelpCheckNow = { sentence, others, lenses: results.map((r) => ({ lens: r.lens, state: r.state, code: r.code })) };
