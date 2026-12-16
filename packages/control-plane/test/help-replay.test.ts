@@ -286,10 +286,13 @@ describe('replay on GitHub', () => {
     const t = await setup();
     await t.file([stateEv(Date.now())], { send: true });
     const issue = [...t.gh.issues.values()][0]!;
-    expect(parseReplayCheck('/replay passes abc1234')).toEqual({ state: 'passes', commit: 'abc1234' });
-    expect(parseReplayCheck('well\n/replay fails')).toEqual({ state: 'fails', commit: null });
+    // Changed by design (fix round 3): the check also says whether the failure came from in front of Halley
+    expect(parseReplayCheck('/replay passes abc1234')).toEqual({ state: 'passes', commit: 'abc1234', inFront: false });
+    expect(parseReplayCheck('well\n/replay fails')).toEqual({ state: 'fails', commit: null, inFront: false });
     expect(parseReplayCheck('replay passes')).toBeNull();
-    expect(parseReplayCheck('/replay fails recorded')).toEqual({ state: 'fails', commit: 'recorded' });
+    expect(parseReplayCheck('/replay fails recorded')).toEqual({ state: 'fails', commit: 'recorded', inFront: false });
+    expect(parseReplayCheck('/replay passes abc1234 in-front')).toEqual({ state: 'passes', commit: 'abc1234', inFront: true });
+    expect(parseReplayCheck('/replay passes in-front')).toEqual({ state: 'passes', commit: null, inFront: true });
     t.gh.mergePr(t.gh.openPr(issue.number), 'fix0000000000000000000000000000000000000f');
     t.gh.contains.add('fix0000000000000000000000000000000000000f');
     // Changed by design (fix round 1): a pass without a failure first is "couldn't reproduce"
@@ -467,6 +470,14 @@ describe('pnpm repro', () => {
     expect(lib.pairVerdict(failing, missed, passes).line).toMatch(/^Couldn't reproduce: the steps never reach GET \/api\/auth\/me/);
     expect(lib.pairVerdict(failing, failed, failed).state).toBe('still_fails');
     expect(lib.pairVerdict(failing, failed, passes, { transient: true }).line).toMatch(/came from in front of Halley/);
+    // Fix round 3: never "fixed" when the failure came from in front of Halley; reported so Halley knows
+    expect(lib.pairVerdict(failing, failed, passes, { transient: true }).state).toBe('not_proof');
+    expect(lib.pairVerdict(failing, failed, passes, { transient: true }).line).toMatch(/Not proof:/);
+    expect(lib.reportComment(lib.pairVerdict(failing, failed, passes, { transient: true }), 'abcdef0123456789')).toBe('/replay passes abcdef012345 in-front');
+    expect(lib.EXIT.not_proof).not.toBe(0);
+    expect(lib.EXIT.wrong_commit).not.toBe(0);
+    expect(lib.sameCommit('abcdef0', 'abcdef0123456789')).toBe(true);
+    expect(lib.sameCommit('f1e2d3c4b5a6', 'a1b2c3d4e5f6')).toBe(false);
     expect(lib.EXIT.not_reproduced).not.toBe(0);
     expect(lib.reportComment(failed, 'recorded')).toBe('/replay fails recorded');
     expect(lib.reportComment(lib.pairVerdict(failing, passes, passes), 'abcdef0123456789')).toBeNull();

@@ -277,6 +277,12 @@ export const HELP_CASE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['held_json', 'TEXT'],
 ];
 export const HELP_OUTAGE_COLUMNS_V23: ReadonlyArray<[string, string]> = [['practice_json', 'TEXT']];
+/**
+ * Migration 24 (fix round 3): the build an issue opened on (`reported_build`), so a replay check that
+ * "passes after" on that same build is never taken as proof of a fix.
+ */
+export const HELP_ISSUE_COLUMNS_V24: ReadonlyArray<[string, string]> = [['reported_build', 'TEXT']];
+
 export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['practice', 'INTEGER NOT NULL DEFAULT 0'],
   ['held_json', 'TEXT'],

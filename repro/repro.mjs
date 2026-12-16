@@ -15,7 +15,9 @@
  *    `--base` with the failing request answering as recorded in the case; it must fail there. **After**:
  *    against `--base`. Says "failed before ✓ · passes after ✓" (exit 0), "Reproduced: … still fails"
  *    (exit 1), "not reached" (exit 2) or "Couldn't reproduce" (exit 4): a run that never saw it fail
- *    never says it passes. The commit named is each Halley's own (read from it), never what was typed.
+ *    never says it passes. A failure from in front of Halley that answers now is "Not proof" (exit 6,
+ *    reported as `/replay passes <commit> in-front`), and a `--commit` that isn't what the Halley at
+ *    `--base` runs exits 7 (fix round 3). The commit named is each Halley's own (read from it), never what was typed.
  *    With `--report` it comments `/replay fails <commit>` and `/replay passes <commit>` on the issue,
  *    and Halley shows the pair before the "fixed" message is approved.
  *
@@ -25,7 +27,7 @@ import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { EXIT, extractBundle, generateScript, issueIsCase, pairVerdict, parseArgs, readBundle, reportComment, verdict } from './lib.mjs';
+import { EXIT, extractBundle, generateScript, issueIsCase, pairVerdict, parseArgs, readBundle, reportComment, sameCommit, verdict } from './lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -116,6 +118,9 @@ async function main() {
   const v = pairVerdict(read.failing, before, after, { transient: read.transient, beforeName: opts.beforeBase ? 'on the reported build' : 'when the recorded failure was replayed', afterName: base });
   console.log(v.line);
   if (afterCommit) console.log(`The Halley at ${base} runs ${afterCommit.slice(0, 12)}.`);
+  // Fix round 3: the commit you named is not the one that ran, so this run doesn't test it
+  const wrongCommit = Boolean(opts.commit && afterCommit && !sameCommit(opts.commit, afterCommit));
+  if (wrongCommit) console.log(`Not the commit you named: you passed --commit ${String(opts.commit).slice(0, 12)}, but ${base} runs ${afterCommit.slice(0, 12)}. This run says nothing about ${String(opts.commit).slice(0, 12)}; Halley is told what really ran.`);
   if (opts.report) {
     const comments = [before.state === 'reproduced' ? reportComment(before, beforeCommit) : null, reportComment(v.state === 'not_reproduced' ? after : v, afterCommit)].filter(Boolean);
     if (comments.length === 0) console.log('Nothing to report on the issue for this result.');
@@ -127,6 +132,7 @@ async function main() {
       }
     }
   }
+  if (wrongCommit && v.state === 'fixed') return EXIT.wrong_commit;
   return EXIT[v.state] ?? 2;
 }
 

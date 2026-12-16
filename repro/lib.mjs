@@ -162,15 +162,26 @@ export function pairVerdict(failing, before, after, opts = {}) {
   if (after.state === 'not_reached') return { state: 'not_reached', line: `The failing step wasn't reached on ${opts.afterName ?? 'this Halley'}: ${what} was never sent.` };
   if (after.state === 'reproduced') return { state: 'still_fails', line: `Reproduced: ${what} still fails on ${opts.afterName ?? 'this Halley'} (${after.line.replace(/^Reproduced: /, '')})` };
   if (before.state !== 'reproduced') return { state: 'not_reproduced', line: `Couldn't reproduce: it never failed ${opts.beforeName ?? 'before'}, so passing proves nothing.` };
-  if (opts.transient) return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answers now; it came from in front of Halley, so this doesn't show a code fix)` };
+  // Fix round 3: a failure from in front of Halley passing now proves no code fix; it never counts as one
+  if (opts.transient) return { state: 'not_proof', inFront: true, line: `failed before ✓ · passes after ✓ (${what} answers now). Not proof: it came from in front of Halley, so this doesn't show a code fix.` };
   return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answered ${after.status ?? 'fine'})` };
 }
 
-export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4 };
+export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4, not_proof: 6, wrong_commit: 7 };
+
+/** Two commit ids name the same commit (one may be short). */
+export function sameCommit(a, b) {
+  if (!a || !b) return false;
+  const x = String(a).toLowerCase();
+  const y = String(b).toLowerCase();
+  return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
+}
 
 /** The comment `--report` leaves on the issue (Halley pairs them: "failed before ✓ · passes after ✓"). */
 export function reportComment(v, commit) {
   const sha = commit === 'recorded' ? ' recorded' : commit && /^[0-9a-f]{7,40}$/.test(commit) ? ` ${commit.slice(0, 12)}` : '';
+  // `in-front`: Halley must not take this pass as proof of a code fix (fix round 3)
+  if (v.state === 'not_proof') return `/replay passes${sha} in-front`;
   if (v.state === 'passes' || v.state === 'fixed') return `/replay passes${sha}`;
   if (v.state === 'reproduced' || v.state === 'still_fails') return `/replay fails${sha}`;
   return null;

@@ -385,27 +385,56 @@ export const HelpReplayCheckSchema = z.object({
   by: z.string(),
   /**
    * The run that failed before (on the reported build): a pass only proves the fix after a recorded
-   * failure (fix round 1: "failed before ✓ · passes after ✓", else "couldn't reproduce").
+   * failure (fix round 1: "failed before ✓ · passes after ✓", else "couldn't reproduce"). Its commit
+   * `recorded` means the reported build wasn't run: the recorded failure was replayed (simulated).
    */
   failedBefore: z.object({ commit: z.string().nullable(), at: z.string() }).nullable().default(null),
+  /**
+   * Fix round 3: the failure came from in front of Halley (a proxy, a gateway, a moment's outage), so
+   * a pass can't show a code fix. `pnpm repro` says so; Halley keeps it.
+   */
+  inFront: z.boolean().default(false),
+  /**
+   * Fix round 3: the pass ran on a build with the fix: not the reported build, and the fix's commit or
+   * a later one. `null` when Halley couldn't tell (it doesn't know the reported build or the fix).
+   */
+  onFix: z.boolean().nullable().default(null),
+  /** The reported build (the one the issue opened on), when Halley knows it. */
+  reported: z.string().nullable().default(null),
 });
 export type HelpReplayCheck = z.infer<typeof HelpReplayCheckSchema>;
 
-/** The words shown for a replay check, before the "fixed" message is approved. */
+const shortSha = (c: string) => c.slice(0, 12);
+
+/** Why a passing replay check doesn't prove the fix (fix round 3), or null when it does. */
+export function replayCheckNotProof(check: HelpReplayCheck | null | undefined): string | null {
+  if (!check || check.state !== 'passes' || !check.failedBefore) return null;
+  if (check.inFront) return "it came from in front of Halley, so this can't show a code fix";
+  if (check.onFix === false) return check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7)) ? `it passed on the reported build ${shortSha(check.commit)}, not on the fix` : `it passed on ${check.commit ? shortSha(check.commit) : 'a build that did not say'}, which doesn't contain the fix`;
+  if (check.onFix === null) return check.commit ? `Halley couldn't tell whether ${shortSha(check.commit)} contains the fix` : "the Halley it passed on didn't say its build";
+  return null;
+}
+
+/** The words shown for a replay check, before the "fixed" message is approved: exactly what was run. */
 export function replayCheckLine(check: HelpReplayCheck | null, code: string): string {
-  const on = (c: string | null | undefined) => (c === 'recorded' ? ' (the recorded failure, replayed)' : c ? ` (on ${c.slice(0, 12)})` : '');
+  const on = (c: string | null | undefined) => (c === 'recorded' ? " (simulated: the recorded failure was replayed; the reported build wasn't run)" : c ? ` (on ${shortSha(c)})` : '');
   if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\` on the reported build, then on the fix.`;
-  if (check.state === 'fails') return `Replay still fails${on(check.commit)}.`;
-  if (check.failedBefore) return `failed before ✓${on(check.failedBefore.commit)} · passes after ✓${on(check.commit)}`;
+  // Fix round 3: replaying the recorded failure only shows the replay reaches the failing step
+  if (check.state === 'fails') return check.commit === 'recorded' ? 'The recorded failure was replayed (simulated: the reported build wasn\'t run).' : `Replay still fails${on(check.commit)}.`;
+  if (check.failedBefore) {
+    const why = replayCheckNotProof(check);
+    return `failed before ✓${on(check.failedBefore.commit)} · passes after ✓${on(check.commit)}${why ? `. Not proof: ${why}.` : ''}`;
+  }
   return `Couldn't reproduce: the replay never failed, so passing${on(check.commit)} proves nothing yet. Run it on the reported build first.`;
 }
 
 /**
- * Decision 23: Approve and send waits until the replay check proves the fix: it failed on the
- * reported build and passes on the fix ("failed before ✓ · passes after ✓").
+ * Decision 23: Approve and send waits until the replay check proves the fix: it failed before and
+ * passes on a build with the fix ("failed before ✓ · passes after ✓"), and the failure was Halley's
+ * own (fix round 3: not one from in front of Halley, and not a pass on the reported build).
  */
 export function replayCheckProvesFix(check: HelpReplayCheck | null | undefined): boolean {
-  return check?.state === 'passes' && Boolean(check.failedBefore);
+  return check?.state === 'passes' && Boolean(check.failedBefore) && replayCheckNotProof(check) === null;
 }
 
 /** The one reason "Can't be replayed, send anyway" records (one tap, no typing: nothing free leaves). */

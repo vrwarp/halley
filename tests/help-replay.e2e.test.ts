@@ -171,7 +171,10 @@ describe('Halley Help replay (E2E)', () => {
       const repro = await runRepro(['--github-api', stack.fakeGitHub.url, '--repo', 'vrwarp/halley', '--report', '--commit', 'abcdef0123456789']);
       expect(planted(repro.stderr)).toEqual([]);
       expect(repro.stdout).toContain('failed before ✓ · passes after ✓');
-      expect(repro.code).toBe(0);
+      // Changed by design (fix round 3): this failure came from in front of Halley (the browser's 502, no
+      // server line), so passing now proves no code fix
+      expect(repro.stdout).toContain("Not proof: it came from in front of Halley, so this doesn't show a code fix.");
+      expect(repro.code).toBe(6);
       const script = await fs.readFile(path.join(out, `case-${code}.mjs`), 'utf8');
       expect(script).toContain('export const STEPS');
       // The reproduction replays the person's steps, not their steps inside Help
@@ -180,7 +183,7 @@ describe('Halley Help replay (E2E)', () => {
       expect(planted(script)).toEqual([]);
       expect(planted(repro.stdout)).toEqual([]);
       expect(issue.comments.some((c) => c.body.startsWith('/replay fails recorded'))).toBe(true);
-      expect(issue.comments.some((c) => c.body.startsWith('/replay passes'))).toBe(true);
+      expect(issue.comments.some((c) => c.body.startsWith('/replay passes') && c.body.includes(' in-front'))).toBe(true);
 
       // A run that never sees it fail says "couldn't reproduce", never "passes"
       const tamperedBundle = path.join(tmp, `case-${code}-tampered.json`);
@@ -201,13 +204,22 @@ describe('Halley Help replay (E2E)', () => {
       await admin.getByTestId('help-dev-fold').locator(':scope > summary').click();
       const check = admin.getByTestId('help-dev-replay-check');
       await check.waitFor();
-      expect(await check.textContent()).toContain('failed before ✓ (the recorded failure, replayed) · passes after ✓');
+      // Fix round 3 (theme G): Halley says exactly what ran, carries the tool's warning, and the check
+      // that proves nothing never opens Approve and send; "Can't be replayed, send anyway" is the honest way
+      expect(await check.textContent()).toContain("failed before ✓ (simulated: the recorded failure was replayed; the reported build wasn't run) · passes after ✓");
+      expect(await check.textContent()).toContain("Not proof: it came from in front of Halley, so this can't show a code fix.");
       expect(await admin.getByTestId('help-approve-fixed').isVisible()).toBe(true);
-      // Decision 23: proved, so Approve and send is one tap and no "send anyway" is offered
-      expect(await admin.getByTestId('help-approve-fixed').isEnabled()).toBe(true);
-      expect(await admin.getByTestId('help-send-anyway').count()).toBe(0);
-      await admin.getByTestId('help-approve-fixed').click();
+      expect(await admin.getByTestId('help-approve-fixed').isEnabled()).toBe(false);
+      await admin.getByTestId('help-send-anyway').click();
       await admin.getByText('it went out').waitFor();
+      // The issue says what ran, and never the old untrue sentence
+      await until(async () => {
+        await admin.request.post('/api/help/sync');
+        return issue.comments.some((c) => c.body.includes('**Sent without a replay check.**'));
+      }, 'the send-anyway note on the issue');
+      expect(issue.comments.some((c) => c.body.includes('Before: the recorded failure was replayed (simulated; the reported build was not run).'))).toBe(true);
+      expect(issue.comments.some((c) => c.body.includes('failed on the reported build and passes on the fix'))).toBe(false);
+      expect(issue.comments.some((c) => c.body.includes('Replay still fails'))).toBe(false);
       expect(planted(gh.outwardText())).toEqual([]);
     } finally {
       await ruthCtx.close();

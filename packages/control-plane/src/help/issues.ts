@@ -136,6 +136,8 @@ export interface HelpIssueRecord {
   held_json?: string | null;
   /** The issue's title as it went to GitHub (Halley shows the same title). */
   title?: string | null;
+  /** The build the issue opened on (migration 24): a pass on it proves no fix. */
+  reported_build?: string | null;
   useful: string | null;
   duplicate_of: string | null;
   comment_cursor: string | null;
@@ -232,11 +234,12 @@ export function parseFixedMessageOk(body: string): { anyway: boolean } | null {
 }
 
 /** `/replay passes [commit]` / `/replay fails [commit]` (the reproduction rerun after a fix). */
-export function parseReplayCheck(body: string): { state: 'passes' | 'fails'; commit: string | null } | null {
-  // `recorded`: the reproduction replayed the recorded failure (no reported build to run against)
-  const m = /^\/replay\s+(passes|fails)\b(?:[^\S\n]+([0-9a-f]{7,40}|recorded)\b)?/im.exec(body);
+export function parseReplayCheck(body: string): { state: 'passes' | 'fails'; commit: string | null; inFront: boolean } | null {
+  // `recorded`: the reproduction replayed the recorded failure (no reported build to run against);
+  // `in-front`: the failure came from in front of Halley, so a pass shows no code fix (fix round 3)
+  const m = /^\/replay\s+(passes|fails)\b(?:[^\S\n]+([0-9a-f]{7,40}|recorded)\b)?(?:[^\S\n]+(in-front)\b)?/im.exec(body);
   if (!m) return null;
-  return { state: m[1] === 'passes' ? 'passes' : 'fails', commit: m[2] ?? null };
+  return { state: m[1] === 'passes' ? 'passes' : 'fails', commit: m[2] ?? null, inFront: m[3] === 'in-front' };
 }
 
 /**
@@ -609,6 +612,7 @@ export class HelpIssues {
       )
       .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), fp.rootKey, f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), now, now, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
     if (f.row.practice_json) this.updateIssue(id, { practice: 1 });
+    if (f.buildSha) this.updateIssue(id, { reported_build: f.buildSha });
     this.help.store.updateCase(fresh.id, { issue_id: id, sent_at: now, outcome: null, stage: confidenceRank(h.confidence) >= confidenceRank('likely') ? 'understood' : fresh.stage });
     if (outage) this.help.outages.setIssue(outage.id, id);
     const payload = await this.composeOpen(id, f, fp, labels, outage ? await this.outageSection(outage.id) : null);
@@ -1072,7 +1076,7 @@ export class HelpIssues {
     }
     const replay = parseReplayCheck(body);
     if (replay) {
-      this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`);
+      await this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`);
       return;
     }
     const ask = parseAsk(body);
@@ -1084,24 +1088,60 @@ export class HelpIssues {
    * `pnpm repro --case <code> --report`): "Replay now passes ✓" shows on the developer's case page
    * before the "fixed" message is approved, and is said on the issue.
    */
-  recordReplayCheck(issue: HelpIssueRecord, check: { state: 'passes' | 'fails'; commit: string | null }, by: string): HelpReplayCheck {
+  async recordReplayCheck(given: HelpIssueRecord, check: { state: 'passes' | 'fails'; commit: string | null; inFront?: boolean }, by: string): Promise<HelpReplayCheck> {
+    // The issue as it is now (several comments can arrive in one sync; the fix may have just merged)
+    const issue = this.getIssue(given.id) ?? given;
     // A pass proves the fix only after a failure on another build: keep the failure it follows
     const prev = parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null);
     const failedBefore = check.state === 'fails' ? null : prev?.state === 'fails' ? { commit: prev.commit, at: prev.at } : (prev?.failedBefore ?? null);
-    const rec: HelpReplayCheck = { state: check.state, at: this.iso(), commit: check.commit, by, failedBefore: failedBefore && failedBefore.commit && check.commit && failedBefore.commit === check.commit ? null : failedBefore };
+    const reported = issue.reported_build ?? null;
+    const rec: HelpReplayCheck = {
+      state: check.state,
+      at: this.iso(),
+      commit: check.commit,
+      by,
+      failedBefore: failedBefore && failedBefore.commit && check.commit && failedBefore.commit === check.commit ? null : failedBefore,
+      inFront: Boolean(check.inFront || prev?.inFront),
+      onFix: check.state === 'passes' ? await this.ranOnFix(issue, check.commit) : null,
+      reported,
+    };
     this.updateIssue(issue.id, { replay_check_json: JSON.stringify(rec) });
     const code = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '';
     try {
-      const body = this.fixedGate().seal({ body: `${MARK} replay-check -->\n**${replayCheckLine(rec, code)}**${check.state === 'passes' ? (rec.failedBefore ? ' (the replay of the reported steps failed on the reported build and passes on the fix).' : '') : ''}` }).body;
+      // Fix round 3: say exactly where each half ran, never more
+      const before = rec.failedBefore ? (rec.failedBefore.commit === 'recorded' ? 'Before: the recorded failure was replayed (simulated; the reported build was not run).' : `Before: failed on \`${(rec.failedBefore.commit ?? 'a build that did not say').slice(0, 12)}\`${rec.failedBefore.commit && reported && rec.failedBefore.commit.startsWith(reported.slice(0, 7)) ? ' (the reported build)' : ''}.`) : null;
+      const after = check.state === 'passes' ? `After: passed on \`${(check.commit ?? 'a build that did not say').slice(0, 12)}\`${rec.onFix === true ? ' (contains the fix)' : rec.onFix === false ? ' (not the fix)' : " (Halley couldn't tell whether it contains the fix)"}.` : null;
+      const ran = [before, after].filter(Boolean).join(' ');
+      const body = this.fixedGate().seal({ body: `${MARK} replay-check -->\n**${replayCheckLine(rec, code)}**${ran ? `\n\n${ran}` : ''}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
       this.held(issue.id, null, 'comment', err);
     }
-    const said = check.state === 'fails' ? 'The developer replayed your steps: they still fail, so the fix goes on.' : rec.failedBefore ? 'The developer replayed your steps: they failed before the fix and work now.' : null;
+    const proved = replayCheckProvesFix(rec);
+    const said = check.state === 'fails' && check.commit !== 'recorded' ? 'The developer replayed your steps: they still fail, so the fix goes on.' : proved ? 'The developer replayed your steps: they failed before the fix and work now.' : null;
     if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
-    logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state });
+    logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state, proved });
     return rec;
+  }
+
+  /**
+   * Whether a pass ran on a build with the fix (fix round 3): not the reported build, and the fix's
+   * commit or a later one (GitHub's compare). Null when Halley can't tell.
+   */
+  private async ranOnFix(issue: HelpIssueRecord, commit: string | null): Promise<boolean | null> {
+    if (!commit || commit === 'recorded') return null;
+    const same = (a: string, b: string) => a.startsWith(b.slice(0, 7)) || b.startsWith(a.slice(0, 7));
+    const reported = issue.reported_build ?? null;
+    if (reported && same(commit, reported)) return false;
+    if (!issue.fix_commit) return reported ? null : null;
+    if (same(commit, issue.fix_commit)) return true;
+    try {
+      return await this.gh.contains(commit, issue.fix_commit);
+    } catch (err) {
+      ignore(err, 'help: GitHub could not say whether the replayed build contains the fix', { issueId: issue.id });
+      return null;
+    }
   }
 
   /** `/ask`: one tap-question on a reporter's device (at most one open per person; or through the contact). */
@@ -1242,7 +1282,7 @@ export class HelpIssues {
     if (sentAnyway) {
       const who = opts.onIssueAs ?? 'an admin in Halley';
       this.enqueue(issue.id, null, 'comment', {
-        body: `${MARK} sent-anyway -->\n**Sent without a replay check.** ${who} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${at}. The replay check read: ${replayCheckLine(check, this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '')}`,
+        body: `${MARK} sent-anyway -->\n**Sent without a replay check.** ${capitalise(who)} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${at}. The replay check read: ${replayCheckLine(check, this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '')}`,
       });
       // In Halley it is kept on the message itself (the developer's case page shows who and why)
       logger.info('help: the fixed message was sent without a replay check', { code: 'HELP_FIXED_SENT_ANYWAY', issueId: issue.id });

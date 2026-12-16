@@ -26,6 +26,7 @@ import { caseFingerprint } from '../src/help/fingerprint.js';
 import { encodeVlq } from '../src/help/sourcemaps.js';
 import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
 import { foundWhen, goalForSituation, parseAsk, parseFixedMessageOk, stageFor } from '../src/help/issues.js';
+import { replayCheckLine, replayCheckNotProof, replayCheckProvesFix } from '@halley/shared';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { emailQuestionsText, parseNumberedAnswers } from '../src/help/service.js';
@@ -397,8 +398,12 @@ describe('the tracker', () => {
     await t.issues.syncAll(true);
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(409);
     t.gh.comment(n0, '/replay fails recorded');
-    t.gh.comment(n0, '/replay passes fixabc0');
+    t.gh.comment(n0, '/replay passes fixabc0'); // not a commit: it can't show it ran on the fix (fix round 3)
     await t.issues.syncAll(true);
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(409);
+    // Changed by design (fix round 3): "passes after" counts only on a build with the fix (here the fix's own
+    // commit; the fake's fix id isn't hex, so the pass names it as `pnpm repro` would read it from that Halley)
+    await t.issues.recordReplayCheck(t.issues.listIssues()[0]!, { state: 'passes', commit: 'fixabc0000000000000000000000000000000000b' }, 'test');
     // The developer approves with one tap in Halley
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(200);
     const told = await stage();
@@ -836,6 +841,76 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect((bundle.evidence as { linesFromOtherSessions?: number }).linesFromOtherSessions).toBe(4);
     // The stitched trace says so on each such line
     expect(issue.body).toMatch(/_\(not matched by request id\)_ control-plane error `PUBLISH_FAILED`/);
+  });
+});
+
+describe('the replay check tells the truth (fix round 3, theme G)', () => {
+  // Real commits are hex: the reported build, and the fix
+  const REPORTED = 'abcd123400000000000000000000000000000001';
+  const FIX = 'fee1dead00000000000000000000000000000002';
+  const setUpFixed = async (requestId: string) => {
+    process.env.HALLEY_BUILD_SHA = REPORTED;
+    const t = await setup();
+    await t.serverLine(requestId);
+    const { code } = await t.fileBroken(t.ruth, { requestId });
+    const n = [...t.gh.issues.keys()][0]!;
+    t.gh.mergePr(t.gh.openPr(n), FIX);
+    t.gh.contains.add(FIX);
+    await t.issues.syncAll(true);
+    await t.issues.syncAll(true);
+    const view = t.issues.issueView(t.issues.listIssues()[0]!);
+    expect(view.fixedMessage?.approvedAt).toBeNull();
+    return { ...t, code, n, view };
+  };
+  const approve = (t: Awaited<ReturnType<typeof setUpFixed>>) => t.call(t.admin, 'POST', `/issues/${t.view.id}/fixed-message/approve`);
+
+  it('a pass on the reported build proves nothing: Approve and send waits, and the issue says where each half ran', async () => {
+    const t = await setUpFixed('b-trg01-1');
+    t.gh.comment(t.n, '/replay fails recorded');
+    // The reported build is the one the issue opened on (HALLEY_BUILD_SHA here)
+    t.gh.comment(t.n, '/replay passes abcd12340000');
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(check).toMatchObject({ state: 'passes', onFix: false, reported: REPORTED });
+    expect(replayCheckProvesFix(check)).toBe(false);
+    expect((await approve(t)).status).toBe(409);
+    const comments = t.gh.issues.get(t.n)!.comments.map((c) => c.body).join('\n');
+    expect(comments).toContain('Not proof: it passed on the reported build abcd12340000');
+    expect(comments).toContain('Before: the recorded failure was replayed (simulated; the reported build was not run).');
+    expect(comments).toContain('After: passed on `abcd12340000` (not the fix).');
+    // Replaying the recorded failure is never "Replay still fails"
+    expect(comments).not.toContain('Replay still fails');
+    expect(comments).not.toContain('failed on the reported build and passes on the fix');
+  });
+
+  it('a failure from in front of Halley never proves a code fix; "send anyway" is the honest way, said with a capital letter', async () => {
+    const t = await setUpFixed('b-trg02-1');
+    t.gh.comment(t.n, '/replay fails recorded');
+    t.gh.comment(t.n, '/replay passes fee1dead0000 in-front');
+    await t.issues.syncAll(true);
+    const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(check).toMatchObject({ inFront: true, onFix: true });
+    expect(replayCheckNotProof(check)).toContain('in front of Halley');
+    expect(replayCheckLine(check, t.code)).toContain("Not proof: it came from in front of Halley, so this can't show a code fix.");
+    expect((await approve(t)).status).toBe(409);
+    expect((await t.call(t.admin, 'POST', `/issues/${t.view.id}/fixed-message/approve`, { anyway: true })).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without a replay check.** An admin in Halley chose'))).toBe(true);
+  });
+
+  it('failed before and passes on the fix: proof, and Approve and send goes', async () => {
+    const t = await setUpFixed('b-trg03-1');
+    t.gh.comment(t.n, '/replay fails abcd12340000');
+    t.gh.comment(t.n, '/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(check).toMatchObject({ onFix: true, inFront: false });
+    expect(replayCheckProvesFix(check)).toBe(true);
+    const comments = t.gh.issues.get(t.n)!.comments.map((c) => c.body).join('\n');
+    expect(comments).toContain('Before: failed on `abcd12340000` (the reported build). After: passed on `fee1dead0000` (contains the fix).');
+    expect((await approve(t)).status).toBe(200);
   });
 });
 

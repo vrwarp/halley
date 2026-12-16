@@ -17,6 +17,7 @@ import {
   isHelpGoalId,
   replayCheckLine,
   replayCheckProvesFix,
+  replayCheckNotProof,
   HELP_APPROVE_WAITS_LINE,
   type HelpCaseDetail,
   type HelpDeveloperCase,
@@ -428,9 +429,12 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
                 <p className="font-medium">The "fixed" message:</p>
                 <p className="mt-1">{fixed.text} {fixed.thanks}</p>
-                <p data-testid="help-dev-replay-check" className="mt-2 font-medium" style={{ color: dev.issue.replayCheck?.state === 'fails' ? '#B42318' : C.ink }}>
-                  {replayCheckLine(dev.issue.replayCheck ?? null, detail.code)}
-                </p>
+                {/* Once it went, the instruction to run the replay is history: show the outcome only (fix round 3) */}
+                {!(fixed.approvedAt && !dev.issue.replayCheck) && (
+                  <p data-testid="help-dev-replay-check" className="mt-2 font-medium" style={{ color: dev.issue.replayCheck?.state === 'fails' || replayCheckNotProof(dev.issue.replayCheck) ? '#B42318' : C.ink }}>
+                    {replayCheckLine(dev.issue.replayCheck ?? null, detail.code)}
+                  </p>
+                )}
                 {fixed.approvedAt ? (
                   <p className="mt-1 text-xs" style={{ color: C.soft }} data-testid="help-dev-fixed-sent">
                     Approved by {fixed.approvedBy}; it went out.
