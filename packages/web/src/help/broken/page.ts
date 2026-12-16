@@ -16,7 +16,7 @@ import { deviceKind, type ReportFacts } from './report.js';
 import { getRecorder } from '../instance.js';
 import { tracedFetch } from '../traced-fetch.js';
 import { installHelpRecorder } from '../instrument.js';
-import { addToTray, expectedSendLine, flushTray, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../tray.js';
+import { addToTray, expectedSendLine, flushTray, onTrayChange, trayItems, type TrayItem } from '../tray.js';
 import { clearAppCache } from '../cache.js';
 import { C, S, clear, h } from './dom.js';
 import { caseForm, caseWords, officeLog, type CaseFormValues } from './case-form.js';
@@ -318,20 +318,15 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       if (tray) sheet.append(tray);
       if (!sent) sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
       if (!state.left) sheet.append(codeLine(state.code));
-      const me = lastIdentityInfo();
-      // The office's own tools: for admins and the people set up as contacts, not every editor
-      // (fix round 1: "For the office" on Ruth's iPad was noise to her)
-      const isContact = Boolean(me && cfg.contacts.some((c) => c.email && c.email.toLowerCase() === me.email.toLowerCase()));
-      if (me?.role === 'admin' || isContact) {
-        sheet.append(
-          h(
-            'p',
-            { style: S.soft, 'data-testid': 'help-lite-office' },
-            'For the office: ',
-            h('a', { href: '/help#office-log', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'office log'),
-          ),
-        );
-      }
+      // The office's own tool, for everyone (decision 80): during an outage the page can't know who you are
+      sheet.append(
+        h(
+          'p',
+          { style: S.soft, 'data-testid': 'help-lite-office' },
+          'For the office: ',
+          h('a', { href: '/help#office-log', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'office log'),
+        ),
+      );
       clear(root);
       root.append(sheet);
     }

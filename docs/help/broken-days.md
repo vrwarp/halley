@@ -96,8 +96,8 @@ Then, biggest first:
 
 Your code is at the bottom, on Help's ticket stub (the same look as everywhere in Help), until you leave your report; then it is beside *Your code:*, and the waiting box doesn't repeat it. Read it out to whoever helps you.
 
-Admins and the people set up as contacts see **For the office:** with a link to the
-**office log**.
+Everyone on the help page sees **For the office:** with a link to the **office log**. During an
+outage the page can't tell who you are, so it shows the link to all.
 
 ## When Halley doesn't open on your phone
 

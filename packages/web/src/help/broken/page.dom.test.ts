@@ -285,13 +285,24 @@ describe('the broken-day page at /help', () => {
     expect(byId('help-lite-office')!.textContent).toContain('office log');
   });
 
-  it('an editor who is not one of the contacts does not get the office links (fix round 1)', async () => {
+  // Changed by design (decision 80): the office log's link is for everyone on /help, since during an
+  // outage the page can't know who you are (fix round 1 had kept it from editors who aren't contacts)
+  it('an editor who is not one of the contacts gets the office log link too (decision 80)', async () => {
     localStorage.setItem('halley.help.identity', JSON.stringify({ email: 'ruth@church.org', name: 'Ruth', role: 'editor' }));
     const root = document.createElement('div');
     document.body.append(root);
     await startHelpPage(root);
     await until(() => Boolean(byId('help-lite-try-again')), 'the page');
-    expect(byId('help-lite-office')).toBeNull();
+    expect(byId('help-lite-office')!.textContent).toBe('For the office: office log');
+  });
+
+  it('a phone that never signed in gets the office log link too (decision 80)', async () => {
+    localStorage.removeItem('halley.help.identity');
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => Boolean(byId('help-lite-try-again')), 'the page');
+    expect(byId('help-lite-office')!.textContent).toBe('For the office: office log');
   });
 });
 
