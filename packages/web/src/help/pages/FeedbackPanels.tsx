@@ -361,9 +361,12 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
           {row('Since last good', b.sinceLastGood ?? 'Not known')}
           {row('Completeness', dev.completeness.line)}
         </dl>
-        <p className="mt-3 text-xs" style={{ color: C.soft }} data-testid="help-dev-repro">
-          Reproduce it: <code>pnpm repro --case {detail.code}</code> (typed text becomes placeholders; nothing personal is in it).
-        </p>
+        {/* Nothing to replay on a rehearsal, a failure in front of Halley or a stuck case (fix round 6) */}
+        {!dev.noReplay && (
+          <p className="mt-3 text-xs" style={{ color: C.soft }} data-testid="help-dev-repro">
+            Reproduce it: <code>pnpm repro --case {detail.code}</code> (typed text becomes placeholders; nothing personal is in it).
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button testId="help-copy-for-agent" onClick={() => void copy(dev.forCodingAgent).then(() => setNotice('Copied. Paste it to your coding agent.'))}>
             Copy everything for my coding agent

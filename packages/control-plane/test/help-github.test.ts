@@ -926,6 +926,16 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect(repro.some((s) => (s.label ?? '').startsWith('help') || (s.action ?? '').startsWith('help.'))).toBe(false);
     // The goal comes from the failing step when nobody confirmed one
     expect(issue.body).toContain('Publish your changes · goal confidence: from the failing step');
+    // Fix round 6: nothing to replay, so no Reproduce section, and the case page says the issue's reason
+    expect(issue.body).not.toContain('### Reproduce');
+    expect(issue.body).toContain('Reproduced: no replay check (in front of Halley)');
+    const caseCode = /case `(HLP-[A-Z0-9-]+)`/.exec(issue.body)![1]!;
+    const dev = (await (await t.call(t.admin, 'GET', `/cases/${caseCode}/developer`)).json()) as { brief: { triage: string }; noReplay: string | null; forCodingAgent: string; trace: Array<{ text: string }> };
+    expect(dev.brief.triage).toContain('Reproduced: no replay check (in front of Halley)');
+    expect(dev.brief.triage).not.toContain('not attempted');
+    expect(dev.noReplay).toBe('no replay check (in front of Halley)');
+    expect(dev.forCodingAgent).not.toContain('not attempted');
+    expect(dev.forCodingAgent).not.toContain('### Reproduce');
   });
 
   it('"Seen" moves with every +1, with plurals right', async () => {
@@ -1106,6 +1116,11 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     const checks = t.gh.issues.get(t.n)!.comments.map((c) => c.body).filter((b) => b.includes('replay-check'));
     expect(checks.at(-1)).toContain('Not proof: the replay both failed and passed on the reported build (flaky)');
     expect(checks.join('\n')).not.toContain('failed before ✓');
+    // Fix round 6: the triage and the paste block say flaky, never "passed on <the fix> without failing first"
+    const body = t.gh.issues.get(t.n)!.body;
+    expect(body).toMatch(/\*\*Triage:\*\* .* · Reproduced: flaky on the reported build \(`abcd12340000`\): it both failed and passed; not proof$/m);
+    expect(body).toMatch(/^Case \S+ · fingerprint .* · Reproduced: flaky on the reported build/m);
+    expect(body).not.toContain('without failing first');
     // Another failure on the reported build stays flaky: still no "before" from it
     t.gh.comment(t.n, '/replay fails abcd12340000');
     t.gh.comment(t.n, '/replay passes fee1dead0000');

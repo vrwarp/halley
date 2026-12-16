@@ -94,6 +94,8 @@ import {
   type HeldField,
   type SeenEvidence,
   reproducedWords,
+  noCheckWords,
+  noServerLineWhy,
   serverErrorLines,
   triedFromAnswers,
 } from './brief.js';
@@ -1068,7 +1070,8 @@ export class HelpIssues {
       out = out.replace(/^### Cause \([^)]*\)\n.*?( · log lines: )/m, (_m, a: string) => `### Cause (${words})\n${cause.text}${a}`);
     }
     // Only a real check changes "Reproduced" (fix round 5: a rehearsal's or a stuck issue's own words stay)
-    if (!check) return out;
+    // (and never on an issue with nothing to replay: a rehearsal, in front of Halley, stuck)
+    if (!check || /· Reproduced: (none \(|no replay check \()/.test(out)) return out;
     // The paste block's triage line follows too (fix round 5: it kept "Reproduced: not attempted")
     return out
       .replace(/^(\*\*Triage:\*\* .*? · Reproduced: ).*$/m, (_m, a: string) => `${a}${reproducedWords(check, code)}`)
@@ -1407,7 +1410,7 @@ export class HelpIssues {
     const issueCause = issue ? parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
     if (issueCause && confidenceRank(issueCause.confidence) > confidenceRank(brief.likelyCause.confidence)) brief.likelyCause = { ...brief.likelyCause, text: issueCause.text, confidence: issueCause.confidence };
     const check = issue ? parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null) : null;
-    brief.triage = `Cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? 'the step strip'} · Reproduced: ${reproducedWords(check, row.code).replace(/`/g, '')}`;
+    brief.triage = `Cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? 'the step strip'} · Reproduced: ${(noCheckWords(f) ?? reproducedWords(check, row.code)).replace(/`/g, '')}`;
     // The stitched trace: device requests on the server's clock (by their recorded offset), server lines
     // by time; the failing request marked (with a row saying when the server has no line for it), and
     // routine polling folded into count lines (fix round 1)
@@ -1442,7 +1445,7 @@ export class HelpIssues {
       const failed = e.kind === 'request' && e.requestId === failedId;
       raw.push({ at: new Date(at).toISOString(), side: 'device', text, requestId: e.kind === 'request' ? e.requestId : null, failed, routine: e.kind === 'request' && isRoutineRequest(e) });
       if (failed && !(f.server?.lines ?? []).some((l) => l.requestId === failedId)) {
-        raw.push({ at: new Date(at + 1).toISOString(), side: 'server', text: 'no server line for this request: something in front of Halley answered, or Halley never logged it', requestId: failedId, failed: true, routine: false });
+        raw.push({ at: new Date(at + 1).toISOString(), side: 'server', text: `no server line for this request: ${noServerLineWhy(e as { status?: number })}`, requestId: failedId, failed: true, routine: false });
       }
     }
     if (inHelp.n > 0) raw.push({ at: new Date(inHelp.at).toISOString(), side: 'device', text: `In Help: ${inHelp.n} ${inHelp.n === 1 ? 'step' : 'steps'} (Help's own taps and calls, folded)`, requestId: null, failed: false, routine: false });
@@ -1481,6 +1484,7 @@ export class HelpIssues {
       trail,
       issue: issue ? this.issueView(issue) : null,
       outward,
+      noReplay: noCheckWords(f),
       forCodingAgent: [
         `Halley Help case ${row.code}${issue?.number ? ` (issue #${issue.number}${issue.url ? `, ${issue.url}` : ''})` : ''}.`,
         brief.triage,

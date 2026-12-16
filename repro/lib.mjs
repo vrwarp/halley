@@ -170,7 +170,16 @@ export function pairVerdict(failing, before, after, opts = {}) {
   return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answered ${after.status ?? 'fine'})` };
 }
 
-export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4, not_proof: 6, wrong_commit: 7, reported_build: 8 };
+export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4, not_proof: 6, wrong_commit: 7, reported_build: 8, flaky: 9 };
+
+/**
+ * Decision 86 (fix round 6): an earlier `/replay passes <reported build>` on the issue makes a fail on
+ * that build flaky, so this pair is not proof (Halley says the same).
+ */
+export function passedOnReported(commentBodies, reported) {
+  if (!reported) return false;
+  return commentBodies.some((b) => [...String(b ?? '').matchAll(/^\/replay passes ([0-9a-f]{7,40})[^\S\n]*(in-front)?/gim)].some((m) => !m[2] && sameCommit(m[1], reported)));
+}
 
 /** Two commit ids name the same commit (one may be short). */
 export function sameCommit(a, b) {

@@ -209,10 +209,31 @@ export function briefConfirmedWords(confirmedBy: string, goal: 'confirmed' | 'gu
 export function reproducedWords(check: HelpReplayCheck | null | undefined, code: string): string {
   if (!check) return `not attempted (run \`pnpm repro --case ${code}\`)`;
   const sha = (c: string | null | undefined) => (c && c !== 'recorded' ? ` on \`${c.slice(0, 12)}\`` : '');
+  // Decision 86 first (fix round 6: it read "passed on <the fix> without failing first")
+  if (check.flaky) return `flaky on the reported build${check.reported ? ` (\`${check.reported.slice(0, 12)}\`)` : ''}: it both failed and passed; not proof`;
   if (check.state === 'fails') return check.commit === 'recorded' ? 'the recorded failure was replayed (simulated)' : `yes, it still fails${sha(check.commit)}`;
   if (!check.failedBefore) return `not reproduced (it passed${sha(check.commit)} without failing first)`;
   const not = replayCheckNotProof(check);
   return not ? `failed before, passes after${sha(check.commit)} (not proof: ${not})` : `failed before, passes on the fix${sha(check.commit)}`;
+}
+
+/**
+ * Why there is nothing to replay (fix round 6: the case page and the paste block said "not attempted
+ * (run pnpm repro)" where the issue said there is no check): a rehearsal, a failure from in front of
+ * Halley (no server line for it), or a stuck case. Null for a case a replay can prove.
+ */
+export function noCheckWords(f: CaseFile): string | null {
+  if (f.row.practice_json) return 'none (a rehearsal: nothing to prove)';
+  const failed = failedRequest(f);
+  const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
+  if (inFront) return 'no replay check (in front of Halley)';
+  if (f.row.moment === 'stuck') return 'no replay check (nothing broke)';
+  return null;
+}
+
+/** Why a failed request has no server line: nothing answered, or something in front of Halley did. */
+export function noServerLineWhy(r: { status?: number }): string {
+  return r.status === undefined || r.status === 0 ? 'no answer (nothing reached Halley, or it never answered)' : 'the answer came from in front of Halley, or Halley never logged it';
 }
 
 /** The reason Joy typed when she sent a stuck case by hand (decision 45), the latest. */
@@ -1127,7 +1148,7 @@ export function evidenceTable(f: CaseFile, gate: ExportGate, bundleLines: Array<
   const body = near.map(cell);
   if (failed && failIdx < 0) {
     const id = gate.maybe('id', failed.requestId) ?? '?';
-    const row = { ts: at ? new Date(at).toISOString().slice(11, 23) : '', component: '-', level: '-', code: '', request: `**→** \`${id}\``, route: `${failed.method} \`${gate.maybe('route', failed.route) ?? '?'}\``, status: String(failed.status ?? failed.outcome), time: readableMs(failed.ms), ref: failed.status === undefined || failed.status === 0 ? '**no server line**: no answer (nothing reached Halley, or it never answered)' : '**no server line**: the answer came from in front of Halley, or Halley never logged it' };
+    const row = { ts: at ? new Date(at).toISOString().slice(11, 23) : '', component: '-', level: '-', code: '', request: `**→** \`${id}\``, route: `${failed.method} \`${gate.maybe('route', failed.route) ?? '?'}\``, status: String(failed.status ?? failed.outcome), time: readableMs(failed.ms), ref: `**no server line**: ${noServerLineWhy(failed)}` };
     const pos = body.findIndex((b) => at !== null && b.ts > row.ts);
     body.splice(pos < 0 ? body.length : pos, 0, row);
   }
@@ -1203,7 +1224,8 @@ export function composeIssue(
   const bundleJson = JSON.stringify(bundle);
   // Fix round 4 (decisions 24, 43): a rehearsal, or a failure from in front of Halley, has nothing to fix
   // in Halley's code; the coding agent is told so instead of being sent to "fix" it
-  const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
+  const noCheck = noCheckWords(f);
+  const inFront = noCheck === 'no replay check (in front of Halley)';
   const stuck = f.row.moment === 'stuck';
   const nothingToFix = f.row.practice_json
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
@@ -1213,7 +1235,6 @@ export function composeIssue(
         ? 'Nothing broke: someone could not find how to do something. Make the next step easier to find; the step strip shows where they stopped. There is no replay check for it (decision 71).'
         : null;
   // Fix round 5: the triage, "What would prove it" and the footer say the same as the paste block
-  const noCheck = f.row.practice_json ? 'none (a rehearsal: nothing to prove)' : inFront ? 'no replay check (in front of Halley)' : stuck ? 'no replay check (nothing broke)' : null;
   const paste = nothingToFix
     ? [nothingToFix, `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage.replace(/Reproduced: not attempted$/, `Reproduced: ${noCheck ?? 'not attempted'}`)}`, `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}).`].join('\n')
     : [
@@ -1314,13 +1335,13 @@ export function composeIssue(
     { field: 'similar', lines: () => ['### Similar past issues', similar] },
     { field: 'code area', lines: () => ['### Suggested code area', codeArea ? `\`${codeArea}\`` : '_not known yet_'] },
     { field: 'paste', lines: () => ['### Paste this to your coding agent', '```text', paste, '```'] },
-    // Nothing broke on a stuck case: there is nothing to reproduce (decision 71, fix round 5)
-    ...(stuck ? [] : [{
+    // Nothing to reproduce on a stuck case, a rehearsal or a failure in front of Halley (decisions 71, 43; fix round 6)
+    ...(nothingToFix ? [] : [{
       field: 'reproduce',
       lines: () => [
         '### Reproduce',
         `\`pnpm repro --case ${code}\` finds this issue's JSON bundle (with \`GITHUB_TOKEN\`, or \`--bundle case-${code}.json\`), writes \`repro/out/case-${code}.mjs\` (a Playwright script built from the person's steps, Help's own left out; typed text is replaced by placeholders) and runs it against your own Halley (\`--base <address>\` or \`HALLEY_REPRO_BASE\`; \`--email\` signs in with dev login; \`--session <draft id>\` for draft screens). It names the commit of the Halley it ran against, read from that Halley.`,
-        nothingToFix ?? `Run it on the reported build first (it must fail there), then after the fix: \`pnpm repro --case ${code} --report\` comments the pair here, and Halley shows "failed before ✓ · passes after ✓". A run that never saw it fail says "couldn't reproduce".`,
+        `Run it on the reported build first (it must fail there), then after the fix: \`pnpm repro --case ${code} --report\` comments the pair here, and Halley shows "failed before ✓ · passes after ✓". A run that never saw it fail says "couldn't reproduce".`,
       ],
     }]),
     {
@@ -1440,7 +1461,7 @@ export function stitchedTrace(f: CaseFile, gate: ExportGate, max = 30): string[]
     if (isHelpOwnEvent(r)) continue;
     const at = r.serverTime ?? r.t + (r.clockOffsetMs ?? 0);
     const mark = r === failed ? '**→** ' : '';
-    rows.push({ at, routine: false, text: `${mark}device ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? r.outcome}${r.ms !== undefined ? ` (${readableMs(r.ms)})` : ''} [\`${gate.maybe('id', r.requestId) ?? '?'}\`]${r === failed && !hasServerLine(f, r.requestId) ? ' · no server line: something in front of Halley answered, or Halley never logged it' : ''}${r.outcome === 'aborted' && hasServerLine(f, r.requestId) ? ' · the browser gave up; the server finished it later (its line below)' : ''}` });
+    rows.push({ at, routine: false, text: `${mark}device ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? r.outcome}${r.ms !== undefined ? ` (${readableMs(r.ms)})` : ''} [\`${gate.maybe('id', r.requestId) ?? '?'}\`]${r === failed && !hasServerLine(f, r.requestId) ? ` · no server line: ${noServerLineWhy(r)}` : ''}${r.outcome === 'aborted' && hasServerLine(f, r.requestId) ? ' · the browser gave up; the server finished it later (its line below)' : ''}` });
   }
   for (const l of serverLinesOutward(f)) {
     const routine = l.level === 'info' && (l.status ?? 200) < 400 && Boolean(l.route && isRoutineRequest({ method: l.method ?? 'GET', route: l.route, outcome: 'ok' }));

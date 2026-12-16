@@ -543,6 +543,8 @@ export const HelpDeveloperCaseSchema = z.object({
   trail: z.array(z.string()),
   issue: HelpIssueSchema.nullable(),
   outward: HelpOutwardSchema,
+  /** Why there is nothing to replay (a rehearsal, in front of Halley, stuck): no "Reproduce it" then. */
+  noReplay: z.string().nullable().default(null),
   /** "Copy everything for my coding agent": the brief, the bundle and how to reproduce, as one text. */
   forCodingAgent: z.string(),
   attachments: z.array(HelpAttachmentSchema),
