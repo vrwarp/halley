@@ -396,16 +396,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return c.json({ notes: help.stuckNotes() });
   });
 
-  // The newest inbound emails, for an editor filing help for someone who emailed in. Only what is
-  // needed to recognise one (who, subject, when): the email log itself is for admins.
-  app.get(`${base}/inbound-emails`, auth.requireAuth, (c) => {
-    if (!isHelpEditorOrAdmin(c.get('user'))) return c.json({ error: 'Only editors and admins can do this.' }, 403);
-    const rows = db
-      .prepared('SELECT id, from_address, from_name, subject, received_at FROM inbound_emails WHERE content_purged_at IS NULL ORDER BY received_at DESC LIMIT 30')
-      .all() as Array<{ id: string; from_address: string; from_name: string; subject: string; received_at: string }>;
-    return c.json({ emails: rows.map((r) => ({ id: r.id, from: r.from_name || r.from_address, subject: r.subject, receivedAt: r.received_at })) });
-  });
-
   // Slice 4: feedback, Joy's board, the developer's pages, GitHub
   registerFeedback(app, ctx, help);
   registerReplay(app, ctx, help);

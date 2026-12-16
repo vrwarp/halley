@@ -139,6 +139,8 @@ describe('decisions 68 and 69: the office log is the only way to file for someon
     expect((await t.call(t.admin, 'POST', '/board/new-case', { name: 'Margaret' })).status).toBe(404);
     expect((await t.call(t.admin, 'GET', '/board/person?email=ruth@church.org')).status).toBe(404);
     expect((await t.call(t.admin, 'POST', '/office-card/printed')).status).toBe(404);
+    // Nothing lists inbound emails for filing any more (the board's box went; email intake still joins cases by code)
+    expect((await t.call(t.admin, 'GET', '/inbound-emails')).status).toBe(404);
     // Kept: the people the office log's "pick a person" offers
     expect((await t.call(t.admin, 'GET', '/board/people')).status).toBe(200);
   });

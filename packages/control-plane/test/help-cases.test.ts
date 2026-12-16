@@ -215,8 +215,6 @@ describe('Halley Help: case intake', () => {
     t.cp.db
       .prepared("INSERT INTO inbound_emails (id, from_address, from_name, subject, received_at, status, created_at, updated_at) VALUES ('mail-1', 'ken@church.org', 'Ken', 'Halley is broken', '2026-12-15T09:00:00Z', 'held', '2026-12-15T09:00:00Z', '2026-12-15T09:00:00Z')")
       .run();
-    const emails = await (await t.call(t.admin, 'GET', '/inbound-emails')).json();
-    expect(emails.emails[0]).toMatchObject({ id: 'mail-1', from: 'Ken', subject: 'Halley is broken' });
     expect((await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'email', inboundEmailId: 'mail-1' })).status).toBe(403);
     const res = await t.call(t.admin, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'email', inboundEmailId: 'mail-1', onBehalfOf: 'Ken', words: 'Halley is broken' });
     expect(res.status).toBe(201);

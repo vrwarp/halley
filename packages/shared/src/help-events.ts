@@ -516,7 +516,7 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'close comments confirm create-draft debug-trace delete dev-login diagnostics dismiss diverged doctor draft ' +
     'duplicate earlier-edit earlier-edits email email-aliases emails enrich escalate estimate-escalation events ' +
     'files fix-with-pi fixture follow-ups generate git github google grant-extra heads-ups health held help ' +
-    'history html inbound-emails inspect internal latest ledger.csv lens llm log logout logs me messages models ' +
+    'history html inspect internal latest ledger.csv lens llm log logout logs me messages models ' +
     'notes notifications opencode-go optimization-settled optimize overview p page-options pages pending people ' +
     'poll preferences preview promote prompt proposal publish publish-snapshot ready recent-errors refresh-browse ' +
     'rename repo.git request-changes request-history restart retry retry-deploy revert revert-file review role ' +
