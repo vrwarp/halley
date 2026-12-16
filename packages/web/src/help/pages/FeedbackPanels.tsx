@@ -5,7 +5,7 @@
  *   the thank-you trail, what was sent and the "what leaves" note with the exact text;
  * - `JoyPanel` (editors and admins): the 10-second card, steps as plain sentences, what was already
  *   tried, suggested replies in two lengths, one reply for everyone with the same problem, Send to
- *   the developer, Sorted, forward a text or email;
+ *   the developer, Sorted, and one message box (a reply, or an email or call notes they sent);
  * - `DeveloperPanel` (admins): the brief in its fixed shape, the stitched trace, the unmasked trail,
  *   the issue (its GitHub number is shown here only), approving the "fixed" message and Copy
  *   everything for my coding agent.
@@ -165,7 +165,6 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
   const [notice, setNotice] = useState<string | null>(null);
   const [reply, setReply] = useState('');
   const [sendReason, setSendReason] = useState('');
-  const [forward, setForward] = useState('');
   const load = () => helpApi.card(detail.code).then(setCard).catch((err) => setNotice(plainHelpError(err)));
   useEffect(() => {
     void load();
@@ -209,45 +208,42 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
           {card.fixed.approvedAt ? 'Fixed, and they have been told: ' : 'Fixed; the message waiting for approval: '}“{card.fixed.text}”
         </p>
       )}
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <div className="rounded-xl border p-3" style={{ borderColor: C.border }}>
-          <p className="text-xs font-semibold">Suggested reply: text message</p>
-          <p className="mt-1" data-testid="help-joy-reply-text">{card.replies.text}</p>
-          <button type="button" className="mt-1 text-xs underline" onClick={() => void copy(card.replies.text)}>
-            Copy
-          </button>
-        </div>
-        <div className="rounded-xl border p-3" style={{ borderColor: C.border }}>
-          <p className="text-xs font-semibold">Suggested reply: email</p>
-          <p className="mt-1 whitespace-pre-wrap" data-testid="help-joy-reply-email">{card.replies.email}</p>
-          <button type="button" className="mt-1 text-xs underline" onClick={() => void copy(card.replies.email)}>
-            Copy
-          </button>
-        </div>
+      {/* Decision 51: email only, so one suggested reply, an email (no text-message version) */}
+      <div className="mt-4 rounded-xl border p-3" style={{ borderColor: C.border }}>
+        <p className="text-xs font-semibold">Suggested reply</p>
+        <p className="mt-1 whitespace-pre-wrap" data-testid="help-joy-reply-email">{card.replies.email}</p>
+        <button type="button" className="mt-1 text-xs underline" onClick={() => void copy(card.replies.email)}>
+          Copy
+        </button>
       </div>
       {/* Nobody signed in (the /help page): there is no one to reply to in Halley (fix round 3) */}
-      {card.who.startsWith('Someone') ? (
+      {card.who.startsWith('Someone') && (
         <p data-testid="help-joy-no-reply" className="mt-4 text-sm" style={{ color: C.soft }}>
           No one to reply to in Halley: they weren't signed in. If they ring, ask for code {card.code}.
         </p>
-      ) : (
-      <>
+      )}
+      {/* One message box on the case (fix round 4): a reply in Halley, or what they sent you, kept on the case */}
       <label className="mt-4 block text-xs font-medium" htmlFor="help-joy-reply">
-        Reply in Halley{card.same.length > 0 ? ` (to ${card.who} or to everyone with this problem)` : ''}
+        {card.who.startsWith('Someone') ? 'What they emailed or told you on the phone' : `A message${card.same.length > 0 ? ` (to ${card.who} or to everyone with this problem)` : ''}, or what they emailed or told you on the phone`}
       </label>
       <textarea id="help-joy-reply" value={reply} onChange={(e) => setReply(e.target.value)} rows={2} className="mt-1 w-full rounded-xl border p-2" style={{ borderColor: C.border }} />
       <div className="mt-1 flex flex-wrap gap-2">
-        <Button disabled={!reply.trim()} onClick={() => void act(() => helpApi.reply([card.caseId], reply), 'Replied.').then(() => setReply(''))}>
-          Reply to {card.who.split(' ')[0]}
-        </Button>
-        {card.same.length > 0 && (
+        {!card.who.startsWith('Someone') && (
+          <Button disabled={!reply.trim()} onClick={() => void act(() => helpApi.reply([card.caseId], reply), 'Replied.').then(() => setReply(''))}>
+            Reply to {card.who.split(' ')[0]}
+          </Button>
+        )}
+        {!card.who.startsWith('Someone') && card.same.length > 0 && (
           <Button testId="help-joy-reply-everyone" quiet disabled={!reply.trim()} onClick={() => void act(() => helpApi.reply(everyone, reply), `Replied to ${everyone.length} people.`).then(() => setReply(''))}>
             One reply for everyone ({[card.who, ...card.same.map((s) => s.who)].join(', ')})
           </Button>
         )}
+        {(['email', 'call'] as const).map((k) => (
+          <Button key={k} quiet disabled={!reply.trim()} onClick={() => void act(() => helpApi.forward(card.caseId, k, reply), 'Added to the case. It stays in Halley.').then(() => setReply(''))}>
+            {k === 'email' ? 'Add as an email they sent' : 'Add as call notes'}
+          </Button>
+        ))}
       </div>
-      </>
-      )}
       {/* Decision 45: a short reason of the office's own goes with it, through the export gate */}
       {!card.issue && (
         <label className="mt-4 block text-xs font-medium" htmlFor="help-joy-send-reason">
@@ -267,24 +263,6 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
             Sorted, no need to send
           </Button>
         )}
-      </div>
-      <div className="mt-4">
-        <div>
-          <label className="block text-xs font-medium" htmlFor="help-joy-forward">
-            Add a text, an email or a phone call they sent you
-          </label>
-          <textarea id="help-joy-forward" value={forward} onChange={(e) => setForward(e.target.value)} rows={2} className="mt-1 w-full rounded-xl border p-2" style={{ borderColor: C.border }} />
-          <div className="flex gap-2">
-            {(['text', 'email', 'call'] as const).map((k) => (
-              <Button key={k} quiet disabled={!forward.trim()} onClick={() => void act(() => helpApi.forward(card.caseId, k, forward), 'Added to the case.').then(() => setForward(''))}>
-                {k === 'text' ? 'Add text' : k === 'email' ? 'Add email' : 'Add call notes'}
-              </Button>
-            ))}
-          </div>
-          <p className="mt-1 text-xs" style={{ color: C.soft }}>
-            These stay in Halley. Nothing you add here goes to GitHub.
-          </p>
-        </div>
       </div>
       {notice && <p className="mt-2 text-xs" style={{ color: C.accent }}>{notice}</p>}
     </Section>

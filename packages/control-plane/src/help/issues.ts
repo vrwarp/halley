@@ -1583,7 +1583,6 @@ export class HelpIssues {
       stageLabel: HELP_STAGE_LABELS_HELPER[row.stage],
       outcome: (row.outcome as HelpJoyCard['outcome']) ?? null,
       replies: {
-        text: `Hi ${first}, thanks for telling me. ${status}. Your code is ${row.code}.`,
         email: `Hi ${first},\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
       },
       same,

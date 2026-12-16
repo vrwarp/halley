@@ -327,13 +327,18 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 </li>
               ))}
             </ul>
-            <label htmlFor="help-message" className="mt-3 block text-sm font-medium">
-              Add a message
-            </label>
-            <textarea id="help-message" value={message} onChange={(e) => setMessage(e.target.value)} rows={3} className="mt-1 w-full rounded-xl border p-3 text-sm" style={{ borderColor: C.border }} />
-            <button type="button" disabled={busy || !message.trim()} onClick={() => void send()} className="mt-2 min-h-11 rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: C.accent }}>
-              Send message
-            </button>
+            {/* One message box per case (fix round 4): a helper writes in "For the helper"; this one is the person's */}
+            {!helperView && (
+              <>
+                <label htmlFor="help-message" className="mt-3 block text-sm font-medium">
+                  Add a message
+                </label>
+                <textarea id="help-message" value={message} onChange={(e) => setMessage(e.target.value)} rows={3} className="mt-1 w-full rounded-xl border p-3 text-sm" style={{ borderColor: C.border }} />
+                <button type="button" disabled={busy || !message.trim()} onClick={() => void send()} className="mt-2 min-h-11 rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: C.accent }}>
+                  Send message
+                </button>
+              </>
+            )}
           </section>
         </div>
       )}

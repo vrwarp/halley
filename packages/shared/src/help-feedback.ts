@@ -318,7 +318,8 @@ export const HelpJoyCardSchema = z.object({
   stageLabel: z.string(),
   outcome: HelpOutcomeSchema.nullable(),
   /** Suggested replies in two lengths. */
-  replies: z.object({ text: z.string(), email: z.string() }),
+  /** The suggested reply, as an email (decision 51: email only; no text-message version). */
+  replies: z.object({ email: z.string() }),
   /** Others hit by the same problem (names listed for Joy), for one reply for everyone. */
   same: z.array(z.object({ caseId: z.string(), code: HelpCaseCodeSchema, who: z.string() })),
   issue: z.object({ id: z.string(), people: z.number().int(), times: z.number().int() }).nullable(),

@@ -142,7 +142,7 @@ describe('for Joy', () => {
       stage: 'sent',
       stageLabel: 'Sent to the developer',
       outcome: null,
-      replies: { text: 'Hi Ruth, thanks for telling me. Sam has it.', email: 'Hi Ruth,\n\nThank you for letting us know about this.' },
+      replies: { email: 'Hi Ruth,\n\nThank you for letting us know about this.' },
       same: [{ caseId: 'c2', code: 'HLP-7K2Q-M4XB', who: 'Tom' }],
       issue: { id: 'i1', people: 2, times: 2 },
       
@@ -155,11 +155,15 @@ describe('for Joy', () => {
     render(<JoyPanel detail={detail} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-joy-ten-seconds')).textContent).toMatch(/^Ruth couldn't post the announcement\. Tried: /);
     expect([...screen.getByTestId('help-joy-steps').querySelectorAll('li')].map((l) => l.textContent)).toEqual(['Opened the editor.', 'Pressed Publish.', 'It failed.']);
-    expect(screen.getByTestId('help-joy-reply-text').textContent).toBe('Hi Ruth, thanks for telling me. Sam has it.');
+    // Decision 51: email only, so one suggested reply and no text-message version (fix round 4)
+    expect(screen.queryByTestId('help-joy-reply-text')).toBeNull();
+    expect(screen.getByTestId('help-joy-card').textContent).not.toMatch(/text message|Add text/i);
     expect(screen.getByTestId('help-joy-reply-email').textContent).toContain('Thank you for letting us know');
     // Sent already: no "Send to the developer"
     expect(screen.queryByTestId('help-joy-send')).toBeNull();
-    fireEvent.change(screen.getByLabelText(/Reply in Halley/), { target: { value: 'It is being looked at.' } });
+    // Fix round 4: one message box, a reply or what they sent you
+    expect(screen.getByTestId('help-joy-card').querySelectorAll('textarea')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText(/A message/), { target: { value: 'It is being looked at.' } });
     expect(screen.getByTestId('help-joy-reply-everyone').textContent).toBe('One reply for everyone (Ruth, Tom)');
     fireEvent.click(screen.getByTestId('help-joy-reply-everyone'));
     await waitFor(() => expect(calls.find((c) => c.url === '/api/help/board/reply')?.body).toEqual({ caseIds: ['c1', 'c2'], body: 'It is being looked at.' }));
@@ -168,7 +172,7 @@ describe('for Joy', () => {
   it('fix round 3: a /help report from someone not signed in offers no "Reply to Someone"; it says what to ask for if they ring', async () => {
     routes[`/api/help/cases/${CODE}/card`] = {
       caseId: 'c1', code: CODE, tenSeconds: 'Someone had trouble.', who: 'Someone (not signed in)', steps: [], tried: [], workaround: null, stage: 'received', stageLabel: 'Received', outcome: null,
-      replies: { text: '', email: '' }, same: [], issue: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z',
+      replies: { email: '' }, same: [], issue: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z',
     };
     render(<JoyPanel detail={detail} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-joy-no-reply')).textContent).toBe(`No one to reply to in Halley: they weren't signed in. If they ring, ask for code ${CODE}.`);
@@ -176,7 +180,7 @@ describe('for Joy', () => {
   });
 
   it('the board: stages oldest first, Check now in one sentence', async () => {
-    const card = (code: string, stage: string, ten: string) => ({ caseId: code, code, tenSeconds: ten, who: 'X', steps: [], tried: [], workaround: null, stage, stageLabel: stage, outcome: stage === 'received' ? 'sorted' : null, replies: { text: '', email: '' }, same: [], issue: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z' });
+    const card = (code: string, stage: string, ten: string) => ({ caseId: code, code, tenSeconds: ten, who: 'X', steps: [], tried: [], workaround: null, stage, stageLabel: stage, outcome: stage === 'received' ? 'sorted' : null, replies: { email: '' }, same: [], issue: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z' });
     routes['/api/help/board'] = { cards: [card('HLP-7K2Q-M4XA', 'sent', 'First sent'), card('HLP-7K2Q-M4XB', 'sent', 'Second sent'), card('HLP-7K2Q-M4XC', 'received', 'A stuck one')]};
     routes['POST /api/help/board/check'] = { sentence: 'Halley is fine right now: the server, the assistant, email and the link to the developer all answered.', others: '2 people had trouble in the last hour.', lenses: [] };
     routes['/api/help/board/people'] = { people: [{ email: 'ruth@church.org', name: 'Ruth' }] };

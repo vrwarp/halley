@@ -202,11 +202,13 @@ and anything they write back goes into the case in their own words.
 Opening someone else's case shows **For the helper** (never on your own case): a one-line summary you
 can read in ten seconds (who, what they couldn't do, what was tried and what came of it, for example
 *Tried: restart my draft's preview (it worked)*, and where it went), the steps in plain sentences,
-**Suggested reply: text message** and **Suggested reply: email** with **Copy**, and:
+**Suggested reply** (an email to copy, with **Copy**), and:
 
-- **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who had the same
-  problem. A report from someone who wasn't signed in has nobody to reply to in Halley; it says what
-  code to ask for if they get in touch.
+- One message box: **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who
+  had the same problem; or keep what they sent you on the case with **Add as an email they sent** or
+  **Add as call notes** (these stay in Halley; nothing added this way goes to GitHub). A report from
+  someone who wasn't signed in has nobody to reply to in Halley; it says what code to ask for if they
+  get in touch. The conversation on someone else's case has no second box: you write in this one.
 - **Send to the developer** for a case Help kept back, or **Sorted, no need to send**. This works for
   a moment where someone was only stuck too: Help never sends those by itself, but you can, when you
   think it is really a problem in Halley. **Why are you sending this to the developer?** takes a
@@ -217,8 +219,6 @@ can read in ten seconds (who, what they couldn't do, what was tried and what cam
   reason shows as *The office added: …*. Their case stays quiet about it: it keeps showing **What the
   office sees** and *Received. Help has it.*, says nothing about GitHub once it went, and gets the
   same ending message as everyone when the change reaches Halley.
-- Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
-  **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
 
 **Help them now** (with the person on the phone) is explained in the help topic on Help step by
 step.
