@@ -1940,3 +1940,73 @@ On `f1dc8cf`:
 - `pnpm test`: all pass (shared 60, astro-dev-edit 347 with 5 skipped, web 454, control-plane 471, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run.
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Fix round 7 (walkthrough review round 6)
+
+Ruth, Tomás and Joy were satisfied. The other six reviewers' Blocking and Should-fix items were
+merged into themes A to I in `wt-review-6/FIX-6.md`, which marks what waits for the owner ([OWNER])
+and what would add a part ([SCOPE?], not built). Every fix is a condition, a reuse, a deletion or a
+test. Nothing was added: no route, table, setting, job, build or field. The harness hands out the
+control plane's process id (one line) so an e2e test can freeze it.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| A A real outage's GitHub issue (Developer B1, Ken B1 B2, Blackout B1, Pat B1) | `fc7ac50` | Restarts: a case in an outage counts them in the outage's own window (as its snapshot does), and a real case never counts the restart a practice real stop caused (`withoutRealStops`, by the remembered practice window), so the cause and "Restarts in the window" agree. "Similar past issues" never lists a rehearsal's issue for a real one. A case in an outage has its own no-check reason, *no replay check (an outage: Halley wasn't answering)*; its cause (with no restart and no server error) is "Halley's server stopped answering and nothing restarted in the window: it hung, or something in front of it didn't pass the requests on"; its paste block points at the Outage section, never "Check the proxy or gateway"; its footer says Halley tells the people itself and closes the issue (decision 88). One ending: the developer panel offers no "Tell them: Halley is answering again" for a case in an outage, and `outageOver` skips an issue that is already closed. |
+| A Tests | `fc7ac50`, `a5228a5` | A unit test files a real outage two minutes after a real-stop rehearsal (restart inside it, the rehearsal's issue on GitHub) and checks all of the above. A new Chromium e2e journey (decision 88), right after the real-stop rehearsal: the control plane is frozen with SIGSTOP while Ruth's phone opens Halley, she leaves it with Halley, it goes after SIGCONT, and the issue is not practice, blames no restart, says no "proxy", lists no rehearsal, and closes by itself as not planned with one comment; Ruth hears the outage's own words once. |
+| B Decision 91's loose ends (Imani B1, Pat SF1, Joy, Ruth, Tomás, Developer SF7) | `f8118a2` | With no sentence, the ending's box has no **What changed** heading (the thanks and Try again stay). One limit: the approve request takes `HELP_CHANGED_MAX` (160). The placeholder is an example ("For example: “The New edit button works again.”"). |
+| C Decision 1 (Imani B2, Ruth, Tomás) | `d45fc80` | "… replayed your steps" uses the developer's configured name. |
+| D "Try it while I watch" (Expander B1) | `64b1798` | The editor e2e journey goes past the offer: "Yes, I'll try it now", the watch strip and the server's running watch, Publish pressed again and "You tapped Publish…", the developer's live view gets this device's request lines, then "That's it": the server hears it is done and Help comes back on the same case. A test only; it found no bug. |
+| E Records that say only what happened | `b4f7eae`, `b6114f3` | "You tried N times" counts the person's own tries (failed requests one of their actions started), not Halley's background requests or Help's checks. What Help noted quotes the help page's verdict as the page showed it (no "That isn't your fault"), with the full stop inside the quote. A storyboard box whose picture is the help page is drawn as Help ("the help page"), never under Halley's last screen (decision 56). The lights call a New edit failure "Starting your draft"; the status line says "your draft" for it (one line on a phone). |
+| F Said once, and true, on broken days and the case page | `f48a8bc` | A check with no answer in time shows ✗; "Saved" once after Leave it with Halley; the help page's card grows with its content (the stub was cut off by a fixed height). A real stop's outage lasts until the stop ended, not until its process started (it waits the stop out first), so "about a minute" is not said for two. The stuck ticket says "Kept in Halley" once (the status line names the topic). The case page doesn't repeat "Part of an outage" under the outage's ending, the practice badge doesn't repeat the practice ending, and the office's words are not said twice. |
+| G Margaret's office-log case (Developer, Imani, Joy, Pat) | `f48a8bc` | A case the office logged or an email made has no replay section, and says "Going to GitHub: what happened and when". |
+| H Ken's borrowed-phone case (Joy SF1, Developer SF1, Ken SF1) | `faea1af` | The helper's card and reply use the name typed on the form ("Hi Ken,", or "Hello,"); a typed goal is quoted ("couldn't do this: “…”"), in the receipt too. A most-broken report from a device where nothing failed has the no-check reason *nothing failed on this device*: no "not attempted (run pnpm repro)", no Reproduce section. The help page's form (`case-form-*`) folds into "used Help" in the step strip. |
+| I The developer's leftovers | `73eb892` | Outbox rows that wait name their issue. A rehearsal's (or outage's) close goes in the same pass that queued it, so issue #3 no longer stays open with "not tried yet" rows. Decision 77: a rehearsal's 5xx with no server line is "a rehearsed fault (the practice switch was on)". One `--report` comment with the pair gets one replay-check comment. One approve command: `/fixed-message ok` (the untaught `/message ok` alias went). "Since last good" on the case page has no backticks. |
+| Docs | `17345d9` | `broken-days`, `halley-help` and `help-feedback` updated; every listed document re-stamped; generated files rebuilt. |
+| e2e changed by design | `3621b59` | No "What changed" heading without a sentence; a finished rehearsal's issue is closed right after the pass that opens it. |
+
+Tests changed by design: the noted-sentence test quotes the page whole; the status-line test for a
+kept note names the topic; the case-page "What changed" check; the `/message ok` parse is null; the
+"Since last good" line has no backticks.
+
+### Not done, and why
+
+- **[OWNER], waiting for answers:** the tracker's "Fixed · Fixed, try again" step names (Expander
+  Q1); a lone report's automatic ending (decision 89's sentence, Pat Q1); `/help` on the office
+  computer showing a code before anyone reported anything (Joy SF7).
+- **[SCOPE?] or not this round:** the full Help tab tucking on the two remaining pages; Skip's tick
+  and "I'm not sure" on two cards; the stub drawn four ways; absence tests; "fixed message" in code
+  comments; step names in titles and the crash issue's sentence; "(likely)" on board cells;
+  `evidence.requests` without an index; two "last good" times; "Wasn't sure." with no object.
+- **Small wording left:** "Sent without a replay check" on a send-anyway whose check wasn't proof
+  (the comment already quotes what the check read; four tests pin the words), and `pnpm repro`'s
+  "Replay now passes ✓" in the after half of a flaky pair (its verdict below says "Not proof").
+- A single no-answer timeout outside an outage still reads "in front of Halley" (only the outage
+  case was asked for).
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`9cab51c`) | After (`3621b59`) |
+|---|---|---|
+| Code | +29545 / −3602 (223 files) | +29644 / −3602 (223 files) |
+| Docs | +4917 / −173 | +4925 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +12445 / −1375 (82 files) | +12708 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged |
+
+Code grew by 99 lines net (conditions, the outage's and "nothing failed" no-check reasons and their
+paste lines, the rehearsed-fault cause), tests by 263 (two e2e journeys and the unit tests above).
+
+### Checks
+
+On `3621b59`:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 61, astro-dev-edit 347 with 5 skipped, web 456, control-plane 477, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed (96 before, plus the real outage). The first full run had one failure, the server 502 journey's "the practice issue is still open" check, which the same-pass close changes by design (`3621b59`); after that commit the two files passed alone and the full run passed.
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
