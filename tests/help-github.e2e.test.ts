@@ -1,8 +1,8 @@
 /**
  * Halley Help and GitHub end to end, in a real browser against a real stack and a fake GitHub:
  * a broken case → an issue opened through the export gate → a second person's +1 folds in → the
- * fix's pull request merges ("Fixed", waiting for the update) → the running build contains the fix
- * → the "fixed" message is drafted → the developer approves it → the person sees "Fixed, try again".
+ * fix's pull request merges ("Changed", waiting for the update) → the running build contains the fix
+ * → the message is drafted → the developer approves it → the person sees "Changed, try again".
  */
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { makeReferenceCode } from '../packages/shared/src/reference-code.js';
@@ -49,7 +49,7 @@ describe('Halley Help and GitHub (E2E)', () => {
     await stack?.close();
   });
 
-  it('broken case → issue through the gate → +1 fold → PR merged → running build has the fix → fixed message approved → "Fixed, try again"', async ({ expect }) => {
+  it('broken case → issue through the gate → +1 fold → PR merged → running build has the fix → message approved → "Changed, try again"', async ({ expect }) => {
     const gh = stack.fakeGitHub.help;
     const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     const tomCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: stack.baseUrl, isMobile: true, hasTouch: true });
@@ -95,7 +95,7 @@ describe('Halley Help and GitHub (E2E)', () => {
       const out = gh.outwardText().toLowerCase();
       for (const secret of ['ruthgithub', 'tomgithub', 'thecrossing', 'fixture-site']) expect(out).not.toContain(secret);
 
-      // 3. A pull request fixes it and merges: "Fixed", waiting for the update
+      // 3. A pull request fixes it and merges: "Changed", waiting for the update
       const admin = await adminCtx.newPage();
       await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
       const pr = gh.openPr(issue.number);
@@ -105,7 +105,7 @@ describe('Halley Help and GitHub (E2E)', () => {
       expect((await tracker()).stage).toBe('fixed');
       expect((await tracker()).fixed).toBeNull();
 
-      // 4. The running build contains the fix: "Fixed, try again", and the "fixed" message is drafted
+      // 4. The running build contains the fix: "Changed, try again", and the message is drafted
       gh.contains.add(FIX);
       await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
       // Changed by design (decision 33): the developer's and admins' sections are open on the board, for everyone on it
@@ -132,7 +132,7 @@ describe('Halley Help and GitHub (E2E)', () => {
       // Changed by design (fix round 3 should-fix): the sentence after the bold line starts with a capital
       await until(() => issue.comments.some((c) => c.body.includes('**Sent without a replay check.** An admin in Halley chose')), 'the send-anyway note on the issue');
 
-      // 6. Ruth sees "Fixed, try again", with Try again and the thank-you trail
+      // 6. Ruth sees "Changed, try again", with Try again and the thank-you trail
       await ruth.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
       const fixed = ruth.getByTestId('help-fixed-message');
       await fixed.waitFor();

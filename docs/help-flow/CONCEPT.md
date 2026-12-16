@@ -162,6 +162,16 @@ rounds 1 to 4. The owner prefers the simplest choice.
 | 91 | **An optional one-line "what changed"** for the person: when Sam approves the ending message for a case fixed by a change, he may add **one short plain sentence** (for example "The New edit button now works when a draft title is long."). It is shown to the person under the one ending message (decision 72) on the tracker, My help and the case page. Empty by default; nothing is shown when it is empty. If it reaches GitHub it goes through the export gate like other text. One field on the existing approve step, no new route. |
 | Declined | The failing request in Sam's replay; "Show me how" after the stuck question; a masked "typed into" recorder step and file names on fingerprint frames; folding the card footer into "More". |
 
+## Owner decisions (round 6, after the sixth walkthrough review)
+
+Answered on 2026-12-16, on the questions fix round 7 left open. They override anything below.
+
+| # | Decision |
+|---|---|
+| 92 | **"Fixed" becomes "Changed" in the step names.** The person's tracker says **Changed** and **Changed, try again** (not "Fixed" / "Fixed, try again"), and the board's columns say **Being changed**, **Changed** and **Change is live** (not "Being fixed / Fixed / Fix is live"). Wording only. Code comments and test names that call it the "fixed message" are cleared where cheap. The developer's `/fixed-message ok` command keeps working; no second command. |
+| 93 | **A lone report (no outage), like Margaret's, keeps waiting for the admin's manual "Halley is answering again"** (decision 43). No automatic ending; decision 89's no-times sentence is not built. The help documents say so. |
+| Not asked | A code on `/help` before anyone reported anything (Joy SF7) stays as it is. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap

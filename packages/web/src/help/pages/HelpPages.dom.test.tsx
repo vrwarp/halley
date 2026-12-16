@@ -45,7 +45,7 @@ describe('My help', () => {
     // Decision 41: the code sits on Help's ticket stub, read out spelled
     expect(screen.getByTestId('help-case-stub').getAttribute('aria-label')).toBe('Your reference code: H L P, 7 K 2 Q, M 4 X A');
     const steps = [...screen.getByTestId('help-tracker').querySelectorAll('li')].map((li) => li.textContent);
-    expect(steps).toEqual(['Received', 'Understood', 'Sent to the developer', 'Being worked on', 'Fixed', 'Fixed, try again', "You've been told"]);
+    expect(steps).toEqual(['Received', 'Understood', 'Sent to the developer', 'Being worked on', 'Changed', 'Changed, try again', "You've been told"]);
     expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Received');
   });
 

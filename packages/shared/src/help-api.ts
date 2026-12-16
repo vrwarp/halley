@@ -56,7 +56,7 @@ export type HelpSource = z.infer<typeof HelpSourceSchema>;
  * The parcel tracker, each stage with its trigger (concept §6, `help-feedback.ts`): received →
  * understood (a "likely" hypothesis, or `help:triaged`) → sent (the issue is open) → working (a
  * linked pull request) → fixed (merged: waiting for the update) → fixed_live (the running build
- * contains the fix: "Fixed, try again") → told (the message went out).
+ * contains the fix: "Changed, try again", decision 92) → told (the message went out).
  */
 export const HELP_STAGES = ['received', 'understood', 'sent', 'working', 'fixed', 'fixed_live', 'told'] as const;
 export const HelpStageSchema = z.enum(HELP_STAGES);
@@ -67,8 +67,9 @@ export const HELP_STAGE_LABELS: Record<HelpStage, string> = {
   understood: 'Understood',
   sent: 'Sent to the developer',
   working: 'Being worked on',
-  fixed: 'Fixed',
-  fixed_live: 'Fixed, try again',
+  // Decision 92: "Changed", never "Fixed" (the one ending never says fixed, decision 72)
+  fixed: 'Changed',
+  fixed_live: 'Changed, try again',
   told: "You've been told",
 };
 
@@ -80,9 +81,9 @@ export const HELP_STAGE_LABELS_HELPER: Record<HelpStage, string> = {
   received: 'Received',
   understood: 'Understood',
   sent: 'Sent',
-  working: 'Being fixed',
-  fixed: 'Fixed',
-  fixed_live: 'Fix is live',
+  working: 'Being changed',
+  fixed: 'Changed',
+  fixed_live: 'Change is live',
   told: 'Person told',
 };
 
@@ -94,7 +95,7 @@ export const HELP_STAGE_LABELS_HELPER: Record<HelpStage, string> = {
  * - `stuck_note`: a stuck moment: stays in Halley as a "hard to find" note (decision 11);
  * - `wont_fix`: the developer closed it as not planned;
  * - `answering_again`: a failure in front of Halley; the people were told "Halley is answering again;
- *   please try once more" (decision 43), never the "fixed" message.
+ *   please try once more" (decision 43), never the ending message.
  */
 export const HELP_OUTCOMES = ['sorted', 'kept_back', 'stuck_note', 'wont_fix', 'answering_again'] as const;
 export const HelpOutcomeSchema = z.enum(HELP_OUTCOMES);
@@ -725,7 +726,7 @@ export const HelpStatusSchema = z.object({
   developerName: z.string(),
   /** The first contact's name for "Ask … now", or null ("the office"). */
   contactName: z.string().nullable().default(null),
-  /** My help has something new (a fixed message, a step forward). */
+  /** My help has something new (an ending message, a step forward). */
   news: z.number().int().default(0),
   /** Who is signed in (kept on the device for the broken-day page; never used to file a case under them, decision 63). */
   me: z.object({ email: z.string(), name: z.string() }).nullable().default(null),
