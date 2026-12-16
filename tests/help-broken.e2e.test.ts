@@ -64,14 +64,16 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
           const name = (await caches.keys()).find((k) => k.startsWith('halley-help-'));
           if (!name) return false;
           const help = await caches.open(name);
-          return Boolean((await help.match('/help-lite/help.js')) && (await help.match('/offline.html'))) && Boolean(localStorage.getItem('halley.help.config')?.includes('Joy')) && Boolean(localStorage.getItem('halley.help.identity'));
+          // Decision 58: the page at /help and its built files, from the one build
+          const kept = (await help.keys()).map((r) => new URL(r.url).pathname);
+          return kept.includes('/help') && kept.some((p) => /^\/assets\/help-[^/]+\.js$/.test(p)) && Boolean(localStorage.getItem('halley.help.config')?.includes('Joy')) && Boolean(localStorage.getItem('halley.help.identity'));
         }),
       'the Service Worker and Help’s own files',
     );
     return { ctx, page };
   }
 
-  /** The layer-2 help page: the verdict, then the ways to tell someone, all with the code. */
+  /** The broken-day page: the verdict, then the ways to tell someone, all with the code. */
   async function helpPageSays(page: Page, verdict: string | RegExp): Promise<string> {
     const v = page.getByTestId('help-lite-verdict');
     let last = '';
@@ -242,7 +244,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     }
   });
 
-  it('the phone is offline: "your phone isn’t connected", the help page and bundle from the phone’s own copy, sent when it is back', async ({ expect }) => {
+  it('the phone is offline: "your phone isn’t connected", the help page and its built files from the phone’s own copy, sent when it is back', async ({ expect }) => {
     const ruth = await device('ruthoffline@thecrossing.website', { mobile: true });
     try {
       await ruth.ctx.setOffline(true);
@@ -265,7 +267,9 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     }
   });
 
-  it('the main bundle fails to load: Help’s own bundle opens with the error card, a way to tell someone, and files the case', async ({ expect }) => {
+  // Changed by design (decision 58, one build only): there is no separate help bundle to open over
+  // the app; the boot check sends the person to /help, built with the app, and its case form files
+  it('the main bundle fails to load: the page at /help opens, with a verdict, a way to tell someone, and files the case', async ({ expect }) => {
     // Without the Service Worker here, so the app's own script really fails at the network
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl, serviceWorkers: 'block' });
     try {
@@ -274,23 +278,23 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await page.evaluate((joy) => localStorage.setItem('halley.help.config', JSON.stringify({ v: 1, at: '', contacts: [joy], developerName: 'the developer', repo: 'vrwarp/halley', publicUrl: '', practice: null })), JOY);
       await ctx.route(/\/assets\/index-[^/]+\.js$/, (r) => r.abort());
       await page.reload();
-      const card = page.getByTestId('help-lite-error-card');
-      await card.waitFor({ timeout: 25_000 });
-      expect(await page.getByTestId('help-lite-verdict').textContent()).toBe("That didn't work.");
-      expect(await card.textContent()).toContain("Halley didn't open on this phone.");
-      const code = (await page.getByTestId('help-lite-code').textContent())!;
-      expect(decodeURIComponent((await page.getByTestId('help-lite-email').getAttribute('href'))!)).toContain(code);
+      await page.waitForURL(/\/help$/, { timeout: 25_000 });
+      const code = await helpPageSays(page, 'Halley is answering again.');
       const filed = page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 201);
-      await page.getByTestId('help-lite-get-help').click();
-      await page.getByTestId('help-lite-card').waitFor();
-      await page.getByTestId('help-lite-send-now').click();
-      await filed;
-      await page.getByTestId('help-lite-delivery').waitFor();
-      expect(await page.getByTestId('help-lite-delivery').textContent()).toBe('Sent to the developer.');
-      expect(await helpCase(code)).toMatchObject({ source: 'error_card', situation: 'app_crashed', sentByPerson: true });
-      // Cleared: the app loads again
+      expect(await page.getByTestId('help-lite-leave').textContent()).toBe('Send it to Halley');
+      await page.getByTestId('case-form-details').locator('summary').click();
+      await page.getByTestId('case-form-doing').fill('Opening Halley');
+      await page.getByTestId('help-lite-leave').click();
+      const sent = await filed;
+      // The request-id chain stays (decision 58): the page's report carries the phone's id, echoed
+      expect(sent.request().headers()['x-request-id']).toMatch(/^b-[A-Za-z0-9]+-\d+$/);
+      expect(sent.headers()['x-request-id']).toBe(sent.request().headers()['x-request-id']);
+      expect(Number(sent.headers()['x-halley-time'])).toBeGreaterThan(0);
+      await page.getByTestId('help-lite-ending').waitFor();
+      expect(await helpCase(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', sentByPerson: true });
+      // Decision 50: Back to Halley; cleared, the app loads again
       await ctx.unroute(/\/assets\/index-[^/]+\.js$/);
-      await page.reload();
+      await page.getByTestId('help-lite-back').click();
       await page.getByTestId('help-button').waitFor();
     } finally {
       await ctx.close();

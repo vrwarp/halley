@@ -5,6 +5,7 @@
  * → the "fixed" message is drafted → the developer approves it → the person sees "Fixed, try again".
  */
 import { afterAll, beforeAll, describe, it } from 'vitest';
+import { makeReferenceCode } from '../packages/shared/src/reference-code.js';
 import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
 
 const RUNNING = 'e2erun000000000000000000000000000000000a';
@@ -266,11 +267,13 @@ describe('Halley Help and GitHub (E2E)', () => {
       // Someone else is using Halley meanwhile (their requests are in the server's notes)
       const admin = await adminCtx.newPage();
       await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
-      // A borrowed phone: the standalone /help page, no app, nothing recorded
+      // A report with nothing recorded on a device. Changed by design (decision 58): the server-rendered
+      // /help form is gone, and the page at /help records its own requests with ids, so this is a
+      // report sent the way the page sends one, with empty evidence
       const phone = await ctx.newPage();
-      const res = await phone.request.post('/help', { form: { doing: 'publishing', happened: 'wont_open', words: 'It will not open' } });
+      const code = makeReferenceCode({ atMs: Date.now(), deviceId: 'WP' });
+      const res = await phone.request.post('/api/help/cases', { data: { code, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], words: 'What they were trying to do: publishing\nIt will not open', sentByPerson: true } });
       expect(res.status()).toBe(201);
-      const code = /data-testid="help-page-code">(HLP-[A-Z0-9-]+)</.exec(await res.text())![1]!;
       const before = new Set(gh.issues.keys());
       expect((await admin.request.post(`/api/help/cases/${code}/send-to-developer`)).status()).toBe(200);
       await until(() => [...gh.issues.keys()].some((n) => !before.has(n)), 'the issue for the /help report');
