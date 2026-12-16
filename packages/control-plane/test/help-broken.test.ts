@@ -16,7 +16,7 @@ import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { helpEmailSignal } from '../src/help/email-intake.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { forgetPracticeHistory, practiceAt, practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
-import { lastRealStop, realStopAvailability, rememberRealStop, setRealStopHandler, startRealStop, waitOutRealStop, type RealStopNote } from '../src/help/real-stop.js';
+import { lastRealStop, realStopAvailability, rememberRealStop, setRealStopAnnounceMs, setRealStopHandler, startRealStop, waitOutRealStop, type RealStopNote } from '../src/help/real-stop.js';
 import { logger, recentLogLines, startLogFiles, stopLogFiles } from '../src/log.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { createControlPlane } from '../src/index.js';
@@ -699,7 +699,13 @@ describe('the real stop (decision 29)', () => {
     process.env.HALLEY_HELP_REAL_STOP = 'on';
     const stopped: RealStopNote[] = [];
     setRealStopHandler((note) => stopped.push(note));
+    // Decision 47: announced first (shortened here); open phones learn it is practice before Halley goes
+    setRealStopAnnounceMs(300);
+    onTestFinished(() => setRealStopAnnounceMs(10_000));
     const res = await t.call(t.admin, 'PUT', '/practice/real-stop', { minutes: 2 });
+    expect((await (await t.call(null, 'GET', '/practice/now')).json()).practice).toMatchObject({ state: 'real_stop' });
+    expect(stopped).toHaveLength(0);
+    expect(recentLogLines().some((l) => l.includes('"code":"HELP_REAL_STOP_ANNOUNCED"'))).toBe(true);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { stopping: boolean; until: string };
     expect(body.stopping).toBe(true);
@@ -707,7 +713,7 @@ describe('the real stop (decision 29)', () => {
     expect(Date.parse(body.until) - Date.now()).toBeGreaterThan(110_000);
     const note = JSON.parse(await fs.readFile(path.join(t.tmp, 'help-practice-stop.json'), 'utf8')) as RealStopNote;
     expect(note).toMatchObject({ by: 'Pastor Mark', until: body.until });
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 900));
     expect(stopped).toHaveLength(1);
     expect(recentLogLines().some((l) => l.includes('"code":"PRACTICE_REAL_STOP"'))).toBe(true);
     // The next start waits, without listening, until the window is over (a fake clock here)

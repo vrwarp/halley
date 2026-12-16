@@ -492,6 +492,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // Stopped for 12 seconds (the server's quick rehearsals only allow seconds)
       const stop = await admin.request.put(`${stack.baseUrl}/api/help/practice/real-stop`, { data: { minutes: 2, seconds: 12 } });
       expect(stop.status()).toBe(200);
+      // Decision 47: announced first; Ruth's open phone shows the practice banner before Halley goes
+      await expect.poll(() => ruth.page.getByTestId('help-practice-banner').count(), { timeout: 6_000 }).toBe(1);
       // Really stopped: nothing listens on Halley's address
       await until(async () => {
         try {
@@ -507,6 +509,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // (nothing answers at all here, so the page says the server can't be reached, not that it answered wrong)
       await ruth.page.reload();
       const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server can't be reached. That isn't your fault.");
+      // ...and keeps it while Halley is away (it remembered the announcement)
+      expect(await ruth.page.getByTestId('help-lite-practice').isVisible()).toBe(true);
       await leaveIt(ruth.page);
 
       // Back by itself (started again like Docker, it waited out the stop before listening)

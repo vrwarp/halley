@@ -9,7 +9,7 @@
 import { HELP_PRACTICE_STATES, HELP_SITUATIONS, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpPractice, type HelpPracticeState, type HelpVerdict } from '@halley/shared';
 import { deviceEvidence } from '../help/case-payload.js';
 import { runChecks, CHECK_LINK_WORDS, type CheckStep } from '../help/broken/checks.js';
-import { cachedConfig, refreshConfig } from '../help/broken/config.js';
+import { cachedConfig, refreshConfig, rememberedPractice, rememberPractice } from '../help/broken/config.js';
 import { callSheetHtml, officeCardHtml, printHtml } from '../help/broken/office.js';
 import { deviceKind, type ReportFacts } from '../help/broken/report.js';
 import { getRecorder } from '../help/instance.js';
@@ -189,7 +189,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       const sheet = h('section', { role: 'dialog', 'aria-label': 'Halley Help', 'data-testid': 'help-lite-page', 'data-verdict': state.verdict ?? 'checking', style: S.sheet });
       sheet.append(h('p', { style: S.brand }, 'Halley Help'));
       // Once Halley answers, it alone says whether a rehearsal is still on (fix round 3: the banner goes when it ends)
-      const practice = practiceLabel(cfg.practice ?? (why.practice && !heardBack ? 'Practice: an admin is breaking Halley on purpose.' : null));
+      // Decision 47: a real stop announced before Halley went is remembered on this phone
+      const practice = practiceLabel(cfg.practice ?? (!heardBack ? (rememberedPractice() ?? (why.practice ? 'Practice: an admin is breaking Halley on purpose.' : null)) : null));
       if (practice) sheet.append(practice);
       const outage = state.verdict ? verdictIsOutage(state.verdict) || state.verdict === 'preview_stopped' : true;
       // Once what was left has gone, say so (fix round 1: "Sent", not "Saved … as soon as this is sent")
@@ -335,6 +336,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       cfg = await refreshConfig();
       // Is the rehearsal still on? Halley answers now, so ask it (the address practice never breaks)
       cfg = { ...cfg, practice: await practiceNow() };
+      rememberPractice(cfg.practice ?? null);
       heardBack = true;
       // Halley is back: what waited goes (each phone after its own random moment)
       jitterCancel?.();

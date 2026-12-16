@@ -217,6 +217,8 @@ export const helpApi = {
   inboundEmails: async (): Promise<Array<{ id: string; from: string; subject: string; receivedAt: string }>> =>
     ((await call(`${base}/inbound-emails`, null)) as { emails: Array<{ id: string; from: string; subject: string; receivedAt: string }> }).emails,
   // ---- slice 5: broken days ----
+  /** The address the practice switch never breaks: is a rehearsal on (decision 47: a real stop is announced here)? */
+  practiceNow: async (): Promise<HelpPractice | null> => (await call(`${base}/practice/now`, HelpPracticeResponseSchema, { signal: timeoutSignal(4_000) })).practice,
   practice: async (): Promise<HelpPractice | null> => (await call(`${base}/practice`, HelpPracticeResponseSchema)).practice,
   practiceOn: async (state: HelpPracticeState, minutes: number): Promise<HelpPractice | null> => (await call(`${base}/practice`, HelpPracticeResponseSchema, json('PUT', { state, minutes }))).practice,
   practiceOff: async (): Promise<null> => {

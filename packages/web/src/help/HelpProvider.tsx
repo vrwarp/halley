@@ -29,7 +29,7 @@ import { HelpSheet } from './sheet/HelpSheet.js';
 import { deviceEvidence } from './case-payload.js';
 import { helpStep, openLiteHelp } from './lite-loader.js';
 import { flushTrayAfterJitter, notifyTrayChanged, onTrayChange, rememberClockOffset, rememberIdentity, sentSinceLastLook, trayItems } from './tray.js';
-import { refreshConfig } from './broken/config.js';
+import { refreshConfig, rememberPractice } from './broken/config.js';
 import { practiceLine } from '@halley/shared';
 import { helpSafe, noteHelpFailed, placeKey, saneDrafts } from './safe.js';
 
@@ -255,6 +255,8 @@ export function trayPillWords(fate: 'kept' | 'sent' | 'with_help' | null, item: 
 const PULSE_MS = 12_000;
 /** How often a phone showing the rehearsal banner asks whether it is still on. */
 export const PRACTICE_RECHECK_MS = 15_000;
+/** How often an open phone asks whether a rehearsal (a real stop's announcement) has begun. */
+export const PRACTICE_ANNOUNCE_POLL_MS = 5_000;
 
 const noAlongside: HelpAlongside = { point: noop, myself: noop, pauseGoal: noop, clearGoal: noop, watch: async () => {}, helped: noop, me: null };
 
@@ -332,13 +334,34 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     };
   }, [place.signedIn, place.sessionId]);
 
+  // Decision 47: a real stop is announced ("practice stop in 10 s") at the address practice never breaks;
+  // an open phone asks now and then, remembers it, and keeps the banner until Halley is back
+  useEffect(() => {
+    if (!place.signedIn || status?.practice) return;
+    const t = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void helpApi
+        .practiceNow()
+        .then((p) => {
+          if (!p) return;
+          rememberPractice(p);
+          setStatus((prev) => (prev ? { ...prev, practice: p } : prev));
+        })
+        .catch((err) => console.warn('[halley] help: could not ask whether a rehearsal is on', err));
+    }, PRACTICE_ANNOUNCE_POLL_MS);
+    return () => clearInterval(t);
+  }, [place.signedIn, status?.practice]);
+
   // A rehearsal is on: ask now and then whether it still is, so its banner goes when it ends (fix round 3)
   useEffect(() => {
     if (!status?.practice) return;
     const t = setInterval(() => {
       void helpApi
         .status(placeRef.current.sessionId)
-        .then((s) => setStatus((prev) => (prev ? { ...prev, practice: s.practice ?? null } : s)))
+        .then((s) => {
+          rememberPractice(s.practice ?? null);
+          setStatus((prev) => (prev ? { ...prev, practice: s.practice ?? null } : s));
+        })
         .catch((err) => console.warn('[halley] help: could not ask whether the rehearsal is still on', err));
     }, PRACTICE_RECHECK_MS);
     return () => clearInterval(t);

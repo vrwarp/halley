@@ -139,6 +139,21 @@ describe('the layer-2 help page', () => {
     }
   });
 
+  it('decision 47: a real stop announced before Halley went keeps the practice banner on the help page until Halley is back', async () => {
+    const now = Date.now();
+    localStorage.setItem('halley.help.practice', JSON.stringify({ state: 'real_stop', label: 'x', since: new Date(now).toISOString(), until: new Date(now + 120_000).toISOString(), by: 'an admin' }));
+    halley = 'away';
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => Boolean(byId('help-lite-practice')), 'the practice banner from the announcement');
+    halley = 'up';
+    byId('help-lite-try-again')!.click();
+    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'Halley back');
+    await until(() => byId('help-lite-practice') === null, 'the banner to go');
+    expect(localStorage.getItem('halley.help.practice')).toBeNull();
+  });
+
   it('fix round 3 (theme F): the rehearsal banner goes once Halley answers and says the rehearsal is over', async () => {
     const meta = document.createElement('meta');
     meta.name = 'halley-practice';

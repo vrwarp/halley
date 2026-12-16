@@ -157,7 +157,8 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     const ms = quick ? parsed.data.seconds! * 1000 : parsed.data.minutes * 60_000;
     stopPractice();
     const user = c.get('user');
-    const note = startRealStop(ctx.config.dataDir, ms, user.name || user.email, ctx.clock.now());
+    // Decision 47: "practice stop in 10 s" first (6 s in the server's own quick rehearsals)
+    const note = startRealStop(ctx.config.dataDir, ms, user.name || user.email, ctx.clock.now(), quick ? 6_000 : undefined);
     return c.json({ stopping: true, until: note.until });
   });
   app.delete(`${base}/practice`, auth.requireAdmin, (c) => {

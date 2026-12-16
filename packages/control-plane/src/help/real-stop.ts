@@ -24,6 +24,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { announceRealStop } from './practice.js';
 import { logger } from '../log.js';
 import { rememberPracticeWindow } from './practice.js';
 
@@ -91,15 +92,29 @@ export function lastRealStop(dataDir: string, nowMs = Date.now()): RealStopNote 
  * Starts the real stop: the note first (durably), then the serving process stops itself. The answer
  * goes out before the process exits.
  */
-export function startRealStop(dataDir: string, ms: number, by: string, nowMs = Date.now()): RealStopNote {
+/** Decision 47: how long Halley announces "practice stop in 10 s" before it really stops. */
+let announceDefaultMs = 10_000;
+
+/** Tests: a shorter announcement. */
+export function setRealStopAnnounceMs(ms: number): void {
+  announceDefaultMs = ms;
+}
+
+export function startRealStop(dataDir: string, ms: number, by: string, nowMs = Date.now(), announceMs = announceDefaultMs): RealStopNote {
   const { available, why } = realStopAvailability();
   if (!available) throw new Error(why ?? 'not available');
-  const note: RealStopNote = { since: new Date(nowMs).toISOString(), until: new Date(nowMs + Math.min(ms, REAL_STOP_MAX_MS)).toISOString(), by };
+  // Decision 47: the stop is announced first, so phones that are open learn it is practice and keep
+  // the banner until Halley is back; the window starts now (the announcement is part of the rehearsal)
+  const note: RealStopNote = { since: new Date(nowMs).toISOString(), until: new Date(nowMs + announceMs + Math.min(ms, REAL_STOP_MAX_MS)).toISOString(), by };
+  announceRealStop(nowMs, Date.parse(note.until), by);
   fs.mkdirSync(dataDir, { recursive: true });
   writeAtomic(path.join(dataDir, NOTE), JSON.stringify(note));
-  logger.error('help: practice: Halley really stops now and starts again by itself', { code: 'PRACTICE_REAL_STOP', practice: 'real_stop', until: note.until });
+  logger.info('help: practice: Halley announces a real stop', { code: 'HELP_REAL_STOP_ANNOUNCED', inMs: announceMs, until: note.until });
   const stop = handler!;
-  setTimeout(() => stop(note), 300).unref?.();
+  setTimeout(() => {
+    logger.error('help: practice: Halley really stops now and starts again by itself', { code: 'PRACTICE_REAL_STOP', practice: 'real_stop', until: note.until });
+    setTimeout(() => stop(note), 300).unref?.();
+  }, announceMs).unref?.();
   return note;
 }
 

@@ -4,7 +4,7 @@
  * issues go, Halley's address and the waiting tray's jitter. Fetched from `/help-lite/config.json`
  * when Halley answers (the Service Worker keeps a copy too) and kept in local storage.
  */
-import { HELP_LITE_CONFIG, HELP_TRAY_JITTER_MS, HelpLiteConfigSchema, type HelpContact, type HelpLiteConfig } from '@halley/shared';
+import { type HelpPractice, HELP_LITE_CONFIG, HELP_TRAY_JITTER_MS, HelpLiteConfigSchema, type HelpContact, type HelpLiteConfig } from '@halley/shared';
 
 const KEY = 'halley.help.config';
 
@@ -64,4 +64,30 @@ export async function refreshConfig(fetchImpl: typeof fetch = fetch): Promise<He
 /** "Email Joy" / "Email the office". */
 export function contactWord(c: HelpContact | null | undefined): string {
   return c?.name ?? 'the office';
+}
+
+const PRACTICE_KEY = 'halley.help.practice';
+
+/**
+ * Decision 47: a rehearsal this phone heard about (the real stop is announced before Halley goes),
+ * kept so the help page shows the practice banner while Halley is away, until its window ends.
+ */
+export function rememberPractice(p: HelpPractice | null): void {
+  try {
+    if (p) ls()?.setItem(PRACTICE_KEY, JSON.stringify(p));
+    else ls()?.removeItem(PRACTICE_KEY);
+  } catch (err) {
+    console.warn('[halley] help: the rehearsal could not be remembered on this phone', err);
+  }
+}
+
+export function rememberedPractice(now = Date.now()): HelpPractice | null {
+  try {
+    const raw = ls()?.getItem(PRACTICE_KEY);
+    const p = raw ? (JSON.parse(raw) as HelpPractice) : null;
+    return p && Date.parse(p.until) > now ? p : null;
+  } catch (err) {
+    console.warn('[halley] help: the remembered rehearsal could not be read', err);
+    return null;
+  }
 }

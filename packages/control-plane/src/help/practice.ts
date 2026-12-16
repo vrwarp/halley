@@ -99,6 +99,16 @@ export function practiceNow(): HelpPractice | null {
 }
 
 /** Turns a practice state on for `minutes` (replacing any other). */
+/**
+ * Decision 47: the real stop's announcement. While it runs, the practice state is `real_stop`, so the
+ * status and `/practice/now` tell open phones "practice stop" before Halley goes.
+ */
+export function announceRealStop(sinceMs: number, untilMs: number, by: string): void {
+  releaseHanging();
+  if (current) remember(current, sinceMs);
+  current = { state: 'real_stop', since: sinceMs, until: untilMs, by };
+}
+
 export function startPractice(state: HelpPracticeState, minutes: number, by: string): HelpPractice {
   releaseHanging();
   const t = now();
