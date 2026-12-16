@@ -111,7 +111,7 @@ describe('for the person', () => {
   });
 
   // Changed by design (decision 49): the goal is asked before sending (or known), so the receipt never asks it; the one-tap test went with it
-  it('the tracker: the "fixed" message with Try again and the thank-you trail; no developer\'s question (changed by design, decision 66)', async () => {
+  it('the tracker: the ending message with Try again and the thank-you trail; no developer\'s question (changed by design, decision 66)', async () => {
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "You've been told.", outcome: null, outcomeLabel: null, fixed, easierWay: null, people: 6 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, state: 'sent' } });
     const opened: string[] = [];
@@ -223,7 +223,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     attachments: [],
   });
 
-  it('the brief in its fixed shape, the GitHub number (here only), approving the "fixed" message, copy for a coding agent', async () => {
+  it('the brief in its fixed shape, the GitHub number (here only), approving the ending message, copy for a coding agent', async () => {
     routes[`/api/help/cases/${CODE}/developer`] = devCase();
     routes['POST /api/help/issues/i1/fixed-message/approve'] = { fixedMessage: fixed };
     const writeText = vi.fn(async () => {});

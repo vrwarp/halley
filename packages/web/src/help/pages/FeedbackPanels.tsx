@@ -1,13 +1,13 @@
 /**
  * A case's three renderings in the app:
  *
- * - `PersonPanel`: the tracker line, the "fixed" message with **Try again**,
+ * - `PersonPanel`: the tracker line, the ending message with **Try again**,
  *   the thank-you trail, what was sent and the "what leaves" note with the exact text;
  * - `JoyPanel` (editors and admins): the 10-second card, steps as plain sentences, what was already
  *   tried, suggested replies in two lengths, one reply for everyone with the same problem, Send to
  *   the developer, Sorted, and one message box (a reply, or an email or call notes they sent);
  * - `DeveloperPanel` (admins): the brief in its fixed shape, the stitched trace, the unmasked trail,
- *   the issue (its GitHub number is shown here only), approving the "fixed" message and Copy
+ *   the issue (its GitHub number is shown here only), approving the ending message and Copy
  *   everything for my coding agent.
  */
 import {

@@ -5,7 +5,7 @@
  *   (a screenshot with a scribble), the tracker;
  * - Joy (editors and admins): the board, replies (one for many), forwards,
  *   Send to the developer, Sorted, New case for…, Check now;
- * - the developer (admins): the case page, the issue health board, approving the "fixed" message,
+ * - the developer (admins): the case page, the issue health board, approving the ending message,
  *   Check GitHub now, the outbox (the disk cap is in Admin's Help settings, decision 64).
  */
 import crypto from 'node:crypto';

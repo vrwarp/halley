@@ -1,7 +1,7 @@
 /**
  * Halley Help, feedback and GitHub (slice 4): one case file with three renderings (for the person,
  * for the contact who helps people, for the developer), completeness checked by code, the export
- * gate's "what leaves" note, the tracker both ways, the "fixed" message, Joy's board, the
+ * gate's "what leaves" note, the tracker both ways, the ending message, Joy's board, the
  * developer's issue health board and Help's disk.
  *
  * Everything that leaves the church is composed on the server and passes the export gate there;
@@ -221,7 +221,7 @@ export type HelpReceipt = z.infer<typeof HelpReceiptSchema>;
 export const HelpSendRequestSchema = z.object({ confirmed: z.boolean(), change: z.string().max(2000).optional() }).strict();
 
 // ---------------------------------------------------------------------------------------------
-// The tracker as the person sees it: the fixed message, Try again
+// The tracker as the person sees it: the ending message, Try again
 // ---------------------------------------------------------------------------------------------
 
 export const HelpFixedMessageSchema = z.object({
@@ -252,7 +252,7 @@ export const HelpTrackerSchema = z.object({
   line: z.string(),
   outcome: HelpOutcomeSchema.nullable(),
   outcomeLabel: z.string().nullable(),
-  /** Sent: the fixed message, once approved (with Try again). */
+  /** Sent: the ending message, once approved (with Try again). */
   fixed: HelpFixedMessageSchema.nullable(),
   /** People on the same problem (no names): "You're the 5th." */
   people: z.number().int(),
@@ -427,7 +427,7 @@ export function replayCheckNotProof(check: HelpReplayCheck | null | undefined): 
   return null;
 }
 
-/** The words shown for a replay check, before the "fixed" message is approved: exactly what was run. */
+/** The words shown for a replay check, before the ending message is approved: exactly what was run. */
 export function replayCheckLine(check: HelpReplayCheck | null, code: string): string {
   const on = (c: string | null | undefined) => (c === 'recorded' ? " (simulated: the recorded failure was replayed; the reported build wasn't run)" : c ? ` (on ${shortSha(c)})` : '');
   if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\` on the reported build, then on the fix.`;
@@ -461,7 +461,7 @@ export function replayCheckProvesFix(check: HelpReplayCheck | null | undefined):
 
 /**
  * Decision 43: failures in front of Halley (a proxy 502, a server that was down) get their own message,
- * with no replay check; it is not the "fixed" message.
+ * with no replay check; it is not the ending message.
  */
 export const HELP_ANSWERING_AGAIN_MESSAGE = 'Halley is answering again; please try once more.';
 
@@ -502,7 +502,7 @@ export const HelpIssueSchema = z.object({
   cases: z.array(z.object({ id: z.string(), code: HelpCaseCodeSchema })),
   /**
    * The reproduction rerun after the fix (`pnpm repro --case <code> --report` comments `/replay passes`
-   * on the issue): "Replay now passes ✓" shows before the developer approves the "fixed" message.
+   * on the issue): "Replay now passes ✓" shows before the developer approves the ending message.
    */
   replayCheck: HelpReplayCheckSchema.nullable().default(null),
 });

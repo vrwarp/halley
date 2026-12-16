@@ -307,7 +307,7 @@ describe('replay on GitHub', () => {
     expect(issue.labels).toContain('help:replay-attached');
   });
 
-  it('the replay check from `/replay fails` then `/replay passes` on the issue, said before the fixed message is approved', async () => {
+  it('the replay check from `/replay fails` then `/replay passes` on the issue, said before the ending message is approved', async () => {
     const t = await setup();
     await t.file([stateEv(Date.now())], { send: true });
     const issue = [...t.gh.issues.values()][0]!;

@@ -1,7 +1,7 @@
 /**
  * Halley Help, feedback and GitHub (slice 4), on the server: the export gate with seeded fixtures
  * (and a control case that must fail), fingerprints and folding, the tracker's triggers (including
- * "the running build contains the fix"), the outbox's retries, the "fixed" message, stuck
+ * "the running build contains the fix"), the outbox's retries, the ending message, stuck
  * moments that stay in Halley, ideas, clarifying by email and retention.
  */
 import fs from 'node:fs/promises';
@@ -378,7 +378,7 @@ describe('the tracker', () => {
     await t.issues.syncAll(true);
     expect((await stage()).stage).toBe('fixed');
     expect(t.issues.listIssues()[0]!.fixed_message_json).toBeNull();
-    // The update hasn't reached Halley: no "fixed" message, no Try again
+    // The update hasn't reached Halley: no ending message, no Try again
     await t.issues.syncAll(true);
     expect((await stage()).stage).toBe('fixed');
     t.gh.contains.add('fixabc0000000000000000000000000000000000b');
@@ -763,7 +763,7 @@ describe('stuck moments, ideas, email and retention', () => {
   });
 });
 
-describe('the fixed message says when, the way people do (fix round 1)', () => {
+describe('the ending message says when, the way people do (fix round 1)', () => {
   it('earlier today, yesterday, on a weekday this week, else the date', () => {
     const now = new Date(2026, 11, 15, 21, 0).getTime();
     expect(foundWhen(new Date(2026, 11, 15, 9, 0).getTime(), now)).toBe('earlier today');
@@ -1284,7 +1284,7 @@ describe('decision 53: Help\'s own lines fold into one count in the evidence tab
 });
 
 describe('decision 43: a failure in front of Halley gets its own message, with no replay check', () => {
-  it('"Halley is answering again; please try once more", the issue says why and closes; never the "fixed" message', async () => {
+  it('"Halley is answering again; please try once more", the issue says why and closes; never the ending message', async () => {
     const t = await setup();
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-front1-1' });
     const issue = [...t.gh.issues.values()].at(-1)!;

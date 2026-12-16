@@ -1,7 +1,7 @@
 /**
  * Halley Help and GitHub (concept §6, §8): issues opened automatically through the export gate,
  * folded by fingerprint (+1 comments with new evidence only, a counter in the title, grouped by root
- * cause), tracked both ways (a poll: Halley receives no GitHub webhooks), the "fixed" message
+ * cause), tracked both ways (a poll: Halley receives no GitHub webhooks), the ending message
  * the developer approves, and reopening when a fingerprint returns, and the outbox that never loses an intent.
  *
  * The tracker's stages and their triggers:
@@ -9,8 +9,8 @@
  * - **Sent to the developer**: the issue is open on GitHub;
  * - **Being worked on**: a pull request links to the issue;
  * - **Fixed** (waiting for the update): the pull request merged;
- * - **Fixed, try again**: the running build (`HALLEY_BUILD_SHA`) contains the fix commit;
- * - **You've been told**: the developer approved the "fixed" message and it went out (in Halley only;
+ * - **Changed, try again** (decision 92): the running build (`HALLEY_BUILD_SHA`) contains the fix commit;
+ * - **You've been told**: the developer approved the ending message and it went out (in Halley only;
  *   by email on the same thread for people whose case came by email).
  */
 import crypto from 'node:crypto';
@@ -881,7 +881,7 @@ export class HelpIssues {
   // ---------------------------------------------------------------------------------------------
 
   async syncAll(force = false): Promise<void> {
-    // Read back until the "fixed" message is approved: a closed issue can still carry `/fixed-message ok`
+    // Read back until the ending message is approved: a closed issue can still carry `/fixed-message ok`
     const pollMs = Number(process.env.HALLEY_HELP_POLL_MS) || 5 * 60_000;
     const due = (this.db.prepared("SELECT * FROM help_issues WHERE number IS NOT NULL AND (state = 'open' OR fix_live_at IS NULL OR json_extract(fixed_message_json, '$.approvedAt') IS NULL) ORDER BY COALESCE(last_polled_at, '') ASC LIMIT 30").all() as unknown as HelpIssueRecord[]).filter(
       (i) => force || !i.last_polled_at || this.now() - Date.parse(i.last_polled_at) >= pollMs,
@@ -915,7 +915,7 @@ export class HelpIssues {
         if (pr.state === 'open' && !issue.pr_number) issue = this.updateIssue(issue.id, { pr_number: p });
       }
     }
-    // Fixed, try again: only once the running build contains the fix commit
+    // Changed, try again: only once the running build contains the fix commit
     const running = (process.env.HALLEY_BUILD_SHA || '').trim();
     if (issue.fix_commit && !issue.fix_live_at && running) {
       const live = running === issue.fix_commit || (await this.gh.contains(running, issue.fix_commit));
@@ -978,7 +978,7 @@ export class HelpIssues {
   /**
    * The reproduction was rerun (`/replay passes <commit>` or `/replay fails`, written by
    * `pnpm repro --case <code> --report`): "Replay now passes ✓" shows on the developer's case page
-   * before the "fixed" message is approved, and is said on the issue.
+   * before the ending message is approved, and is said on the issue.
    */
   async recordReplayCheck(given: HelpIssueRecord, check: { state: 'passes' | 'fails'; commit: string | null; inFront?: boolean }, by: string, opts: { comment?: boolean } = {}): Promise<HelpReplayCheck> {
     // The issue as it is now (several comments can arrive in one sync; the fix may have just merged)
@@ -1050,7 +1050,7 @@ export class HelpIssues {
   /**
    * Decision 43: a failure in front of Halley (a proxy, a server that was down) has no code fix to
    * replay: the people are told "Halley is answering again; please try once more", the issue says so,
-   * and it closes. Never the "fixed" message, and no replay check.
+   * and it closes. Never the ending message, and no replay check.
    */
   async answeringAgain(issueId: string, by: string): Promise<boolean> {
     const issue = this.getIssue(issueId);
@@ -1177,7 +1177,7 @@ export class HelpIssues {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Closing the loop: the "fixed" message
+  // Closing the loop: the ending message
   // ---------------------------------------------------------------------------------------------
 
   private async draftFixedMessage(issue: HelpIssueRecord): Promise<void> {
@@ -1209,7 +1209,7 @@ export class HelpIssues {
     const gate = this.gateFor(f);
     let shown: string;
     try {
-      shown = gate.summary(text.replace(/[“”]/g, ''), 'fixed message');
+      shown = gate.summary(text.replace(/[“”]/g, ''), 'ending message');
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
       shown = '(the draft stays in Halley)';
@@ -1226,7 +1226,7 @@ export class HelpIssues {
   }
 
   /**
-   * The developer approves the "fixed" message (in Halley or `/fixed-message ok`): it goes out in
+   * The developer approves the ending message (in Halley or `/fixed-message ok`): it goes out in
    * Halley (and by email to people who emailed in). Decision 23: it waits (`'waits'`) until the replay
    * check reads "failed before ✓ · passes after ✓", unless `anyway` (the one-tap "Can't be replayed,
    * send anyway"), which is recorded with who and why, in Halley and on the issue. `onIssueAs` is how
@@ -1242,7 +1242,7 @@ export class HelpIssues {
     const noCheck = issue.moment === 'stuck';
     const proved = noCheck || replayCheckProvesFix(check);
     if (!proved && !opts.anyway) {
-      logger.info('help: the fixed message waits for the replay check', { code: 'HELP_FIXED_WAITS', issueId: issue.id, check: check?.state ?? 'none' });
+      logger.info('help: the ending message waits for the replay check', { code: 'HELP_FIXED_WAITS', issueId: issue.id, check: check?.state ?? 'none' });
       return 'waits';
     }
     const at = this.iso();
@@ -1257,7 +1257,7 @@ export class HelpIssues {
         body: `${MARK} sent-anyway -->\n**Sent without a replay check.** ${capitalise(who)} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${readableIso(at)}. The replay check read: ${replayCheckLine(check, this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '')}`,
       });
       // In Halley it is kept on the message itself (the developer's case page shows who and why)
-      logger.info('help: the fixed message was sent without a replay check', { code: 'HELP_FIXED_SENT_ANYWAY', issueId: issue.id });
+      logger.info('help: the ending message was sent without a replay check', { code: 'HELP_FIXED_SENT_ANYWAY', issueId: issue.id });
     }
     const now = this.iso();
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
@@ -1266,7 +1266,7 @@ export class HelpIssues {
       if (row.inbound_email_id && this.ctx.email) {
         await this.ctx.email
           .sendHelpReply(row.inbound_email_id, row.code, `${said.join('\n\n')}\n\nYour reference: ${row.code}`)
-          .catch((err) => ignore(err, 'help: the fixed email could not be sent', { caseCode: row.code }));
+          .catch((err) => ignore(err, 'help: the ending email could not be sent', { caseCode: row.code }));
       }
     }
     const people = new Set(this.help.store.listCasesByIssue(issue.id).map((r) => r.person_email ?? r.code)).size;
@@ -1274,7 +1274,7 @@ export class HelpIssues {
     this.enqueue(issue.id, null, 'comment', { body: `${MARK} told -->\n${live}The message went out to ${people} ${people === 1 ? 'person' : 'people'} in Halley.` });
     // The fix is live and people know: an issue still open is closed (fix round 1: it stayed open)
     if (this.getIssue(issue.id)?.state === 'open' && issue.number !== null) this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
-    logger.info('help: the fixed message went out', { code: 'HELP_FIXED_TOLD', issueId: issue.id, people });
+    logger.info('help: the ending message went out', { code: 'HELP_FIXED_TOLD', issueId: issue.id, people });
     return approved;
   }
 

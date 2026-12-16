@@ -17,7 +17,7 @@ export type InboundStatus =
   | 'dry_run'
   | 'left_in_junk'
   | 'self_test'
-  /** A reply to an email Halley Help sent about a case (numbered answers, a reply to the fixed message). */
+  /** A reply to an email Halley Help sent about a case (numbered answers, a reply to the ending message). */
   | 'help_reply'
   /** Halley Help: an email saying Halley is broken became (or joined) a help case. */
   | 'help_case';

@@ -1089,7 +1089,7 @@ export class HelpService {
   // Clarifying by email
   // ---------------------------------------------------------------------------------------------
 
-  /** A reply on a thread Help started (the "fixed" message): the person's words go into the case. */
+  /** A reply on a thread Help started (the ending message): the person's words go into the case. */
   emailReply(code: string, text: string, from: string | null): void {
     const row = this.store.getCaseByCode(code);
     if (!row) return;

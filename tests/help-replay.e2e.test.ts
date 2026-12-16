@@ -6,7 +6,7 @@
  * and nothing planted → an admin watches the replay (masked until Show words, then the planted words
  * are there) → the person watches their own; someone else can't → `pnpm repro --case` finds the
  * bundle on the issue, writes a script with nothing planted in it, runs it against Halley and reports
- * "Replay now passes ✓" on the issue → the developer sees that before approving the "fixed" message.
+ * "Replay now passes ✓" on the issue → the developer sees that before approving the ending message.
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -150,13 +150,13 @@ describe('Halley Help replay (E2E)', () => {
       expect(((await (await tom.request.get('/api/auth/me')).json()) as { user: { role: string } }).user.role).toBe('contributor');
       expect((await tom.request.get(`/api/help/cases/${code}/replay`)).status()).toBe(404);
 
-      // 6. The fix merges and reaches Halley: the "fixed" message is drafted (not approved yet)
+      // 6. The fix merges and reaches Halley: the ending message is drafted (not approved yet)
       gh.mergePr(gh.openPr(issue.number), FIX);
       gh.contains.add(FIX);
       await until(async () => {
         await admin.request.post('/api/help/sync');
         return issue.comments.some((c) => c.body.includes('fixed-message ok'));
-      }, 'the drafted fixed message');
+      }, 'the drafted ending message');
       expect(issue.comments.find((c) => c.body.includes('fixed-message ok'))!.body).toContain(`pnpm repro --case ${code} --report`);
 
       // 7. The developer runs the reproduction from the issue's bundle against Halley. Changed by design
@@ -197,7 +197,7 @@ describe('Halley Help replay (E2E)', () => {
       expect(never.stdout).not.toContain('passes after ✓');
       expect(never.code).toBe(4);
 
-      // 8. "failed before ✓ · passes after ✓" shows before the developer approves the fixed message
+      // 8. "failed before ✓ · passes after ✓" shows before the developer approves the ending message
       await until(async () => {
         await admin.request.post('/api/help/sync');
         return issue.comments.some((c) => c.body.includes('**failed before ✓'));

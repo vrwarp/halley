@@ -104,7 +104,7 @@ export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
  *
  * - `help_issues`: one per fingerprint (decision 7), with its GitHub number (shown to the developer
  *   only), counters, the hypothesis, the linked pull request, the fix commit, when the running build
- *   got it, the "fixed" message and its approval.
+ *   got it, the ending message and its approval.
  * - `help_outbox`: every intent to reach GitHub (already through the export gate), with retries and
  *   the reason it is waiting. Never lost.
  * - `help_email_messages`: emails Help sent about a case (the fixed reply), so a

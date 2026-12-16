@@ -610,7 +610,7 @@ export class EmailService {
       return;
     }
 
-    // A reply on a thread Halley Help started (the "fixed" message): it goes into the help case
+    // A reply on a thread Halley Help started (the ending message): it goes into the help case
     const helpCode = this.helpCaseForReply(mail);
     if (helpCode) {
       trace.push(`help case ${helpCode}: reply added`);
@@ -1045,7 +1045,7 @@ export class EmailService {
   }
 
   /**
-   * Halley Help: an email on the thread someone emailed in on (the "fixed" message). The sent message is remembered so a reply comes back to the case.
+   * Halley Help: an email on the thread someone emailed in on (the ending message). The sent message is remembered so a reply comes back to the case.
    */
   async sendHelpReply(inboundEmailId: string, caseCode: string, text: string, kind: 'fixed' = 'fixed'): Promise<string | null> {
     const row = this.store.getInbound(inboundEmailId);
