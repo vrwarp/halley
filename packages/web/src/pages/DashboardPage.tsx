@@ -28,6 +28,10 @@ import { SessionLink } from '../components/SessionLink.js';
 import { useBackDismiss } from '../lib/app-history.js';
 import type { DashboardTab } from '../lib/app-route.js';
 import { reportIgnored } from '../lib/retry.js';
+import { ErrorCard } from '../help/error-card/ErrorCard.js';
+import { useHelp } from '../help/HelpProvider.js';
+import { getRecorder } from '../help/instance.js';
+import type { FrozenCase } from '@halley/shared';
 import type { SessionSearchMatch } from '../api.js';
 
 /** Where a filter word matched, when it wasn't in the title. */
@@ -161,6 +165,9 @@ export function DashboardPage({
 }: Props) {
   const [title, setTitle] = useState('');
   const [creating, setCreating] = useState(false);
+  // Every error is a doorway: New edit failing shows the same card as Publish (fix round 5: it was silent)
+  const [createFailed, setCreateFailed] = useState<{ frozen: FrozenCase | null } | null>(null);
+  const help = useHelp();
   const [startingBrowse, setStartingBrowse] = useState(false);
   const [promoteTarget, setPromoteTarget] = useState<EditorSessionDto | null>(null);
   const [promoting, setPromoting] = useState(false);
@@ -276,14 +283,19 @@ export function DashboardPage({
     void loadHistory();
   }, [sessions.length]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreate = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!title.trim() || creating) return;
     setCreating(true);
     try {
       const { session } = await api.createSession(title.trim(), 'edit');
+      setCreateFailed(null);
       setTitle('');
       onOpenSession(session.id);
+    } catch (err) {
+      // The failed request already froze a case on this device; its code is the one Help uses
+      console.warn('[halley] the new edit did not start', err);
+      setCreateFailed({ frozen: getRecorder().latestFrozenCase(10_000) });
     } finally {
       setCreating(false);
     }
@@ -499,6 +511,18 @@ export function DashboardPage({
                 {creating ? 'Starting…' : isContributor ? 'New proposal' : 'New edit'}
               </button>
             </form>
+            {createFailed && (
+              <div className="mt-3">
+                <ErrorCard
+                  code={createFailed.frozen?.code ?? null}
+                  safety="server_kept"
+                  onTryAgain={() => handleCreate()}
+                  onGetHelp={() => help.open({ source: 'error_card', frozen: createFailed.frozen, code: createFailed.frozen?.code ?? null, retry: () => handleCreate() })}
+                  onCarryOn={() => setCreateFailed(null)}
+                  testId="new-edit-error-card"
+                />
+              </div>
+            )}
           </div>
         </section>
         <PendingDeploysCard
