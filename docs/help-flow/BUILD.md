@@ -1244,3 +1244,140 @@ sections; out-of-hours "Ask Joy now"; a signature look.
   says "Noted. This stays in Halley…" (`afe9217`).
 - Evidence collection read the log files before this process's buffered lines were written, so a
   fresh failure fell back to a time window. It writes them first now (`afe9217`).
+
+## Fix round 2 (owner decisions, round 2)
+
+Every round-2 decision (CONCEPT.md, "Owner decisions (round 2)", 23 to 41) mapped to the commit that
+builds it, then the fix-round-1 leftovers. Each code commit is followed by a docs commit (the help
+documents reviewed against it). Commits, oldest first:
+
+| Commit | Decisions |
+|---|---|
+| `dda3629` (docs `6fa6441`) | 23, 24, 26 |
+| `024ca0b` (docs `3071b8c`) | 25 |
+| `338ca3f` (docs `b675f5c`) | 29, 30 |
+| `2b86deb` (docs `353ac35`) | 31, 32, 33 |
+| `c4cc8b2` (docs `9b8b580`) | 27, 28, 34 to 41 |
+| `fb24301` (docs `bb639f7`) | fix round 1 leftovers |
+
+### The decisions
+
+- **23** Approve and send waits (`dda3629`). The button is greyed out until the replay check reads
+  "failed before ✓ · passes after ✓" (`replayCheckProvesFix`), with *Approve and send waits for the
+  replay check* above it. **Can't be replayed, send anyway** sends with one tap; the message keeps
+  `sentAnyway` (who, when, why) and the issue gets "**Sent without a replay check.**" naming the
+  GitHub login, or "an admin in Halley" (no names leave; the name stays on the message in Halley).
+  `/fixed-message ok` follows the same rule (Halley answers on the issue that it waits);
+  `/fixed-message ok anyway` overrides.
+- **24** Rehearsal issues close themselves (`dda3629`): the fix-round-1 setting now defaults on;
+  switching practice off runs the GitHub pass at once, and each `help:practice` issue closes with
+  "This was a practice run: an admin was breaking Halley on purpose, and nothing was really down."
+- **25** Source maps on the server only (`024ca0b`). `vite build` makes hidden maps (no
+  `sourceMappingURL`) and a build plugin moves them from `dist/assets/` to `packages/web/sourcemaps/`
+  (never served; copied into the control-plane image, `HALLEY_WEB_SOURCEMAPS`); every `.map` request
+  is a 404. `help/sourcemaps.ts` decodes them (no new dependency) and maps minified frames to the real
+  file, line and function (named from the caller's call site) when the case file is read, so the
+  brief, triage, bundle and fingerprint use real names; the maps never leave. Fingerprint v3. A real
+  Vite build rebuilt after unrelated code changed keeps the fingerprint (`help-sourcemaps.test.ts`);
+  the e2e checks no script points at a map, every `.map` is refused and the server holds them.
+- **26** Open without the field (`dda3629`): already the default from fix round 1; comments say it
+  is final; no new setting (`wait_for_admin` is the outbox's own "Send without it" path).
+- **27** Only the pulse (`c4cc8b2`): a frozen case (a failure the person just caused) pulses the Help
+  tab and the matching "That didn't work" pill for 12 s; nothing opens by itself.
+- **28** The undo (`c4cc8b2`): after "That didn't work"/"Didn't work" Help's queue is held about ten
+  seconds ("Sending in … s. Tapped it by mistake?" **Undo**). Undo files nothing and sends nothing
+  ("Taken back. Nothing was sent."); only a quiet note (`withdrawn`) stays under "Where people get
+  stuck".
+- **29** The real stop (`338ca3f`). See below.
+- **30** Practice log lines (`338ca3f`): every rehearsed failure logs an error line with its practice
+  code (`PRACTICE_SERVER_502`, `PRACTICE_SERVER_HANG`, `PRACTICE_PREVIEW_DOWN`, `PRACTICE_AI_529`,
+  `PRACTICE_EMAIL_REFUSED`, `PRACTICE_GITHUB_401`, `PRACTICE_DISK_FULL`, `PRACTICE_REAL_STOP`) and the
+  request's id (the 502 and the hang read the phone's `X-Request-Id` before Halley's own middleware);
+  the case evidence matches it by id. Readings that are not failures (the lights, the preview's own
+  health poll) don't log.
+- **31** Time-window lines in full (`2b86deb`): every line of the window goes (allowlisted fields,
+  other sessions' request ids included), each line from another session marked `notMatchedById`,
+  the section labelled "not matched by request id" with how many came from other sessions; the
+  counts-only `otherTraffic` of fix round 1 is gone.
+- **32** Stuck cases by hand (`2b86deb`): **Send to the developer** on a stuck case for editors and
+  admins (`sendCase(…, 'contact')`); it still never goes by itself.
+- **33** The board's sections for everyone on it (`2b86deb`): the fix-round-1 admin fold is gone;
+  editors see GitHub, the outbox, disk and retention, read only ("Only admins can change these.");
+  `GET /health-board` and `GET /retention` are open to editors, changes stay with admins.
+- **34** Unchanged and confirmed: the lights' sentence first, the chain behind Show me, for anyone
+  (the component has no role branch; the e2e "the lights" runs as a volunteer).
+- **35** "Ask Joy now" out of hours (`c4cc8b2`): it goes to Joy at any hour; `contact-hours.ts`
+  reads the hours an admin wrote ("Mon to Fri, 9 to 1", "Mon-Fri 9am-5pm", "Weekdays 9:30 to
+  13:00", …) and the phone says, on its own clock, "Joy isn't in just now and will see it tomorrow
+  from 9:00"; hours it can't read are quoted back.
+- **36** The person's replay (`c4cc8b2`): the storyboard with "where Halley stopped" is always what
+  the person's case shows first (also when opened at `#replay`); **See the full replay** opens the
+  full replay.
+- **37** "Restart my draft" (`c4cc8b2`) is offered only after "Restart my draft's preview" was tried
+  and didn't help (also straight from that restart's result card); a draft that won't open tries the
+  preview restart first.
+- **38** The quick card on a phone (`c4cc8b2`): after an error, on a narrow screen, the first card
+  is the short card ("That didn't work. I've told …", "Here's what you can do now"), with **Walk me
+  through it** for the full walk.
+- **39** "Try it while I watch" right away (`c4cc8b2`): among the first things to try; its card
+  offers "Yes, I'll try it now" and "Next time" as equal choices ("Save it for later" renamed; Skip
+  stays, it is always optional).
+- **40** The status line (`c4cc8b2`): "Looking at: publishing", "Trying: your draft's preview",
+  "Ready to send: …", "Sent: …" in place of the four-segment meter (not "Sent" during the undo).
+- **41** The ticket stub (`c4cc8b2`): `TicketStub` (Help's green, a dashed tear line with two
+  notches, the code large; read out as "Your reference code: H L P, …") on the sent ticket, **Here's
+  what I'll send**, My help's rows and the case page; on the printed office card (an example code,
+  "Read it out when you call."); on the issue as a small text stub (`ticketStubText`) at the top.
+
+### The real stop (decision 29)
+
+**Really stop Halley** (admins, under the practice switch; one confirm card; 2, 5 or 10 minutes):
+
+1. `PUT /api/help/practice/real-stop` writes `help-practice-stop.json` in the data folder (since,
+   until, who; written atomically), logs `PRACTICE_REAL_STOP`, flushes Help's evidence and shuts
+   the control plane down cleanly (in-flight requests finish, SQLite closes, logs are written), then
+   exits with **code 75**.
+2. Whatever runs Halley starts it again at once. In Docker that is `restart: unless-stopped` (the
+   compose files also set `HALLEY_HELP_REAL_STOP=on`, which is what offers the button). The new
+   process reads the note and **waits without listening** until `until` (`HELP_REAL_STOP_WAITING`),
+   so phones see a real outage (connection refused: "Halley's server can't be reached"). Docker's
+   health check reports unhealthy meanwhile, which `unless-stopped` does not act on. Restarting the
+   container meanwhile changes nothing (it reads the same note); deleting the note ends the wait
+   within a second; a note asking for more than 15 minutes is ignored.
+3. Back (`HELP_REAL_STOP_BACK`): the note becomes `help-practice-stop.done.json` with `backAt`, and
+   its window is remembered as practice, so reports left on phones meanwhile are rehearsals, their
+   outage issue is `[practice]`, and it closes itself (decision 24).
+
+Nothing is lost: phones keep reports in the waiting tray; case files are written before the stop
+(intake writes first, evidence is flushed); drafts live in the workspaces (Docker) or on disk (local)
+and their sessions resume. Without something that restarts it (no `HALLEY_HELP_REAL_STOP=on`, or a
+process that didn't register the stop handler, as in unit tests), the panel says why and offers
+nothing. The e2e harness can restart the control plane like Docker (`restartLikeDocker`: the same
+port, on exit 75); `help-broken.e2e` stops the real process, checks the help page's verdict and the
+tray, the case filed after it is back (marked practice), the practice outage issue opened and closed,
+and that a draft and an earlier case are still there. Seconds instead of minutes are allowed only
+with `HALLEY_HELP_PRACTICE_QUICK=1` (the e2e).
+
+### Fix round 1 leftovers (`fb24301`)
+
+- Versions in the brief: the Service Worker version the phone ran (from its `halley-shell-<version>`
+  cache, recorded on `service_worker` events as `sw-<version>`) and the Astro version the site
+  declares (its `package.json` on the base branch, read at most hourly; `HALLEY_ASTRO_VERSION` wins).
+  The bundle's "event schema" now gives the event schema's version (it gave the fingerprint's).
+- Per-component log file counts on the Help board ("Log files: control-plane 3 files (30 MB), …").
+- Settings in one place: the Admin Help panel names Help's model with **Change Help's model** (it
+  scrolls to and focuses the model picker) and says retention is on the Help board. The settings
+  themselves were not moved (the model stays with the other models, retention on the board).
+- The Help tab tucks away to a small "?" while it sits over the page's content (checked with
+  `elementsFromPoint` on scroll, resize and every 3 s); full size when pointed at, focused, pulsing,
+  or clear. It stays where it is and keeps its name for screen readers.
+- Tray cases sent by the Service Worker carry their replay frames: a waiting case keeps the frames
+  the phone held when it was left; the page and Background Sync both post them after the case.
+
+### Found while fixing
+
+- `help-broken.test.ts` "joins it" raced (two cases sent at once could open the outage issue in
+  either order; only one carries the help page's check); they are sent in order now (`338ca3f`).
+- Decision 31 changes what an issue may carry for time-window cases: other sessions' request ids and
+  routes now go to GitHub (labelled). They are Halley's own ids and route templates, never names,
+  words or user ids.
