@@ -133,6 +133,22 @@ Answered on 2026-12-16. They override anything below, like rounds 1 and 2.
 Decided by the coordinator with the owner's knowledge (fix round 3): the ~10 s **undo applies only to the "That didn't work" pill**, not to Get help (decision 28); a person's **"See the full replay" is a person's version** (the same scrubber and rebuilt screen, with no milliseconds, status codes or internal names; decision 36).
 
 
+## Owner decisions (round 4, after the fourth walkthrough review)
+
+Answered on 2026-12-16, on the questions fix round 5 left open. They override anything below, like
+rounds 1 to 3. The owner prefers the simplest choice.
+
+| # | Decision |
+|---|---|
+| 80 | The **office log link on `/help` is shown to everyone** on the page: during an outage the page can't know who you are. |
+| 81 | When an outage ends, people get **the outage's own wording with no "fixed"**, for example "Halley is working again. Thank you for telling us." It is the one exception to decision 72 (nobody changed Halley). |
+| 82 | Practice (rehearsal) issues **close on GitHub as "completed"**, as now; nothing says otherwise. Issues in front of Halley keep "not planned" (decision 43's outcome). |
+| 83 | **No automatically written technical summary** at the end of the GitHub issue (it repeated what is above it): the code that makes it, its prompt and its tests go. |
+| 84 | The **office's remark about a person is shown to that person** on their own case too (reverses fix round 5's helpers-only condition). Decision 73 still holds: the person is told nothing when Joy passes a stuck note on. The export gate's rules for GitHub are unchanged. |
+| 85 | "Your report helped N people" **counts the reporter**, as now. |
+| 86 | A reported build that **both fails and passes the replay (flaky) is not proof**: no "failed before" from it. Sam can still send anyway (recorded). |
+| 87 | **One WebKit (Safari engine) run** of the offline `/help` journeys, outside the default e2e run, with its own CI job. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap
