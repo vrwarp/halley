@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, ideas, and the Help board for editors and admins.
-reviewed: eaf5553
+reviewed: 13cd2e5
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -228,7 +228,8 @@ Help is, open questions, and how serious it is), the issue's number on GitHub, *
 trace** (the device's steps and Halley's own notes on one timeline, with the request that failed
 marked in red, a line saying so when Halley's server never saw it, a request the server finished
 after the browser gave up, routine status checks counted on one line, and Help's own taps folded
-into one *In Help* line), everything the person did and
+into one *In Help* line, except a Help request that failed or that Halley's server noted a problem
+for), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out). When a fix has reached
 Halley, the drafted "fixed" message waits there, with a line above **Approve and send** saying

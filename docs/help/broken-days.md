@@ -1,15 +1,16 @@
 ---
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
-summary: What you see when Halley won't open or its server is away, Leave it with Halley, emailing someone, Copy report, the office log, the call sheet, the office card, and the practice switch.
-reviewed: eaf5553
+summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the call sheet, the office card, practice.
+reviewed: 13cd2e5
 sources:
-  - packages/web/public/offline.html
+  - packages/web/help.html
   - packages/web/index.html
-  - packages/web/src/help-lite/page.ts
-  - packages/web/src/help-lite/parts.ts
-  - packages/web/src/help-lite/overlay.ts
-  - packages/web/src/help-lite/office-log.ts
+  - packages/web/src/help/broken/page.ts
+  - packages/web/src/help/broken/parts.ts
+  - packages/web/src/help/broken/case-form.ts
+  - packages/web/src/help/help-fallback.ts
+  - packages/web/src/components/ErrorBoundary.tsx
   - packages/web/src/help/broken/checks.ts
   - packages/web/src/help/broken/report.ts
   - packages/web/src/help/broken/office.ts
@@ -26,21 +27,23 @@ sources:
   - packages/control-plane/src/help/outage.ts
   - packages/control-plane/src/help/email-intake.ts
   - packages/control-plane/src/proxy/preview-proxy.ts
+  - packages/control-plane/src/routes/health.ts
 ---
 
 # When Halley is down: the help page, the office card and practice days
 
 Halley Help keeps working when most of Halley doesn't: when its server can't be reached, answers
 with an error page from the box in front of it, hangs, or when the app itself won't open on a phone.
-Each layer looks like the same Help, says plainly what is wrong, keeps your report on your phone,
-and gives you a way to tell a person straight away.
+There is one help page for all of these, at your Halley's address followed by */help*. It looks
+like the same Help, says plainly what is wrong, keeps your report on your phone, and gives you a
+way to tell a person straight away.
 
 ## The help page
 
 When a page of Halley doesn't open (no answer, no answer within a few seconds, an error page from
 the church's network box, or a page that isn't Halley's), your phone shows Halley's help page
-instead. It is kept on the phone, so it works without Halley. Draft previews opened in their own
-tab get the same page.
+instead. A phone that has opened Halley before keeps a copy of the page, so it works without
+Halley. Draft previews opened in their own tab get the same page.
 
 It checks one thing at a time and shows each one: **Your phone online**, **Halley's address
 reachable**, **Halley answering**, each with how long it took (*under 0.1 s* when it was quick).
@@ -63,13 +66,16 @@ Then, biggest first:
 
 - **Leave it with Halley**: keeps your report on this phone and sends it the moment Halley is back.
   It shows *Saved. Your code is …*; once it has gone, the page says *Sent. Joy and the developer
-  have it.* (with the names your church set) and *Your code is …*. Under **Tell someone now** it
-  asks, if you like, **What were you doing? (optional)** with a few one-tap answers.
+  have it.* (with the names your church set) and *Your code is …*. Above it,
+  **Add details (optional)** opens the rest of the form, all optional: **What were you trying to do?**,
+  **What happened** (choices such as *Halley wouldn't open* or *Couldn't sign in*),
+  **Your name, so I can tell you when it is fixed**, **A code, if Halley showed you one** (your
+  report then keeps that code) and **In your own words**. You can send it without any of them.
 - When it has gone and Halley answers again, the page ends with *Halley is back, your report went.*
   and a **Back to Halley** button (it never takes you back by itself). **Tell someone now** and
   **Check again** are no longer offered then, and a practice banner goes once the rehearsal is over.
-- When only the preview stopped (Halley itself answers), the button is **Send it to Halley**:
-  *Halley is answering, so it goes straight away.*
+- When Halley itself answers (only the preview stopped, or you opened the page while Halley works),
+  the button is **Send it to Halley**: *Halley is answering, so it goes straight away.*
 - **Email …** (for example *Email Joy*): opens an email to the first person your church set up,
   already filled in with your code, what you were doing, the time and the report.
 - **Copy report**: copies a short report (your code, when, what Help found, and one line starting
@@ -78,7 +84,8 @@ Then, biggest first:
   listed them. Halley keeps no phone numbers or hours. If none are set, Help
   says *You can also tell the person who looks after Halley at your church.*
 - **Check again**: checks once more. When Halley answers again, the page says
-  *Halley is answering again.* and offers **Open Halley** (or **Open the preview again**).
+  *Halley is answering again.* and offers **Open Halley** (or **Open the preview again**), with the
+  form still there if you want to send a report.
 
 Your code is at the bottom. Read it out to whoever helps you.
 
@@ -88,13 +95,15 @@ with the short line only. Admins and the people set up as contacts see **For the
 
 ## When Halley doesn't open on your phone
 
-If Halley's own screens fail to load, Help opens anyway with **That didn't work.**
-**You didn't break anything.** and *Halley didn't open on this phone.*, with **Get help**,
-**Try again** and **Tell someone now** (**Email …**, **Copy report**). **Get help** walks the usual
-Help cards and files your report, or keeps it on the phone if Halley's server is away too.
+If Halley's own screens fail to load, your phone goes to the help page by itself. The help page is
+part of the same Halley app, so on a day when an update has broken the app itself it may not open
+either. Then it shows plain words: *Halley can't be reached right now.* *You didn't break
+anything.*, who to tell (the first contact your church set, if the phone knows it) and
+**Try again**. The office card's contacts are the way then.
 
-If Help itself stops on a screen, it shows **Help stopped on this screen.** with
-**Reload the page**, **Copy report** and **Email …**, and notes on your case where Help stopped.
+If Help itself stops on a screen, it shows **Help stopped on this screen.** with your code,
+**Reload the page** and **Open the help page** (the help page, with the same code), and notes on
+your report where Help stopped.
 
 ## The waiting tray
 
@@ -121,13 +130,11 @@ at the top.
 
 ## A phone that has never opened Halley
 
-Anyone can open your Halley's address followed by */help* (for example on a borrowed phone). It
-works when the Halley app won't load on a phone; if Halley's server itself is down, it can't open
-either, and the people on the office card are the way. Like the Help sheet it asks one thing at a
-time with big answers: **What happened?**, then **What were you trying to do?**, then, all optional,
-a name, a reference code and their own words, and **Send to Halley**. It answers
-**Thank you. That really helps.** with a code. Every screen lists the contacts under
-**Need a person?**
+Anyone can open your Halley's address followed by */help* (for example on a borrowed phone). It is
+the same help page with the same form: when Halley answers, the button is **Send it to Halley** and
+the report goes straight away, with a code to keep (*Your code is …*). A phone that has never
+opened Halley has no copy of the page, so if Halley's server itself is down it can't open either,
+and the people on the office card are the way.
 
 ## When Halley was down for everyone
 
@@ -147,7 +154,8 @@ sends its report later, the two join up.
 
 The **Help board** has **For days when Halley is down**:
 
-- **Open the office log**: a page that works on the office computer even when Halley is down. Write
+- **Open the office log**: the help page's form, for the office, on the office computer; it works
+  there even when Halley is down if that computer has opened Halley before. Write
   each call or message there (**Who**, **How they reached you**, **When it happened** (choices such
   as *Just now* or *About 30 minutes ago*, with the time written the way your computer writes it),
   **What they were trying to do**, **What happened**, **Their code, if they had one**, **Notes**)
@@ -170,8 +178,9 @@ no phone numbers or hours. Nobody is set up by default.
 
 **The office card** is a card for the office wall: who to email, what to try, a QR code to the
 */help* page, and Help's ticket stub with an example code (*Your code looks like HLP-XXXX-XXXX.
-Give it when you write.*), so people recognise the code on their phone. The */help* page works when the Halley app won't load on a phone; it is served by
-Halley's server, so if it doesn't load either, the card says to email a person. **Print the office card** prints it in one tap. When the contacts change it says
+Give it when you write.*), so people recognise the code on their phone. The */help* page is
+Halley's help page; on a phone that never opened Halley it needs Halley's server, so if it doesn't
+load either, the card says to email a person. **Print the office card** prints it in one tap. When the contacts change it says
 **The contacts changed since the card was printed. Print it again.**
 
 **Practice: break it on purpose** lets an admin rehearse Help on a broken day. Pick what breaks and
@@ -235,16 +244,19 @@ or scan the QR code on the office card.
 
 ## Technical notes (only for users who ask)
 
-- The help page and Help's own small bundle are kept by the browser's service worker, separately
-  from the app, and refreshed after every update.
+- The help page is part of Halley's own app (one build): the browser's service worker keeps the
+  page and the files it needs (it reads which from the build) in a cache of their own, refreshed
+  after every update. Because it shares the app's build, an update that breaks the app can break
+  the help page too; its plain words still show.
 - A report that waits on the phone keeps the replay's pictures the phone had at that moment; when
-  it goes (from the page, or from the service worker in the background), the pictures go with it.
+  it goes from the page, the pictures go with it.
 - Halley marks its own answers, so an error page from a router or network box is recognised as
   Halley being away.
 - During practice, the health checks used by the server and the practice switch itself keep
   answering normally.
-- The help page's own checks and Halley's page loads carry the phone's request id, so a failed
-  check is a failed request on the phone and the server's line for it joins the report.
+- Every request the help page makes to Halley (its checks, its settings, the report itself) and
+  Halley's page loads carry the phone's request id, so a failed check is a failed request on the
+  phone and the server's line for it joins the report.
 - The real stop: Halley writes a note in its data folder (`help-practice-stop.json`), finishes what
   it was doing, closes its database and exits with code 75. Docker's restart policy
   (`restart: unless-stopped` in Halley's compose files, which also set `HALLEY_HELP_REAL_STOP=on`)

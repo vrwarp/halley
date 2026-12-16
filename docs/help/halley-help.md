@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: eaf5553
+reviewed: 13cd2e5
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -29,7 +29,7 @@ sources:
   - packages/shared/src/help-api.ts
   - packages/control-plane/src/routes/help.ts
   - packages/web/src/help/sheet/TellSomeone.tsx
-  - packages/web/src/help/lite-loader.ts
+  - packages/web/src/help/help-fallback.ts
   - packages/control-plane/src/help/repairs.ts
   - packages/control-plane/src/help/agent.ts
   - packages/shared/src/help-goals.ts
@@ -200,8 +200,9 @@ stays in Halley *Saved. Your note from 23:59 (HLP-…) is in Halley for Joy. It 
 developer.* It goes by itself after a few seconds. A report that waited on your phone because
 Halley itself was failing always goes to the developer. When Help's AI is
 really away, the top of the sheet says **Simple mode: the assistant is resting. I can still help and send this.**
-If Help itself stops on a screen, it falls back to a simpler Help with **Copy report** and
-**Email …**. Help is built so that it can't make Halley's own screens fail: if one of its parts goes
+If Help itself stops on a screen, it says **Help stopped on this screen.** with your code,
+**Reload the page** and **Open the help page** (Halley's help page, with the same code), and notes on
+your report where Help stopped. Help is built so that it can't make Halley's own screens fail: if one of its parts goes
 wrong, that part is skipped quietly and the **Help** tab stays. The help topic "When Halley is down" explains the help page you see when Halley won't
 open at all, the waiting tray, the office log and the practice switch.
 
