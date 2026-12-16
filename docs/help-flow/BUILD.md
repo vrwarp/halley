@@ -1889,3 +1889,54 @@ On `ceb0d56` (code), with `e3f2915` adding only a docs sentence and the rebuilt 
 - `pnpm test`: all pass (shared 60, astro-dev-edit 347 with 5 skipped, web 452, control-plane 470, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run.
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=<webkit folder> pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Owner decisions 88 to 91
+
+The owner answered the questions fix round 6 left open (recorded in CONCEPT.md in `d3c8f9a`),
+choosing the simplest option each time and declining the rest. Each decision is a reuse, a test or
+one optional field; no route, table, setting or job was added.
+
+| # | Commit | What changed |
+|---|---|---|
+| 88 | `883713b` | When a real outage settles and its people are told (decision 81), `settle` calls `HelpIssues.outageOver`, which posts the same comment as "answering again" ("Halley answers again. The outage is over (no code fix to replay), so the people were told "…" by Halley itself. Closing.") and closes the issue as not planned. Both now share one private comment-and-close step. Reading the closed issue back never turns the outage's ending into "This won't change soon." Rehearsals are left to their own close as completed (decision 82). A single failure in front of Halley still waits for the admin (decision 43). |
+| 89 | `9e9c16b` | No code change. Fix round 6 theme A already guarantees it: an email or an office-log entry (a guessed time) never starts an outage and never moves its times, so every outage's times come from the phones. A new test files Margaret's email and Joy's office-log entry alone, checks that both read as "Halley was away" reports, and checks that no outage opens and nobody is told "Halley was down" or "Halley is working". With a phone's failed request, the outage's times are the phone's and a later estimate joins without moving them. The no-times sentence "Halley is working now. Thank you for telling us." is never needed, so it is not in the code. |
+| 90 | (CONCEPT.md only) | The card's bottom-row links stay; no "More" menu. |
+| 91 | `3943715` | **What changed, in one plain sentence (optional)** sits on the developer case page's existing approve step and is sent with **Approve and send** or **Can't be replayed, send anyway** (`changed` on the existing approve request). It is kept to one line of 160 characters and stored on the message (`HelpFixedMessage.changed`, inside the existing JSON column), and it is empty by default. The person sees it under the ending: on the case page in **What changed**, and in My help under the tracker line (`HelpCase.changed`). It is also said with the message in the conversation and the email reply. Nothing is shown when it is empty. It doesn't reach GitHub (the "told" comment doesn't carry it), so the export gate isn't involved. Approving from GitHub (`/fixed-message ok`) has no sentence. |
+| Docs | `547b3a3`, `f1dc8cf` | `broken-days`, `help-feedback` and `halley-help` updated; every listed document re-stamped; generated files rebuilt. |
+
+### Not done, and why
+
+- **Declined by the owner:** the failing request in Sam's replay, "Show me how" after the stuck
+  question, a masked "typed into" recorder step and file names on fingerprint frames, and the card
+  footer's "More".
+- An outage whose issue isn't linked yet when it settles (its first case never sent) doesn't close
+  later by itself. Its cases are sent at once (outage cases skip the quiet spell), well before the
+  10-minute settle, so this wasn't built.
+- No new e2e journey for 88 or 91. The real-outage path has no e2e (the e2e outages are rehearsals),
+  so unit and DOM tests cover both.
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`4fe0e79`) | After (`f1dc8cf`) |
+|---|---|---|
+| Code | +29489 / −3602 (223 files) | +29545 / −3602 (223 files) |
+| Docs | +4841 / −173 | +4866 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +12363 / −1375 (82 files) | +12445 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged |
+
+Code grew by 56 lines: the shared comment-and-close step, the "what changed" field, its input and
+its two places on the person's pages. Tests grew by 82 lines.
+
+### Checks
+
+On `f1dc8cf`:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 60, astro-dev-edit 347 with 5 skipped, web 454, control-plane 471, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run.
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
