@@ -32,6 +32,8 @@ import {
   isRoutineRequest,
   type HelpGoalId,
   replayCheckLine,
+  replayCheckProvesFix,
+  HELP_SEND_ANYWAY_REASON,
   type FrozenCase,
   type HelpAnswer,
   type HelpAsk,
@@ -220,6 +222,13 @@ export function parseAsk(body: string): { question: string; choices: Array<{ id:
   return { question: text.slice(0, 300), choices, viaContact };
 }
 
+/** `/fixed-message ok` (waits for the replay check) or `/fixed-message ok anyway` (decision 23). */
+export function parseFixedMessageOk(body: string): { anyway: boolean } | null {
+  const m = /^\/fixed-message\s+(?:ok\b[^\S\n]*(anyway\b)?|(anyway)\b)/im.exec(body);
+  if (!m) return null;
+  return { anyway: Boolean(m[1] || m[2]) };
+}
+
 /** `/replay passes [commit]` / `/replay fails [commit]` (the reproduction rerun after a fix). */
 export function parseReplayCheck(body: string): { state: 'passes' | 'fails'; commit: string | null } | null {
   // `recorded`: the reproduction replayed the recorded failure (no reported build to run against)
@@ -228,7 +237,11 @@ export function parseReplayCheck(body: string): { state: 'passes' | 'fails'; com
   return { state: m[1] === 'passes' ? 'passes' : 'fails', commit: m[2] ?? null };
 }
 
-/** What happens when the export gate distrusts one field (owner may choose `wait_for_admin`). */
+/**
+ * What happens when the export gate distrusts one field. Decision 26 (final): the issue opens without
+ * it and says which field was held back and why. `wait_for_admin` stays only as the code path the
+ * outbox's "Send without it" uses; it is not a setting.
+ */
 export const GATE_HELD_POLICY: 'open_without' | 'wait_for_admin' = 'open_without';
 
 export class HelpIssues {
@@ -609,9 +622,9 @@ export class HelpIssues {
   }
 
   /**
-   * When the export gate distrusts one field of a case (fix round 1): `open_without` (the default)
-   * opens the issue without that field and says so on the issue and in Halley; `wait_for_admin` holds
-   * the issue until an admin presses "Send without it" in the outbox. One line to change.
+   * When the export gate distrusts one field of a case: `open_without` (decision 26, final) opens the
+   * issue without that field and says so on the issue and in Halley; `wait_for_admin` (tests only)
+   * holds the issue until an admin presses "Send without it" in the outbox.
    */
   gateHeldPolicy: 'open_without' | 'wait_for_admin' = GATE_HELD_POLICY;
 
@@ -1009,8 +1022,17 @@ export class HelpIssues {
 
   private async onComment(issue: HelpIssueRecord, c: GhComment): Promise<void> {
     const body = c.body.trim();
-    if (/^\/fixed-message\s+ok\b/im.test(body)) {
-      await this.approveFixedMessage(issue.id, `GitHub (${c.user?.login ?? 'the developer'})`);
+    const fixedOk = parseFixedMessageOk(body);
+    if (fixedOk) {
+      // Decision 23: the same rule as in Halley. Without "failed before ✓ · passes after ✓" it waits,
+      // unless the comment says "anyway" (the one-tap "Can't be replayed, send anyway")
+      const by = `GitHub (${c.user?.login ?? 'the developer'})`;
+      const result = await this.approveFixedMessage(issue.id, by, { anyway: fixedOk.anyway, onIssueAs: `@${c.user?.login ?? 'the developer'}`.replace(/^@the developer$/, 'the developer') });
+      if (result === 'waits') {
+        this.enqueue(issue.id, null, 'comment', {
+          body: `${MARK} fixed-waits -->\nNot sent yet: the "fixed" message waits for the replay check to read "failed before ✓ · passes after ✓". Run \`pnpm repro --case ${this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '<code>'} --report\` on the reported build, then on the fix. If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
+        });
+      }
       return;
     }
     const replay = parseReplayCheck(body);
@@ -1137,6 +1159,7 @@ export class HelpIssues {
       approvedAt: null,
       approvedBy: null,
       tryAgain: { sessionId: first.session_id, route: first.route, goalId: goal?.goalId ?? null, step: goal?.step ?? null },
+      sentAnyway: null,
     };
     this.updateIssue(issue.id, { fixed_message_json: JSON.stringify(msg) });
     const f = await this.caseFile(first);
@@ -1150,7 +1173,7 @@ export class HelpIssues {
     }
     try {
       const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the "fixed" message for ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\`.` }).body;
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the "fixed" message for ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
@@ -1159,14 +1182,36 @@ export class HelpIssues {
     for (const row of cases) this.help.store.addMessage(row.id, 'system', `The fix is in Halley now. ${capitalise(this.help.developerName())} is checking the message to send you.`);
   }
 
-  /** The developer approves the "fixed" message (in Halley or `/fixed-message ok`): it goes out in Halley (and by email to people who emailed in). */
-  async approveFixedMessage(issueId: string, by: string): Promise<HelpFixedMessage | null> {
+  /**
+   * The developer approves the "fixed" message (in Halley or `/fixed-message ok`): it goes out in
+   * Halley (and by email to people who emailed in). Decision 23: it waits (`'waits'`) until the replay
+   * check reads "failed before ✓ · passes after ✓", unless `anyway` (the one-tap "Can't be replayed,
+   * send anyway"), which is recorded with who and why, in Halley and on the issue. `onIssueAs` is how
+   * the approver is named on GitHub (a GitHub login, or "an admin in Halley": no names leave).
+   */
+  async approveFixedMessage(issueId: string, by: string, opts: { anyway?: boolean; onIssueAs?: string } = {}): Promise<HelpFixedMessage | 'waits' | null> {
     const issue = this.getIssue(issueId);
     const msg = parseJson<HelpFixedMessage | null>(issue?.fixed_message_json, null);
     if (!issue || !msg) return null;
     if (msg.approvedAt) return msg;
-    const approved: HelpFixedMessage = { ...msg, approvedAt: this.iso(), approvedBy: by };
+    const check = parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null);
+    const proved = replayCheckProvesFix(check);
+    if (!proved && !opts.anyway) {
+      logger.info('help: the fixed message waits for the replay check', { code: 'HELP_FIXED_WAITS', issueId: issue.id, check: check?.state ?? 'none' });
+      return 'waits';
+    }
+    const at = this.iso();
+    const sentAnyway = proved ? null : { by, at, reason: HELP_SEND_ANYWAY_REASON };
+    const approved: HelpFixedMessage = { ...msg, approvedAt: at, approvedBy: by, sentAnyway };
     this.updateIssue(issue.id, { fixed_message_json: JSON.stringify(approved) });
+    if (sentAnyway) {
+      const who = opts.onIssueAs ?? 'an admin in Halley';
+      this.enqueue(issue.id, null, 'comment', {
+        body: `${MARK} sent-anyway -->\n**Sent without a replay check.** ${who} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${at}. The replay check read: ${replayCheckLine(check, this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '')}`,
+      });
+      // In Halley it is kept on the message itself (the developer's case page shows who and why)
+      logger.info('help: the fixed message was sent without a replay check', { code: 'HELP_FIXED_SENT_ANYWAY', issueId: issue.id });
+    }
     const now = this.iso();
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
       if (row.outcome === 'duplicate') continue;
@@ -1239,15 +1284,15 @@ export class HelpIssues {
   }
 
   /**
-   * A rehearsal's issue is left open by default (owner question: auto-close, or Halley only). With the
-   * admin setting "close rehearsal issues when the practice ends" on, it is closed with a comment.
+   * Decision 24: a rehearsal's issue closes itself once the practice is switched off (or ran out), with
+   * a comment saying it was practice. An admin can keep them open (the setting is on by default).
    */
   private closeEndedRehearsals(): void {
     if (!this.help.settings().practiceCloseIssues || practiceNow()) return;
     for (const issue of this.db.prepared("SELECT * FROM help_issues WHERE practice = 1 AND state = 'open' AND number IS NOT NULL").all() as unknown as HelpIssueRecord[]) {
       const queued = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE issue_id = ? AND kind = 'update_issue' AND payload_json LIKE '%\"state\":\"closed\"%'").get(issue.id) as { n: number };
       if (queued.n > 0) continue;
-      this.enqueue(issue.id, null, 'comment', { body: `${MARK} practice -->\nThe rehearsal ended. Closing this practice issue (the setting "close rehearsal issues when the practice ends" is on).` });
+      this.enqueue(issue.id, null, 'comment', { body: `${MARK} practice -->\nThis was a practice run: an admin was breaking Halley on purpose, and nothing was really down. The practice is over, so Halley closes this issue.` });
       this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
     }
   }

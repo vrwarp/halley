@@ -13,7 +13,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   HELP_API_BASE,
+  HELP_APPROVE_WAITS_LINE,
   HelpAskAnswerRequestSchema,
+  HelpFixedApproveRequestSchema,
   HelpAttachmentRequestSchema,
   HelpForwardRequestSchema,
   HelpReplyRequestSchema,
@@ -352,8 +354,11 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
   app.post(`${base}/issues/:issueId/fixed-message/approve`, async (c) => {
     const user = admin(c);
     if (!user) return c.json({ error: 'Only admins can approve this.' }, 403);
-    const msg = await issues.approveFixedMessage(c.req.param('issueId'), user.name || user.email);
+    const body = HelpFixedApproveRequestSchema.safeParse(await readJsonObject(c));
+    const msg = await issues.approveFixedMessage(c.req.param('issueId'), user.name || user.email, { anyway: body.success ? body.data.anyway === true : false });
     if (!msg) return c.json({ error: 'There is no "fixed" message to approve yet.' }, 409);
+    // Decision 23: it waits for "failed before ✓ · passes after ✓" (or the one-tap send anyway)
+    if (msg === 'waits') return c.json({ error: HELP_APPROVE_WAITS_LINE, waits: true }, 409);
     drainSoon();
     return c.json({ fixedMessage: msg });
   });

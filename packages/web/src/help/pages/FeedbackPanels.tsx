@@ -16,6 +16,8 @@ import {
   HELP_GOALS,
   isHelpGoalId,
   replayCheckLine,
+  replayCheckProvesFix,
+  HELP_APPROVE_WAITS_LINE,
   type HelpCaseDetail,
   type HelpDeveloperCase,
   type HelpJoyCard,
@@ -429,12 +431,28 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                   {replayCheckLine(dev.issue.replayCheck ?? null, detail.code)}
                 </p>
                 {fixed.approvedAt ? (
-                  <p className="mt-1 text-xs" style={{ color: C.soft }}>Approved by {fixed.approvedBy}; it went out.</p>
+                  <p className="mt-1 text-xs" style={{ color: C.soft }} data-testid="help-dev-fixed-sent">
+                    Approved by {fixed.approvedBy}; it went out.
+                    {fixed.sentAnyway ? ` Sent without a replay check (“${fixed.sentAnyway.reason}”); this is on the issue too.` : ''}
+                  </p>
                 ) : (
-                  <div className="mt-2">
-                    <Button testId="help-approve-fixed" onClick={() => void helpApi.approveFixed(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
-                      Approve and send
-                    </Button>
+                  <div className="mt-2 flex flex-col gap-2">
+                    {/* Decision 23: Approve and send waits for "failed before ✓ · passes after ✓" */}
+                    {!replayCheckProvesFix(dev.issue.replayCheck) && (
+                      <p className="text-xs" style={{ color: C.soft }} data-testid="help-approve-waits">
+                        {HELP_APPROVE_WAITS_LINE}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button testId="help-approve-fixed" disabled={!replayCheckProvesFix(dev.issue.replayCheck)} onClick={() => void helpApi.approveFixed(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
+                        Approve and send
+                      </Button>
+                      {!replayCheckProvesFix(dev.issue.replayCheck) && (
+                        <Button testId="help-send-anyway" quiet onClick={() => void helpApi.approveFixed(dev.issue!.id, { anyway: true }).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
+                          {"Can't be replayed, send anyway"}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

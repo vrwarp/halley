@@ -367,7 +367,7 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(issue.labels).toContain('help:practice');
     expect(issue.body).toContain('> **Practice:** This was a practice run of "Halley\'s server answers with an error page (502)", switched on by an admin');
     expect(issue.body).not.toContain('Pastor Mark');
-    // Left open (owner question); the people get the practice message, never "It's fixed"
+    // Open until the background pass closes it (decision 24); the people get the practice message, never "It's fixed"
     expect(issue.state).toBe('open');
     expect(t.cp.help.outages.settle(true)).toBe(1);
     const outage = (await (await t.call(t.admin, 'GET', '/outages')).json()).outages[0];
@@ -378,19 +378,32 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(t.cp.help.store.getCaseByCode(a)!.stage).not.toBe('told');
   });
 
-  it('with the setting on, a rehearsal\'s issue is closed once the practice has ended; off (the default) it stays open', async () => {
+  it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {
     const t = await setup();
+    expect(t.cp.help.settings().practiceCloseIssues).toBe(true);
+    // Practice is on: the issue opens and stays open while the rehearsal runs
+    expect((await t.call(t.admin, 'PUT', '/practice', { state: 'preview_down', minutes: 5 })).status).toBe(200);
     const code = newCode();
-    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(code, { at: Date.now() - 60_000 }), practice: { state: 'server_502' } })).status).toBe(201);
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(code, { at: Date.now() - 1000 }), practice: { state: 'preview_down' } })).status).toBe(201);
     await t.cp.help.issues.sendCase(code, 'auto');
     await t.cp.help.issues.tick({ force: true });
     const issue = [...t.gh.issues.values()][0]!;
     expect(issue.state).toBe('open');
-    expect(t.cp.help.settings().practiceCloseIssues).toBe(false);
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, practiceCloseIssues: true });
+    // Switched off: closed at once, with the practice comment
+    expect((await t.call(t.admin, 'DELETE', '/practice')).status).toBe(200);
     await t.cp.help.issues.tick({ force: true });
     await t.cp.help.issues.drainOutbox(true);
     expect(issue.state).toBe('closed');
+    expect(issue.comments.some((c) => c.body.includes('This was a practice run: an admin was breaking Halley on purpose, and nothing was really down.'))).toBe(true);
+    // With the setting off, the next rehearsal's issue stays open
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, practiceCloseIssues: false });
+    expect(t.cp.help.settings().practiceCloseIssues).toBe(false);
+    const other = newCode();
+    expect((await t.call(t.tom, 'POST', '/cases', { ...t.queued(other, { at: Date.now() - 60_000 }), situation: 'server_unreachable', practice: { state: 'server_502' } })).status).toBe(201);
+    await t.cp.help.issues.sendCase(other, 'auto');
+    await t.cp.help.issues.tick({ force: true });
+    const second = [...t.gh.issues.values()].find((i) => i !== issue);
+    expect(second?.state).toBe('open');
   });
 
   it('a GitHub comment queued before its issue opened no longer blocks the issue (the outbox opens issues first)', async () => {

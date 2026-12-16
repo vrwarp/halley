@@ -140,6 +140,8 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
   });
   app.delete(`${base}/practice`, auth.requireAdmin, (c) => {
     stopPractice();
+    // Decision 24: the rehearsal's issues close themselves now, not at the next background pass
+    void help.issues.tick().catch((err) => ignore(err, 'help: rehearsal issues could not be closed now'));
     return c.json({ practice: null });
   });
 

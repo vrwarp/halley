@@ -189,8 +189,10 @@ Everything reported during a rehearsal is marked as practice: in **My help**
 (*Practice: a rehearsal, nothing was really down*), on the Help board (**Practice**), on the outage,
 and on the developer's issue (its title starts with *[practice]* and it has the label
 *help:practice*). People are told *This was a practice run. Nothing was really down. Thank you,
-your report reached the developer.*, never that something was fixed. The issue stays open, unless an
-admin ticks *Close rehearsal issues on GitHub when the practice ends* in the Halley Help settings.
+your report reached the developer.*, never that something was fixed. When the practice is switched
+off (or runs out), its issues on GitHub close themselves, each with a note that it was a practice
+run. An admin who wants them left open for the developer can untick *Close rehearsal issues on
+GitHub when the practice ends* in the Halley Help settings (it is ticked to begin with).
 
 ## Common questions
 

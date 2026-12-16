@@ -171,18 +171,20 @@ describe('for Joy', () => {
 });
 
 describe('for the developer', () => {
+const devCase = (issue: Record<string, unknown> = {}) => ({
+    brief: { code: CODE, moment: 'broken', triage: 'Likely cause (likely): server error PUBLISH_FAILED in control-plane · Evidence: evidence.serverLines[0] · Reproduced: not attempted', goal: { text: 'post the Easter notice', confidence: 'confirmed' }, whatHappened: 'POST /api/sessions/:x/publish → 502.', expected: 'publish.start completes.', steps: ['Opened the editor.'], evidence: [{ text: 'POST … 502', seen: 'live', ref: 'evidence.requests[0]' }], alreadyTried: [], component: 'control-plane', likelyCause: { text: 'server error PUBLISH_FAILED', confidence: 'likely', refs: [], codeArea: 'control-plane/publish-service.ts' }, questions: [], personThinks: null, confirmedBy: 'reporter', wouldProve: 'A test', severity: { level: 'high', words: 'Blocks: Publish your changes. Workaround given: no.' }, sinceLastGood: null, summary: null, writtenAfterRecovery: false, fingerprint: { v: 1, hash: 'abcdef123456' } },
+    completeness: receipt().completeness,
+    trace: [{ at: '2026-12-15T10:00:00.000Z', side: 'device', text: 'POST /api/sessions/:x/publish → 502', requestId: 'b-a-1' }, { at: '2026-12-15T10:00:00.010Z', side: 'server', text: 'control-plane error PUBLISH_FAILED publish failed for Ruth', requestId: 'b-a-1' }],
+    trail: ['Opened the editor.', 'In their words: the Easter notice'],
+    issue: { id: 'i1', number: 42, url: 'https://github.com/vrwarp/halley/issues/42', title: '[help][broken][publish] Publish does not finish', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 1, times: 1, firstAt: null, lastAt: null, stage: 'fixed_live', hypothesis: null, stillHappening: true, prNumber: 7, fixCommit: 'abc', fixLiveAt: '2026-12-15T10:00:00Z', confirmedFixed: null, fixedMessage: { ...fixed, approvedAt: null, approvedBy: null }, useful: null, cases: [{ id: 'c1', code: CODE }], ...issue },
+    outward: receipt().outward,
+    asks: [ask],
+    forCodingAgent: 'Halley Help case HLP-7K2Q-M4XA (issue #42). pnpm repro --case HLP-7K2Q-M4XA',
+    attachments: [],
+  });
+
   it('the brief in its fixed shape, the GitHub number (here only), approving the "fixed" message, copy for a coding agent', async () => {
-    routes[`/api/help/cases/${CODE}/developer`] = {
-      brief: { code: CODE, moment: 'broken', triage: 'Likely cause (likely): server error PUBLISH_FAILED in control-plane · Evidence: evidence.serverLines[0] · Reproduced: not attempted', goal: { text: 'post the Easter notice', confidence: 'confirmed' }, whatHappened: 'POST /api/sessions/:x/publish → 502.', expected: 'publish.start completes.', steps: ['Opened the editor.'], evidence: [{ text: 'POST … 502', seen: 'live', ref: 'evidence.requests[0]' }], alreadyTried: [], component: 'control-plane', likelyCause: { text: 'server error PUBLISH_FAILED', confidence: 'likely', refs: [], codeArea: 'control-plane/publish-service.ts' }, questions: [], personThinks: null, confirmedBy: 'reporter', wouldProve: 'A test', severity: { level: 'high', words: 'Blocks: Publish your changes. Workaround given: no.' }, sinceLastGood: null, summary: null, writtenAfterRecovery: false, fingerprint: { v: 1, hash: 'abcdef123456' } },
-      completeness: receipt().completeness,
-      trace: [{ at: '2026-12-15T10:00:00.000Z', side: 'device', text: 'POST /api/sessions/:x/publish → 502', requestId: 'b-a-1' }, { at: '2026-12-15T10:00:00.010Z', side: 'server', text: 'control-plane error PUBLISH_FAILED publish failed for Ruth', requestId: 'b-a-1' }],
-      trail: ['Opened the editor.', 'In their words: the Easter notice'],
-      issue: { id: 'i1', number: 42, url: 'https://github.com/vrwarp/halley/issues/42', title: '[help][broken][publish] Publish does not finish', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 1, times: 1, firstAt: null, lastAt: null, stage: 'fixed_live', hypothesis: null, stillHappening: true, prNumber: 7, fixCommit: 'abc', fixLiveAt: '2026-12-15T10:00:00Z', confirmedFixed: null, fixedMessage: { ...fixed, approvedAt: null, approvedBy: null }, useful: null, cases: [{ id: 'c1', code: CODE }] },
-      outward: receipt().outward,
-      asks: [ask],
-      forCodingAgent: 'Halley Help case HLP-7K2Q-M4XA (issue #42). pnpm repro --case HLP-7K2Q-M4XA',
-      attachments: [],
-    };
+    routes[`/api/help/cases/${CODE}/developer`] = devCase();
     routes['POST /api/help/issues/i1/fixed-message/approve'] = { fixedMessage: fixed };
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -193,10 +195,27 @@ describe('for the developer', () => {
     expect(brief).toContain('seen live');
     expect(screen.getByTestId('help-dev-issue-number').textContent).toBe('#42');
     expect(screen.getByTestId('help-dev-trace').textContent).toContain('server control-plane error PUBLISH_FAILED');
-    fireEvent.click(screen.getByTestId('help-approve-fixed'));
-    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/fixed-message/approve')).toBe(true));
+    // Changed by design (decision 23): with no replay check, Approve and send waits; the one-tap
+    // "Can't be replayed, send anyway" sends and says so
+    expect((screen.getByTestId('help-approve-fixed') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('help-approve-waits').textContent).toContain('failed before ✓ · passes after ✓');
+    fireEvent.click(screen.getByTestId('help-send-anyway'));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/fixed-message/approve' && (c.body as { anyway?: boolean })?.anyway === true)).toBe(true));
     fireEvent.click(screen.getByTestId('help-copy-for-agent'));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('pnpm repro --case HLP-7K2Q-M4XA')));
+  });
+
+  it('Approve and send is one tap once the replay check reads "failed before ✓ · passes after ✓" (decision 23)', async () => {
+    routes[`/api/help/cases/${CODE}/developer`] = devCase({ replayCheck: { state: 'passes', at: '2026-12-15T11:00:00Z', commit: 'fix1234', by: 'GitHub (dev)', failedBefore: { commit: 'old1234', at: '2026-12-15T10:30:00Z' } } });
+    routes['POST /api/help/issues/i1/fixed-message/approve'] = { fixedMessage: fixed };
+    render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
+    await screen.findByTestId('help-approve-fixed');
+    expect(screen.getByTestId('help-dev-replay-check').textContent).toContain('failed before ✓');
+    expect((screen.getByTestId('help-approve-fixed') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('help-send-anyway')).toBeNull();
+    expect(screen.queryByTestId('help-approve-waits')).toBeNull();
+    fireEvent.click(screen.getByTestId('help-approve-fixed'));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/fixed-message/approve' && !(c.body as { anyway?: boolean } | null)?.anyway)).toBe(true));
   });
 
   it('the issue health board: open issues, people, still happening, and why the outbox waits', async () => {

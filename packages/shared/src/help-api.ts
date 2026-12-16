@@ -349,10 +349,10 @@ export const HelpSettingsSchema = z.object({
   /** Read only: the server's own switch (`HALLEY_HELP_RECORDER`); when off, this setting can't turn it on. */
   recorderServerOff: z.boolean().default(false),
   /**
-   * Close a rehearsal's GitHub issue when the practice ends (owner question; off by default: the
-   * issue opens labelled help:practice and stays open).
+   * Decision 24: a rehearsal's GitHub issue (marked [practice], labelled help:practice) closes itself
+   * when the practice is switched off, with a comment saying it was practice. On by default.
    */
-  practiceCloseIssues: z.boolean().default(false),
+  practiceCloseIssues: z.boolean().default(true),
 });
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
 /** `PUT /settings`: contacts, model and the retention settings left out are kept as they are. */

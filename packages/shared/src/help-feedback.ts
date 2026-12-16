@@ -237,6 +237,11 @@ export const HelpFixedMessageSchema = z.object({
   approvedBy: z.string().nullable(),
   /** Try again: back to the exact draft and step. */
   tryAgain: z.object({ sessionId: z.string().nullable(), route: z.string().nullable(), goalId: z.string().nullable(), step: z.number().int().nullable() }).nullable(),
+  /**
+   * Decision 23: sent without "failed before ✓ · passes after ✓", with the one-tap "Can't be replayed,
+   * send anyway". Who and why are recorded here and on the issue.
+   */
+  sentAnyway: z.object({ by: z.string(), at: z.string(), reason: z.string() }).nullable().default(null),
 });
 export type HelpFixedMessage = z.infer<typeof HelpFixedMessageSchema>;
 
@@ -391,6 +396,19 @@ export function replayCheckLine(check: HelpReplayCheck | null, code: string): st
   if (check.failedBefore) return `failed before ✓${on(check.failedBefore.commit)} · passes after ✓${on(check.commit)}`;
   return `Couldn't reproduce: the replay never failed, so passing${on(check.commit)} proves nothing yet. Run it on the reported build first.`;
 }
+
+/**
+ * Decision 23: Approve and send waits until the replay check proves the fix: it failed on the
+ * reported build and passes on the fix ("failed before ✓ · passes after ✓").
+ */
+export function replayCheckProvesFix(check: HelpReplayCheck | null | undefined): boolean {
+  return check?.state === 'passes' && Boolean(check.failedBefore);
+}
+
+/** The one reason "Can't be replayed, send anyway" records (one tap, no typing: nothing free leaves). */
+export const HELP_SEND_ANYWAY_REASON = "Can't be replayed";
+/** The plain line shown beside a disabled Approve and send. */
+export const HELP_APPROVE_WAITS_LINE = 'Approve and send waits for the replay check: "failed before ✓ · passes after ✓".';
 
 export const HelpIssueSchema = z.object({
   id: z.string(),
@@ -560,3 +578,5 @@ export const HelpAttachmentResponseSchema = z.object({ attachment: HelpAttachmen
 export const HelpAskResponseSchema = z.object({ ask: HelpAskSchema });
 export const HelpPeopleSchema = z.object({ people: z.array(z.object({ email: z.string(), name: z.string() })) });
 export const HelpFixedApproveResponseSchema = z.object({ fixedMessage: HelpFixedMessageSchema });
+/** `POST /issues/:id/fixed-message/approve`: `anyway` is the one-tap "Can't be replayed, send anyway". */
+export const HelpFixedApproveRequestSchema = z.object({ anyway: z.boolean().optional() });

@@ -24,7 +24,7 @@ import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { caseFingerprint } from '../src/help/fingerprint.js';
 import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
-import { foundWhen, goalForSituation, parseAsk, stageFor } from '../src/help/issues.js';
+import { foundWhen, goalForSituation, parseAsk, parseFixedMessageOk, stageFor } from '../src/help/issues.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { emailQuestionsText, parseNumberedAnswers } from '../src/help/service.js';
@@ -192,7 +192,7 @@ describe('the export gate', () => {
     t.gh.mergePr(pr, 'fix0000000000000000000000000000000000000a');
     t.gh.contains.add('fix0000000000000000000000000000000000000a');
     await t.issues.syncAll(true);
-    t.gh.comment(issue.number, '/fixed-message ok');
+    t.gh.comment(issue.number, '/fixed-message ok anyway');
     await t.issues.syncAll(true);
     await t.issues.drainOutbox(true);
     // Everything that left for GitHub: titles, bodies, labels, +1 comments, the bundle, the strip,
@@ -343,6 +343,11 @@ describe('the tracker', () => {
     expect(stageFor({ ...o, told: true })).toBe('told');
     expect(parseAsk('/ask via Joy: Was it on the iPad? [Yes | No | Both]')).toEqual({ question: 'Was it on the iPad?', viaContact: true, choices: [{ id: 'c1', label: 'Yes' }, { id: 'c2', label: 'No' }, { id: 'c3', label: 'Both' }] });
     expect(parseAsk('just a comment')).toBeNull();
+    // Decision 23: `/fixed-message ok` waits for the replay check; `ok anyway` is the one-tap override
+    expect(parseFixedMessageOk('/fixed-message ok')).toEqual({ anyway: false });
+    expect(parseFixedMessageOk('/fixed-message ok anyway')).toEqual({ anyway: true });
+    expect(parseFixedMessageOk('/fixed-message anyway')).toEqual({ anyway: true });
+    expect(parseFixedMessageOk('please run /fixed-message ok')).toBeNull();
   });
 
   it('sent → working → fixed (waiting) → fixed, try again only once the running build contains the fix → told after approval', async () => {
@@ -376,6 +381,18 @@ describe('the tracker', () => {
     // Joy sees the draft at the same moment
     const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
     expect(board.cards.find((c) => c.code === code)?.fixed?.text).toBe(view.fixedMessage?.text);
+    // Changed by design (decision 23): Approve and send waits for "failed before ✓ · passes after ✓"
+    const waits = await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`);
+    expect(waits.status).toBe(409);
+    expect(((await waits.json()) as { waits: boolean }).waits).toBe(true);
+    expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.approvedAt).toBeNull();
+    const n0 = [...t.gh.issues.keys()][0]!;
+    t.gh.comment(n0, '/replay passes fixabc0'); // a pass with no failure before proves nothing
+    await t.issues.syncAll(true);
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(409);
+    t.gh.comment(n0, '/replay fails recorded');
+    t.gh.comment(n0, '/replay passes fixabc0');
+    await t.issues.syncAll(true);
     // The developer approves with one tap in Halley
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(200);
     const told = await stage();
@@ -400,9 +417,21 @@ describe('the tracker', () => {
     t.gh.contains.add('fixret0000000000000000000000000000000000c');
     t.gh.close(n, 'completed');
     await t.issues.syncAll(true);
+    // Changed by design (decision 23): `/fixed-message ok` follows the same rule as Halley: it waits
     t.gh.comment(n, '/fixed-message ok');
     await t.issues.syncAll(true);
-    expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.approvedBy).toContain('GitHub');
+    await t.issues.drainOutbox(true);
+    expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.approvedAt).toBeNull();
+    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('Not sent yet: the "fixed" message waits for the replay check'))).toBe(true);
+    // "Can't be replayed, send anyway" from GitHub: sent, with who and why on the issue and in Halley
+    t.gh.comment(n, '/fixed-message ok anyway');
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    const sent = t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage!;
+    expect(sent.approvedBy).toContain('GitHub');
+    expect(sent.sentAnyway).toMatchObject({ reason: "Can't be replayed" });
+    expect(sent.sentAnyway?.by).toContain('GitHub');
+    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('**Sent without a replay check.**') && c.body.includes(`"Can't be replayed, send anyway"`))).toBe(true);
     await t.serverLine('b-ret02-1');
     await t.fileBroken(t.tom, { requestId: 'b-ret02-1' });
     expect(t.gh.issues.get(n)!.state).toBe('open');

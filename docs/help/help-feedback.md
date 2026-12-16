@@ -236,8 +236,13 @@ Halley, the drafted "fixed" message waits there, with a line above **Approve and
 whether the replay was run again on the fix: *failed before ✓ · passes after ✓* (it failed on the
 reported build, or when the recorded failure was replayed, and passes on the fix), *Replay still
 fails*, *Couldn't reproduce: the replay never failed, so passing proves nothing yet.*, or
-*Replay not rerun since the fix.* It is advice: **Approve and send** works whatever it says. **Approve and send** sends the message to everyone with that
-problem (in Halley; by email to people who emailed in). It can also be approved from GitHub.
+*Replay not rerun since the fix.* **Approve and send** waits until that line reads *failed before ✓ ·
+passes after ✓*; until then it is greyed out, with the line *Approve and send waits for the replay
+check* above it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
+one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
+**Approve and send** sends the message to everyone with that problem (in Halley; by email to people
+who emailed in). It can also be approved from GitHub, by the same rule: a reply of `/fixed-message ok`
+waits for the replay check, and `/fixed-message ok anyway` sends it without one.
 
 Below the board, folded under *For the developer and admins: GitHub, the outbox, disk and retention*,
 admins have **Help issues on GitHub** (every problem with its step, how many

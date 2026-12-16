@@ -203,6 +203,9 @@ describe('Halley Help replay (E2E)', () => {
       await check.waitFor();
       expect(await check.textContent()).toContain('failed before ✓ (the recorded failure, replayed) · passes after ✓');
       expect(await admin.getByTestId('help-approve-fixed').isVisible()).toBe(true);
+      // Decision 23: proved, so Approve and send is one tap and no "send anyway" is offered
+      expect(await admin.getByTestId('help-approve-fixed').isEnabled()).toBe(true);
+      expect(await admin.getByTestId('help-send-anyway').count()).toBe(0);
       await admin.getByTestId('help-approve-fixed').click();
       await admin.getByText('it went out').waitFor();
       expect(planted(gh.outwardText())).toEqual([]);

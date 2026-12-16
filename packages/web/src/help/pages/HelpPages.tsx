@@ -448,7 +448,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [repo, setRepo] = useState('');
   const [contacts, setContacts] = useState<HelpContact[]>([]);
   const [recorder, setRecorder] = useState(true);
-  const [practiceClose, setPracticeClose] = useState(false);
+  const [practiceClose, setPracticeClose] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
   useEffect(() => {
@@ -522,7 +522,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
             <input type="checkbox" checked={practiceClose} onChange={(e) => setPracticeClose(e.target.checked)} className="mt-0.5 h-4 w-4" />
             <span>
               Close rehearsal issues on GitHub when the practice ends
-              <span className="block text-stone-500">Off: they open marked [practice] with the label help:practice, and stay open for the developer to look at.</span>
+              <span className="block text-stone-500">On: each closes itself with a note that it was practice. Off: they stay open for the developer to look at.</span>
             </span>
           </label>
         </div>

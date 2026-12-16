@@ -208,8 +208,9 @@ export const helpApi = {
   checkNow: (): Promise<HelpCheckNow> => call(`${base}/board/check`, HelpCheckNowSchema, json('POST', {})),
   developerCase: (idOrCode: string): Promise<HelpDeveloperCase> => call(`${base}/cases/${enc(idOrCode)}/developer`, HelpDeveloperCaseSchema),
   healthBoard: (): Promise<HelpHealthBoard> => call(`${base}/health-board`, HelpHealthBoardSchema),
-  approveFixed: async (issueId: string): Promise<HelpFixedMessage> =>
-    (await call(`${base}/issues/${enc(issueId)}/fixed-message/approve`, HelpFixedApproveResponseSchema, json('POST', {}))).fixedMessage,
+  /** `anyway`: the one-tap "Can't be replayed, send anyway" (decision 23; recorded with who and why). */
+  approveFixed: async (issueId: string, opts: { anyway?: boolean } = {}): Promise<HelpFixedMessage> =>
+    (await call(`${base}/issues/${enc(issueId)}/fixed-message/approve`, HelpFixedApproveResponseSchema, json('POST', opts.anyway ? { anyway: true } : {}))).fixedMessage,
   syncGitHub: (): Promise<HelpHealthBoard> => call(`${base}/sync`, HelpHealthBoardSchema, json('POST', {})),
   retryOutbox: (id: string): Promise<HelpHealthBoard> => call(`${base}/outbox/${enc(id)}/retry`, HelpHealthBoardSchema, json('POST', {})),
   retention: (): Promise<HelpRetention> => call(`${base}/retention`, HelpRetentionSchema),

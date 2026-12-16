@@ -128,8 +128,14 @@ describe('Halley Help and GitHub (E2E)', () => {
       await admin.getByTestId('help-dev-fold').locator(':scope > summary').click();
       await admin.getByTestId('help-brief-triage').waitFor();
       expect(await admin.getByTestId('help-dev-issue-number').textContent()).toBe(`#${issue.number}`);
-      await admin.getByTestId('help-approve-fixed').click();
+      // Changed by design (decision 23): with no replay check Approve and send waits; the developer
+      // taps "Can't be replayed, send anyway", which is recorded on the issue
+      expect(await admin.getByTestId('help-approve-fixed').isDisabled()).toBe(true);
+      expect(await admin.getByTestId('help-approve-waits').textContent()).toContain('failed before ✓ · passes after ✓');
+      await admin.getByTestId('help-send-anyway').click();
       await admin.getByText('it went out').waitFor();
+      expect(await admin.getByTestId('help-dev-fixed-sent').textContent()).toContain("Sent without a replay check (“Can't be replayed”)");
+      await until(() => issue.comments.some((c) => c.body.includes('**Sent without a replay check.** an admin in Halley chose')), 'the send-anyway note on the issue');
 
       // 6. Ruth sees "Fixed, try again", with Try again and the thank-you trail
       await ruth.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
