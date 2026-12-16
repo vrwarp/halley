@@ -64,7 +64,7 @@ import { deviceEvidence } from '../case-payload.js';
 import { captureReplayFrame, setReplayState } from '../replay/capture.js';
 import { sendReplay } from '../replay/send.js';
 import { OwnReplay } from '../replay/OwnReplay.js';
-import { answersOf, ASK_PERSON_ID, currentCard, filesOnOpen, footerOf, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
+import { answersOf, ASK_PERSON_ID, currentCard, filesOnOpen, footerOf, isEnding, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
 import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
@@ -965,7 +965,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   {simple}
                 </p>
               )}
-              {goal && (
+              {/* The goal strip parks while a failure card or an ending card shows (fix round 4); it comes back after */}
+              {goal && !isEnding(card, cardCtx) && !(filesOnOpen(cardCtx) && engine.history.length === 0) && (
                 <div data-testid="help-goal-card" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2" style={{ borderColor: C.border }}>
                   <span className="flex min-w-0 items-center gap-2 text-sm font-semibold" style={{ color: C.accent }}>
                     {goal.achievedAt && <Check className="h-4 w-4 shrink-0" />}
