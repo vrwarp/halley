@@ -271,7 +271,8 @@ Help may ask once: *You were working on "…". Pick up where you left off?* with
 code and where it is, in one line of words (for example *Sent to the developer. You'll see here when
 it moves.*) with seven dots under it. The steps are **Received**, **Understood**,
 **Sent to the developer**, **Being worked on**, **Fixed**, **Fixed, try again** and
-**You've been told**. A case with news shows **Something new**. A case from a rehearsal (an admin
+**You've been told**. When the developer wrote one sentence about what changed, it sits under that
+line once you have been told. A case with news shows **Something new**. A case from a rehearsal (an admin
 was breaking Halley on purpose) is marked *Practice: a rehearsal, nothing was really down*.
 
 If you open Help again in the same sitting (within half an hour), what you tell it joins the case

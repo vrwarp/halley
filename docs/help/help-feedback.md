@@ -140,6 +140,9 @@ the same short message for everyone, for example *Sam changed Halley because of 
 Please try it again.*, and **What changed** under it says how many people your report helped, you
 included (*Your report helped 6 people.*, or *1 person* when it was only you), with **Try again**, which takes you back to the draft and shows the step where it went
 wrong, with the outline on its button (for a publish that failed: *Tap Publish at the top right.*).
+The developer may also have written one short sentence about what changed (for example *The New
+edit button now works when a draft title is long.*); it shows under the message on your case and in
+My help. When they wrote none, nothing is shown.
 A case where you were stuck (nothing broke) gets the same message, without **Try again**, and the
 developer approves it without a replay check: there is nothing to replay.
 
@@ -156,7 +159,8 @@ Other things you may see on your case:
 - My help and your case always show the same one line about where it is.
 - *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.*: when your
   report was one of several left while Halley was down, everyone who reported it gets this one
-  message, and your case and My help end on it (never "fixed": nobody changed Halley).
+  message, and your case and My help end on it (never "fixed": nobody changed Halley). The
+  developer's issue is closed at the same time, by Halley itself.
 - When the same problem happened to other people, your case joins theirs, and the developer sees it
   once, with how many people and how often.
 
@@ -272,6 +276,10 @@ check* above it. A case where someone was stuck (nothing broke) has nothing to r
 sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
 for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
+Above the buttons, **What changed, in one plain sentence (optional)** lets the developer add one
+short sentence for the people (for example *The New edit button now works when a draft title is
+long.*). It is said under the message on their case and in My help, and goes with the message in
+the email; it stays in Halley and is not put on the issue. Left empty, nothing more is shown.
 **Approve and send** sends the message to everyone with that problem (in Halley; by email to people
 who emailed in). It can also be approved from GitHub, by the same rule: a reply of `/fixed-message ok`
 (or `/message ok`) waits for the replay check, and `/fixed-message ok anyway` sends it without one.

@@ -164,7 +164,10 @@ gathered after it recovered. Everyone who reported it gets one message in Halley
 *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.* (or *for
 about a minute around 23:59*, *for a few minutes around 9:12* when it was short). Their case and
 My help then end on the same words in place of the progress steps. Nobody changed Halley, so it
-never says it was fixed.
+never says it was fixed. At the same moment the developer's issue says the people were told and
+closes by itself (as not planned: there was no code to fix). A practice run's issue closes as
+completed instead, and a single failure in front of Halley still waits for an admin's *Halley is
+answering again*.
 
 An email to Halley that says Halley is broken (or that contains a pasted report or its short line)
 becomes a help case too, with Halley's notes from that time. When the phone that made the code
