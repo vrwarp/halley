@@ -61,7 +61,7 @@ import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines } from '.
 import { listLogFiles } from '@halley/shared/log-files';
 import { DEFAULT_HELP_RETENTION, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
 import { HelpIssues } from './issues.js';
-import { HelpOutages } from './outage.js';
+import { HelpOutages, outageEvidenceWindow } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
 import { practiceAt, practiceFails, practiceKnown, practiceNow } from './practice.js';
@@ -80,8 +80,6 @@ export const DEFAULT_HELP_DAILY_CAP_USD = 0.5;
 
 /** Evidence the server looks at around a case with no request ids: 5 minutes either side. */
 const EVIDENCE_WINDOW_MS = 5 * 60_000;
-/** An outage's evidence keeps to its window, give or take this much (fix round 4). */
-const OUTAGE_EVIDENCE_MARGIN_MS = 60_000;
 
 export type HelpRole = 'contributor' | 'editor' | 'admin';
 
@@ -521,7 +519,7 @@ export class HelpService {
     // An outage's lifecycle lines keep to the outage's own window (not every earlier rehearsal's)
     const outage = row.outage_id ? this.outages.get(row.outage_id) : null;
     const lifecycle = outage
-      ? { fromMs: Date.parse(outage.from_at) - OUTAGE_EVIDENCE_MARGIN_MS, toMs: Date.parse(outage.to_at ?? outage.last_case_at) + OUTAGE_EVIDENCE_MARGIN_MS }
+      ? outageEvidenceWindow(outage)
       : { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: Math.max(at, anchor) + 10 * 60_000 };
     // This process's own lines are buffered for up to a quarter second: write them first, so the
     // failing request's line is found by its id, not missed and replaced by a time window (fix round 1)

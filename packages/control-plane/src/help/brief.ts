@@ -1124,7 +1124,7 @@ export function evidenceTable(f: CaseFile, gate: ExportGate, bundleLines: Array<
   const body = near.map(cell);
   if (failed && failIdx < 0) {
     const id = gate.maybe('id', failed.requestId) ?? '?';
-    const row = { ts: at ? new Date(at).toISOString().slice(11, 23) : '', component: '-', level: '-', code: '', request: `**→** \`${id}\``, route: `${failed.method} \`${gate.maybe('route', failed.route) ?? '?'}\``, status: String(failed.status ?? failed.outcome), time: readableMs(failed.ms), ref: '**no server line**: the answer came from in front of Halley, or Halley never logged it' };
+    const row = { ts: at ? new Date(at).toISOString().slice(11, 23) : '', component: '-', level: '-', code: '', request: `**→** \`${id}\``, route: `${failed.method} \`${gate.maybe('route', failed.route) ?? '?'}\``, status: String(failed.status ?? failed.outcome), time: readableMs(failed.ms), ref: failed.status === undefined || failed.status === 0 ? '**no server line**: no answer (nothing reached Halley, or it never answered)' : '**no server line**: the answer came from in front of Halley, or Halley never logged it' };
     const pos = body.findIndex((b) => at !== null && b.ts > row.ts);
     body.splice(pos < 0 ? body.length : pos, 0, row);
   }

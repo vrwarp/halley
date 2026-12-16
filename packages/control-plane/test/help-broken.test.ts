@@ -722,6 +722,19 @@ describe('the outage window comes from evidence (fix round 4)', () => {
   });
 });
 
+describe('the outage evidence window (fix round 5)', () => {
+  it("starts at the rehearsal's own switch (the real stop's announcement), never a minute earlier; a real outage takes a few seconds either side", async () => {
+    const { outageEvidenceWindow } = await import('../src/help/outage.js');
+    const from = '2026-12-16T10:39:45.923Z';
+    const to = '2026-12-16T10:41:43.631Z';
+    const practice = outageEvidenceWindow({ from_at: from, to_at: to, last_case_at: to, practice_json: JSON.stringify({ state: 'real_stop', since: '2026-12-16T10:39:33.200Z' }) });
+    expect(new Date(practice.fromMs).toISOString()).toBe('2026-12-16T10:39:32.200Z');
+    expect(practice.toMs - Date.parse(to)).toBe(15_000);
+    const real = outageEvidenceWindow({ from_at: from, to_at: to, last_case_at: to, practice_json: null });
+    expect(Date.parse(from) - real.fromMs).toBe(15_000);
+  });
+});
+
 describe('the outage case carries the outage (fix round 3, theme D)', () => {
   it("the help page's failed checks are the phone's failed requests; the stop line joins the evidence; when it went dark is known", async () => {
     const t = await setup();

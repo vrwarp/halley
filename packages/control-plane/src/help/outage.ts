@@ -27,6 +27,22 @@ import { parseJson, type HelpCaseRecord } from './store.js';
 
 /** A queued case this close to an open outage (before its start, or after its last case) joins it. */
 export const OUTAGE_JOIN_MS = 30 * 60_000;
+/** How far an outage's evidence reaches past its window: the server's stop just before the phones failed. */
+export const OUTAGE_EVIDENCE_MARGIN_MS = 15_000;
+
+/**
+ * The outage's evidence window (fix round 5: a minute either side listed earlier rehearsals' lines).
+ * A rehearsal starts at its own switch (the real stop's announcement, the switch going on), never
+ * earlier, so another rehearsal's lines are never listed; otherwise a few seconds either side.
+ */
+export function outageEvidenceWindow(o: Pick<HelpOutageRecord, 'from_at' | 'to_at' | 'last_case_at' | 'practice_json'>): { fromMs: number; toMs: number } {
+  const from = Date.parse(o.from_at);
+  const to = Date.parse(o.to_at ?? o.last_case_at);
+  const since = Date.parse(parseJson<{ since?: string | null } | null>(o.practice_json ?? null, null)?.since ?? '');
+  const start = Number.isFinite(since) && since <= from ? Math.max(since - 1_000, from - 2 * 60_000) : from - OUTAGE_EVIDENCE_MARGIN_MS;
+  return { fromMs: start, toMs: to + OUTAGE_EVIDENCE_MARGIN_MS };
+}
+
 /** An outage settles (and everyone is told) once no queued case has arrived for this long. */
 export const OUTAGE_SETTLE_MS = 10 * 60_000;
 
@@ -186,26 +202,25 @@ export class HelpOutages {
 
   /** The snapshot taken after recovery: restarts, error codes and crash notes in the window, and the outbox's history. */
   async snapshot(o: HelpOutageRecord): Promise<OutageSnapshot> {
-    const from = Date.parse(o.from_at);
-    const to = Date.parse(o.to_at ?? o.last_case_at);
+    const { fromMs: from, toMs: to } = outageEvidenceWindow(o);
     const dir = resolveLogDir(this.ctx.config);
     const restarts: Record<string, number> = {};
     for (const component of ['control-plane', 'supervisor'] as const) {
       try {
-        restarts[component] = restartsBetween(readRestartRecord(dir, component), from - 60_000, to + 60_000);
+        restarts[component] = restartsBetween(readRestartRecord(dir, component), from, to);
       } catch (err) {
         ignore(err, 'help: restart counts for the outage', { component });
         restarts[component] = 0;
       }
     }
     // Only the outage's own window (fix round 3: not every earlier rehearsal's codes)
-    const found = await collectEvidence(dir, { window: { fromMs: from - 60_000, toMs: to + 60_000 } }, { now: this.ctx.clock.now() }).catch((err) => {
+    const found = await collectEvidence(dir, { window: { fromMs: from, toMs: to } }, { now: this.ctx.clock.now() }).catch((err) => {
       ignore(err, 'help: the outage snapshot could not read the logs');
       return null;
     });
     const outbox = (this.ctx.db
       .prepared('SELECT kind, state, attempts, last_error FROM help_outbox WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC LIMIT 20')
-      .all(this.iso(from - 60_000), this.iso(this.ctx.clock.now())) as Array<{ kind: string; state: string; attempts: number; last_error: string | null }>).map((r) => ({
+      .all(this.iso(from), this.iso(this.ctx.clock.now())) as Array<{ kind: string; state: string; attempts: number; last_error: string | null }>).map((r) => ({
       kind: r.kind,
       state: r.state,
       attempts: r.attempts,
