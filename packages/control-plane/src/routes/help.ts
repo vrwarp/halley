@@ -22,6 +22,7 @@ import {
   HelpWatchRequestSchema,
   PutHelpGoalRequestSchema,
   PutHelpPracticeRequestSchema,
+  PutHelpRealStopRequestSchema,
   type HelpRepairId,
   type HelpAssistantChatLens,
   type HelpServerLens,
@@ -34,6 +35,7 @@ import type { ZodTypeAny, z } from 'zod';
 import { type App, type ControlPlaneContext, type Env } from '../control-plane-context.js';
 import { HelpCaseConflictError, HelpDiskFullError, helpRoleOf, isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
 import { practiceNow, startPractice, stopPractice } from '../help/practice.js';
+import { lastRealStop, realStopAvailability, startRealStop } from '../help/real-stop.js';
 import { registerBrokenDays } from './help-broken.js';
 import type { HelpCaseRecord } from '../help/store.js';
 import { readJsonObject } from '../http-body.js';
@@ -137,6 +139,26 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     if (!parsed.ok) return parsed.res;
     const user = c.get('user');
     return c.json({ practice: startPractice(parsed.data.state, parsed.data.minutes, user.name || user.email) });
+  });
+  // Decision 29: the real stop (admins only, one confirm in the app): the control plane really stops
+  // and starts again by itself after the chosen minutes (see help/real-stop.ts)
+  app.get(`${base}/practice/real-stop`, auth.requireAdmin, (c) => {
+    const a = realStopAvailability();
+    const last = lastRealStop(ctx.config.dataDir, ctx.clock.now());
+    return c.json({ ...a, last: last ? { since: last.since, until: last.until, backAt: last.backAt ?? null } : null });
+  });
+  app.put(`${base}/practice/real-stop`, auth.requireAdmin, async (c) => {
+    const parsed = await body(c, PutHelpRealStopRequestSchema);
+    if (!parsed.ok) return parsed.res;
+    const a = realStopAvailability();
+    if (!a.available) return c.json({ error: a.why }, 409);
+    // Seconds only for the server's own quick rehearsals (its end-to-end tests)
+    const quick = process.env.HALLEY_HELP_PRACTICE_QUICK === '1' && parsed.data.seconds !== undefined;
+    const ms = quick ? parsed.data.seconds! * 1000 : parsed.data.minutes * 60_000;
+    stopPractice();
+    const user = c.get('user');
+    const note = startRealStop(ctx.config.dataDir, ms, user.name || user.email, ctx.clock.now());
+    return c.json({ stopping: true, until: note.until });
   });
   app.delete(`${base}/practice`, auth.requireAdmin, (c) => {
     stopPractice();

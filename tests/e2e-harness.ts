@@ -932,6 +932,27 @@ export async function stopProcess(proc: ChildProcess, marker?: string): Promise<
  * pick a free port and, if another process grabs it between our probe and the child's bind
  * (EADDRINUSE), retry with a fresh port.
  */
+/** Spawns the control plane on a given port (its own process group), its output into `logs`. */
+export function spawnControlPlane(env: NodeJS.ProcessEnv, port: number, logs: string[], attemptLogs: string[] = []): ChildProcess {
+  const proc = spawn(process.execPath, ['packages/control-plane/dist/index.js'], {
+    cwd: process.cwd(),
+    env: { ...env, PORT: String(port), HALLEY_PUBLIC_URL: `http://127.0.0.1:${port}` },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true, // own process group so teardown can kill the whole tree
+  });
+  const onData = (d: Buffer) => {
+    const text = d.toString();
+    logs.push(text);
+    attemptLogs.push(text);
+  };
+  proc.stdout?.on('data', onData);
+  proc.stderr?.on('data', onData);
+  return proc;
+}
+
+/** The exit code with which the control plane asks to be started again (Halley Help's real stop). */
+export const CP_RESTART_ME_EXIT_CODE = 75;
+
 export async function startControlPlane(
   env: NodeJS.ProcessEnv,
   logs: string[],
@@ -939,19 +960,7 @@ export async function startControlPlane(
   for (let attempt = 1; ; attempt++) {
     const port = await getFreePort();
     const attemptLogs: string[] = [];
-    const proc = spawn(process.execPath, ['packages/control-plane/dist/index.js'], {
-      cwd: process.cwd(),
-      env: { ...env, PORT: String(port), HALLEY_PUBLIC_URL: `http://127.0.0.1:${port}` },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true, // own process group so teardown can kill the whole tree
-    });
-    const onData = (d: Buffer) => {
-      const text = d.toString();
-      logs.push(text);
-      attemptLogs.push(text);
-    };
-    proc.stdout?.on('data', onData);
-    proc.stderr?.on('data', onData);
+    const proc = spawnControlPlane(env, port, logs, attemptLogs);
     let outcome: 'healthy' | 'exited';
     try {
       outcome = await waitForControlPlane(proc, port);
@@ -974,6 +983,11 @@ export interface StackOptions {
   env?: NodeJS.ProcessEnv;
   anthropic?: FakeAnthropicHandler;
   fixture?: FixtureOptions;
+  /**
+   * Behave like Docker's `restart: unless-stopped` for the control plane: when it exits asking to be
+   * started again (Halley Help's real stop, exit code 75), start it again at once on the same port.
+   */
+  restartLikeDocker?: boolean;
 }
 
 export async function startStack(label: string, opts: StackOptions = {}): Promise<HalleyStack> {
@@ -1021,7 +1035,22 @@ export async function startStack(label: string, opts: StackOptions = {}): Promis
       ...opts.env,
     };
     let { proc: currentProc, port: currentPort } = await startControlPlane(cpEnv, logs);
-    cleanups.push(() => stopProcess(currentProc, tmpDir));
+    let closing = false;
+    // Docker's restart policy, for the real-stop rehearsal: the same port, started again at once
+    const superviseLikeDocker = (proc: ChildProcess) => {
+      proc.once('exit', (code) => {
+        if (closing || code !== CP_RESTART_ME_EXIT_CODE || proc !== currentProc) return;
+        logs.push('[e2e] the control plane asked to be started again (exit 75); starting it like Docker would\n');
+        currentProc = spawnControlPlane(cpEnv, currentPort, logs);
+        superviseLikeDocker(currentProc);
+      });
+    };
+    const likeDocker = Boolean(opts.restartLikeDocker);
+    if (likeDocker) superviseLikeDocker(currentProc);
+    cleanups.push(async () => {
+      closing = true;
+      await stopProcess(currentProc, tmpDir);
+    });
     const restartControlPlane = async (opts?: { abrupt?: boolean }): Promise<string> => {
       if (opts?.abrupt && currentProc.exitCode === null && currentProc.signalCode === null) {
         const exited = new Promise<void>((resolve) => currentProc.once('exit', () => resolve()));
@@ -1036,6 +1065,7 @@ export async function startStack(label: string, opts: StackOptions = {}): Promis
       const next = await startControlPlane(cpEnv, logs);
       currentProc = next.proc;
       currentPort = next.port;
+      if (likeDocker) superviseLikeDocker(currentProc);
       return `http://127.0.0.1:${currentPort}`;
     };
     return {

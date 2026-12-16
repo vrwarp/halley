@@ -73,10 +73,14 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
   /** The layer-2 help page: the verdict, then the ways to tell someone, all with the code. */
   async function helpPageSays(page: Page, verdict: string | RegExp): Promise<string> {
     const v = page.getByTestId('help-lite-verdict');
+    let last = '';
     await until(async () => {
       const t = (await v.textContent().catch(() => '')) ?? '';
+      last = t;
       return typeof verdict === 'string' ? t === verdict : verdict.test(t);
-    }, `the verdict ${String(verdict)}`, 25_000);
+    }, `the verdict ${String(verdict)}`, 25_000).catch((err: Error) => {
+      throw new Error(`${err.message} (the page said: "${last}" at ${page.url()})`);
+    });
     const code = (await page.getByTestId('help-lite-code').textContent())!;
     const text = await page.getByTestId('help-lite-text').getAttribute('href');
     if (!text?.startsWith('sms:01234567890?&body=') || !decodeURIComponent(text).includes(code)) throw new Error(`no Text Joy with the code: ${text}`);
@@ -107,7 +111,9 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
 
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
-    stack = await startStack('help-broken', { env: { HALLEY_HELP_TRAY_JITTER_MS: '300', HALLEY_HELP_TICK_MS: '600000' } });
+    // The real stop (decision 29) is on as in the Docker setup; the harness starts the control plane
+    // again like Docker's restart policy, and the stop lasts seconds here, not minutes
+    stack = await startStack('help-broken', { env: { HALLEY_HELP_TRAY_JITTER_MS: '300', HALLEY_HELP_TICK_MS: '600000', HALLEY_HELP_REAL_STOP: 'on', HALLEY_HELP_PRACTICE_QUICK: '1' }, restartLikeDocker: true });
     adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
     admin = await adminCtx.newPage();
     await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
@@ -184,6 +190,10 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
       expect(await admin.getByTestId('help-outage-message').first().textContent()).toBe(outages[0]!.message);
       expect(await admin.getByTestId('help-outage-practice').first().isVisible()).toBe(true);
+      // Decision 24: the practice is off, so the rehearsal's issue closes itself, saying it was practice
+      await sync();
+      await until(() => outageIssues[0]!.state === 'closed', 'the practice outage issue to close itself');
+      expect(outageIssues[0]!.comments.some((c) => c.body.includes('This was a practice run: an admin was breaking Halley on purpose'))).toBe(true);
     } finally {
       await practice(null);
       await ruth.ctx.close();
@@ -285,6 +295,13 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       const code = (await ruth.page.getByTestId('help-sheet-code').textContent())!;
       await until(async () => (await helpCase(code))?.brain === 'scripted', 'the case on the scripted brain');
       expect((await helpCase(code))!.afterRecovery).toBe(true);
+      // Decision 30: Help's own agent call met the rehearsed 529 and logged it with its practice code;
+      // the case's evidence found that line by the request's id (the phone recorded the request)
+      await until(async () => {
+        const dev = (await (await admin.request.get(`${stack.baseUrl}/api/help/cases/${code}/developer`)).json()) as { trace?: Array<{ side: string; text: string; requestId?: string | null }> };
+        const ids = new Set((dev.trace ?? []).filter((t) => t.side === 'device' && t.requestId).map((t) => t.requestId));
+        return Boolean(dev.trace?.some((t) => t.side === 'server' && t.text.includes('PRACTICE_AI_529') && ids.has(t.requestId ?? '')));
+      }, 'the practice line in the case evidence, matched by request id');
       await practice(null);
       const told = ruth.page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.status() === 200);
       await ruth.page.getByTestId('help-send-now').click();
@@ -363,7 +380,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await ruth.page.getByTestId('help-button').click();
       const refused = ruth.page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 507);
       await ruth.page.getByTestId('help-answer-publish').click();
-      await refused;
+      const refusedId = (await refused).headers()['x-request-id'];
+      expect(refusedId).toBeTruthy();
       const waiting = ruth.page.getByTestId('help-waiting');
       await waiting.waitFor();
       expect(await waiting.textContent()).toContain("Halley's server is out of room just now. This waits on your phone and goes when it can.");
@@ -379,6 +397,10 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await ruth.page.reload();
       await sent;
       await until(async () => Boolean(await helpCase(code)), 'the case to be filed');
+      // Decision 30: the rehearsed fault wrote a server log line with its practice code, under the
+      // refused request's own id
+      const lines = stack.logs.join('').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as Record<string, unknown>);
+      expect(lines.some((l) => l.code === 'PRACTICE_DISK_FULL' && l.requestId === refusedId && l.level === 'error')).toBe(true);
       expect(await ruth.page.evaluate(async () => new Promise<number>((resolve) => {
         const open = indexedDB.open('halley-help-tray', 1);
         open.onsuccess = () => {
@@ -417,6 +439,86 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await tab.locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 30_000 });
     } finally {
       await practice(null);
+      await ruth.ctx.close();
+    }
+  });
+  it('the real stop (decision 29): the control plane really exits and comes back by itself; the help page says so, the report waits and is filed, the practice outage issue opens and closes, nothing is lost', async ({ expect }) => {
+    const ruth = await device('ruthstop@thecrossing.website', { mobile: true });
+    try {
+      // Before: a draft and a filed case, which must both be there afterwards
+      const draft = await ruth.page.request.post(`${stack.baseUrl}/api/sessions`, { data: { title: 'Real stop draft' } });
+      expect(draft.status()).toBe(201);
+      const draftId = ((await draft.json()) as { session: { id: string } }).session.id;
+      await ruth.page.getByTestId('help-button').click();
+      const filedBefore = ruth.page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST' && r.status() === 201);
+      await ruth.page.getByTestId('help-answer-publish').click();
+      await filedBefore;
+      const before = (await ruth.page.getByTestId('help-sheet-code').textContent())!;
+      await ruth.page.getByTestId('help-close').click();
+
+      const gh = stack.fakeGitHub.help;
+      const known = new Set(gh.issues.keys());
+      // The admin's button: one confirm card first
+      await admin.goto(`${stack.baseUrl}/?view=admin`, { waitUntil: 'networkidle' });
+      const rs = admin.getByTestId('help-real-stop');
+      await rs.waitFor();
+      await rs.getByTestId('help-real-stop-start').click();
+      expect(await rs.getByTestId('help-real-stop-confirm').textContent()).toContain('Nobody can use Halley until it is back');
+      await rs.getByText('Not now').click();
+      // Stopped for 12 seconds (the server's quick rehearsals only allow seconds)
+      const stop = await admin.request.put(`${stack.baseUrl}/api/help/practice/real-stop`, { data: { minutes: 2, seconds: 12 } });
+      expect(stop.status()).toBe(200);
+      // Really stopped: nothing listens on Halley's address
+      await until(async () => {
+        try {
+          await fetch(`${stack.baseUrl}/api/health`);
+          return false;
+        } catch (err) {
+          void err; // refused: nothing listens
+          return true;
+        }
+      }, 'the control plane to exit');
+
+      // The phone: the help page's verdict, and the report left with Halley waits on the phone
+      // (nothing answers at all here, so the page says the server can't be reached, not that it answered wrong)
+      await ruth.page.reload();
+      const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server can't be reached. That isn't your fault.");
+      await leaveIt(ruth.page);
+
+      // Back by itself (started again like Docker, it waited out the stop before listening)
+      await until(async () => {
+        try {
+          return (await fetch(`${stack.baseUrl}/api/health`)).ok;
+        } catch (err) {
+          void err; // still waiting out the stop
+          return false;
+        }
+      }, 'the control plane to come back by itself', 60_000);
+      expect(stack.logs.join('')).toContain('HELP_REAL_STOP_WAITING');
+      expect(stack.logs.join('')).toContain('HELP_REAL_STOP_BACK');
+      await backAndSent(ruth.page, code);
+      const after = await helpCase(code);
+      expect(after).toMatchObject({ source: 'help_page', situation: 'server_unreachable', practice: true });
+
+      // Nothing lost: the draft, the case filed before the stop
+      expect(((await (await ruth.page.request.get(`${stack.baseUrl}/api/sessions`)).json()) as { sessions: Array<{ id: string }> }).sessions.some((x) => x.id === draftId)).toBe(true);
+      expect(await helpCase(before)).not.toBeNull();
+
+      // The outage issue opens, marked practice, and closes itself (the practice is over)
+      await sync();
+      const fresh = () => [...gh.issues.entries()].filter(([n, i]) => !known.has(n) && i.body.includes('### Outage')).map(([, i]) => i);
+      await until(() => fresh().length > 0, 'the real-stop outage issue');
+      expect(fresh()).toHaveLength(1);
+      const issue = fresh()[0]!;
+      expect(issue.title.startsWith('[practice]')).toBe(true);
+      expect(issue.labels).toContain('help:practice');
+      await sync();
+      await until(() => issue.state === 'closed', 'the practice issue to close itself');
+      expect(issue.comments.some((c) => c.body.includes('This was a practice run'))).toBe(true);
+      // The admin sees when it was
+      await admin.goto(`${stack.baseUrl}/?view=admin`, { waitUntil: 'networkidle' });
+      await admin.getByTestId('help-real-stop-last').waitFor();
+    } finally {
       await ruth.ctx.close();
     }
   });

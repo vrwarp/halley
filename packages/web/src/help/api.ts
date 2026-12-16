@@ -82,7 +82,7 @@ import {
   HelpPeopleSchema,
   HelpFixedApproveResponseSchema,
 } from '@halley/shared';
-import { HelpOfficeCardSchema, HelpOutageListSchema, HelpPracticeResponseSchema, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState } from '@halley/shared';
+import { HelpOfficeCardSchema, HelpOutageListSchema, HelpPracticeResponseSchema, HelpRealStopResponseSchema, HelpRealStopStatusSchema, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState, type HelpRealStopStatus } from '@halley/shared';
 import { tracedFetch } from './traced-fetch.js';
 
 /** The part of a shared (Zod) schema this file uses. */
@@ -224,6 +224,9 @@ export const helpApi = {
     await call(`${base}/practice`, HelpPracticeResponseSchema, json('DELETE'));
     return null;
   },
+  /** Decision 29: whether Halley can really stop and come back here, and the last real stop. */
+  realStop: (): Promise<HelpRealStopStatus> => call(`${base}/practice/real-stop`, HelpRealStopStatusSchema),
+  realStopNow: (minutes: number): Promise<{ stopping: boolean; until: string }> => call(`${base}/practice/real-stop`, HelpRealStopResponseSchema, json('PUT', { minutes })),
   outages: async (): Promise<HelpOutage[]> => (await call(`${base}/outages`, HelpOutageListSchema)).outages,
   officeCard: (): Promise<HelpOfficeCard> => call(`${base}/office-card`, HelpOfficeCardSchema),
   officeCardPrinted: (): Promise<HelpOfficeCard> => call(`${base}/office-card/printed`, HelpOfficeCardSchema, json('POST', {})),

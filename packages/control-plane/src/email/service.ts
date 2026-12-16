@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { canSteerSession, type SessionRecord } from '../db.js';
-import { practiceFault, PracticeEmailRefusedError } from '../help/practice.js';
+import { practiceFails, PracticeEmailRefusedError } from '../help/practice.js';
 import { helpEmailSignal } from '../help/email-intake.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
@@ -428,7 +428,7 @@ export class EmailService {
     const s = this.settings();
     if (s.mode === 'off') return;
     // The practice switch: the mailbox refuses Halley (nothing is read until it is turned off)
-    if (practiceFault('email_refused')) throw new PracticeEmailRefusedError();
+    if (practiceFails('email_refused')) throw new PracticeEmailRefusedError();
     const driver = await this.ensureDriver();
     if (!driver) return;
     this.lastPollAt = this.ctx.clock.now();

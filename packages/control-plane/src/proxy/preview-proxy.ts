@@ -7,7 +7,7 @@ import type { AuthService } from '../auth/google.js';
 import { canSteerSession, canViewSession, isProposalLockedForUser, type ControlPlaneDb } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
-import { practiceFault } from '../help/practice.js';
+import { practiceFails, practiceFault } from '../help/practice.js';
 
 function escapeHtml(str: string): string {
   return str
@@ -759,7 +759,7 @@ export function createPreviewProxy(
       isRead && (acceptHeader.includes('text/html') || editorAction === '/__editor/health');
 
     // The practice switch: this draft's preview has stopped
-    if (practiceFault('preview_down') && !editorAction) {
+    if (!editorAction && practiceFails('preview_down', { sessionId })) {
       if (acceptHeader.includes('text/html')) {
         return new Response(PREVIEW_STOPPED_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
       }

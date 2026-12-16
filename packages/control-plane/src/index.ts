@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HALLEY_MARK_HEADER, parseModelRef, type ChatServerMessage, type PublishProgressPayload, type UserDto } from '@halley/shared';
 import { practiceMiddleware, setPracticeClock } from './help/practice.js';
+import { REAL_STOP_EXIT_CODE, rememberRealStop, setRealStopHandler, waitOutRealStop } from './help/real-stop.js';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -543,11 +544,15 @@ if (isMain) {
     starts: restarts?.count ?? null,
     startsSince: restarts?.since ?? null,
   });
+  // Halley Help's real stop (decision 29): when one is on, wait it out before anything listens
+  await waitOutRealStop(config.dataDir);
   // The process-level timers below (shutdown grace, startup reconcile retry) share the clock
   // the control plane runs on.
   const clock: Clock = realClock;
   const cp = createControlPlane(config, undefined, undefined, { clock });
   fatalDb = cp.db;
+  // Back after a real stop: its window is practice (cases left on phones meanwhile are rehearsals)
+  rememberRealStop(config.dataDir);
   const stopReaper = startSessionReaper(config, cp.db, cp.driver, {
     clock,
     hasActiveConnections: cp.hasActiveConnections,
@@ -573,7 +578,7 @@ if (isMain) {
 
   let shuttingDown = false;
   const SHUTDOWN_GRACE_MS = 10_000;
-  const shutdown = (signal: string) => {
+  const shutdown = (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info('shutting down: draining in-flight requests', { signal, graceMs: SHUTDOWN_GRACE_MS });
@@ -602,9 +607,17 @@ if (isMain) {
       .finally(() => {
         cp.db.close();
         flushLogsSync();
-        process.exit(0);
+        process.exit(exitCode);
       });
   };
+  // The real stop: Help's evidence is written, then a clean shutdown with the code that says "start me
+  // again" (whatever runs Halley does; the new process waits out the stop before it listens)
+  setRealStopHandler(() => {
+    void cp.help
+      .flushEvidence()
+      .catch((err) => ignore(err, 'help: evidence could not be flushed before the real stop'))
+      .finally(() => shutdown('practice-real-stop', REAL_STOP_EXIT_CODE));
+  });
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   // Opt-in orphan containment for local / test launches (Docker's tini never goes away): if whatever

@@ -236,7 +236,12 @@ export function outageMessage(from: string, to: string, timeZone?: string, opts:
 // The practice switch (decision 11)
 // ---------------------------------------------------------------------------------------------
 
-export const HELP_PRACTICE_STATES = ['preview_down', 'server_502', 'server_hang', 'ai_529', 'email_refused', 'github_401', 'disk_full'] as const;
+export const HELP_PRACTICE_STATES = ['preview_down', 'server_502', 'server_hang', 'ai_529', 'email_refused', 'github_401', 'disk_full', 'real_stop'] as const;
+/**
+ * The states the practice switch turns on and off. `real_stop` (decision 29) is not one of them: the
+ * control plane really stops and comes back by itself, started from its own admin-only button.
+ */
+export const HELP_PRACTICE_SWITCH_STATES = HELP_PRACTICE_STATES.filter((s): s is Exclude<(typeof HELP_PRACTICE_STATES)[number], 'real_stop'> => s !== 'real_stop');
 export const HelpPracticeStateSchema = z.enum(HELP_PRACTICE_STATES);
 export type HelpPracticeState = z.infer<typeof HelpPracticeStateSchema>;
 
@@ -248,7 +253,46 @@ export const HELP_PRACTICE_LABELS: Record<HelpPracticeState, string> = {
   email_refused: 'Email is refused',
   github_401: 'GitHub refuses Halley (401)',
   disk_full: "The server's disk is full",
+  real_stop: "Halley's server really stops, then starts again by itself",
 };
+
+/**
+ * Decision 30: every rehearsed fault writes a server log line with its own practice code (and the
+ * request's id, when there is one), so a rehearsal exercises the whole evidence chain.
+ */
+export const HELP_PRACTICE_CODES: Record<HelpPracticeState, string> = {
+  preview_down: 'PRACTICE_PREVIEW_DOWN',
+  server_502: 'PRACTICE_SERVER_502',
+  server_hang: 'PRACTICE_SERVER_HANG',
+  ai_529: 'PRACTICE_AI_529',
+  email_refused: 'PRACTICE_EMAIL_REFUSED',
+  github_401: 'PRACTICE_GITHUB_401',
+  disk_full: 'PRACTICE_DISK_FULL',
+  real_stop: 'PRACTICE_REAL_STOP',
+};
+
+/** Decision 29: how long the real stop lasts (minutes): the choices, and the default. */
+export const HELP_REAL_STOP_MINUTES = [2, 5, 10] as const;
+export const HELP_REAL_STOP_DEFAULT_MINUTES = 2;
+
+/** `PUT /practice/real-stop`. `seconds` only where the server allows quick rehearsals (its own tests). */
+export const PutHelpRealStopRequestSchema = z
+  .object({
+    minutes: z.number().int().min(1).max(10).default(HELP_REAL_STOP_DEFAULT_MINUTES),
+    seconds: z.number().int().min(1).max(600).optional(),
+  })
+  .strict();
+
+/** Whether this Halley can really stop and come back (it needs something that starts it again). */
+export const HelpRealStopStatusSchema = z.object({
+  available: z.boolean(),
+  /** Why not, in plain words, when it isn't. */
+  why: z.string().nullable(),
+  /** The last real stop: when it stopped and when it was back (null: never, or longer than a day ago). */
+  last: z.object({ since: z.string(), until: z.string(), backAt: z.string().nullable() }).nullable(),
+});
+export type HelpRealStopStatus = z.infer<typeof HelpRealStopStatusSchema>;
+export const HelpRealStopResponseSchema = z.object({ stopping: z.boolean(), until: z.string() });
 
 /** How long a practice state stays on unless turned off (minutes): the choices, and the default. */
 export const HELP_PRACTICE_MINUTES = [5, 15, 30] as const;
@@ -287,7 +331,7 @@ export const HELP_PRACTICE_TOLD = 'This was a practice run. Nothing was really d
 
 export const PutHelpPracticeRequestSchema = z
   .object({
-    state: HelpPracticeStateSchema,
+    state: z.enum(HELP_PRACTICE_SWITCH_STATES as unknown as [Exclude<HelpPracticeState, 'real_stop'>, ...Array<Exclude<HelpPracticeState, 'real_stop'>>]),
     minutes: z.number().int().min(1).max(60).default(HELP_PRACTICE_DEFAULT_MINUTES),
   })
   .strict();

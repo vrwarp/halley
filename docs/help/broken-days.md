@@ -22,6 +22,7 @@ sources:
   - packages/shared/src/help-broken.ts
   - packages/control-plane/src/routes/help-broken.ts
   - packages/control-plane/src/help/practice.ts
+  - packages/control-plane/src/help/real-stop.ts
   - packages/control-plane/src/help/outage.ts
   - packages/control-plane/src/help/email-intake.ts
   - packages/control-plane/src/proxy/preview-proxy.ts
@@ -185,6 +186,21 @@ While it is on, every screen shows a yellow line starting *Practice:* with when 
 off, and admins see **Turn it off** there. **Turn practice off** in Admin ends it at once. It is
 never on unless an admin starts it, and a restart of Halley turns it off.
 
+**Really stop Halley** (under the practice switch, admins only) is the real rehearsal: Halley's
+server really stops, so nothing answers at all, as on a real broken day, and it starts again by
+itself after the minutes you choose (2, 5 or 10). **Really stop Halley…** asks once first
+(*Stop Halley for 2 minutes?* *Nobody can use Halley until it is back, you included.*), then
+**Stop Halley now**. Meanwhile phones show the help page (*Your internet is fine. Halley's server
+can't be reached. That isn't your fault.*), and reports left with Halley wait on the phones and go
+when it is back. Nothing is lost: work already saved, drafts and reports already sent stay as they
+were. Afterwards the panel shows *Last real stop:* with the times. It is only offered where
+something starts Halley again by itself (Halley's own Docker setup does); otherwise the panel
+says so and the button isn't there.
+
+Each rehearsed failure also writes a line in Halley's own log, with a code starting *PRACTICE_*
+(for example *PRACTICE_SERVER_502*), so the developer's evidence for a rehearsal's report looks like
+a real one's and says it was practice.
+
 Everything reported during a rehearsal is marked as practice: in **My help**
 (*Practice: a rehearsal, nothing was really down*), on the Help board (**Practice**), on the outage,
 and on the developer's issue (its title starts with *[practice]* and it has the label
@@ -211,7 +227,8 @@ Help found, with nothing personal. Forward it to Halley's email address or type 
 back online.
 
 **Is practice dangerous?** No. It only pretends: nothing is deleted, Halley's health checks keep
-working, and it turns itself off.
+working, and it turns itself off. The real stop really stops Halley for a few minutes, so use it
+when nobody needs Halley; it comes back by itself and nothing saved is lost.
 
 **Where do I find the help page on purpose?** Open your Halley's address with */help* at the end,
 or scan the QR code on the office card.
@@ -224,3 +241,9 @@ or scan the QR code on the office card.
   Halley being away.
 - During practice, the health checks used by the server and the practice switch itself keep
   answering normally.
+- The real stop: Halley writes a note in its data folder (`help-practice-stop.json`), finishes what
+  it was doing, closes its database and exits with code 75. Docker's restart policy
+  (`restart: unless-stopped` in Halley's compose files, which also set `HALLEY_HELP_REAL_STOP=on`)
+  starts it again at once; the new process reads the note and waits, without listening, until the
+  stop is over, then starts as usual. Deleting the note ends the wait within a second. A note asking
+  for more than 15 minutes is ignored.

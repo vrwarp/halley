@@ -26,6 +26,7 @@ import {
 } from '@halley/shared';
 import type { MiddlewareHandler } from 'hono';
 import { logger } from '../log.js';
+import { resolveRequestId } from '../request-context.js';
 
 interface PracticeOn {
   state: HelpPracticeState;
@@ -111,14 +112,39 @@ export function stopPractice(): void {
   releaseHanging();
 }
 
-/** True while this practice state is on (the places that pretend to fail ask this). */
+/** True while this practice state is on (the places that read the state, such as the lights, ask this). */
 export function practiceFault(state: HelpPracticeState): boolean {
   return practiceNow()?.state === state;
 }
 
+/**
+ * Decision 30: a rehearsed fault writes a server log line, like a real one would, with its own practice
+ * code (`PRACTICE_SERVER_502`) and the request's id (from the request context, or given), so the
+ * evidence for a rehearsal's case matches it by request id.
+ */
+export function logPracticeFault(state: HelpPracticeState, fields: Record<string, unknown> = {}): void {
+  // The same as HELP_PRACTICE_CODES[state] (`PRACTICE_SERVER_502`)
+  logger.error('help: a practice fault (a rehearsal: nothing is really broken)', { code: `PRACTICE_${state.toUpperCase()}`, practice: state, ...fields });
+}
+
+/** True while this practice state is on, and writes its log line: the places that pretend to fail ask this. */
+export function practiceFails(state: HelpPracticeState, fields: Record<string, unknown> = {}): boolean {
+  if (!practiceFault(state)) return false;
+  logPracticeFault(state, fields);
+  return true;
+}
+
+/**
+ * A practice window that happened while this process was not running (decision 29: the real stop),
+ * remembered when Halley is back, so cases left on phones meanwhile are marked as practice.
+ */
+export function rememberPracticeWindow(state: HelpPracticeState, sinceMs: number, untilMs: number, by: string): void {
+  remember({ state, since: sinceMs, until: untilMs, by }, untilMs);
+}
+
 /** Paths that keep answering whatever the practice state (see the module comment). */
 export function isPracticeExempt(path: string): boolean {
-  return path === '/api/help/practice' || path === '/api/help/practice/now' || path === '/api/health' || path.startsWith('/api/health/') || path.startsWith('/internal/');
+  return path === '/api/help/practice' || path === '/api/help/practice/now' || path === '/api/help/practice/real-stop' || path === '/api/health' || path.startsWith('/api/health/') || path.startsWith('/internal/');
 }
 
 const BAD_GATEWAY_HTML = '<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>';
@@ -137,8 +163,14 @@ export function practiceMiddleware(): MiddlewareHandler {
   return async (c, next) => {
     const p = practiceNow();
     if (!p || isPracticeExempt(c.req.path)) return next();
-    if (p.state === 'server_502') return notHalley(502, BAD_GATEWAY_HTML, p.state);
+    // The request's own id (the phone's, when it sent one), so the evidence matches the line exactly
+    const at = () => ({ requestId: resolveRequestId(c.req.header('x-request-id')), method: c.req.method, path: c.req.path });
+    if (p.state === 'server_502') {
+      logPracticeFault(p.state, { ...at(), status: 502 });
+      return notHalley(502, BAD_GATEWAY_HTML, p.state);
+    }
     if (p.state === 'server_hang') {
+      logPracticeFault(p.state, { ...at(), status: 504 });
       await new Promise<void>((resolve) => {
         const release = () => {
           clearTimeout(timer);

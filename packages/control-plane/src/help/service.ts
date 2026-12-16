@@ -67,7 +67,7 @@ import { HelpIssues, workaroundWords } from './issues.js';
 import { HelpOutages } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
-import { practiceAt, practiceFault } from './practice.js';
+import { practiceAt, practiceFails } from './practice.js';
 import type { CaseFile } from './brief.js';
 import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
@@ -335,7 +335,7 @@ export class HelpService {
    */
   private async appendIntake(code: string, step: Omit<IntakeLine, 'v' | 'seq'>): Promise<IntakeLine> {
     try {
-      if (practiceFault('disk_full')) throw Object.assign(new Error('ENOSPC: no space left on device (practice)'), { code: 'ENOSPC' });
+      if (practiceFails('disk_full', { caseCode: code })) throw Object.assign(new Error('ENOSPC: no space left on device (practice)'), { code: 'ENOSPC' });
       return await this.files.append(code, step);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOSPC' || (err as NodeJS.ErrnoException).code === 'EDQUOT') {

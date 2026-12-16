@@ -20,6 +20,9 @@ services:
       - WORKSPACE_HOST_URL=http://workspaces:4000
       # Durable evidence for Halley Help (log files, crash notes, restart counts), shared with workspaces
       - HALLEY_LOG_DIR=/logs
+      # Halley Help's real-stop rehearsal (decision 29): restart: unless-stopped below starts the
+      # control plane again after it stops itself; the new process waits out the stop, then serves
+      - HALLEY_HELP_REAL_STOP=on
     volumes:
       - halley-data:/data
       - halley-logs:/logs

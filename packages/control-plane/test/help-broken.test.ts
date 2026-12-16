@@ -10,12 +10,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { HELP_EVENT_SCHEMA_VERSION, HelpLiteConfigSchema, HelpMeSchema, encodeHelpDigest, makeReferenceCode, outageMessage, parseHelpDigest, type CreateHelpCaseRequest } from '@halley/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { helpEmailSignal } from '../src/help/email-intake.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
-import { forgetPracticeHistory, practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
+import { forgetPracticeHistory, practiceAt, practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
+import { lastRealStop, realStopAvailability, rememberRealStop, setRealStopHandler, startRealStop, waitOutRealStop, type RealStopNote } from '../src/help/real-stop.js';
+import { recentLogLines, startLogFiles, stopLogFiles } from '../src/log.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { createControlPlane } from '../src/index.js';
 import { createPreviewProxy } from '../src/proxy/preview-proxy.js';
@@ -28,6 +30,9 @@ const tmpDirs: string[] = [];
 const planes: Array<ReturnType<typeof createControlPlane>> = [];
 
 afterEach(async () => {
+  setRealStopHandler(null);
+  delete process.env.HALLEY_HELP_REAL_STOP;
+  delete process.env.HALLEY_HELP_PRACTICE_QUICK;
   stopPractice();
   forgetPracticeHistory();
   setPracticeClock(() => Date.now());
@@ -320,7 +325,10 @@ describe('outages, from the reports people left (no watchdog)', () => {
     const other = newCode();
     await t.call(t.tom, 'POST', '/cases', { code: other, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: {}, answers: [], sentByPerson: true });
     expect(t.cp.help.store.getCaseByCode(other)!.outage_id).toBeNull();
-    await Promise.all([a, live].map((code) => t.cp.help.issues.sendCase(code, 'auto')));
+    // One after the other (the tray's case started the outage): sent at once, either could open the
+    // issue first, and only the tray's case has the help page's check (this raced before round 2)
+    await t.cp.help.issues.sendCase(a, 'auto');
+    await t.cp.help.issues.sendCase(live, 'auto');
     await t.cp.help.issues.drainOutbox(true);
     await t.cp.help.issues.drainOutbox(true);
     const outageIssues = [...t.gh.issues.values()].filter((i) => i.body.includes('### Outage'));
@@ -517,3 +525,126 @@ describe("won't fix: here's an easier way", () => {
 });
 
 void HELP_EVENT_SCHEMA_VERSION;
+
+describe('practice faults write server log lines (decision 30)', () => {
+  const lines = (code: string) => recentLogLines().map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.code === code);
+
+  it('each rehearsed failure logs its practice code, with the request id the phone sent', async () => {
+    const t = await setup();
+    startPractice('server_502', 5, 'test');
+    const res = await t.cp.app.request('/api/help/status', { headers: { 'X-Request-Id': 'b-prac01-1' } });
+    expect(res.status).toBe(502);
+    const line = lines('PRACTICE_SERVER_502').find((l) => l.requestId === 'b-prac01-1');
+    expect(line).toMatchObject({ level: 'error', practice: 'server_502', status: 502, method: 'GET' });
+    // The hang logs as it starts holding the request (the phone gives up long before 60 seconds)
+    startPractice('server_hang', 5, 'test');
+    const hung = t.cp.app.request('/api/help/status', { headers: { 'X-Request-Id': 'b-prac02-1' } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lines('PRACTICE_SERVER_HANG').some((l) => l.requestId === 'b-prac02-1')).toBe(true);
+    stopPractice();
+    await hung;
+    // A full disk: the case step that couldn't be written logs it, under that request
+    startPractice('disk_full', 5, 'test');
+    const code = newCode();
+    const r = await t.cp.app.request('/api/help/cases', { method: 'POST', headers: { Cookie: t.ruth, 'Content-Type': 'application/json', 'X-Request-Id': 'b-prac03-1' }, body: JSON.stringify(t.queued(code, { at: Date.now() })) });
+    expect(r.status).toBe(507);
+    expect(lines('PRACTICE_DISK_FULL').some((l) => l.requestId === 'b-prac03-1' && l.caseCode === code)).toBe(true);
+    // GitHub refusing Halley
+    startPractice('github_401', 5, 'test');
+    await t.cp.help.issues.gh.listComments(1, null).catch(() => null);
+    expect(lines('PRACTICE_GITHUB_401').length).toBeGreaterThan(0);
+  });
+
+  it('the evidence for a rehearsal case matches the practice line by its request id', async () => {
+    const t = await setup();
+    // The control plane's own log files, as when it serves
+    startLogFiles(path.join(t.tmp, 'logs'));
+    onTestFinished(() => stopLogFiles());
+    startPractice('server_502', 5, 'test');
+    expect((await t.cp.app.request('/api/help/status', { headers: { 'X-Request-Id': 'b-prac09-1' } })).status).toBe(502);
+    stopPractice();
+    const code = newCode();
+    const t0 = Date.now();
+    const frozenCase = {
+      v: HELP_EVENT_SCHEMA_VERSION,
+      code,
+      createdAt: t0,
+      expiresAt: t0 + 86_400_000,
+      deviceId: '7K',
+      trigger: { kind: 'http_5xx', route: '/api/help/status', method: 'GET', status: 502, requestId: 'b-prac09-1' },
+      events: [{ v: HELP_EVENT_SCHEMA_VERSION, t: t0 - 100, seq: 1, kind: 'request', requestId: 'b-prac09-1', method: 'GET', route: '/api/help/status', outcome: 'http_error', status: 502, ms: 5 }],
+    };
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'server_unreachable', evidence: { frozenCase }, answers: [] })).status).toBe(201);
+    await t.cp.help.flushEvidence();
+    const ev = (await t.cp.help.files.readServerEvidence(code)) as { matchedBy: string; lines: Array<{ code?: string; raw: Record<string, unknown> }> };
+    expect(ev.matchedBy).toBe('ids');
+    expect(ev.lines.some((l) => l.raw.code === 'PRACTICE_SERVER_502' && l.raw.requestId === 'b-prac09-1')).toBe(true);
+  });
+});
+
+describe('the real stop (decision 29)', () => {
+  it('is offered only where something starts Halley again and the serving process can stop itself', async () => {
+    const t = await setup();
+    expect(realStopAvailability().available).toBe(false);
+    const status = await (await t.call(t.admin, 'GET', '/practice/real-stop')).json();
+    expect(status).toMatchObject({ available: false });
+    expect(status.why).toContain("can't really stop");
+    expect((await t.call(t.admin, 'PUT', '/practice/real-stop', { minutes: 2 })).status).toBe(409);
+    expect((await t.call(t.ruth, 'PUT', '/practice/real-stop', { minutes: 2 })).status).toBe(403);
+    process.env.HALLEY_HELP_REAL_STOP = 'on';
+    expect(realStopAvailability().why).toContain("can't stop itself");
+  });
+
+  it('writes its note, stops through the serving process, waits out the window at the next start, and the window counts as practice', async () => {
+    const t = await setup();
+    process.env.HALLEY_HELP_REAL_STOP = 'on';
+    const stopped: RealStopNote[] = [];
+    setRealStopHandler((note) => stopped.push(note));
+    const res = await t.call(t.admin, 'PUT', '/practice/real-stop', { minutes: 2 });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { stopping: boolean; until: string };
+    expect(body.stopping).toBe(true);
+    // Seconds are only for the server's own quick rehearsals
+    expect(Date.parse(body.until) - Date.now()).toBeGreaterThan(110_000);
+    const note = JSON.parse(await fs.readFile(path.join(t.tmp, 'help-practice-stop.json'), 'utf8')) as RealStopNote;
+    expect(note).toMatchObject({ by: 'Pastor Mark', until: body.until });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(stopped).toHaveLength(1);
+    expect(recentLogLines().some((l) => l.includes('"code":"PRACTICE_REAL_STOP"'))).toBe(true);
+    // The next start waits, without listening, until the window is over (a fake clock here)
+    let clock = Date.now();
+    const slept: number[] = [];
+    const back = await waitOutRealStop(t.tmp, { now: () => clock, sleep: async (ms) => { slept.push(ms); clock += ms; } });
+    expect(slept.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(Date.parse(note.until) - Date.now() - 1000);
+    expect(back?.backAt).toBeTruthy();
+    await expect(fs.stat(path.join(t.tmp, 'help-practice-stop.json'))).rejects.toThrow();
+    // A second start finds no note: it starts at once
+    expect(await waitOutRealStop(t.tmp)).toBeNull();
+    // Back: the window is practice, so a case left on a phone meanwhile is a rehearsal
+    forgetPracticeHistory();
+    expect(rememberRealStop(t.tmp, clock)).not.toBeNull();
+    expect(practiceAt(Date.parse(note.since) + 30_000)?.state).toBe('real_stop');
+    expect(lastRealStop(t.tmp, clock)?.since).toBe(note.since);
+    const code = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(code, { at: Date.parse(note.since) + 30_000 }))).status).toBe(201);
+    expect((await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case.practice).toBe(true);
+    const status = await (await t.call(t.admin, 'GET', '/practice/real-stop')).json();
+    expect(status.last).toMatchObject({ since: note.since });
+  });
+
+  it('a note asking for too long, or a deleted note, never keeps Halley down', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-real-stop-'));
+    tmpDirs.push(dir);
+    const now = Date.now();
+    await fs.writeFile(path.join(dir, 'help-practice-stop.json'), JSON.stringify({ since: new Date(now).toISOString(), until: new Date(now + 3 * 60 * 60_000).toISOString(), by: 'x' }));
+    let slept = 0;
+    expect(await waitOutRealStop(dir, { sleep: async () => { slept++; } })).not.toBeNull();
+    expect(slept).toBe(0);
+    await fs.writeFile(path.join(dir, 'help-practice-stop.json'), JSON.stringify({ since: new Date(now).toISOString(), until: new Date(now + 60_000).toISOString(), by: 'x' }));
+    const waiting = waitOutRealStop(dir, { sleep: async () => { await fs.rm(path.join(dir, 'help-practice-stop.json'), { force: true }); } });
+    expect(await waiting).not.toBeNull();
+    // Starting it without a serving process refuses
+    process.env.HALLEY_HELP_REAL_STOP = 'on';
+    expect(() => startRealStop(dir, 60_000, 'x')).toThrow();
+  });
+});

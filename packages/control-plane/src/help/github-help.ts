@@ -6,7 +6,7 @@
  */
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { noteServiceOutcome } from './outcomes.js';
-import { practiceFault } from './practice.js';
+import { practiceFails } from './practice.js';
 
 export const DEFAULT_HELP_REPO = 'vrwarp/halley';
 
@@ -80,7 +80,7 @@ export class HelpGitHub {
       throw new HelpGitHubError(401, err instanceof Error ? err.message.slice(0, 80) : 'no token');
     }
     // The practice switch: GitHub refuses Halley's token
-    if (practiceFault('github_401')) {
+    if (practiceFails('github_401')) {
       noteServiceOutcome('github', 401, this.ctx.clock.now());
       throw new HelpGitHubError(401, 'Bad credentials (practice)');
     }
