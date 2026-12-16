@@ -330,7 +330,8 @@ export function flushTray(opts: { store?: TrayStore; send?: TraySender; replay?:
         }
         await store.remove(item.id);
         if (r === 'sent') sent++;
-        if (r === 'sent' && item.kind === 'file' && replay) await replay(item.code, item.replay);
+        // Filed for someone else (the office log): this computer's recorder is the office's, not theirs
+        if (r === 'sent' && item.kind === 'file' && !item.body.onBehalfOf && replay) await replay(item.code, item.replay);
       }
     } finally {
       flushing = null;

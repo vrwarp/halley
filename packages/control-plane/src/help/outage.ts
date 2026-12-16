@@ -111,9 +111,7 @@ export class HelpOutages {
     const q = parseJson<Queued>(row.queued_json, { happenedAt: row.created_at, arrivedAt: row.created_at, verdict: null });
     const happened = Date.parse(q.failedAt ?? q.happenedAt);
     const arrived = Date.parse(q.arrivedAt);
-    const open = (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).find(
-      (o) => happened >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && happened <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
-    );
+    const open = this.openNear(happened, Boolean(row.practice_json));
     const now = this.iso();
     let outage: HelpOutageRecord;
     // An email can join an outage people's devices reported, but never starts one by itself
@@ -145,26 +143,31 @@ export class HelpOutages {
   }
 
   /**
+   * The open outage around this moment, of the same kind: a real report never joins a rehearsal's
+   * outage and a rehearsal's report never joins a real one (fix round 5: a report Joy logged before a
+   * rehearsal was told "practice run" and blamed on the rehearsal's 502).
+   */
+  private openNear(atMs: number, practice: boolean): HelpOutageRecord | undefined {
+    return (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).find(
+      (o) => Boolean(o.practice_json) === practice && atMs >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && atMs <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
+    );
+  }
+
+  /** Whether an outage of this kind is open around this moment (evidence that Halley was away; fix round 3). */
+  openAround(atMs: number, practice: boolean): boolean {
+    return this.openNear(atMs, practice) !== undefined;
+  }
+
+  /**
    * A most-broken case filed straight away (not from the waiting tray: the error card once Halley
    * answered, the /help form) during an open outage joins it, so one outage makes one issue (fix
    * round 1, blackout review). It never starts an outage by itself.
    */
-  /** Whether an outage is open around this moment (evidence that Halley was away; fix round 3). */
-  openAround(atMs: number): boolean {
-    return (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).some(
-      (o) => atMs >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && atMs <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
-    );
-  }
-
   noteLive(row: HelpCaseRecord): HelpOutageRecord | null {
     if (row.queued_json || row.outage_id || row.moment !== 'most_broken' || row.source === 'email') return null;
-    const at = Date.parse(row.created_at);
-    const open = (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).find(
-      (o) => at >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && at <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
-    );
+    const open = this.openNear(Date.parse(row.created_at), Boolean(row.practice_json));
     if (!open) return null;
-    let outage = this.update(open.id, { case_codes_json: JSON.stringify([...parseJson<string[]>(open.case_codes_json, []), row.code]), last_case_at: this.iso() });
-    if (row.practice_json && !outage.practice_json) outage = this.update(outage.id, { practice_json: row.practice_json });
+    const outage = this.update(open.id, { case_codes_json: JSON.stringify([...parseJson<string[]>(open.case_codes_json, []), row.code]), last_case_at: this.iso() });
     this.help.store.updateCase(row.id, { outage_id: outage.id, ...(row.situation === null || row.situation === 'general' ? { situation: 'server_unreachable' } : {}) });
     return outage;
   }

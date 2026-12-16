@@ -365,7 +365,8 @@ export function personSentence(f: CaseFile): string {
   }
   const tried = f.repairs.filter((r) => r.outcome !== 'running').map((r) => HELP_REPAIR_LABELS[r.repair].toLowerCase());
   if (tried.length > 0) parts.push(`Help tried: ${tried.join(', ')}.`);
-  if (f.row.words?.trim()) parts.push(`In your words: “${f.row.words.trim().slice(0, 300)}”`);
+  // The office log's notes are the office's, not the person's (fix round 5)
+  if (f.row.words?.trim()) parts.push(`${f.row.source === 'office_log' ? 'The office wrote' : 'In your words'}: “${f.row.words.trim().slice(0, 300)}”`);
   return parts.length > 0 ? parts.join(' ') : HELP_RECEIPT_NOTHING_TO_REFLECT;
 }
 

@@ -282,7 +282,7 @@ export class HelpService {
       return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
     }
     // Fix round 3 (theme E): "Halley unreachable" only on evidence that Halley didn't answer
-    outageOnEvidence(body, this.outages.openAround(this.ctx.clock.now()));
+    outageOnEvidence(body, this.outages.openAround(this.ctx.clock.now(), practiceMarkFor(body, this.store.nowIso()) !== null));
     const line = await this.appendIntake(body.code, { op: 'create', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const row = this.apply(body.code, line);
     this.keepReplay(row, medium);

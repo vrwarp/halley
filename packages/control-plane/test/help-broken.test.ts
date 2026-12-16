@@ -480,6 +480,32 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(board.some((c) => c.code === office)).toBe(true);
   });
 
+  it('fix round 5: a real report never joins a rehearsal\'s outage: no practice message, not counted in the kit', async () => {
+    const t = await setup();
+    let clock = Date.now() - 20 * 60_000;
+    setPracticeClock(() => clock);
+    const before = clock - 15 * 60_000;
+    startPractice('server_502', 15, 'an admin');
+    const inside = clock + 5_000;
+    clock += 20_000;
+    stopPractice();
+    setPracticeClock(() => Date.now());
+    const drill = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(drill, { at: inside }))).status).toBe(201);
+    const practiceOutage = t.cp.help.store.getCaseByCode(drill)!.outage_id;
+    expect(t.cp.help.store.getCaseByCode(drill)!.practice_json).toBeTruthy();
+    expect(practiceOutage).toBeTruthy();
+    // Margaret's email, logged by the office for 15 minutes before the switch went on
+    const office = newCode();
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(office, { at: before }), source: 'office_log', onBehalfOf: 'Margaret' })).status).toBe(201);
+    const real = t.cp.help.store.getCaseByCode(office)!;
+    expect(real.practice_json).toBeNull();
+    expect(real.outage_id).not.toBe(practiceOutage);
+    expect(t.cp.help.outages.view(t.cp.help.outages.get(practiceOutage)!).cases).toBe(1);
+    t.cp.help.outages.settle(true);
+    expect(t.cp.help.store.listMessages(real.id).map((m) => m.body).join('\n')).not.toMatch(/practice/i);
+  });
+
   it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {
     const t = await setup();
     expect(t.cp.help.settings().practiceCloseIssues).toBe(true);

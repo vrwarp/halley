@@ -123,4 +123,12 @@ describe('the replay goes with a waiting case (fix round 1 leftover)', () => {
     await flushTray({ store, send: async () => 'sent', replay });
     expect(replay).toHaveBeenCalledWith('HLP-7K2Q-M4XA', frames);
   });
+
+  it('fix round 5: a report the office filed for someone else carries no replay from the office computer', async () => {
+    const store = memoryTrayStore();
+    await addToTray({ kind: 'file', code: 'HLP-7K2Q-M4XB', at: 1, body: { code: 'HLP-7K2Q-M4XB', moment: 'most_broken', source: 'office_log', situation: 'server_unreachable', evidence: {}, answers: [], onBehalfOf: 'Margaret' } }, store);
+    const replay = vi.fn(async () => {});
+    expect(await flushTray({ store, send: async () => 'sent', replay })).toBe(1);
+    expect(replay).not.toHaveBeenCalled();
+  });
 });
