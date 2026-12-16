@@ -1160,6 +1160,14 @@ describe('issue text details (fix round 3, should fix)', () => {
   });
 });
 
+describe('"Already tried" is truthful (decision 57)', () => {
+  it('fix round 5: "Skip this" and the other card controls are never something tried', async () => {
+    const { triedFromAnswers } = await import('../src/help/brief.js');
+    const a = (answer: string, label: string) => ({ card: 'publish.try', answer, label, at: 1 });
+    expect(triedFromAnswers([a('skip_this', 'Skip this'), a('send_now', 'Send it'), a('ask_joy', 'Ask Joy now'), a('reload', 'Reload the page')])).toEqual(['reload the page']);
+  });
+});
+
 describe('decision 53: Help\'s own lines fold into one count in the evidence table', () => {
   it('lists Halley\'s lines, folds Help\'s info lines into "+N Help lines", and keeps a rehearsal\'s story and warnings listed', async () => {
     const { evidenceTable } = await import('../src/help/brief.js');

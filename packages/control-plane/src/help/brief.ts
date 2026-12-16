@@ -454,7 +454,8 @@ export function wentDarkAt(f: CaseFile): number | null {
 
 /** The cards where Help offered things to try. */
 const TRY_CARD = /(^|\.)try$|^known$|^after_try$|^short\.try$/;
-const NOT_A_TRY = /^(not_sure|something_else|myself|ask_person|send|send_it|what_now|walk|next_time|skip)$|^(repair|recent|goal)\./;
+// The card's own controls, never something tried (fix round 5: the Skip this button's id is `skip_this`)
+const NOT_A_TRY = /^(not_sure|something_else|myself|ask_person|ask_joy|send|send_it|send_now|what_now|walk|next_time|skip|skip_this)$|^(repair|recent|goal)\./;
 
 /** What the person tried from Help's cards ("Reload the preview"), in their words, once each. */
 export function triedFromAnswers(answers: readonly HelpAnswer[]): string[] {
