@@ -161,7 +161,7 @@ export interface CardDef {
   /** How the sheet draws extra parts of the card. */
   special?: 'lights' | 'send' | 'sent' | 'recent' | 'areas' | 'disabled' | 'goals' | 'thumbs' | 'thinking' | 'repair' | 'rescue' | 'narrate';
   /**
-   * An ending card ("That fixed it", "Joy has it", "Sent"): nothing under its own answers, no
+   * An ending card ("That fixed it", "It's on Joy's Help board.", "Sent"): nothing under its own answers, no
    * "I'm not sure". A function decides from the context (a repair that fixed it ends the card).
    */
   noFooter?: boolean | ((ctx: HelpCtx) => boolean);

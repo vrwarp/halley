@@ -5,7 +5,7 @@
  *  - every question card has "I'm not sure" as a real answer, and a guess has "No, something else";
  *  - the bottom of a card fits the moment (`footerOf`): **Send it** only while something went wrong
  *    and nothing was sent yet (a first card says Send it / Walk me through it); once it went,
- *    "Sent to … ✓"; nothing at all under an ending card ("That fixed it", "Joy has it");
+ *    "Sent to … ✓"; nothing at all under an ending card ("That fixed it", "It's on Joy's Help board.");
  *  - typing or voice only fills one answer slot, and is reflected back as a card ("So: … Right?");
  *  - the case is filed as soon as Help opens from an error (or with a frozen case), otherwise after
  *    the first answer; later answers enrich it;
@@ -112,7 +112,7 @@ export function notSureTarget(card: CardDef, ctx: HelpCtx): string {
   return typeof n === 'function' ? n(ctx) : (n ?? 'send');
 }
 
-/** An ending card: nothing under its own answers ("That fixed it", "Joy has it", "Sent"). */
+/** An ending card: nothing under its own answers ("That fixed it", "It's on Joy's Help board.", "Sent"). */
 export function isEnding(card: CardDef, ctx: HelpCtx): boolean {
   return typeof card.noFooter === 'function' ? card.noFooter(ctx) : Boolean(card.noFooter);
 }

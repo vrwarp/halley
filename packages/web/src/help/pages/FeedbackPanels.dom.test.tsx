@@ -18,7 +18,7 @@ let routes: Record<string, unknown> = {};
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 
 const CODE = 'HLP-7K2Q-M4XA';
-const fixed = { text: 'The problem you found on Tuesday (“Publishing didn’t finish”) is fixed. Thank you for spotting it.', thanks: 'Your report helped fix this for 6 people.', draftedBy: 'template', draftedAt: '2026-12-15T10:00:00Z', approvedAt: '2026-12-15T11:00:00Z', approvedBy: 'Sam', tryAgain: { sessionId: 's1', route: '/?session=:x', goalId: 'publish', step: 1 } };
+const fixed = { text: 'Sam changed Halley because of what you told us. Please try it again.', thanks: 'Your report helped 6 people.', draftedBy: 'template', draftedAt: '2026-12-15T10:00:00Z', approvedAt: '2026-12-15T11:00:00Z', approvedBy: 'Sam', tryAgain: { sessionId: 's1', route: '/?session=:x', goalId: 'publish', step: 1 } };
 const receipt = (over: Record<string, unknown> = {}) => ({
   code: CODE,
   sentence: 'You were trying to post the Easter notice. When you pressed Publish, it stopped. You tried twice.',
@@ -112,14 +112,14 @@ describe('for the person', () => {
 
   // Changed by design (decision 49): the goal is asked before sending (or known), so the receipt never asks it; the one-tap test went with it
   it('the tracker: the "fixed" message with Try again and the thank-you trail; no developer\'s question (changed by design, decision 66)', async () => {
-    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "Fixed, and you've been told. Thank you.", outcome: null, outcomeLabel: null, fixed, easierWay: null, people: 6 });
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "You've been told.", outcome: null, outcomeLabel: null, fixed, easierWay: null, people: 6 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, state: 'sent' } });
     const opened: string[] = [];
     render(<PersonPanel detail={detail} onOpenSession={(id) => opened.push(id)} onChanged={() => {}} />);
-    expect((await screen.findByTestId('help-tracker-line')).textContent).toBe("Fixed, and you've been told. Thank you.");
+    expect((await screen.findByTestId('help-tracker-line')).textContent).toBe("You've been told.");
     // Decision 72: the neutral ending, under "What changed"
     expect(screen.getByTestId('help-fixed-message').textContent).toContain('What changed');
-    expect(screen.getByTestId('help-thanks').textContent).toBe('Your report helped fix this for 6 people.');
+    expect(screen.getByTestId('help-thanks').textContent).toBe('Your report helped 6 people.');
     fireEvent.click(screen.getByTestId('help-try-again'));
     expect(opened).toEqual(['s1']);
     expect(screen.queryByTestId('help-ask')).toBeNull();
@@ -308,7 +308,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     // Changed by design (decision 64): one disk cap, the only number
     // Fix round 4: the board only says the cap; it is changed in Admin's Help settings
     // Changed by design (fix round 5): one sentence about who changes it
-    expect(screen.getByTestId('help-retention-helpCapMb').textContent).toBe('The cap is 2048 MB; the oldest goes first.');
+    expect(screen.getByTestId('help-disk-cap').textContent).toBe('The cap is 2048 MB; the oldest goes first.');
     expect(screen.queryByTestId('help-retention-logDays')).toBeNull();
     // Changed by design (fix round 3): read only means plain text for editors, not a read-only box
     expect(screen.getByTestId('help-retention').querySelector('input')).toBeNull();

@@ -262,7 +262,7 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
           </p>
         )}
         {board && (
-          <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-retention-helpCapMb">
+          <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-disk-cap">
             {/* Fix round 5: one sentence about changing it (editors read "Only admins can change these.") */}
             The cap is {mb(board.usage.capBytes)}; the oldest goes first.{canChange ? ' Change it in Admin, Halley Help.' : ''}
           </p>
