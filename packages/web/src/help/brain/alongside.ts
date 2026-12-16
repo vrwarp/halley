@@ -24,6 +24,14 @@ import { SITUATIONS } from './situations.js';
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 
+/**
+ * "I've told Sam", or, while decision 28's undo still counts down, "I'll tell Sam in 8 s": nothing says
+ * it went until it has (fix round 3).
+ */
+export function toldWords(ctx: Pick<HelpCtx, 'developer' | 'sendingIn'>): string {
+  return ctx.sendingIn ? `I'll tell ${ctx.developer} in ${ctx.sendingIn} s` : `I've told ${ctx.developer}`;
+}
+
 /** Where a goal's trouble usually lies, for "Something is in the way". */
 const GOAL_HAPPENED: Record<HelpGoalId, string> = {
   start_draft: 'happened.page',
@@ -172,7 +180,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     useful: true,
     noFooter: true,
     special: 'sent',
-    line: (ctx) => `Good. ${SITUATIONS[ctx.situation].workaround?.line ?? ''} I've told ${ctx.developer} anyway.`.replace(/\s+/g, ' '),
+    line: (ctx) => `Good. ${SITUATIONS[ctx.situation].workaround?.line ?? ''} ${toldWords(ctx)} anyway.`.replace(/\s+/g, ' '),
     answers: () => [{ id: 'done', label: 'Done', icon: 'check', close: true }],
   },
 
@@ -202,7 +210,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
       if (!r) return "That didn't go through.";
       switch (r.outcome) {
         case 'fixed':
-          return r.repair === 'retry_save' || r.repair === 'retry_github' ? `It worked the second time. I've told ${ctx.developer} anyway.` : `That fixed it. I've told ${ctx.developer} anyway.`;
+          return r.repair === 'retry_save' || r.repair === 'retry_github' ? `It worked the second time. ${toldWords(ctx)} anyway.` : `That fixed it. ${toldWords(ctx)} anyway.`;
         case 'skipped_upstream':
           return r.repair === 'restart_preview' || r.repair === 'restart_workspace'
             ? "The part that runs previews is down; restarting won't help."

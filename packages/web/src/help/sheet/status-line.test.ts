@@ -6,9 +6,19 @@ describe('the sheet\'s status line (decision 40)', () => {
     expect(statusLine('gathering', 'publish_failed', null, false)).toBe('Looking at: publishing');
     expect(statusLine('understanding', 'preview_not_loading', null, false)).toBe("Looking at: your draft's preview");
     expect(statusLine('helping', 'save_failed', null, false)).toBe('Trying: saving your changes');
-    expect(statusLine('sending', 'upload_failed', null, false)).toBe('Ready to send: adding a picture');
-    expect(statusLine('sending', 'upload_failed', null, true)).toBe('Sent: adding a picture');
+    // Changed by design (fix round 3): short enough for a phone, and "Sent" read as "your publishing was sent"
+    expect(statusLine('sending', 'upload_failed', null, false)).toBe('Ready to send');
+    expect(statusLine('sending', 'upload_failed', null, true)).toBe('Told the developer about adding a picture');
+    expect(statusLine('sending', 'publish_failed', null, { told: true, developer: 'Sam' })).toBe('Told Sam about publishing');
     expect(statusLine('gathering', 'general', { goalId: 'publish', words: 'publish', confidence: 'confirmed', step: 0, steps: 2, since: 0, achievedAt: null, paused: false, sessionId: null }, false)).toMatch(/^Looking at: publish/);
-    expect(statusLine('gathering', 'general', null, false)).toBe('Looking at: what you were doing');
+    // Changed by design (fix round 3): nothing to say yet, so nothing is said
+    expect(statusLine('gathering', 'general', null, false)).toBe('');
+  });
+
+  it('never says it went during the undo, or after Undo (fix round 3)', () => {
+    expect(statusLine('gathering', 'publish_failed', null, { told: true, sendingIn: 8, developer: 'Sam' })).toBe('Sending to Sam in 8 s');
+    expect(statusLine('gathering', 'assistant_not_answering', null, { told: true, withdrawn: true, developer: 'Sam' })).toBe('Taken back: nothing was sent');
+    expect(statusLine('gathering', 'assistant_not_answering', null, { told: false, withdrawn: true })).not.toMatch(/Sent|Told/);
+    expect(statusLine('sending', 'cant_edit_text', null, { told: true, kept: true, developer: 'Sam' })).toBe('Kept in Halley: changing words');
   });
 });

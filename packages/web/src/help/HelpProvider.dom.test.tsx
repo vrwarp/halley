@@ -264,11 +264,16 @@ describe('Halley Help (DOM)', () => {
     );
     fireEvent.click(screen.getByTestId('didnt-work-upload'));
     // Changed by design (fix round 1): Halley saw no failed request, so Help thanks rather than asserting a failure
-    expect(await screen.findByText("Thanks for telling me. I've told Sam.")).toBeTruthy();
-    expect(screen.getByTestId('help-undo').textContent).toContain('Sending in');
+    // Changed by design (fix round 3): during the undo nothing says it went
+    expect(await screen.findByText(/^Thanks for telling me\. I'll tell Sam in \d s\.$/)).toBeTruthy();
+    expect(screen.getByTestId('help-undo').textContent).toMatch(/Sending to Sam in \d s\./);
+    expect(screen.getByTestId('help-status').textContent).toMatch(/^Sending to Sam in \d s$/);
+    expect(screen.getByTestId('help-sheet').textContent).not.toMatch(/I've told|✓|Sent to Sam|Told Sam/);
     expect(filed()).toHaveLength(0);
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect(screen.queryByTestId('help-undo')).toBeNull();
+    // Once it has gone, it says so
+    expect(await screen.findByText("Thanks for telling me. I've told Sam.")).toBeTruthy();
     expect(filed()[0]!.body).toMatchObject({ source: 'mini_button', situation: 'upload_failed', evidence: { frozenCase: { trigger: { kind: 'manual', action: 'image.upload' } } } });
     fireEvent.click(screen.getByTestId('help-answer-what_now'));
     expect(await screen.findByText("Here's what you can do now.")).toBeTruthy();
@@ -287,6 +292,8 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(screen.getByTestId('didnt-work-publish'));
     fireEvent.click(await screen.findByTestId('help-undo-button'));
     expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Taken back. Nothing was sent.');
+    // Fix round 3: the status line never says "Sent" after Undo
+    expect(screen.getByTestId('help-status').textContent).toBe('Taken back: nothing was sent');
     await waitFor(() => expect(calls.some((c) => c.url === '/api/help/notes')).toBe(true));
     expect(calls.find((c) => c.url === '/api/help/notes')!.body).toMatchObject({ kind: 'withdrawn', helpId: 'didnt-work.publish' });
     await new Promise((r) => setTimeout(r, 50));

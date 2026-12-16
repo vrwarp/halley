@@ -41,11 +41,33 @@ export function statusTopic(situation: string, goal: HelpGoalState | null): stri
   return 'what you were doing';
 }
 
-/** "Looking at: publishing", "Trying: publishing", "Sent: publishing". */
-export function statusLine(phase: Phase, situation: string, goal: HelpGoalState | null, told: boolean): string {
+/** Where the report is, for the status line (fix round 3: never "Sent" before it went, or after Undo). */
+export interface StatusState {
+  /** It went to the developer. */
+  told: boolean;
+  /** Decision 28's undo is counting down: seconds left. */
+  sendingIn?: number | null;
+  /** Undo was pressed: nothing went. */
+  withdrawn?: boolean;
+  /** How the developer is named ("Sam", "the developer"). */
+  developer?: string;
+  /** A stuck note: it stays in Halley, it never goes to the developer. */
+  kept?: boolean;
+}
+
+/**
+ * "Looking at: publishing", "Trying: publishing", "Sending to Sam in 8 s", "Told Sam about publishing".
+ * Empty when there is nothing to say yet (no "what you were doing").
+ */
+export function statusLine(phase: Phase, situation: string, goal: HelpGoalState | null, state: StatusState | boolean): string {
+  const s: StatusState = typeof state === 'boolean' ? { told: state } : state;
+  const dev = s.developer ?? 'the developer';
   const topic = statusTopic(situation, goal);
-  if (told) return `Sent: ${topic}`;
-  if (phase === 'helping') return `Trying: ${topic}`;
-  if (phase === 'sending') return `Ready to send: ${topic}`;
-  return `Looking at: ${topic}`;
+  const known = topic !== 'what you were doing';
+  if (s.withdrawn) return 'Taken back: nothing was sent';
+  if (s.sendingIn) return `Sending to ${dev} in ${s.sendingIn} s`;
+  if (s.told) return s.kept ? (known ? `Kept in Halley: ${topic}` : 'Kept in Halley') : known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
+  if (phase === 'helping') return known ? `Trying: ${topic}` : 'Trying something';
+  if (phase === 'sending') return 'Ready to send';
+  return known ? `Looking at: ${topic}` : '';
 }

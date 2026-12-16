@@ -10,7 +10,7 @@ import { momentFor } from '../engine/engine.js';
 import type { AnswerDef, CardDef, CardSource, HelpCtx } from '../engine/types.js';
 import { getRecorder } from '../instance.js';
 import { failedFromCase } from '../lights/lights.js';
-import { ALONGSIDE_CARDS, confirmCard, repairsFor, workaroundAnswer } from './alongside.js';
+import { ALONGSIDE_CARDS, confirmCard, repairsFor, toldWords, workaroundAnswer } from './alongside.js';
 import { clarifyCard } from './clarify.js';
 import { SITUATIONS } from './situations.js';
 
@@ -180,7 +180,7 @@ const COMMON: Record<string, CardDef> = {
     reassure: () => "You didn't break anything.",
     // "That didn't work" only when Halley saw it fail; when the person told us (and nothing failed
     // that Halley could see), thank them instead of stating a failure (fix round 1)
-    line: (ctx) => (ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. I've told ${ctx.developer}.` : `That didn't work. I've told ${ctx.developer}.`),
+    line: (ctx) => (ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. ${toldWords(ctx)}.` : `That didn't work. ${toldWords(ctx)}.`),
     more: (ctx) => foundLine(ctx),
     // With Send it / Walk me through it underneath (a first card)
     // The full walk on request (decision 38)
@@ -301,7 +301,7 @@ const COMMON: Record<string, CardDef> = {
     // Thanks matter
     reassure: () => "Thank you. That's really helpful.",
     // A stuck moment stays in Halley (decision 11): never "the developer has it" for those (fix round 1)
-    line: (ctx) => (momentFor(ctx.situation, ctx) === 'stuck' ? 'Noted. This stays in Halley: it helps us see where things are hard to find.' : `Sent. ${capital(ctx.developer)} has it.`),
+    line: (ctx) => (momentFor(ctx.situation, ctx) === 'stuck' ? 'Noted. This stays in Halley: it helps us see where things are hard to find.' : ctx.sendingIn ? `Sending to ${ctx.developer} in ${ctx.sendingIn} s.` : `Sent. ${capital(ctx.developer)} has it.`),
     more: (ctx) => (ctx.signedIn ? "You'll see it move in My help. You don't need to do anything else." : `Keep your code: ${ctx.contact ?? capital(ctx.developer)} can look it up.`),
     answers: (ctx) => [
       { id: 'done', label: 'Done', icon: 'check', close: true },

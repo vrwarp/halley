@@ -772,7 +772,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const tray = useTray();
 
   const card = ctx && engine ? currentCard(brain, ctx, engine) : null;
-  const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation } : null;
+  // While the undo counts down nothing says it went (fix round 3)
+  const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation, sendingIn: undo ? Math.max(1, undo.left) : null } : null;
   const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
   const footerAnswers = allAnswers.filter((a) => a.footer);
   const answers = allAnswers.filter((a) => !a.footer);
@@ -851,8 +852,17 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             Halley Help
           </p>
           {/* Decision 40: a status line, where the problem is (not a count of cards) */}
-          <p data-testid="help-status" role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm" style={{ color: C.soft }}>
-            {engine ? statusLine(phase, engine.situation, goal, told && !undo) : 'Looking at: what you were doing'}
+          {/* Wraps rather than cut off on a phone (fix round 3) */}
+          <p data-testid="help-status" role="status" aria-live="polite" className="line-clamp-2 min-w-0 flex-1 text-sm leading-tight" style={{ color: C.soft }}>
+            {engine
+              ? statusLine(phase, engine.situation, goal, {
+                  told,
+                  sendingIn: undo ? Math.max(1, undo.left) : null,
+                  withdrawn,
+                  developer: ctx?.developer ?? status?.developerName ?? 'the developer',
+                  kept: engine.moment === 'stuck',
+                })
+              : ''}
           </p>
           <button type="button" aria-label="Close Help" data-testid="help-close" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/70">
             <X className="h-5 w-5" />
@@ -880,7 +890,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             <div key={engine.cardId} className="halley-help-card" data-testid="help-card" data-card={engine.cardId} data-brain={engine.cardId.startsWith('ai.') ? 'agent' : 'scripted'}>
               {undo && (
                 <div data-testid="help-undo" role="status" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2 text-sm" style={{ borderColor: C.border }}>
-                  <span>Sending in {undo.left} s. Tapped it by mistake?</span>
+                  <span>Sending to {cardCtx.developer} in {Math.max(1, undo.left)} s. Tapped it by mistake?</span>
                   <button type="button" data-testid="help-undo-button" onClick={takeBack} className="min-h-10 shrink-0 rounded-xl border px-3 font-semibold" style={{ borderColor: C.accent, color: C.accent }}>
                     Undo
                   </button>
@@ -1075,9 +1085,15 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
               )}
               {footer.sent && (
                 <p data-testid="help-sent-note" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" style={{ color: C.soft }}>
-                  <span className="flex items-center gap-1 font-semibold" style={{ color: C.accent }}>
-                    <Check className="h-4 w-4" /> Sent to {cardCtx.developer}
-                  </span>
+                  {undo ? (
+                    <span data-testid="help-sending-in" className="font-semibold" style={{ color: C.accent }}>
+                      Sending to {cardCtx.developer} in {Math.max(1, undo.left)} s
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1 font-semibold" style={{ color: C.accent }}>
+                      <Check className="h-4 w-4" /> Sent to {cardCtx.developer}
+                    </span>
+                  )}
                   {engine.cardId !== 'send' && (
                     <button type="button" data-testid="help-tell-dev-more" className="min-h-10 underline underline-offset-4" onClick={() => dispatch({ type: 'goto', id: 'send' })}>
                       See what I sent

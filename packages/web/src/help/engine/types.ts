@@ -239,6 +239,11 @@ export interface HelpCtx {
   watchLater: boolean;
   /** The case already went to the developer (Send it, or the short path's "I've told …"). */
   told?: boolean;
+  /**
+   * Decision 28's undo is still counting down: seconds until the report goes (fix round 3: nothing may
+   * say "I've told …" or "Sent" until then).
+   */
+  sendingIn?: number | null;
   /** On a phone (a narrow screen): the first card after an error is the quick card (decision 38). */
   phone?: boolean;
   /** The first contact's hours ("Mon to Fri, 9 to 1"), for saying honestly when they'll see it (decision 35). */
