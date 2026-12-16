@@ -72,6 +72,12 @@ describe('My help', () => {
     expect(screen.getByTestId('help-tracker-words').textContent).toBe('Halley is answering again. Please try once more.');
     expect(screen.getByTestId('help-tracker-wrap').textContent).not.toMatch(/fixed/i);
   });
+
+  it('after an outage the tracker ends on the outage\'s own words, never decision 72\'s "changed Halley" (decision 81)', () => {
+    render(<ParcelTracker stage="told" ending="Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us." developer="Sam" />);
+    expect(screen.getByTestId('help-tracker-words').textContent).toBe('Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.');
+    expect(screen.getByTestId('help-tracker-wrap').textContent).not.toMatch(/fixed|changed Halley/i);
+  });
 });
 
 describe("Halley Help's settings in one place (fix round 1 leftover)", () => {

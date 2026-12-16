@@ -17,7 +17,7 @@ describe('Halley Help on broken days (shared)', () => {
   });
 
   it('one outage message, with plain clock times', () => {
-    expect(outageMessage('2026-12-15T09:10:00Z', '2026-12-15T09:40:00Z', 'UTC')).toBe("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");
+    expect(outageMessage('2026-12-15T09:10:00Z', '2026-12-15T09:40:00Z', 'UTC')).toBe('Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.');
     expect(clockTime('2026-12-15T13:05:00Z', 'UTC')).toBe('13:05');
     expect(practiceLine({ state: 'server_502', label: "Halley's server answers with an error page (502)", since: '', until: '2026-12-15T10:42:00Z', by: 'Mark' }, 'UTC')).toBe("Practice: Halley's server answers with an error page (502). The practice ends at 10:42.");
     expect(practiceLine({ state: 'real_stop', label: 'Halley really stops', since: '', until: '2026-12-15T08:45:00Z', by: 'Mark' }, 'UTC')).toBe('Practice: Halley stops in a few seconds and is back by about 8:45.');

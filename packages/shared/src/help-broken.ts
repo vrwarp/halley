@@ -134,7 +134,7 @@ export const HelpOutageSchema = z.object({
   cases: z.number().int(),
   people: z.number().int(),
   issueId: z.string().nullable(),
-  /** The one message everyone affected gets ("Halley was down from 9:10 to 9:40. It's fixed. Your report helped."). */
+  /** The one message everyone affected gets ("Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us."). */
   message: z.string(),
   /** When it went out to everyone affected (null: not yet; the outage is still settling). */
   toldAt: z.string().nullable(),
@@ -162,11 +162,14 @@ export function outageSpan(from: string, to: string, timeZone?: string): string 
   return `from ${clockTime(from, timeZone)} to ${clockTime(to, timeZone)}`;
 }
 
-/** The one outage message: "Halley was down from 9:10 to 9:40. It's fixed. Your report helped." */
+/**
+ * The one outage message: "Halley was down from 9:10 to 9:40. Halley is working again. Thank you for
+ * telling us." Decision 81: never "fixed", and the one exception to decision 72's ending (nobody changed Halley).
+ */
 export function outageMessage(from: string, to: string, timeZone?: string, opts: { practice?: boolean; developer?: string } = {}): string {
   // A rehearsal is never "fixed": nothing was really down (fix round 1)
   if (opts.practice) return `This was a practice run. Nothing was really down. Thank you, your report reached ${opts.developer ?? 'the developer'}.`;
-  return `Halley was down ${outageSpan(from, to, timeZone)}. It's fixed. Your report helped.`;
+  return `Halley was down ${outageSpan(from, to, timeZone)}. Halley is working again. Thank you for telling us.`;
 }
 
 // ---------------------------------------------------------------------------------------------

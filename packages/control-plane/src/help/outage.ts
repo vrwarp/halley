@@ -12,8 +12,9 @@
  * - The outage issue carries the server snapshot **taken after recovery** (labelled as such), the
  *   restart counts and the outbox's history in the window.
  * - Once no new queued case has arrived for a while, everyone affected gets one message in Halley
- *   ("Halley was down from 9:10 to 9:40. It's fixed. Your report helped."), and the same words wait on
- *   Joy's board, drafted for her.
+ *   ("Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us."), and
+ *   the same words wait on Joy's board, drafted for her. It is their ending (decision 81), never
+ *   decision 72's "changed Halley": nobody did.
  */
 import crypto from 'node:crypto';
 import { outageMessage, verdictIsOutage, type HelpOutage, type HelpVerdict } from '@halley/shared';
@@ -261,7 +262,7 @@ export class HelpOutages {
       const message = this.messageOf(o);
       for (const row of this.peopleOf(o)) {
         this.help.store.addMessage(row.id, 'system', message);
-        // They were told it's fixed: their tracker moves on (never for a rehearsal: nothing was fixed)
+        // They were told it works again: their tracker ends on these words (never for a rehearsal)
         this.help.store.updateCase(row.id, { news_at: this.iso(), ...(o.practice_json ? {} : { stage: 'told' as const }) });
       }
       this.update(o.id, { state: 'told', message, told_at: this.iso() });
@@ -274,6 +275,13 @@ export class HelpOutages {
   /** The one message (a rehearsal is never "fixed"). */
   messageOf(o: HelpOutageRecord): string {
     return o.message ?? outageMessage(o.from_at, o.to_at ?? o.last_case_at, undefined, { practice: Boolean(o.practice_json), developer: this.help.developerName() });
+  }
+
+  /** Decision 81: a told case of a told outage ends on the outage's own words, not decision 72's. */
+  endingOf(row: HelpCaseRecord): string | null {
+    if (row.stage !== 'told' || !row.outage_id) return null;
+    const o = this.get(row.outage_id);
+    return o?.state === 'told' ? o.message : null;
   }
 
   view(o: HelpOutageRecord): HelpOutage {

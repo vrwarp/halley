@@ -90,18 +90,19 @@ function Shell({ title, onBack, children, wide = false }: { title: string; onBac
  * dots underneath. On a phone the dots carry no labels (fix round 1: "Receiv… Unders…" helped no
  * one); on a wider screen each dot has its short name. Helpers see their own words ("Person told").
  */
-export function ParcelTracker({ stage, outcome = null, developer = 'the developer', helper = false, words = true }: { stage: HelpStage; outcome?: HelpOutcome | null; developer?: string; helper?: boolean; words?: boolean }) {
+export function ParcelTracker({ stage, outcome = null, ending = null, developer = 'the developer', helper = false, words = true }: { stage: HelpStage; outcome?: HelpOutcome | null; ending?: string | null; developer?: string; helper?: boolean; words?: boolean }) {
   const at = HELP_STAGES.indexOf(stage);
   return (
     <div data-testid="help-tracker-wrap">
       {!helper && words && (
         <p data-testid="help-tracker-words" className="mb-1.5 text-sm font-semibold" style={{ color: C.ink }}>
           {/* Decision 43: "answering again" is its own ending, never "It's fixed" */}
-          {outcome === 'answering_again' ? 'Halley is answering again. Please try once more.' : helpStageLine(stage, developer)}
+          {/* Decision 81: an outage ends on its own words */}
+          {outcome === 'answering_again' ? 'Halley is answering again. Please try once more.' : (ending ?? helpStageLine(stage, developer))}
         </p>
       )}
-      {/* The dots run to "fixed": an answering-again case never went that way, so it ends on its words */}
-      {outcome !== 'answering_again' && (
+      {/* The dots run to "fixed": an answering-again case or an outage never went that way, so it ends on its words */}
+      {outcome !== 'answering_again' && !ending && (
         <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
           {HELP_STAGES.map((s, i) => (
           <li key={s} aria-current={s === stage ? 'step' : undefined} aria-label={helper ? HELP_STAGE_LABELS_HELPER[s] : s === 'sent' ? `Sent to ${developer}` : HELP_STAGE_LABELS[s]} className="flex min-w-0 flex-1 flex-col gap-1">
@@ -159,7 +160,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           {showPerson && (c.brain === 'scripted' || c.brain === 'mixed') ? ' · write-up to finish after recovery' : ''}
         </p>
         <div className="mt-3">
-          <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} outcome={c.outcome} developer={developer} helper={showPerson} />
+          <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} outcome={c.outcome} ending={showPerson ? null : c.ending} developer={developer} helper={showPerson} />
         </div>
       </button>
     </li>
@@ -244,7 +245,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               {detail.person ? ` · ${detail.person.name}` : detail.onBehalfOf ? ` · for ${detail.onBehalfOf}` : ''}
             </p>
             <div className="mt-4">
-              <ParcelTracker stage={staff && !detail.ownProblem ? detail.stage : personStage(detail.moment, detail.stage)} outcome={detail.outcome} developer={developer} helper={staff && !detail.ownProblem} words={false} />
+              <ParcelTracker stage={staff && !detail.ownProblem ? detail.stage : personStage(detail.moment, detail.stage)} outcome={detail.outcome} ending={staff && !detail.ownProblem ? null : detail.ending} developer={developer} helper={staff && !detail.ownProblem} words={false} />
             </div>
             <div className="mt-3 flex flex-col gap-3">
               <PersonPanel detail={detail} onOpenSession={onOpenSession} onChanged={load} />

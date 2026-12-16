@@ -723,6 +723,7 @@ export class HelpService {
       askedPerson: row.asked_person_at ? { name: row.asked_person_name || 'the office', at: row.asked_person_at } : null,
       brain: row.brain === 'agent' || row.brain === 'scripted' || row.brain === 'mixed' ? row.brain : null,
       outcome: (HELP_OUTCOMES as readonly string[]).includes(row.outcome ?? '') ? (row.outcome as HelpCase['outcome']) : null,
+      ending: this.outages.endingOf(row),
       news: Boolean(row.news_at && (!row.seen_at || row.seen_at < row.news_at)),
       createdAt: row.created_at,
       updatedAt: row.updated_at,

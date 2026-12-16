@@ -159,9 +159,10 @@ phone's clock, corrected) to when Halley was back. A time written in the office 
 someone's estimate: it is kept with the report but never moves the outage's times (unless no phone
 saw anything fail). The developer gets one issue for it, with Halley's own notes
 gathered after it recovered. Everyone who reported it gets one message in Halley, for example
-*Halley was down from 9:10 to 9:40. It's fixed. Your report helped.* (or *for about a minute
-around 23:59*, *for a few minutes around 9:12* when it was short), and their case moves on to
-**You've been told**.
+*Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.* (or *for
+about a minute around 23:59*, *for a few minutes around 9:12* when it was short). Their case and
+My help then end on the same words in place of the progress steps. Nobody changed Halley, so it
+never says it was fixed.
 
 An email to Halley that says Halley is broken (or that contains a pasted report or its short line)
 becomes a help case too, with Halley's notes from that time. When the phone that made the code

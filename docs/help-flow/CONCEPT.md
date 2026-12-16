@@ -593,7 +593,7 @@ Plus: the help code is a **small separate bundle** (owner: no; one build, decisi
 "Halley is broken" becomes a help incident with the server's snapshot from that time; a
 **watchdog** (owner: no watchdog; decision 18) outside the control plane files "Control plane unreachable since 21:04" when it is
 down for long (owner question); queued reports after an outage fold into **one outage issue**, and
-everyone gets one message ("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");
+everyone gets one message ("Halley was down from 9:10 to 9:40. ~~It's fixed. Your report helped.~~" **(owner: decision 81: "Halley is working again. Thank you for telling us.", never "fixed")**);
 an admin-only **practice switch** ("break it on purpose": kill the preview, block the AI, fake an
 email outage) to rehearse Help in each broken state.
 

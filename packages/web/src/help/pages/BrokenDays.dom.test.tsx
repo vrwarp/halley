@@ -20,7 +20,7 @@ beforeEach(() => {
       return json({ practice });
     }
     if (url === '/api/help/office-card') return json({ helpPageUrl: 'https://halley.church.org/help' });
-    if (url === '/api/help/outages') return json({ outages: [{ id: 'o1', from: '2026-12-15T09:10:00Z', to: '2026-12-15T09:40:00Z', cases: 3, people: 2, issueId: null, message: "Halley was down from 9:10 to 9:40. It's fixed. Your report helped.", toldAt: '2026-12-15T09:52:00Z' }] });
+    if (url === '/api/help/outages') return json({ outages: [{ id: 'o1', from: '2026-12-15T09:10:00Z', to: '2026-12-15T09:40:00Z', cases: 3, people: 2, issueId: null, message: 'Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.', toldAt: '2026-12-15T09:52:00Z' }] });
     return json({}, 404);
   }) as typeof fetch;
 });
@@ -54,7 +54,7 @@ describe('broken days for admins and Joy', () => {
     // Decision 69: no paper call sheet
     expect(screen.queryByTestId('help-call-sheet-print')).toBeNull();
     expect(screen.getByTestId('help-digest-note').textContent).not.toContain('HLPD1');
-    expect((await screen.findByTestId('help-outage-message')).textContent).toBe("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");
+    expect((await screen.findByTestId('help-outage-message')).textContent).toBe('Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.');
     expect(screen.getByTestId('help-outage').textContent).toContain('3 reports from 2 people');
   });
 });

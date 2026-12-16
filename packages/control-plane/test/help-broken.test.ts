@@ -305,7 +305,8 @@ describe('outages, from the reports people left (no watchdog)', () => {
     // Settled: one message each (Ruth had two cases, she gets it once), and Joy's draft
     expect(t.cp.help.outages.settle(true)).toBe(1);
     const message = outageMessage(outages[0]!.from_at, new Date(restartAt).toISOString());
-    expect(message).toMatch(/^Halley was down from \d{1,2}:\d{2} to \d{1,2}:\d{2}\. It's fixed\. Your report helped\.$/);
+    // Changed by design (decision 81): the outage's own words, never "fixed"
+    expect(message).toMatch(/^Halley was down from \d{1,2}:\d{2} to \d{1,2}:\d{2}\. Halley is working again\. Thank you for telling us\.$/);
     const said = (code: string) => t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).filter((m) => m.body === message).length;
     expect(said(a) + said(c)).toBe(1);
     expect(said(b)).toBe(1);
@@ -315,6 +316,11 @@ describe('outages, from the reports people left (no watchdog)', () => {
     // Who it goes to, by name, for Joy (fix round 1), and their trackers moved on: they were told
     expect([...board[0].who].sort()).toEqual(['Ruth', 'Tom']);
     expect(t.cp.help.store.getCaseByCode(b)!.stage).toBe('told');
+    // Decision 81: their tracker and My help end on the outage's words, not decision 72's "changed Halley"
+    const tracker = (await (await t.call(t.tom, 'GET', `/cases/${b}/tracker`)).json()) as { line: string };
+    expect(tracker.line).toBe(message);
+    const mine = (await (await t.call(t.tom, 'GET', '/cases')).json()) as { cases: Array<{ code: string; ending: string | null }> };
+    expect(mine.cases.find((x) => x.code === b)!.ending).toBe(message);
   });
 
   it('a most-broken case filed straight away during an open outage joins it: one issue, with "From the phones" at the top (fix round 1)', async () => {
@@ -345,8 +351,8 @@ describe('outages, from the reports people left (no watchdog)', () => {
   });
 
   it('a short outage is "for about a minute", never "from 23:59 to 23:59" (fix round 1)', () => {
-    expect(outageMessage('2026-12-15T23:59:08Z', '2026-12-15T23:59:28Z', 'UTC')).toBe("Halley was down for about a minute around 23:59. It's fixed. Your report helped.");
-    expect(outageMessage('2026-12-15T09:10:00Z', '2026-12-15T09:14:00Z', 'UTC')).toBe("Halley was down for a few minutes around 9:10. It's fixed. Your report helped.");
+    expect(outageMessage('2026-12-15T23:59:08Z', '2026-12-15T23:59:28Z', 'UTC')).toBe('Halley was down for about a minute around 23:59. Halley is working again. Thank you for telling us.');
+    expect(outageMessage('2026-12-15T09:10:00Z', '2026-12-15T09:14:00Z', 'UTC')).toBe('Halley was down for a few minutes around 9:10. Halley is working again. Thank you for telling us.');
   });
 });
 

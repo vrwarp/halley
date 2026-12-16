@@ -1404,6 +1404,7 @@ export class HelpIssues {
     if (row.outcome === 'kept_back') line = `Kept in Halley for now. ${this.help.contactName() ?? 'The office'} can send it on.`;
     if (row.outcome === 'wont_fix') line = "This won't change soon. Thank you for telling us.";
     if (row.outcome === 'answering_again') line = 'Halley is answering again. Please try once more.';
+    line = this.help.outages.endingOf(row) ?? line;
     return {
       stage: row.stage,
       stageLabel: HELP_STAGE_LABELS[row.stage],
