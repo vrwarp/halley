@@ -28,6 +28,12 @@ export const CHECK_TIMEOUT_MS = 5_000;
 
 export interface CheckDeps {
   fetch: typeof fetch;
+  /**
+   * Halley's own address (the ping): sends the phone's request id and records the answer as a
+   * request in the flight recorder, so a failed check is "a failed request recorded on this phone"
+   * and matches the server's line by id (fix round 3). Defaults to `fetch`.
+   */
+  halleyFetch?: typeof fetch;
   onLine: () => boolean;
   probeUrl?: string;
   pingUrl?: string;
@@ -80,7 +86,9 @@ export async function runChecks(deps: CheckDeps, onStep: (steps: CheckStep[]) =>
 
   // 2 and 3. Halley's address, then Halley itself (one request answers both)
   t0 = now();
-  const ping = await timed(deps.fetch(`${deps.pingUrl ?? PING_URL}?t=${now()}`, { cache: 'no-store', credentials: 'same-origin' }), limit);
+  // A timeout signal too, so the recorded request ends as "timeout" when nothing answers
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(limit + 250) : undefined;
+  const ping = await timed((deps.halleyFetch ?? deps.fetch)(`${deps.pingUrl ?? PING_URL}?t=${now()}`, { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) }), limit);
   const ms = now() - t0;
   if ('timeout' in ping) {
     // Nothing answered at Halley's address in time: that is "no answer", never "reachable" (fix round 1)

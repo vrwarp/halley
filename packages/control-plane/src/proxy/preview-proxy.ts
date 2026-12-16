@@ -394,11 +394,12 @@ const MINIMAL_HELP_HTML =
  * time), \`5xx\`, \`not_halley\` (an answer without Halley's mark: a router's or NAS's page); \`preview\`
  * when it stands in for a draft's preview tab; and the practice state, when it is a rehearsal.
  */
-async function helpPage(reason, where, practice, sid) {
+async function helpPage(reason, where, practice, sid, nav) {
   const cached = await caches.match(OFFLINE_URL);
   const html = cached ? await cached.text() : MINIMAL_HELP_HTML;
   const meta =
     '<meta name="halley-reason" content="' + reason + '">' +
+    (nav && nav.id ? '<meta name="halley-nav" content="' + nav.id + '|' + (nav.status || 0) + '|' + Math.max(0, Math.round(nav.ms || 0)) + '">' : '') +
     '<meta name="halley-where" content="' + where + '">' +
     (practice ? '<meta name="halley-practice" content="' + String(practice).replace(/[^a-z0-9_]/g, '') + '">' : '') +
     (sid ? '<meta name="halley-session" content="' + encodeURIComponent(sid) + '">' : '');
@@ -414,8 +415,29 @@ async function helpPage(reason, where, practice, sid) {
  * at all: the help page instead. Redirects and Halley's own answers pass through untouched (the
  * preview's own pages, its starting and stopped pages, included).
  */
+// A page load of Halley's own screens carries a request id like the app's (b-<tag>-<n>), so the
+// server's line for a failed page load joins the help page's case (fix round 3)
+const NAV_TAG = 'sw' + Math.random().toString(36).slice(2, 8);
+let navSeq = 0;
+function stampedNavigation(req, where) {
+  if (where !== 'app' || req.method !== 'GET') return { req: req, id: null };
+  try {
+    const headers = new Headers(req.headers);
+    navSeq += 1;
+    const id = 'b-' + NAV_TAG + '-' + navSeq;
+    headers.set('X-Request-Id', id);
+    return { req: new Request(req.url, { method: 'GET', headers: headers, credentials: 'same-origin', redirect: 'manual', referrer: req.referrer, referrerPolicy: req.referrerPolicy }), id: id };
+  } catch (err) {
+    console.warn('[halley-sw] a page load goes without its request id', err);
+    return { req: req, id: null };
+  }
+}
+
 function navigate(event, where, sid) {
-  const req = event.request;
+  const stamped = stampedNavigation(event.request, where);
+  const req = stamped.req;
+  const t0 = Date.now();
+  const nav = (status) => (stamped.id ? { id: stamped.id, status: status, ms: Date.now() - t0 } : null);
   const timeoutMs = where === 'preview' ? PREVIEW_NAV_TIMEOUT_MS : NAV_TIMEOUT_MS;
   let timer = null;
   const timedOut = new Promise((resolve) => {
@@ -423,21 +445,21 @@ function navigate(event, where, sid) {
   });
   return Promise.race([fetch(req), timedOut])
     .then((res) => {
-      if (res === 'timeout') return helpPage('hang', where, null, sid);
+      if (res === 'timeout') return helpPage('hang', where, null, sid, nav(0));
       if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return res;
       const practice = res.headers.get('X-Halley-Practice');
       if (!isHalleyAnswer(res)) {
         const type = res.headers.get('Content-Type') || '';
-        if (res.status >= 500 || type.includes('text/html') || !type) return helpPage(res.status >= 500 ? '5xx' : 'not_halley', where, practice, sid);
+        if (res.status >= 500 || type.includes('text/html') || !type) return helpPage(res.status >= 500 ? '5xx' : 'not_halley', where, practice, sid, nav(res.status));
         return res;
       }
-      if (res.status >= 500 && where !== 'preview') return helpPage('5xx', where, practice, sid);
+      if (res.status >= 500 && where !== 'preview') return helpPage('5xx', where, practice, sid, nav(res.status));
       return res;
     })
     .catch((err) => {
       console.warn('[halley-sw] a page did not load; showing the help page', err);
       const offline = self.navigator && self.navigator.onLine === false;
-      return helpPage(offline ? 'offline' : 'unreachable', where, null, sid);
+      return helpPage(offline ? 'offline' : 'unreachable', where, null, sid, nav(-1));
     })
     .finally(() => clearTimeout(timer));
 }

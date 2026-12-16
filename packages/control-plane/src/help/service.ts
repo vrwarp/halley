@@ -481,13 +481,25 @@ export class HelpService {
     // A case that waited on a device (or came in by email) is about when it happened, not when it arrived
     const happened = parseJson<{ happenedAt?: string } | null>(row.queued_json, null)?.happenedAt;
     const at = happened && Number.isFinite(Date.parse(happened)) ? Date.parse(happened) : Date.parse(row.created_at);
+    // The first failed request, on Halley's clock where the phone knew the offset (else the filing time)
+    const firstFailed = events.find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && (e.outcome !== 'ok' && e.outcome !== 'aborted'));
+    const offset = [...events].reverse().find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.clockOffsetMs !== undefined)?.clockOffsetMs ?? 0;
+    const anchor = firstFailed && Math.abs(firstFailed.t + offset - at) < 6 * 60 * 60_000 ? Math.min(at, firstFailed.t + offset) : at;
     // This process's own lines are buffered for up to a quarter second: write them first, so the
     // failing request's line is found by its id, not missed and replaced by a time window (fix round 1)
     flushLogsSync();
     const writer = logFilesStatus();
     const found = await collectEvidence(
       resolveLogDir(this.ctx.config),
-      { requestIds: [...requestIds], msgIds: [...msgIds], runIds: [...runIds], window: { fromMs: at - EVIDENCE_WINDOW_MS, toMs: at + 60_000 } },
+      {
+        requestIds: [...requestIds],
+        msgIds: [...msgIds],
+        runIds: [...runIds],
+        // Anchored on when it went wrong (the first failed request), not on the filing (fix round 3)
+        window: { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: anchor + 60_000 },
+        // An outage carries the outage: the server's own stop, restart and rehearsed-fault lines (fix round 3)
+        ...(row.moment === 'most_broken' ? { lifecycle: { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: Math.max(at, anchor) + 10 * 60_000 } } : {}),
+      },
       { now: this.ctx.clock.now(), writerStatus: writer ? [writer] : [] },
     );
     if (this.closed) return null;

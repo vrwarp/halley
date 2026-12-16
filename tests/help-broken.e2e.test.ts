@@ -166,6 +166,16 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       const outageIssues = [...gh.issues.values()].filter((i) => i.body.includes('### Outage'));
       expect(outageIssues).toHaveLength(1);
       expect(outageIssues[0]!.body).toContain('**Server snapshot taken after recovery**');
+      // Fix round 3 (theme D): the outage issue holds the outage. The help page's failed checks are
+      // failed requests recorded on the phone, with the phone's ids, and the server's rehearsed-fault
+      // lines join them by id; when it went dark is known
+      const body0 = outageIssues[0]!.body;
+      expect(body0).not.toContain('No failed request recorded on this phone');
+      expect(body0).toMatch(/- GET `\/api\/help\/ping` → 502/);
+      expect(body0).toContain('- When it went dark:');
+      expect(body0).not.toContain("so when it stopped isn't known");
+      expect(body0).toContain('PRACTICE_SERVER_502');
+      expect(body0).not.toContain('not enough evidence');
       // A rehearsal is marked as one everywhere (fix round 1): the title, the label, the first line
       expect(outageIssues[0]!.title.startsWith('[practice]')).toBe(true);
       expect(outageIssues[0]!.labels).toContain('help:practice');
@@ -512,6 +522,12 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       const issue = fresh()[0]!;
       expect(issue.title.startsWith('[practice]')).toBe(true);
       expect(issue.labels).toContain('help:practice');
+      // Fix round 3 (theme D): the stop is in the issue: the server's own stop line, the cause, when it went dark
+      expect(issue.body).toContain('PRACTICE_REAL_STOP');
+      expect(issue.body).toContain('control-plane was stopped on purpose');
+      expect(issue.body).toContain('- When it went dark:');
+      expect(issue.body).not.toContain('not enough evidence');
+      expect(issue.body).not.toContain('No failed request recorded on this phone');
       await sync();
       await until(() => issue.state === 'closed', 'the practice issue to close itself');
       expect(issue.comments.some((c) => c.body.includes('This was a practice run'))).toBe(true);

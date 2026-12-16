@@ -13,6 +13,7 @@ import { cachedConfig, refreshConfig } from '../help/broken/config.js';
 import { callSheetHtml, officeCardHtml, printHtml } from '../help/broken/office.js';
 import { deviceKind, type ReportFacts } from '../help/broken/report.js';
 import { getRecorder } from '../help/instance.js';
+import { tracedFetch } from '../help/traced-fetch.js';
 import { installHelpRecorder } from '../help/instrument.js';
 import { addToTray, flushTray, flushTrayAfterJitter, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../help/tray.js';
 import { C, S, clear, h } from './dom.js';
@@ -28,10 +29,35 @@ export function pageReason(doc: Document = document): { reason: string; where: '
   return { reason: meta('halley-reason') || 'direct', where, practice: meta('halley-practice') || null, session: session && /^[A-Za-z0-9_.-]{1,120}$/.test(session) ? session : null };
 }
 
+/**
+ * The page load the Service Worker stood in for (`halley-nav`: its request id, status, ms): recorded on
+ * this phone as the failed request it was, so the outage case holds it and joins the server's line by
+ * id (fix round 3). Status 0 is no answer in time; -1 no answer at all.
+ */
+export function recordFailedPageLoad(doc: Document = document): void {
+  const raw = doc.querySelector<HTMLMetaElement>('meta[name="halley-nav"]')?.content ?? '';
+  const m = /^(b-[A-Za-z0-9]{1,20}-\d{1,9})\|(-?\d{1,3})\|(\d{1,9})$/.exec(raw);
+  if (!m) return;
+  const status = Number(m[2]);
+  try {
+    getRecorder().record({
+      kind: 'request',
+      requestId: m[1]!,
+      method: 'GET',
+      route: '/',
+      outcome: status === 0 ? 'timeout' : status < 0 ? 'network_error' : status >= 400 ? 'http_error' : 'ok',
+      ...(status > 0 ? { status } : {}),
+      ms: Number(m[3]),
+    });
+  } catch (err) {
+    console.warn('[halley] help page: the failed page load could not be noted', err);
+  }
+}
+
 /** Halley answers: is this draft's preview answering too? */
 async function previewAnswers(session: string): Promise<boolean> {
   try {
-    const res = await fetch(`/p/${encodeURIComponent(session)}/__editor/health`, { headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
+    const res = await halleyFetch('help.check')(`/p/${encodeURIComponent(session)}/__editor/health`, { headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
     if (!res.ok) return false;
     const body = (await res.json()) as { astroReady?: boolean; astroState?: string };
     return body.astroReady !== false && body.astroState !== 'crashed';
@@ -39,6 +65,15 @@ async function previewAnswers(session: string): Promise<boolean> {
     console.warn('[halley] help: the preview did not answer', err);
     return false;
   }
+}
+
+/**
+ * Halley's own address from this page: with the phone's request id, recorded in the flight recorder
+ * (expected failures: it freezes no case of its own), so the outage case holds its failed checks and
+ * the server's lines join them by id (fix round 3).
+ */
+function halleyFetch(intent: string): typeof fetch {
+  return (input, init) => tracedFetch(input, init ?? {}, { intent, expectFailures: true });
 }
 
 /** What the person was doing, as quick picks (one tap; "Something else" is fine). */
@@ -82,7 +117,7 @@ export interface PageState {
 /** Whether a rehearsal is on, from the address the practice switch never breaks; null when not known. */
 async function practiceNow(): Promise<HelpPractice | null> {
   try {
-    const res = await fetch('/api/help/practice/now', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(4000) });
+    const res = await halleyFetch('help.check')('/api/help/practice/now', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(4000) });
     if (!res.ok) return null;
     const body = (await res.json()) as { practice?: HelpPractice | null };
     return body.practice ?? null;
@@ -109,6 +144,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     return;
   }
   const why = pageReason();
+  recordFailedPageLoad();
   // A rehearsal switched on after this phone last heard from Halley (the hang rehearsal): ask the one
   // address the practice switch never breaks, so the page says it is practice (fix round 1)
   if (!cfg.practice) {
@@ -267,7 +303,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     state.steps = [];
     state.verdict = null;
     await render();
-    const r = await runChecks({ fetch: (...a) => fetch(...a), onLine: () => navigator.onLine }, (steps) => {
+    const r = await runChecks({ fetch: (...a) => fetch(...a), halleyFetch: halleyFetch('help.check'), onLine: () => navigator.onLine }, (steps) => {
       state.steps = steps;
       void render();
     });

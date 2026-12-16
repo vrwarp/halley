@@ -52,7 +52,7 @@ import {
   type HelpRepairRecord,
   type HelpStackFrame,
 } from '@halley/shared';
-import { toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
+import { LIFECYCLE_CODES, toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
 import { caseFingerprint, isMinifiedFile, stableFile, type Fingerprint } from './fingerprint.js';
 import { ExportGate, GateRefusal, exportableFrame, findLeak } from './gate.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
@@ -153,8 +153,23 @@ export function fromThePhones(f: CaseFile, gate: ExportGate): string[] {
     ...(failedOnes.length
       ? failedOnes.map((r) => `- ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? (r.outcome === 'network_error' ? 'no answer' : r.outcome)}${r.ms !== undefined ? ` after ${readableMs(r.ms)}` : ''} · Halley's mark: ${r.echoedId ? 'yes' : 'no (something in front of Halley answered)'}`)
       : ['- No failed request recorded on this phone']),
+    ...darkWindowLine(f, gate),
     `- The help page's check: ${q?.verdict ? `\`${gate.maybe('label', q.verdict) ?? 'held back'}\`` : 'not run'}`,
     `- Clock offset (server minus phone): ${offset !== undefined ? `${offset} ms` : 'not known'}`,
+  ];
+}
+
+/** "When it went dark: between 03:41:45Z (last good answer) and 03:41:49Z (first failed request), 4 s" (fix round 3). */
+export function darkWindowLine(f: CaseFile, gate: ExportGate): string[] {
+  const dark = wentDarkAt(f);
+  if (dark === null) return [];
+  const offset = [...requests(f)].reverse().find((r) => r.clockOffsetMs !== undefined)?.clockOffsetMs ?? 0;
+  const darkIso = new Date(dark + offset).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const lastOk = [...requests(f)].reverse().find((r) => r.outcome === 'ok' && r.t <= dark);
+  const lastIso = lastOk ? new Date(lastOk.serverTime ?? lastOk.t + (lastOk.clockOffsetMs ?? offset)).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
+  const gap = lastOk ? Math.max(0, Math.round((dark - lastOk.t) / 1000)) : null;
+  return [
+    `- When it went dark: ${lastIso ? `between \`${gate.v('iso', lastIso)}\` (last good answer) and ` : 'at '}\`${gate.v('iso', darkIso)}\` (first failed request)${gap !== null ? `, a gap of ${gap} s` : ''}`,
   ];
 }
 
@@ -347,7 +362,7 @@ export function completeness(f: CaseFile): HelpCompleteness {
       case 'device':
         return device(f) ? ok() : no("This device didn't send its facts", null);
       case 'went_dark':
-        return wentDarkAt(f) || f.answers.some((a) => a.card === 'dark_when') ? ok() : no('When it stopped working', 'dark_when');
+        return wentDarkAt(f) || f.answers.some((a) => a.card === 'dark_when') ? ok() : no("This phone recorded no failed request, so when it stopped isn't known", 'dark_when');
       case 'last_good':
         return requests(f).some((r) => r.outcome === 'ok') || f.lastGoodAt ? ok() : no('Nothing worked in the last few minutes on this device', null);
       case 'how_often':
@@ -370,8 +385,17 @@ function no(why: string, fill: string | null) {
   return { ok: false, why, fill };
 }
 
+/**
+ * When it went dark on this phone: the first sign Halley was gone (offline, a dropped live connection,
+ * a request that got no answer, timed out, or a 5xx such as a failed check of the help page; fix round 3).
+ */
 export function wentDarkAt(f: CaseFile): number | null {
-  const off = f.events.find((e) => (e.kind === 'network' && !e.online) || (e.kind === 'live_connection' && e.state === 'drop') || (e.kind === 'request' && (e.outcome === 'network_error' || e.outcome === 'hanging')));
+  const off = f.events.find(
+    (e) =>
+      (e.kind === 'network' && !e.online) ||
+      (e.kind === 'live_connection' && e.state === 'drop') ||
+      (e.kind === 'request' && (e.outcome === 'network_error' || e.outcome === 'hanging' || e.outcome === 'timeout' || (e.outcome === 'http_error' && (e.status ?? 0) >= 500))),
+  );
   return off?.t ?? null;
 }
 
@@ -413,6 +437,23 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       codeArea: 'workspace-runner/src/supervisor.ts',
       refs: ['evidence.crashNotes[0]'],
       wouldProve: 'A crash note with oom=true (exit 137) naming one of the case request ids.',
+    };
+  }
+  // An outage carries its own story (fix round 3): Halley stopped and came back (on purpose, or not)
+  const allLines = f.server?.lines ?? [];
+  const stopLine = allLines.find((l) => l.code === 'PRACTICE_REAL_STOP') ?? allLines.find((l) => l.code === 'HELP_REAL_STOP_WAITING') ?? null;
+  const cpRestarts = f.server?.restarts['control-plane']?.restartsInWindow ?? 0;
+  if (f.row.moment === 'most_broken' && (stopLine || cpRestarts > 0)) {
+    const idx = stopLine ? allLines.indexOf(stopLine) : allLines.findIndex((l) => l.code === 'CP_START');
+    return {
+      text: stopLine
+        ? `control-plane was stopped on purpose (${stopLine.code}, a practice real stop) and started again${cpRestarts > 0 ? ` (${cpRestarts === 1 ? 'one restart' : `${cpRestarts} restarts`} in the window)` : ''}`
+        : `control-plane restarted ${cpRestarts === 1 ? 'once' : `${cpRestarts} times`} in the window: Halley was not running for a while`,
+      confidence: raise(stopLine ? 'near_certain' : 'likely'),
+      component: 'control-plane',
+      codeArea: stopLine ? 'control-plane/src/help/real-stop.ts' : null,
+      refs: idx >= 0 ? [`evidence.serverLines[${idx}]`] : ['evidence.restarts'],
+      wouldProve: stopLine ? 'The stop line and the restart counter in the same window as the phones\' failed checks.' : 'A crash note or the last lines before the restart, in the same window as the phones\' failed checks.',
     };
   }
   const errLines = serverErrorLines(f);
@@ -946,7 +987,10 @@ export function evidenceTable(f: CaseFile, gate: ExportGate, bundleLines: Array<
   const notRoutine = rows.filter((r) => !routine(r.l));
   const routineCount = rows.length - notRoutine.length;
   // The lines nearest the failure, most before it
-  const near = [...notRoutine].sort((a, b) => Math.abs(a.i - anchor) - Math.abs(b.i - anchor)).slice(0, max).sort((a, b) => a.i - b.i);
+  const nearest = [...notRoutine].sort((a, b) => Math.abs(a.i - anchor) - Math.abs(b.i - anchor)).slice(0, max);
+  // An outage's own story (a stop, a restart, a rehearsed fault) is always listed (fix round 3)
+  const story = notRoutine.filter((r) => r.l.code && LIFECYCLE_CODES.test(r.l.code) && !nearest.includes(r)).slice(0, 8);
+  const near = [...nearest, ...story].sort((a, b) => a.i - b.i);
   const cols = ['ts', 'component', 'level', 'code', 'request', 'route', 'status', 'time', 'ref'] as const;
   const cell = (r: { l: ExportableLogLine & { heldBack?: boolean }; i: number }): Record<(typeof cols)[number], string> => ({
     ts: r.l.ts.slice(11, 23),

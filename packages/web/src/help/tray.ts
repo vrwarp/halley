@@ -285,6 +285,15 @@ export function clockOffsetMs(): number {
 export type TraySendResult = 'sent' | 'refused' | 'wait' | 'signin';
 export type TraySender = (item: TrayItem) => Promise<TraySendResult>;
 
+function trayRequestId(): string {
+  try {
+    return getRecorder().nextRequestId();
+  } catch (err) {
+    console.warn('[halley] help: no recorder for a request id; the tray sends without one of its own', err);
+    return `b-tray-${Date.now().toString(36)}`;
+  }
+}
+
 /** Sends one step with a plain fetch (the help bundle uses this too; it needs nothing else). */
 export const fetchSender: TraySender = async (item) => {
   const body: Record<string, unknown> = { ...item.body };
@@ -292,7 +301,8 @@ export const fetchSender: TraySender = async (item) => {
   const url = item.kind === 'file' ? '/api/help/cases' : `/api/help/cases/${encodeURIComponent(item.code)}/enrich`;
   let res: Response;
   try {
-    res = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    // The phone's own request id, so the server's line for this report joins it (fix round 3)
+    res = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Request-Id': trayRequestId() }, body: JSON.stringify(body) });
   } catch (err) {
     console.warn('[halley] help: Halley is still away; the tray waits', err);
     return 'wait';

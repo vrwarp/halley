@@ -67,6 +67,22 @@ describe('collectEvidence', () => {
     expect(ev.partial).toEqual([]);
   });
 
+  it("an outage's own story (a stop, a restart) is added even when the ids matched (fix round 3)", async () => {
+    seed();
+    const w = new RollingLogFile({ dir, component: 'control-plane', flushMs: 0, now: () => T0 + 200_000 });
+    w.append(JSON.stringify({ ts: iso(150_000), level: 'error', code: 'PRACTICE_REAL_STOP', msg: 'stopping', requestId: 'b-adm-1' }));
+    w.append(JSON.stringify({ ts: iso(170_000), level: 'info', code: 'CP_START', msg: 'started' }));
+    w.append(JSON.stringify({ ts: iso(171_000), level: 'info', code: 'SOMETHING_ELSE', msg: 'not a lifecycle line' }));
+    w.close();
+    const ev = await collectEvidence(dir, { requestIds: ['b-k7-12'], lifecycle: { fromMs: T0, toMs: T0 + 300_000 } });
+    expect(ev.matchedBy).toBe('ids');
+    const story = ev.lines.filter((l) => l.lifecycle).map((l) => l.code);
+    expect(story).toEqual(['PRACTICE_REAL_STOP', 'CP_START']);
+    // Without the outage window, only the ids
+    const plain = await collectEvidence(dir, { requestIds: ['b-k7-12'] });
+    expect(plain.lines.some((l) => l.code === 'CP_START')).toBe(false);
+  });
+
   it('falls back to the time window only when the ids match nothing', async () => {
     seed();
     const ev = await collectEvidence(dir, { requestIds: ['b-none-1'], window: { fromMs: T0 + 20_000, toMs: T0 + 40_000 } });

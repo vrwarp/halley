@@ -94,6 +94,42 @@ describe('the layer-2 help page', () => {
     expect(byId('help-lite-tray')).toBeNull();
   });
 
+  it("fix round 3 (theme D): the page's checks carry the phone's request ids and are recorded as the failed requests they were; so is the page load it stands in for", async () => {
+    const seen: Array<{ url: string; id: string | null }> = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: String(input), id: new Headers(init?.headers).get('X-Request-Id') });
+      return inner(input, init);
+    }) as typeof fetch;
+    const meta = document.createElement('meta');
+    meta.name = 'halley-nav';
+    meta.content = 'b-swab12cd-3|502|40';
+    document.head.append(meta);
+    try {
+      const root = document.createElement('div');
+      document.body.append(root);
+      await startHelpPage(root);
+      await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering. That isn't your fault.", 'the verdict');
+      const ping = seen.find((s) => s.url.startsWith('/api/help/ping'))!;
+      expect(ping.id).toMatch(/^b-[A-Za-z0-9]+-\d+$/);
+      // Never on the probe outside Halley
+      expect(seen.find((s) => s.url.startsWith('https://'))!.id).toBeNull();
+      const { getRecorder } = await import('../help/instance.js');
+      const reqs = getRecorder().snapshot().events.filter((e) => e.kind === 'request') as Array<{ requestId: string; route: string; outcome: string; status?: number }>;
+      expect(reqs).toContainEqual(expect.objectContaining({ requestId: ping.id, route: '/api/help/ping', outcome: 'http_error', status: 502 }));
+      expect(reqs).toContainEqual(expect.objectContaining({ requestId: 'b-swab12cd-3', route: '/', outcome: 'http_error', status: 502 }));
+      // Left with Halley: the report carries them
+      byId('help-lite-leave')!.click();
+      await until(() => Boolean(byId('help-lite-left')), 'saved');
+      const kept = (await trayItems(tray))[0]!;
+      const sent = JSON.stringify(kept.body);
+      expect(sent).toContain(ping.id!);
+      expect(sent).toContain('b-swab12cd-3');
+    } finally {
+      meta.remove();
+    }
+  });
+
   it('the phone offline: says so (not Halley), and still offers every way to tell someone', async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     try {

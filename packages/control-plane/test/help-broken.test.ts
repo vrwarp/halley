@@ -17,7 +17,7 @@ import { helpEmailSignal } from '../src/help/email-intake.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { forgetPracticeHistory, practiceAt, practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
 import { lastRealStop, realStopAvailability, rememberRealStop, setRealStopHandler, startRealStop, waitOutRealStop, type RealStopNote } from '../src/help/real-stop.js';
-import { recentLogLines, startLogFiles, stopLogFiles } from '../src/log.js';
+import { logger, recentLogLines, startLogFiles, stopLogFiles } from '../src/log.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { createControlPlane } from '../src/index.js';
 import { createPreviewProxy } from '../src/proxy/preview-proxy.js';
@@ -581,6 +581,48 @@ describe('practice faults write server log lines (decision 30)', () => {
     expect((await t.cp.help.usage()).logs.find((l) => l.component === 'control-plane')?.files).toBeGreaterThan(0);
     expect(ev.matchedBy).toBe('ids');
     expect(ev.lines.some((l) => l.raw.code === 'PRACTICE_SERVER_502' && l.raw.requestId === 'b-prac09-1')).toBe(true);
+  });
+});
+
+describe('the outage case carries the outage (fix round 3, theme D)', () => {
+  it("the help page's failed checks are the phone's failed requests; the stop line joins the evidence; when it went dark is known", async () => {
+    const t = await setup();
+    startLogFiles(path.join(t.tmp, 'logs'));
+    onTestFinished(() => stopLogFiles());
+    const t0 = Date.now();
+    // The server's own story: stopped on purpose, then started again
+    logger.error('help: a practice fault (a rehearsal: nothing is really broken)', { code: 'PRACTICE_REAL_STOP', practice: 'real_stop', requestId: 'b-admin1-4' });
+    logger.info('control plane started', { code: 'CP_START' });
+    const code = newCode();
+    const ev = (t: number, seq: number, rest: Record<string, unknown>) => ({ v: HELP_EVENT_SCHEMA_VERSION, t, seq, ...rest });
+    const body = {
+      ...t.queued(code, { at: t0 + 2_000 }),
+      evidence: {
+        frozenCase: {
+          v: HELP_EVENT_SCHEMA_VERSION,
+          code,
+          createdAt: t0 + 1_000,
+          expiresAt: t0 + 86_400_000,
+          deviceId: '7K',
+          trigger: { kind: 'network_error', route: '/api/help/ping', method: 'GET', requestId: 'b-ph0ne1-8' },
+          events: [
+          ev(t0 - 4_000, 1, { kind: 'request', requestId: 'b-ph0ne1-7', method: 'GET', route: '/api/me/email-aliases', outcome: 'ok', status: 200, ms: 9 }),
+          // The help page's own checks, with the phone's ids (the ping no longer goes unrecorded)
+          ev(t0 + 1_000, 2, { kind: 'request', requestId: 'b-ph0ne1-8', method: 'GET', route: '/api/help/ping', outcome: 'network_error', ms: 3 }),
+          ev(t0 + 1_500, 3, { kind: 'request', requestId: 'b-ph0ne1-9', method: 'GET', route: '/', outcome: 'http_error', status: 502, ms: 12 }),
+          ],
+        },
+      },
+    };
+    expect((await t.call(t.ruth, 'POST', '/cases', body)).status).toBe(201);
+    await t.cp.help.flushEvidence();
+    const found = (await t.cp.help.files.readServerEvidence(code)) as { lines: Array<{ code?: string; lifecycle?: boolean }> };
+    expect(found.lines.some((l) => l.code === 'PRACTICE_REAL_STOP')).toBe(true);
+    const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { forCodingAgent: string; brief: { triage: string } };
+    expect(dev.forCodingAgent).toContain('control-plane was stopped on purpose (PRACTICE_REAL_STOP');
+    expect(dev.forCodingAgent).not.toContain('not enough evidence');
+    expect(dev.forCodingAgent).not.toContain("so when it stopped isn't known");
+    expect(dev.forCodingAgent).not.toContain('When it stopped working');
   });
 });
 

@@ -181,13 +181,14 @@ export class HelpOutages {
         restarts[component] = 0;
       }
     }
-    const found = await collectEvidence(dir, { window: { fromMs: from - 5 * 60_000, toMs: to + 60_000 } }, { now: this.ctx.clock.now() }).catch((err) => {
+    // Only the outage's own window (fix round 3: not every earlier rehearsal's codes)
+    const found = await collectEvidence(dir, { window: { fromMs: from - 60_000, toMs: to + 60_000 } }, { now: this.ctx.clock.now() }).catch((err) => {
       ignore(err, 'help: the outage snapshot could not read the logs');
       return null;
     });
     const outbox = (this.ctx.db
       .prepared('SELECT kind, state, attempts, last_error FROM help_outbox WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC LIMIT 20')
-      .all(this.iso(from - 60 * 60_000), this.iso(this.ctx.clock.now())) as Array<{ kind: string; state: string; attempts: number; last_error: string | null }>).map((r) => ({
+      .all(this.iso(from - 60_000), this.iso(this.ctx.clock.now())) as Array<{ kind: string; state: string; attempts: number; last_error: string | null }>).map((r) => ({
       kind: r.kind,
       state: r.state,
       attempts: r.attempts,

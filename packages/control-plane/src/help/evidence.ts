@@ -43,7 +43,15 @@ export interface EvidenceQuery {
   window?: { fromMs: number; toMs: number };
   /** Cap on returned lines (newest kept). Default 2000. */
   maxLines?: number;
+  /**
+   * An outage (fix round 3): the server's own lifecycle lines in this window (a stop, a restart, a
+   * rehearsed fault) are added even when the ids matched, so the outage case carries the outage.
+   */
+  lifecycle?: { fromMs: number; toMs: number };
 }
+
+/** Lines that say Halley stopped, waited, came back or was failing on purpose (an outage's own story). */
+export const LIFECYCLE_CODES = /^(CP_START|PRACTICE_[A-Z0-9_]+|HELP_REAL_STOP_[A-Z_]+|HELP_PRACTICE_(ON|OFF))$/;
 
 export interface EvidenceLine {
   ts: string;
@@ -53,6 +61,8 @@ export interface EvidenceLine {
   requestId?: string;
   runId?: string;
   sessionId?: string;
+  /** Added as the outage's own story (a stop, a restart, a rehearsed fault), not by id (fix round 3). */
+  lifecycle?: boolean;
   /** The whole parsed line (inside the church only). */
   raw: Record<string, unknown>;
 }
@@ -204,6 +214,28 @@ export async function collectEvidence(
       );
     }
     if (lines.length > 0) matchedBy = 'time_window';
+  }
+
+  if (query.lifecycle) {
+    const { fromMs, toMs } = query.lifecycle;
+    const have = new Set(lines.map((l) => `${l.component}\u0000${l.ts}\u0000${l.code ?? ''}\u0000${l.requestId ?? ''}`));
+    for (const f of files) {
+      if (f.mtimeMs < fromMs || f.startedMs > toMs) continue;
+      filesRead++;
+      await scanFile(
+        f.path,
+        (raw) => raw.includes('"code"'),
+        (rec) => {
+          const ev = toEvidenceLine(f.component, rec);
+          if (!ev || !ev.code || !LIFECYCLE_CODES.test(ev.code)) return;
+          const t = Date.parse(ev.ts);
+          const key = `${ev.component}\u0000${ev.ts}\u0000${ev.code}\u0000${ev.requestId ?? ''}`;
+          if (t < fromMs || t > toMs || have.has(key)) return;
+          have.add(key);
+          lines.push({ ...ev, lifecycle: true });
+        },
+      );
+    }
   }
 
   lines.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
