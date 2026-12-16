@@ -2,7 +2,7 @@
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
 summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the office card, practice.
-reviewed: 670b87d
+reviewed: cee6331
 sources:
   - packages/web/help.html
   - packages/web/index.html
