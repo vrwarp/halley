@@ -1506,3 +1506,24 @@ The code is about 1100 lines smaller. Tests grew a little because each removed f
 rewritten to check it is gone rather than deleted. Decision 58 (the biggest cut, about 1000 lines of
 `help-lite/` and the `/help` form) is not in these numbers.
 
+
+### Checks at the end of fix round 3
+
+- `pnpm build` and `pnpm typecheck`: pass. `node scripts/check-no-silent-catch.mjs` and
+  `node scripts/check-log-codes.mjs`: pass. `pnpm help:stale` lists nothing; `pnpm help:labels`,
+  `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test` after the cuts: all pass (shared 60, astro-dev-edit 347 with 5 skipped, web 433,
+  control-plane 450, workspace-runner 209). Two tests were added after that run (the flagged Help
+  call in the trace, the person's masked page) and pass with their files.
+- Full e2e (`pnpm test:e2e`, 96 tests): 92 passed on the first run after the cuts. The four that
+  failed were fixed in `42e0d6e` (two followed the cuts, two were real) and their files pass again
+  (23 tests), as do help-replay, round 3 and the Help e2e rerun after the fixes (9 tests).
+
+### Found while cutting
+
+- The stitched trace folded every Help call the phone saw answered, so the agent's rehearsed 529
+  (the agent falls back to scripted cards, the phone gets 200) lost its device row; a Help call the
+  server logged a warning or error for now stays listed.
+- A person's replay drew Halley's internal names on the masked page's buttons ("answer what now");
+  the person's view draws the boxes without them.
+- The GitHub e2e still expected "an admin in Halley chose" after the should-fix capitalised it.
