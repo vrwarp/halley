@@ -88,6 +88,17 @@ describe('buildHelpReplay', () => {
     expect(r.notes).toContain(PREVIEW_NOT_RECORDED_NOTE);
   });
 
+  it('a failure shows its own screen, taken just after it, not the keyframe before (fix round 1)', () => {
+    const frameAfter = ev({ t: T + 1500, kind: 'dom', cause: 'failure', vw: 1280, vh: 800, scrollY: 0, nodes: [{ p: -1, tag: 'body', x: 0, y: 0, w: 1280, h: 800 }] });
+    const r = buildHelpReplay({ code: 'HLP-7K2Q-M4XA', events: [...caseEvents(), frameAfter] });
+    const post = r.steps.find((s) => s.requestId === 'b-abc123-4')!;
+    expect(post.state).toBe(1);
+    expect(post.frame).toBe(1);
+    // Without a frame just after, the one before is kept
+    const plain = buildHelpReplay({ code: 'HLP-7K2Q-M4XA', events: caseEvents() }).steps.find((s) => s.requestId === 'b-abc123-4')!;
+    expect(plain.frame).toBe(0);
+  });
+
   it('falls back to the waiting tray’s offset, then to none', () => {
     const noReq = caseEvents().filter((e) => e.kind !== 'request');
     expect(clockOffset(noReq, -1200)).toEqual({ offsetMs: -1200, source: 'queued', samples: 0 });

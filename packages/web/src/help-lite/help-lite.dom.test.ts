@@ -129,6 +129,15 @@ describe('the layer-2 help page', () => {
     expect(decodeURIComponent(byId('help-lite-github')!.getAttribute('href')!)).toMatch(/github\.com\/vrwarp\/halley\/issues\/new\?title=.*HLPD1 HLP-/s);
     expect(byId('help-lite-office')!.textContent).toContain('office log');
   });
+
+  it('an editor who is not one of the contacts does not get the office links (fix round 1)', async () => {
+    localStorage.setItem('halley.help.identity', JSON.stringify({ email: 'ruth@church.org', name: 'Ruth', role: 'editor' }));
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => Boolean(byId('help-lite-try-again')), 'the page');
+    expect(byId('help-lite-office')).toBeNull();
+  });
 });
 
 describe("Joy's office log", () => {

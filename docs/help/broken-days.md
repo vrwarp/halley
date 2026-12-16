@@ -81,7 +81,7 @@ Then, biggest first:
 Your code is at the bottom. Read it out to whoever helps you.
 
 Admins also see **Open a GitHub issue with the digest (admins)**, a new issue already filled in
-with the short line only. Editors and admins see **For the office:** with links to the
+with the short line only. Admins and the people set up as contacts see **For the office:** with links to the
 **office log** and the **call sheet**.
 
 ## When Halley doesn't open on your phone
@@ -173,7 +173,8 @@ In **Admin**, **Halley Help**: each person in the contacts list has a name, how 
 set up by default.
 
 **The office card** is a card for the office wall: who to call, what to try, and a QR code to the
-*/help* page. **Print the office card** prints it in one tap. When the contacts change it says
+*/help* page. The */help* page works when the Halley app won't load on a phone; it is served by
+Halley's server, so if it doesn't load either, the card says to call or text a person. **Print the office card** prints it in one tap. When the contacts change it says
 **The contacts changed since the card was printed. Print it again.**
 
 **Practice: break it on purpose** lets an admin rehearse Help on a broken day. Pick what breaks and

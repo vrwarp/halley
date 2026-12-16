@@ -60,7 +60,8 @@ export function officeCardHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl
     <h1>Halley isn't working?</h1>
     <ol>
       <li>You didn't break anything. Wait a minute and try again.</li>
-      <li>Open <strong>${esc(url)}</strong> on your phone (or scan the code) and tell us what happened.</li>
+      <li>Open <strong>${esc(url)}</strong> on your phone (or scan the code) and tell us what happened. It works when the Halley app won't load on your phone.</li>
+      <li>If that page doesn't load either, Halley's server is down: call or text a person.</li>
       <li>Need a person? Call or text:
         <ul>${contactLines(cfg.contacts)}</ul>
       </li>

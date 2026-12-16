@@ -374,8 +374,10 @@ export function buildHelpReplay(input: BuildReplayInput): HelpReplay {
       label: ev.kind === 'tap' ? (ev.label ?? null) : null,
       help: isHelpOwnEvent(ev),
       person: personStepLine(ev, isFailed(ev)),
-      state: lastIndexAtOrBefore(states, at + 50),
-      frame: lastIndexAtOrBefore(frames, at + 50),
+      // A failure's own frame is taken just after it (the screen showing it): use that one, not the
+      // keyframe before (fix round 1: "It failed (502)" showed an earlier screen)
+      state: isFailed(ev) ? (firstIndexWithin(states, at, at + FAILURE_FRAME_MS) ?? lastIndexAtOrBefore(states, at + 50)) : lastIndexAtOrBefore(states, at + 50),
+      frame: isFailed(ev) ? (firstIndexWithin(frames, at, at + FAILURE_FRAME_MS) ?? lastIndexAtOrBefore(frames, at + 50)) : lastIndexAtOrBefore(frames, at + 50),
       server: [],
     });
   }
@@ -465,6 +467,19 @@ export function maskReplay(r: HelpReplay): HelpReplay {
 function stripInside<E extends HelpEvent>(ev: E): E {
   const { inside: _inside, ...rest } = ev as E & { inside?: unknown };
   return rest as E;
+}
+
+/** How long after a failure its own frame may come (the recorder takes it a moment later). */
+const FAILURE_FRAME_MS = 3000;
+
+/** The first item strictly after `from` and at or before `to`, or null. */
+function firstIndexWithin(list: Array<{ at: number }>, from: number, to: number): number | null {
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i]!.at;
+    if (t > from && t <= to) return i;
+    if (t > to) break;
+  }
+  return null;
 }
 
 function lastIndexAtOrBefore(list: Array<{ at: number }>, at: number): number | null {

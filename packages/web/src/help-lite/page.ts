@@ -203,7 +203,10 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
       sheet.append(codeLine(state.code));
       const me = lastIdentityInfo();
-      if (me?.role === 'admin' || me?.role === 'editor') {
+      // The office's own tools: for admins and the people set up as contacts, not every editor
+      // (fix round 1: "For the office" on Ruth's iPad was noise to her)
+      const isContact = Boolean(me && cfg.contacts.some((c) => c.email && c.email.toLowerCase() === me.email.toLowerCase()));
+      if (me?.role === 'admin' || isContact) {
         sheet.append(
           h(
             'p',
