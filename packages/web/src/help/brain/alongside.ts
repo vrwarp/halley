@@ -27,7 +27,8 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
  * "I've told Sam", or, while decision 28's undo still counts down, "I'll tell Sam in 8 s": nothing says
  * it went until it has (fix round 3).
  */
-export function toldWords(ctx: Pick<HelpCtx, 'developer' | 'sendingIn'>): string {
+export function toldWords(ctx: Pick<HelpCtx, 'developer' | 'sendingIn' | 'askingFirst'>): string {
+  if (ctx.askingFirst) return `I'll tell ${ctx.developer} once you've answered`;
   return ctx.sendingIn ? `I'll tell ${ctx.developer} in ${ctx.sendingIn} s` : `I've told ${ctx.developer}`;
 }
 

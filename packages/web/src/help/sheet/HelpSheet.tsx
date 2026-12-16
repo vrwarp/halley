@@ -11,6 +11,7 @@
 import {
   HELP_DEVICE_REPAIRS,
   HELP_GOALS,
+  HELP_GOAL_IDS,
   HELP_SITUATIONS,
   goalCardLine,
   goalProgress,
@@ -63,7 +64,7 @@ import { deviceEvidence } from '../case-payload.js';
 import { captureReplayFrame, setReplayState } from '../replay/capture.js';
 import { sendReplay } from '../replay/send.js';
 import { OwnReplay } from '../replay/OwnReplay.js';
-import { answersOf, ASK_PERSON_ID, currentCard, footerOf, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
+import { answersOf, ASK_PERSON_ID, currentCard, filesOnOpen, footerOf, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
 import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
@@ -251,6 +252,10 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   /** Decision 28: the short undo after "That didn't work" (nothing leaves until it is over). */
   const [undo, setUndo] = useState<{ until: number; left: number } | null>(null);
   const [withdrawn, setWithdrawn] = useState(false);
+  /** Decision 49: the one extra question, asked before anything is sent (only when the goal isn't known). */
+  const [goalFirst, setGoalFirst] = useState(false);
+  const goalFirstRef = useRef<(() => void) | null>(null);
+  const pendingFile = useRef<CreateHelpCaseRequest | null>(null);
   const withdrawnRef = useRef(false);
   const holdRef = useRef<(() => void) | null>(null);
   const engineRef = useRef<EngineState | null>(null);
@@ -308,7 +313,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       ...(c.route ? { route: c.route } : {}),
       evidence: deviceEvidence(getRecorder(), frozenRef.current),
       answers: st.answers,
-      ...(st.goal ? { goal: st.goal } : {}),
+      ...(st.goal ? { goal: st.goal } : goalRef.current ? { goal: { words: HELP_GOALS[goalRef.current.goalId].title, confirmed: goalRef.current.confidence === 'confirmed' } } : {}),
       ...(l ? { lights: { at: l.at, sentence: l.sentence, lights: l.lights, failed: l.failed } } : {}),
       // A rehearsal: the practice switch was on (fix round 1: marked as practice everywhere)
       ...(status?.practice ? { practice: { state: status.practice.state, since: status.practice.since, until: status.practice.until } } : {}),
@@ -318,6 +323,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
 
   const deliver = useCallback(
     (kind: 'file' | 'enrich', code: string, body: CreateHelpCaseRequest | EnrichHelpCaseRequest) => {
+      // Decision 49: the case waiting behind the one question takes its answer before it goes
+      if (kind === 'file') pendingFile.current = body as CreateHelpCaseRequest;
       queue.current = queue.current.then(async () => {
         // Taken back during the undo: nothing leaves
         if (withdrawnRef.current) return;
@@ -717,8 +724,10 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         if (request.startAt && brain.card(request.startAt, ctxRef.current)) state = step(brain, ctxRef.current, state, { type: 'goto', id: request.startAt }).state;
         engineRef.current = state;
         setEngine(state);
-        // Decision 28: after "That didn't work", nothing leaves for a few seconds (Undo takes it back)
-        if (request.source === 'mini_button') {
+        // Decision 49: when Help can't tell the goal, the one extra question comes first, before anything
+        // is sent (so the first report is complete); the undo starts once it is answered
+        const startUndo = () => {
+          if (request.source !== 'mini_button') return;
           const wait = undoMs();
           let release: () => void = () => {};
           const held = new Promise<void>((resolve) => (release = resolve));
@@ -734,7 +743,19 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           };
           queue.current = queue.current.then(() => held);
           setUndo({ until: Date.now() + wait, left: Math.ceil(wait / 1000) });
-        }
+        };
+        if (filesOnOpen(ctxRef.current) && !goalKnownAtOpen(request, p.frozen, goalRef.current)) {
+          let answered: () => void = () => {};
+          const asked = new Promise<void>((resolve) => (answered = resolve));
+          goalFirstRef.current = () => {
+            goalFirstRef.current = null;
+            setGoalFirst(false);
+            startUndo();
+            answered();
+          };
+          queue.current = queue.current.then(() => asked);
+          setGoalFirst(true);
+        } else startUndo();
         run(r.effects);
         getRecorder().recordIntent('help.open');
       });
@@ -769,7 +790,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
 
   const card = ctx && engine ? currentCard(brain, ctx, engine) : null;
   // While the undo counts down nothing says it went (fix round 3)
-  const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation, sendingIn: undo ? Math.max(1, undo.left) : null } : null;
+  const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation, sendingIn: undo ? Math.max(1, undo.left) : null, askingFirst: goalFirst } : null;
   const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
   const footerAnswers = allAnswers.filter((a) => a.footer);
   const answers = allAnswers.filter((a) => !a.footer);
@@ -850,7 +871,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           <p data-testid="help-status" role="status" aria-live="polite" className="line-clamp-2 min-w-0 flex-1 text-sm leading-tight" style={{ color: C.soft }}>
             {engine
               ? statusLine(phase, engine.situation, goal, {
-                  told,
+                  told: told && !goalFirst,
                   sendingIn: undo ? Math.max(1, undo.left) : null,
                   withdrawn,
                   developer: ctx?.developer ?? status?.developerName ?? 'the developer',
@@ -882,6 +903,25 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             </p>
           ) : (
             <div key={engine.cardId} className="halley-help-card" data-testid="help-card" data-card={engine.cardId} data-brain={engine.cardId.startsWith('ai.') ? 'agent' : 'scripted'}>
+              {goalFirst && (
+                <div data-testid="help-goal-first" className="mb-3 rounded-2xl border bg-white p-3" style={{ borderColor: C.border }}>
+                  <p className="text-base font-medium">One thing first, so the report is complete: what were you hoping to do?</p>
+                  <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {HELP_GOAL_IDS.map((g) => (
+                      <button key={g} type="button" data-testid={`help-goal-first-${g}`} className="min-h-11 rounded-xl border bg-white px-3 text-left text-sm font-medium" style={{ borderColor: C.border }} onClick={() => {
+                        pinGoal(g, HELP_GOALS[g].title, 'confirmed');
+                        if (pendingFile.current && !pendingFile.current.goal) pendingFile.current.goal = { words: HELP_GOALS[g].title, confirmed: true };
+                        goalFirstRef.current?.();
+                      }}>
+                        {HELP_GOALS[g].title}
+                      </button>
+                    ))}
+                    <button type="button" data-testid="help-goal-first-skip" className="min-h-11 rounded-xl px-3 text-left text-sm underline underline-offset-4" style={{ color: C.soft }} onClick={() => goalFirstRef.current?.()}>
+                      I'm not sure
+                    </button>
+                  </div>
+                </div>
+              )}
               {undo && (
                 <div data-testid="help-undo" role="status" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2 text-sm" style={{ borderColor: C.border }}>
                   <span>Sending to {cardCtx.developer} in {Math.max(1, undo.left)} s. Tapped it by mistake?</span>
@@ -1089,7 +1129,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
               )}
               {footer.sent && (
                 <p data-testid="help-sent-note" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" style={{ color: C.soft }}>
-                  {undo ? (
+                  {goalFirst ? (
+                    <span data-testid="help-sending-in" className="font-semibold" style={{ color: C.accent }}>
+                      Not sent yet: one question first
+                    </span>
+                  ) : undo ? (
                     <span data-testid="help-sending-in" className="font-semibold" style={{ color: C.accent }}>
                       Sending to {cardCtx.developer} in {Math.max(1, undo.left)} s
                     </span>
@@ -1201,6 +1245,23 @@ function sendLines(ctx: HelpCtx, engine: EngineState, known: string[]): string[]
     ...known.filter((k) => !k.startsWith('You wanted') && !k.startsWith('It looks like')),
   ];
   return lines.slice(0, 12);
+}
+
+/** Actions and situations whose goal Help knows without asking (decision 49: then the question is skipped). */
+const GOAL_OF_ACTION: Array<[RegExp, HelpGoalId]> = [
+  [/^publish\./, 'publish'],
+  [/^(image\.|change\.|draft\.(sync|save))/, 'change_words'],
+  [/^assistant\./, 'ask_assistant'],
+  [/^page\.create/, 'add_page'],
+  [/^draft\.(create|wake|duplicate)/, 'start_draft'],
+];
+const GOAL_OF_SITUATION: Record<string, HelpGoalId> = { publish_failed: 'publish', upload_failed: 'change_words', save_failed: 'change_words', assistant_not_answering: 'ask_assistant', new_page_failed: 'add_page', draft_wont_open: 'start_draft', allowance_used: 'ask_assistant' };
+
+export function goalKnownAtOpen(request: Pick<HelpOpenRequest, 'goal' | 'situation'>, frozen: FrozenCase | null, pinned: HelpGoalState | null): boolean {
+  if (request.goal || pinned) return true;
+  if (request.situation && GOAL_OF_SITUATION[request.situation]) return true;
+  const action = frozen?.trigger.action ?? '';
+  return GOAL_OF_ACTION.some(([re]) => re.test(action));
 }
 
 /** Why a step waits on the device, in plain words. */

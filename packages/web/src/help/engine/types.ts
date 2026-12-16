@@ -239,6 +239,8 @@ export interface HelpCtx {
    * say "I've told …" or "Sent" until then).
    */
   sendingIn?: number | null;
+  /** Decision 49: the one extra question comes first; nothing has gone yet. */
+  askingFirst?: boolean;
   /** On a phone (a narrow screen): the first card after an error is the quick card (decision 38). */
   phone?: boolean;
 }

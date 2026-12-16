@@ -186,7 +186,14 @@ describe('Halley Help (DOM)', () => {
     );
     const code = screen.getByTestId('help-reference-code').textContent!;
     fireEvent.click(screen.getByRole('button', { name: 'Get help' }));
+    // Changed by design (decision 49): the goal isn't known, so the one question comes first and nothing goes yet
+    expect(await screen.findByText("That didn't work. I'll tell Sam once you've answered.")).toBeTruthy();
+    expect(screen.getByTestId('help-goal-first')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(filed()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('help-goal-first-start_draft'));
     expect(await screen.findByText("That didn't work. I've told Sam.")).toBeTruthy();
+    expect(screen.queryByTestId('help-goal-first')).toBeNull();
     expect(screen.getByTestId('help-reassure').textContent).toBe("You didn't break anything.");
     // Changed by design (fix round 1): "I've told Sam" never sits above a Send button
     expect(screen.queryByTestId('help-send-now')).toBeNull();
@@ -194,6 +201,8 @@ describe('Halley Help (DOM)', () => {
     expect(screen.getByTestId('help-tell-dev-more').textContent).toBe('See what I sent');
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect(filed()[0]!.body).toMatchObject({ code, source: 'error_card', situation: 'app_crashed', evidence: { frozenCase: { code, trigger: { kind: 'error_boundary' } } } });
+    // The first report is complete: it carries the goal she picked
+    expect(filed()[0]!.body).toMatchObject({ goal: { words: 'Start a new draft', confirmed: true } });
     expect(screen.getByTestId('help-sheet-code').textContent).toBe(code);
     explode = false;
   });

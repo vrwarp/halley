@@ -34,6 +34,8 @@ describe.concurrent('Halley Help, fix round 3 (E2E)', () => {
       if (await gotHelp.isVisible().catch(() => false)) await gotHelp.click();
       else await page.getByTestId('help-button').click();
       await page.getByTestId('help-card').first().waitFor({ timeout: 15_000 });
+      // Decision 49: the goal isn't known here, so the one question comes before anything is sent
+      if (await page.getByTestId('help-goal-first').isVisible().catch(() => false)) await page.getByTestId('help-goal-first-skip').click();
       // Help's own hook threw nothing: the case Help filed doesn't blame Help, or Help's place hook
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
       const admin = await ctx.browser()!.newContext({ baseURL: stack.baseUrl });

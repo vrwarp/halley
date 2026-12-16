@@ -69,13 +69,9 @@ describe('for the person', () => {
     expect([...meter.querySelectorAll('li[data-ok]')].map((li) => li.textContent)).toEqual(['which screen it was ✓', "what Halley's computer saw ○", 'the step that stopped ○']);
     expect(meter.textContent).toContain('What Sam will get:');
     expect(meter.textContent).toContain('Server logs: will be added when Halley is back');
-    // At most one more question: the gap that can be filled
-    expect(screen.getByTestId('help-fill').textContent).toContain('One more thing: what were you hoping to do?');
-    r = receipt({ completeness: { ...receipt().completeness, items: receipt().completeness.items.map((i) => (i.id === 'failing_step' ? { ...i, ok: true, why: null, fill: null } : i)) } });
-    fireEvent.click(screen.getByTestId('help-fill-publish'));
-    await waitFor(() => expect(screen.queryByTestId('help-fill')).toBeNull());
-    const enrich = calls.find((c) => c.url.endsWith('/enrich'))!.body as { goal: { words: string; confirmed: boolean } };
-    expect(enrich.goal).toEqual({ words: 'Publish your changes', confirmed: true });
+    // Changed by design (decision 49): the goal is asked before sending, never here
+    expect(screen.queryByTestId('help-fill')).toBeNull();
+    r = receipt();
     // The "what leaves" note, and the exact text behind it
     expect(screen.getByTestId('help-what-leaves').textContent).toContain('Staying in Halley: your words');
     fireEvent.click(screen.getByTestId('help-what-leaves'));
@@ -92,7 +88,8 @@ describe('for the person', () => {
     };
     render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
     expect((await screen.findByTestId('help-receipt-sentence')).textContent).toBe("I've got what your device noticed in the last few minutes.");
-    expect(screen.getByTestId('help-fill').textContent).toContain('One more thing: what were you hoping to do?');
+    // Changed by design (decision 49): asked before sending, not on the receipt
+    expect(screen.queryByTestId('help-fill')).toBeNull();
   });
 
   it('fix round 3 (theme J): a stuck note\'s receipt says what stays in Halley, never "What Sam will get"', async () => {
@@ -102,22 +99,7 @@ describe('for the person', () => {
     expect(screen.getByTestId('help-receipt').textContent).not.toContain('What Sam will get');
   });
 
-  it('fix round 3 (theme H): a goal Help is fairly sure of is one tap ("Right? Yes / No, something else"); the list only after No', async () => {
-    const base = receipt();
-    const r = { ...base, likelyGoal: { id: 'publish', title: 'Publish your changes' } };
-    routes[`POST /api/help/cases/${CODE}/enrich`] = { case: detail };
-    render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
-    expect((await screen.findByTestId('help-fill-likely')).textContent).toContain('You were trying to publish your changes. Right?');
-    expect(screen.queryByTestId('help-fill')).toBeNull();
-    fireEvent.click(screen.getByTestId('help-fill-likely-no'));
-    expect(screen.getByTestId('help-fill').textContent).toContain('One more thing: what were you hoping to do?');
-    cleanup();
-    render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
-    fireEvent.click(await screen.findByTestId('help-fill-likely-yes'));
-    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/enrich'))).toBe(true));
-    expect((calls.find((c) => c.url.endsWith('/enrich'))!.body as { goal: unknown }).goal).toEqual({ words: 'Publish your changes', confirmed: true });
-  });
-
+  // Changed by design (decision 49): the goal is asked before sending (or known), so the receipt never asks it; the one-tap test went with it
   it('the tracker: the "fixed" message with Try again and the thank-you trail; the developer\'s question as one tap', async () => {
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "Fixed, and you've been told. Thank you.", outcome: null, outcomeLabel: null, fixed, stillHappening: true, ask: calls.some((c) => c.url.includes('/answer')) ? null : ask, easierWay: null, people: 6 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, state: 'sent' } });

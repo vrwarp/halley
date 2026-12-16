@@ -217,12 +217,6 @@ export const HelpReceiptSchema = z.object({
   attachments: z.array(HelpAttachmentSchema),
   /** True once the person said "Send it". */
   confirmed: z.boolean(),
-  /**
-   * Fix round 3: the goal Help is fairly sure of (from the step that failed, or a guess), when nobody
-   * confirmed it: the receipt asks "You were publishing your changes. Right?" with one tap, and the
-   * six-way list only after "No, something else".
-   */
-  likelyGoal: z.object({ id: z.string(), title: z.string() }).nullable().default(null),
 });
 export type HelpReceipt = z.infer<typeof HelpReceiptSchema>;
 

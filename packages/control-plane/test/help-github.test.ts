@@ -1022,9 +1022,7 @@ describe('the brief tells one consistent truth (fix round 3, theme H)', () => {
     const t = await setup();
     await t.serverLine('b-brh01-1');
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-brh01-1', send: false, drain: false });
-    // Pressed Publish in the publish window: the receipt offers that goal for one tap, not the six-way list
-    const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
-    expect(receipt.likelyGoal).toEqual({ id: 'publish', title: 'Publish your changes' });
+    // Changed by design (decision 49): pressed Publish in the publish window, the goal is known, so no question is asked
     // She looked at the things to try, and sent it without taking the way round
     expect((await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { answers: [{ card: 'short.try', answer: 'publish_later', label: 'Publish later', at: Date.now() }] })).status).toBe(200);
     expect((await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true })).status).toBe(200);

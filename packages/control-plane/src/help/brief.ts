@@ -139,14 +139,6 @@ export function briefGoal(f: CaseFile): { title: string | null; confidence: 'con
   return { title: null, confidence: 'unknown' };
 }
 
-/** The goal Help is fairly sure of but nobody confirmed (from the failing step, or guessed), for a one-tap "Right?" (fix round 3). */
-export function likelyGoalOf(f: CaseFile): { id: string; title: string } | null {
-  if (f.goalState?.confidence === 'confirmed' || f.goal?.confirmed) return null;
-  if (f.goalState && isHelpGoalId(f.goalState.goalId)) return { id: f.goalState.goalId, title: HELP_GOALS[f.goalState.goalId].title };
-  const step = failingStep(f);
-  const fromStep = step ? STEP_GOALS.find(([re]) => re.test(step))?.[1] : undefined;
-  return fromStep ? { id: fromStep, title: HELP_GOALS[fromStep].title } : null;
-}
 
 /** "the phone last got an answer from Halley at …": the device's last good answer, on Halley's clock. */
 export function deviceLastGood(f: CaseFile): string | null {

@@ -92,7 +92,6 @@ import {
   type OutageSection,
   type HeldField,
   type SeenEvidence,
-  likelyGoalOf,
   reproducedWords,
   serverErrorLines,
   triedFromAnswers,
@@ -1615,7 +1614,6 @@ export class HelpIssues {
       outward: await this.outward(row),
       attachments: attachmentsOf(row).map((a) => HelpAttachmentSchema.parse(a)),
       confirmed: Boolean(row.confirmed_at),
-      likelyGoal: likelyGoalOf(f),
     };
   }
 
