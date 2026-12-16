@@ -14,7 +14,7 @@ import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { parseReplayCheck } from '../src/help/issues.js';
 import { startPractice, stopPractice } from '../src/help/practice.js';
-import { replayKept, takeMediumOut } from '../src/help/replay.js';
+import { REPLAY_CASE_MAX_MB, replayKept, takeMediumOut } from '../src/help/replay.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { createControlPlane } from '../src/index.js';
 import { FakeHelpRepo } from './helpers/fake-help-github.js';
@@ -355,35 +355,36 @@ describe('shedding under pressure and retention', () => {
     expect(busy.why).toContain('busy');
   });
 
-  it('one case keeps at most replayCaseMb: the oldest masked frames go first', async () => {
+  // Changed by design (decision 64): the size one case keeps is fixed (REPLAY_CASE_MAX_MB), not a setting
+  it('one case keeps at most REPLAY_CASE_MAX_MB: the oldest masked frames go first', async () => {
     const t = await setup();
-    await t.call(t.admin, 'PUT', '/retention', { replayCaseMb: 1 });
+    expect((await t.call(t.admin, 'PUT', '/retention', { replayCaseMb: 1 })).status).toBe(400);
     const { code } = await t.file();
     const now = Date.now();
-    const frames = Array.from({ length: 30 }, (_, i) => domEv(now + i, 790));
+    // Enough full frames to pass the fixed cap (each about 40 KB)
+    const count = Math.ceil((REPLAY_CASE_MAX_MB * 1024 * 1024) / 38_000) + 10;
+    const frames = Array.from({ length: count }, (_, i) => domEv(now + i, 790));
     const res = HelpReplayUploadResponseSchema.parse(await (await t.call(t.person, 'POST', `/cases/${code}/replay`, { events: [stateEv(now), ...frames] })).json());
     expect(res.kept.b).toBe(1);
     expect(res.kept.a).toBeGreaterThan(0);
-    expect(res.kept.a).toBeLessThan(30);
+    expect(res.kept.a).toBeLessThan(count);
     const kept = (await fs.readFile(path.join(t.tmp, 'help', 'cases', code, 'replay-a.jsonl'), 'utf8')).trim().split('\n').map((l) => (JSON.parse(l) as { t: number }).t);
-    expect(kept.at(-1)).toBe(now + 29);
+    expect(kept.at(-1)).toBe(now + count - 1);
     expect(replayKept(t.cp.help.store.getCaseByCode(code)!).a.why).toContain('trimmed');
   });
 
-  it('retention: replays past replayDays go, then the cap evicts A before B; the replay says why', async () => {
+  // Changed by design (decision 64): nothing goes by age; only the one disk cap evicts
+  it('retention: an old replay stays under the cap; over it the cap evicts A before B; the replay says why', async () => {
     const t = await setup();
     const now = Date.now();
     const { code } = await t.file([stateEv(now), domEv(now)]);
     const dir = path.join(t.tmp, 'help', 'cases', code);
-    // Old masked recording only
-    const old = new Date(now - 100 * 86_400_000);
+    // An old masked recording stays while Help is under its cap
+    const old = new Date(now - 400 * 86_400_000);
     await fs.utimes(path.join(dir, 'replay-a.jsonl'), old, old);
     await t.cp.help.retention();
-    await expect(fs.stat(path.join(dir, 'replay-a.jsonl'))).rejects.toThrow();
-    expect((await fs.stat(path.join(dir, 'replay-b.jsonl'))).isFile()).toBe(true);
+    expect((await fs.stat(path.join(dir, 'replay-a.jsonl'))).isFile()).toBe(true);
     let r = (await t.replayOf(t.person, code)).replay!;
-    expect(r.layers.a).toMatchObject({ state: 'evicted' });
-    expect(r.layers.a.why).toContain('90 days');
     // The cap: everything over it goes, A first, then B (both here), never the intake
     const { code: c2 } = await t.file([stateEv(now), domEv(now)]);
     await t.call(t.admin, 'PUT', '/retention', { helpCapMb: 100 });

@@ -8,9 +8,9 @@
  * the medium layers.
  *
  * Under pressure the medium layers shed first (concept §5): the masked recording (A), then the rebuilt
- * screens (B). Pressure is Help's disk cap (decision 10, an admin setting), a full disk, or many
+ * screens (B). Pressure is Help's disk cap (decision 64, the one admin setting), a full disk, or many
  * replays arriving at once (the reconnect storm after an outage). One case keeps at most
- * `replayCaseMb`; the oldest A frames are trimmed first.
+ * `REPLAY_CASE_MAX_MB` (fixed, decision 64); the oldest A frames are trimmed first.
  *
  * The full replay stays in Halley: the person, Joy (editors) and admins see it with words; anyone
  * else gets nothing. What goes to GitHub is the masked step strip and a link for admins.
@@ -62,12 +62,14 @@ export function hasMediumReplay(kept: ReplayKept): boolean {
   return kept.a.count > 0 || kept.b.count > 0;
 }
 
+/** The most one case's replay keeps on the server (decision 64: fixed, not a setting). */
+export const REPLAY_CASE_MAX_MB = 4;
+
 export const SHED_WORDS = {
   full: "Halley's server was out of room, so only the steps and the logs were kept.",
   cap: "Help's storage was nearly full, so the detailed recording was not kept.",
   busy: 'Halley was busy with many reports at once, so the detailed recording was not kept.',
   case: 'The detailed recording was trimmed to fit the size kept for one case.',
-  age: (days: number) => `Removed after ${days} days (Help's retention setting).`,
   capEvicted: "Removed to stay within Help's storage limit.",
 } as const;
 
@@ -176,8 +178,8 @@ export class HelpReplays {
     const b = shed.level === 'ab' ? [] : await merge('b', newB);
     let aWhy: string | null = shed.level === 'none' ? null : shed.why;
     const bWhy: string | null = shed.level === 'ab' ? shed.why : null;
-    // One case keeps at most replayCaseMb: the oldest masked frames go first, then the oldest states
-    const cap = this.help.retentionSettings().replayCaseMb * 1024 * 1024;
+    // One case keeps at most REPLAY_CASE_MAX_MB: the oldest masked frames go first, then the oldest states
+    const cap = REPLAY_CASE_MAX_MB * 1024 * 1024;
     const size = (list: HelpEvent[]) => list.reduce((n, e) => n + JSON.stringify(e).length + 1, 0);
     let total = size(a) + size(b);
     while (total > cap && a.length > 0) {

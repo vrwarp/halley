@@ -308,8 +308,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       .then((s) => {
         if (cancelled) return;
         setStatus(s);
-        // How much this device keeps (an admin setting, decision 10)
-        if (s.device) getRecorder().setLimits({ windowMs: s.device.minutes * 60_000, maxBytes: s.device.mb * 1024 * 1024, frozenCaseTtlMs: s.device.frozenDays * 86_400_000 });
         // Kept for broken days: who is signed in, Halley's clock, the contacts (with the help bundle)
         if (s.me) rememberIdentity({ ...s.me, role: s.role });
         const offset = [...getRecorder().snapshot().events].reverse().find((e) => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number') as { clockOffsetMs?: number } | undefined;

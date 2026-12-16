@@ -91,11 +91,6 @@ export function logFilesStatus(): (RollingLogStatus & { root: string }) | null {
   return fileSink && fileSinkRoot ? { ...fileSink.status(), root: fileSinkRoot } : null;
 }
 
-/** Changes log retention at runtime (an admin setting). */
-export function setLogRetention(r: Partial<LogRetention>): void {
-  fileSink?.setRetention(r);
-}
-
 /** Writes queued log lines now, synchronously: the last gasp in fatal handlers. */
 export function flushLogsSync(): void {
   fileSink?.flushSync();

@@ -101,10 +101,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       role: user ? helpRoleOf(user) : null,
       developerName: help.developerName(),
       contactName: help.contactName(),
-      device: (() => {
-        const r = help.retentionSettings();
-        return { minutes: r.deviceMinutes, mb: r.deviceMb, frozenDays: r.frozenCaseDays };
-      })(),
       news: user ? help.newsFor(user) : 0,
       me: user ? { email: user.email.toLowerCase(), name: user.name || user.email } : null,
       practice: practiceNow(),

@@ -57,7 +57,7 @@ import { helpModelLabel, resolveHelpModel } from './model.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { resolveLogDir } from '../config.js';
 import { isContributorUser } from '../db.js';
-import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines, setLogRetention } from '../log.js';
+import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines } from '../log.js';
 import { listLogFiles } from '@halley/shared/log-files';
 import { DEFAULT_HELP_RETENTION, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
 import { HelpIssues } from './issues.js';
@@ -231,8 +231,6 @@ export class HelpService {
     this.issues = new HelpIssues(ctx, this);
     this.outages = new HelpOutages(ctx, this);
     this.replays = new HelpReplays(ctx, this);
-    // Decision 10: log retention follows Help's admin setting
-    this.applyLogRetention();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -962,21 +960,17 @@ export class HelpService {
     return null;
   }
 
+  /** Decision 64: the one disk cap (an older stored setting keeps only its cap). */
   retentionSettings(): HelpRetention {
-    const parsed = HelpRetentionSchema.safeParse(parseJson<unknown>(this.store.getSetting('retention'), {}));
+    const stored = parseJson<{ helpCapMb?: unknown } | null>(this.store.getSetting('retention'), null);
+    const parsed = HelpRetentionSchema.safeParse(stored && stored.helpCapMb !== undefined ? { helpCapMb: stored.helpCapMb } : {});
     return parsed.success ? parsed.data : DEFAULT_HELP_RETENTION;
   }
 
   setRetention(next: Partial<HelpRetention>): HelpRetention {
     const merged = HelpRetentionSchema.parse({ ...this.retentionSettings(), ...next });
     this.store.setSetting('retention', JSON.stringify(merged));
-    this.applyLogRetention();
     return merged;
-  }
-
-  private applyLogRetention(): void {
-    const r = this.retentionSettings();
-    setLogRetention({ maxAgeMs: r.logDays * 86_400_000, maxTotalBytes: r.logMb * 1024 * 1024 });
   }
 
   private helpDir(): string {
@@ -1010,31 +1004,17 @@ export class HelpService {
   }
 
   /**
-   * Retention (decision 10): cases older than `caseDays` (kept while their issue is open) or
-   * `caseDaysAfterClose` after their issue closed, replays older than `replayDays`; then the disk
-   * cap: the oldest masked recordings (A) go first, then the oldest rebuilt screens (B), then the
-   * oldest closed cases' attachments.
+   * Retention (decision 64): one disk cap, and over it the oldest data goes first: the masked
+   * recordings (A), then the rebuilt screens (B), then attachments of closed cases, then whole cases
+   * whose issue isn't open, oldest first. Logs keep their own limits (`HALLEY_LOG_*`) and count
+   * toward the cap; the step strip of a case that stays is kept.
    */
   async retention(): Promise<{ deletedCases: number; evicted: number }> {
     const r = this.retentionSettings();
-    const now = this.ctx.clock.now();
-    const DAY = 86_400_000;
     let deletedCases = 0;
     let evicted = 0;
-    for (const row of this.store.listAllCasesOldestFirst()) {
-      const issue = this.issues.getIssue(row.issue_id);
-      const open = issue && issue.state !== 'closed';
-      const closedAt = issue && issue.state === 'closed' ? Date.parse(issue.updated_at) : null;
-      const old = now - Date.parse(row.created_at) > r.caseDays * DAY;
-      const afterClose = closedAt !== null && now - closedAt > r.caseDaysAfterClose * DAY;
-      if (open || !(old || afterClose)) continue;
-      await fs.rm(this.files.dir(row.code), { recursive: true, force: true });
-      this.store.deleteCase(row.id);
-      deletedCases++;
-    }
-    // Replays by age, then the cap: the masked recordings (A) first, then the rebuilt screens (B),
-    // oldest first, then attachments of closed cases. The step strip (intake) and logs stay.
     const files: Array<{ code: string; path: string; size: number; mtimeMs: number; layer: 'a' | 'b' | null; closed: boolean }> = [];
+    const caseBytes = new Map<string, number>();
     for (const code of await this.files.listCodes()) {
       const row = this.store.getCaseByCode(code);
       const closed = !row?.issue_id || this.issues.getIssue(row.issue_id)?.state === 'closed';
@@ -1044,13 +1024,8 @@ export class HelpService {
         const st = await statSafe(p);
         if (!st?.isFile()) continue;
         const layer = name === REPLAY_FILES.a ? 'a' : name === REPLAY_FILES.b ? 'b' : null;
-        if ((layer || name.startsWith('replay')) && now - st.mtimeMs > r.replayDays * DAY) {
-          await fs.rm(p, { force: true });
-          if (layer) this.replays.evicted(code, layer, SHED_WORDS.age(r.replayDays));
-          evicted++;
-          continue;
-        }
         files.push({ code, path: p, size: st.size, mtimeMs: st.mtimeMs, layer, closed: closed && name.startsWith('attachment-') });
+        caseBytes.set(code, (caseBytes.get(code) ?? 0) + st.size);
       }
     }
     const cap = r.helpCapMb * 1024 * 1024;
@@ -1063,7 +1038,20 @@ export class HelpService {
       await fs.rm(v.path, { force: true });
       if (v.layer) this.replays.evicted(v.code, v.layer, SHED_WORDS.capEvicted);
       total -= v.size;
+      caseBytes.set(v.code, (caseBytes.get(v.code) ?? 0) - v.size);
       evicted++;
+    }
+    // Still over because of the cases themselves: whole cases go, oldest first, except while their
+    // issue is open. Logs alone over the cap are the logs' own limits to mend, never a reason to
+    // delete every case.
+    for (const row of this.store.listAllCasesOldestFirst()) {
+      if (total <= cap || logsBytes >= cap) break;
+      const issue = this.issues.getIssue(row.issue_id);
+      if (issue && issue.state !== 'closed') continue;
+      await fs.rm(this.files.dir(row.code), { recursive: true, force: true });
+      this.store.deleteCase(row.id);
+      total -= caseBytes.get(row.code) ?? 0;
+      deletedCases++;
     }
     this.replays.forgetUsage();
     if (deletedCases + evicted > 0) logger.info('help: retention', { code: 'HELP_RETENTION', deletedCases, evicted });

@@ -479,19 +479,16 @@ export const HelpIssueSchema = z.object({
 export type HelpIssue = z.infer<typeof HelpIssueSchema>;
 
 /** Help's retention and disk cap (decision 10): admin settings with these defaults. */
-export const HelpRetentionSchema = z.object({
-  deviceMinutes: z.number().int().min(1).max(120).default(10),
-  deviceMb: z.number().min(1).max(100).default(5),
-  frozenCaseDays: z.number().int().min(1).max(90).default(7),
-  logDays: z.number().int().min(1).max(365).default(14),
-  logMb: z.number().int().min(20).max(10_000).default(200),
-  caseDays: z.number().int().min(7).max(3650).default(90),
-  caseDaysAfterClose: z.number().int().min(1).max(3650).default(30),
-  replayDays: z.number().int().min(1).max(3650).default(90),
-  /** The most one case's replay may keep on the server (the masked recording is trimmed first). */
-  replayCaseMb: z.number().int().min(1).max(200).default(4),
-  helpCapMb: z.number().int().min(100).max(100_000).default(2048),
-});
+/**
+ * Decision 64: one disk cap replaces the ten retention settings. Over it, the oldest data goes
+ * first (masked recordings, then rebuilt screens, then closed cases' attachments, then whole cases
+ * whose issue isn't open). How much a device keeps and one replay's size are fixed.
+ */
+export const HelpRetentionSchema = z
+  .object({
+    helpCapMb: z.number().int().min(100).max(100_000).default(2048),
+  })
+  .strict();
 export type HelpRetention = z.infer<typeof HelpRetentionSchema>;
 export const DEFAULT_HELP_RETENTION: HelpRetention = HelpRetentionSchema.parse({});
 

@@ -614,7 +614,7 @@ describe('stuck moments, ideas, email and retention', () => {
     expect((await t.call(joy, 'GET', '/health-board')).status).toBe(200);
     expect((await t.call(joy, 'GET', '/retention')).status).toBe(200);
     expect((await t.call(t.ruth, 'GET', '/health-board')).status).toBe(403);
-    expect((await t.call(joy, 'PUT', '/retention', { logDays: 3 })).status).toBe(403);
+    expect((await t.call(joy, 'PUT', '/retention', { helpCapMb: 300 })).status).toBe(403);
     expect((await t.call(joy, 'POST', '/sync')).status).toBe(403);
   });
 
@@ -663,23 +663,28 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(t.cp.help.store.listMessages(row.id).map((m) => m.body)).toContain('By email: 2\n1');
   });
 
-  it('retention follows the admin settings: old cases go unless their issue is open; the log retention follows too', async () => {
+  // Changed by design (decision 64): one disk cap replaces the ten settings; nothing goes by age
+  it('retention is one disk cap: under it nothing goes, however old; over it the oldest case goes unless its issue is open', async () => {
     const t = await setup();
-    const put = await t.call(t.admin, 'PUT', '/retention', { caseDays: 7, logDays: 3 });
-    expect(await put.json()).toMatchObject({ caseDays: 7, logDays: 3, deviceMinutes: 10, helpCapMb: 2048 });
+    expect((await t.call(t.admin, 'PUT', '/retention', { caseDays: 7, logDays: 3 })).status).toBe(400);
+    const put = await t.call(t.admin, 'PUT', '/retention', { helpCapMb: 100 });
+    expect(await put.json()).toEqual({ helpCapMb: 100 });
     const old = newCode();
     await t.call(t.ruth, 'POST', '/cases', { code: old, moment: 'stuck', source: 'button', answers: [] });
     await t.serverLine('b-keep-1');
     const kept = await t.fileBroken(t.ruth, { requestId: 'b-keep-1' });
-    const longAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const longAgo = new Date(Date.now() - 400 * 86_400_000).toISOString();
     t.cp.db.prepared('UPDATE help_cases SET created_at = ?').run(longAgo);
+    expect((await t.cp.help.retention()).deletedCases).toBe(0);
+    // Over the cap: the oldest case goes, the one with an open issue stays
+    await fs.writeFile(path.join(t.tmp, 'help', 'cases', old, 'filler.bin'), Buffer.alloc(101 * 1024 * 1024, 32));
     const r = await t.cp.help.retention();
     expect(r.deletedCases).toBe(1);
     expect(t.cp.help.store.getCaseByCode(old)).toBeNull();
     expect(t.cp.help.store.getCaseByCode(kept.code)).not.toBeNull();
     const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
     expect(board.usage.cases).toBe(1);
-    expect(board.retention.caseDays).toBe(7);
+    expect(board.retention).toEqual({ helpCapMb: 100 });
   });
 });
 

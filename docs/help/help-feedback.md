@@ -109,7 +109,7 @@ volunteers can't.
 
 A replay can be partly missing. It then says why, for example *Halley's server was out of room, so
 only the steps and the logs were kept.*, *The detailed recording was trimmed to fit the size kept for
-one case.* or *Removed after 90 days (Help's retention setting).* The list of steps and the server's
+one case.* or *Removed to stay within Help's storage limit.* The list of steps and the server's
 notes are always kept.
 
 ## The steps, in My help
@@ -250,14 +250,14 @@ everyone who uses the Help board (editors and admins) sees **Help issues on GitH
 people, when it was last seen and whether it is still happening), **Check GitHub now**,
 **The outbox** (anything waiting to reach GitHub and why, with **Try now**; anything the export gate
 left out, by name and reason, with **Send without it** or **Clear**), and
-**Help's disk and retention**: how much space Help uses and how long it keeps things, saved with
-**Save retention**. Only admins can check GitHub, use the outbox's buttons or change the numbers;
+**Help's disk and retention**: how much space Help uses and its one setting, *Help's disk cap: MB
+(the oldest goes first)*, saved with **Save the disk cap**. Only admins can check GitHub, use the outbox's buttons or change the numbers;
 editors see the same, with the line *Only admins can change these.* Small amounts show in KB, so you can see the logs being written, and *Log files:* says how many
-log files each part of Halley has (for example *control-plane 3 files (30 MB)*). By default the device keeps 10 minutes or 5 MB and problems frozen on the device
-for 7 days; Halley keeps logs 14 days (about 200 MB), cases 90 days or 30 days after the problem is
-closed (always while it is open), replays 90 days with at most 4 MB for one replay
-(**One replay: MB at most**), and at most 2 GB for Help, removing the oldest replays first (the
-masked recordings before the rebuilt screens; the steps and server notes stay). When Help is nearly
+log files each part of Halley has (for example *control-plane 3 files (30 MB)*). The device always keeps 10 minutes or 5 MB and problems frozen on the device for 7 days,
+and one replay keeps at most 4 MB. Nothing in Help goes by age: under the cap (2 GB unless an admin
+changes it) everything stays. Over it, the oldest goes first: the masked recordings, then the rebuilt
+screens, then the attachments of closed problems, then whole cases whose problem isn't open. Logs
+count toward the cap but keep their own limits. When Help is nearly
 out of room, or many reports arrive at once, new replays keep less for a while, and the board says
 so: *New replays keep the steps and rebuilt screens, not the masked recording, until there is room
 again.*

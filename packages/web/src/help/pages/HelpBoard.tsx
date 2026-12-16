@@ -5,7 +5,7 @@
  *
  * The developer's issue health board (admins, the same admin area): open help issues, people
  * affected, last seen, still happening, the outbox and why it waits, Check GitHub now, Help's disk
- * use and the retention settings (decision 10), and where issues go.
+ * use and its one disk cap (decision 64), and where issues go.
  */
 import { BrokenDayKit } from './BrokenDays.js';
 import {
@@ -394,16 +394,7 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
         )}
         {ret && (
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
-            {field('deviceMinutes', 'Device: minutes kept')}
-            {field('deviceMb', 'Device: MB kept')}
-            {field('frozenCaseDays', 'Device: frozen cases, days')}
-            {field('logDays', 'Logs: days')}
-            {field('logMb', 'Logs: MB')}
-            {field('caseDays', 'Cases: days')}
-            {field('caseDaysAfterClose', 'Cases: days after the issue closes')}
-            {field('replayDays', 'Replays: days')}
-            {field('replayCaseMb', 'One replay: MB at most')}
-            {field('helpCapMb', 'Help cap: MB (oldest replays go first)')}
+            {field('helpCapMb', "Help's disk cap: MB (the oldest goes first)")}
           </div>
         )}
         <div className={canChange ? 'mt-2 flex items-center gap-2' : 'hidden'}>
@@ -420,7 +411,7 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
                 .catch((err) => setNotice(plainHelpError(err)))
             }
           >
-            Save retention
+            Save the disk cap
           </Btn>
           {notice && <span className="text-xs">{notice}</span>}
         </div>

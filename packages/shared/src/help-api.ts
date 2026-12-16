@@ -711,9 +711,7 @@ export const HelpStatusSchema = z.object({
   developerName: z.string(),
   /** The first contact's name for "Ask … now", or null ("the office"). */
   contactName: z.string().nullable().default(null),
-  /** Decision 10: how much the device keeps (minutes, MB) and how long frozen cases live (days). */
-  device: z.object({ minutes: z.number(), mb: z.number(), frozenDays: z.number() }).nullable().default(null),
-  /** My help has something new (a fixed message, a question, "Still happening?"). */
+  /** My help has something new (a fixed message, a step forward). */
   news: z.number().int().default(0),
   /** Who is signed in (kept on the device for the broken-day page; never used to file a case under them, decision 63). */
   me: z.object({ email: z.string(), name: z.string() }).nullable().default(null),

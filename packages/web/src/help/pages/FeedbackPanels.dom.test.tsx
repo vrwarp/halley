@@ -258,7 +258,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
       outbox: [{ id: 'o1', kind: 'open_issue', caseCode: CODE, state: 'waiting', attempts: 3, reason: 'Waiting to reach the developer, tried 3 times — GitHub said 401: token expired or not accepted', nextAt: '2026-12-15T11:00:00Z', createdAt: '2026-12-15T10:00:00Z' }],
       repo: 'vrwarp/halley',
       usage: { bytes: 50 * 1024 * 1024, capBytes: 2048 * 1024 * 1024, cases: 4, logsBytes: 40 * 1024 * 1024, replaysBytes: 0, logs: [{ component: 'control-plane', files: 3, bytes: 30 * 1024 * 1024 }, { component: 'runner', files: 1, bytes: 2048 }] },
-      retention: { deviceMinutes: 10, deviceMb: 5, frozenCaseDays: 7, logDays: 14, logMb: 200, caseDays: 90, caseDaysAfterClose: 30, replayDays: 90, helpCapMb: 2048 },
+      retention: { helpCapMb: 2048 },
     };
     render(<IssueHealthBoard />);
     expect((await screen.findByTestId('help-issues-table')).textContent).toContain('#42');
@@ -277,7 +277,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
       outbox: [{ id: 'o1', kind: 'open_issue', caseCode: CODE, state: 'waiting', attempts: 3, reason: 'Waiting to reach the developer', nextAt: null, createdAt: '2026-12-15T10:00:00Z' }],
       repo: 'vrwarp/halley',
       usage: { bytes: 1024, capBytes: 2048 * 1024 * 1024, cases: 1, logsBytes: 1024, replaysBytes: 0 },
-      retention: { deviceMinutes: 10, deviceMb: 5, frozenCaseDays: 7, logDays: 14, logMb: 200, caseDays: 90, caseDaysAfterClose: 30, replayDays: 90, helpCapMb: 2048 },
+      retention: { helpCapMb: 2048 },
     };
     render(<IssueHealthBoard canChange={false} />);
     expect((await screen.findByTestId('help-outbox-item')).textContent).toContain('Waiting to reach the developer');
@@ -286,7 +286,9 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.getByTestId('help-dev-sections-readonly').textContent).toBe('Only admins can change these.');
     // Fix round 3: for editors the numbers are plain text, not boxes that look editable
     expect(screen.getByTestId('help-health-board').querySelectorAll('input[type="number"]').length).toBe(0);
-    expect(screen.getByTestId('help-retention-logDays').textContent).toBe('Logs: days: 14');
+    // Changed by design (decision 64): one disk cap, the only number
+    expect(screen.getByTestId('help-retention-helpCapMb').textContent).toBe("Help's disk cap: MB (the oldest goes first): 2048");
+    expect(screen.queryByTestId('help-retention-logDays')).toBeNull();
     // Changed by design (fix round 3): read only means plain text for editors, not a read-only box
     expect(screen.getByTestId('help-retention').querySelector('input')).toBeNull();
   });
