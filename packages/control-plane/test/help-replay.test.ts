@@ -243,6 +243,31 @@ describe('replay: kept apart, watched by the right people', () => {
   });
 });
 
+describe('the reproduction types before the tap that used the words (fix round 4)', () => {
+  it('a title typed into a text box, then New edit: the replay taps the box, types, then taps New edit', async () => {
+    const { reproductionOf } = await import('../src/help/brief.js');
+    const { ExportGate, buildNeedles } = await import('../src/help/gate.js');
+    const gate = new ExportGate(buildNeedles({ people: [], setupValues: [], insideTexts: [], exportTokens: [] }));
+    const events = [
+      { kind: 'screen', screen: 'dashboard', route: '/' },
+      { kind: 'tap', role: 'textbox', label: 'dashboard.title' },
+      { kind: 'tap', role: 'button', label: 'dashboard.new-edit' },
+      { kind: 'intent', action: 'draft.create' },
+      { kind: 'request', requestId: 'b-ord-1', method: 'POST', route: '/api/sessions', outcome: 'http_error', status: 500 },
+    ];
+    const f = { row: { code: 'HLP-7K2Q-M4XA' }, events, server: null } as unknown as Parameters<typeof reproductionOf>[0];
+    const out = reproductionOf(f, gate, events) as { steps: Array<Record<string, unknown>> };
+    expect(out.steps.map((s) => `${String(s.do)} ${String(s.label ?? s.text ?? s.action ?? s.route ?? '')}`)).toEqual([
+      'open /',
+      'tap dashboard.title',
+      'type <typed text 1>',
+      'tap dashboard.new-edit',
+      'intent draft.create',
+      'request /api/sessions',
+    ]);
+  });
+});
+
 describe('replay on GitHub', () => {
   it('the issue gets the masked step strip, the admin link and help:replay-attached; nothing personal; the reproduction has placeholders', async () => {
     const t = await setup();

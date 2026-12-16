@@ -994,6 +994,12 @@ export function reproductionOf(f: CaseFile, gate: ExportGate, events: Exportable
   let typedN = 0;
   const steps: Array<Record<string, string | number | boolean>> = [];
   let lastScreen = '';
+  /**
+   * Where the words were typed: just after the last tap on a text box (fix round 4). The recorder never
+   * keeps typed text, and the intent that used it (`draft.create`) is only known once its request goes,
+   * after the button was tapped; the replay must type before that tap or the button is still grey.
+   */
+  let typedAt = -1;
   for (const e of events) {
     // The person's steps, not their steps inside Help (fix round 1)
     if (isHelpOwnEvent(e as { kind: string; action?: string; label?: string; route?: string })) continue;
@@ -1004,11 +1010,19 @@ export function reproductionOf(f: CaseFile, gate: ExportGate, events: Exportable
       steps.push({ do: 'open', screen: String(e.screen), route });
     } else if (e.kind === 'tap' && e.label) {
       const label = gate.maybe('label', String(e.label));
-      if (label) steps.push({ do: 'tap', label, ...(e.disabled ? { disabled: true } : {}) });
+      if (label) {
+        steps.push({ do: 'tap', label, ...(e.disabled ? { disabled: true } : {}) });
+        if (e.role === 'textbox') typedAt = steps.length;
+      }
     } else if (e.kind === 'intent') {
       const action = gate.maybe('label', String(e.action));
       if (!action) continue;
-      if (TYPED_ACTIONS.has(action)) steps.push({ do: 'type', text: `<typed text ${++typedN}>` });
+      if (TYPED_ACTIONS.has(action)) {
+        const typed = { do: 'type', text: `<typed text ${++typedN}>` };
+        if (typedAt >= 0) steps.splice(typedAt, 0, typed);
+        else steps.push(typed);
+        typedAt = -1;
+      }
       steps.push({ do: 'intent', action });
     } else if (e.kind === 'request' && (e.outcome !== 'ok' || /^(POST|PUT|PATCH|DELETE)$/.test(String(e.method)))) {
       const route = gate.maybe('route', String(e.route));
