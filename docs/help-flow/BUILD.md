@@ -2039,3 +2039,69 @@ On `c169a20`:
 - `pnpm test`: all pass (shared 61, astro-dev-edit 347 with 5 skipped, web 456, control-plane 477, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, Chromium): 97 of 97 passed on the first run.
 - WebKit (`pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Fix round 8 (walkthrough review round 7) and owner decision 94
+
+Ruth, Pat and Blackout were satisfied. The other six reviewers' Blocking and Should-fix items were
+merged into themes A to I in `wt-review-7/FIX-7.md`, which marks what would add a part ([SCOPE?],
+not built). Decision 94 (recorded in CONCEPT.md in `7357d7a`) settles how a watched try ends.
+Every fix is a condition, a reuse, a deletion, a string or a test; no route, table, setting, job or
+build was added. The one new stored value is `result` on the case's existing watch record.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| A Decision 94: the watch ends with what it saw (Tomás B1, Imani B1, Expander B1, Ruth, Developer, Joy, Ken) | `bfb4e27` | The strip's verdict (its last "That went through." or stuck step) goes with **That's it**. A try that went through opens *That went through while I watched. I've told … anyway.* with **Carry on** only (the repair-worked card's shape); a failed one (or nothing seen) keeps the path to **Here's what I'll send**. The verdict is kept on the case's watch record and read into the one "Tried:" record: the helper's ten-second line (*Tried: try it while I watch — it went through*), the brief's Already tried and the issue's. Sam's live view says *Watched: it went through.* / *Watched: it failed again.* The watch e2e journey checks the card, the Tried line and Sam's view; unit tests for the verdict and the record. |
+| B The issue's replay line (Developer B1, Ken B1) | `c52cad6` | No counts written at open: *The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.* The bundle's `replay` field drops `rebuilt`/`masked`; `help:replay-attached` says whether the screens arrived. One test. |
+| C An ended case, on the helper's side (Joy B1, Pat SF1 to SF3, Blackout SF1, Developer SF2, Imani SF3) | `f40dfa1` | Once the person was told the ending, the suggested reply repeats those words with the code (not "Sam has it, and you'll see it move"). A case with its own ending (outage, answering again, rehearsal over) shows it in place of the Changed steps for the helper too, in the case list and on the case page. `answeringAgain` does nothing more for an issue already closed or an outage's. Tested on the real-outage unit test. |
+| D Nothing failed: no invented failure (Joy B2, Ken B2, Imani B1) | `151f589` | "When you …, it stopped" only when a request failed, the screen or the assistant stopped; otherwise the situation's title. The goal card's goal leads the case only when it is the case's (not one already done; not the sitting's goal on a broken case where nothing failed and the person named the problem), so Tomás's preview case reads *had trouble: the preview didn't load*. Any broken case with no failure has *no replay check (nothing failed on this device)*: no `pnpm repro` line, its own paste text and footer, and its ending message skips the replay check as a stuck case's does. One unit test. |
+| E The person's own finished case (Ruth SF1, Tomás SF1, Imani SF1, Joy SF2 SF3, Pat SF4, Expander SF3 SF4) | `324869b` | **What you saw in Help** (the frozen card with live-looking buttons) is shown to helpers only. **What Help noted** is not drawn with nothing under it; the replay section is not drawn for a case whose device sent no steps. The stuck ticket's stub has no caption (the card says it stays in Halley); the noted line is *Chose to keep it in Halley.* |
+| F One storyboard rule (Imani SF2, Ruth SF2, Blackout SF2, Expander SF2) | `74abc90` | The person's storyboard marks the first failed step it draws as *This is where Halley stopped. Not you.*, also when the first failure was one of Help's own (undrawn) checks: the real outage's help-page box no longer reads "That didn't go through". Box labels wrap instead of "the box for what to …". One unit test. |
+| G Words to the person (Expander SF1 SF5, Developer SF6, Blackout SF5, Imani SF3) | `0551596` | *About a minute* only under 90 seconds: fix round 7's window was right (20:30:04 to 20:32:02) but 1 min 58 s still rounded to a minute; now *for a few minutes*. *Sam replayed your steps: they didn't work before the change and work now.* The help page's tray says *Your phone is offline* while it still is. |
+| H The outage issue (Ken SF3 SF4, Blackout SF3 SF4, Developer SF4) | `e74b276` | "Seen" (and "still happening") use when a waiting report happened, not when it arrived. A real outage's "What would prove it" ends at the server snapshot (no proxy log). Tested on the real-outage unit test. |
+| I Developer leftovers (Pat SF5, Developer SF5, Ken SF6) | `463bc27` | *The change is in the running build* and *Change live in …, people told* on GitHub (decision 92's word). The step list in `issues.ts` says Changed; `sendHelpReply` loses its one-value `kind` parameter (the stored value is unchanged). |
+| Docs | `2e870e5` | `help-step-by-step`, `help-feedback`, `halley-help` and `broken-days` updated and re-stamped; generated files rebuilt. |
+
+Tests changed by design: the bundle's replay keys; *Change live*; *Chose to keep it in Halley.*;
+the stuck status-line comment.
+
+### Not done, and why
+
+- **One bot comment per `--report`** (Pat SF6): the raw `/replay` comment is how the repro tool
+  reaches Halley (no webhooks); dropping it needs another channel. Not simple, so left.
+- **[SCOPE?] or not this round:** folding Help's own lines in the live watch view; the full Help tab
+  tucking on two pages; the watch strip closing the finished goal card; Skip's tick and "I'm not
+  sure" on the watch card; the stub drawn four ways; retiring absence tests; `evidence.requests`
+  index; two "last good" times; "(likely)" on board cells; the outage issue's severity wording; step
+  names in titles; "The lights said" under a headline (needs more than one condition); capture
+  tasks for the next walkthrough (Margaret's issue reaching Sam, an office log joining a real
+  outage).
+- A closed issue keeps its "Comment `/fixed-message ok`" footer (Ken SF6, the body is history).
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`1ba6dab`) | After (`2e870e5`) |
+|---|---|---|
+| Code | +29646 / −3602 (223 files) | +29783 / −3602 (223 files) |
+| Docs | +5036 / −173 | +5053 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +12712 / −1375 (82 files) | +12811 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged |
+
+Code grew by 137 lines net (the watch's verdict and its card, the "nothing failed" test and the
+case's own goal, the ending reply, the gate and paste text for a nothing-failed case, the
+storyboard rule), tests by 99 (six unit tests and the watch e2e's checks).
+
+### Checks
+
+On `2e870e5`:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 457, control-plane 479, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed on the first run (the watch journey now checks decision 94's card, the Tried line and Sam's view).
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
