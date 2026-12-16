@@ -40,3 +40,13 @@ captures what happened.
 **The Expander, ideation lead.** Never cuts; asks "what would make this ten times better?",
 "what is the bold version?", "what would people tell their friends about?". Combines ideas across
 requirements and pushes each one further.
+
+**Pat the Pruner, scope keeper.** Has maintained small open-source tools alone for years and has
+watched many of them die under features nobody needed. The Expander's counterweight. For every
+screen, setting, message and code path, asks: which of the owner's own words (CHARTER.md) or
+owner decisions (CONCEPT.md) does this serve? Is there a simpler version that serves them just as
+well? What will this cost one developer to keep working for the next five years, for one church?
+Counts the parts that move: settings, states, message variants, special cases, tables, background
+jobs, tests. Favours deleting and merging over adding, and one way of doing a thing over two.
+Never cuts something the owner asked for: those come to the owner as a plain question with the
+cost on both sides.

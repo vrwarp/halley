@@ -1091,8 +1091,13 @@ export function evidenceTable(f: CaseFile, gate: ExportGate, bundleLines: Array<
   let anchor = failIdx;
   if (anchor < 0 && at !== null) anchor = rows.findIndex((r) => Date.parse(r.l.ts) >= at);
   if (anchor < 0) anchor = rows.length - 1;
-  const notRoutine = rows.filter((r) => !routine(r.l));
-  const routineCount = rows.length - notRoutine.length;
+  // Decision 53: Help's own info lines (`/api/help/*`, `HELP_*`) fold into one count; the outage's story,
+  // the failing request's line and anything warn or worse stay listed. Every line stays in the bundle.
+  const helpOwn = (l: ExportableLogLine) =>
+    l.level === 'info' && !(failed && l.requestId === failed.requestId) && !(l.code && LIFECYCLE_CODES.test(l.code)) && ((l.code ?? '').startsWith('HELP_') || (l.route ?? '').startsWith('/api/help'));
+  const helpCount = rows.filter((r) => helpOwn(r.l)).length;
+  const notRoutine = rows.filter((r) => !routine(r.l) && !helpOwn(r.l));
+  const routineCount = rows.length - notRoutine.length - helpCount;
   // The lines nearest the failure, most before it
   const nearest = [...notRoutine].sort((a, b) => Math.abs(a.i - anchor) - Math.abs(b.i - anchor)).slice(0, max);
   // An outage's own story (a stop, a restart, a rehearsed fault) is always listed (fix round 3)
@@ -1117,10 +1122,11 @@ export function evidenceTable(f: CaseFile, gate: ExportGate, bundleLines: Array<
     const pos = body.findIndex((b) => at !== null && b.ts > row.ts);
     body.splice(pos < 0 ? body.length : pos, 0, row);
   }
-  if (body.length === 0) return ['_none_'];
+  if (body.length === 0) return helpCount > 0 ? [`_+${helpCount} Help ${helpCount === 1 ? 'line' : 'lines'} (Halley Help's own requests and notes), in \`evidence.serverLines\`._`] : ['_none_'];
   const used = cols.filter((c) => body.some((b) => b[c] !== ''));
   const lines = [`| ${used.join(' | ')} |`, `| ${used.map(() => '---').join(' | ')} |`, ...body.map((b) => `| ${used.map((c) => b[c].replace(/\|/g, '/')).join(' | ')} |`)];
   if (routineCount > 0) lines.push('', `_${routineCount} routine ${routineCount === 1 ? 'request' : 'requests'} (status checks and polling, all answered) not listed; they are in \`evidence.serverLines\`._`);
+  if (helpCount > 0) lines.push('', `_+${helpCount} Help ${helpCount === 1 ? 'line' : 'lines'} (Halley Help's own requests and notes) not listed; they are in \`evidence.serverLines\`._`);
   return lines;
 }
 

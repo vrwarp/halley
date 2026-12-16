@@ -1062,6 +1062,28 @@ describe('issue text details (fix round 3, should fix)', () => {
   });
 });
 
+describe('decision 53: Help\'s own lines fold into one count in the evidence table', () => {
+  it('lists Halley\'s lines, folds Help\'s info lines into "+N Help lines", and keeps a rehearsal\'s story and warnings listed', async () => {
+    const { evidenceTable } = await import('../src/help/brief.js');
+    const gate = new ExportGate(buildNeedles({ people: [], setupValues: [], insideTexts: [], exportTokens: [] }));
+    const ts = (n: number) => new Date(Date.UTC(2026, 11, 16, 3, 0, n)).toISOString();
+    const lines = [
+      { ts: ts(1), component: 'control-plane', level: 'info', code: 'HELP_CASE_FILED', requestId: 'x-1' },
+      { ts: ts(2), component: 'control-plane', level: 'info', code: 'HTTP_REQUEST', method: 'POST', route: '/api/help/cases/:x/enrich', status: 200, requestId: 'x-2' },
+      { ts: ts(3), component: 'control-plane', level: 'error', code: 'PUBLISH_FAILED', requestId: 'b-a-1' },
+      { ts: ts(4), component: 'control-plane', level: 'warn', code: 'HELP_OUTBOX_RETRY', requestId: 'x-3' },
+      { ts: ts(5), component: 'control-plane', level: 'info', code: 'HELP_REAL_STOP_BACK' },
+    ];
+    const out = evidenceTable({ events: [], server: null } as never, gate, lines).join('\n');
+    expect(out).toContain('PUBLISH_FAILED');
+    expect(out).toContain('HELP_OUTBOX_RETRY');
+    expect(out).toContain('HELP_REAL_STOP_BACK');
+    expect(out).not.toContain('HELP_CASE_FILED');
+    expect(out).not.toContain('/api/help/cases/:x/enrich');
+    expect(out).toContain('_+2 Help lines');
+  });
+});
+
 describe('Help never breaks the app (fix round 3, theme C)', () => {
   it('when Help\'s own code threw, the issue says Help caused it and files it under area:help', async () => {
     const { gh, ruth, fileBroken } = await setup();

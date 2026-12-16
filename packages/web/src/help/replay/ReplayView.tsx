@@ -121,15 +121,15 @@ export function StateView({ state, words, compact, plain }: { state: HelpStateEv
             {d.busy && chip('Assistant working…')}
           </div>
         )}
-        {state.panel && !(plain && HELP_OWN.test(state.panel)) && <p className="rounded-md border bg-white px-2 py-1 text-xs" style={{ borderColor: C.border }}>Open: {labelWords(state.panel)}</p>}
+        {state.panel && !HELP_OWN.test(state.panel) && <p className="rounded-md border bg-white px-2 py-1 text-xs" style={{ borderColor: C.border }}>Open: {labelWords(state.panel)}</p>}
         {state.notices
-          ?.filter((n) => !(plain && HELP_OWN.test(n)))
+          ?.filter((n) => !HELP_OWN.test(n))
           .map((n) => (
             <p key={n} className="rounded-md px-2 py-1 text-xs" style={{ background: C.note, color: C.noteInk }}>
               Notice: {labelWords(n)}
             </p>
           ))}
-        {!compact && state.controls && state.controls.length > 0 && <ScreenSketch state={state} plain={plain} />}
+        {!compact && state.controls && state.controls.length > 0 && <ScreenSketch state={state} />}
         {(turns.length > 0 || (state.turns ?? 0) > 0) && !compact && (
           <div className="flex flex-col gap-1">
             {(turns.length ? turns : Array.from({ length: Math.min(state.turns ?? 0, 4) }, () => null)).slice(-4).map((t, i) => (
@@ -139,19 +139,11 @@ export function StateView({ state, words, compact, plain }: { state: HelpStateEv
             ))}
           </div>
         )}
-        {/* The person's view: Help as one plain chip, never its card ids or internal names (fix round 3) */}
-        {plain && (state.help || (state.panel && HELP_OWN.test(state.panel)) || (state.controls ?? []).some((c) => HELP_OWN.test(c.label))) && (
+        {/* Decision 56: Halley as it was underneath, Help folded into one small chip (never its sheet, card ids or internal names) */}
+        {(state.help || (state.panel && HELP_OWN.test(state.panel)) || (state.controls ?? []).some((c) => HELP_OWN.test(c.label))) && (
           <p data-testid="replay-state-help" className="rounded-xl border bg-white px-2 py-1 text-xs font-semibold" style={{ borderColor: C.accent, color: C.accent }}>
             Help was open
           </p>
-        )}
-        {!plain && state.help && (
-          <div data-testid="replay-state-help" className="rounded-xl border bg-white p-2 text-xs" style={{ borderColor: C.accent }}>
-            <span className="font-semibold" style={{ color: C.accent }}>
-              Help showed
-            </span>{' '}
-            {words && state.inside?.detail ? `“${state.inside.detail}”` : <code>{state.help.card}</code>}
-          </div>
         )}
         {typeof state.scrollPct === 'number' && state.scrollPct > 0 && !compact && <p className="text-xs" style={{ color: C.soft }}>Scrolled {state.scrollPct}% down</p>}
       </div>
@@ -180,8 +172,8 @@ function Control({ label, disabled, wide }: { label: string; disabled?: boolean;
  * labels): the toolbar, the box and buttons of the list of drafts, the chat with its box and Send,
  * and the preview with what it was doing.
  */
-function ScreenSketch({ state, plain }: { state: HelpStateEvent; plain?: boolean }) {
-  const controls = (state.controls ?? []).filter((c) => !(plain && HELP_OWN.test(c.label)));
+function ScreenSketch({ state }: { state: HelpStateEvent }) {
+  const controls = (state.controls ?? []).filter((c) => !HELP_OWN.test(c.label));
   const group = (re: RegExp) => controls.filter((c) => re.test(c.label));
   const toolbar = group(/^(editor\.|preview\.|page\.switcher|publish|chat\.open)/);
   const chat = group(/^(composer|chat\.(?!open))/);

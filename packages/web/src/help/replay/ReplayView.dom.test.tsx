@@ -141,5 +141,12 @@ describe("the person's own replay on their case (decision 36)", () => {
     expect(shown).not.toMatch(/answer what now|help known toggle|help sheet|help status|short/);
     const drawn = screen.queryAllByTestId('replay-panel-drawn');
     for (const d of drawn) expect(d.textContent).not.toMatch(/^\d+$/);
+    // Decision 56: the developer's rebuilt screen too shows Halley underneath, Help as one chip
+    cleanup();
+    render(<ReplayView replay={r} />);
+    const dev = screen.getByTestId('replay-state').textContent ?? '';
+    expect(dev).toContain('Help was open');
+    expect(dev).not.toMatch(/answer what now|help known toggle|help sheet|help status/);
+    expect(screen.getByTestId('replay-sketch').querySelector('[data-replay-control="dashboard.new-edit"]')).not.toBeNull();
   });
 });
