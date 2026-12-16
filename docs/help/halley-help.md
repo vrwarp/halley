@@ -80,7 +80,8 @@ The card's own answers come first. Under them, only what fits the moment:
   to do something, or answering about a greyed-out button, there is nothing to send, so there is no
   **Send it**.
 - Once your problem has gone to the developer, the card says **Sent to …** (the developer) with a
-  tick, and **See what I sent** shows **Here's what I sent.** (**That's right** confirms it).
+  tick, and **See what I sent** shows **Here's what I sent.**, what the developer got, and *Anything to
+add?* with **That's all** and **Add something**.
 - One small row at the bottom: **Ask … now** (for example *Ask Joy now*;
   **Ask a person (on the Help board)** when nobody is set up), **I'll do it myself** (closes Help; the next step stays on the screen) and
   **What I know so far** (see below).

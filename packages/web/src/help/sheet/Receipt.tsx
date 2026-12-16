@@ -49,9 +49,11 @@ export interface ReceiptProps {
   /** What the device knows, shown while the receipt loads or when Halley can't be reached. */
   fallback: string[];
   developer: string;
+  /** It has already gone (the short path): past tense, and "Anything to add?" (fix round 4). */
+  sent?: boolean;
 }
 
-export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
+export function Receipt({ code, load, fallback, developer, sent = false }: ReceiptProps) {
   const [receipt, setReceipt] = useState<HelpReceipt | null>(null);
   const [failed, setFailed] = useState(false);
   const [exact, setExact] = useState(false);
@@ -111,7 +113,7 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
         <p data-testid="help-receipt-sentence" className="leading-relaxed">
           {receipt.sentence}
           {/* Only read back something of theirs; never ask them to confirm what only Help can know */}
-          {receipt.sentence !== HELP_RECEIPT_NOTHING_TO_REFLECT && <span className="font-medium"> Is that right?</span>}
+          {receipt.sentence !== HELP_RECEIPT_NOTHING_TO_REFLECT && <span className="font-medium">{sent ? ' Anything to add?' : ' Is that right?'}</span>}
         </p>
       ) : (
         <ul className="flex flex-col gap-1" data-testid="help-send-summary">
@@ -126,7 +128,7 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
         <div className="mt-3" data-testid="help-meter">
           {/* A stuck note stays in Halley: never "What Sam will get" above "Nothing goes to GitHub" (fix round 3) */}
           <p className="text-sm font-medium" style={{ color: C.ink }} data-testid="help-meter-title">
-            {receipt.outward.state === 'not_sent' ? 'What stays in Halley for the office:' : `What ${developer} will get:`}
+            {receipt.outward.state === 'not_sent' ? 'What stays in Halley for the office:' : sent ? `What ${developer} got:` : `What ${developer} will get:`}
           </p>
           <ul className="mt-1 flex flex-wrap gap-1.5 text-sm">
             {receipt.completeness.items.map((i) => (

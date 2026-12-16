@@ -264,8 +264,9 @@ const COMMON: Record<string, CardDef> = {
     // Once it went (the short path), this is what was sent; "That's right" confirms it
     line: (ctx) => (ctx.told ? "Here's what I sent." : "Here's what I'll send."),
     answers: (ctx) => [
-      { id: 'send_it', label: ctx.told ? "That's right" : 'Send it', icon: ctx.told ? 'check' : 'send', send: true },
-      { id: 'change', label: 'Change something', icon: 'pencil', next: 'hoping' },
+      // Once it went: "Anything to add?" (fix round 4), never "Is that right?" about something already sent
+      { id: 'send_it', label: ctx.told ? "That's all" : 'Send it', icon: ctx.told ? 'check' : 'send', send: true },
+      { id: 'change', label: ctx.told ? 'Add something' : 'Change something', icon: 'pencil', next: 'hoping' },
     ],
     notSureNext: 'sent_later',
   },

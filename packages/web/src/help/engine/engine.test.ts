@@ -326,6 +326,6 @@ describe('the bottom of a card fits the moment (fix round 1)', () => {
     const c = { ...CONTEXTS.publishError!, told: true };
     const { card } = at(c, 'send');
     expect(card.line(c)).toBe("Here's what I sent.");
-    expect(card.answers(c)[0]!.label).toBe("That's right");
+    expect(card.answers(c)[0]!.label).toBe("That's all");
   });
 });

@@ -1031,6 +1031,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                 <Receipt
                   code={cardCtx.code}
                   developer={cardCtx.developer}
+                  sent={cardCtx.told}
                   fallback={sendLines(cardCtx, engine, known.map((k) => k.text))}
                   load={() => new Promise((resolve, reject) => afterFiling(async () => helpApi.receipt(cardCtx.code).then(resolve, reject)))}
                 />
