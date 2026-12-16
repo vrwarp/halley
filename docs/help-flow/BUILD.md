@@ -1652,31 +1652,38 @@ then answered the panel's questions (decisions 68 to 79, recorded in CONCEPT.md 
   - Seen as the failure time;
   - iPhone runs;
   - capturing "Try it while I watch".
-- **Smaller card items not reached this round:**
-  - one way to ask Joy per card;
-  - "I'm not sure" only on cards that ask something;
-  - the goal strip parking during failure and ending cards;
-  - the goal badge reading 1/2 before step 2;
-  - step 2's outline;
-  - the tray pill's position.
+- **Smaller card items:** first not reached, then done in the follow-ups below.
 - **The "changed by design" consolidation (Pat SF6):** not done. The removal checks for decisions 68 to 70 went into `help-scope-cuts.test.ts`, and older ones were left where they are. None was weakened.
-- **The two message boxes on Joy's case page (Joy SF5, Pat SF4):** not changed. The "text message" suggested reply stays.
+- **The two message boxes on Joy's case page (Joy SF5, Pat SF4):** done in the follow-ups below.
 - **The office log's "Change it" before sending:** gone with its own list (decision 68: the page's tray instead).
-- **`GET /inbound-emails`:** stays on the server with its test, though no screen uses it since decision 68.
+- **`GET /inbound-emails`:** removed in the follow-ups below.
+
+### Follow-ups (the items first not reached)
+
+| Commit | What changed |
+|---|---|
+| `a6c15bf` | "I'm not sure" only on a card that asks something. A statement card ("Let's try this.") keeps the same way on as **Skip this**. A card that offers to ask a person itself (an agent card's "Ask Joy") no longer repeats **Ask … now** in its bottom row. |
+| `2874fb5` | The goal strip parks while a card that just opened for a failure, or an ending card, shows. |
+| `f29364c` | The goal badge says "step 2 of 2", not "2/2". |
+| `f8aa088` | Step 2 of "Change some words" outlines the preview (`preview.frame`), since its words are inside a frame Help can't reach. |
+| `04f503c` | The waiting tray's "Sent" note docks at the bottom centre, clear of the page's controls. A report Halley holds says "is in Halley. My help shows where it goes next." |
+| `7796757` | Joy's case page has one message box: **Reply to …** / **One reply for everyone**, or **Add as an email they sent** / **Add as call notes**. The conversation has no second box for helpers. The suggested reply is the email one only (decision 51); the text-message version is gone from the card data. |
+| `cee6331` | `GET /inbound-emails` is gone; `help-scope-cuts.test.ts` keeps it gone. |
+| `6ed4b56` | Help docs reviewed, generated files rebuilt. |
 
 ### Size
 
 Measured as before (`git diff --numstat e903458 <rev>`, grouped):
 
-| | Before (`d502e1b`) | After (`3b06951`) |
-|---|---|---|
-| Code lines added / removed | +29182 / −3600 | +29176 / −3600 |
-| Docs | +4417 / −172 | +4463 / −172 (before this section) |
-| Generated | +120 / −16 | +120 / −16 |
-| Tests | +11621 / −1374 | +11948 / −1374 |
-| Help route registrations (`routes/help*.ts`) | 61 | 56 |
-| Unit `it`/`test` blocks | 1224 | 1239 |
-| Help e2e `it` blocks | 31 | 31 |
+| | Before (`d502e1b`) | After (`3b06951`) | After the follow-ups (`6ed4b56`) |
+|---|---|---|---|
+| Code lines added / removed | +29182 / −3600 | +29176 / −3600 | +29182 / −3600 |
+| Docs | +4417 / −172 | +4463 / −172 (before this section) | +4562 / −172 |
+| Generated | +120 / −16 | +120 / −16 | +120 / −16 |
+| Tests | +11621 / −1374 | +11948 / −1374 | +11970 / −1374 |
+| Help route registrations (`routes/help*.ts`) | 61 | 56 | 55 |
+| Unit `it`/`test` blocks | 1224 | 1239 | 1240 |
+| Help e2e `it` blocks | 31 | 31 | 31 |
 
 - **Code:** about the same size. The truth fixes added about as much as the cuts of decisions 68, 69 and 70 and the `/retention` routes took away.
 - **Tests:** grew with the new checks.
@@ -1690,3 +1697,11 @@ Measured as before (`git diff --numstat e903458 <rev>`, grouped):
 - Screenshots retaken: the Help board, the sheet and the lights.
 - `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 443, control-plane 462, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run, on `3b06951`.
+
+**Checks after the follow-ups** (on `6ed4b56`):
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing; `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 444, control-plane 462, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files): 96 of 96 passed on the first run.
