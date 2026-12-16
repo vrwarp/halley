@@ -1371,7 +1371,8 @@ export class HelpIssues {
     const stays = ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
     const replay = hasMediumReplay(replayKept(row));
     const line = `Going to GitHub: the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}, with no name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
-    if (row.moment === 'stuck' || row.outcome === 'stuck_note') return { line: 'Nothing goes to GitHub: this stays in Halley.', title: null, labels: [], body: null, state: 'not_sent', held: [] };
+    // Fix round 4: once the office sent a stuck case on, it went: it reads as sent, never "stays in Halley"
+    if ((row.moment === 'stuck' || row.outcome === 'stuck_note') && !row.issue_id) return { line: 'Nothing goes to GitHub: this stays in Halley.', title: null, labels: [], body: null, state: 'not_sent', held: [] };
     if (row.outcome === 'kept_back' || row.outcome === 'sorted') return { line: 'Nothing has gone to GitHub.', title: null, labels: [], body: null, state: 'not_sent', held: [] };
     const sent = (this.db.prepared("SELECT * FROM help_outbox WHERE case_code = ? AND kind IN ('open_issue', 'comment') ORDER BY created_at ASC LIMIT 1").get(row.code) as OutboxRecord | undefined) ?? null;
     if (sent) {

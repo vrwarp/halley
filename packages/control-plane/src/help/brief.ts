@@ -1334,6 +1334,14 @@ export function composeIssue(
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
   if (held.length > 0 && ctx.policy === 'wait_for_admin') throw new GateRefusal(held[0]!.field, held[0]!.reason);
+  // Fix round 4 (decision 26, 45): the whole is checked again below; a part that leaks only there is
+  // held back on its own (with the reason the line above gives), never the whole issue
+  for (let i = 0; i < parts.length; i++) {
+    const leak = findLeak(parts[i]!, gate.needles);
+    if (!leak) continue;
+    held.push({ field: 'part of the body', reason: leak });
+    parts[i] = `_Part of this issue was held back by the export gate (${leak}). It stays in Halley, where the case shows it._`;
+  }
   const body = parts.join('\n');
   let title: string;
   try {

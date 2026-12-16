@@ -113,12 +113,15 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
         </Section>
       )}
       {receipt && (
-        <Section title="What was sent" testId="help-case-receipt">
+        <Section title={receipt.outward.state === 'not_sent' ? 'What the office sees' : 'What was sent'} testId="help-case-receipt">
           <p className="leading-relaxed">{receipt.sentence}</p>
-          {/* The person's words, past tense once sent, a circle for "not yet" (fix round 3: no "goal ×") */}
-          <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-case-meter">
-            {personCompletenessLine(receipt.completeness.items, help.status?.developerName ?? 'the developer', receipt.confirmed || tracker.stage !== 'received')}
-          </p>
+          {/* The person's words, past tense once sent, a circle for "not yet" (fix round 3: no "goal ×");
+              nothing about the developer while nothing goes to them (fix round 4) */}
+          {receipt.outward.state !== 'not_sent' && (
+            <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-case-meter">
+              {personCompletenessLine(receipt.completeness.items, help.status?.developerName ?? 'the developer', receipt.confirmed || tracker.stage !== 'received' || receipt.outward.state === 'sent')}
+            </p>
+          )}
           {receipt.attachments.length > 0 && (
             <ul className="mt-2 flex flex-col gap-2">
               {receipt.attachments.map((a) => (
@@ -148,6 +151,7 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
 // ---------------------------------------------------------------------------------------------
 
 export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChanged: () => void }) {
+  const help = useHelp();
   const [card, setCard] = useState<HelpJoyCard | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reply, setReply] = useState('');
@@ -160,10 +164,10 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.code, detail.updatedAt]);
   if (!card) return notice ? <p className="text-sm text-red-700">{notice}</p> : null;
-  const act = async (fn: () => Promise<unknown>, done: string) => {
+  const act = async (fn: () => Promise<unknown>, done: string | ((r: unknown) => string)) => {
     try {
-      await fn();
-      setNotice(done);
+      const r = await fn();
+      setNotice(typeof done === 'string' ? done : done(r));
       await load();
       onChanged();
     } catch (err) {
@@ -171,6 +175,14 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
     }
   };
   const everyone = [card.caseId, ...card.same.map((s) => s.caseId)];
+  // Fix round 4: say what went; never "Sent" while the gate holds it, and say when it held her reason
+  const sentWords = (r: unknown): string => {
+    const res = (r ?? {}) as { result?: string; held?: Array<{ field: string; reason: string }> };
+    const developer = help.status?.developerName ?? 'the developer';
+    if (res.result === 'held') return `Not sent yet: the export gate is holding it until an admin looks at it.`;
+    const reason = res.held?.find((h) => h.field === 'office reason');
+    return reason ? `Sent to ${developer}. Your reason wasn't sent: it had ${reason.reason} in it.` : `Sent to ${developer}.`;
+  };
   return (
     <Section title="For the helper" testId="help-joy-card">
       <p data-testid="help-joy-ten-seconds" className="text-base font-medium" style={{ color: C.ink }}>
@@ -237,7 +249,7 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
       <div className="mt-2 flex flex-wrap gap-2">
         {/* Decision 32: a stuck case too, by hand (it never goes by itself) */}
         {!card.issue && (
-          <Button testId="help-joy-send" onClick={() => void act(() => helpApi.sendToDeveloper(card.caseId, sendReason.trim() || undefined), 'Sent to the developer.')}>
+          <Button testId="help-joy-send" onClick={() => void act(() => helpApi.sendToDeveloper(card.caseId, sendReason.trim() || undefined), sentWords)}>
             Send to the developer
           </Button>
         )}

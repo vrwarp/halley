@@ -19,7 +19,8 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
       'Asked to be walked through it.',
       'Chose “Let\'s try something”.',
       'Tried from Help: publish later.',
-      "Wasn't sure (2 times).",
+      // Fix round 4: once, without a count
+      "Wasn't sure.",
       'Picked: Start a new draft.',
       'Sent it.',
     ]);
@@ -27,5 +28,9 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
 
   it('keeps what was typed, word for word', () => {
     expect(notedSentences([a('typed', 'typed', 'Typed', 'The notice is missing')])).toEqual(['Typed: “The notice is missing”.']);
+  });
+
+  it("fix round 4: the office's reason for sending it on is the office's, never the person's typing", () => {
+    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')])).toEqual(['The office added: “Third person this month”.']);
   });
 });

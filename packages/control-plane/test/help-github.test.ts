@@ -594,6 +594,24 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(named.body).toMatch(/held back[^\n]*office reason|office reason[^\n]*held back/i);
   });
 
+  it('fix round 4: a name in the reason holds back only the reason on a stuck case with no goal picked; the rest of the issue opens, and Joy is told', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [{ card: 'areas', answer: 'something_else', label: 'Something else', at: Date.now() }] });
+    const res = await t.call(t.admin, 'POST', `/cases/${code}/send-to-developer`, { reason: `${SEED.member} is the third person this month who could not find where to start a new draft` });
+    expect(res.status).toBe(200);
+    // Joy is told what went: sent, with her reason held back (her page never says only "Sent")
+    expect(await res.json()).toMatchObject({ result: 'sent', held: [{ field: 'office reason', reason: 'a name from the people list' }] });
+    await t.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()].find((i) => i.body.includes(code));
+    expect(issue).toBeTruthy();
+    expect(outwardHasNoSeeds(issue!.body)).toEqual([]);
+    expect(issue!.body).toMatch(/held back[^\n]*office reason/i);
+    expect(t.issues.outbox().filter((o) => o.kind === 'open_issue' && o.state === 'held')).toEqual([]);
+    // Once sent on, the case no longer says nothing goes to GitHub
+    expect((await t.issues.outward(t.cp.help.store.getCaseByCode(code)!)).line).not.toContain('Nothing goes to GitHub');
+  });
+
   it('decision 48: a report that waited on the phone while Halley was failing goes to the developer, whatever chip was picked', async () => {
     const t = await setup();
     const code = newCode();

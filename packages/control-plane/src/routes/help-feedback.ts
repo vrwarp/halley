@@ -35,7 +35,7 @@ import { resolveLogDir } from '../config.js';
 import { type App, type ControlPlaneContext, type Env } from '../control-plane-context.js';
 import { attachmentsOf } from '../help/brief.js';
 import { isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
-import type { HelpCaseRecord } from '../help/store.js';
+import { parseJson, type HelpCaseRecord } from '../help/store.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger } from '../log.js';
 
@@ -216,7 +216,10 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     help.store.updateCase(row.id, { outcome: null });
     const r = await issues.sendCase(row.code, 'contact');
     drainSoon();
-    return c.json({ result: r.state, card: await issues.joyCard(help.store.getCase(row.id)!) });
+    // Fix round 4: what the gate held back, so the office is told exactly what went (never "Sent" when held)
+    const after = help.store.getCase(row.id)!;
+    const held = (parseJson<Array<{ field: string; reason: string }>>(after.held_json, []) ?? []).map((h) => ({ field: h.field, reason: h.reason }));
+    return c.json({ result: r.state, held, card: await issues.joyCard(after) });
   });
 
   app.post(`${base}/cases/:id/sorted`, async (c) => {

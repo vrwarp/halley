@@ -211,7 +211,11 @@ can read in ten seconds (who, what they couldn't do, what was tried and what cam
   a moment where someone was only stuck too: Help never sends those by itself, but you can, when you
   think it is really a problem in Halley. **Why are you sending this to the developer?** takes a
   short reason of your own (optional); it goes to GitHub without names, and is left out if it names
-  someone.
+  someone: then the rest still goes, and the case says *Sent to … . Your reason wasn't sent: it had a
+  name from the people list in it.* If the export gate holds the whole report instead, it says *Not
+  sent yet: the export gate is holding it until an admin looks at it.* On the person's own case your
+  reason shows as *The office added: …*, and once you have sent it, the case no longer says nothing
+  goes to GitHub. Before that, a stuck note's case shows **What the office sees**.
 - Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
   **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
 

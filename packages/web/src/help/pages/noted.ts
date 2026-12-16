@@ -1,7 +1,7 @@
 /**
  * "What Help noted" in sentences, not a list of button labels (fix round 3): "Asked to be walked
- * through it." "Wasn't sure (4 times), then picked: Start a new draft." "Tried from Help: reload the
- * preview." Repeats are counted, never listed four times.
+ * through it." "Wasn't sure." "Picked: Start a new draft." "Tried from Help: reload the preview."
+ * Repeats are counted ("Wasn't sure" just once), never listed four times; Joy's reason is the office's.
  */
 import type { HelpAnswer } from '@halley/shared';
 
@@ -25,6 +25,8 @@ function lowerFirst(s: string): string {
 }
 
 function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>): string {
+  // Joy's reason when she sent it on (decision 45) is the office's, never the person's own typing (fix round 4)
+  if (a.card === 'office.reason' && a.typed) return `The office added: “${a.typed}”`;
   if (a.typed) return `Typed: “${a.typed}”`;
   if (a.answer === 'not_sure') return "Wasn't sure";
   if (CONTROLS[a.answer]) return CONTROLS[a.answer]!;
@@ -43,5 +45,6 @@ export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 
     if (last && last.text === text) last.n += 1;
     else out.push({ text, n: 1 });
   }
-  return out.map((o) => `${o.text}${o.n > 1 ? ` (${o.n} times)` : ''}.`);
+  // "Wasn't sure" is said once, without a count (fix round 4: the count read as a score)
+  return out.map((o) => `${o.text}${o.n > 1 && o.text !== "Wasn't sure" ? ` (${o.n} times)` : ''}.`);
 }

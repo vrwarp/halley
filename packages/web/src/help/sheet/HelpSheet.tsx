@@ -504,6 +504,21 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     (effects: EngineEffect[]) => {
       const c = ctxRef.current!;
       for (const e of effects) {
+        // Decision 49 on the stuck path too (fix round 4): before a stuck moment is sent, the one
+        // question, unless Help already knows the goal; what is sent waits behind it and takes its answer
+        const sending = (e.type === 'file' || e.type === 'enrich') && e.sentByPerson === true;
+        const es = engineRef.current;
+        if (sending && !goalFirstRef.current && es?.moment === 'stuck' && !es.goal?.words && !goalRef.current) {
+          let answered: () => void = () => {};
+          const asked = new Promise<void>((resolve) => (answered = resolve));
+          goalFirstRef.current = () => {
+            goalFirstRef.current = null;
+            setGoalFirst(false);
+            answered();
+          };
+          queue.current = queue.current.then(() => asked);
+          setGoalFirst(true);
+        }
         if (e.type === 'file') {
           filedRef.current = true;
           noteSitting(c.code);

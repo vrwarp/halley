@@ -105,6 +105,8 @@ it takes the short way: **That didn't work. I've told …** (the developer), the
 If Help can't tell what you were hoping to do, it asks that one question first (*One thing first,
 so the report is complete: what were you hoping to do?*); nothing is sent until you answer (or tap
 **I'm not sure**), and meanwhile the card says *I'll tell … once you've answered*. After
+When you are stuck and tap **Send it** without having said what you were hoping to do, Help asks the
+same one question before it sends. After
 **Didn't work** beside the assistant, the quick card asks what didn't work (**It changed the wrong
 thing**, **It changed nothing**, **It said it couldn't**).
 On a phone, Help always starts this way after something failed. Otherwise it walks through what you

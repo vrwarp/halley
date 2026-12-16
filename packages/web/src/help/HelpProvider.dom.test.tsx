@@ -122,6 +122,34 @@ describe('Halley Help (DOM)', () => {
     expect(await screen.findByText("Publishing didn't finish. Your changes are still in your draft.")).toBeTruthy();
   });
 
+  it('decision 49 on the stuck path (fix round 4): before a stuck note is sent, the one question; it goes with the answer', async () => {
+    render(
+      <HelpProvider>
+        <Place>
+          <p>The editor</p>
+        </Place>
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    await screen.findByText('What were you hoping to do?');
+    // "I'm not sure" until Help offers to send what it saw
+    for (let i = 0; i < 6 && !screen.queryByTestId('help-answer-send_it'); i++) {
+      fireEvent.click(screen.getByTestId('help-answer-not_sure'));
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const before = enriched().length + filed().length;
+    fireEvent.click(screen.getByTestId('help-answer-send_it'));
+    expect(await screen.findByTestId('help-goal-first')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    const sentNow = () => [...filed(), ...enriched()].filter((c) => (c.body as { sentByPerson?: boolean }).sentByPerson === true);
+    expect(sentNow()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('help-goal-first-start_draft'));
+    await waitFor(() => expect(sentNow()).toHaveLength(1));
+    expect(enriched().length + filed().length).toBeGreaterThan(before);
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && /\/goal$/.test(c.url) && JSON.stringify(c.body).includes('start_draft'))).toBe(true));
+    expect(screen.queryByTestId('help-goal-first')).toBeNull();
+  });
+
   it('news sits on the Help tab as a small badge, not a pill over the page (fix round 1)', async () => {
     const inner = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
