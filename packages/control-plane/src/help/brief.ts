@@ -634,7 +634,8 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       component: 'control-plane',
       codeArea: null,
       refs: ['evidence.requests'],
-      wouldProve: "The control-plane's last lines before the window, a crash note, or a proxy log for the failed requests.",
+      // Fix round 8: Halley's own side only (the paste block points there too), no proxy
+      wouldProve: "The control-plane's last lines before the window, a crash note, or the server snapshot above.",
     };
   }
   const errLines = serverErrorLines(f);

@@ -500,6 +500,8 @@ export class HelpIssues {
     const who = f.row.person_email ?? f.row.filed_by_email ?? f.row.on_behalf_of ?? f.row.code;
     const personHash = crypto.createHash('sha256').update(who.toLowerCase()).digest('hex').slice(0, 12);
     const now = this.iso();
+    // "Seen" is when it happened: a report that waited on a phone arrives later (fix round 8)
+    const seenAt = parseJson<{ happenedAt?: string } | null>(fresh.queued_json, null)?.happenedAt ?? now;
     const h = hypothesis(f);
     if (found) {
       const issue = found;
@@ -517,7 +519,7 @@ export class HelpIssues {
           people: people.size,
           times,
           firstAt: issue.first_at,
-          lastAt: now,
+          lastAt: seenAt,
           seen: { requestIds: [], codes: [], devices: [], crashes: 0, ...parseJson<Partial<SeenEvidence>>(issue.seen_evidence_json, {}) },
           previous: parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null),
           sameCauseTraces: cases.length,
@@ -537,7 +539,7 @@ export class HelpIssues {
       const updated = this.updateIssue(issue.id, {
         times,
         people_json: JSON.stringify([...people]),
-        last_at: now,
+        last_at: seenAt,
         seen_evidence_json: JSON.stringify(fold.seen),
         hypothesis_json: JSON.stringify(next),
         ...(returned ? { fix_live_at: null, pr_merged_at: null, pr_number: null, fix_commit: null, fixed_message_json: null, state: issue.state === 'closed' ? 'open' : issue.state } : {}),
@@ -550,7 +552,7 @@ export class HelpIssues {
         const title = gate.seal({ title: issueTitle(f, gate, times) }).title!;
         // "Seen: N people, M times" in the body moves with every +1 (fix round 1)
         const body = this.latestBody(issue.id);
-        const seen = `**Seen:** ${seenLine(people.size, times, issue.first_at, now)}`;
+        const seen = `**Seen:** ${seenLine(people.size, times, issue.first_at, seenAt)}`;
         const nextBody = body ? this.withTriage(body.replace(/^\*\*Seen:\*\* .*$/m, seen), next, parseJson<HelpReplayCheck | null>(updated.replay_check_json ?? null, null), firstCode) : null;
         this.enqueue(issue.id, null, 'update_issue', { title, ...(nextBody && nextBody !== body ? { body: nextBody } : {}) });
         this.updateIssue(issue.id, { title });
@@ -575,7 +577,7 @@ export class HelpIssues {
         `INSERT INTO help_issues (id, fingerprint, fingerprint_v, fingerprint_parts_json, state, moment, area, severity, title_base, labels_json, times, people_json, first_at, last_at, hypothesis_json, seen_evidence_json, created_at, updated_at)
          VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), now, now, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
+      .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), seenAt, seenAt, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
     if (f.row.practice_json) this.updateIssue(id, { practice: 1 });
     if (f.buildSha) this.updateIssue(id, { reported_build: f.buildSha });
     this.help.store.updateCase(fresh.id, { issue_id: id, sent_at: now, outcome: null, stage: confidenceRank(h.confidence) >= confidenceRank('likely') ? 'understood' : fresh.stage });

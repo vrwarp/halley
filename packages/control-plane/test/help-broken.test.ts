@@ -369,6 +369,11 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(issue.body).not.toContain('Check the proxy or gateway');
     expect(issue.body).toContain('when the outage is over, Halley tells the people itself and closes this issue.');
     expect(issue.body).not.toContain('an admin tells the people');
+    // Fix round 8: no proxy in "What would prove it"; "Seen" is when it happened on the phone, not when it arrived
+    expect(issue.body).not.toContain('proxy log');
+    const happenedAt = (JSON.parse(row.queued_json!) as { happenedAt: string }).happenedAt;
+    const rec = t.cp.db.prepared('SELECT first_at FROM help_issues WHERE id = ?').get(t.cp.help.store.getCaseByCode(a)!.issue_id!) as { first_at: string };
+    expect(rec.first_at).toBe(happenedAt);
     // One ending: once closed (say an admin did it), the outage's close adds no second comment
     expect(t.cp.help.outages.settle(true)).toBe(1);
     await t.cp.help.issues.drainOutbox(true);
