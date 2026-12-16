@@ -528,6 +528,8 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     await t.cp.help.issues.tick({ force: true });
     await t.cp.help.issues.drainOutbox(true);
     expect(issue.state).toBe('closed');
+    // Decision 82: a rehearsal's issue closes as completed, never as not planned
+    expect(issue.state_reason).toBe('completed');
     expect(issue.comments.some((c) => c.body.includes('This was a practice run: an admin was breaking Halley on purpose, and nothing was really down.'))).toBe(true);
     // With the setting off, the next rehearsal's issue stays open
     await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, practiceCloseIssues: false });

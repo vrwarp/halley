@@ -1353,7 +1353,8 @@ export class HelpIssues {
       const queued = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE issue_id = ? AND kind = 'update_issue' AND payload_json LIKE '%\"state\":\"closed\"%'").get(issue.id) as { n: number };
       if (queued.n > 0) continue;
       this.enqueue(issue.id, null, 'comment', { body: `${MARK} practice -->\nThis was a practice run: an admin was breaking Halley on purpose, and nothing was really down. The practice is over, so Halley closes this issue.` });
-      this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
+      // Decision 82: a rehearsal closes as completed (only "answering again" is not planned, decision 43)
+      this.enqueue(issue.id, null, 'update_issue', { state: 'closed', reason: 'completed' });
     }
   }
 

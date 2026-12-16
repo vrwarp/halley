@@ -220,6 +220,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // Decision 24: the practice is off, so the rehearsal's issue closes itself, saying it was practice
       await sync();
       await until(() => outageIssues[0]!.state === 'closed', 'the practice outage issue to close itself');
+      // Decision 82: as completed (only "answering again" closes as not planned)
+      expect(outageIssues[0]!.state_reason).toBe('completed');
       expect(outageIssues[0]!.comments.some((c) => c.body.includes('This was a practice run: an admin was breaking Halley on purpose'))).toBe(true);
     } finally {
       await practice(null);
