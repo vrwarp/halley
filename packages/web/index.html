@@ -26,20 +26,14 @@
     <div id="root"></div>
     <script>
       // Halley Help's boot check: when Halley's own scripts don't load (or stop before the app
-      // starts), Help's own small bundle opens instead, with the error card and a way to tell someone.
+      // starts), the broken-day page at /help opens instead (decision 58: it is built with the app,
+      // so it can break with it; its plain words then still stand).
       (function () {
-        var opened = false;
+        var gone = false;
         function openHelp() {
-          if (window.__halleyApp || opened) return;
-          opened = true;
-          window.__halleyHelpPending = { mode: 'app_failed', what: "Halley didn't open on this phone." };
-          var s = document.createElement('script');
-          s.src = '/help-lite/help.js';
-          s.onerror = function () {
-            var root = document.getElementById('root');
-            if (root) root.innerHTML = '<div role="alert" style="max-width:32rem;margin:15vh auto;padding:24px;font-family:sans-serif;color:#1F3A2E;background:#EEF4F0;border:1px solid #CFE0D5;border-radius:24px"><p style="font-size:20px;font-weight:600;margin:0">Halley didn\u2019t open.</p><p>You didn\u2019t break anything. Try again in a minute, or tell the person who looks after Halley at your church.</p><button type="button" onclick="location.reload()" style="width:100%;min-height:48px;border:0;border-radius:16px;background:#2F5D4A;color:#fff;font-weight:600">Try again</button></div>';
-          };
-          document.head.appendChild(s);
+          if (window.__halleyApp || gone) return;
+          gone = true;
+          window.location.replace('/help');
         }
         window.addEventListener(
           'error',

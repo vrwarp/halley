@@ -27,7 +27,7 @@ import { halfFinishedDraft, markNudged } from './nudge.js';
 import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
 import { deviceEvidence } from './case-payload.js';
-import { helpStep, openLiteHelp } from './lite-loader.js';
+import { helpPageHref, helpStep, noteHelpStopped } from './help-fallback.js';
 import { flushTray, onTrayChange, rememberClockOffset, rememberIdentity, sentSinceLastLook, trayItems } from './tray.js';
 import { refreshConfig, rememberPractice } from './broken/config.js';
 import { practiceLine } from '@halley/shared';
@@ -171,7 +171,7 @@ class QuietBoundary extends Component<{ children: ReactNode; at: string; fallbac
 }
 
 /** The Help tab at its plainest, when Help's own tab could not be drawn. */
-function PlainHelpTab({ signedIn }: { signedIn: boolean }) {
+function PlainHelpTab() {
   return (
     <div data-help-ui className="fixed left-0 z-[300]" style={{ top: '62dvh' }}>
       <button
@@ -180,7 +180,11 @@ function PlainHelpTab({ signedIn }: { signedIn: boolean }) {
         aria-label="Help"
         className="min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold text-white shadow-md"
         style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent }}
-        onClick={() => void openLiteHelp({ mode: 'help_failed', code: null, filed: false, helpFailedAt: 'tab', evidence: deviceEvidence(getRecorder(), null), signedIn })}
+        onClick={() => {
+          // Decision 58: Help's tab failed, so the help page takes over, with this case's code
+          const code = getRecorder().newReferenceCode();
+          void noteHelpStopped({ code, filed: false, at: 'tab', evidence: deviceEvidence(getRecorder(), null) }).finally(() => window.location.assign(helpPageHref(code)));
+        }}
       >
         Help
       </button>
@@ -189,12 +193,12 @@ function PlainHelpTab({ signedIn }: { signedIn: boolean }) {
 }
 
 /**
- * If Help's own code fails, Help falls to the layer below: its own small bundle (the same sheet, with
- * Copy report and Text …), which logs "help failed at step X" into the case. If even that can't
- * load, the plainest possible card.
+ * If Help's own code fails, Help says so plainly, notes "help failed at step X" on the case, and
+ * offers the broken-day page at `/help` with the same code (decision 58: the page, not a second copy
+ * of Help's cards).
  */
-class HelpBoundary extends Component<{ children: ReactNode; code: string | null; signedIn: boolean; onClose: () => void }, { failed: boolean; lite: 'opening' | 'open' | 'failed' }> {
-  state = { failed: false, lite: 'opening' as 'opening' | 'open' | 'failed' };
+class HelpBoundary extends Component<{ children: ReactNode; code: string | null; onClose: () => void }, { failed: boolean; code: string | null }> {
+  state = { failed: false, code: null as string | null };
   static getDerivedStateFromError() {
     return { failed: true };
   }
@@ -202,34 +206,29 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
     console.error('[halley] Halley Help failed', error, info.componentStack);
     const recorder = getRecorder();
     const at = helpStep();
-    void openLiteHelp({
-      mode: 'help_failed',
-      code: this.props.code ?? at?.code ?? null,
-      filed: Boolean(at?.filed && at.code),
-      helpFailedAt: at?.id ?? 'open',
-      evidence: deviceEvidence(recorder, null),
-      signedIn: this.props.signedIn,
-    }).then((ok) => {
-      this.setState({ lite: ok ? 'open' : 'failed' });
-      if (ok) this.props.onClose();
-    });
+    const code = this.props.code ?? at?.code ?? recorder.newReferenceCode();
+    this.setState({ code });
+    void noteHelpStopped({ code, filed: Boolean(at?.filed && at.code === code), at: at?.id ?? 'open', evidence: deviceEvidence(recorder, null) });
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    if (this.state.lite !== 'failed') return null;
+    const code = this.state.code;
     return (
       <div data-help-ui role="dialog" aria-label="Halley Help" data-testid="help-plain-fallback" className="fixed inset-x-0 bottom-0 z-[400] rounded-t-3xl border-t p-6" style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}>
         <p className="text-lg font-semibold">Help stopped on this screen.</p>
         <p className="mt-2 text-base">You didn't break anything. Reloading the page brings Help back.</p>
-        {this.props.code && (
+        {code && (
           <p className="mt-2 text-base">
-            Your code is <span className="font-mono font-semibold">{this.props.code}</span>. Read it to whoever helps you.
+            Your code is <span className="font-mono font-semibold" data-testid="help-plain-code">{code}</span>. Read it to whoever helps you.
           </p>
         )}
-        <div className="mt-4 flex gap-3">
+        <div className="mt-4 flex flex-wrap gap-3">
           <button type="button" className="min-h-12 rounded-2xl px-5 font-semibold text-white" style={{ background: HELP_COLORS.accent }} onClick={() => window.location.reload()}>
             Reload the page
           </button>
+          <a href={helpPageHref(code)} data-testid="help-plain-open-page" className="inline-flex min-h-12 items-center rounded-2xl border px-5 font-medium" style={{ borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}>
+            Open the help page
+          </a>
           <button type="button" className="min-h-12 rounded-2xl px-5 font-medium" onClick={this.props.onClose}>
             Close
           </button>
@@ -642,7 +641,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       </QuietBoundary>
-      <QuietBoundary at="help-tab" fallback={<PlainHelpTab signedIn={place.signedIn} />}>
+      <QuietBoundary at="help-tab" fallback={<PlainHelpTab />}>
       <div data-help-ui className="pointer-events-none fixed left-0 z-[300] flex items-center gap-2" style={{ top: '62dvh' }}>
         <button
           type="button"
@@ -753,7 +752,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       {together && !request && (
-        <HelpBoundary code={together.code} signedIn={place.signedIn} onClose={() => setTogether(null)}>
+        <HelpBoundary code={together.code} onClose={() => setTogether(null)}>
           <TogetherStrip
             together={together}
             onClose={() => setTogether(null)}
@@ -771,7 +770,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       )}
       {watching && !request && <WatchStrip watching={watching} onDone={finishWatch} />}
       {request && (
-        <HelpBoundary code={request.code ?? null} signedIn={place.signedIn} onClose={close}>
+        <HelpBoundary code={request.code ?? null} onClose={close}>
           {request.offerGoal ? (
             <GoalOffer
               key={request.key}

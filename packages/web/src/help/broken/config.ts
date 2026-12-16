@@ -1,5 +1,5 @@
 /**
- * The help bundle's settings, kept on this device for broken days: the admin-configured contacts
+ * The help page's settings, kept on this device for broken days: the admin-configured contacts
  * (decision 8: nothing built in; neutral wording when none are set), the developer's name, where
  * issues go and Halley's address. Fetched from `/help-lite/config.json`
  * when Halley answers (the Service Worker keeps a copy too) and kept in local storage.
@@ -36,7 +36,7 @@ export function keepConfig(cfg: HelpLiteConfig): void {
   } catch (err) {
     console.warn('[halley] help: the help settings could not be kept', err);
   }
-  // The Service Worker keeps the same copy next to the help bundle
+  // The Service Worker keeps the same copy next to the help page
   try {
     navigator.serviceWorker?.controller?.postMessage({ type: 'HELP_CONFIG', config: cfg });
   } catch (err) {

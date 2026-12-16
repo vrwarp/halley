@@ -1,13 +1,13 @@
 /**
  * Halley Help on broken days (requirement R8, concept §7): what the device layer, the Service
- * Worker, the layer-2 help page and the control plane share.
+ * Worker, the broken-day page at `/help` and the control plane share.
  *
  * - **Halley's mark**: every response from Halley carries `X-Halley: 1`. A navigation that answers
  *   5xx, or HTML without the mark (a router's or a NAS's own error page), counts as down.
- * - **The help bundle** (`/help-lite/help.js`): Help's error card and device layer as a small bundle
- *   of its own, precached by the Service Worker next to the offline page. Its settings
- *   (`/help-lite/config.json`: the admin-configured contacts, the developer's name) are cached
- *   with it.
+ * - **The broken-day page** (`/help`, decision 58): one page, an entry of the app's own build. The
+ *   Service Worker keeps it and its built files (from the build's manifest) and serves it when
+ *   Halley is down. Its settings (`/help-lite/config.json`: the admin-configured contacts, the
+ *   developer's name) are cached with it.
  * - **The digest**: a one-line, non-personal summary of a problem (`HLPD1 …`) that Copy report and
  *   the QR carry; email intake links it back to the full case later.
  * - **The practice switch** (decision 11): an admin breaks Halley on purpose, for a while.
@@ -22,17 +22,13 @@ export const HALLEY_MARK_HEADER = 'X-Halley';
 /** On the fake answers of the practice switch: which practice state made them. */
 export const HALLEY_PRACTICE_HEADER = 'X-Halley-Practice';
 
-/** Where the help bundle and its settings are served (and precached by the Service Worker). */
-export const HELP_LITE_BASE = '/help-lite';
-export const HELP_LITE_SCRIPT = '/help-lite/help.js';
+/** The help page's settings (kept by the Service Worker with the page). */
 export const HELP_LITE_CONFIG = '/help-lite/config.json';
-/** The layer-2 help page (served by the Service Worker when Halley is down). */
-export const HELP_OFFLINE_PAGE = '/offline.html';
-/** The tiny standalone help page for a device that never opened Halley (decision 19: the control plane serves it). */
+/** The one broken-day page (decision 58): the Service Worker's stand-in when Halley is down, and for any device (decision 19). */
 export const HELP_PAGE_PATH = '/help';
 
 // ---------------------------------------------------------------------------------------------
-// Contacts (the help bundle's settings, `HelpLiteConfigSchema`, are in help-api.ts)
+// Contacts (the help page's settings, `HelpLiteConfigSchema`, are in help-api.ts)
 // ---------------------------------------------------------------------------------------------
 
 

@@ -6,7 +6,7 @@
  * big button.
  *
  * Deliberately self-contained: it imports nothing but React and its words, so it still renders when
- * the rest of the app is broken. The help bundle (`src/help-lite/`) draws the same card without React.
+ * the rest of the app is broken.
  */
 import { useState, type ReactNode } from 'react';
 import { ERROR_CARD_WORDS, type ErrorCardSafety } from './words.js';

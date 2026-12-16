@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
+import { makeReferenceCode } from '@halley/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setRecorder } from '../help/instance.js';
-import { FlightRecorder } from '../help/recorder.js';
-import { memoryTrayStore, setTrayStore, trayItems, type TrayStore } from '../help/tray.js';
-import { officeLog } from './office-log.js';
-import { closeOverlay, openOverlay } from './overlay.js';
+import { setRecorder } from '../instance.js';
+import { FlightRecorder } from '../recorder.js';
+import { memoryTrayStore, setTrayStore, trayItems, type TrayStore } from '../tray.js';
+import { officeLog } from './case-form.js';
 import { startHelpPage } from './page.js';
 
 // Decision 51: contacts are email only
@@ -51,16 +51,24 @@ beforeEach(() => {
 
 afterEach(() => {
   setTrayStore(null);
-  closeOverlay();
   document.body.innerHTML = '';
   localStorage.clear();
   sessionStorage.clear();
   location.hash = '';
+  history.replaceState(null, '', '/');
 });
+
+/** A real code, as Halley shows them. */
+const GIVEN = makeReferenceCode({ atMs: Date.now(), deviceId: '7K' });
 
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
-describe('the layer-2 help page', () => {
+const typeInto = (id: string, value: string) => {
+  const el = byId(id) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  el.value = value;
+};
+
+describe('the broken-day page at /help', () => {
   it('checks one link at a time, gives a plain verdict, keeps the report on the phone and sends it when Halley is back', async () => {
     const root = document.createElement('div');
     document.body.append(root);
@@ -74,27 +82,28 @@ describe('the layer-2 help page', () => {
     expect(byId('help-lite-email')!.textContent).toBe('Email Joy');
     expect(document.querySelector('a[href^="tel:"], a[href^="sms:"]')).toBeNull();
     expect(byId('help-lite-contacts')!.textContent).toContain('office@church.org');
+    // Changed by design (decision 58): what they were doing is in the one case form, folded under
+    // "Add details (optional)", and goes with the case (it was a one-tap question after leaving)
+    expect(byId('case-form-details')!.querySelector('summary')!.textContent).toBe('Add details (optional)');
+    typeInto('case-form-doing', 'Publishing');
     // Leave it with Halley: the biggest button, saved on the phone
     byId('help-lite-leave')!.click();
     await until(() => Boolean(byId('help-lite-left')), 'saved');
     const kept = await trayItems(tray);
     expect(kept).toHaveLength(1);
-    expect(kept[0]).toMatchObject({ kind: 'file', code, body: { source: 'help_page', situation: 'server_unreachable', moment: 'most_broken', queued: { verdict: 'halley_not_answering' } } });
+    expect(kept[0]).toMatchObject({ kind: 'file', code, body: { source: 'help_page', situation: 'server_unreachable', moment: 'most_broken', words: 'What they were trying to do: Publishing', queued: { verdict: 'halley_not_answering' } } });
     // Changed by design (decision 63): the identity the phone knew never goes with the report
     expect((kept[0] as { body: { queued: Record<string, unknown> } }).body.queued).not.toHaveProperty('identity');
     await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
     // Changed by design (decision 62): the page sends the tray, so the line is the same everywhere
     expect(byId('help-lite-tray-when')!.textContent).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
     expect(byId('help-lite-email-now')!.textContent).toBe('Email Joy now');
-    // What they were doing (optional, one tap)
-    [...byId('help-lite-doing')!.querySelectorAll('button')].find((b) => b.textContent === 'Publishing')!.click();
-    await until(async () => (await trayItems(tray)).length === 2, 'the doing answer');
     // Halley is back: Check again → it answers → the tray goes and empties
     halley = 'up';
     byId('help-lite-try-again')!.click();
     await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'Halley back');
     await until(async () => (await trayItems(tray)).length === 0, 'the tray to empty');
-    expect(posts.map((p) => p.url)).toEqual(['/api/help/cases', `/api/help/cases/${code}/enrich`]);
+    expect(posts.map((p) => p.url)).toEqual(['/api/help/cases']);
     expect(byId('help-lite-tray')).toBeNull();
     // Fix round 3: it went and Halley answers: "Sent" once, and nothing left to tell or check
     await until(() => byId('help-lite-left')?.textContent === `Your code is ${code}.`, 'the code line');
@@ -126,7 +135,7 @@ describe('the layer-2 help page', () => {
       expect(ping.id).toMatch(/^b-[A-Za-z0-9]+-\d+$/);
       // Never on the probe outside Halley
       expect(seen.find((s) => s.url.startsWith('https://'))!.id).toBeNull();
-      const { getRecorder } = await import('../help/instance.js');
+      const { getRecorder } = await import('../instance.js');
       const reqs = getRecorder().snapshot().events.filter((e) => e.kind === 'request') as Array<{ requestId: string; route: string; outcome: string; status?: number }>;
       expect(reqs).toContainEqual(expect.objectContaining({ requestId: ping.id, route: '/api/help/ping', outcome: 'http_error', status: 502 }));
       expect(reqs).toContainEqual(expect.objectContaining({ requestId: 'b-swab12cd-3', route: '/', outcome: 'http_error', status: 502 }));
@@ -237,21 +246,24 @@ describe('the layer-2 help page', () => {
   });
 });
 
-describe("Joy's office log", () => {
+describe("Joy's office log: the same case form (decision 58)", () => {
   it('works with Halley away: the same fields as a case, kept on this computer, sent when Halley is back', async () => {
     halley = 'away';
     const root = document.createElement('div');
     document.body.append(root);
     await officeLog(root, CONFIG);
-    (byId('office-log-who') as HTMLInputElement).value = 'Ruth Ashcombe';
-    (byId('office-log-how') as HTMLSelectElement).value = 'Phone call';
-    (byId('office-log-doing') as HTMLInputElement).value = 'posting the announcement';
-    (byId('office-log-what') as HTMLSelectElement).value = 'publish_failed';
-    byId('office-log-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    (byId('case-form-who') as HTMLInputElement).value = 'Ruth Ashcombe';
+    (byId('case-form-how') as HTMLSelectElement).value = 'Phone call';
+    (byId('case-form-doing') as HTMLInputElement).value = 'posting the announcement';
+    (byId('case-form-what') as HTMLSelectElement).value = 'publish_failed';
+    byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     await until(() => Boolean(byId('office-log-saved')), 'saved');
     const [item] = await trayItems(tray);
     expect(item).toMatchObject({ kind: 'file', label: 'Office log: Ruth Ashcombe', body: { source: 'office_log', onBehalfOf: 'Ruth Ashcombe', situation: 'publish_failed', moment: 'broken' } });
-    expect((item!.body as { words: string }).words).toContain('How they reached the office: Phone call');
+    expect((item!.body as { words: string }).words).toBe('How they reached the office: Phone call\nWhat they were trying to do: posting the announcement');
+    // Changed by design (decision 58): the office's form is the page's case form, with who, how and when
+    expect(byId('case-form-details')).toBeNull();
+    expect(byId('office-log-save')!.textContent).toBe('Save to the log');
     await until(() => byId('office-log-list')?.getAttribute('data-waiting') === '1', 'the list');
     halley = 'up';
     window.dispatchEvent(new Event('online'));
@@ -264,13 +276,13 @@ describe("Joy's office log", () => {
     const root = document.createElement('div');
     document.body.append(root);
     await officeLog(root, CONFIG);
-    const when = byId('office-log-when') as HTMLSelectElement;
+    const when = byId('case-form-when') as HTMLSelectElement;
     expect(when.tagName).toBe('SELECT');
     expect(when.options[0]!.textContent).toMatch(/^Just now \(/);
-    (byId('office-log-who') as HTMLInputElement).value = 'Margaret Ellison';
-    (byId('office-log-notes') as HTMLTextAreaElement).value = 'A grey pgae saying bad gateway';
+    (byId('case-form-who') as HTMLInputElement).value = 'Margaret Ellison';
+    (byId('case-form-notes') as HTMLTextAreaElement).value = 'A grey pgae saying bad gateway';
     when.value = '30';
-    byId('office-log-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     await until(() => byId('office-log-list')?.getAttribute('data-waiting') === '1', 'the list');
     expect(byId('office-log-entry-words')!.textContent).toBe('A grey pgae saying bad gateway');
     const [item] = await trayItems(tray);
@@ -278,37 +290,65 @@ describe("Joy's office log", () => {
     // What Joy wrote stays with the waiting item; it is not part of what is sent
     expect((item!.body as Record<string, unknown>).officeLog).toBeUndefined();
     byId('office-log-change')!.click();
-    await until(() => (byId('office-log-notes') as HTMLTextAreaElement | null)?.value === 'A grey pgae saying bad gateway', 'back in the form');
+    await until(() => (byId('case-form-notes') as HTMLTextAreaElement | null)?.value === 'A grey pgae saying bad gateway', 'back in the form');
     expect(await trayItems(tray)).toHaveLength(0);
-    (byId('office-log-notes') as HTMLTextAreaElement).value = 'A grey page saying bad gateway';
-    byId('office-log-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    (byId('case-form-notes') as HTMLTextAreaElement).value = 'A grey page saying bad gateway';
+    byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     await until(() => byId('office-log-entry-words')?.textContent === 'A grey page saying bad gateway', 'saved again');
   });
 });
 
-describe('the help bundle over a broken app', () => {
-  it('main scripts failed: the error card, Get help on the scripted cards, the case filed (or kept when Halley is away)', async () => {
-    halley = 'away';
-    await openOverlay({ mode: 'app_failed', what: "Halley didn't open on this phone." });
-    expect(byId('help-lite-verdict')!.textContent).toBe("That didn't work.");
-    expect(byId('help-lite-error-card')!.textContent).toContain("You didn't break anything.");
-    expect(byId('help-lite-email')).not.toBeNull();
-    byId('help-lite-get-help')!.click();
-    await until(() => Boolean(byId('help-lite-card')), 'a card');
-    byId('help-lite-send-now')!.click();
-    await until(() => byId('help-lite-delivery')?.textContent === "Halley's server didn't answer. I'll send this when it's back.", 'kept');
-    const [filed, sent] = await trayItems(tray);
-    expect(filed).toMatchObject({ kind: 'file', body: { source: 'error_card', situation: 'app_crashed' } });
-    expect(sent).toMatchObject({ kind: 'enrich', body: { sentByPerson: true } });
+// Changed by design (decision 58): there is no help bundle drawn over a broken app (its two tests,
+// the error card on the scripted cards and "Help stopped" in the bundle, went with it). The app sends
+// people to this page instead (help-fallback.dom.test.tsx), and the page's case form takes over what the
+// server-rendered /help form did for a phone that never opened Halley.
+describe('the one case form, for a phone that never opened Halley (decision 58)', () => {
+  it('Halley answers: "Send it to Halley" files at once, with what happened, a name, their code and their own words', async () => {
+    halley = 'up';
+    localStorage.clear();
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'the verdict');
+    expect(byId('help-lite-leave')!.textContent).toBe('Send it to Halley');
+    expect(byId('help-lite-open-halley')!.getAttribute('href')).toBe('/');
+    typeInto('case-form-what', 'cannot_sign_in');
+    typeInto('case-form-who', 'Ruth');
+    typeInto('case-form-code', GIVEN.toLowerCase());
+    typeInto('case-form-notes', 'It says my link is old');
+    byId('help-lite-leave')!.click();
+    await until(() => posts.length === 1, 'sent');
+    expect(posts[0]).toMatchObject({ url: '/api/help/cases', body: { code: GIVEN, source: 'help_page', situation: 'cannot_sign_in', moment: 'stuck', words: 'Name given: Ruth\nIt says my link is old' } });
+    await until(() => byId('help-lite-left')?.textContent === `Your code is ${GIVEN}.`, 'the code line');
+    // Decision 50: the ending card once it went and Halley answers
+    await until(() => Boolean(byId('help-lite-ending')), 'the ending card');
   });
 
-  it('Help failed itself: drops to Copy report / Email …, and logs "help failed at step X" into the case', async () => {
+  it("decision 44: sent here by the app's error card (/help?code=…), the page's case keeps that code", async () => {
+    history.replaceState(null, '', `/help?code=${GIVEN}`);
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => byId('help-lite-code')?.textContent === GIVEN, 'the code');
+  });
+
+  it("every request the page makes to Halley carries the phone's request id (the chain stays, decision 58)", async () => {
+    const seen: Array<{ url: string; id: string | null }> = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: String(input), id: new Headers(init?.headers).get('X-Request-Id') });
+      return inner(input, init);
+    }) as typeof fetch;
     halley = 'up';
-    await openOverlay({ mode: 'help_failed', code: 'HLP-7K2Q-M4XA', filed: true, helpFailedAt: 'repair.running' });
-    expect(byId('help-lite-verdict')!.textContent).toBe('Help stopped on this screen.');
-    expect(byId('help-lite-copy')).not.toBeNull();
-    expect(byId('help-lite-email')).not.toBeNull();
-    await until(() => posts.length === 1, 'the failure logged');
-    expect(posts[0]).toMatchObject({ url: '/api/help/cases/HLP-7K2Q-M4XA/enrich', body: { helpFailedAt: 'repair.running' } });
+    const root = document.createElement('div');
+    document.body.append(root);
+    await startHelpPage(root);
+    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'the verdict');
+    byId('help-lite-leave')!.click();
+    await until(() => posts.length >= 1, 'sent');
+    await until(() => seen.some((x) => x.url.startsWith('/help-lite/config.json')), 'the settings read');
+    const halleys = seen.filter((x) => !x.url.startsWith('https://'));
+    for (const route of ['/api/help/ping', '/api/help/practice/now', '/help-lite/config.json', '/api/help/cases']) expect(halleys.some((x) => x.url.startsWith(route)), route).toBe(true);
+    for (const x of halleys) expect(x.id, x.url).toMatch(/^b-[A-Za-z0-9]+-\d+$/);
   });
 });

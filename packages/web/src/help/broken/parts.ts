@@ -1,12 +1,12 @@
 /**
- * The pieces every layer of the help bundle shows: the honest status line, the practice label, the
+ * The pieces the broken-day page at `/help` shows: the honest status line, the practice label, the
  * waiting tray, and the ways to tell someone (Email, Copy report, the contacts' emails,
  * and for admins and the developer a pre-filled GitHub issue).
  */
 import { practiceLine, type HelpLiteConfig, type HelpPractice } from '@halley/shared';
-import { contactWord } from '../help/broken/config.js';
-import { githubIssueHref, mailtoHref, reportText, whenLine, type ReportFacts } from '../help/broken/report.js';
-import { expectedSendLine, lastIdentityInfo, trayItems, waitingLine } from '../help/tray.js';
+import { contactWord } from './config.js';
+import { githubIssueHref, mailtoHref, reportText, whenLine, type ReportFacts } from './report.js';
+import { expectedSendLine, lastIdentityInfo, trayItems, waitingLine } from '../tray.js';
 import { C, S, copyText, h } from './dom.js';
 
 /** "Practice: … It turns itself off at 10:42. This is a rehearsal." (or plain words when only the Service Worker knew). */

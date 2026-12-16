@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F3F8F5" />
+    <meta name="robots" content="noindex" />
     <title>Halley Help</title>
     <style>
       :root {
@@ -58,11 +59,12 @@
   </head>
   <body>
     <!--
-      Halley Help's layer-2 help page. The Service Worker serves it (from its own cache) whenever
-      Halley's server can't be reached, doesn't answer in time, or answers with something that
-      isn't Halley. The help bundle (/help-lite/help.js) turns it into the full page: one check at a
-      time, a plain verdict, Leave it with Halley, Text / Call, Copy report and the QR code.
-      Without the bundle these plain words still stand.
+      Halley Help's broken-day page at /help (decision 58: one page, built with the app in one
+      build). The Service Worker keeps it and its built files, and serves it whenever Halley can't
+      be reached, doesn't answer in time, or answers with something that isn't Halley. Its script
+      turns it into the full page: one check at a time, a plain verdict, the case form with Leave it
+      with Halley, Email, Copy report. If that script fails (it shares the app's build and can break
+      with it), these plain words still stand.
     -->
     <div id="halley-help-page">
       <div class="plain" data-testid="help-page-plain">
@@ -74,18 +76,18 @@
       </div>
     </div>
     <script>
-      // Without the help bundle: the contacts this phone kept (set by an admin; none built in)
+      // Without the page's script: the contacts this phone kept (set by an admin; none built in)
       (function () {
         try {
           var cfg = JSON.parse(localStorage.getItem('halley.help.config') || 'null');
           var c = cfg && cfg.contacts && cfg.contacts[0];
           var el = document.getElementById('halley-help-contacts');
-          if (c && el) el.textContent = 'If it keeps happening, tell ' + c.name + (c.how ? ' (' + c.how + ')' : c.phone ? ' (' + c.phone + ')' : '') + '.';
+          if (c && el) el.textContent = 'If it keeps happening, tell ' + c.name + (c.email ? ' (' + c.email + ')' : '') + '.';
         } catch (err) {
           console.warn('[halley] help: the kept contacts could not be read', err);
         }
       })();
     </script>
-    <script src="/help-lite/help.js" defer></script>
+    <script type="module" src="/src/help/broken/main.ts"></script>
   </body>
 </html>

@@ -1,23 +1,24 @@
 /**
- * The layer-2 help page (`/offline.html`, served by the Service Worker when Halley is down, or
- * answered wrong). It checks one link at a time and says plainly what it found ("Your internet is
- * fine. Halley's server isn't answering. That isn't your fault."), then offers, biggest first,
- * **Leave it with Halley** (saved on this phone and sent later), **Text …**, **Call …**,
- * **Copy report**, the **QR code**, and the contacts. The office's broken-day kit lives here too
- * (`#office-log`, `#call-sheet`, `#office-card`), so it works on Joy's computer with Halley away.
+ * The broken-day page at `/help` (decision 58: one page; the Service Worker serves it when Halley is
+ * down, or answered wrong, and anyone can open it). It checks one link at a time and says plainly
+ * what it found ("Your internet is fine. Halley's server isn't answering. That isn't your fault."),
+ * then offers the case form with **Leave it with Halley** (saved on this phone and sent later),
+ * **Email …**, **Copy report** and the contacts. The office's broken-day kit lives here too
+ * (`#office-log`, the same case form; `#call-sheet`, `#office-card`), so it works on Joy's computer
+ * with Halley away. Every request it makes to Halley carries the phone's request id.
  */
-import { HELP_PRACTICE_STATES, HELP_SITUATIONS, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpPractice, type HelpPracticeState, type HelpVerdict } from '@halley/shared';
-import { deviceEvidence } from '../help/case-payload.js';
-import { runChecks, CHECK_LINK_WORDS, type CheckStep } from '../help/broken/checks.js';
-import { cachedConfig, refreshConfig, rememberedPractice, rememberPractice } from '../help/broken/config.js';
-import { callSheetHtml, officeCardHtml, printHtml } from '../help/broken/office.js';
-import { deviceKind, type ReportFacts } from '../help/broken/report.js';
-import { getRecorder } from '../help/instance.js';
-import { tracedFetch } from '../help/traced-fetch.js';
-import { installHelpRecorder } from '../help/instrument.js';
-import { addToTray, flushTray, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../help/tray.js';
+import { HELP_PRACTICE_STATES, HELP_SITUATIONS, normalizeReferenceCode, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpPractice, type HelpPracticeState, type HelpVerdict } from '@halley/shared';
+import { deviceEvidence } from '../case-payload.js';
+import { runChecks, CHECK_LINK_WORDS, type CheckStep } from './checks.js';
+import { cachedConfig, refreshConfig, rememberedPractice, rememberPractice } from './config.js';
+import { callSheetHtml, officeCardHtml, printHtml } from './office.js';
+import { deviceKind, type ReportFacts } from './report.js';
+import { getRecorder } from '../instance.js';
+import { tracedFetch } from '../traced-fetch.js';
+import { installHelpRecorder } from '../instrument.js';
+import { addToTray, flushTray, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../tray.js';
 import { C, S, clear, h } from './dom.js';
-import { officeLog } from './office-log.js';
+import { caseForm, caseWords, officeLog, type CaseFormValues } from './case-form.js';
 import { codeLine, practiceLabel, sentLine, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
 
 /** What the Service Worker said when it served this page instead of Halley's. */
@@ -76,13 +77,13 @@ function halleyFetch(intent: string): typeof fetch {
   return (input, init) => tracedFetch(input, init ?? {}, { intent, expectFailures: true });
 }
 
-/** What the person was doing, as quick picks (one tap; "Something else" is fine). */
-const DOING = ['Changing the website', 'Publishing', 'Adding a picture', 'Signing in', 'Opening Halley', 'Something else'] as const;
-
 const CODE_KEY = 'halley.help.page.code';
 
+/** This visit's code; the app's own (`/help?code=…`, from its error card) when it sent the person here (decision 44: one code). */
 function codeForThisVisit(): string {
   try {
+    const given = normalizeReferenceCode(new URLSearchParams(location.search).get('code') ?? '');
+    if (given) sessionStorage.setItem(CODE_KEY, given);
     const kept = sessionStorage.getItem(CODE_KEY);
     if (kept) return kept;
     const made = getRecorder().newReferenceCode();
@@ -129,12 +130,12 @@ async function practiceNow(): Promise<HelpPractice | null> {
 
 /** Draws and runs the layer-2 help page in `root`. */
 export async function startHelpPage(root: HTMLElement): Promise<void> {
-  if (!(window as unknown as { __halleyApp?: boolean }).__halleyApp) installHelpRecorder();
+  installHelpRecorder();
   const hash = location.hash.replace(/^#/, '');
   let cfg: HelpLiteConfig = cachedConfig();
   if (hash === 'office-log') return officeLog(root, cfg);
   if (hash === 'call-sheet' || hash === 'office-card') {
-    cfg = await refreshConfig();
+    cfg = await refreshConfig(halleyFetch('help.config'));
     const html = hash === 'call-sheet' ? callSheetHtml(cfg) : officeCardHtml(cfg);
     clear(root);
     root.append(h('div', { style: 'padding:16px;text-align:center;' }, h('button', { type: 'button', style: `${S.big};max-width:20rem;margin:0 auto 12px;`, onclick: () => printHtml(html), 'data-testid': 'help-lite-print' }, hash === 'call-sheet' ? 'Print the call sheet' : 'Print the office card')));
@@ -157,6 +158,10 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   /** Halley answered a check on this page: the Service Worker's practice mark is history. */
   let heardBack = false;
   const state: PageState = { verdict: null, steps: [], left: null, doing: null, code: codeForThisVisit(), at: Date.now() };
+  // The case form: made once, so what was typed stays while the page checks again
+  const situation = why.where === 'preview' ? 'preview_not_loading' : 'server_unreachable';
+  const { form, submit } = caseForm({ office: false, what: situation, onSubmit: (v) => void leave(v) });
+  submit.setAttribute('data-testid', 'help-lite-leave');
   const facts = (): ReportFacts => ({
     code: state.code,
     at: state.at,
@@ -219,10 +224,14 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       // Halley itself answers (only the preview stopped): what is left goes now, and the words say so
       const answering = state.verdict === 'preview_stopped';
       if (state.verdict === 'halley_answering' && !state.left) {
-        sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/#.*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
-      } else if (!state.left) {
-        sheet.append(h('button', { type: 'button', style: `${S.big};min-height:64px;font-size:19px;`, 'data-testid': 'help-lite-leave', onclick: () => void leave() }, answering ? 'Send it to Halley' : 'Leave it with Halley'));
-        sheet.append(h('p', { style: S.soft }, answering ? 'Halley is answering, so it goes straight away.' : "I'll keep it on this phone and send it the moment Halley is back."));
+        sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/[?#].*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
+      }
+      if (!state.left) {
+        // The one case form (decision 58): a borrowed phone or a working Halley sends it straight away
+        const now = answering || state.verdict === 'halley_answering';
+        submit.textContent = now ? 'Send it to Halley' : 'Leave it with Halley';
+        sheet.append(form);
+        sheet.append(h('p', { style: S.soft }, now ? 'Halley is answering, so it goes straight away.' : "I'll keep it on this phone and send it the moment Halley is back."));
       } else {
         // "Sent" is said once, in the status line (fix round 3: it said "Sent" twice)
         sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved. ' : ''}Your code is ${state.code}.`));
@@ -237,7 +246,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
             'div',
             { 'data-testid': 'help-lite-ending', style: `margin-top:14px;padding:14px;border-radius:16px;background:#fff;border:1px solid ${C.border};` },
             h('p', { style: `${S.line};font-size:18px;margin:0 0 10px;` }, 'Halley is back, your report went.'),
-            h('a', { href: why.where === 'preview' ? location.href.replace(/#.*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-back' }, 'Back to Halley'),
+            h('a', { href: why.where === 'preview' ? location.href.replace(/[?#].*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-back' }, 'Back to Halley'),
           ),
         );
       }
@@ -245,14 +254,6 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         // Tell someone stays right under the verdict; the optional question comes after it
         sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));
         sheet.append(tellPanel(facts(), cfg));
-      }
-      if (state.left) {
-        if (!state.doing) {
-          sheet.append(h('p', { style: `${S.soft};margin-top:10px;` }, 'What were you doing? (optional)'));
-          const picks = h('div', { style: S.grid2, 'data-testid': 'help-lite-doing' });
-          for (const d of DOING) picks.append(h('button', { type: 'button', style: S.button, onclick: () => void setDoing(d) }, d));
-          sheet.append(picks);
-        } else sheet.append(h('p', { style: S.soft }, `What you were doing: ${state.doing}. Thank you.`));
       }
       const tray = await trayPanel(cfg, facts());
       if (tray) sheet.append(tray);
@@ -268,9 +269,9 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
             'p',
             { style: S.soft, 'data-testid': 'help-lite-office' },
             'For the office: ',
-            h('a', { href: '/offline.html#office-log', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'office log'),
+            h('a', { href: '/help#office-log', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'office log'),
             ' · ',
-            h('a', { href: '/offline.html#call-sheet', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'call sheet'),
+            h('a', { href: '/help#call-sheet', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'call sheet'),
           ),
         );
       }
@@ -279,22 +280,27 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     }
   };
 
-  const leave = async () => {
+  const leave = async (v: CaseFormValues) => {
     const evidence = deviceEvidence(getRecorder(), null);
-    const situation = why.where === 'preview' ? 'preview_not_loading' : 'server_unreachable';
+    // A code Halley showed them is the case's code (one code, decision 44)
+    if (v.code) state.code = v.code;
+    state.doing = v.doing.trim() || null;
+    const words = caseWords(v, false);
     const item = await addToTray({
       kind: 'file',
       code: state.code,
       at: state.at,
       // The phone itself was offline: say that, not "Halley wasn't answering" (fix round 3, as in the app's sheet)
-      label: state.verdict === 'phone_offline' ? 'Your phone was offline' : HELP_SITUATIONS[situation].title,
+      label: state.verdict === 'phone_offline' ? 'Your phone was offline' : HELP_SITUATIONS[v.what].title,
       body: {
         code: state.code,
-        moment: state.verdict === 'preview_stopped' ? 'broken' : 'most_broken',
+        // What the checks found decides how broken it was, unless the person said it was something else
+        moment: v.what !== situation ? HELP_SITUATIONS[v.what].moment : state.verdict === 'preview_stopped' ? 'broken' : 'most_broken',
         source: 'help_page',
-        situation,
+        situation: v.what,
         evidence,
         answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict) : 'Not checked', at: Date.now() }],
+        ...(words ? { words } : {}),
         sentByPerson: true,
         queued: { at: state.at, sentAt: state.at, clockOffsetMs: 0, ...(state.verdict ? { verdict: state.verdict } : {}) },
         // A rehearsal (the banner showed it): marked as practice everywhere
@@ -311,14 +317,6 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     if (state.verdict === 'preview_stopped' || state.verdict === 'halley_answering') void flushTray().then(() => render());
   };
 
-  const setDoing = async (d: string) => {
-    state.doing = d;
-    if (state.left) {
-      await addToTray({ kind: 'enrich', code: state.code, at: Date.now(), label: 'What you were doing', body: { answers: [{ card: 'help_page.doing', answer: d.toLowerCase().replace(/[^a-z]+/g, '_').slice(0, 40), label: d, at: Date.now() }] } });
-    }
-    await render();
-  };
-
   const check = async () => {
     state.steps = [];
     state.verdict = null;
@@ -332,7 +330,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     // Halley answers, but this page stands in for a draft's preview: is the preview answering?
     if (r.verdict === 'halley_answering' && why.where === 'preview' && why.session && !(await previewAnswers(why.session))) state.verdict = 'preview_stopped';
     if (r.verdict === 'halley_answering') {
-      cfg = await refreshConfig();
+      cfg = await refreshConfig(halleyFetch('help.config'));
       // Is the rehearsal still on? Halley answers now, so ask it (the address practice never breaks)
       cfg = { ...cfg, practice: await practiceNow() };
       rememberPractice(cfg.practice ?? null);
@@ -354,7 +352,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   await render();
   await check();
   // The settings may be fresher in the Service Worker's copy
-  refreshConfig()
+  refreshConfig(halleyFetch('help.config'))
     .then((c) => {
       cfg = c;
       return render();

@@ -1,5 +1,5 @@
 /**
- * The help bundle draws with plain DOM (no React, no app styles), in Help's own look: the same sheet,
+ * The broken-day page draws with plain DOM (no React, no app styles), in Help's own look: the same sheet,
  * colours and card shapes as the full Help, so every layer looks like one Help.
  */
 export const C = {

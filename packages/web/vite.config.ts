@@ -29,9 +29,28 @@ export function keepSourceMapsOnServer(outDir = path.join(here, 'dist'), mapsDir
   };
 }
 
+/** In development, `/help` is the broken-day page's own entry (the server serves the built one). */
+function helpPageInDev(): Plugin {
+  return {
+    name: 'halley-help-page-dev',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url && /^\/help(?:\?|$)/.test(req.url)) req.url = `/help.html${req.url.slice('/help'.length)}`;
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), keepSourceMapsOnServer()],
-  build: { sourcemap: 'hidden' },
+  plugins: [react(), tailwindcss(), keepSourceMapsOnServer(), helpPageInDev()],
+  build: {
+    sourcemap: 'hidden',
+    // Decision 58, one build only: the broken-day page at `/help` is a second entry of this build. The
+    // manifest tells the Service Worker which built files `/help` needs, to keep them for broken days.
+    manifest: true,
+    rollupOptions: { input: { index: path.join(here, 'index.html'), help: path.join(here, 'help.html') } },
+  },
   preview: { headers: { 'X-Halley': '1' } },
   server: {
     port: 5173,
@@ -41,7 +60,6 @@ export default defineConfig({
       '/api': 'http://127.0.0.1:3000',
       '/halley-preview-sw.js': 'http://127.0.0.1:3000',
       '/help-lite/config.json': 'http://127.0.0.1:3000',
-      '^/help(\?.*)?$': 'http://127.0.0.1:3000',
       '/p': {
         target: 'http://127.0.0.1:3000',
         ws: true,

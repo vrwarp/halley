@@ -71,7 +71,7 @@ import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenReque
 import { getRecorder } from '../instance.js';
 import { failedFromCase, failedFromSituation, runLights, type LightsReport } from '../lights/lights.js';
 import { addToTray } from '../tray.js';
-import { setHelpStep } from '../lite-loader.js';
+import { setHelpStep } from '../help-fallback.js';
 import { TellSomeone, useTray } from './TellSomeone.js';
 import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
 import { Receipt } from './Receipt.js';
@@ -780,7 +780,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // Where Help is (so if Help itself fails, its own bundle can say "help failed at step X")
+  // Where Help is (so if Help itself fails, the case can say "help failed at step X")
   useEffect(() => {
     setHelpStep(engine ? { id: engine.cardId, code: ctxRef.current?.code ?? null, filed: filedRef.current } : null);
   }, [engine]);

@@ -48,7 +48,8 @@ describe('broken days for admins and Joy', () => {
 
   it("Joy's kit: the office log, the call sheet, what to do with a digest, and the outage message drafted for her", async () => {
     render(<BrokenDayKit />);
-    expect(screen.getByTestId('help-office-log-link').getAttribute('href')).toBe('/offline.html#office-log');
+    // Changed by design (decision 58): the office log is the case form on the one page at /help
+    expect(screen.getByTestId('help-office-log-link').getAttribute('href')).toBe('/help#office-log');
     expect(screen.getByTestId('help-call-sheet-print')).toBeTruthy();
     expect(screen.getByTestId('help-digest-note').textContent).toContain('HLPD1');
     expect((await screen.findByTestId('help-outage-message')).textContent).toBe("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");

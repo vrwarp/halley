@@ -723,7 +723,7 @@ export const HelpStatusSchema = z.object({
 export type HelpStatus = z.infer<typeof HelpStatusSchema>;
 
 /**
- * What the help bundle needs when Halley is away (`/help-lite/config.json`), cached on the device:
+ * What the help page needs when Halley is away (`/help-lite/config.json`), cached on the device:
  * the admin-configured contacts (decision 8: none built in), the developer's name, where issues go,
  * Halley's address, and a practice state that is on.
  */

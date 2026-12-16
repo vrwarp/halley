@@ -228,7 +228,7 @@ export function BrokenDayKit() {
     <section data-testid="help-broken-kit" className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border, color: C.ink }}>
       <h2 className="text-sm font-semibold">For days when Halley is down</h2>
       <div className="mt-2 flex flex-wrap gap-2">
-        <a href="/offline.html#office-log" data-testid="help-office-log-link" className="inline-flex min-h-10 items-center rounded-2xl border px-3 font-semibold" style={{ borderColor: C.border, color: C.accent }}>
+        <a href="/help#office-log" data-testid="help-office-log-link" className="inline-flex min-h-10 items-center rounded-2xl border px-3 font-semibold" style={{ borderColor: C.border, color: C.accent }}>
           Open the office log
         </a>
         <button type="button" onClick={() => printHtml(callSheetHtml(cachedConfig()))} data-testid="help-call-sheet-print" className="min-h-10 rounded-2xl border px-3 font-semibold" style={{ borderColor: C.border, color: C.accent }}>

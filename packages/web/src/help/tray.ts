@@ -265,7 +265,7 @@ function trayRequestId(): string {
   }
 }
 
-/** Sends one step with a plain fetch (the help bundle uses this too; it needs nothing else). */
+/** Sends one step with a plain fetch, with the phone's request id (the help page uses this too). */
 export const fetchSender: TraySender = async (item) => {
   const body: Record<string, unknown> = { ...item.body };
   if (item.kind === 'file' && (body as CreateHelpCaseRequest).queued) body.queued = { ...(body as CreateHelpCaseRequest).queued!, sentAt: Date.now() };
@@ -305,7 +305,7 @@ export async function sendTrayReplay(code: string, kept?: HelpEvent[]): Promise<
     const res = await fetch(`/api/help/cases/${encodeURIComponent(code)}/replay`, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': trayRequestId() },
       body: JSON.stringify({ events }),
     });
     if (!res.ok) console.warn(`[halley] help: the waiting case's replay was not taken (${res.status}); its steps went with it`);
