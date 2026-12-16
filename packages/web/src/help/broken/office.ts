@@ -62,7 +62,7 @@ const PRINT_STYLE = `
  */
 const OFFICE_CARD_STUB = `<div class="stub" data-testid="office-card-stub" role="group" aria-label="Help's ticket with your code">
       <div class="stub-label">Halley<br>Help</div>
-      <div class="stub-code"><span class="soft">Your code looks like</span><br><strong>HLP-7K2Q-M4XA</strong><br><span class="soft">Read it out when you call.</span></div>
+      <div class="stub-code"><span class="soft">Your code looks like</span><br><strong>HLP-XXXX-XXXX</strong><br><span class="soft">Read it out when you call.</span></div>
     </div>`;
 
 export function officeCardHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl'>, origin?: string): string {

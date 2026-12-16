@@ -892,7 +892,9 @@ export class HelpIssues {
         : r.state === 'waiting' && r.attempts > 0
           ? `Waiting to reach the developer, tried ${r.attempts} ${r.attempts === 1 ? 'time' : 'times'} — ${r.last_error ?? 'no answer'}`
           : r.state === 'waiting'
-            ? 'Waiting to go'
+            ? this.getIssue(r.issue_id)?.number === null
+              ? 'Waiting for its issue to open on GitHub first'
+              : 'Waiting to go (not tried yet)'
             : null;
     return { id: r.id, kind: r.kind, caseCode: r.case_code, state: r.state, attempts: r.attempts, reason, nextAt: r.state === 'waiting' ? r.next_at : null, createdAt: r.created_at };
   }
@@ -912,7 +914,11 @@ export class HelpIssues {
     return left.n === 0 ? { ok: true } : { ok: false, note: 'github_not_reached' };
   }
 
-  async drainOutbox(force = false): Promise<void> {
+  async drainOutbox(force = false, pass = 0): Promise<void> {
+    // Items queued while this pass ran (a +1's comment, the title's counter) go in a second pass, so
+    // nothing waits behind an issue that just opened (fix round 3: "Waiting to go" with no reason)
+    const startedAt = this.iso();
+    let openedOne = false;
     const due = this.db
       .prepared("SELECT * FROM help_outbox WHERE state = 'waiting' AND (? = 1 OR next_at <= ?) ORDER BY CASE kind WHEN 'open_issue' THEN 0 ELSE 1 END, created_at ASC LIMIT 50")
       .all(force ? 1 : 0, this.iso()) as unknown as OutboxRecord[];
@@ -936,6 +942,7 @@ export class HelpIssues {
           const opened = this.updateIssue(issue.id, { number: created.number, url: created.html_url, state: 'open', last_moved_at: this.iso() });
           this.moveCases(opened, 'sent');
           logger.info('help: an issue opened', { code: 'HELP_ISSUE_OPENED', issueId: issue.id, number: created.number });
+          openedOne = true;
         } else if (item.kind === 'comment') {
           await this.gh.addComment(issue.number!, payload.body!);
         } else if (item.kind === 'update_issue') {
@@ -955,6 +962,10 @@ export class HelpIssues {
         logger.warn('help: GitHub could not be reached; the outbox will try again', { code: 'HELP_OUTBOX_RETRY', issueId: issue.id, attempts, reason: githubReason(err) });
         blocked.add(item.issue_id);
       }
+    }
+    if (pass < 2) {
+      const behind = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE state = 'waiting' AND created_at >= ? AND (? = 1 OR next_at <= ?)").get(startedAt, force ? 1 : 0, this.iso()) as { n: number };
+      if (openedOne || behind.n > 0) await this.drainOutbox(force, pass + 1);
     }
   }
 

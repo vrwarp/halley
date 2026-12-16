@@ -297,6 +297,10 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.queryByTestId('help-sync-github')).toBeNull();
     expect(screen.queryByTestId('help-outbox-retry')).toBeNull();
     expect(screen.getByTestId('help-dev-sections-readonly').textContent).toBe('Only admins can change these.');
-    expect((screen.getByTestId('help-retention').querySelector('input') as HTMLInputElement).readOnly).toBe(true);
+    // Fix round 3: for editors the numbers are plain text, not boxes that look editable
+    expect(screen.getByTestId('help-health-board').querySelectorAll('input[type="number"]').length).toBe(0);
+    expect(screen.getByTestId('help-retention-logDays').textContent).toBe('Logs: days: 14');
+    // Changed by design (fix round 3): read only means plain text for editors, not a read-only box
+    expect(screen.getByTestId('help-retention').querySelector('input')).toBeNull();
   });
 });

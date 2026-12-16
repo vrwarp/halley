@@ -296,7 +296,13 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
   };
   // Small amounts in KB, so the rolling logs can be seen being written (fix round 1: "logs 0 MB")
   const mb = (b: number) => (b < 1024 * 1024 ? `${Math.max(b > 0 ? 1 : 0, Math.round(b / 1024))} KB` : `${Math.round(b / (1024 * 1024))} MB`);
-  const field = (k: keyof HelpRetention, label: string) => (
+  // For editors, plain text: a box looks like something they could type in (fix round 3)
+  const field = (k: keyof HelpRetention, label: string) =>
+    !canChange ? (
+      <p key={k} className="text-xs" data-testid={`help-retention-${k}`}>
+        <span className="font-medium">{label}:</span> {ret?.[k] ?? '-'}
+      </p>
+    ) : (
     <label key={k} className="text-xs font-medium">
       {label}
       <input
@@ -392,6 +398,11 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
             {board.replayShedding === 'a' ? 'New replays keep the steps and rebuilt screens, not the masked recording, until there is room again.' : 'New replays keep only the steps and the logs until there is room again.'}
           </p>
         )}
+        {!canChange && (
+          <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-dev-sections-readonly">
+            Only admins can change these.
+          </p>
+        )}
         {ret && (
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             {field('deviceMinutes', 'Device: minutes kept')}
@@ -405,11 +416,6 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
             {field('replayCaseMb', 'One replay: MB at most')}
             {field('helpCapMb', 'Help cap: MB (oldest replays go first)')}
           </div>
-        )}
-        {!canChange && (
-          <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-dev-sections-readonly">
-            Only admins can change these.
-          </p>
         )}
         <div className={canChange ? 'mt-2 flex items-center gap-2' : 'hidden'}>
           <Btn

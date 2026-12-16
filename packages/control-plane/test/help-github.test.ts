@@ -490,6 +490,22 @@ describe('the tracker', () => {
 });
 
 describe('the outbox', () => {
+  it('fix round 3: a +1 queued behind an issue that had not opened goes with it, and a waiting row says why it waits', async () => {
+    const t = await setup({ failGitHub: [{ status: 401, message: 'Bad credentials' }] });
+    await t.serverLine('b-ofl01-1');
+    await t.fileBroken(t.ruth, { requestId: 'b-ofl01-1', drain: false });
+    await t.serverLine('b-ofl02-1');
+    await t.fileBroken(t.tom, { requestId: 'b-ofl02-1', drain: false });
+    const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
+    const behind = board.outbox.filter((o) => o.kind !== 'open_issue' && o.state === 'waiting');
+    expect(behind.length).toBeGreaterThan(0);
+    for (const o of behind) expect(o.reason).toBe('Waiting for its issue to open on GitHub first');
+    // One drain: the issue opens, and what waited behind it goes too
+    await t.issues.drainOutbox(true);
+    const after = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
+    expect(after.outbox.filter((o) => o.state === 'waiting')).toEqual([]);
+  });
+
   it('never loses an intent: retries with a visible reason, and "Send it to the developer again" sends it now', async () => {
     const t = await setup({ failGitHub: [{ status: 401, message: 'Bad credentials' }] });
     await t.serverLine('b-out01-1');
