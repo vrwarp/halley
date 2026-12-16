@@ -351,9 +351,14 @@ export const HelpSettingsSchema = z.object({
    * when the practice is switched off, with a comment saying it was practice. On by default.
    */
   practiceCloseIssues: z.boolean().default(true),
+  /**
+   * Decision 64: Help's one disk cap, in MB (the oldest goes first over it). In Admin's Help form with
+   * the other settings (fix round 4: no second place and no second save).
+   */
+  helpCapMb: z.number().int().min(100).max(100_000).default(2048),
 });
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
-/** `PUT /settings`: contacts, model and the retention settings left out are kept as they are. */
+/** `PUT /settings`: contacts, model, repository, the practice choice and the disk cap left out are kept as they are. */
 export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
   contacts: z.array(HelpContactSchema).max(5).optional(),
   model: z.string().trim().max(160).nullable().optional(),
@@ -361,6 +366,7 @@ export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().optional(),
   repoInUse: z.string().optional(),
   practiceCloseIssues: z.boolean().optional(),
+  helpCapMb: z.number().int().min(100).max(100_000).optional(),
 });
 export type HelpSettingsInput = z.input<typeof PutHelpSettingsRequestSchema>;
 
@@ -584,9 +590,9 @@ export const HelpCaseSchema = z.object({
   askedPerson: z.object({ name: z.string(), at: z.string() }).nullable().default(null),
   /** Which brain wrote the cards. `scripted` while the AI was away: the write-up is completed after recovery. */
   brain: z.enum(['agent', 'scripted', 'mixed']).nullable().default(null),
-  /** How it ended besides the tracker (sorted, kept back, a stuck note, won't fix, joined another case). */
+  /** How it ended besides the tracker (sorted, kept back, a stuck note, won't fix, answering again). */
   outcome: HelpOutcomeSchema.nullable().default(null),
-  /** Something new for the person: a fixed message, a question, "Still happening?" (the badge in My help). */
+  /** Something new for the person: the ending message or a reply (the dot on the Help tab). */
   news: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),

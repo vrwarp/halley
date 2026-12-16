@@ -14,7 +14,6 @@ import {
   type HelpBoard as Board,
   type HelpCheckNow,
   type HelpHealthBoard,
-  type HelpRetention,
 } from '@halley/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
@@ -150,20 +149,15 @@ export function JoyBoard({ onOpenCase }: { onOpenCase: (id: string) => void }) {
   );
 }
 
-/** `canChange`: admins check GitHub, clear the outbox and save retention; editors see the same, read only. */
+/** `canChange`: admins check GitHub and clear the outbox; editors see the same, read only. The disk cap is in Admin's Help settings (decision 64). */
 export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) {
   const [board, setBoard] = useState<HelpHealthBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [ret, setRet] = useState<HelpRetention | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     helpApi
       .healthBoard()
-      .then((b) => {
-        setBoard(b);
-        setRet(b.retention);
-      })
+      .then((b) => setBoard(b))
       .catch((err) => setError(plainHelpError(err)));
   }, []);
   const sync = async () => {
@@ -178,25 +172,6 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
   };
   // Small amounts in KB, so the rolling logs can be seen being written (fix round 1: "logs 0 MB")
   const mb = (b: number) => (b < 1024 * 1024 ? `${Math.max(b > 0 ? 1 : 0, Math.round(b / 1024))} KB` : `${Math.round(b / (1024 * 1024))} MB`);
-  // For editors, plain text: a box looks like something they could type in (fix round 3)
-  const field = (k: keyof HelpRetention, label: string) =>
-    !canChange ? (
-      <p key={k} className="text-xs" data-testid={`help-retention-${k}`}>
-        <span className="font-medium">{label}:</span> {ret?.[k] ?? '-'}
-      </p>
-    ) : (
-    <label key={k} className="text-xs font-medium">
-      {label}
-      <input
-        type="number"
-        value={ret?.[k] ?? ''}
-        readOnly={!canChange}
-        onChange={(e) => setRet((r) => (r ? { ...r, [k]: Number(e.target.value) } : r))}
-        className="mt-1 block min-h-9 w-full rounded-lg border px-2"
-        style={{ borderColor: C.border }}
-      />
-    </label>
-  );
   return (
     <div className="flex flex-col gap-4" data-testid="help-health-board">
       <Box title="Help issues on GitHub">
@@ -217,7 +192,8 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
                 <th className="pr-2">Stage</th>
                 <th className="pr-2">People</th>
                 <th className="pr-2">Last seen</th>
-                <th className="pr-2">Still happening?</th>
+                {/* Decision 59 cut the question; this is evidence: seen in the last hour */}
+                <th className="pr-2">Seen in the last hour</th>
                 <th className="pr-2">Likely cause</th>
               </tr>
             </thead>
@@ -264,7 +240,7 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
             ))}
         </ul>
       </Box>
-      <Box title="Help's disk and retention" testId="help-retention">
+      <Box title="Help's disk" testId="help-retention">
         {board && (
           <p>
             Help uses {mb(board.usage.bytes)} of {mb(board.usage.capBytes)} ({board.usage.cases} cases, logs {mb(board.usage.logsBytes)}, replays {mb(board.usage.replaysBytes)}).
@@ -285,29 +261,11 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
             Only admins can change these.
           </p>
         )}
-        {ret && (
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
-            {field('helpCapMb', "Help's disk cap: MB (the oldest goes first)")}
-          </div>
+        {board && (
+          <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-retention-helpCapMb">
+            The cap is {board.retention.helpCapMb} MB; the oldest goes first. Admins change it in Admin, Halley Help.
+          </p>
         )}
-        <div className={canChange ? 'mt-2 flex items-center gap-2' : 'hidden'}>
-          <Btn
-            quiet
-            testId="help-retention-save"
-            onClick={() =>
-              void helpApi
-                .saveRetention(ret ?? {})
-                .then((r) => {
-                  setRet(r);
-                  setNotice('Saved.');
-                })
-                .catch((err) => setNotice(plainHelpError(err)))
-            }
-          >
-            Save the disk cap
-          </Btn>
-          {notice && <span className="text-xs">{notice}</span>}
-        </div>
       </Box>
     </div>
   );

@@ -598,6 +598,7 @@ export class HelpService {
       repoInUse: this.issues.gh.repo,
       // Decision 24: on unless an admin turned it off
       practiceCloseIssues: this.store.getSetting('practice_close_issues') !== '0',
+      helpCapMb: this.retentionSettings().helpCapMb,
     };
   }
 
@@ -616,6 +617,7 @@ export class HelpService {
     }
     if (next.repo !== undefined) this.store.setSetting('repo', next.repo ? next.repo : null);
     if (next.practiceCloseIssues !== undefined) this.store.setSetting('practice_close_issues', next.practiceCloseIssues ? null : '0');
+    if (next.helpCapMb !== undefined) this.setRetention({ helpCapMb: next.helpCapMb });
     if (next.contacts !== undefined) {
       const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));
       this.store.setSetting('contacts', contacts.length > 0 ? JSON.stringify(contacts) : null);

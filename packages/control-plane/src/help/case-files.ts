@@ -7,7 +7,7 @@
  *   replay-b.jsonl        replay B: Halley's state at each moment (`state` events), one per line
  *   replay-a.jsonl        replay A: the masked recording of the Halley page (`dom` events)
  *
- * Replay files are the medium layers (slice 6): retention and the disk cap evict them first, A before
+ * Replay files are the medium layers (slice 6): the disk cap evicts them first, A before
  * B. The step strip is built from `intake.jsonl` and stays.
  *
  * If the process dies between the file and the database, `HelpService.recover()` applies the lines

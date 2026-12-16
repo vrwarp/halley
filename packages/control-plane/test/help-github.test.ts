@@ -653,9 +653,9 @@ describe('stuck moments, ideas, email and retention', () => {
     await t.cp.app.request('/api/admin/allowlist', { method: 'POST', headers: { Cookie: t.admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'email', value: 'joy@example.org', role: 'editor' }) });
     const joy = await login('joy@example.org');
     expect((await t.call(joy, 'GET', '/health-board')).status).toBe(200);
-    expect((await t.call(joy, 'GET', '/retention')).status).toBe(200);
     expect((await t.call(t.ruth, 'GET', '/health-board')).status).toBe(403);
-    expect((await t.call(joy, 'PUT', '/retention', { helpCapMb: 300 })).status).toBe(403);
+    // Fix round 4 (decision 64): the disk cap is an admin setting with the others
+    expect((await t.call(joy, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, helpCapMb: 300 })).status).toBe(403);
     expect((await t.call(joy, 'POST', '/sync')).status).toBe(403);
   });
 
@@ -707,9 +707,11 @@ describe('stuck moments, ideas, email and retention', () => {
   // Changed by design (decision 64): one disk cap replaces the ten settings; nothing goes by age
   it('retention is one disk cap: under it nothing goes, however old; over it the oldest case goes unless its issue is open', async () => {
     const t = await setup();
-    expect((await t.call(t.admin, 'PUT', '/retention', { caseDays: 7, logDays: 3 })).status).toBe(400);
-    const put = await t.call(t.admin, 'PUT', '/retention', { helpCapMb: 100 });
-    expect(await put.json()).toEqual({ helpCapMb: 100 });
+    // Fix round 4 (decision 64): one place for the cap, Admin's Help settings; no /retention route
+    expect((await t.call(t.admin, 'PUT', '/retention', { helpCapMb: 100 })).status).toBe(404);
+    const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, helpCapMb: 100 });
+    expect(await put.json()).toMatchObject({ helpCapMb: 100 });
+    expect((await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, helpCapMb: 5 })).status).toBe(400);
     const old = newCode();
     await t.call(t.ruth, 'POST', '/cases', { code: old, moment: 'stuck', source: 'button', answers: [] });
     await t.serverLine('b-keep-1');

@@ -298,7 +298,8 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     // Fix round 3: for editors the numbers are plain text, not boxes that look editable
     expect(screen.getByTestId('help-health-board').querySelectorAll('input[type="number"]').length).toBe(0);
     // Changed by design (decision 64): one disk cap, the only number
-    expect(screen.getByTestId('help-retention-helpCapMb').textContent).toBe("Help's disk cap: MB (the oldest goes first): 2048");
+    // Fix round 4: the board only says the cap; it is changed in Admin's Help settings
+    expect(screen.getByTestId('help-retention-helpCapMb').textContent).toBe('The cap is 2048 MB; the oldest goes first. Admins change it in Admin, Halley Help.');
     expect(screen.queryByTestId('help-retention-logDays')).toBeNull();
     // Changed by design (fix round 3): read only means plain text for editors, not a read-only box
     expect(screen.getByTestId('help-retention').querySelector('input')).toBeNull();

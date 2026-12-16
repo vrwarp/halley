@@ -480,7 +480,7 @@ export const HelpIssueSchema = z.object({
   lastAt: z.string().nullable(),
   stage: HelpStageSchema,
   hypothesis: z.object({ text: z.string(), confidence: HelpConfidenceSchema }).nullable(),
-  /** Still happening: a case with this fingerprint in the last 24 hours. */
+  /** Seen in the last hour: a case with this fingerprint in the last hour (decision 59 cut the question). */
   stillHappening: z.boolean(),
   prNumber: z.number().int().nullable(),
   fixCommit: z.string().nullable(),
@@ -495,7 +495,6 @@ export const HelpIssueSchema = z.object({
 });
 export type HelpIssue = z.infer<typeof HelpIssueSchema>;
 
-/** Help's retention and disk cap (decision 10): admin settings with these defaults. */
 /**
  * Decision 64: one disk cap replaces the ten retention settings. Over it, the oldest data goes
  * first (masked recordings, then rebuilt screens, then closed cases' attachments, then whole cases
@@ -523,7 +522,7 @@ export const HelpHealthBoardSchema = z.object({
     /** The log files per part of Halley (fix round 1 leftover: "per-component file counts"). */
     logs: z.array(z.object({ component: z.string(), files: z.number().int(), bytes: z.number() })).default([]),
   }),
-  /** Whether new replays are kept in full now, or their medium layers shed (decision 10's cap, load). */
+  /** Whether new replays are kept in full now, or their medium layers shed (the disk cap, load). */
   replayShedding: z.enum(['none', 'a', 'ab']).default('none'),
   retention: HelpRetentionSchema,
 });

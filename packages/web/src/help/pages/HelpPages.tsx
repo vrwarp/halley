@@ -370,7 +370,7 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
       <JoyBoard onOpenCase={onOpenCase} />
       {/* Decision 33: everyone on the board sees the developer's and admins' sections, open; only admins change them */}
       <section className="mt-6 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }} data-testid="help-dev-sections">
-        <h2 className="text-sm font-semibold">For the developer and admins: GitHub, the outbox, disk and retention</h2>
+        <h2 className="text-sm font-semibold">For the developer and admins: GitHub, the outbox and Help's disk</h2>
         <div className="mt-4">
           <IssueHealthBoard canChange={admin} />
         </div>
@@ -415,6 +415,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [repo, setRepo] = useState('');
   const [contacts, setContacts] = useState<HelpContact[]>([]);
   const [practiceClose, setPracticeClose] = useState(true);
+  const [diskCap, setDiskCap] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
   useEffect(() => {
@@ -427,6 +428,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         setRepo(s.repo ?? '');
         setContacts(s.contacts);
         setPracticeClose(s.practiceCloseIssues);
+        setDiskCap(String(s.helpCapMb));
       })
       .catch((err) => setNotice(plainHelpError(err)));
   }, []);
@@ -437,6 +439,8 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         developerName: name.trim() || null,
         repo: repo.trim() || null,
         practiceCloseIssues: practiceClose,
+        // Decision 64: the one disk cap, saved with the other settings
+        ...(Number(diskCap) >= 100 ? { helpCapMb: Math.round(Number(diskCap)) } : {}),
         contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: (c.email ?? '').trim() || null })),
       });
       setContacts(s.contacts);
@@ -487,9 +491,12 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
               }}
             >
               Change Help's model
-            </button>{' '}
-            · Retention and disk are on the Help board.
+            </button>
           </p>
+          <label className="text-xs font-medium text-stone-700" data-testid="admin-help-disk-cap">
+            Help's disk cap (MB; the oldest goes first)
+            <input type="number" min={100} step={100} value={diskCap} onChange={(e) => setDiskCap(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
+          </label>
           <label className="flex items-start gap-2 text-xs font-medium text-stone-700 sm:col-span-2" data-testid="admin-help-practice-close">
             <input type="checkbox" checked={practiceClose} onChange={(e) => setPracticeClose(e.target.checked)} className="mt-0.5 h-4 w-4" />
             <span>

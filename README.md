@@ -122,7 +122,7 @@ Every part of Halley (the control plane, the workspaces supervisor and each edit
 
 Retention: `HALLEY_LOG_FILE_MB` (10), `HALLEY_LOG_FILES` per part (5), `HALLEY_LOG_RETENTION_DAYS` (14) and `HALLEY_LOG_TOTAL_MB` (200). Credentials are blanked before a line is written. If the disk is full, logging carries on in memory and a `LOG_GAP` line marks what was lost; logging never stops Halley. Every error line carries a stable `code` (`pnpm check:log-codes` checks this).
 
-The flight recorder on people's devices (the last 10 minutes of what they did, kept on the device) is on by default; `HALLEY_HELP_RECORDER=off` turns it off.
+The flight recorder on people's devices (the last 10 minutes of what they did, kept on the device) is always on; it turns itself off only to keep a device quick, and says so.
 
 ## Halley Help
 

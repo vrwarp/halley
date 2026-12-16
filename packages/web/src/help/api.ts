@@ -56,7 +56,6 @@ import {
   HelpHealthBoardSchema,
   HelpJoyCardSchema,
   HelpReceiptSchema,
-  HelpRetentionSchema,
   HelpTrackerSchema,
   type HelpAttachment,
   type HelpAttachmentRequest,
@@ -67,7 +66,6 @@ import {
   type HelpHealthBoard,
   type HelpJoyCard,
   type HelpReceipt,
-  type HelpRetention,
   type HelpTracker,
   HelpSendResponseSchema,
   HelpAttachmentResponseSchema,
@@ -197,8 +195,6 @@ export const helpApi = {
     (await call(`${base}/issues/${enc(issueId)}/fixed-message/approve`, HelpFixedApproveResponseSchema, json('POST', opts.anyway ? { anyway: true } : {}))).fixedMessage,
   syncGitHub: (): Promise<HelpHealthBoard> => call(`${base}/sync`, HelpHealthBoardSchema, json('POST', {})),
   retryOutbox: (id: string): Promise<HelpHealthBoard> => call(`${base}/outbox/${enc(id)}/retry`, HelpHealthBoardSchema, json('POST', {})),
-  retention: (): Promise<HelpRetention> => call(`${base}/retention`, HelpRetentionSchema),
-  saveRetention: (r: Partial<HelpRetention>): Promise<HelpRetention> => call(`${base}/retention`, HelpRetentionSchema, json('PUT', r)),
   // ---- slice 5: broken days ----
   /** The address the practice switch never breaks: is a rehearsal on (decision 47: a real stop is announced here)? */
   practiceNow: async (): Promise<HelpPractice | null> => (await call(`${base}/practice/now`, HelpPracticeResponseSchema, { signal: timeoutSignal(4_000) })).practice,

@@ -363,7 +363,7 @@ describe('shedding under pressure and retention', () => {
     const t = await setup();
     const { code } = await t.file();
     // 95 % of a 100 MB cap already used by logs
-    await t.call(t.admin, 'PUT', '/retention', { helpCapMb: 100 });
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, helpCapMb: 100 });
     await fs.mkdir(path.join(t.tmp, 'logs', 'control-plane'), { recursive: true });
     await fs.writeFile(path.join(t.tmp, 'logs', 'control-plane', '2026-12-15T08-00-00.000Z-1-9.jsonl'), Buffer.alloc(95 * 1024 * 1024, 32));
     t.cp.help.replays.forgetUsage();
@@ -383,7 +383,7 @@ describe('shedding under pressure and retention', () => {
   // Changed by design (decision 64): the size one case keeps is fixed (REPLAY_CASE_MAX_MB), not a setting
   it('one case keeps at most REPLAY_CASE_MAX_MB: the oldest masked frames go first', async () => {
     const t = await setup();
-    expect((await t.call(t.admin, 'PUT', '/retention', { replayCaseMb: 1 })).status).toBe(400);
+    expect((await t.call(t.admin, 'PUT', '/retention', { replayCaseMb: 1 })).status).toBe(404);
     const { code } = await t.file();
     const now = Date.now();
     // Enough full frames to pass the fixed cap (each about 40 KB)
@@ -412,7 +412,7 @@ describe('shedding under pressure and retention', () => {
     let r = (await t.replayOf(t.person, code)).replay!;
     // The cap: everything over it goes, A first, then B (both here), never the intake
     const { code: c2 } = await t.file([stateEv(now), domEv(now)]);
-    await t.call(t.admin, 'PUT', '/retention', { helpCapMb: 100 });
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, helpCapMb: 100 });
     await fs.mkdir(path.join(t.tmp, 'logs', 'control-plane'), { recursive: true });
     await fs.writeFile(path.join(t.tmp, 'logs', 'control-plane', '2026-12-15T08-00-00.000Z-1-9.jsonl'), Buffer.alloc(101 * 1024 * 1024, 32));
     await t.cp.help.retention();

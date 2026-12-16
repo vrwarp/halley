@@ -46,7 +46,7 @@ for sticking with it.*, and the strip goes by itself after a few seconds (it nev
 arriving below). A *Next: …* strip goes when you move to another screen.
 
 - **Not now** on the goal card closes Help and keeps the goal as a small badge next to the **Help**
-  tab. Tap the badge later, on this device or another one where you are signed in, to carry on.
+  tab. Tap the badge later, on this page, until you close it, to carry on.
   Pressing **Help** itself while a goal waits asks first: **Carry on with: …** (the goal) or
   **Something new**. Only one goal shows at a time: starting a new one puts the waiting goal aside,
   and the badge hides while Help is showing you steps.

@@ -78,7 +78,7 @@ describe("Halley Help's settings in one place (fix round 1 leftover)", () => {
   it('the Help panel names the model in use and takes you to the model picker', async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.startsWith('/api/help/settings')) return new Response(JSON.stringify({ helpDailyCapUsd: 0.5, developerName: null, contacts: [], model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', practiceCloseIssues: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.startsWith('/api/help/settings')) return new Response(JSON.stringify({ helpDailyCapUsd: 0.5, developerName: null, contacts: [], model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', practiceCloseIssues: true, helpCapMb: 2048 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify({ available: false, why: 'no', last: null, practice: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
     const picker = document.createElement('select');
@@ -90,5 +90,8 @@ describe("Halley Help's settings in one place (fix round 1 leftover)", () => {
     fireEvent.click(screen.getByText("Change Help's model"));
     expect(document.activeElement).toBe(picker);
     picker.remove();
+    // Decision 64 (fix round 4): the disk cap is here, saved with Save Help settings
+    expect((screen.getByTestId('admin-help-disk-cap').querySelector('input') as HTMLInputElement).value).toBe('2048');
+    expect(link.textContent).not.toContain('Retention and disk are on the Help board');
   });
 });

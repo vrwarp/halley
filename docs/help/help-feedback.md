@@ -256,13 +256,13 @@ one tap; Halley keeps who chose it and why, and says so on the issue (*Sent with
 who emailed in). It can also be approved from GitHub, by the same rule: a reply of `/fixed-message ok`
 waits for the replay check, and `/fixed-message ok anyway` sends it without one.
 
-Below the board, under *For the developer and admins: GitHub, the outbox, disk and retention*,
+Below the board, under *For the developer and admins: GitHub, the outbox and Help's disk*,
 everyone who uses the Help board (editors and admins) sees **Help issues on GitHub** (every problem with its step, how many
-people, when it was last seen and whether it is still happening), **Check GitHub now**,
+people, when it was last seen and whether it was seen in the last hour), **Check GitHub now**,
 **The outbox** (anything waiting to reach GitHub and why, with **Try now**; anything the export gate
 left out, by name and reason, with **Send without it** or **Clear**), and
-**Help's disk and retention**: how much space Help uses and its one setting, *Help's disk cap: MB
-(the oldest goes first)*, saved with **Save the disk cap**. Only admins can check GitHub, use the outbox's buttons or change the numbers;
+**Help's disk**: how much space Help uses and its cap (*The cap is 2048 MB; the oldest goes first.
+Admins change it in Admin, Halley Help.*). Only admins can check GitHub or use the outbox's buttons;
 editors see the same, with the line *Only admins can change these.* Small amounts show in KB, so you can see the logs being written, and *Log files:* says how many
 log files each part of Halley has (for example *control-plane 3 files (30 MB)*). The device always keeps 10 minutes or 5 MB and problems frozen on the device for 7 days,
 and one replay keeps at most 4 MB. Nothing in Help goes by age: under the cap (2 GB unless an admin
@@ -275,13 +275,13 @@ again.*
 
 On the **Admin** screen, **Halley Help** also has where help issues go on GitHub, names the model
 Help uses now with **Change Help's model** (it takes you to the AI models section's **Halley Help
-Model**), and says that retention and disk are on the Help board. The AI models section has
+Model**), and *Help's disk cap (MB; the oldest goes first)*, saved with the other settings. The AI models section has
 **Halley Help Model**: the AI Help's own agent uses, from any provider Halley is
 set up with (or follow the install). Help always uses its own small daily allowance.
 
 ## Common questions
 
-**Will my name be on GitHub?** No. The developer sees a number, your role and your kind of device,
+**Will my name be on GitHub?** No. The developer sees your role and your kind of device,
 never your name, your email address or your words.
 
 **Why does my case say "Fixed" but not "Fixed, try again"?** The fix is made but hasn't reached your

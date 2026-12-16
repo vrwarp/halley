@@ -249,6 +249,7 @@ export const RECORDER_REASONS = [
   'stalled_frames',
   'own_errors',
   'overhead_budget',
+  // Accepted from older devices only: decision 65 removed the switch, so it is never written now
   'kill_switch',
   'resumed',
   /** High-detail capture (try it while I watch) started or ended. */

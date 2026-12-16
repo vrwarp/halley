@@ -6,7 +6,7 @@
  * - Joy (editors and admins): the board, replies (one for many), forwards,
  *   Send to the developer, Sorted, New case for…, Check now;
  * - the developer (admins): the case page, the issue health board, approving the "fixed" message,
- *   Check GitHub now, the outbox, retention.
+ *   Check GitHub now, the outbox (the disk cap is in Admin's Help settings, decision 64).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -18,7 +18,6 @@ import {
   HelpAttachmentRequestSchema,
   HelpForwardRequestSchema,
   HelpReplyRequestSchema,
-  HelpRetentionSchema,
   HelpSendRequestSchema,
   normalizeReferenceCode,
   type HelpAttachment,
@@ -267,7 +266,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
   });
 
   // Decision 33: everyone on the Help board (editors and admins) sees the developer's and admins'
-  // sections; changing them (sync, the outbox, retention) stays with admins
+  // sections; changing them (sync, the outbox) stays with admins
   app.get(`${base}/health-board`, async (c) => {
     if (!staff(c)) return c.json({ error: 'Only editors and admins can see this.' }, 403);
     return c.json(await issues.healthBoard());
@@ -310,16 +309,6 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     return c.json(await issues.healthBoard());
   });
 
-  app.get(`${base}/retention`, (c) => {
-    if (!staff(c)) return c.json({ error: 'Only editors and admins can see this.' }, 403);
-    return c.json(help.retentionSettings());
-  });
 
-  app.put(`${base}/retention`, async (c) => {
-    if (!admin(c)) return c.json({ error: 'Only admins can change this.' }, 403);
-    const parsed = await body(c, HelpRetentionSchema.partial());
-    if (!parsed.ok) return parsed.res;
-    return c.json(help.setRetention(parsed.data));
-  });
 }
 

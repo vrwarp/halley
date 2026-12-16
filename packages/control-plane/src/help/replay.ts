@@ -226,7 +226,7 @@ export class HelpReplays {
     return { kept: { a: full.a.count, b: full.b.count }, shed, why: full.a.why ?? full.b.why };
   }
 
-  /** Marks a layer evicted by retention (age or the cap), so the replay says why it is gone. */
+  /** Marks a layer evicted by the disk cap (decision 64: nothing goes by age), so the replay says why it is gone. */
   evicted(code: string, layer: 'a' | 'b', why: string): void {
     const row = this.help.store.getCaseByCode(code);
     if (!row) return;
