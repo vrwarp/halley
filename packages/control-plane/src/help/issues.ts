@@ -1025,13 +1025,15 @@ export class HelpIssues {
     // Fix round 5: a fail is "still fails" for the person only on a build with the fix; the "before" half
     // of a proving run tells them nothing (they hear only the verdict)
     const failedOnFix = realFail && (await this.ranOnFix(issue, check.commit)) === true;
+    // Decision 1: the developer as the admin named them (fix round 7: "The developer" between two "Sam"s)
+    const dev = capitalise(this.help.developerName());
     const said =
       failedOnFix
-        ? 'The developer replayed your steps: they still fail, so the fix goes on.'
+        ? `${dev} replayed your steps: they still fail, so the fix goes on.`
         : proved
           ? rec.failedBefore?.commit === 'recorded'
-            ? 'The developer replayed your steps: they work now.'
-            : 'The developer replayed your steps: they failed before the fix and work now.'
+            ? `${dev} replayed your steps: they work now.`
+            : `${dev} replayed your steps: they failed before the fix and work now.`
           : null;
     if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
     logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state, proved });

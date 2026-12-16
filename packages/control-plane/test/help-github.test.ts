@@ -1170,6 +1170,17 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(said.some((m) => /failed before/.test(m))).toBe(false);
   });
 
+  it('decision 1: "replayed your steps" names the developer as the admin set it (fix round 7)', async () => {
+    const t = await setUpFixed('b-trg09-1');
+    t.cp.help.store.setSetting('developer_name', 'Sam');
+    t.gh.comment(t.n, '/replay fails recorded');
+    t.gh.comment(t.n, '/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    const said = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(t.code)!.id).map((m) => m.body);
+    expect(said).toContain('Sam replayed your steps: they work now.');
+    expect(said.some((m) => /The developer replayed/.test(m))).toBe(false);
+  });
+
   it('failed before and passes on the fix: proof, and Approve and send goes', async () => {
     const t = await setUpFixed('b-trg03-1');
     t.gh.comment(t.n, '/replay fails abcd12340000');
