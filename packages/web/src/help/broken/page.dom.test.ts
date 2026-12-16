@@ -94,6 +94,8 @@ describe('the broken-day page at /help', () => {
     const kept = await trayItems(tray);
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatchObject({ kind: 'file', code, body: { source: 'help_page', situation: 'server_unreachable', moment: 'most_broken', words: 'What they were trying to do: Publishing', queued: { verdict: 'halley_not_answering' } } });
+    // Fix round 7: the page's verdict is kept as the page showed it (its reassurance is its own line)
+    expect((kept[0] as { body: { answers: Array<{ card: string; label: string }> } }).body.answers.find((x) => x.card === 'help_page.verdict')!.label).toBe("Your internet is fine. Halley's server isn't answering.");
     // Changed by design (decision 63): the identity the phone knew never goes with the report
     expect((kept[0] as { body: { queued: Record<string, unknown> } }).body.queued).not.toHaveProperty('identity');
     await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');

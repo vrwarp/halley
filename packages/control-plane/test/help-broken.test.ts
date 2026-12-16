@@ -378,6 +378,26 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(issue.comments.filter((x) => x.body.includes('Halley answers again.'))).toHaveLength(1);
   });
 
+  it('fix round 7: "You tried N times" counts only the person\'s own tries, not Halley\'s background requests or Help\'s checks', async () => {
+    const t = await setup();
+    const t0 = Date.now() - 60_000;
+    const code = newCode();
+    const req = (i: number, route: string, method = 'GET') => ({ v: HELP_EVENT_SCHEMA_VERSION, t: t0 + i * 1000, seq: i * 2 + 1, kind: 'request', requestId: `b-try01-${i}`, method, route, outcome: 'http_error', status: 502, ms: 9 });
+    const events = [
+      { v: HELP_EVENT_SCHEMA_VERSION, t: t0, seq: 0, kind: 'intent', action: 'publish.start', ref: 'b-try01-1' },
+      req(1, '/api/sessions/:x/publish', 'POST'),
+      { v: HELP_EVENT_SCHEMA_VERSION, t: t0 + 1500, seq: 2, kind: 'intent', action: 'publish.start', ref: 'b-try01-2' },
+      req(2, '/api/sessions/:x/publish', 'POST'),
+      req(3, '/api/sessions'),
+      { v: HELP_EVENT_SCHEMA_VERSION, t: t0 + 3500, seq: 6, kind: 'intent', action: 'help.check', ref: 'b-try01-4' },
+      req(4, '/api/help/ping'),
+    ];
+    const frozenCase = { v: HELP_EVENT_SCHEMA_VERSION, code, createdAt: t0 + 5_000, expiresAt: t0 + 86_400_000, deviceId: '7K', trigger: { kind: 'http_5xx', route: '/api/sessions/:x/publish', method: 'POST', status: 502, requestId: 'b-try01-2' }, events };
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: { frozenCase }, answers: [] })).status).toBe(201);
+    const receipt = (await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
+    expect(receipt.sentence).toContain('You tried twice.');
+  });
+
   it('a most-broken case filed straight away during an open outage joins it: one issue, with "From the phones" at the top (fix round 1)', async () => {
     const t = await setup();
     const a = newCode();

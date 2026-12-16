@@ -355,7 +355,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         source: 'help_page',
         situation: what,
         evidence,
-        answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict, { again: sawDown }) : 'Not checked', at: Date.now() }],
+        answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict, { again: sawDown, reassured: true }) : 'Not checked', at: Date.now() }],
         ...(words ? { words } : {}),
         // What they typed they were trying to do is the goal, in their words (fix round 5: "Goal: Not known")
         ...(state.doing ? { goal: { words: state.doing.slice(0, 500), confirmed: true } } : {}),

@@ -33,7 +33,7 @@ function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>, st
   if (a.card === 'office.reason' && a.typed) return `The office added: “${a.typed}”`;
   if (a.typed) return `Typed: “${a.typed}”`;
   // The help page's own check, never a choice the person made (fix round 5)
-  if (a.card === 'help_page.verdict') return `The help page said: “${a.label.replace(/\.$/, '')}”`;
+  if (a.card === 'help_page.verdict') return `The help page said: “${a.label}”`;
   if (a.answer === 'not_sure') return "Wasn't sure";
   if (stuck && SENDS.has(a.answer)) return 'Kept it in Halley';
   if (CONTROLS[a.answer]) return CONTROLS[a.answer]!;

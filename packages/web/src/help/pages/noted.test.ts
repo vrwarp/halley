@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { notedSentences } from './noted.js';
+import { verdictLine } from '@halley/shared';
 
 const a = (card: string, answer: string, label: string, typed?: string) => ({ card, answer, label, ...(typed ? { typed } : {}) });
 
@@ -43,7 +44,10 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
   });
 
   it("fix round 5: the help page's check is noted as what the page said, never as the person's choice", () => {
-    expect(notedSentences([a('help_page.verdict', 'halley_answering', 'Halley is answering.')])).toEqual(['The help page said: “Halley is answering”.']);
+    // Changed by design (fix round 7): the page's words are quoted whole, full stop inside the quote
+    expect(notedSentences([a('help_page.verdict', 'halley_answering', 'Halley is answering.')])).toEqual(['The help page said: “Halley is answering.”']);
+    // ...and as the page showed them (its reassurance has its own line there, so no "That isn't your fault")
+    expect(notedSentences([a('help_page.verdict', 'halley_not_answering', verdictLine('halley_not_answering', { reassured: true }))])).toEqual(["The help page said: “Your internet is fine. Halley's server isn't answering.”"]);
   });
 
   it('fix round 6: a stuck case kept in Halley never reads "Sent it."; a quote that ends a sentence takes no second full stop; a yes to the guess says what it was', () => {

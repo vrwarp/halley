@@ -381,7 +381,11 @@ export function personSentence(f: CaseFile): string {
   if (f.row.moment === 'broken' || f.row.moment === 'most_broken') {
     if (step) parts.push(`When you ${step}, it stopped${failed.length > 0 && (failed.at(-1)!.outcome === 'hanging' || failed.at(-1)!.outcome === 'timeout') ? ' (Halley didn\'t answer)' : ''}.`);
     else if (failed.length > 0 || f.frozen) parts.push('Something stopped working.');
-    if (failed.length >= 2) parts.push(`You tried ${failed.length === 2 ? 'twice' : `${failed.length} times`}.`);
+    // Only the person's own tries: a failed request one of their actions started (fix round 7: not
+    // Halley's own background requests or Help's checks)
+    const failedIds = new Set(failed.map((r) => r.requestId));
+    const tries = f.events.filter((e) => e.kind === 'intent' && !e.action.startsWith('help.') && Boolean(e.ref && failedIds.has(e.ref))).length;
+    if (tries >= 2) parts.push(`You tried ${tries === 2 ? 'twice' : `${tries} times`}.`);
   }
   if (f.row.moment === 'idea') {
     const what = f.answers.find((a) => a.card === 'idea.what');
