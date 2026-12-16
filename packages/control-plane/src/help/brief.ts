@@ -172,7 +172,8 @@ export function fromThePhones(f: CaseFile, gate: ExportGate): string[] {
   const offset = q?.clockOffsetMs ?? [...requests(f)].reverse().find((r) => r.clockOffsetMs !== undefined)?.clockOffsetMs;
   return [
     '### From the phones',
-    `- Last good answer from Halley: ${last ? `\`${gate.v('iso', last.replace(/\.\d{3}Z$/, 'Z'))}\`` : 'not known on this phone'}`,
+    // Readable times, as the rest of the issue (fix round 6)
+    `- Last good answer from Halley: ${last ? readableIso(gate.v('iso', last.replace(/\.\d{3}Z$/, 'Z'))) : 'not known on this phone'}`,
     ...(failedOnes.length
       ? failedOnes.map((r) => `- ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? (r.outcome === 'network_error' ? 'no answer' : r.outcome)}${r.ms !== undefined ? ` after ${readableMs(r.ms)}` : ''} · ${halleysMark(f, r)}`)
       : ['- No failed request recorded on this phone']),
@@ -192,7 +193,7 @@ export function darkWindowLine(f: CaseFile, gate: ExportGate): string[] {
   const lastIso = lastOk ? new Date(lastOk.serverTime ?? lastOk.t + (lastOk.clockOffsetMs ?? offset)).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
   const gap = lastOk ? Math.max(0, Math.round((dark - lastOk.t) / 1000)) : null;
   return [
-    `- When it went dark: ${lastIso ? `between \`${gate.v('iso', lastIso)}\` (last good answer) and ` : 'at '}\`${gate.v('iso', darkIso)}\` (first failed request)${gap !== null ? `, a gap of ${gap} s` : ''}`,
+    `- When it went dark: ${lastIso ? `between ${readableIso(gate.v('iso', lastIso))} (last good answer) and ` : 'at '}${readableIso(gate.v('iso', darkIso))} (first failed request)${gap !== null ? `, a gap of ${gap} s` : ''}`,
   ];
 }
 
@@ -738,7 +739,7 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     confirmedBy: f.row.confirmed_at ? 'reporter' : 'agent',
     wouldProve: h.wouldProve,
     severity: severityOf(f),
-    sinceLastGood: sinceLastGoodLine(f) ?? (deviceLastGood(f) ? `The phone last got an answer from Halley at ${deviceLastGood(f)}.` : null),
+    sinceLastGood: sinceLastGoodLine(f) ?? (deviceLastGood(f) ? `The phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}.` : null),
     fingerprint: fp ? { v: fp.v, hash: fp.hash } : null,
   };
 }
@@ -850,7 +851,11 @@ export function practiceLine(f: CaseFile, gate: ExportGate): string | null {
   const p = practiceOf(f);
   if (!p) return null;
   const label = HELP_PRACTICE_LABELS[p.state as keyof typeof HELP_PRACTICE_LABELS] ?? 'a broken state';
-  const window = p.since ? ` from ${gate.maybe('iso', p.since.replace(/\.\d{3}Z$/, 'Z')) ?? '?'}${p.until ? ` to ${gate.maybe('iso', p.until.replace(/\.\d{3}Z$/, 'Z')) ?? '?'}` : ''}` : '';
+  const at = (iso: string) => {
+    const ok = gate.maybe('iso', iso.replace(/\.\d{3}Z$/, 'Z'));
+    return ok ? readableIso(ok) : '?';
+  };
+  const window = p.since ? ` from ${at(p.since)}${p.until ? ` to ${at(p.until)}` : ''}` : '';
   return `> **Practice:** This was a practice run of "${label}", switched on by an admin${window}. Nothing was really down.`;
 }
 
