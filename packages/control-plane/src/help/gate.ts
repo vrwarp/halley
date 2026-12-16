@@ -17,6 +17,7 @@
 import {
   HALLEY_ROUTE_WORDS,
   HELP_GOALS,
+  HELP_ISSUE_AREAS,
   HELP_ISSUE_TITLES,
   HELP_ISSUE_TITLE_ONE_REQUEST,
   HELP_REPAIR_LABELS,
@@ -98,6 +99,9 @@ const VOCABULARY: Set<string> = (() => {
   for (const l of Object.values(HELP_REPAIR_LABELS)) add(l);
   for (const l of Object.values(HELP_ISSUE_TITLES)) add(l);
   add(HELP_ISSUE_TITLE_ONE_REQUEST);
+  // The title's own parts (fix round 5): area words and moments are Halley's, never inside words
+  for (const a of Object.values(HELP_ISSUE_AREAS)) add(a);
+  add('broken most-broken stuck idea practice');
   add(COMMON_WORDS);
   return words;
 })();

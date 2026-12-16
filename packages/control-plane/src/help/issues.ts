@@ -692,7 +692,12 @@ export class HelpIssues {
       const f = await this.caseFile(row);
       const fp = f.row.outage_id ? outageFingerprint(f.row.outage_id) : f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
       const payload = await this.composeOpen(issue.id, f, fp, parseJson<string[]>(issue.labels_json, []), f.row.outage_id ? await this.outageSection(f.row.outage_id) : null, 'open_without');
-      if (payload) this.enqueue(issue.id, row.code, 'open_issue', payload);
+      // Nothing was queued (fix round 5): never marked sent; the gate's fresh held row replaces this one
+      if (!payload) {
+        this.db.prepared('DELETE FROM help_outbox WHERE id = ?').run(item.id);
+        return;
+      }
+      this.enqueue(issue.id, row.code, 'open_issue', payload);
     } else if (item.kind === 'comment' && issue && row) {
       this.enqueue(issue.id, row.code, 'comment', { body: `${MARK} case=${row.code} fold -->\n**+1** · case \`${row.code}\` (its details were held back by the export gate; they stay in Halley)` });
     }

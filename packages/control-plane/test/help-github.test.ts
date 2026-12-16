@@ -252,6 +252,12 @@ describe('the export gate', () => {
     expect(receipt.outward.held).toEqual([{ field: 'technical summary', reason: 'a name from the people list' }]);
   });
 
+  it('fix round 5: Halley\'s own title words are never held, even when an error message repeats them', () => {
+    const gate = new ExportGate(buildNeedles({ people: [], setupValues: [], insideTexts: ['Could not create drafts: constraint failed in stuck queue'] }));
+    expect(gate.seal({ title: '[help][broken][drafts] A draft would not open during draft.create' }).title).toContain('[drafts]');
+    expect(gate.seal({ title: '[help][stuck][editor] Problem' }).title).toContain('[stuck]');
+  });
+
   it('with the owner\'s "wait for an admin" policy, a distrusted field holds the issue until an admin sends it without it (fix round 1)', async () => {
     const t = await setup();
     t.issues.gateHeldPolicy = 'wait_for_admin';

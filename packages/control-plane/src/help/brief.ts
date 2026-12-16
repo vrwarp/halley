@@ -862,6 +862,8 @@ export function exportTokensOf(f: CaseFile): string[] {
     if (ex) out.push(...Object.values(ex).filter((v): v is string => typeof v === 'string'));
     if (e.kind === 'error') for (const fr of e.frames) out.push(fr.file, fr.fn ?? '');
   }
+  // Halley's own words in the title (fix round 5: an error message saying "drafts" held "[drafts]")
+  out.push(areaOf(f), momentLabel(f.row.moment), failingStep(f) ?? '');
   for (const l of f.server?.lines ?? []) {
     const ex = toExportableLogLine(l);
     out.push(ex.code ?? '', ex.errName ?? '', ex.errCode ?? '', ex.requestId ?? '', ex.runId ?? '');
@@ -1383,6 +1385,14 @@ export function composeIssue(
       return false;
     }
   });
+  // Decision 26: the issue opens without what the gate distrusts; a title still held is the case's code
+  try {
+    gate.seal({ title });
+  } catch (err) {
+    if (!(err instanceof GateRefusal)) throw err;
+    if (!held.some((x) => x.field === 'title')) held.push({ field: 'title', reason: err.why });
+    title = `[help] Case ${code}`;
+  }
   const sealed = gate.seal({ title, body, labels });
   const replay = bundle.replay as Record<string, unknown> | undefined;
   return {
