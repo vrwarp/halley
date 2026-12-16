@@ -27,6 +27,7 @@ import {
   HelpAttachmentSchema,
   capitalise,
   helpSituationTitle,
+  helpEndingMessage,
   helpStageLine,
   isHelpGoalId,
   isHelpOwnEvent,
@@ -1207,20 +1208,21 @@ export class HelpIssues {
     const first = cases[0];
     if (!first) return;
     const people = new Set(cases.map((r) => r.person_email ?? r.on_behalf_of ?? r.code)).size;
-    const what = helpSituationTitle(first.situation);
-    const day = foundWhen(Date.parse(first.created_at), this.now());
     // A rehearsal is never "fixed": nothing was really down (fix round 1)
-    const text = issue.practice ? `${HELP_PRACTICE_TOLD} Thank you, your report reached ${this.help.developerName()}.` : `${what && first.situation !== 'general' ? `The problem you found ${day} (“${what}”)` : `The problem you found ${day}`} is fixed. Thank you for spotting it.`;
+    // Decision 72: one neutral ending for every case (a stuck case never "broke"); never "fixed"
+    const stuck = issue.moment === 'stuck';
+    const text = issue.practice ? `${HELP_PRACTICE_TOLD} Thank you, your report reached ${this.help.developerName()}.` : helpEndingMessage(this.help.developerName());
     // Try again points at the step that failed: the goal Help pinned, or the one the failure was in (fix round 1)
     const goal = this.help.goalState(first) ?? goalForSituation(first.situation ?? '');
     const msg: HelpFixedMessage = {
       text,
-      thanks: `Your report helped fix this for ${people} ${people === 1 ? 'person' : 'people'}.`,
+      thanks: `Your report helped ${people} ${people === 1 ? 'person' : 'people'}.`,
       draftedBy: 'template',
       draftedAt: this.iso(),
       approvedAt: null,
       approvedBy: null,
-      tryAgain: { sessionId: first.session_id, route: first.route, goalId: goal?.goalId ?? null, step: goal?.step ?? null },
+      // Decision 72: a stuck case has no failed step to try again
+      tryAgain: stuck ? null : { sessionId: first.session_id, route: first.route, goalId: goal?.goalId ?? null, step: goal?.step ?? null },
       sentAnyway: null,
     };
     this.updateIssue(issue.id, { fixed_message_json: JSON.stringify(msg) });
@@ -1235,13 +1237,13 @@ export class HelpIssues {
     }
     try {
       const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the "fixed" message for ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).` }).body;
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the "fixed" message for ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
       this.held(issue.id, null, 'comment', err);
     }
-    for (const row of cases) this.help.store.addMessage(row.id, 'system', `The fix is in Halley now. ${capitalise(this.help.developerName())} is checking the message to send you.`);
+    for (const row of cases) this.help.store.addMessage(row.id, 'system', `The change is in Halley now. ${capitalise(this.help.developerName())} is checking the message to send you.`);
   }
 
   /**
@@ -1257,7 +1259,9 @@ export class HelpIssues {
     if (!issue || !msg) return null;
     if (msg.approvedAt) return msg;
     const check = parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null);
-    const proved = replayCheckProvesFix(check);
+    // Decision 71: a stuck case has nothing to replay, so it skips the check, as decision 43's do
+    const noCheck = issue.moment === 'stuck';
+    const proved = noCheck || replayCheckProvesFix(check);
     if (!proved && !opts.anyway) {
       logger.info('help: the fixed message waits for the replay check', { code: 'HELP_FIXED_WAITS', issueId: issue.id, check: check?.state ?? 'none' });
       return 'waits';

@@ -107,7 +107,8 @@ describe('for the person', () => {
     const opened: string[] = [];
     render(<PersonPanel detail={detail} onOpenSession={(id) => opened.push(id)} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-tracker-line')).textContent).toBe("Fixed, and you've been told. Thank you.");
-    expect(screen.getByTestId('help-fixed-message').textContent).toContain('Fixed, try again');
+    // Decision 72: the neutral ending, under "What changed"
+    expect(screen.getByTestId('help-fixed-message').textContent).toContain('What changed');
     expect(screen.getByTestId('help-thanks').textContent).toBe('Your report helped fix this for 6 people.');
     fireEvent.click(screen.getByTestId('help-try-again'));
     expect(opened).toEqual(['s1']);

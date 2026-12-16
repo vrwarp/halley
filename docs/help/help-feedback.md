@@ -130,12 +130,13 @@ When something new happens on one of your cases, a small dot appears on the corn
 tab (screen readers hear "Help (something new in My help)"); the first Help card then says
 *Something new in My help.* with **Open My help**, and the case shows **Something new**.
 
-When the fix has reached Halley and the developer has checked the message, your case shows
-**Fixed, try again** with a short message, for example *The problem you found yesterday is fixed.
-Thank you for spotting it.* (or *earlier today*, *on Tuesday*, *on 3 December*), how many people your
-report helped (*Your report helped fix this for 6 people.*), and **Try again**, which takes you back
-to the draft and shows the step where it went wrong, with the outline on its button (for a publish
-that failed: *Tap Publish at the top right.*).
+When the change has reached Halley and the developer has checked the message, your case shows
+**What changed** with the same short message for everyone, for example *Sam changed Halley because
+of what you told us. Please try it again.*, how many people your report helped (*Your report helped
+6 people.*), and **Try again**, which takes you back to the draft and shows the step where it went
+wrong, with the outline on its button (for a publish that failed: *Tap Publish at the top right.*).
+A case where you were stuck (nothing broke) gets the same message, without **Try again**, and the
+developer approves it without a replay check: there is nothing to replay.
 
 Other things you may see on your case:
 

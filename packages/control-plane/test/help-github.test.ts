@@ -374,9 +374,10 @@ describe('the tracker', () => {
     expect(live.stage).toBe('fixed_live');
     expect(live.fixed).toBeNull();
     const view = t.issues.issueView(t.issues.listIssues()[0]!);
-    expect(view.fixedMessage?.text).toMatch(/is fixed\. Thank you for spotting it\./);
-    // Found the same day: "earlier today", never the weekday of today (fix round 1)
-    expect(view.fixedMessage?.text).toMatch(/^The problem you found earlier today/);
+    // Decision 72: one neutral ending for every case, never "fixed"
+    expect(view.fixedMessage?.text).toBe('The developer changed Halley because of what you told us. Please try it again.');
+    expect(view.fixedMessage?.thanks).toBe('Your report helped 1 person.');
+    expect(view.fixedMessage?.tryAgain).not.toBeNull();
     expect(view.fixedMessage?.approvedAt).toBeNull();
     // Joy sees the draft at the same moment
     const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
@@ -401,7 +402,7 @@ describe('the tracker', () => {
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(200);
     const told = await stage();
     expect(told.stage).toBe('told');
-    expect(told.fixed?.thanks).toBe('Your report helped fix this for 1 person.');
+    expect(told.fixed?.thanks).toBe('Your report helped 1 person.');
     expect(told.fixed?.tryAgain).toMatchObject({ route: '/?session=:x' });
     // Try again points at the step that failed (publishing: Tap Publish), even with no goal pinned
     expect(told.fixed?.tryAgain).toMatchObject({ goalId: 'publish', step: 0 });
@@ -610,6 +611,28 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(t.issues.outbox().filter((o) => o.kind === 'open_issue' && o.state === 'held')).toEqual([]);
     // Once sent on, the case no longer says nothing goes to GitHub
     expect((await t.issues.outward(t.cp.help.store.getCaseByCode(code)!)).line).not.toContain('Nothing goes to GitHub');
+  });
+
+  it('decisions 71 and 72: a stuck case skips the replay check and gets the one neutral ending, with no Try again', async () => {
+    process.env.HALLEY_BUILD_SHA = 'abcd123400000000000000000000000000000001';
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [{ card: 'goal_grid', answer: 'goal.start_draft', label: 'Start a new draft', at: Date.now() }], goal: { words: 'Start a new draft', confirmed: true } });
+    expect((await t.call(t.admin, 'POST', `/cases/${code}/send-to-developer`)).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const n = [...t.gh.issues.keys()][0]!;
+    t.gh.mergePr(t.gh.openPr(n), 'fee1dead00000000000000000000000000000002');
+    t.gh.contains.add('fee1dead00000000000000000000000000000002');
+    await t.issues.syncAll(true);
+    await t.issues.syncAll(true);
+    const view = t.issues.issueView(t.issues.listIssues()[0]!);
+    expect(view.fixedMessage).toMatchObject({ text: 'The developer changed Halley because of what you told us. Please try it again.', tryAgain: null });
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const issue = t.gh.issues.get(n)!;
+    expect(issue.comments.some((c) => c.body.includes('Sent without a replay check'))).toBe(false);
+    expect(issue.comments.some((c) => c.body.includes('A stuck case: nothing broke, so there is no replay check'))).toBe(true);
+    expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.sentAnyway).toBeNull();
   });
 
   it('decision 48: a report that waited on the phone while Halley was failing goes to the developer, whatever chip was picked', async () => {

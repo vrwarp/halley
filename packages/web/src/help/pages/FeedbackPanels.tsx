@@ -98,18 +98,21 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
         </p>
       )}
       {tracker.fixed && (
-        <Section title="Fixed, try again" testId="help-fixed-message" tone="note">
+        <Section title="What changed" testId="help-fixed-message" tone="note">
           <p className="text-base" style={{ color: C.ink }}>
             {tracker.fixed.text}
           </p>
           <p data-testid="help-thanks" className="mt-1 font-medium" style={{ color: C.noteInk }}>
             {tracker.fixed.thanks}
           </p>
-          <div className="mt-3">
-            <Button testId="help-try-again" onClick={tryAgain}>
-              Try again
-            </Button>
-          </div>
+          {/* Decision 72: a stuck case has no failed step, so no Try again */}
+          {tracker.fixed.tryAgain && (
+            <div className="mt-3">
+              <Button testId="help-try-again" onClick={tryAgain}>
+                Try again
+              </Button>
+            </div>
+          )}
         </Section>
       )}
       {receipt && (
@@ -344,6 +347,9 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
     </div>
   );
   const fixed = dev.issue?.fixedMessage ?? null;
+  // Decision 71: a stuck case skips the replay check, as decision 43's failures in front of Halley do
+  const stuckIssue = Boolean(dev.issue?.labels.includes('help:stuck'));
+  const approvable = stuckIssue || replayCheckProvesFix(dev.issue?.replayCheck);
   return (
     <div className="flex flex-col gap-4" data-testid="help-developer">
       <Section title="The brief" testId="help-brief">
@@ -401,10 +407,11 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
             )}
             {fixed && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
+                {stuckIssue && <p className="text-xs" style={{ color: C.soft }} data-testid="help-dev-no-replay">A stuck case: nothing broke, so there is nothing to replay.</p>}
                 <p className="font-medium">The "fixed" message:</p>
                 <p className="mt-1">{fixed.text} {fixed.thanks}</p>
                 {/* Once it went, the instruction to run the replay is history: show the outcome only (fix round 3) */}
-                {!(fixed.approvedAt && !dev.issue.replayCheck) && (
+                {!(fixed.approvedAt && !dev.issue.replayCheck) && !stuckIssue && (
                   <p data-testid="help-dev-replay-check" className="mt-2 font-medium" style={{ color: dev.issue.replayCheck?.state === 'fails' || replayCheckNotProof(dev.issue.replayCheck) ? '#B42318' : C.ink }}>
                     {replayCheckLine(dev.issue.replayCheck ?? null, detail.code)}
                   </p>
@@ -417,16 +424,16 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                 ) : (
                   <div className="mt-2 flex flex-col gap-2">
                     {/* Decision 23: Approve and send waits for "failed before ✓ · passes after ✓" */}
-                    {!replayCheckProvesFix(dev.issue.replayCheck) && (
+                    {!approvable && (
                       <p className="text-xs" style={{ color: C.soft }} data-testid="help-approve-waits">
                         {HELP_APPROVE_WAITS_LINE}
                       </p>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      <Button testId="help-approve-fixed" disabled={!replayCheckProvesFix(dev.issue.replayCheck)} onClick={() => void helpApi.approveFixed(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
+                      <Button testId="help-approve-fixed" disabled={!approvable} onClick={() => void helpApi.approveFixed(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
                         Approve and send
                       </Button>
-                      {!replayCheckProvesFix(dev.issue.replayCheck) && (
+                      {!approvable && (
                         <Button testId="help-send-anyway" quiet onClick={() => void helpApi.approveFixed(dev.issue!.id, { anyway: true }).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
                           {"Can't be replayed, send anyway"}
                         </Button>

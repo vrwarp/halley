@@ -145,9 +145,10 @@ describe('Halley Help and GitHub (E2E)', () => {
       await ruth.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
       const fixed = ruth.getByTestId('help-fixed-message');
       await fixed.waitFor();
-      expect(await fixed.textContent()).toContain('Fixed, try again');
-      expect(await fixed.textContent()).toContain('is fixed. Thank you for spotting it.');
-      expect(await ruth.getByTestId('help-thanks').textContent()).toBe('Your report helped fix this for 2 people.');
+      // Decision 72: one neutral ending for every case
+      expect(await fixed.textContent()).toContain('What changed');
+      expect(await fixed.textContent()).toContain('changed Halley because of what you told us. Please try it again.');
+      expect(await ruth.getByTestId('help-thanks').textContent()).toBe('Your report helped 2 people.');
       expect(await ruth.getByTestId('help-try-again').isVisible()).toBe(true);
       expect(await ruth.getByTestId('help-tracker').locator('[aria-current="step"]').textContent()).toBe("You've been told");
       await until(() => issue.comments.some((c) => c.body.includes('went out to 2 people')), 'the told comment');

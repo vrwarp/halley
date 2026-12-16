@@ -230,7 +230,7 @@ export const HelpSendRequestSchema = z.object({ confirmed: z.boolean(), change: 
 export const HelpFixedMessageSchema = z.object({
   /** "The photo problem you found on Thursday is fixed. Thank you for spotting it." */
   text: z.string(),
-  /** "Your report helped fix this for 6 people." */
+  /** "Your report helped 6 people." (decision 72: never "fixed") */
   thanks: z.string(),
   draftedBy: z.enum(['agent', 'template']),
   draftedAt: z.string(),
@@ -275,11 +275,19 @@ export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer:
     case 'fixed':
       return "Fixed. It reaches Halley with the next update; you'll see here when it has.";
     case 'fixed_live':
-      return "It's fixed. You can try again.";
+      return 'The change is in Halley now.';
     case 'told':
-      // "It's fixed" first (fix round 1: not system-speak)
-      return "It's fixed. Thank you for spotting it.";
+      // Decision 72: one neutral ending, never "fixed" (a stuck case never broke)
+      return `${capitalise(developer)} changed Halley because of what you told us.`;
   }
+}
+
+/**
+ * Decision 72: the one ending message for every case, stuck or broken: "Sam changed Halley because of
+ * what you told us. Please try it again." Decision 43's "Halley is answering again" keeps its own.
+ */
+export function helpEndingMessage(developer: string): string {
+  return `${capitalise(developer)} changed Halley because of what you told us. Please try it again.`;
 }
 
 export function capitalise(s: string): string {
