@@ -107,7 +107,8 @@ export async function setup(extraFetch?: (url: string, init?: RequestInit) => Pr
     allowedEmails: ['youth@church.org'],
     devLoginEnabled: true,
   };
-  const cp = createControlPlane(cfg, mockDriver(), undefined, { fetch: runner.fetchImpl as typeof fetch, mailDriver: mail, emailTurnPollMs: 5 });
+  const driver = mockDriver();
+  const cp = createControlPlane(cfg, driver, undefined, { fetch: runner.fetchImpl as typeof fetch, mailDriver: mail, emailTurnPollMs: 5 });
   cleanups.push(async () => {
     cp.dispose();
     cp.db.close();
@@ -139,6 +140,6 @@ export async function setup(extraFetch?: (url: string, init?: RequestInit) => Pr
     await cp.email.pollNow();
     await cp.email.idle();
   };
-  return { cp, mail, runner, deliver, run, users: { it, office, pastor, youth }, tmp };
+  return { cp, mail, runner, driver, deliver, run, users: { it, office, pastor, youth }, tmp };
 }
 
