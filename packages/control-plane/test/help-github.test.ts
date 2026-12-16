@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { caseFingerprint } from '../src/help/fingerprint.js';
+import { encodeVlq } from '../src/help/sourcemaps.js';
 import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
 import { foundWhen, goalForSituation, parseAsk, parseFixedMessageOk, stageFor } from '../src/help/issues.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
@@ -99,7 +100,7 @@ function frozen(code: string, opts: { requestId?: string; status?: number; route
   };
 }
 
-async function setup(opts: { failGitHub?: Array<{ status: number; message: string }> } = {}) {
+async function setup(opts: { failGitHub?: Array<{ status: number; message: string }>; webDistDir?: string } = {}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-gh-'));
   tmpDirs.push(tmp);
   const gh = new FakeHelpRepo('vrwarp/halley');
@@ -120,6 +121,7 @@ async function setup(opts: { failGitHub?: Array<{ status: number; message: strin
     anthropicApiKey: '',
     opencodeApiKey: '',
     repo: 'stmarks/thecrossing.website',
+    ...(opts.webDistDir ? { webDistDir: opts.webDistDir } : {}),
   };
   const cp = createControlPlane(cfg, driver, undefined, { fetch: gh.fetch('http://gh.test'), helpLoop: false });
   planes.push(cp);
@@ -279,7 +281,7 @@ describe('fingerprints and folding', () => {
     const b = caseFingerprint({ ...base, events: frames(77, 'Qw34Er') });
     expect(a.hash).toBe(b.hash);
     // Changed by design (fix round 1, v2): minified bundle frames are keyed by file only
-    expect(a.v).toBe(2);
+    expect(a.v).toBe(3); // changed by design: v3 maps minified frames first (decision 25)
     expect(a.parts.code).toBe('TypeError');
     expect(a.parts.frames).toHaveLength(3);
     expect(a.parts.frames[0]).toMatch(/^[a-f0-9]{8}:$/);
@@ -304,7 +306,7 @@ describe('fingerprints and folding', () => {
     const issue = [...t.gh.issues.values()][0]!;
     expect(issue.title).toMatch(/^\[help\]\[broken\]\[publish\] Publish does not finish during publish\.start \(x3\)$/);
     expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:broken', 'area:publish', 'severity:high']));
-    expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[a-f0-9]{12}` \(v2\)/);
+    expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[a-f0-9]{12}` \(v3\)/);
     const folds = issue.comments.filter((c) => c.body.includes('**+1**'));
     expect(folds).toHaveLength(2);
     expect(folds[0]!.body).toContain('2 people, 2 times');
@@ -800,5 +802,36 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect(JSON.stringify(bundle.evidence.serverLines)).not.toContain('b-other9');
     expect(bundle.evidence.serverLines.some((l) => l.code === 'PUBLISH_FAILED')).toBe(true);
     expect(bundle.evidence.otherTraffic).toEqual([{ component: 'control-plane', status: 200, count: 3 }]);
+  });
+});
+
+describe('source maps kept on the server (decision 25)', () => {
+  it('the brief, the triage and the fingerprint use real names; the map is never served to a browser', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-maps-'));
+    tmpDirs.push(root);
+    const dist = path.join(root, 'web', 'dist');
+    await fs.mkdir(path.join(dist, 'assets'), { recursive: true });
+    await fs.writeFile(path.join(dist, 'index.html'), '<!doctype html><script type="module" src="/assets/index-Ab12Cd.js"></script>');
+    await fs.writeFile(path.join(dist, 'assets', 'index-Ab12Cd.js'), 'function Te(){throw new TypeError}function Qa(){Te()}');
+    // A map someone left inside the served folder is still never served
+    await fs.writeFile(path.join(dist, 'assets', 'index-Ab12Cd.js.map'), '{"version":3}');
+    await fs.mkdir(path.join(root, 'web', 'sourcemaps', 'assets'), { recursive: true });
+    // col 0 → sheet.tsx 3:0, the call naming publishNow; col 90 → publish.ts 10:2
+    const mappings = [encodeVlq([0, 0, 2, 0, 0]), encodeVlq([90, 1, 7, 2])].join(',');
+    await fs.writeFile(path.join(root, 'web', 'sourcemaps', 'assets', 'index-Ab12Cd.js.map'), JSON.stringify({ version: 3, sources: ['../../src/help/sheet.tsx', '../../src/help/publish.ts'], names: ['publishNow'], mappings }));
+    const t = await setup({ webDistDir: dist });
+    // Not served: the map, in either place; the built file has no sourceMappingURL to follow
+    expect((await t.cp.app.request('/assets/index-Ab12Cd.js.map')).status).toBe(404);
+    expect((await t.cp.app.request('/sourcemaps/assets/index-Ab12Cd.js.map')).headers.get('content-type') ?? '').not.toContain('json');
+    expect(await (await t.cp.app.request('/sourcemaps/assets/index-Ab12Cd.js.map')).text()).not.toContain('publishNow');
+    expect(await (await t.cp.app.request('/assets/index-Ab12Cd.js')).text()).not.toContain('sourceMappingURL');
+    await t.serverLine('b-map01-1');
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-map01-1', error: true });
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.body).toContain('web/src/help/publish.ts');
+    expect(issue.body).toMatch(/frames `[0-9a-f]{8}:publishNow`/);
+    expect(issue.body).not.toContain('index-Ab12Cd');
+    const dev = HelpDeveloperCaseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json());
+    expect(dev.brief.fingerprint.v).toBe(3);
   });
 });

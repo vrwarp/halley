@@ -3,6 +3,8 @@
  * screen, the error card → Get help → a case filed with the card's reference code, a disabled
  * control's answer card, and the lights (one sentence, the chain behind Show me).
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { chromium, signIn, startStack, type Browser, type HalleyStack } from './e2e-harness.js';
 
@@ -18,6 +20,38 @@ describe.concurrent('Halley Help (E2E)', () => {
   afterAll(async () => {
     await browser?.close();
     await stack?.close();
+  });
+
+  it('source maps stay on the server (decision 25): no script points at one, the browser cannot fetch any, the server has them', async ({ expect }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    try {
+      const scripts: string[] = [];
+      page.on('response', (r) => {
+        if (r.request().resourceType() === 'script' || /\.m?js(\?|$)/.test(r.url())) scripts.push(r.url());
+      });
+      await page.goto(stack.baseUrl, { waitUntil: 'networkidle' });
+      await signIn(page, stack.baseUrl, 'maps@thecrossing.website');
+      await page.goto(`${stack.baseUrl}/help`, { waitUntil: 'networkidle' });
+      const own = [...new Set(scripts.filter((u) => u.startsWith(stack.baseUrl)))];
+      expect(own.some((u) => /\/assets\/index-[A-Za-z0-9_-]+\.js$/.test(u))).toBe(true);
+      for (const url of own) {
+        const res = await page.request.get(url);
+        const body = await res.text();
+        expect(body).not.toContain('sourceMappingURL');
+        expect(res.headers()['sourcemap'] ?? res.headers()['x-sourcemap']).toBeUndefined();
+        expect((await page.request.get(`${url.replace(/\?.*$/, '')}.map`)).status()).toBe(404);
+      }
+      // Every built asset's map, guessed from the page itself, is refused too
+      const assets = await page.evaluate(() => [...document.querySelectorAll('script[src],link[href]')].map((e) => (e as HTMLScriptElement).src || (e as HTMLLinkElement).href));
+      for (const a of assets.filter((u) => u.includes('/assets/'))) expect((await page.request.get(`${a}.map`)).status()).toBe(404);
+      // The server keeps them, beside the served folder (the control plane maps frames with them)
+      const kept = fs.readdirSync(path.resolve('packages/web/sourcemaps/assets'));
+      const main = own.find((u) => /\/assets\/index-[A-Za-z0-9_-]+\.js$/.test(u))!;
+      expect(kept).toContain(`${path.basename(new URL(main).pathname)}.map`);
+    } finally {
+      await context.close();
+    }
   });
 
   it('the Help button is on the sign-in screen and the dashboard, and opens the sheet over the screen', async ({ expect }) => {

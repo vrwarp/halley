@@ -19,8 +19,11 @@ import { HelpCaseCodeSchema, HelpMomentSchema, HelpOutcomeSchema, HelpStageSchem
  * v2 (fix round 1): Help's own steps and calls are left out; a failed HTTP status beats the client
  * error that wraps it (`HTTP_502`, not `ApiError`); frames in the minified bundle are keyed by file
  * only (minified names change with every build).
+ * v3 (decision 25): frames in the minified bundle are first mapped to Halley's real file and function
+ * with the source maps the server keeps (`web/src/…:publishNow`); a frame no map covers is still keyed
+ * by its file only.
  */
-export const HELP_FINGERPRINT_VERSION = 2;
+export const HELP_FINGERPRINT_VERSION = 3;
 
 // ---------------------------------------------------------------------------------------------
 // Completeness: "enough", per case type, checked by code

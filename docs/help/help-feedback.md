@@ -22,6 +22,8 @@ sources:
   - packages/control-plane/src/help/issues.ts
   - packages/control-plane/src/help/brief.ts
   - packages/control-plane/src/help/gate.ts
+  - packages/control-plane/src/help/sourcemaps.ts
+  - packages/web/vite.config.ts
   - packages/control-plane/src/help/service.ts
   - packages/control-plane/src/routes/help-feedback.ts
 ---
@@ -303,5 +305,10 @@ can't be recorded, so it shows as a grey box.
 - Issues open in Halley's own code repository (by default `vrwarp/halley`), one per problem
   "fingerprint" (the error code, Halley's own code locations, the screen and the step), with
   later reports added as comments.
+- Halley's server keeps the web app's source maps for itself. They are made when Halley is built,
+  kept beside the app, never sent to a browser (the app's files don't point at them, and asking for
+  one gets "not found") and never sent to GitHub. Help uses them to turn the app's shortened code
+  locations into Halley's real file and function names in the developer's brief and the
+  fingerprint, so the same problem keeps the same fingerprint after Halley is rebuilt.
 - Halley checks GitHub every few minutes; the step changes when the developer links a fix, merges
   it, and when the running Halley contains it.

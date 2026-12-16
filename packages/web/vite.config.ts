@@ -1,9 +1,37 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Halley Help (decision 25): the build makes source maps for the server only. They are "hidden"
+ * (no `sourceMappingURL` in the built files) and moved out of `dist/` into `sourcemaps/`, which is
+ * never served; the control plane reads them to give Help real file and function names.
+ */
+export function keepSourceMapsOnServer(outDir = path.join(here, 'dist'), mapsDir = path.join(here, 'sourcemaps')): Plugin {
+  return {
+    name: 'halley-keep-source-maps-on-server',
+    apply: 'build',
+    closeBundle() {
+      const assets = path.join(outDir, 'assets');
+      if (!fs.existsSync(assets)) return;
+      fs.mkdirSync(path.join(mapsDir, 'assets'), { recursive: true });
+      for (const name of fs.readdirSync(assets)) {
+        if (!name.endsWith('.map')) continue;
+        fs.copyFileSync(path.join(assets, name), path.join(mapsDir, 'assets', name));
+        fs.rmSync(path.join(assets, name));
+      }
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), keepSourceMapsOnServer()],
+  build: { sourcemap: 'hidden' },
   preview: { headers: { 'X-Halley': '1' } },
   server: {
     port: 5173,

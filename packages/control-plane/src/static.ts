@@ -53,6 +53,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   // Serve built React Web UI in production
   const webRoot = config.webDistDir;
+  // Decision 25: source maps stay on the server for Halley Help; a browser never gets one, even if a
+  // build left one inside the served folder
+  app.get('*', async (c, next) => (/\.map$/i.test(c.req.path) && !c.req.path.startsWith('/api/') && !c.req.path.startsWith('/p/') && !c.req.path.startsWith('/__halley_p/') ? c.notFound() : next()));
   // PWA caching: the manifest must revalidate; hashed build assets are immutable; icons cache a day
   app.use('/*', async (c, next) => {
     await next();

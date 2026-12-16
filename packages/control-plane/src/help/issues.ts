@@ -58,6 +58,7 @@ import {
 } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
+import { SourceMaps, defaultSourceMapsDir } from './sourcemaps.js';
 import {
   ROLE_WORDS,
   areaOf,
@@ -246,6 +247,8 @@ export const GATE_HELD_POLICY: 'open_without' | 'wait_for_admin' = 'open_without
 
 export class HelpIssues {
   readonly gh: HelpGitHub;
+  /** Decision 25: the web app's source maps, read on the server only. */
+  readonly sourceMaps: SourceMaps;
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticking: Promise<void> | null = null;
   private lastRetentionAt = 0;
@@ -255,6 +258,7 @@ export class HelpIssues {
     private readonly help: HelpService,
   ) {
     this.gh = new HelpGitHub(ctx, () => help.store.getSetting('repo'));
+    this.sourceMaps = new SourceMaps(defaultSourceMapsDir(ctx.config.webDistDir));
     registerRepairHook('retry_github', async ({ row }) => this.retryNow(row.code));
   }
 
@@ -326,6 +330,10 @@ export class HelpIssues {
       }
     }
     events.sort((a, b) => a.t - b.t || a.seq - b.seq);
+    // Decision 25: minified frames become Halley's real files and functions (the maps stay here)
+    const mapped = this.sourceMaps.symbolicateEvents(events);
+    events.splice(0, events.length, ...mapped);
+    if (frozen) frozen = { ...frozen, events: this.sourceMaps.symbolicateEvents(frozen.events) };
     const server = (await this.help.files.readServerEvidence(row.code).catch((err) => {
       ignore(err, 'help: server evidence unreadable', { caseCode: row.code });
       return null;
