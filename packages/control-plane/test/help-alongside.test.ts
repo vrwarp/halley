@@ -1,7 +1,7 @@
 /**
  * Halley Help, walking alongside (slice 3), on the server: the goal card kept on the case and
  * resumed on another device, quiet memory, the known-problems shelf, "Ask Joy now", safe repairs and
- * their rules, try it while I watch, listening closer, and the agent's boundary and fallbacks.
+ * their rules, try it while I watch, and the agent's boundary and fallbacks.
  */
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -341,7 +341,7 @@ describe('Halley Help: safe repairs that prove themselves', () => {
   });
 });
 
-describe('Halley Help: listening closer', () => {
+describe('Halley Help: try it while I watch', () => {
   it('try it while I watch: the device’s request ids are logged at debug level for 2 minutes; admins see them live', async () => {
     const t = await setup();
     const code = await t.file(t.ruth);

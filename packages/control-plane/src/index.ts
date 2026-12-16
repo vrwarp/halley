@@ -434,7 +434,7 @@ export function createControlPlane(
   const help = new HelpService(ctx);
   ctx.help = help;
   void help.recover().catch((err) => logger.error('help: recovering case files failed', { code: 'HELP_RECOVER_FAILED', err }));
-  // GitHub: the outbox, the tracker, auto-send, still happening, retention (a poll: no webhooks)
+  // GitHub: the outbox, the tracker, auto-send and the disk cap (a poll: no webhooks)
   if (deps.helpLoop !== false) help.issues.start();
 
   // Route modules, registered in the original order (Hono matches in registration order)

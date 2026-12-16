@@ -739,7 +739,8 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(t.cp.help.store.getCaseByCode(kept.code)).not.toBeNull();
     const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
     expect(board.usage.cases).toBe(1);
-    expect(board.retention).toEqual({ helpCapMb: 100 });
+    // Fix round 5: the cap is a plain setting; the board shows it as usage's cap
+    expect(board.usage.capBytes).toBe(100 * 1024 * 1024);
   });
 });
 

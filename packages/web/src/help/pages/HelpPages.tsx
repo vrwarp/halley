@@ -599,7 +599,7 @@ function HelpingSomeone({ detail }: { detail: HelpCaseDetail }) {
   return (
     <section data-testid="help-helping" className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold">Help them now</h2>
+        {/* Said once: the button is its own heading (fix round 5) */}
         <button type="button" data-testid="help-helping-toggle" onClick={() => setOn((v) => !v)} className="min-h-10 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }}>
           {on ? 'Stop' : 'Help them now'}
         </button>

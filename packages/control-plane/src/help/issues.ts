@@ -1632,7 +1632,6 @@ export class HelpIssues {
       outbox: this.outbox(50).map((r) => this.outboxView(r)),
       repo: this.gh.repo,
       usage,
-      retention: this.help.retentionSettings(),
       replayShedding: (await this.help.replays.shedding()).level,
     };
   }

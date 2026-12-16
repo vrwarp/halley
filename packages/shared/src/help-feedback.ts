@@ -2,7 +2,7 @@
  * Halley Help, feedback and GitHub (slice 4): one case file with three renderings (for the person,
  * for the contact who helps people, for the developer), completeness checked by code, the export
  * gate's "what leaves" note, the tracker both ways, the "fixed" message, Joy's board, the
- * developer's issue health board and Help's retention settings.
+ * developer's issue health board and Help's disk.
  *
  * Everything that leaves the church is composed on the server and passes the export gate there;
  * these are the shapes the app reads.
@@ -502,17 +502,12 @@ export const HelpIssueSchema = z.object({
 export type HelpIssue = z.infer<typeof HelpIssueSchema>;
 
 /**
- * Decision 64: one disk cap replaces the ten retention settings. Over it, the oldest data goes
- * first (masked recordings, then rebuilt screens, then closed cases' attachments, then whole cases
- * whose issue isn't open). How much a device keeps and one replay's size are fixed.
+ * Decision 64: one disk cap replaces the ten retention settings (a plain setting, `disk_cap_mb`, in
+ * Admin's Help settings). Over it, the oldest data goes first (masked recordings, then rebuilt
+ * screens, then closed cases' attachments, then whole cases whose issue isn't open). How much a
+ * device keeps and one replay's size are fixed.
  */
-export const HelpRetentionSchema = z
-  .object({
-    helpCapMb: z.number().int().min(100).max(100_000).default(2048),
-  })
-  .strict();
-export type HelpRetention = z.infer<typeof HelpRetentionSchema>;
-export const DEFAULT_HELP_RETENTION: HelpRetention = HelpRetentionSchema.parse({});
+export const DEFAULT_HELP_DISK_CAP_MB = 2048;
 
 export const HelpHealthBoardSchema = z.object({
   issues: z.array(HelpIssueSchema),
@@ -530,7 +525,6 @@ export const HelpHealthBoardSchema = z.object({
   }),
   /** Whether new replays are kept in full now, or their medium layers shed (the disk cap, load). */
   replayShedding: z.enum(['none', 'a', 'ab']).default('none'),
-  retention: HelpRetentionSchema,
 });
 export type HelpHealthBoard = z.infer<typeof HelpHealthBoardSchema>;
 

@@ -59,7 +59,7 @@ import { resolveLogDir } from '../config.js';
 import { isContributorUser } from '../db.js';
 import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines } from '../log.js';
 import { listLogFiles } from '@halley/shared/log-files';
-import { DEFAULT_HELP_RETENTION, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
+import { DEFAULT_HELP_DISK_CAP_MB, routeTemplate } from '@halley/shared';
 import { HelpIssues } from './issues.js';
 import { HelpOutages, outageEvidenceWindow } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
@@ -596,7 +596,7 @@ export class HelpService {
       repoInUse: this.issues.gh.repo,
       // Decision 24: on unless an admin turned it off
       practiceCloseIssues: this.store.getSetting('practice_close_issues') !== '0',
-      helpCapMb: this.retentionSettings().helpCapMb,
+      helpCapMb: this.diskCapMb(),
     };
   }
 
@@ -615,7 +615,7 @@ export class HelpService {
     }
     if (next.repo !== undefined) this.store.setSetting('repo', next.repo ? next.repo : null);
     if (next.practiceCloseIssues !== undefined) this.store.setSetting('practice_close_issues', next.practiceCloseIssues ? null : '0');
-    if (next.helpCapMb !== undefined) this.setRetention({ helpCapMb: next.helpCapMb });
+    if (next.helpCapMb !== undefined) this.store.setSetting('disk_cap_mb', String(next.helpCapMb));
     if (next.contacts !== undefined) {
       const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));
       this.store.setSetting('contacts', contacts.length > 0 ? JSON.stringify(contacts) : null);
@@ -985,17 +985,10 @@ export class HelpService {
     return null;
   }
 
-  /** Decision 64: the one disk cap (an older stored setting keeps only its cap). */
-  retentionSettings(): HelpRetention {
-    const stored = parseJson<{ helpCapMb?: unknown } | null>(this.store.getSetting('retention'), null);
-    const parsed = HelpRetentionSchema.safeParse(stored && stored.helpCapMb !== undefined ? { helpCapMb: stored.helpCapMb } : {});
-    return parsed.success ? parsed.data : DEFAULT_HELP_RETENTION;
-  }
-
-  setRetention(next: Partial<HelpRetention>): HelpRetention {
-    const merged = HelpRetentionSchema.parse({ ...this.retentionSettings(), ...next });
-    this.store.setSetting('retention', JSON.stringify(merged));
-    return merged;
+  /** Decision 64: the one disk cap, a plain setting like the daily cap (fix round 5). */
+  diskCapMb(): number {
+    const mb = Number(this.store.getSetting('disk_cap_mb'));
+    return Number.isInteger(mb) && mb >= 100 ? mb : DEFAULT_HELP_DISK_CAP_MB;
   }
 
   private helpDir(): string {
@@ -1025,7 +1018,7 @@ export class HelpService {
       c.bytes += f.size;
       per.set(f.component, c);
     }
-    return { bytes: bytes + logsBytes, capBytes: this.retentionSettings().helpCapMb * 1024 * 1024, cases: codes.length, logsBytes, replaysBytes, logs: [...per.values()] };
+    return { bytes: bytes + logsBytes, capBytes: this.diskCapMb() * 1024 * 1024, cases: codes.length, logsBytes, replaysBytes, logs: [...per.values()] };
   }
 
   /**
@@ -1035,7 +1028,6 @@ export class HelpService {
    * toward the cap; the step strip of a case that stays is kept.
    */
   async retention(): Promise<{ deletedCases: number; evicted: number }> {
-    const r = this.retentionSettings();
     let deletedCases = 0;
     let evicted = 0;
     const files: Array<{ code: string; path: string; size: number; mtimeMs: number; layer: 'a' | 'b' | null; closed: boolean }> = [];
@@ -1053,7 +1045,7 @@ export class HelpService {
         caseBytes.set(code, (caseBytes.get(code) ?? 0) + st.size);
       }
     }
-    const cap = r.helpCapMb * 1024 * 1024;
+    const cap = this.diskCapMb() * 1024 * 1024;
     const logsBytes = listLogFiles(resolveLogDir(this.ctx.config)).reduce((n, x) => n + x.size, 0);
     let total = files.reduce((n, x) => n + x.size, 0) + logsBytes;
     const oldest = (a: { mtimeMs: number }, b: { mtimeMs: number }) => a.mtimeMs - b.mtimeMs;

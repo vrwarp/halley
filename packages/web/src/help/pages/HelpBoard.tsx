@@ -1,11 +1,10 @@
 /**
- * Joy's board (editors and admins): every case by stage, oldest first; New case for… (pick the
- * person, see their recent cases and the failures Halley saw, or type the code they read out);
- * Check now (the lights chain, one sentence, and who else had trouble); known problems right now.
+ * Joy's board (editors and admins): every case by stage, oldest first; the way to the office log
+ * (decision 68); Check now (the lights chain, one sentence, and who else had trouble).
  *
  * The developer's issue health board (admins, the same admin area): open help issues, people
- * affected, last seen, still happening, the outbox and why it waits, Check GitHub now, Help's disk
- * use and its one disk cap (decision 64), and where issues go.
+ * affected, last seen, seen in the last hour, the outbox and why it waits, Check GitHub now, Help's
+ * disk use and its one disk cap (decision 64), and where issues go.
  */
 import { BrokenDayKit } from './BrokenDays.js';
 import {
@@ -194,7 +193,8 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
                 <th className="pr-2">Last seen</th>
                 {/* Decision 59 cut the question; this is evidence: seen in the last hour */}
                 <th className="pr-2">Seen in the last hour</th>
-                <th className="pr-2">Likely cause</th>
+                {/* Each cell says how sure it is ("(likely)"), so the column is just "Cause" (fix round 5) */}
+                <th className="pr-2">Cause</th>
               </tr>
             </thead>
             <tbody>
@@ -263,7 +263,8 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
         )}
         {board && (
           <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-retention-helpCapMb">
-            The cap is {board.retention.helpCapMb} MB; the oldest goes first. Admins change it in Admin, Halley Help.
+            {/* Fix round 5: one sentence about changing it (editors read "Only admins can change these.") */}
+            The cap is {mb(board.usage.capBytes)}; the oldest goes first.{canChange ? ' Change it in Admin, Halley Help.' : ''}
           </p>
         )}
       </Box>

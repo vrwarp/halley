@@ -26,7 +26,7 @@ const WHAT: Array<[HelpSituationId, string]> = [
   ['general', 'Something else'],
 ];
 
-/** What the form holds (an office-log entry keeps it on this computer, to read back and change). */
+/** What the form holds (an office-log entry waits in this computer's tray until Halley takes it). */
 export interface CaseFormValues {
   who: string;
   how: string;

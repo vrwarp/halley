@@ -27,7 +27,8 @@ export function GoalOffer({ goal, onCarryOn, onSomethingNew, onClose }: { goal: 
             <X className="h-5 w-5" />
           </button>
         </header>
-        <p className="mt-2 text-xl font-semibold leading-snug">Welcome back. What would you like to do?</p>
+        {/* Within one sitting (decision 63): never "Welcome back" (fix round 5) */}
+        <p className="mt-2 text-xl font-semibold leading-snug">What would you like to do?</p>
         <p className="mt-1 text-sm" style={{ color: C.soft }}>
           {goalCardLine(goal)}
         </p>
