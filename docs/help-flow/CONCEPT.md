@@ -82,6 +82,21 @@ Answered on 2026-12-16. They override anything below, like round 1.
 | 40 | The progress meter becomes a **status line** ("Looking at: publishing"). |
 | 41 | Signature look: the **ticket stub with the reference code**, reused on the receipt, My help, the office card and the issue. |
 
+## Owner decisions (round 3, after the second walkthrough review)
+
+Answered on 2026-12-16. They override anything below, like rounds 1 and 2.
+
+| # | Decision |
+|---|---|
+| 42 | A **simulated "failed before"** (`pnpm repro` without `--before-base`) counts as proof **only for failures in Halley's own code** (a stack frame or a server error line), never for "no server line / in front of Halley". **"Passes after" must always run on a build that contains the fix.** |
+| 43 | Failures **in front of Halley** (a proxy 502, a server that was down) get a **separate message with no replay check**: "Halley is answering again; please try once more". It is not the "fixed" message. |
+| 44 | **One code per failure:** the error card's code becomes the case's code. |
+| 45 | When Joy sends a stuck case by hand she **may type a short reason**; it goes to GitHub **through the export gate**, like the person's steps, and is held back if the gate distrusts it. |
+| 46 | When a rehearsal ends, **practice cases disappear** from people's My help and from Joy's board. The rehearsal's GitHub issues still close with a practice comment (decision 24). |
+| 47 | "Really stop Halley" **announces "practice stop in 10 s"** before it exits; phones that are open remember it and show the practice banner until Halley is back. |
+| 48 | A report filed **while Halley itself was failing always goes to the developer**, whatever chip the person picked. |
+| 49 | The **one extra question is asked before sending**, so the first report is complete; it is skipped when Help already knows the goal. The undo starts after the question is answered. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap
