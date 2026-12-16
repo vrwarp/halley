@@ -218,7 +218,8 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     answers: () => [
       { id: 'watch_now', label: "Yes, I'll try it now", icon: 'hand', act: 'watch_now', close: true, useful: true },
       { id: 'watch_later', label: 'Next time', icon: 'clock', act: 'watch_later', next: 'clarify' },
-      { id: 'skip_watch', label: 'Skip', icon: 'send', next: 'clarify' },
+      // A neutral icon: Skip sends nothing (fix round 4: the paper plane read as Send)
+      { id: 'skip_watch', label: 'Skip', icon: 'check', next: 'clarify' },
     ],
     notSureNext: 'clarify',
   },

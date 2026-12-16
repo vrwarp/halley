@@ -947,7 +947,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   </button>
                 </div>
               )}
-              {(status?.news ?? 0) > 0 && engine.history.length === 0 && (
+              {/* Not on a card that just opened for a failure: the dot on the tab carries it (fix round 4) */}
+              {(status?.news ?? 0) > 0 && engine.history.length === 0 && !(ctx && filesOnOpen(ctx)) && (
                 // Fix round 3: news is a dot on the tab, and said here in words, with the way to it
                 <p data-testid="help-sheet-news" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2 text-sm" style={{ borderColor: C.border }}>
                   <span>Something new in My help.</span>
