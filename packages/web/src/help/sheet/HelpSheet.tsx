@@ -896,6 +896,18 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   </button>
                 </div>
               )}
+              {(status?.news ?? 0) > 0 && engine.history.length === 0 && (
+                // Fix round 3: news is a dot on the tab, and said here in words, with the way to it
+                <p data-testid="help-sheet-news" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2 text-sm" style={{ borderColor: C.border }}>
+                  <span>Something new in My help.</span>
+                  <button type="button" data-testid="help-news" className="min-h-10 shrink-0 font-semibold underline underline-offset-4" style={{ color: C.accent }} onClick={() => {
+                    onClose();
+                    navigator()?.openMyHelp();
+                  }}>
+                    Open My help
+                  </button>
+                </p>
+              )}
               {simple && (
                 <p data-testid="help-status-line" className="mb-3 rounded-2xl px-3 py-2 text-sm" style={{ background: C.accentSoft, color: C.ink }}>
                   {simple}

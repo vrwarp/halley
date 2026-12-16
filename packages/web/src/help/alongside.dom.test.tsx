@@ -6,7 +6,8 @@
  */
 import { HELP_EVENT_SCHEMA_VERSION, type HelpGoalState } from '@halley/shared';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { setDoneStripMs } from './Alongside.js';
 import { HelpProvider, useHelpPlace } from './HelpProvider.js';
 import { setRecorder } from './instance.js';
 import { FlightRecorder } from './recorder.js';
@@ -173,6 +174,8 @@ describe('goal first, and the goal card', () => {
   });
 
   it('"Show me where" puts the ghost hand on the real button, and the strip ticks steps off', async () => {
+    setDoneStripMs(300);
+    onTestFinished(() => setDoneStripMs(6_000));
     render(
       <HelpProvider>
         <Place>
@@ -194,6 +197,9 @@ describe('goal first, and the goal card', () => {
     await waitFor(() => expect(screen.getByTestId('help-together-next').textContent).toBe('Check the list, then tap Publish to Live Site.'));
     getRecorder().record({ kind: 'intent', action: 'publish.start' });
     expect((await screen.findByTestId('help-goal-done')).textContent).toBe('Done: your changes are on their way to the website. Thanks for sticking with it.');
+    // Fix round 3 (theme K): done, it docks at the top (never over a reply arriving below) and goes by itself
+    expect(screen.getByTestId('help-together').getAttribute('data-place')).toBe('top');
+    await waitFor(() => expect(screen.queryByTestId('help-together')).toBeNull());
   });
 });
 

@@ -60,4 +60,37 @@ describe.concurrent('Halley Help, fix round 3 (E2E)', () => {
       await ctx.close();
     }
   });
+
+  it('K: a pulsing Help tab over the page tucks to its small "?" (never over a button), with a still cue for reduced motion; news is a dot on the tab', async ({ expect }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl, reducedMotion: 'reduce' });
+    const page = await ctx.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'tuck3@thecrossing.website');
+      await page.evaluate(() => {
+        const b = document.createElement('button');
+        b.id = 'try-again-under-tab';
+        b.textContent = 'Try again';
+        b.style.cssText = 'position:fixed;left:0;top:55dvh;width:320px;height:20dvh;z-index:1';
+        document.body.appendChild(b);
+      });
+      await page.route('**/api/sessions', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }) : r.continue()));
+      await page.fill('input[placeholder*="Easter service times"]', 'Tuck while pulsing');
+      await page.click('button:has-text("New edit")');
+      const tab = page.getByTestId('help-button');
+      await expect.poll(() => tab.getAttribute('data-help-pulse')).toBe('failure');
+      // Pulsing, and still small over the page's button
+      await expect.poll(() => tab.getAttribute('data-tucked'), { timeout: 10_000 }).toBe('true');
+      expect(await tab.locator('span[aria-hidden]').first().isVisible()).toBe(true);
+      const width = (await tab.boundingBox())!.width;
+      expect(width).toBeLessThan(40);
+      // Reduced motion: no animation, but a ring that doesn't move
+      const look = await tab.evaluate((el) => ({ animation: getComputedStyle(el).animationName, shadow: getComputedStyle(el).boxShadow }));
+      expect(look.animation).toBe('none');
+      expect(look.shadow).not.toBe('none');
+      // Nothing called "New" floats beside the tab over the page
+      expect(await page.getByText('New', { exact: true }).count()).toBe(0);
+    } finally {
+      await ctx.close();
+    }
+  });
 });

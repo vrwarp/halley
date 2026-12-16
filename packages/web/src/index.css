@@ -119,4 +119,8 @@ body {
   .halley-help-pulse {
     animation: none;
   }
+  /* Fix round 3: a still cue instead of the pulse (a ring that doesn't move) */
+  .halley-help-pulse {
+    box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px rgba(47, 93, 74, 0.9);
+  }
 }

@@ -94,6 +94,12 @@ const FALLBACK_LINES: Record<string, (line: string) => string> = {
   'chat.open': (line) => `Open the chat with the round button, then: ${line.charAt(0).toLowerCase()}${line.slice(1)}`,
 };
 
+/** How long the "Done" strip stays before it goes by itself (tests may shorten it). */
+let doneStripMs = 6_000;
+export function setDoneStripMs(ms: number): void {
+  doneStripMs = ms;
+}
+
 /** The together strip: the goal, its steps ticking off, the next step, and the ghost hand. */
 export function TogetherStrip({
   together,
@@ -121,7 +127,8 @@ export function TogetherStrip({
   // The step's own control, or where to go for it (a phone's closed chat: the chat button)
   const { target, box } = useFirstTarget(together.hand && next?.target ? [next.target, ...(next.fallback ?? [])] : together.hand && !goal && together.target ? [together.target] : []);
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
-  const place = stripPlacement(box, vh);
+  // Done: up out of the way at the top, where it never covers a reply arriving below (fix round 3)
+  const place = progress?.achieved ? 'top' : stripPlacement(box, vh);
   // Never over the chat button (it may be what Help points at next)
   const chatBox = useTargetBox('chat.open');
   const lift = place === 'bottom' ? stripLift(chatBox, vh) : 0;
@@ -141,13 +148,16 @@ export function TogetherStrip({
         }
       : null;
 
-  // The ending card, once the goal is ticked
+  // The ending card, once the goal is ticked; it goes by itself after a few seconds (fix round 3)
   useEffect(() => {
     if (progress?.achieved && !achievedRef.current) {
       achievedRef.current = true;
       const s = state();
       if (s) onAchieved(s);
     }
+    if (!progress?.achieved) return;
+    const t = setTimeout(onClose, doneStripMs);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress?.achieved]);
 

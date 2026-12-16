@@ -14,4 +14,12 @@ describe('the Help tab tucks away over content (fix round 1 leftover)', () => {
     bare.textContent = '';
     expect(overlapsContent(rect, () => [bare])).toBe(false);
   });
+
+  it('fix round 3: text that begins just inside the tab\'s right edge counts (case pages)', () => {
+    document.body.innerHTML = '<div id="box"><p id="sent">What was sent</p></div>';
+    const $ = (id: string) => document.getElementById(id)!;
+    const rect = { left: 0, top: 100, width: 64, height: 44 };
+    // Only the tab's right edge (x ≥ 60) is over the words; its middle is over the box's padding
+    expect(overlapsContent(rect, (x) => (x >= 60 ? [$('sent'), $('box')] : [$('box')]))).toBe(true);
+  });
 });

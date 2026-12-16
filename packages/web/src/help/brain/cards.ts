@@ -180,22 +180,37 @@ const COMMON: Record<string, CardDef> = {
     reassure: () => "You didn't break anything.",
     // "That didn't work" only when Halley saw it fail; when the person told us (and nothing failed
     // that Halley could see), thank them instead of stating a failure (fix round 1)
-    line: (ctx) => (ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. ${toldWords(ctx)}.` : `That didn't work. ${toldWords(ctx)}.`),
+    line: (ctx) =>
+      `${ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. ${toldWords(ctx)}.` : `That didn't work. ${toldWords(ctx)}.`}${ctx.situation === 'assistant_not_answering' && ctx.source === 'mini_button' ? " What didn't work?" : ''}`,
+    // Nothing on the quick card asks a question you could be unsure of (fix round 3)
+    noNotSure: true,
     more: (ctx) => foundLine(ctx),
     // With Send it / Walk me through it underneath (a first card)
     // The full walk on request (decision 38)
-    answers: (ctx) => [
-      ...(triesWithHelp(ctx, ctx.situation).length > 0
-        ? [{ id: 'what_now', label: "Here's what you can do now", icon: 'hand' as const, next: 'short.try' }]
-        : [{ id: 'what_now', label: 'What happens now?', icon: 'hand' as const, next: 'sent' }]),
-      { id: 'walk', label: 'Walk me through it', icon: 'question' as const, next: to(ctx.situation) },
-    ],
+    answers: (ctx) => {
+      const after = triesWithHelp(ctx, ctx.situation).length > 0 ? 'short.try' : 'sent';
+      // "Didn't work" beside the assistant: one question first, what didn't work (fix round 3)
+      if (ctx.situation === 'assistant_not_answering' && ctx.source === 'mini_button') {
+        return [
+          { id: 'wrong_thing', label: 'It changed the wrong thing', icon: 'question' as const, next: after },
+          { id: 'changed_nothing', label: 'It changed nothing', icon: 'question' as const, next: after },
+          { id: 'said_couldnt', label: "It said it couldn't", icon: 'question' as const, next: after },
+        ];
+      }
+      return [
+        ...(after === 'short.try'
+          ? [{ id: 'what_now', label: "Here's what you can do now", icon: 'hand' as const, next: 'short.try' }]
+          : [{ id: 'what_now', label: 'What happens now?', icon: 'hand' as const, next: 'sent' }]),
+        { id: 'walk', label: 'Walk me through it', icon: 'question' as const, next: to(ctx.situation) },
+      ];
+    },
     notSureNext: (ctx) => to(ctx.situation),
   },
   'short.try': {
     id: 'short.try',
     rhythm: 'try',
     useful: true,
+    noNotSure: true,
     line: () => "Here's what you can do now.",
     more: (ctx) => foundLine(ctx),
     answers: (ctx) => triesWithHelp(ctx, ctx.situation),

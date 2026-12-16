@@ -134,10 +134,15 @@ describe('Halley Help (DOM)', () => {
         <Place />
       </HelpProvider>,
     );
-    const badge = await screen.findByTestId('help-news');
-    expect(badge.textContent).toBe('New');
-    expect(badge.getAttribute('aria-label')).toBe('Something new in My help');
-    expect(document.body.textContent).not.toContain('Something new in My help');
+    // Changed by design (fix round 3): a dot on the tab itself (the "New" badge covered buttons), said
+    // in words in the sheet, with the way to My help
+    await screen.findByTestId('help-news-dot');
+    expect(screen.queryByText('New')).toBeNull();
+    expect(screen.getByTestId('help-button').getAttribute('aria-label')).toBe('Help (something new in My help)');
+    expect(screen.getByTestId('help-button').contains(screen.getByTestId('help-news-dot'))).toBe(true);
+    fireEvent.click(screen.getByTestId('help-button'));
+    expect((await screen.findByTestId('help-sheet-news')).textContent).toContain('Something new in My help.');
+    expect(screen.getByTestId('help-news').textContent).toBe('Open My help');
   });
 
   it('the lights: one sentence first, the chain behind Show me', async () => {
@@ -277,6 +282,27 @@ describe('Halley Help (DOM)', () => {
     expect(filed()[0]!.body).toMatchObject({ source: 'mini_button', situation: 'upload_failed', evidence: { frozenCase: { trigger: { kind: 'manual', action: 'image.upload' } } } });
     fireEvent.click(screen.getByTestId('help-answer-what_now'));
     expect(await screen.findByText("Here's what you can do now.")).toBeTruthy();
+  });
+
+  it('fix round 3 (theme K): "Didn\'t work" beside the assistant asks what didn\'t work; the quick card asks nothing to be unsure of', async () => {
+    setUndoMs(50);
+    onTestFinished(() => setUndoMs(10_000));
+    render(
+      <HelpProvider>
+        <Place>
+          <ThatDidntWork action="assistant" />
+        </Place>
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('didnt-work-assistant'));
+    expect((await screen.findByTestId('help-card-line')).textContent).toMatch(/What didn't work\?$/);
+    expect(screen.getByTestId('help-answer-wrong_thing').textContent).toBe('It changed the wrong thing');
+    expect(screen.getByTestId('help-answer-changed_nothing').textContent).toBe('It changed nothing');
+    expect(screen.getByTestId('help-answer-said_couldnt').textContent).toBe("It said it couldn't");
+    expect(screen.queryByTestId('help-answer-not_sure')).toBeNull();
+    // Let the report go before the next test (the undo is short here)
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));
   });
 
   it('decision 28: Undo after a mis-tapped "That didn\'t work": nothing is filed or sent; only a quiet note stays in Halley', async () => {

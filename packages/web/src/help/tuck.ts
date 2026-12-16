@@ -8,11 +8,10 @@ const CONTENT = 'a,button,input,textarea,select,label,img,svg,video,iframe,[role
 
 /** True when something the person reads or taps lies under `rect` (Help's own UI and bare backgrounds don't count). */
 export function overlapsContent(rect: { left: number; top: number; width: number; height: number }, elementsFromPoint: (x: number, y: number) => Element[]): boolean {
-  const points: Array<[number, number]> = [
-    [rect.left + rect.width * 0.5, rect.top + rect.height * 0.5],
-    [rect.left + rect.width * 0.85, rect.top + rect.height * 0.3],
-    [rect.left + rect.width * 0.85, rect.top + rect.height * 0.7],
-  ];
+  // A grid over the whole tab, to its right edge (fix round 3: on case pages a box's text began just
+  // inside the tab's right edge, and three points in its middle missed it)
+  const points: Array<[number, number]> = [];
+  for (const fx of [0.25, 0.5, 0.85, 0.98]) for (const fy of [0.2, 0.5, 0.8]) points.push([rect.left + rect.width * fx, rect.top + rect.height * fy]);
   for (const [x, y] of points) {
     for (const el of elementsFromPoint(x, y)) {
       if (el.closest('[data-help-ui]')) continue;

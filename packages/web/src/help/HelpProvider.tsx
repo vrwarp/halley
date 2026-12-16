@@ -344,6 +344,20 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t);
   }, [status?.practice]);
 
+  // A "Next: …" strip belongs to the screen it was for: it goes when the screen changes (fix round 3)
+  const stripScreen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!together || together.goalId) {
+      stripScreen.current = null;
+      return;
+    }
+    if (stripScreen.current === null) stripScreen.current = place.screen;
+    else if (stripScreen.current !== place.screen) {
+      stripScreen.current = null;
+      setTogether(null);
+    }
+  }, [together, place.screen]);
+
   // The person's paused goal (the badge, on any device) and what Help remembers, quietly
   const loadMe = useCallback(() => {
     helpApi
@@ -598,6 +612,13 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     setNudge(null);
   };
 
+  /**
+   * Small ("?") while it sits over the page's content, unless the pointer or focus is on it. Pulsing
+   * no longer keeps it full size (fix round 3: it covered the error card's Try again): the small "?"
+   * pulses instead.
+   */
+  const small = tucked && !tabHeld;
+
   return (
     <HelpContext.Provider value={value}>
       {children}
@@ -635,32 +656,23 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           onMouseLeave={() => setTabHeld(false)}
           onFocus={() => setTabHeld(true)}
           onBlur={() => setTabHeld(false)}
-          aria-label="Help"
+          aria-label={(status?.news ?? 0) > 0 ? 'Help (something new in My help)' : 'Help'}
           onClick={() => open(paused ? { source: 'button', offerGoal: paused } : { source: pulse ? 'struggle' : 'button' })}
-          className={`pointer-events-auto min-h-11 rounded-r-2xl border border-l-0 text-sm font-semibold shadow-md transition-all ${tucked && !tabHeld && !pulse && !failed ? 'px-1.5 opacity-80' : 'px-3.5'} ${pulse || failed ? 'halley-help-pulse' : ''}`}
+          className={`pointer-events-auto relative min-h-11 rounded-r-2xl border border-l-0 text-sm font-semibold shadow-md transition-all ${small ? 'px-1.5' : 'px-3.5'} ${small && !pulse && !failed ? 'opacity-80' : ''} ${pulse || failed ? 'halley-help-pulse' : ''}`}
           style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
         >
           {/* Tucked away over the page's content: a small "?" (fix round 1 leftover); full size again when held, pulsing or clear */}
           {/* The same nodes either way (never swapped while a finger is on it, or the tap would be lost) */}
-          <span aria-hidden className={`pointer-events-none ${tucked && !tabHeld && !pulse && !failed ? '' : 'hidden'}`}>
-            {tucked && !tabHeld && !pulse && !failed ? '?' : ''}
+          <span aria-hidden className={`pointer-events-none ${small ? '' : 'hidden'}`}>
+            {small ? '?' : ''}
           </span>
-          <span className={`pointer-events-none ${tucked && !tabHeld && !pulse && !failed ? 'sr-only' : ''}`}>Help</span>
+          <span className={`pointer-events-none ${small ? 'sr-only' : ''}`}>Help</span>
+          {/* News is a dot on the tab itself, never a badge beside it over the page (fix round 3) */}
+          {(status?.news ?? 0) > 0 && !request && (
+            <span data-testid="help-news-dot" aria-hidden className="pointer-events-none absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white" style={{ background: '#D97706' }} />
+          )}
         </button>
-        {/* News lives on the tab itself, small, so it never covers what's on the page (fix round 1) */}
-        {(status?.news ?? 0) > 0 && !request && (
-          <button
-            type="button"
-            data-testid="help-news"
-            aria-label="Something new in My help"
-            title="Something new in My help"
-            onClick={() => navRef.current?.openMyHelp()}
-            className="pointer-events-auto -ml-3.5 -mt-9 self-start rounded-full border px-1.5 text-[11px] font-semibold leading-5 shadow-sm"
-            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
-          >
-            New
-          </button>
-        )}
+        {/* "Something new in My help" is in the sheet's first card and the dot on the tab (fix round 3) */}
         {paused && !request && !pulse && !together && (
           <button
             type="button"
