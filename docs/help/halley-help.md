@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 4d71d8e
+reviewed: 463bc27
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -100,7 +100,7 @@ button's answer, *Restart your draft's preview?*) show only their own answers.
 The line at the top says what Help is looking at and where your report is, for example *Looking at:
 publishing*, *Trying: your draft's preview*, *One question first*, *Ready to send*, *Sending to the
 developer in 8 s*, *Told the developer about publishing*, just the topic for a "hard to find" note
-(its ticket says *Kept in Halley.*) or *Taken back: nothing was sent*. It never says a report went before it has, once
+(its card already says *Noted. This stays in Halley…*) or *Taken back: nothing was sent*. It never says a report went before it has, once
 something worked (*That fixed it.*) it no longer says *Trying*, and under *It's on Joy's Help
 board.* it says nothing more.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
@@ -278,7 +278,8 @@ was breaking Halley on purpose) is marked *Practice: a rehearsal, nothing was re
 If you open Help again in the same sitting (within half an hour), what you tell it joins the case
 you already have, so it keeps one code. Open one to see what was sent, where it is and its conversation;
 **Send message** adds to it. **What happened (replay)** on the case shows the pictures of your steps
-(a case the office logged or an email made has no device, so it has no replay);
+(a case the office logged or an email made has no device, so it has no replay, nor does a case
+whose device sent no steps); **What Help noted** is left out when Help noted nothing;
 **Watch it** steps through the whole replay (the help topic "After you send" explains it).
 
 ## For editors and admins: Help cases
@@ -291,7 +292,7 @@ showed them how). To file for a person who phoned or emailed in, use the office 
 
 Cases where someone asked for a person come first, marked **Asked for a person · …** with the
 person's name. Opening someone else's case shows **What they saw in Help** (the goal card and the
-last card), what Help already tried, and, when it asked, what the person thinks happened beside what
+last card; only helpers see it, the person's own case doesn't show Help's old cards), what Help already tried, and, when it asked, what the person thinks happened beside what
 the evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
 line at a time; ask them to say when each step is done. Steps their device already sent are ticked. When Help didn't know their goal,
 it starts with *Ask them which of these they were trying to do:* and the same choices Help shows
@@ -304,7 +305,8 @@ problems to (**Add a person**, with who they are and their **Email**; they are s
 you list them). Help's notes on people's devices are always on. **Save Help settings** keeps
 them. The same section has the office card
 and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins
-see Halley's notes arrive while someone tries it while Help watches.
+see Halley's notes arrive while someone tries it while Help watches, and then what Help saw
+(*Watched: it went through.* or *Watched: it failed again.*).
 
 ## Common questions
 

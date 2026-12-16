@@ -2,7 +2,7 @@
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
 summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the office card, practice.
-reviewed: 4d71d8e
+reviewed: 463bc27
 sources:
   - packages/web/help.html
   - packages/web/index.html
@@ -164,7 +164,8 @@ Halley never saw. Such a report doesn't end by itself: it waits until an admin t
 gathered after it recovered. Everyone who reported it gets one message in Halley, for example
 *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.* (or *for
 about a minute around 23:59*, *for a few minutes around 9:12* when it was short). Their case and
-My help then end on the same words in place of the progress steps. Nobody changed Halley, so it
+My help then end on the same words in place of the progress steps; so does the case for the office,
+whose suggested reply repeats those words. Nobody changed Halley, so it
 never says it was fixed. At the same moment the developer's issue says the people were told and
 closes by itself (as not planned: there was no code to fix), so an outage's issue offers the
 developer no *Halley is answering again* button: it ends once, by itself. The issue says Halley

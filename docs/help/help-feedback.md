@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Changed, try again, ideas, and the Help board for editors and admins.
-reviewed: 4d71d8e
+reviewed: 463bc27
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -215,10 +215,12 @@ and anything they write back goes into the case in their own words.
 
 Opening someone else's case shows **For the helper** (never on your own case): a one-line summary you
 can read in ten seconds (who, what they couldn't do, what was tried and what came of it, for example
-*Tried: restart my draft's preview (it worked)*, and where it went, for example *Goes to Sam by
+*Tried: restart my draft's preview (it worked)*, or *try it while I watch — it went through* when
+they tried once more while Help watched, and where it went, for example *Goes to Sam by
 itself* for a problem that goes to the developer after a quiet spell; skipping a card never counts as
 something tried), the steps in plain sentences,
-**Suggested reply** (an email to copy, with **Copy**), and:
+**Suggested reply** (an email to copy, with **Copy**; once the person has been told how it ended, it
+repeats the words they were sent, for example the outage's message, with their code), and:
 
 - One message box: **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who
   had the same problem; or keep what they sent you on the case with **Add as an email they sent** or
@@ -256,8 +258,8 @@ for), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out), except when there is
 nothing to replay: a rehearsal, a failure from in front of Halley, an outage (*no replay check (an
-outage: Halley wasn't answering)*), a report that Halley was down from a device where nothing failed
-(*no replay check (nothing failed on this device)*), or a stuck case, whose brief says why instead
+outage: Halley wasn't answering)*), a case from a device where nothing failed (no request failed and
+nothing stopped: *no replay check (nothing failed on this device)*), or a stuck case, whose brief says why instead
 (*Reproduced: no replay check (in front of Halley)*). When a fix has reached
 Halley, the drafted message waits there under **The message to send:**, with a line above **Approve and send** saying
 whether the replay was run again on the fix: *failed before ✓ · passes after ✓* with where each half
@@ -276,8 +278,8 @@ both failed and passed on the reported build (flaky), so it doesn't show a fix.*
 line says *Reproduced: flaky on the reported build*, and
 **Can't be replayed, send anyway** is still there.
 **Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
-check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its message
-sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
+check* above it. A case where someone was stuck (nothing broke), or where nothing failed on their
+device, has nothing to replay, so its message sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
 for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*,
 or *Sent without proof from the replay check* when a check ran but didn't prove the fix).
