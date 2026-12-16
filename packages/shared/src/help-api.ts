@@ -726,8 +726,6 @@ export const HelpStatusSchema = z.object({
   developerName: z.string(),
   /** The first contact's name for "Ask … now", or null ("the office"). */
   contactName: z.string().nullable().default(null),
-  /** An admin asked for high-detail capture for this person or this draft (until then). */
-  highDetailUntil: z.string().nullable().default(null),
   /** Decision 10: how much the device keeps (minutes, MB) and how long frozen cases live (days). */
   device: z.object({ minutes: z.number(), mb: z.number(), frozenDays: z.number() }).nullable().default(null),
   /** My help has something new (a fixed message, a question, "Still happening?"). */
@@ -819,18 +817,6 @@ export const HelpCaseStepsSchema = z.object({
 });
 export type HelpCaseSteps = z.infer<typeof HelpCaseStepsSchema>;
 
-/** Admins: listen closer to one person or one draft for a day, without them doing anything. */
-export const HelpListenSchema = z
-  .object({
-    kind: z.enum(['person', 'draft']),
-    /** An email address, or a draft id. */
-    target: z.string().trim().min(1).max(200),
-    until: z.string(),
-  })
-  .strict();
-export type HelpListen = z.infer<typeof HelpListenSchema>;
-export const HelpListenRequestSchema = z.object({ kind: z.enum(['person', 'draft']), target: z.string().trim().min(1).max(200), hours: z.number().min(1).max(72).default(24) }).strict();
-export const HelpListenListSchema = z.object({ listening: z.array(HelpListenSchema) });
 
 
 /**

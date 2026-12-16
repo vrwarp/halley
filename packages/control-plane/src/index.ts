@@ -53,7 +53,7 @@ import { register as registerAdmin } from './routes/admin.js';
 import { register as registerEmail } from './routes/email.js';
 import { register as registerHelp } from './routes/help.js';
 import { HelpService } from './help/service.js';
-import { activeListens, debugFor, watchFor } from './help/watch.js';
+import { watchFor } from './help/watch.js';
 import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
 import { register as registerWs } from './ws-bridge.js';
@@ -237,14 +237,8 @@ export function createControlPlane(
     // Server clock in ms: the device's flight recorder lines its clock up with ours (Halley Help)
     c.header(SERVER_TIME_HEADER, String(Date.now()));
     markRequestStarted(requestId);
-    // Halley Help listening closer: a watched device's request ids, or a person or draft an admin
-    // asked to listen to, are logged at debug level (the person is only looked up while one is on)
-    const now = clock.now();
-    const listening = activeListens(now).length > 0;
-    const debug =
-      Boolean(watchFor(requestId, now)) ||
-      (listening &&
-        debugFor({ email: auth.getUserFromContext(c)?.email ?? null, sessionId: /^\/api\/sessions\/([^/]+)/.exec(c.req.path)?.[1] ?? c.req.query('session') ?? null }, now));
+    // Halley Help "Try it while I watch": a watched device's request ids are logged at debug level
+    const debug = Boolean(watchFor(requestId, clock.now()));
     try {
       await runWithContext({ requestId, ...(debug ? { debug: true } : {}) }, () => next());
     } finally {

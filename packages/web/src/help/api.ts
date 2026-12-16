@@ -35,7 +35,6 @@ import {
   HelpAgentResponseSchema,
   HelpAskPersonResponseSchema,
   HelpCaseStepsSchema,
-  HelpListenListSchema,
   HelpLiveLinesSchema,
   HelpMeSchema,
   HelpRepairResponseSchema,
@@ -45,7 +44,6 @@ import {
   type HelpAskPersonResponse,
   type HelpCaseSteps,
   type HelpGoalStateInput,
-  type HelpListen,
   type HelpLiveLines,
   type HelpMe,
   type HelpRepairId,
@@ -175,9 +173,6 @@ export const helpApi = {
   repairs: async (code: string): Promise<HelpRepairRecord[]> => (await call(`${base}/cases/${enc(code)}/repairs`, HelpRepairListSchema)).repairs,
   /** One card from the agent, or why to use the scripted brain. Never waits longer than `timeoutMs`. */
   agent: (req: HelpAgentRequest, timeoutMs = 12_000): Promise<HelpAgentResponse> => call(HELP_AGENT_API, HelpAgentResponseSchema, { ...json('POST', req), signal: timeoutSignal(timeoutMs) }),
-  listens: async (): Promise<HelpListen[]> => (await call(`${base}/listen`, HelpListenListSchema)).listening,
-  listen: async (kind: 'person' | 'draft', target: string, hours = 24): Promise<HelpListen[]> => (await call(`${base}/listen`, HelpListenListSchema, json('POST', { kind, target, hours }))).listening,
-  stopListening: async (kind: 'person' | 'draft', target: string): Promise<HelpListen[]> => (await call(`${base}/listen`, HelpListenListSchema, json('DELETE', { kind, target }))).listening,
   // ---- slice 4: feedback, the tracker, Joy's board, the developer ----
   receipt: (code: string): Promise<HelpReceipt> => call(`${base}/cases/${enc(code)}/receipt`, HelpReceiptSchema),
   send: (code: string, opts: { confirmed?: boolean; change?: string } = {}): Promise<{ result: string; receipt: HelpReceipt; tracker: HelpTracker }> =>

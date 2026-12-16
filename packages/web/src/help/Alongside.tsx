@@ -1,8 +1,8 @@
 /**
  * Walking alongside, outside the Help sheet: the ghost hand and the "do it together" strip that
  * ticks steps off as the recorder sees them happen, the goal kept as a badge on the Help button
- * ("Not now"), the ending card, "Try it while I watch" with live narration, and, for a case handed
- * to a person, the person's live steps sent so the helper can tick them off too.
+ * ("Not now"), the ending card, and "Try it while I watch" with live narration (the only live view,
+ * decision 60).
  */
 import { HELP_GOALS, HELP_WATCH_MS, goalCardLine, goalProgress, type HelpEvent, type HelpGoalId, type HelpGoalState } from '@halley/shared';
 import { Check, Eye, X } from 'lucide-react';
@@ -39,55 +39,8 @@ export interface Watching {
   until: number;
 }
 
-/** A case handed to a person: the device sends its live steps for an hour. */
-const HELPED_KEY = 'halley.help.helped';
-const HELPED_MS = 60 * 60_000;
 /** A step not done after this long, while showing how, is "hard to find". */
 export const HARD_TO_FIND_MS = 60_000;
-
-export function markHelped(code: string): void {
-  try {
-    window.localStorage.setItem(HELPED_KEY, JSON.stringify({ code, until: Date.now() + HELPED_MS, sentT: Date.now() - 10 * 60_000 }));
-  } catch (err) {
-    console.warn('[halley] help: could not remember the case a person is helping with', err);
-  }
-}
-
-function helped(): { code: string; until: number; sentT: number } | null {
-  try {
-    const raw = window.localStorage.getItem(HELPED_KEY);
-    const h = raw ? (JSON.parse(raw) as { code: string; until: number; sentT: number }) : null;
-    return h && h.until > Date.now() ? h : null;
-  } catch (err) {
-    console.warn('[halley] help: could not read the case a person is helping with', err);
-    return null;
-  }
-}
-
-/** Events worth a helper's eye: what the person did and whether it worked. */
-const liveKinds = new Set<HelpEvent['kind']>(['intent', 'tap', 'screen', 'request', 'live_message', 'assistant_run', 'error']);
-
-/**
- * Sends the person's new steps on a case a person is helping with, every few seconds while it lasts.
- * Returns the stop function.
- */
-export function startHelpedStream(everyMs = 5_000): () => void {
-  const tick = () => {
-    const h = helped();
-    if (!h) return;
-    const events = getRecorder()
-      .snapshot()
-      .events.filter((e) => e.t > h.sentT && liveKinds.has(e.kind) && !(e.kind === 'request' && e.route.startsWith('/api/help')));
-    if (events.length === 0) return;
-    const last = events.at(-1)!.t;
-    void helpApi
-      .enrichCase(h.code, { events: events.slice(-500) })
-      .then(() => window.localStorage.setItem(HELPED_KEY, JSON.stringify({ ...h, sentT: last })))
-      .catch((err) => console.warn('[halley] help: the live steps could not be sent yet', err));
-  };
-  const timer = setInterval(tick, everyMs);
-  return () => clearInterval(timer);
-}
 
 /** The step's words when Help points at the way to its control (the phone's closed chat). */
 const FALLBACK_LINES: Record<string, (line: string) => string> = {

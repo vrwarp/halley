@@ -13,7 +13,7 @@
  * own, so Help keeps working when the rest of the app has failed.
  */
 import { HELP_GOALS, goalCardLine, type EditorSessionDto, type FrozenCase, type HelpGoalId, type HelpGoalState, type HelpMe, type HelpSituationId, type HelpSource, type HelpStatus, type HelpSubject } from '@halley/shared';
-import { beginWatch, markHelped, startHelpedStream, TogetherStrip, WatchStrip, type Together, type Watching } from './Alongside.js';
+import { beginWatch, TogetherStrip, WatchStrip, type Together, type Watching } from './Alongside.js';
 import { installRescue } from './rescue.js';
 import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { helpApi } from './api.js';
@@ -76,8 +76,6 @@ export interface HelpAlongside {
   clearGoal: () => void;
   /** Try it while I watch. */
   watch: (code: string) => Promise<void>;
-  /** A person has the case: the device sends its live steps for a while. */
-  helped: (code: string) => void;
   me: HelpMe | null;
 }
 
@@ -258,7 +256,7 @@ export const PRACTICE_RECHECK_MS = 15_000;
 /** How often an open phone asks whether a rehearsal (a real stop's announcement) has begun. */
 export const PRACTICE_ANNOUNCE_POLL_MS = 5_000;
 
-const noAlongside: HelpAlongside = { point: noop, myself: noop, pauseGoal: noop, clearGoal: noop, watch: async () => {}, helped: noop, me: null };
+const noAlongside: HelpAlongside = { point: noop, myself: noop, pauseGoal: noop, clearGoal: noop, watch: async () => {}, me: null };
 
 export function HelpProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<(HelpOpenRequest & { key: number }) | null>(null);
@@ -311,8 +309,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       .then((s) => {
         if (cancelled) return;
         setStatus(s);
-        // An admin is listening closer to this person or this draft: capture in high detail
-        if (s.highDetailUntil) getRecorder().setHighDetail(Date.parse(s.highDetailUntil));
         // How much this device keeps (an admin setting, decision 10)
         if (s.device) getRecorder().setLimits({ windowMs: s.device.minutes * 60_000, maxBytes: s.device.mb * 1024 * 1024, frozenCaseTtlMs: s.device.frozenDays * 86_400_000 });
         // Kept for broken days: who is signed in, Halley's clock, the contacts (with the help bundle)
@@ -405,10 +401,9 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     }
   }, [place.signedIn, loadMe]);
 
-  // Rescue (what the person types, kept on this device) and a helper's live view of the steps
+  // Rescue (what the person types, kept on this device)
   useEffect(() => {
     installRescue();
-    return startHelpedStream();
   }, []);
 
   // Back online: the waiting tray goes after this phone's own random moment (the reconnect storm)
@@ -612,7 +607,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           getRecorder().setHighDetail(0);
         }
       },
-      helped: (code) => markHelped(code),
       me,
     }),
     [me],

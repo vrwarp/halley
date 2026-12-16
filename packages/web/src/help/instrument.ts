@@ -148,7 +148,7 @@ const ROLE_BY_TAG: Record<string, string> = {
 function watchTaps(recorder: FlightRecorder): void {
   const describe = (target: EventTarget | null): { ev: HelpEventInput; disabled: boolean } | null => {
     let el = target instanceof Element ? target.closest('button, a, input, textarea, select, summary, label, [role]') : null;
-    // High detail (try it while I watch, or an admin listening closer): taps on anything count
+    // High detail (try it while I watch): taps on anything count
     if (!el && recorder.highDetail() && target instanceof Element) el = target.closest('[data-help-id], [data-testid]') ?? target;
     if (!el) return null;
     const explicitRole = el.getAttribute('role');

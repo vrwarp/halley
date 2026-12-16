@@ -27,7 +27,6 @@ import {
   type HelpCaseSteps,
   type HelpContact,
   type HelpGoalId,
-  type HelpListen,
   type HelpLiveLines,
   type HelpSettings,
   type HelpStage,
@@ -337,7 +336,6 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           <WhatTheySaw detail={detail} />
           {staff && !detail.ownProblem && <HelpingSomeone detail={detail} />}
           {admin && <WatchLive detail={detail} />}
-          {admin && <ListenCloser detail={detail} />}
           {admin && (
             <details data-testid="help-dev-fold" className="rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
               <summary className="cursor-pointer text-sm font-semibold">For {developer}: the brief, GitHub and the stitched trace</summary>
@@ -591,8 +589,8 @@ function WhatTheySaw({ detail }: { detail: HelpCaseDetail }) {
 }
 
 /**
- * Helping someone mode: with the person on the phone, what to say one line at a time, ticking off
- * as their device shows them doing it.
+ * Helping someone mode: with the person on the phone, what to say one line at a time, ticked from
+ * the steps their device already sent (decision 60: no live stream of them).
  */
 function HelpingSomeone({ detail }: { detail: HelpCaseDetail }) {
   const [on, setOn] = useState(false);
@@ -660,7 +658,8 @@ function HelpingSomeone({ detail }: { detail: HelpCaseDetail }) {
             ))}
           </ol>
           <p className="mt-2 text-xs" style={{ color: C.soft }}>
-            {steps.lastHeardAt ? `Their device last sent its steps at ${when(steps.lastHeardAt)}.` : "Their device hasn't sent any steps yet; it does while they have Help's case open."}
+            {/* Decision 60: no live stream of their steps; ticks are only from what their device already sent */}
+            {steps.lastHeardAt ? `Ticked from what their device sent, last at ${when(steps.lastHeardAt)}. Ask them to say when each step is done.` : 'Ask them to say when each step is done.'}
           </p>
         </>
       )}
@@ -702,52 +701,6 @@ function WatchLive({ detail }: { detail: HelpCaseDetail }) {
           ))}
         </ul>
       )}
-    </section>
-  );
-}
-
-/** Admins: listen closer to this person or this draft for a day, without them doing anything. */
-function ListenCloser({ detail }: { detail: HelpCaseDetail }) {
-  const [list, setList] = useState<HelpListen[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    helpApi.listens().then(setList).catch((err) => setError(plainHelpError(err)));
-  }, []);
-  const targets: Array<{ kind: 'person' | 'draft'; target: string; label: string }> = [
-    ...(detail.person ? [{ kind: 'person' as const, target: detail.person.email, label: `${detail.person.name}` }] : []),
-    ...(detail.sessionId ? [{ kind: 'draft' as const, target: detail.sessionId, label: 'this draft' }] : []),
-  ];
-  if (targets.length === 0) return null;
-  const on = (k: string, t: string) => list?.find((l) => l.kind === k && l.target.toLowerCase() === t.toLowerCase()) ?? null;
-  const toggle = async (k: 'person' | 'draft', t: string) => {
-    try {
-      setList(on(k, t) ? await helpApi.stopListening(k, t) : await helpApi.listen(k, t, 24));
-    } catch (err) {
-      setError(plainHelpError(err));
-    }
-  };
-  return (
-    <section data-testid="help-listen" className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
-      <h2 className="text-sm font-semibold">Listen closer</h2>
-      <p className="mt-1 text-xs" style={{ color: C.soft }}>
-        For a day, their device keeps more detailed notes and Halley logs their requests in detail. They don't need to do anything.
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {targets.map((x) => {
-          const l = on(x.kind, x.target);
-          return (
-            <button key={x.kind} type="button" onClick={() => void toggle(x.kind, x.target)} className="min-h-10 rounded-2xl border px-3 text-sm font-medium" style={{ borderColor: C.border }}>
-              {l ? `Stop listening to ${x.label} (until ${when(l.until)})` : `Listen closer to ${x.label} for a day`}
-            </button>
-          );
-        })}
-      </div>
-      {targets.map((x) => on(x.kind, x.target)).some(Boolean) && (
-        <p data-testid="help-listen-state" className="mt-2 text-xs font-semibold" style={{ color: C.accent }}>
-          On: {targets.filter((x) => on(x.kind, x.target)).map((x) => `${x.label} until ${when(on(x.kind, x.target)!.until)}`).join('; ')}. The detailed lines arrive on the stitched trace as debug lines.
-        </p>
-      )}
-      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
     </section>
   );
 }

@@ -37,7 +37,6 @@ import {
   HELP_GOALS,
   HELP_WATCH_MS,
   HelpContactSchema,
-  HelpListenSchema,
   fingerprintKey,
   goalProgress,
   isHelpGoalId,
@@ -46,7 +45,6 @@ import {
   type HelpClarify,
   type HelpContact,
   type HelpGoalState,
-  type HelpListen,
   type HelpLiveLines,
   type HelpMe,
   type HelpRepairRecord,
@@ -68,7 +66,7 @@ import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
 import { practiceAt, practiceFails, practiceKnown, practiceNow } from './practice.js';
 import type { CaseFile } from './brief.js';
-import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
+import { startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
 import { collectEvidence } from './evidence.js';
 import { runServerLens, type LensDeps, type LensQuery } from './lenses.js';
@@ -916,40 +914,6 @@ export class HelpService {
       lines.push({ ts: l.ts ?? '', level: l.level ?? 'info', code: l.code ?? null, requestId: l.requestId, msg: `${l.msg ?? ''}${detail}`.slice(0, 300) });
     }
     return { watching: Boolean(watchOfCase(row.code, this.ctx.clock.now())), lines: lines.slice(-200) };
-  }
-
-  // ---- listening closer (admins) ----
-
-  listens(): HelpListen[] {
-    const raw = parseJson<unknown[]>(this.store.getSetting('listen'), []);
-    const now = this.ctx.clock.now();
-    const list = raw.flatMap((l) => {
-      const parsed = HelpListenSchema.safeParse(l);
-      return parsed.success && Date.parse(parsed.data.until) >= now ? [parsed.data] : [];
-    });
-    setListens(list);
-    return list;
-  }
-
-  listen(kind: 'person' | 'draft', target: string, hours: number): HelpListen[] {
-    const until = new Date(this.ctx.clock.now() + hours * 60 * 60_000).toISOString();
-    const t = kind === 'person' ? target.toLowerCase() : target;
-    const next = [...this.listens().filter((l) => !(l.kind === kind && l.target === t)), { kind, target: t, until }];
-    this.store.setSetting('listen', JSON.stringify(next));
-    logger.info('help: listening closer', { code: 'HELP_LISTEN_ON', kind, hours });
-    return this.listens();
-  }
-
-  stopListening(kind: 'person' | 'draft', target: string): HelpListen[] {
-    const t = kind === 'person' ? target.toLowerCase() : target;
-    this.store.setSetting('listen', JSON.stringify(this.listens().filter((l) => !(l.kind === kind && l.target === t))));
-    return this.listens();
-  }
-
-  /** Until when the device should capture in high detail for this person (or draft), or null. */
-  highDetailUntil(user: UserDto | null, sessionId: string | null): string | null {
-    if (activeListens(this.ctx.clock.now()).length === 0) return null;
-    return listeningUntil({ email: user?.email ?? null, sessionId }, this.ctx.clock.now());
   }
 
   /** Helping someone: the goal's steps as lines to say, ticked from the person's live events. */

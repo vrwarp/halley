@@ -272,6 +272,8 @@ export const HELP_ISSUE_COLUMNS_V24: ReadonlyArray<[string, string]> = [['report
  */
 export const HELP_CUT_TABLES_V25: ReadonlyArray<string> = ['help_asks'];
 export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [];
+/** Settings of what was removed (in the `settings` table, under `help.`). */
+export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen'];
 
 export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['practice', 'INTEGER NOT NULL DEFAULT 0'],

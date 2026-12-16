@@ -17,7 +17,6 @@ import {
   normalizeReferenceCode,
   HELP_REPAIRS,
   HelpAgentRequestSchema,
-  HelpListenRequestSchema,
   HelpRepairRequestSchema,
   HelpWatchRequestSchema,
   PutHelpGoalRequestSchema,
@@ -91,9 +90,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
   // Broken days: the help bundle's settings, the standalone help page, outages
   registerBrokenDays(app, ctx, help);
 
-  // An admin's "listen closer" switches survive a restart (kept in settings)
-  help.listens();
-
   const tooBusy = (c: C) => c.json({ error: 'Halley is taking a lot of help requests right now. Please try again in a few minutes.' }, 429);
 
   // ---- who you are to Help ----
@@ -105,7 +101,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       role: user ? helpRoleOf(user) : null,
       developerName: help.developerName(),
       contactName: help.contactName(),
-      highDetailUntil: user ? help.highDetailUntil(user, c.req.query('session') || null) : null,
       device: (() => {
         const r = help.retentionSettings();
         return { minutes: r.deviceMinutes, mb: r.deviceMb, frozenDays: r.frozenCaseDays };
@@ -339,22 +334,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     const parsed = await body(c, HelpAgentRequestSchema);
     if (!parsed.ok) return parsed.res;
     return c.json(await runHelpAgent({ ctx, help }, parsed.data, user));
-  });
-
-  // ---- the developer listens closer (admins) ----
-
-  app.get(`${base}/listen`, auth.requireAdmin, (c) => c.json({ listening: help.listens() }));
-
-  app.post(`${base}/listen`, auth.requireAdmin, async (c) => {
-    const parsed = await body(c, HelpListenRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    return c.json({ listening: help.listen(parsed.data.kind, parsed.data.target, parsed.data.hours) });
-  });
-
-  app.delete(`${base}/listen`, auth.requireAdmin, async (c) => {
-    const parsed = await body(c, HelpListenRequestSchema.pick({ kind: true, target: true }));
-    if (!parsed.ok) return parsed.res;
-    return c.json({ listening: help.stopListening(parsed.data.kind, parsed.data.target) });
   });
 
   // ---- the lights: one read-only endpoint per lens ----

@@ -273,7 +273,7 @@ Cases where someone asked for a person come first, marked **Asked for a person Â
 person's name. Opening someone else's case shows **What they saw in Help** (the goal card and the
 last card), what Help already tried, and, when it asked, what the person thinks happened beside what
 the evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
-line at a time, ticking off as their device shows them doing it. When Help didn't know their goal,
+line at a time; ask them to say when each step is done. Steps their device already sent are ticked. When Help didn't know their goal,
 it starts with *Ask them which of these they were trying to do:* and the same choices Help shows
 them.
 
@@ -284,10 +284,8 @@ problems to (**Add a person**, with who they are and their **Email**; they are s
 you list them), and *Keep Help's notes on people's devices* (untick it to switch Help's
 notes off; people are then told an admin switched them off. If the server itself has them switched
 off, the box stays unticked). **Save Help settings** keeps them. The same section has the office card
-and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins can
-**Listen closer to â€¦ for a day** (for that person or that draft: Halley keeps more detailed notes,
-without them doing anything), and see Halley's notes arrive while someone tries it while Help
-watches.
+and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins
+see Halley's notes arrive while someone tries it while Help watches.
 
 ## Common questions
 

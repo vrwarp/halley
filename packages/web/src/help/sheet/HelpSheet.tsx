@@ -566,7 +566,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         afterFiling(async () => {
           const r = await helpApi.askPerson(c.code);
           setContact(r.named ? r.name : null);
-          alongside.helped(c.code);
         });
         return;
       case 'point': {

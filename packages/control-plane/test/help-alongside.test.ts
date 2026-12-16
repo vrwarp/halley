@@ -365,19 +365,13 @@ describe('Halley Help: listening closer', () => {
     expect(HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json()).watchLater.map((w) => w.code)).toContain(later);
   });
 
-  it('an admin listens closer to one person for a day, without them doing anything', async () => {
+  // Changed by design (decision 60): "Listen closer" is gone; "Try it while I watch" is the only live view
+  it('has no "listen closer": no route, no high-detail switch in the status, no debug lines for a person', async () => {
     const t = await setup();
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).highDetailUntil).toBeNull();
-    expect((await t.call(t.ruth, 'POST', '/listen', { kind: 'person', target: 'ruth@volunteers.org' })).status).toBe(403);
-    const on = await t.call(t.admin, 'POST', '/listen', { kind: 'person', target: 'Ruth@volunteers.org', hours: 24 });
-    expect(((await on.json()) as { listening: unknown[] }).listening).toHaveLength(1);
-    const until = HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).highDetailUntil;
-    expect(Date.parse(until!) - Date.now()).toBeGreaterThan(23 * 3_600_000);
-    expect(HelpStatusSchema.parse(await (await t.call(t.tom, 'GET', '/status')).json()).highDetailUntil).toBeNull();
+    expect((await t.call(t.admin, 'POST', '/listen', { kind: 'person', target: 'ruth@volunteers.org', hours: 24 })).status).toBe(404);
+    expect('highDetailUntil' in ((await (await t.call(t.ruth, 'GET', '/status')).json()) as Record<string, unknown>)).toBe(false);
     await t.app.request('/api/health/ready', { headers: { Cookie: t.ruth, 'X-Request-Id': 'ruth-listened-1' } });
-    expect(recentLogLines().some((l) => l.includes('"level":"debug"') && l.includes('ruth-listened-1'))).toBe(true);
-    await t.app.request('/api/help/listen', { method: 'DELETE', headers: { Cookie: t.admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'person', target: 'ruth@volunteers.org' }) });
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).highDetailUntil).toBeNull();
+    expect(recentLogLines().some((l) => l.includes('"level":"debug"') && l.includes('ruth-listened-1'))).toBe(false);
   });
 });
 

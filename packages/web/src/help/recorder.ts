@@ -454,8 +454,7 @@ export class FlightRecorder {
   private highDetailUntil = 0;
 
   /**
-   * High-detail capture until `untilMs` (try it while I watch: 2 minutes; an admin listening
-   * closer: a day): taps on anything are recorded, not only on controls. Recorded as a `recorder`
+   * High-detail capture until `untilMs` (try it while I watch: 2 minutes): taps on anything are recorded, not only on controls. Recorded as a `recorder`
    * event when it starts and ends.
    */
   setHighDetail(untilMs: number): void {

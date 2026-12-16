@@ -44,7 +44,7 @@ beforeEach(() => {
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, url, body });
-    if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam', contactName: 'Joy', highDetailUntil: null });
+    if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam', contactName: 'Joy' });
     if (url === '/api/help/me') return json({ activeGoal: serverGoal ?? null, watchLater: [], memory: { goals: [], halfFinished: [], situations: [] } });
     if (url.startsWith('/api/help/lens/assistant-chat')) return json({ state: 'ok', messages: [] });
     if (url.startsWith('/api/help/lens/')) {

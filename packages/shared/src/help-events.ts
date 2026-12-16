@@ -251,7 +251,7 @@ export const RECORDER_REASONS = [
   'overhead_budget',
   'kill_switch',
   'resumed',
-  /** High-detail capture (try it while I watch, or an admin listening closer) started or ended. */
+  /** High-detail capture (try it while I watch) started or ended. */
   'high_detail_on',
   'high_detail_off',
   /** Under pressure the replay's medium layers stop first: the masked recording (A), then the rebuilt screens (B). */
@@ -522,8 +522,8 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'routes scan screenshot screenshots search selftest session session-exited sessions settings setup-report ' +
     'setup-script sleep staff-editor status submit summary sync takeover test title transcript undo uploads ' +
     'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws ' +
-    'agent ask-person goal known listen live repairs steps watch ' +
-    'answer approve asks board card check developer fixed-message forward health-board issues new-case outbox people person receipt reply retention same-as send send-to-developer sorted still sync tracker ' +
+    'agent ask-person goal live repairs steps watch ' +
+    'answer approve board card check developer fixed-message forward health-board issues new-case outbox people person receipt reply retention same-as send send-to-developer sorted still sync tracker ' +
     'ping practice now outages office-card printed help-lite config.json offline.html real-stop ' +
     'replay repro'
   ).split(' '),
