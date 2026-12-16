@@ -30,8 +30,10 @@ import {
   helpSituationTitle,
   helpStageLine,
   isHelpGoalId,
+  isHelpOwnEvent,
   isRoutineRequest,
   type HelpGoalId,
+  HELP_CONFIDENCE_WORDS,
   replayCheckLine,
   replayCheckProvesFix,
   HELP_SEND_ANYWAY_REASON,
@@ -89,6 +91,11 @@ import {
   type OutageSection,
   type HeldField,
   type SeenEvidence,
+  likelyGoalOf,
+  reproducedWords,
+  triedFromAnswers,
+  triedRecord,
+  workaroundWords,
 } from './brief.js';
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
@@ -586,7 +593,7 @@ export class HelpIssues {
         // "Seen: N people, M times" in the body moves with every +1 (fix round 1)
         const body = this.latestBody(issue.id);
         const seen = `**Seen:** ${seenLine(people.size, times, issue.first_at, now)}`;
-        const nextBody = body ? body.replace(/^\*\*Seen:\*\* .*$/m, seen) : null;
+        const nextBody = body ? this.withTriage(body.replace(/^\*\*Seen:\*\* .*$/m, seen), next, parseJson<HelpReplayCheck | null>(updated.replay_check_json ?? null, null), code) : null;
         this.enqueue(issue.id, null, 'update_issue', { title, ...(nextBody && nextBody !== body ? { body: nextBody } : {}) });
         this.updateIssue(issue.id, { title });
       } catch (err) {
@@ -756,7 +763,14 @@ export class HelpIssues {
       step: failingStep(f),
       hypothesis: hypothesis(f),
       serverCodes: (f.server?.lines ?? []).filter((l) => l.code).map((l) => ({ component: l.component, level: l.level, code: l.code })).slice(0, 20),
-      requests: f.events.filter((e) => e.kind === 'request' && e.outcome !== 'ok').map((e) => ({ route: (e as { route: string }).route, status: (e as { status?: number }).status ?? null })),
+      // What the browser saw beside what the server did for the same request id (fix round 3: a request
+      // the browser gave up on that the server finished is "aborted; the server answered later", never "no answer")
+      requests: f.events
+        .filter((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.outcome !== 'ok')
+        .map((e) => {
+          const line = (f.server?.lines ?? []).find((l) => l.requestId === e.requestId && typeof l.raw.status === 'number');
+          return { method: e.method, route: e.route, browser: e.outcome, status: e.status ?? null, ms: e.ms ?? null, serverLine: (f.server?.lines ?? []).some((l) => l.requestId === e.requestId), serverStatus: line ? (line.raw.status as number) : null, serverMs: line && typeof line.raw.durationMs === 'number' ? Math.round(line.raw.durationMs) : null };
+        }),
       crashNotes: (f.server?.crashNotes ?? []).map((n) => ({ component: n.component, exitCode: n.exitCode, oom: n.oom })),
       triage: brief.triage,
     };
@@ -764,6 +778,7 @@ export class HelpIssues {
       // Briefs the developer marked useful (👍) are the examples to follow
       system: [
         'You write a short technical summary of one bug for a developer: 2 to 4 plain sentences, using only the codes, components, routes and steps in the JSON. Never invent names, never quote people, no markdown.',
+        'Say what was different about this moment. A request whose browser outcome is "aborted" but has a serverStatus was given up by the browser and finished by the server later: say exactly that, never "no answer". A request with serverLine false got its answer from in front of Halley. Never call a step "unknown" when the JSON names it, and never say no request failed when requests are listed.',
         ...this.briefExamples('up', 2).map((b) => `An example of a brief the developer found useful: ${JSON.stringify({ triage: (b as { triage?: string }).triage, likelyCause: (b as { likelyCause?: unknown }).likelyCause })}`),
         ...this.briefExamples('down', 1).map((b) => `An example the developer did not find useful (avoid its shape): ${JSON.stringify({ triage: (b as { triage?: string }).triage })}`),
       ].join('\n'),
@@ -1118,11 +1133,35 @@ export class HelpIssues {
       if (!(err instanceof GateRefusal)) throw err;
       this.held(issue.id, null, 'comment', err);
     }
+    this.refreshTriage(issue.id, code);
     const proved = replayCheckProvesFix(rec);
     const said = check.state === 'fails' && check.commit !== 'recorded' ? 'The developer replayed your steps: they still fail, so the fix goes on.' : proved ? 'The developer replayed your steps: they failed before the fix and work now.' : null;
     if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
     logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state, proved });
     return rec;
+  }
+
+  /**
+   * The issue body's triage, rebuilt from what the issue knows now (fix round 3): the cause and its
+   * confidence (raised by a +1), and "Reproduced" from the replay check. Only these lines change.
+   */
+  private withTriage(body: string, cause: { text: string; confidence: HelpConfidence } | null, check: HelpReplayCheck | null, code: string): string {
+    let out = body;
+    if (cause) {
+      const words = HELP_CONFIDENCE_WORDS[cause.confidence];
+      out = out.replace(/^(\*\*Triage:\*\* Likely cause \()[^)]*(\): ).*?( · Evidence: )/m, (_m, a: string, b: string, c: string) => `${a}${words}${b}${cause.text}${c}`);
+      out = out.replace(/^### Likely cause \([^)]*\)\n.*?( · log lines: )/m, (_m, a: string) => `### Likely cause (${words})\n${cause.text}${a}`);
+    }
+    return out.replace(/^(\*\*Triage:\*\* .*? · Reproduced: ).*$/m, (_m, a: string) => `${a}${reproducedWords(check, code)}`);
+  }
+
+  /** After a replay check: the triage line on the issue says what was reproduced (fix round 3). */
+  private refreshTriage(issueId: string, code: string): void {
+    const issue = this.getIssue(issueId);
+    const body = issue ? this.latestBody(issueId) : null;
+    if (!issue || !body) return;
+    const next = this.withTriage(body, parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null), parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null), code);
+    if (next !== body) this.enqueue(issueId, null, 'update_issue', { body: next });
   }
 
   /**
@@ -1517,6 +1556,7 @@ export class HelpIssues {
       outward: await this.outward(row),
       attachments: attachmentsOf(row).map((a) => HelpAttachmentSchema.parse(a)),
       confirmed: Boolean(row.confirmed_at),
+      likelyGoal: likelyGoalOf(f),
     };
   }
 
@@ -1526,18 +1566,32 @@ export class HelpIssues {
     const issue = this.getIssue(row.issue_id);
     const h = issue ? parseJson<{ confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
     const brief = buildBrief(f, { sameCauseTraces: issue ? this.help.store.listCasesByIssue(issue.id).length : 1, writtenAfterRecovery: row.after_recovery === 1 });
-    if (h && confidenceRank(h.confidence) > confidenceRank(brief.likelyCause.confidence)) brief.likelyCause.confidence = h.confidence;
+    // One cause everywhere (fix round 3): when the issue knows more (a +1 raised it), its cause text and
+    // confidence replace the case's own, together, so "not enough evidence (near certain)" can't happen
+    const issueCause = issue ? parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
+    if (issueCause && confidenceRank(issueCause.confidence) > confidenceRank(brief.likelyCause.confidence)) brief.likelyCause = { ...brief.likelyCause, text: issueCause.text, confidence: issueCause.confidence };
+    const check = issue ? parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null) : null;
+    brief.triage = `Likely cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? 'the step strip'} · Reproduced: ${reproducedWords(check, row.code).replace(/`/g, '')}`;
     // The stitched trace: device requests on the server's clock (by their recorded offset), server lines
     // by time; the failing request marked (with a row saying when the server has no line for it), and
     // routine polling folded into count lines (fix round 1)
     const failedId = failedRequestId(f);
     const raw: Array<HelpDeveloperCase['trace'][number] & { routine: boolean }> = [];
+    // Help's own taps and calls fold into one "In Help" line, as in the issue and the step list (fix round 3)
+    const inHelp = { at: 0, n: 0 };
     for (const e of f.events) {
       if (e.kind !== 'request' && e.kind !== 'intent' && e.kind !== 'tap' && e.kind !== 'error' && e.kind !== 'screen') continue;
       const at = e.kind === 'request' && e.serverTime ? e.serverTime : e.t + ((e.kind === 'request' ? e.clockOffsetMs : undefined) ?? 0);
+      if (e.kind !== 'error' && isHelpOwnEvent(e) && !(e.kind === 'request' && e.requestId === failedId)) {
+        if (inHelp.n === 0) inHelp.at = at;
+        inHelp.n += 1;
+        continue;
+      }
+      // The browser gave up, but the server finished it: say both (fix round 3)
+      const finished = e.kind === 'request' && e.outcome === 'aborted' ? (f.server?.lines ?? []).find((l) => l.requestId === e.requestId && typeof l.raw.status === 'number') : undefined;
       const text =
         e.kind === 'request'
-          ? `${e.method} ${e.route} → ${e.status ?? e.outcome}${e.ms !== undefined ? ` (${readableMs(e.ms)})` : ''}`
+          ? `${e.method} ${e.route} → ${e.status ?? e.outcome}${e.ms !== undefined ? ` (${readableMs(e.ms)})` : ''}${finished ? ` · the server finished it later: ${finished.raw.status as number}${typeof finished.raw.durationMs === 'number' ? ` in ${readableMs(finished.raw.durationMs)}` : ''}` : ''}`
           : e.kind === 'intent'
             ? `intent ${e.action}`
             : e.kind === 'tap'
@@ -1551,6 +1605,7 @@ export class HelpIssues {
         raw.push({ at: new Date(at + 1).toISOString(), side: 'server', text: 'no server line for this request: something in front of Halley answered, or Halley never logged it', requestId: failedId, failed: true, routine: false });
       }
     }
+    if (inHelp.n > 0) raw.push({ at: new Date(inHelp.at).toISOString(), side: 'device', text: `In Help: ${inHelp.n} ${inHelp.n === 1 ? 'step' : 'steps'} (Help's own taps and calls, folded)`, requestId: null, failed: false, routine: false });
     for (const l of f.server?.lines ?? []) {
       const ex = toExportableLogLine(l);
       const msg = typeof l.raw.msg === 'string' && l.raw.msg !== 'http request' ? l.raw.msg : '';
@@ -1616,9 +1671,8 @@ export class HelpIssues {
     const issue = this.getIssue(row.issue_id);
     const developer = this.help.developerName();
     const sentTo = row.outcome === 'stuck_note' ? 'Kept in Halley as a "hard to find" note' : row.outcome === 'sorted' ? 'Sorted, not sent' : row.outcome === 'kept_back' ? 'Kept back' : row.issue_id ? `Sent to ${developer}` : 'Not sent yet';
-    const workaround = row.workaround ? workaroundWords(row.workaround) : null;
-    // A way round Help showed but the person didn't take is still worth Joy knowing
-    const offered = !workaround && row.situation && WORKAROUND_WORDS[row.situation] && f.answers.some((a) => TRY_CARD.test(a.card)) ? WORKAROUND_WORDS[row.situation]! : null;
+    // One record of what was tried and offered, the same one the brief and the issue read (fix round 3)
+    const { given: workaround, offered } = triedRecord(f);
     const tenSeconds = `${first} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}. ${workaround ? `Workaround given: ${workaround}.` : offered ? `Workaround offered: ${offered} (not taken).` : 'No workaround given.'}`;
     const same = issue
       ? this.help.store
@@ -1717,18 +1771,6 @@ export function ideaFingerprint(f: CaseFile): Fingerprint {
   return { v: HELP_FINGERPRINT_VERSION, key, hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12), parts: { code: 'idea', frames: [], route: f.row.route ?? '', step: goal }, rootKey: null };
 }
 
-const WORKAROUND_WORDS: Record<string, string> = {
-  publish_failed: 'publish again in a few minutes; your changes are kept',
-  preview_not_loading: 'carry on editing; the preview catches up',
-  upload_failed: 'post now and add the picture later',
-  assistant_not_answering: 'try a shorter request, or try again later',
-  save_failed: 'keep the page open; Halley saves again when it can',
-};
-
-export function workaroundWords(id: string): string {
-  // The device sends `<situation>.<answer>` (`upload_failed.workaround.post_now`)
-  return WORKAROUND_WORDS[id] ?? WORKAROUND_WORDS[id.split('.')[0] ?? ''] ?? 'the way round Help showed';
-}
 
 /** A repair's result for Joy, in words. */
 const REPAIR_RESULT_WORDS: Record<string, string> = {
@@ -1739,20 +1781,6 @@ const REPAIR_RESULT_WORDS: Record<string, string> = {
   not_available: "couldn't run from there",
 };
 
-/** The cards where Help offered things to try. */
-const TRY_CARD = /(^|\.)try$|^known$|^after_try$/;
-
-/** What the person tried from Help's cards ("Reload the preview"), in their words, once each. */
-export function triedFromAnswers(answers: readonly HelpAnswer[]): string[] {
-  const skip = /^(not_sure|something_else|myself|ask_person|send|send_it|what_now)$|^(repair|workaround|recent|goal)\./;
-  const out: string[] = [];
-  for (const a of answers) {
-    if (!TRY_CARD.test(a.card) || skip.test(a.answer)) continue;
-    const w = lowerFirst(a.label.replace(/\.$/, ''));
-    if (!out.includes(w)) out.push(w);
-  }
-  return out;
-}
 
 function easierWay(row: HelpCaseRecord): string {
   return row.workaround ? `${workaroundWords(row.workaround)}. It's pinned to your goal card.` : 'Help will show you the easiest way next time you press Help.';

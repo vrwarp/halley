@@ -77,6 +77,9 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
   // At most one more question: a required gap first; else, on a broken case, the goal when it isn't known (fix round 1)
   const gap = receipt?.completeness.items.find((i) => i.required && !i.ok && i.fill && FILLS[i.fill]) ?? receipt?.completeness.items.find((i) => i.id === 'goal' && !i.ok && i.fill && FILLS[i.fill]) ?? null;
   const fill = gap?.fill ? FILLS[gap.fill]! : null;
+  // Fix round 3: when Help is fairly sure of the goal, one tap confirms it; the list only after "No"
+  const [notThat, setNotThat] = useState(false);
+  const likely = gap?.fill === 'goal_grid' && receipt?.likelyGoal && !notThat ? receipt.likelyGoal : null;
   const answerFill = async (choice: { id: string; label: string }) => {
     setAsked(true);
     const at = Date.now();
@@ -144,7 +147,20 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
         </div>
       )}
 
-      {fill && !asked && (
+      {likely && !asked && (
+        <div className="mt-3 rounded-xl p-3" style={{ background: C.accentSoft }} data-testid="help-fill-likely">
+          <p className="text-base font-medium">You were trying to {likely.title.charAt(0).toLowerCase() + likely.title.slice(1)}. Right?</p>
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <button type="button" data-testid="help-fill-likely-yes" onClick={() => void answerFill({ id: likely.id, label: likely.title })} className="min-h-11 rounded-xl border bg-white px-3 text-left text-sm font-medium" style={{ borderColor: C.border }}>
+              Yes
+            </button>
+            <button type="button" data-testid="help-fill-likely-no" onClick={() => setNotThat(true)} className="min-h-11 rounded-xl border bg-white px-3 text-left text-sm font-medium" style={{ borderColor: C.border }}>
+              No, something else
+            </button>
+          </div>
+        </div>
+      )}
+      {fill && !asked && !likely && (
         <div className="mt-3 rounded-xl p-3" style={{ background: C.accentSoft }} data-testid="help-fill">
           <p className="text-base font-medium">{fill.question}</p>
           <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">

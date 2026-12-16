@@ -36,6 +36,7 @@ import {
 import { ArrowLeft, Check } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
+import { notedSentences } from './noted.js';
 import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { DeveloperBar, DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
@@ -286,8 +287,11 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             <h2 className="text-sm font-semibold">What Help noted</h2>
             <ul className="mt-2 flex flex-col gap-1">
               {detail.goal?.words && <li>Wanted to: {detail.goal.words}</li>}
-              {detail.answers.map((a, i) => (
-                <li key={`${a.card}-${a.answer}-${i}`}>{a.typed ? `“${a.typed}”` : a.label}</li>
+              {/* Sentences, not button labels (fix round 3) */}
+              {notedSentences(detail.answers).map((line, i) => (
+                <li key={`${i}-${line}`} data-testid="help-case-noted">
+                  {line}
+                </li>
               ))}
               {detail.words && <li className="whitespace-pre-wrap">{detail.words}</li>}
               {detail.lights && <li>The lights said: {detail.lights.sentence}</li>}
@@ -560,7 +564,7 @@ function WhatTheySaw({ detail }: { detail: HelpCaseDetail }) {
   if (!detail.goalState && !detail.lastCard) return null;
   return (
     <section data-testid="help-case-saw" className="rounded-2xl border p-5" style={{ borderColor: C.border, background: '#F3F8F5' }}>
-      <h2 className="text-sm font-semibold">What they saw in Help</h2>
+      <h2 className="text-sm font-semibold">{detail.ownProblem ? 'What you saw in Help' : 'What they saw in Help'}</h2>
       {detail.goalState && (
         <p data-testid="help-goal-card" className="mt-2 flex items-center gap-2 rounded-2xl border bg-white px-3 py-2 text-sm font-semibold" style={{ borderColor: C.border, color: C.accent }}>
           {detail.goalState.achievedAt && <Check className="h-4 w-4" />}

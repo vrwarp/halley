@@ -72,6 +72,22 @@ export const HELP_COMPLETENESS_PERSON_LABELS: Record<HelpCompletenessItemId, str
   how_often: "how often you'd use it",
 };
 
+/**
+ * The same, for the person's own case page, in their words and in the past tense once it went (fix
+ * round 3): a hollow circle for "not yet", never a cross.
+ */
+export function personCompletenessLine(items: readonly Pick<HelpCompletenessItem, 'id' | 'ok'>[], developer: string, sent: boolean): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const i of items) {
+    const label = HELP_COMPLETENESS_PERSON_LABELS[i.id as HelpCompletenessItemId] ?? i.id;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    parts.push(`${label} ${i.ok ? '✓' : '○'}`);
+  }
+  return `What ${developer} ${sent ? 'got' : 'will get'}: ${parts.join(' · ')}`;
+}
+
 /** The receipt's sentence when there is nothing of the person's to read back (no "Is that right?" then). */
 export const HELP_RECEIPT_NOTHING_TO_REFLECT = "I've got what your device noticed in the last few minutes.";
 
@@ -201,6 +217,12 @@ export const HelpReceiptSchema = z.object({
   attachments: z.array(HelpAttachmentSchema),
   /** True once the person said "Send it". */
   confirmed: z.boolean(),
+  /**
+   * Fix round 3: the goal Help is fairly sure of (from the step that failed, or a guess), when nobody
+   * confirmed it: the receipt asks "You were publishing your changes. Right?" with one tap, and the
+   * six-way list only after "No, something else".
+   */
+  likelyGoal: z.object({ id: z.string(), title: z.string() }).nullable().default(null),
 });
 export type HelpReceipt = z.infer<typeof HelpReceiptSchema>;
 

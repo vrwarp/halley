@@ -14,6 +14,7 @@
  * sealed title, body and labels are scanned as a whole for email addresses, full names, the church's
  * setup values and phrases from the case's inside text; any hit refuses the whole payload.
  */
+import { WORKAROUND_WORDS } from './workarounds.js';
 import {
   HALLEY_ROUTE_WORDS,
   HELP_GOALS,
@@ -180,6 +181,8 @@ const FIXED: Set<string> = new Set([
   ...Object.values(HELP_GOALS).map((g) => g.title),
   ...Object.values(HELP_REPAIR_LABELS),
   ...Object.values(HELP_ISSUE_TITLES),
+  // The ways round Help offers (Halley's own words), for "Already tried" (fix round 3)
+  ...Object.values(WORKAROUND_WORDS),
   // Halley's own words about the device's notes (deviceStorageLine)
   'Device storage was cleared; the trail is partial.',
   "The device's storage was full, so Help kept notes in memory only; the trail is partial.",

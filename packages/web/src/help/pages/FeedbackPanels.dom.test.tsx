@@ -95,6 +95,22 @@ describe('for the person', () => {
     expect(screen.getByTestId('help-fill').textContent).toContain('One more thing: what were you hoping to do?');
   });
 
+  it('fix round 3 (theme H): a goal Help is fairly sure of is one tap ("Right? Yes / No, something else"); the list only after No', async () => {
+    const base = receipt();
+    const r = { ...base, likelyGoal: { id: 'publish', title: 'Publish your changes' } };
+    routes[`POST /api/help/cases/${CODE}/enrich`] = { case: detail };
+    render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
+    expect((await screen.findByTestId('help-fill-likely')).textContent).toContain('You were trying to publish your changes. Right?');
+    expect(screen.queryByTestId('help-fill')).toBeNull();
+    fireEvent.click(screen.getByTestId('help-fill-likely-no'));
+    expect(screen.getByTestId('help-fill').textContent).toContain('One more thing: what were you hoping to do?');
+    cleanup();
+    render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
+    fireEvent.click(await screen.findByTestId('help-fill-likely-yes'));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/enrich'))).toBe(true));
+    expect((calls.find((c) => c.url.endsWith('/enrich'))!.body as { goal: unknown }).goal).toEqual({ words: 'Publish your changes', confirmed: true });
+  });
+
   it('the tracker: the "fixed" message with Try again and the thank-you trail; the developer\'s question as one tap', async () => {
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "Fixed, and you've been told. Thank you.", outcome: null, outcomeLabel: null, fixed, stillHappening: true, ask: calls.some((c) => c.url.includes('/answer')) ? null : ask, easierWay: null, people: 6 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, state: 'sent' } });
@@ -206,7 +222,8 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
   });
 
   it('Approve and send is one tap once the replay check reads "failed before ✓ · passes after ✓" (decision 23)', async () => {
-    routes[`/api/help/cases/${CODE}/developer`] = devCase({ replayCheck: { state: 'passes', at: '2026-12-15T11:00:00Z', commit: 'fix1234', by: 'GitHub (dev)', failedBefore: { commit: 'old1234', at: '2026-12-15T10:30:00Z' } } });
+    // Changed by design (fix round 3): proof needs the pass on a build with the fix (onFix)
+    routes[`/api/help/cases/${CODE}/developer`] = devCase({ replayCheck: { state: 'passes', at: '2026-12-15T11:00:00Z', commit: 'fix1234', by: 'GitHub (dev)', failedBefore: { commit: 'old1234', at: '2026-12-15T10:30:00Z' }, inFront: false, onFix: true, reported: 'old1234' } });
     routes['POST /api/help/issues/i1/fixed-message/approve'] = { fixedMessage: fixed };
     render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
     await screen.findByTestId('help-approve-fixed');
@@ -216,6 +233,17 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.queryByTestId('help-approve-waits')).toBeNull();
     fireEvent.click(screen.getByTestId('help-approve-fixed'));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/fixed-message/approve' && !(c.body as { anyway?: boolean } | null)?.anyway)).toBe(true));
+  });
+
+  it('fix round 3 (theme G): a check that proves nothing says why, in red, and Approve and send stays off', async () => {
+    routes[`/api/help/cases/${CODE}/developer`] = devCase({ replayCheck: { state: 'passes', at: '2026-12-15T11:00:00Z', commit: 'a1b2c3d4e5f6', by: 'GitHub (dev)', failedBefore: { commit: 'recorded', at: '2026-12-15T10:30:00Z' }, inFront: true, onFix: false, reported: 'a1b2c3d4e5f6' } });
+    render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
+    await screen.findByTestId('help-approve-fixed');
+    const line = screen.getByTestId('help-dev-replay-check').textContent!;
+    expect(line).toContain("simulated: the recorded failure was replayed; the reported build wasn't run");
+    expect(line).toContain("Not proof: it came from in front of Halley, so this can't show a code fix.");
+    expect((screen.getByTestId('help-approve-fixed') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('help-send-anyway')).toBeTruthy();
   });
 
   it('the issue health board: open issues, people, still happening, and why the outbox waits', async () => {

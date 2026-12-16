@@ -18,6 +18,7 @@ import {
   replayCheckLine,
   replayCheckProvesFix,
   replayCheckNotProof,
+  personCompletenessLine,
   HELP_APPROVE_WAITS_LINE,
   type HelpCaseDetail,
   type HelpDeveloperCase,
@@ -156,8 +157,9 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
       {receipt && (
         <Section title="What was sent" testId="help-case-receipt">
           <p className="leading-relaxed">{receipt.sentence}</p>
+          {/* The person's words, past tense once sent, a circle for "not yet" (fix round 3: no "goal ×") */}
           <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-case-meter">
-            {receipt.completeness.line}
+            {personCompletenessLine(receipt.completeness.items, help.status?.developerName ?? 'the developer', receipt.confirmed || tracker.stage !== 'received')}
           </p>
           {receipt.attachments.length > 0 && (
             <ul className="mt-2 flex flex-col gap-2">
@@ -397,7 +399,8 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
           {row('Likely cause', `${b.likelyCause.text} (${HELP_CONFIDENCE_WORDS[b.likelyCause.confidence]})${b.likelyCause.codeArea ? ` · ${b.likelyCause.codeArea}` : ''}`)}
           {row('Questions', b.questions.length ? <ul>{b.questions.map((q) => <li key={q}>{q}</li>)}</ul> : 'None')}
           {row('They think', b.personThinks ?? 'Not asked')}
-          {row('Brief', b.confirmedBy === 'reporter' ? 'Confirmed by the reporter' : 'Agent-written, not confirmed')}
+          {/* Never "confirmed" beside a goal that was only guessed (fix round 3) */}
+          {row('Brief', b.confirmedBy !== 'reporter' ? 'Agent-written, not confirmed' : b.goal.confidence === 'confirmed' ? 'Confirmed by the reporter' : 'Read and sent by the reporter; the goal was not confirmed')}
           {row('Would prove it', b.wouldProve)}
           {row('Severity', b.severity.words)}
           {row('Since last good', b.sinceLastGood ?? 'Not known')}

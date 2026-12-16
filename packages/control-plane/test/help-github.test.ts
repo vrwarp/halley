@@ -914,6 +914,40 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
   });
 });
 
+describe('the brief tells one consistent truth (fix round 3, theme H)', () => {
+  it('a goal Help is fairly sure of is offered for one tap; tried and offered are on the issue; never "confirmed" beside a guessed goal; Reproduced moves', async () => {
+    const t = await setup();
+    await t.serverLine('b-brh01-1');
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-brh01-1', send: false, drain: false });
+    // Pressed Publish in the publish window: the receipt offers that goal for one tap, not the six-way list
+    const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
+    expect(receipt.likelyGoal).toEqual({ id: 'publish', title: 'Publish your changes' });
+    // She looked at the things to try, and sent it without taking the way round
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { answers: [{ card: 'short.try', answer: 'publish_later', label: 'Publish later', at: Date.now() }] })).status).toBe(200);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+    await t.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()].at(-1)!;
+    expect(issue.body).toContain("- Tried from Help's cards: `publish_later`");
+    expect(issue.body).toContain('- Way round offered, not taken: publish again in a few minutes; your changes are kept');
+    expect(issue.body).toContain('Workaround given: offered, not taken.');
+    expect(issue.body).not.toContain('Confirmed by the reporter');
+    expect(issue.body).toContain('Read and sent by the reporter; the goal was not confirmed');
+    // The case page lists the same questions as the issue
+    const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { questions: string[]; alreadyTried: string[]; triage: string } };
+    expect(dev.brief.questions.some((q) => q.startsWith('what you were hoping to do') || q.toLowerCase().includes('goal'))).toBe(true);
+    expect(dev.brief.alreadyTried).toContain('Tried from Help: publish later');
+    expect(dev.brief.triage).toContain('Reproduced: not attempted');
+    // After a replay check, "Reproduced" moves, on the case page and in the issue body
+    t.gh.comment(issue.number, '/replay fails recorded');
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    expect(issue.body).toMatch(/\*\*Triage:\*\* .* · Reproduced: the recorded failure was replayed \(simulated\)$/m);
+    const dev2 = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { triage: string } };
+    expect(dev2.brief.triage).toContain('Reproduced: the recorded failure was replayed (simulated)');
+  });
+});
+
 describe('Help never breaks the app (fix round 3, theme C)', () => {
   it('when Help\'s own code threw, the issue says Help caused it and files it under area:help', async () => {
     const { gh, ruth, fileBroken } = await setup();
