@@ -172,6 +172,14 @@ Answered on 2026-12-16, on the questions fix round 7 left open. They override an
 | 93 | **A lone report (no outage), like Margaret's, keeps waiting for the admin's manual "Halley is answering again"** (decision 43). No automatic ending; decision 89's no-times sentence is not built. The help documents say so. |
 | Not asked | A code on `/help` before anyone reported anything (Joy SF7) stays as it is. |
 
+## Owner decisions (round 7, after the seventh walkthrough review)
+
+Answered on 2026-12-16. They override anything below.
+
+| # | Decision |
+|---|---|
+| 94 | **After "Try it while I watch", when the watched try went through and the person taps "That's it", Help finishes like a working repair**: "That went through while I watched. I've told Sam anyway." with **Carry on** (the repair-worked card's shape). The watched try is recorded in the existing **"Tried:"** line (for example "Tried: try it while I watch — it went through"), shown to the helper and on Sam's view (not just "Watched."). When the watched try failed, Help keeps today's path to sending. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap
