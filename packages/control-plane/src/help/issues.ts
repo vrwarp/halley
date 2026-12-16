@@ -39,6 +39,7 @@ import {
   replayCheckLine,
   replayCheckProvesFix,
   HELP_SEND_ANYWAY_REASON,
+  helpChangedLine,
   type FrozenCase,
   type HelpAnswer,
   type HelpBoard,
@@ -1191,6 +1192,7 @@ export class HelpIssues {
       // Decision 72: a stuck case has no failed step to try again
       tryAgain: stuck ? null : { sessionId: first.session_id, route: first.route, goalId: goal?.goalId ?? null, step: goal?.step ?? null },
       sentAnyway: null,
+      changed: null,
     };
     this.updateIssue(issue.id, { fixed_message_json: JSON.stringify(msg) });
     const f = await this.caseFile(first);
@@ -1220,7 +1222,7 @@ export class HelpIssues {
    * send anyway"), which is recorded with who and why, in Halley and on the issue. `onIssueAs` is how
    * the approver is named on GitHub (a GitHub login, or "an admin in Halley": no names leave).
    */
-  async approveFixedMessage(issueId: string, by: string, opts: { anyway?: boolean; onIssueAs?: string } = {}): Promise<HelpFixedMessage | 'waits' | null> {
+  async approveFixedMessage(issueId: string, by: string, opts: { anyway?: boolean; onIssueAs?: string; changed?: string } = {}): Promise<HelpFixedMessage | 'waits' | null> {
     const issue = this.getIssue(issueId);
     const msg = parseJson<HelpFixedMessage | null>(issue?.fixed_message_json, null);
     if (!issue || !msg) return null;
@@ -1235,7 +1237,9 @@ export class HelpIssues {
     }
     const at = this.iso();
     const sentAnyway = proved ? null : { by, at, reason: HELP_SEND_ANYWAY_REASON };
-    const approved: HelpFixedMessage = { ...msg, approvedAt: at, approvedBy: by, sentAnyway };
+    // Decision 91: Sam's optional sentence of what changed stays in Halley (the GitHub comment doesn't carry it)
+    const approved: HelpFixedMessage = { ...msg, approvedAt: at, approvedBy: by, sentAnyway, changed: helpChangedLine(opts.changed) };
+    const said = [approved.text, approved.changed, approved.thanks].filter(Boolean);
     this.updateIssue(issue.id, { fixed_message_json: JSON.stringify(approved) });
     if (sentAnyway) {
       const who = opts.onIssueAs ?? 'an admin in Halley';
@@ -1248,10 +1252,10 @@ export class HelpIssues {
     const now = this.iso();
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
       this.help.store.updateCase(row.id, { stage: 'told', told_at: now, news_at: now });
-      this.help.store.addMessage(row.id, 'system', `${approved.text} ${approved.thanks}`);
+      this.help.store.addMessage(row.id, 'system', said.join(' '));
       if (row.inbound_email_id && this.ctx.email) {
         await this.ctx.email
-          .sendHelpReply(row.inbound_email_id, row.code, `${approved.text}\n\n${approved.thanks}\n\nYour reference: ${row.code}`)
+          .sendHelpReply(row.inbound_email_id, row.code, `${said.join('\n\n')}\n\nYour reference: ${row.code}`)
           .catch((err) => ignore(err, 'help: the fixed email could not be sent', { caseCode: row.code }));
       }
     }

@@ -21,6 +21,7 @@ import {
   inFrontOfHalley,
   HELP_ANSWERING_AGAIN_MESSAGE,
   HELP_APPROVE_WAITS_LINE,
+  HELP_CHANGED_MAX,
   type HelpCaseDetail,
   type HelpDeveloperCase,
   type HelpJoyCard,
@@ -107,6 +108,12 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
           {tracker.fixed.text !== tracker.line && (
             <p className="text-base" style={{ color: C.ink }}>
               {tracker.fixed.text}
+            </p>
+          )}
+          {/* Decision 91: Sam's one sentence of what changed, when he wrote one */}
+          {tracker.fixed.changed && (
+            <p data-testid="help-what-changed" className="text-base" style={{ color: C.ink }}>
+              {tracker.fixed.changed}
             </p>
           )}
           <p data-testid="help-thanks" className="mt-1 font-medium" style={{ color: C.noteInk }}>
@@ -318,6 +325,7 @@ export function DeveloperBar({ detail, developer }: { detail: HelpCaseDetail; de
 export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChanged: () => void }) {
   const [dev, setDev] = useState<HelpDeveloperCase | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [changed, setChanged] = useState('');
   const load = () => helpApi.developerCase(detail.code).then(setDev).catch((err) => setNotice(plainHelpError(err)));
   useEffect(() => {
     void load();
@@ -399,7 +407,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
                 {stuckIssue && <p className="text-xs" style={{ color: C.soft }} data-testid="help-dev-no-replay">A stuck case: nothing broke, so there is nothing to replay.</p>}
                 <p className="font-medium">The message to send:</p>
-                <p className="mt-1">{fixed.text} {fixed.thanks}</p>
+                <p className="mt-1">{[fixed.text, fixed.changed, fixed.thanks].filter(Boolean).join(' ')}</p>
                 {/* Once it went, the instruction to run the replay is history: show the outcome only (fix round 3) */}
                 {!(fixed.approvedAt && !dev.issue.replayCheck) && !stuckIssue && (
                   <p data-testid="help-dev-replay-check" className="mt-2 font-medium" style={{ color: dev.issue.replayCheck?.state === 'fails' || replayCheckNotProof(dev.issue.replayCheck) ? '#B42318' : C.ink }}>
@@ -419,12 +427,17 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                         {HELP_APPROVE_WAITS_LINE}
                       </p>
                     )}
+                    {/* Decision 91: optional; nothing is shown to the person when it is empty */}
+                    <label className="text-xs" style={{ color: C.soft }}>
+                      What changed, in one plain sentence (optional)
+                      <input data-testid="help-what-changed-input" className="mt-1 block w-full rounded-lg border px-2 py-1 text-sm" style={{ borderColor: C.border, color: C.ink }} maxLength={HELP_CHANGED_MAX} value={changed} placeholder="The New edit button now works when a draft title is long." onChange={(e) => setChanged(e.target.value)} />
+                    </label>
                     <div className="flex flex-wrap gap-2">
-                      <Button testId="help-approve-fixed" disabled={!approvable} onClick={() => void helpApi.approveFixed(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
+                      <Button testId="help-approve-fixed" disabled={!approvable} onClick={() => void helpApi.approveFixed(dev.issue!.id, { changed }).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
                         Approve and send
                       </Button>
                       {!approvable && (
-                        <Button testId="help-send-anyway" quiet onClick={() => void helpApi.approveFixed(dev.issue!.id, { anyway: true }).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
+                        <Button testId="help-send-anyway" quiet onClick={() => void helpApi.approveFixed(dev.issue!.id, { anyway: true, changed }).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
                           {"Can't be replayed, send anyway"}
                         </Button>
                       )}

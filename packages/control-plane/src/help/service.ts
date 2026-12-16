@@ -711,6 +711,7 @@ export class HelpService {
   }
 
   toCase(row: HelpCaseRecord, viewer: UserDto | null): HelpCase {
+    const tracker = this.issues.tracker(row);
     return {
       id: row.id,
       code: row.code,
@@ -732,7 +733,8 @@ export class HelpService {
       brain: row.brain === 'agent' || row.brain === 'scripted' || row.brain === 'mixed' ? row.brain : null,
       outcome: (HELP_OUTCOMES as readonly string[]).includes(row.outcome ?? '') ? (row.outcome as HelpCase['outcome']) : null,
       ending: this.endingOf(row),
-      line: this.issues.tracker(row).line,
+      line: tracker.line,
+      changed: tracker.fixed?.changed ?? null,
       news: Boolean(row.news_at && (!row.seen_at || row.seen_at < row.news_at)),
       createdAt: row.created_at,
       updatedAt: row.updated_at,

@@ -418,6 +418,8 @@ describe('the tracker', () => {
     const told = await stage();
     expect(told.stage).toBe('told');
     expect(told.fixed?.thanks).toBe('Your report helped 1 person.');
+    // Decision 91: no sentence of what changed was written, so none is shown
+    expect(told.fixed?.changed).toBeNull();
     expect(told.fixed?.tryAgain).toMatchObject({ route: '/?session=:x' });
     // Try again points at the step that failed (publishing: Tap Publish), even with no goal pinned
     expect(told.fixed?.tryAgain).toMatchObject({ goalId: 'publish', step: 0 });
@@ -648,9 +650,18 @@ describe('stuck moments, ideas, email and retention', () => {
     await t.issues.syncAll(true);
     const view = t.issues.issueView(t.issues.listIssues()[0]!);
     expect(view.fixedMessage).toMatchObject({ text: 'The developer changed Halley because of what you told us. Please try it again.', tryAgain: null });
-    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(200);
+    // Decision 91: Sam adds one plain sentence of what changed (kept to one line)
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`, { changed: '  The New draft button\n is easier to find.  ' })).status).toBe(200);
     await t.issues.drainOutbox(true);
+    const changed = 'The New draft button is easier to find.';
+    const tracker = (await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json()) as { fixed: { text: string; changed: string | null } };
+    expect(tracker.fixed.changed).toBe(changed);
+    const mine = (await (await t.call(t.ruth, 'GET', '/cases')).json()) as { cases: Array<{ code: string; changed: string | null }> };
+    expect(mine.cases.find((c) => c.code === code)!.changed).toBe(changed);
+    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).map((m) => m.body)).toContain(`${tracker.fixed.text} ${changed} Your report helped 1 person.`);
+    // It stays in Halley: the GitHub comment only says the message went out
     const issue = t.gh.issues.get(n)!;
+    expect(issue.comments.some((c) => c.body.includes(changed))).toBe(false);
     expect(issue.comments.some((c) => c.body.includes('Sent without a replay check'))).toBe(false);
     expect(issue.comments.some((c) => c.body.includes('A stuck case: nothing broke, so there is no replay check'))).toBe(true);
     expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.sentAnyway).toBeNull();

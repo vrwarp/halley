@@ -78,6 +78,15 @@ describe('My help', () => {
     expect(screen.getByTestId('help-tracker-words').textContent).toBe('Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.');
     expect(screen.getByTestId('help-tracker-wrap').textContent).not.toMatch(/fixed|changed Halley/i);
   });
+
+  it("decision 91: Sam's one sentence of what changed sits under the ending on My help; nothing when there is none", () => {
+    const { unmount } = render(<ParcelTracker stage="told" line="Sam changed Halley because of what you told us. Please try it again." changed="The New edit button now works when a draft title is long." developer="Sam" />);
+    expect(screen.getByTestId('help-tracker-changed').textContent).toBe('The New edit button now works when a draft title is long.');
+    expect(screen.getByTestId('help-tracker-words').compareDocumentPosition(screen.getByTestId('help-tracker-changed')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+    render(<ParcelTracker stage="told" line="Sam changed Halley because of what you told us. Please try it again." developer="Sam" />);
+    expect(screen.queryByTestId('help-tracker-changed')).toBeNull();
+  });
 });
 
 describe("Halley Help's settings in one place (fix round 1 leftover)", () => {

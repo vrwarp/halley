@@ -129,6 +129,12 @@ describe('for the person', () => {
     render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-tracker-line')).textContent).toBe(fixed.text);
     expect(screen.getByTestId('help-fixed-message').textContent).not.toContain(fixed.text);
+    // Decision 91: no sentence of what changed, nothing shown; with one, it is said under the ending
+    expect(screen.queryByTestId('help-what-changed')).toBeNull();
+    cleanup();
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: fixed.text, outcome: null, outcomeLabel: null, fixed: { ...fixed, changed: 'The New edit button now works when a draft title is long.' }, easierWay: null, people: 6 });
+    render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
+    expect((await screen.findByTestId('help-what-changed')).textContent).toBe('The New edit button now works when a draft title is long.');
     // Changed by design (decision 59): no "Still happening?"
     expect(screen.queryByTestId('help-still')).toBeNull();
     expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('You were trying to post the Easter notice.');
@@ -250,6 +256,19 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.queryByTestId('help-approve-waits')).toBeNull();
     fireEvent.click(screen.getByTestId('help-approve-fixed'));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/fixed-message/approve' && !(c.body as { anyway?: boolean } | null)?.anyway)).toBe(true));
+    // Decision 91: left empty, no sentence of what changed is sent
+    expect(calls.find((c) => c.url === '/api/help/issues/i1/fixed-message/approve')!.body).not.toHaveProperty('changed');
+  });
+
+  it('decision 91: Sam may add one plain sentence of what changed on the approve step; it goes with the approval', async () => {
+    routes[`/api/help/cases/${CODE}/developer`] = devCase({ replayCheck: { state: 'passes', at: '2026-12-15T11:00:00Z', commit: 'fix1234', by: 'GitHub (dev)', failedBefore: { commit: 'old1234', at: '2026-12-15T10:30:00Z' }, inFront: false, onFix: true, reported: 'old1234' } });
+    routes['POST /api/help/issues/i1/fixed-message/approve'] = { fixedMessage: fixed };
+    render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
+    const input = (await screen.findByTestId('help-what-changed-input')) as HTMLInputElement;
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: 'The New edit button now works when a draft title is long.' } });
+    fireEvent.click(screen.getByTestId('help-approve-fixed'));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/issues/i1/fixed-message/approve' && (c.body as { changed?: string })?.changed === 'The New edit button now works when a draft title is long.')).toBe(true));
   });
 
   it('fix round 3 (theme G): a check that proves nothing says why, in red, and Approve and send stays off', async () => {

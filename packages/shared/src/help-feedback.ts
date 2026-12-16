@@ -240,6 +240,8 @@ export const HelpFixedMessageSchema = z.object({
    * send anyway". Who and why are recorded here and on the issue.
    */
   sentAnyway: z.object({ by: z.string(), at: z.string(), reason: z.string() }).nullable().default(null),
+  /** Decision 91: Sam's optional one plain sentence of what changed, said under the ending (null: nothing shown). */
+  changed: z.string().nullable().default(null),
 });
 export type HelpFixedMessage = z.infer<typeof HelpFixedMessageSchema>;
 
@@ -616,4 +618,11 @@ export const HelpAttachmentResponseSchema = z.object({ attachment: HelpAttachmen
 export const HelpPeopleSchema = z.object({ people: z.array(z.object({ email: z.string(), name: z.string() })) });
 export const HelpFixedApproveResponseSchema = z.object({ fixedMessage: HelpFixedMessageSchema });
 /** `POST /issues/:id/fixed-message/approve`: `anyway` is the one-tap "Can't be replayed, send anyway". */
-export const HelpFixedApproveRequestSchema = z.object({ anyway: z.boolean().optional() });
+export const HelpFixedApproveRequestSchema = z.object({ anyway: z.boolean().optional(), changed: z.string().max(400).optional() });
+
+/** Decision 91: "what changed" is one short plain sentence on one line, or nothing. */
+export const HELP_CHANGED_MAX = 160;
+export function helpChangedLine(text: string | null | undefined): string | null {
+  const line = (text ?? '').replace(/\s+/g, ' ').trim().slice(0, HELP_CHANGED_MAX).trim();
+  return line || null;
+}

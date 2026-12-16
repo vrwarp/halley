@@ -597,6 +597,8 @@ export const HelpCaseSchema = z.object({
   ending: z.string().nullable().default(null),
   /** The tracker's one line, worked out once on the server (fix round 6). */
   line: z.string().nullable().default(null),
+  /** Decision 91: Sam's one sentence of what changed, under the ending once it went (null otherwise). */
+  changed: z.string().nullable().default(null),
   /** Something new for the person: the ending message or a reply (the dot on the Help tab). */
   news: z.boolean().default(false),
   createdAt: z.string(),

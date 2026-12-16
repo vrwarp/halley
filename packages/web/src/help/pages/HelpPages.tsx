@@ -89,7 +89,7 @@ function Shell({ title, onBack, children, wide = false }: { title: string; onBac
  * dots underneath. On a phone the dots carry no labels (fix round 1: "Receiv… Unders…" helped no
  * one); on a wider screen each dot has its short name. Helpers see their own words ("Person told").
  */
-export function ParcelTracker({ stage, line = null, ending = null, developer = 'the developer', helper = false, words = true }: { stage: HelpStage; line?: string | null; ending?: string | null; developer?: string; helper?: boolean; words?: boolean }) {
+export function ParcelTracker({ stage, line = null, ending = null, changed = null, developer = 'the developer', helper = false, words = true }: { stage: HelpStage; line?: string | null; ending?: string | null; changed?: string | null; developer?: string; helper?: boolean; words?: boolean }) {
   const at = HELP_STAGES.indexOf(stage);
   return (
     <div data-testid="help-tracker-wrap">
@@ -97,6 +97,12 @@ export function ParcelTracker({ stage, line = null, ending = null, developer = '
         <p data-testid="help-tracker-words" className="mb-1.5 text-sm font-semibold" style={{ color: C.ink }}>
           {/* The server works the line out once, endings included (fix round 6) */}
           {line ?? ending ?? helpStageLine(stage, developer)}
+        </p>
+      )}
+      {/* Decision 91: Sam's one sentence of what changed, under the ending (nothing when he wrote none) */}
+      {!helper && words && changed && (
+        <p data-testid="help-tracker-changed" className="mb-1.5 text-sm" style={{ color: C.ink }}>
+          {changed}
         </p>
       )}
       {/* The dots run to "fixed": a case with its own ending (answering again, an outage, practice) never went that way */}
@@ -158,7 +164,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           {showPerson && (c.brain === 'scripted' || c.brain === 'mixed') ? ' · Help ran without its AI' : ''}
         </p>
         <div className="mt-3">
-          <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} line={showPerson ? null : c.line} ending={showPerson ? null : c.ending} developer={developer} helper={showPerson} />
+          <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} line={showPerson ? null : c.line} ending={showPerson ? null : c.ending} changed={c.changed} developer={developer} helper={showPerson} />
         </div>
       </button>
     </li>
