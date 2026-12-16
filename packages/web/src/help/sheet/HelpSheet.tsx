@@ -273,9 +273,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const ctx = useMemo<HelpCtx | null>(
     () =>
       prepared
-        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, told }
+        ? // The engine reads the countdown too, so "What didn't work?" asked during it takes its answer
+          // (decision 76: the answer goes with the report; nothing is sent early)
+          { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, told, sendingIn: undo ? Math.max(1, undo.left) : null }
         : null,
-    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, told],
+    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, told, undo],
   );
   const ctxRef = useRef<HelpCtx | null>(null);
   ctxRef.current = ctx;

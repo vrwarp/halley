@@ -344,6 +344,25 @@ describe('Halley Help (DOM)', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));
   });
 
+  it('decision 76: answering "What didn\'t work?" during the countdown sends nothing early; the answer goes with the report when it runs out', async () => {
+    setUndoMs(400);
+    onTestFinished(() => setUndoMs(10_000));
+    render(
+      <HelpProvider>
+        <Place>
+          <ThatDidntWork action="assistant" />
+        </Place>
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('didnt-work-assistant'));
+    fireEvent.click(await screen.findByTestId('help-answer-changed_nothing'));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(filed()).toHaveLength(0);
+    expect(screen.getByTestId('help-undo')).toBeTruthy();
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    await waitFor(() => expect([...filed(), ...enriched(), ...calls.filter((c) => c.url.endsWith('/send'))].some((c) => JSON.stringify(c.body).includes('changed_nothing'))).toBe(true));
+  });
+
   it('fix round 3 (theme B): "That didn\'t work" right after a failure files that failure\'s case, with the code the error card showed', async () => {
     setUndoMs(50);
     onTestFinished(() => setUndoMs(10_000));

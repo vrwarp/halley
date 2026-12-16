@@ -108,7 +108,8 @@ so the report is complete: what were you hoping to do?*); nothing is sent until 
 When you are stuck and tap **Send it** without having said what you were hoping to do, Help asks the
 same one question before it sends. After
 **Didn't work** beside the assistant, the quick card asks what didn't work (**It changed the wrong
-thing**, **It changed nothing**, **It said it couldn't**).
+thing**, **It changed nothing**, **It said it couldn't**). It asks only while the 10-second countdown runs;
+your answer goes with the report when the countdown ends (answering doesn't send it sooner).
 On a phone, Help always starts this way after something failed. Otherwise it walks through what you
 were hoping to do, what happened, a quick check, what it found, and something to try.
 
