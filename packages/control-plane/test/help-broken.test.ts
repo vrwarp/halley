@@ -474,6 +474,8 @@ describe('outages, from the reports people left (no watchdog)', () => {
   it('a short outage is "for about a minute", never "from 23:59 to 23:59" (fix round 1)', () => {
     expect(outageMessage('2026-12-15T23:59:08Z', '2026-12-15T23:59:28Z', 'UTC')).toBe('Halley was down for about a minute around 23:59. Halley is working again. Thank you for telling us.');
     expect(outageMessage('2026-12-15T09:10:00Z', '2026-12-15T09:14:00Z', 'UTC')).toBe('Halley was down for a few minutes around 9:10. Halley is working again. Thank you for telling us.');
+    // Fix round 8: the two-minute real stop's window (20:30:04 to 20:32:02) is not "about a minute"
+    expect(outageMessage('2026-12-16T20:30:04Z', '2026-12-16T20:32:02Z', 'UTC')).toBe('Halley was down for a few minutes around 20:30. Halley is working again. Thank you for telling us.');
   });
 });
 

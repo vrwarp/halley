@@ -86,7 +86,9 @@ export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null, 
   box.append(h('p', { style: 'margin:0;font-weight:600;' }, waitingLine(items.length)));
   for (const it of items.slice(0, 5)) {
     // The code the page already shows on its stub is not said again (fix round 5)
-    box.append(h('p', { style: `margin:4px 0 0;color:${C.soft};` }, [it.label ?? (it.kind === 'file' ? 'A report' : 'More for a report'), it.code === shownCode ? null : it.code, whenLine(it.at)].filter(Boolean).join(' · ')));
+    // While the phone is still offline, it says so in the present (fix round 8)
+    const label = it.label === 'Your phone was offline' && typeof navigator !== 'undefined' && navigator.onLine === false ? 'Your phone is offline' : it.label;
+    box.append(h('p', { style: `margin:4px 0 0;color:${C.soft};` }, [label ?? (it.kind === 'file' ? 'A report' : 'More for a report'), it.code === shownCode ? null : it.code, whenLine(it.at)].filter(Boolean).join(' · ')));
   }
   // Said once: not again when the page already says it under its button (fix round 6)
   if (!whenShown) box.append(h('p', { style: 'margin:6px 0 0;', 'data-testid': 'help-lite-tray-when' }, expectedSendLine(verdict)));

@@ -157,7 +157,8 @@ export function clockTime(iso: string, timeZone?: string): string {
  */
 export function outageSpan(from: string, to: string, timeZone?: string): string {
   const ms = Math.max(0, Date.parse(to) - Date.parse(from));
-  if (ms < 2 * 60_000) return `for about a minute around ${clockTime(from, timeZone)}`;
+  // Fix round 8: a two-minute real stop (1 min 58 s) is not "about a minute"
+  if (ms < 90_000) return `for about a minute around ${clockTime(from, timeZone)}`;
   if (ms < 6 * 60_000) return `for a few minutes around ${clockTime(from, timeZone)}`;
   return `from ${clockTime(from, timeZone)} to ${clockTime(to, timeZone)}`;
 }

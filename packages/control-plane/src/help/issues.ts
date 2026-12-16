@@ -1045,7 +1045,7 @@ export class HelpIssues {
         : proved
           ? rec.failedBefore?.commit === 'recorded'
             ? `${dev} replayed your steps: they work now.`
-            : `${dev} replayed your steps: they failed before the fix and work now.`
+            : `${dev} replayed your steps: they didn't work before the change and work now.`
           : null;
     if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
     logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state, proved });
