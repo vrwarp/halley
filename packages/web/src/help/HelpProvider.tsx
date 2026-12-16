@@ -685,7 +685,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             className="pointer-events-auto max-w-[12rem] truncate rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm"
             style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
           >
-            {HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'} · {Math.min(paused.state.step + 1, paused.state.steps)}/{paused.state.steps}
+            {/* "step 2 of 2" is the step being worked on; "2/2" read as done (fix round 4) */}
+            {HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'} · step {Math.min(paused.state.step + 1, paused.state.steps)} of {paused.state.steps}
           </button>
         )}
         {traySent.length > 0 && !request && (

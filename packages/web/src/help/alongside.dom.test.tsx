@@ -126,7 +126,7 @@ describe('goal first, and the goal card', () => {
     fireEvent.click(screen.getByTestId('help-goal-not-now'));
     await waitFor(() => expect(screen.queryByTestId('help-sheet')).toBeNull());
     const badge = await screen.findByTestId('help-goal-badge');
-    expect(badge.textContent).toBe('Publish your changes · 2/2');
+    expect(badge.textContent).toBe('Publish your changes · step 2 of 2');
     // Resumed in the same sitting
     fireEvent.click(badge);
     expect(await screen.findByText("Here's how: Check the list, then tap Publish to Live Site.")).toBeTruthy();

@@ -59,7 +59,7 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       await page.getByTestId('help-sheet').waitFor({ state: 'detached' });
       const badge = page.getByTestId('help-goal-badge');
       await badge.waitFor();
-      expect(await badge.textContent()).toBe('Start a new draft · 2/2');
+      expect(await badge.textContent()).toBe('Start a new draft · step 2 of 2');
       const saved = await helpCase(page, code);
       expect(saved.goalState).toMatchObject({ goalId: 'start_draft', confidence: 'confirmed', paused: true });
 

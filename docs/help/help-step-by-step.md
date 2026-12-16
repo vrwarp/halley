@@ -45,7 +45,7 @@ done it says so at the top of the screen, *Done: your changes are on their way t
 for sticking with it.*, and the strip goes by itself after a few seconds (it never covers a reply
 arriving below). A *Next: …* strip goes when you move to another screen.
 
-- **Not now** on the goal card closes Help and keeps the goal as a small badge next to the **Help**
+- **Not now** on the goal card closes Help and keeps the goal as a small badge (for example *Start a new draft · step 2 of 2*) next to the **Help**
   tab. Tap the badge later, on this page, until you close it, to carry on.
   Pressing **Help** itself while a goal waits asks first: **Carry on with: …** (the goal) or
   **Something new**. Only one goal shows at a time: starting a new one puts the waiting goal aside,
