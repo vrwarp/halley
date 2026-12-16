@@ -80,6 +80,8 @@ export const DEFAULT_HELP_DAILY_CAP_USD = 0.5;
 
 /** Evidence the server looks at around a case with no request ids: 5 minutes either side. */
 const EVIDENCE_WINDOW_MS = 5 * 60_000;
+/** An outage's evidence keeps to its window, give or take this much (fix round 4). */
+const OUTAGE_EVIDENCE_MARGIN_MS = 60_000;
 
 export type HelpRole = 'contributor' | 'editor' | 'admin';
 
@@ -121,8 +123,15 @@ function queuedColumns(body: CreateBody, line: IntakeLine, events: HelpEvent[]):
     offset = (measured as { clockOffsetMs?: number } | undefined)?.clockOffsetMs ?? 0;
   }
   const happened = Math.min(Date.parse(line.at), q.at + offset);
+  // Evidence, not an estimate (fix round 4): when the phone's first request failed, on Halley's clock.
+  // An office-log or email time is someone's estimate and has none; it never moves an outage's window
+  const failed = events
+    .filter((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.outcome !== 'ok' && e.outcome !== 'aborted')
+    .map((e) => e.t + (e.clockOffsetMs ?? offset))
+    .filter((t) => Number.isFinite(t) && t <= Date.parse(line.at));
+  const failedAt = failed.length > 0 ? new Date(Math.min(...failed)).toISOString() : null;
   return {
-    queued_json: JSON.stringify({ happenedAt: new Date(happened).toISOString(), arrivedAt: line.at, verdict: q.verdict ?? null, deviceAt: q.at, clockOffsetMs: offset }),
+    queued_json: JSON.stringify({ happenedAt: new Date(happened).toISOString(), arrivedAt: line.at, verdict: q.verdict ?? null, deviceAt: q.at, clockOffsetMs: offset, failedAt }),
   };
 }
 
@@ -507,7 +516,13 @@ export class HelpService {
     // The first failed request, on Halley's clock where the phone knew the offset (else the filing time)
     const firstFailed = events.find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && (e.outcome !== 'ok' && e.outcome !== 'aborted'));
     const offset = [...events].reverse().find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.clockOffsetMs !== undefined)?.clockOffsetMs ?? 0;
-    const anchor = firstFailed && Math.abs(firstFailed.t + offset - at) < 6 * 60 * 60_000 ? Math.min(at, firstFailed.t + offset) : at;
+    // Fix round 4: the device's failure is evidence; a queued time can be someone's estimate
+    const anchor = firstFailed && Math.abs(firstFailed.t + offset - at) < 6 * 60 * 60_000 ? firstFailed.t + offset : at;
+    // An outage's lifecycle lines keep to the outage's own window (not every earlier rehearsal's)
+    const outage = row.outage_id ? this.outages.get(row.outage_id) : null;
+    const lifecycle = outage
+      ? { fromMs: Date.parse(outage.from_at) - OUTAGE_EVIDENCE_MARGIN_MS, toMs: Date.parse(outage.to_at ?? outage.last_case_at) + OUTAGE_EVIDENCE_MARGIN_MS }
+      : { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: Math.max(at, anchor) + 10 * 60_000 };
     // This process's own lines are buffered for up to a quarter second: write them first, so the
     // failing request's line is found by its id, not missed and replaced by a time window (fix round 1)
     flushLogsSync();
@@ -521,7 +536,7 @@ export class HelpService {
         // Anchored on when it went wrong (the first failed request), not on the filing (fix round 3)
         window: { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: anchor + 60_000 },
         // An outage carries the outage: the server's own stop, restart and rehearsed-fault lines (fix round 3)
-        ...(row.moment === 'most_broken' ? { lifecycle: { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: Math.max(at, anchor) + 10 * 60_000 } } : {}),
+        ...(row.moment === 'most_broken' ? { lifecycle } : {}),
       },
       { now: this.ctx.clock.now(), writerStatus: writer ? [writer] : [] },
     );

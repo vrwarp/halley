@@ -674,6 +674,28 @@ describe('practice faults write server log lines (decision 30)', () => {
   });
 });
 
+describe('the outage window comes from evidence (fix round 4)', () => {
+  it("starts at the phones' first failed request; an office-log entry dated 15 minutes earlier joins it but never moves it", async () => {
+    const t = await setup();
+    const t0 = Date.now() - 60_000;
+    const code = newCode();
+    const failed = { v: HELP_EVENT_SCHEMA_VERSION, t: t0, seq: 1, kind: 'request', requestId: 'b-win01-1', method: 'GET', route: '/', outcome: 'http_error', status: 502, ms: 9 };
+    const frozenCase = { v: HELP_EVENT_SCHEMA_VERSION, code, createdAt: t0 + 4_000, expiresAt: t0 + 86_400_000, deviceId: '7K', trigger: { kind: 'http_5xx', route: '/', method: 'GET', status: 502, requestId: 'b-win01-1' }, events: [failed] };
+    // The page opened 4 s after the first failure; its own time is not the start
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(code, { at: t0 + 4_000 }), evidence: { frozenCase } })).status).toBe(201);
+    const [o] = t.cp.help.outages.list();
+    expect(o!.from_at).toBe(new Date(t0).toISOString());
+    const to = o!.to_at;
+    // Joy logs a call "about 15 minutes ago": an estimate, kept with the report, never the window's start
+    const office = newCode();
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(office, { at: t0 - 15 * 60_000 }), source: 'office_log', onBehalfOf: 'Someone who rang' })).status).toBe(201);
+    const after = t.cp.help.outages.get(o!.id)!;
+    expect(t.cp.help.store.getCaseByCode(office)!.outage_id).toBe(o!.id);
+    expect(after.from_at).toBe(new Date(t0).toISOString());
+    expect(after.to_at).toBe(to);
+  });
+});
+
 describe('the outage case carries the outage (fix round 3, theme D)', () => {
   it("the help page's failed checks are the phone's failed requests; the stop line joins the evidence; when it went dark is known", async () => {
     const t = await setup();

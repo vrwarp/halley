@@ -151,8 +151,10 @@ and the people on the office card are the way.
 ## When Halley was down for everyone
 
 Halley has no watchdog. It learns it was down from the reports people left while it was away. When
-those arrive they are put together as one outage, from the earliest report (by the phone's clock,
-corrected) to when Halley was back. The developer gets one issue for it, with Halley's own notes
+those arrive they are put together as one outage, from the first request a phone saw fail (by the
+phone's clock, corrected) to when Halley was back. A time written in the office log or an email is
+someone's estimate: it is kept with the report but never moves the outage's times (unless no phone
+saw anything fail). The developer gets one issue for it, with Halley's own notes
 gathered after it recovered. Everyone who reported it gets one message in Halley, for example
 *Halley was down from 9:10 to 9:40. It's fixed. Your report helped.* (or *for about a minute
 around 23:59*, *for a few minutes around 9:12* when it was short), and their case moves on to

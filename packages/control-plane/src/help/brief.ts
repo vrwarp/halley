@@ -749,7 +749,7 @@ export interface OutageSection {
 export function outageLines(o: OutageSection, gate: ExportGate): string[] {
   return [
     '### Outage (known from the reports people left; no watchdog)',
-    `- Window: \`${gate.v('iso', o.from)}\` to \`${o.to ? gate.v('iso', o.to) : 'not known'}\` (from the earliest queued case's device time, corrected by its clock offset, and the restart counter)`,
+    `- Window: \`${gate.v('iso', o.from)}\` to \`${o.to ? gate.v('iso', o.to) : 'not known'}\` (from the phones' first failed request, corrected by their clock offset, and the restart counter; office-log and email times are estimates and never move it)`,
     `- Reports folded in so far: ${o.cases} from ${o.people} ${o.people === 1 ? 'person' : 'people'}`,
     `- Restarts in the window: ${Object.entries(o.restarts).map(([k, v]) => `${gate.v('label', k)} ${v}`).join(', ') || 'none recorded'}`,
     `- **Server snapshot taken after recovery** (at \`${gate.v('iso', o.takenAt)}\`, covering the window): ${o.lines} log lines${o.partial ? ' (partial)' : ''}, error codes ${o.errorCodes.map((c) => `\`${gate.maybe('code', c) ?? 'held back'}\``).join(', ') || '_none_'}, crash notes ${o.crashNotes}`,

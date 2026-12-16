@@ -173,7 +173,7 @@ export type HelpQueued = z.infer<typeof HelpQueuedSchema>;
 
 export const HelpOutageSchema = z.object({
   id: z.string(),
-  /** When it started (the earliest queued case, by its device clock corrected to Halley's). */
+  /** When it started (the phones' first failed request, by their clocks corrected to Halley's; fix round 4). */
   from: z.string(),
   /** When Halley was back (the restart counter, or the first queued case that arrived). */
   to: z.string().nullable(),

@@ -3,9 +3,10 @@
  * left while it was away: the cases that waited in phones' waiting trays arrive after recovery, and
  * fold into **one outage** (and one outage issue) before any AI work.
  *
- * - The window starts at the earliest queued case's device time, corrected by the device's clock
- *   offset; it ends at the first control-plane start after that (the restart counter), or, without a
- *   restart, when the first queued case arrived (Halley was answering again).
+ * - The window starts at the phones' first failed request (on Halley's clock: the device's time
+ *   corrected by its clock offset); an office-log or email time is someone's estimate and only counts
+ *   when no phone saw a failure (fix round 4). It ends at the first control-plane start after that
+ *   (the restart counter), or, without a restart, when the first queued case arrived.
  * - Every case of an outage shares one fingerprint (`outage:<id>`), so the first opens the issue and
  *   the rest fold in as +1s: one brief per fold.
  * - The outage issue carries the server snapshot **taken after recovery** (labelled as such), the
@@ -63,6 +64,8 @@ interface Queued {
   happenedAt: string;
   arrivedAt: string;
   verdict: string | null;
+  /** The phone's first failed request, on Halley's clock (evidence); null for an estimate (fix round 4). */
+  failedAt?: string | null;
 }
 
 export class HelpOutages {
@@ -106,7 +109,7 @@ export class HelpOutages {
   noteQueued(row: HelpCaseRecord): HelpOutageRecord | null {
     if (!HelpOutages.isOutageCase(row) || row.outage_id) return null;
     const q = parseJson<Queued>(row.queued_json, { happenedAt: row.created_at, arrivedAt: row.created_at, verdict: null });
-    const happened = Date.parse(q.happenedAt);
+    const happened = Date.parse(q.failedAt ?? q.happenedAt);
     const arrived = Date.parse(q.arrivedAt);
     const open = (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).find(
       (o) => happened >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && happened <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
@@ -116,9 +119,13 @@ export class HelpOutages {
     // An email can join an outage people's devices reported, but never starts one by itself
     if (!open && row.source === 'email') return null;
     if (open) {
-      const from = Math.min(Date.parse(open.from_at), happened);
       const codes = [...parseJson<string[]>(open.case_codes_json, []), row.code];
-      outage = this.update(open.id, { from_at: this.iso(from), to_at: this.recoveredAt(from, Math.min(arrived, Date.parse(open.to_at ?? now))), case_codes_json: JSON.stringify(codes), last_case_at: now });
+      // The window from evidence: the phones' first failure; estimates only when no phone saw one
+      const members = [...this.help.store.listCasesByOutage(open.id), row].map((r) => parseJson<Queued | null>(r.queued_json, null)).filter((m): m is Queued => m !== null);
+      const seen = members.flatMap((m) => (m.failedAt ? [Date.parse(m.failedAt)] : []));
+      const from = seen.length > 0 ? Math.min(...seen) : Math.min(...members.map((m) => Date.parse(m.happenedAt)));
+      const firstArrival = Math.min(...members.map((m) => Date.parse(m.arrivedAt)));
+      outage = this.update(open.id, { from_at: this.iso(from), to_at: this.recoveredAt(from, firstArrival), case_codes_json: JSON.stringify(codes), last_case_at: now });
     } else {
       const id = crypto.randomUUID();
       this.ctx.db
