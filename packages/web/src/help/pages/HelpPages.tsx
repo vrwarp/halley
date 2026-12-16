@@ -156,7 +156,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
         <p className="mt-0.5 text-xs" style={{ color: C.soft }}>
           {HELP_MOMENT_LABELS[c.moment]} · {when(c.createdAt)}
           {showPerson ? ` · ${c.person?.name ?? c.onBehalfOf ?? 'Not signed in'}` : ''}
-          {c.brain === 'scripted' || c.brain === 'mixed' ? ' · write-up to finish after recovery' : ''}
+          {showPerson && (c.brain === 'scripted' || c.brain === 'mixed') ? ' · write-up to finish after recovery' : ''}
         </p>
         <div className="mt-3">
           <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} outcome={c.outcome} developer={developer} helper={showPerson} />
@@ -198,6 +198,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
   const staff = role === 'editor' || role === 'admin';
   const admin = role === 'admin';
   const [detail, setDetail] = useState<HelpCaseDetail | null>(null);
+  // The helpers see the counts and Help's own workings; the person sees their case in their words
+  const helperView = staff && !(detail?.ownProblem ?? true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -274,8 +276,9 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                   <li>What the evidence shows: {detail.clarify.evidenceShows}</li>
                 </>
               )}
-              {detail.afterRecovery && <li>Help ran without its AI for this case; the write-up is finished after recovery.</li>}
-              {detail.queued && (
+              {/* Counts and Help's own workings are for the helpers, not the person's page (fix round 4) */}
+              {helperView && detail.afterRecovery && <li>Help ran without its AI for this case; the write-up is finished after recovery.</li>}
+              {detail.queued && Date.parse(detail.queued.arrivedAt) - Date.parse(detail.queued.happenedAt) > 60_000 && (
                 <li data-testid="help-case-queued">
                   It waited on the device while Halley was away: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
                 </li>
@@ -287,10 +290,12 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               )}
               {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help itself stopped at step {detail.helpFailedAt} and fell back to its simplest layer.</li>}
               {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
-              <li>
-                What this device noticed: {detail.device.events} {detail.device.events === 1 ? 'note' : 'notes'}
-                {detail.server ? `; Halley's server added ${detail.server.lines} log ${detail.server.lines === 1 ? 'line' : 'lines'}` : ''}.
-              </li>
+              {helperView && (
+                <li>
+                  What this device noticed: {detail.device.events} {detail.device.events === 1 ? 'note' : 'notes'}
+                  {detail.server ? `; Halley's server added ${detail.server.lines} log ${detail.server.lines === 1 ? 'line' : 'lines'}` : ''}.
+                </li>
+              )}
             </ul>
             {detail.sessionId && (
               <button type="button" className="mt-3 underline underline-offset-4" onClick={() => onOpenSession(detail.sessionId!)}>

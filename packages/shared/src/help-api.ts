@@ -110,7 +110,8 @@ export const HELP_OUTCOME_LABELS: Record<HelpOutcome, string> = {
 
 export const HELP_MOMENT_LABELS: Record<HelpMoment, string> = {
   stuck: 'Stuck',
-  broken: 'Something broke',
+  // Fix round 4: "Something broke" read as if the person broke it
+  broken: 'Halley went wrong',
   most_broken: 'Most things down',
   idea: 'An idea',
 };
