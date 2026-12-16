@@ -399,15 +399,13 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
   return (
     <Shell title="Help board" onBack={onBack} wide>
       <JoyBoard onOpenCase={onOpenCase} />
-      {/* The developer's and admins' parts, folded so they don't sit between Joy and her cases (fix round 1) */}
-      {admin && (
-        <details className="mt-6 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }} data-testid="help-admin-fold">
-          <summary className="cursor-pointer text-sm font-semibold">For the developer and admins: GitHub, the outbox, disk and retention</summary>
-          <div className="mt-4">
-            <IssueHealthBoard />
-          </div>
-        </details>
-      )}
+      {/* Decision 33: everyone on the board sees the developer's and admins' sections, open; only admins change them */}
+      <section className="mt-6 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }} data-testid="help-dev-sections">
+        <h2 className="text-sm font-semibold">For the developer and admins: GitHub, the outbox, disk and retention</h2>
+        <div className="mt-4">
+          <IssueHealthBoard canChange={admin} />
+        </div>
+      </section>
       <div className="mt-6 grid gap-6 lg:grid-cols-[2fr_1fr]">
         <section>
           <h2 className="mb-3 text-sm font-semibold">Everyone's cases</h2>

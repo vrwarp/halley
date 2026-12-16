@@ -232,5 +232,24 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.getByTestId('help-issues-table').textContent).toContain('2 · 3×');
     expect(screen.getByTestId('help-outbox-item').textContent).toContain('GitHub said 401: token expired or not accepted');
     expect(screen.getByTestId('help-retention').textContent).toContain('Help uses 50 MB of 2048 MB');
+    expect(screen.getByTestId('help-sync-github')).toBeTruthy();
+    expect(screen.queryByTestId('help-dev-sections-readonly')).toBeNull();
+  });
+
+  it('decision 33: an editor sees the same sections, read only (only admins change them)', async () => {
+    routes['/api/help/health-board'] = {
+      issues: [],
+      outbox: [{ id: 'o1', kind: 'open_issue', caseCode: CODE, state: 'waiting', attempts: 3, reason: 'Waiting to reach the developer', nextAt: null, createdAt: '2026-12-15T10:00:00Z' }],
+      repo: 'vrwarp/halley',
+      usage: { bytes: 1024, capBytes: 2048 * 1024 * 1024, cases: 1, logsBytes: 1024, replaysBytes: 0 },
+      retention: { deviceMinutes: 10, deviceMb: 5, frozenCaseDays: 7, logDays: 14, logMb: 200, caseDays: 90, caseDaysAfterClose: 30, replayDays: 90, helpCapMb: 2048 },
+      briefExamples: { up: 0, down: 0 },
+    };
+    render(<IssueHealthBoard canChange={false} />);
+    expect((await screen.findByTestId('help-outbox-item')).textContent).toContain('Waiting to reach the developer');
+    expect(screen.queryByTestId('help-sync-github')).toBeNull();
+    expect(screen.queryByTestId('help-outbox-retry')).toBeNull();
+    expect(screen.getByTestId('help-dev-sections-readonly').textContent).toBe('Only admins can change these.');
+    expect((screen.getByTestId('help-retention').querySelector('input') as HTMLInputElement).readOnly).toBe(true);
   });
 });

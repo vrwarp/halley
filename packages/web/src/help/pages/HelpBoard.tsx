@@ -268,7 +268,8 @@ function NewCaseFor({ onOpenCase }: { onOpenCase: (id: string) => void }) {
   );
 }
 
-export function IssueHealthBoard() {
+/** `canChange`: admins check GitHub, clear the outbox and save retention; editors see the same, read only. */
+export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) {
   const [board, setBoard] = useState<HelpHealthBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -301,6 +302,7 @@ export function IssueHealthBoard() {
       <input
         type="number"
         value={ret?.[k] ?? ''}
+        readOnly={!canChange}
         onChange={(e) => setRet((r) => (r ? { ...r, [k]: Number(e.target.value) } : r))}
         className="mt-1 block min-h-9 w-full rounded-lg border px-2"
         style={{ borderColor: C.border }}
@@ -311,9 +313,11 @@ export function IssueHealthBoard() {
     <div className="flex flex-col gap-4" data-testid="help-health-board">
       <Box title="Help issues on GitHub">
         <div className="flex flex-wrap items-center gap-3">
-          <Btn testId="help-sync-github" onClick={() => void sync()} disabled={busy}>
-            {busy ? 'Checking…' : 'Check GitHub now'}
-          </Btn>
+          {canChange && (
+            <Btn testId="help-sync-github" onClick={() => void sync()} disabled={busy}>
+              {busy ? 'Checking…' : 'Check GitHub now'}
+            </Btn>
+          )}
           {board && <span style={{ color: C.soft }}>Issues go to {board.repo}. Briefs marked useful: {board.briefExamples.up} 👍, {board.briefExamples.down} 👎.</span>}
         </div>
         {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
@@ -362,7 +366,7 @@ export function IssueHealthBoard() {
             .map((o) => (
               <li key={o.id} data-testid="help-outbox-item">
                 {o.kind.replace('_', ' ')} {o.caseCode ?? ''} · {o.reason ?? o.state}
-                {(o.state === 'waiting' || o.state === 'held') && (
+                {canChange && (o.state === 'waiting' || o.state === 'held') && (
                   <button type="button" data-testid="help-outbox-retry" className="ml-2 underline" onClick={() => void helpApi.retryOutbox(o.id).then(setBoard).catch((err) => setError(plainHelpError(err)))}>
                     {o.state === 'waiting' ? 'Try now' : o.kind === 'open_issue' || o.kind === 'comment' ? 'Send without it' : 'Clear'}
                   </button>
@@ -396,7 +400,12 @@ export function IssueHealthBoard() {
             {field('helpCapMb', 'Help cap: MB (oldest replays go first)')}
           </div>
         )}
-        <div className="mt-2 flex items-center gap-2">
+        {!canChange && (
+          <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-dev-sections-readonly">
+            Only admins can change these.
+          </p>
+        )}
+        <div className={canChange ? 'mt-2 flex items-center gap-2' : 'hidden'}>
           <Btn
             quiet
             testId="help-retention-save"

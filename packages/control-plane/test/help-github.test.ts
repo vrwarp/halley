@@ -519,6 +519,29 @@ describe('stuck moments, ideas, email and retention', () => {
     const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
     expect(receipt.outward).toMatchObject({ state: 'not_sent', line: 'Nothing goes to GitHub: this stays in Halley.' });
     expect(receipt.completeness).toMatchObject({ kind: 'stuck' });
+    // Decision 32: an editor or admin may send it by hand (the person can't, and it never goes by itself)
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/send-to-developer`)).status).toBe(403);
+    await t.issues.tick({ force: true });
+    expect(t.gh.issues.size).toBe(0);
+    const sent = await t.call(t.admin, 'POST', `/cases/${code}/send-to-developer`);
+    expect(sent.status).toBe(200);
+    expect(((await sent.json()) as { result: string }).result).toBe('sent');
+    await t.issues.drainOutbox(true);
+    expect(t.gh.issues.size).toBe(1);
+    expect([...t.gh.issues.values()][0]!.labels).toContain('help');
+    expect(t.cp.help.store.getCaseByCode(code)!.issue_id).not.toBeNull();
+  });
+
+  it('decision 33: everyone on the Help board sees the developer and admin sections; only admins change them', async () => {
+    const t = await setup();
+    const login = async (email: string) => (await t.cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Joy' }) })).headers.get('set-cookie')!.split(';')[0]!;
+    await t.cp.app.request('/api/admin/allowlist', { method: 'POST', headers: { Cookie: t.admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'email', value: 'joy@example.org', role: 'editor' }) });
+    const joy = await login('joy@example.org');
+    expect((await t.call(joy, 'GET', '/health-board')).status).toBe(200);
+    expect((await t.call(joy, 'GET', '/retention')).status).toBe(200);
+    expect((await t.call(t.ruth, 'GET', '/health-board')).status).toBe(403);
+    expect((await t.call(joy, 'PUT', '/retention', { logDays: 3 })).status).toBe(403);
+    expect((await t.call(joy, 'POST', '/sync')).status).toBe(403);
   });
 
   it('completeness is checked by code per case type, and says why what is missing is missing', async () => {
@@ -787,7 +810,7 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect(issue.labels).not.toContain('help:server-down');
   });
 
-  it('matched only by time: labelled "not matched by request id"; other people\'s lines go as counts, without their ids', async () => {
+  it('changed by design (decision 31): matched only by time, every line goes in full, the ones from other sessions labelled "not matched by request id"', async () => {
     const t = await setup();
     const base = Date.now() - 5000;
     const lines = [
@@ -798,10 +821,17 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     await fileCase(t, { prefix: 'b-alone1', lines });
     const issue = [...t.gh.issues.values()][0]!;
     expect(issue.body).toContain('**not matched by request id**');
+    expect(issue.body).toContain('4 from other sessions, each marked `notMatchedById`');
     const bundle = bundleOf(issue.body);
-    expect(JSON.stringify(bundle.evidence.serverLines)).not.toContain('b-other9');
-    expect(bundle.evidence.serverLines.some((l) => l.code === 'PUBLISH_FAILED')).toBe(true);
-    expect(bundle.evidence.otherTraffic).toEqual([{ component: 'control-plane', status: 200, count: 3 }]);
+    const out = bundle.evidence.serverLines as Array<{ code?: string; requestId?: string; route?: string; status?: number; notMatchedById?: boolean }>;
+    // In full: the other session's lines with their ids, route and status, each labelled
+    for (const n of [1, 2, 3, 4]) expect(out.find((l) => l.requestId === `b-other9-${n}`)?.notMatchedById).toBe(true);
+    expect(out.find((l) => l.requestId === 'b-other9-1')).toMatchObject({ route: '/api/sessions', status: 200 });
+    expect(out.some((l) => l.code === 'PUBLISH_FAILED')).toBe(true);
+    expect((bundle.evidence as { otherTraffic?: unknown }).otherTraffic).toBeUndefined();
+    expect((bundle.evidence as { linesFromOtherSessions?: number }).linesFromOtherSessions).toBe(4);
+    // The stitched trace says so on each such line
+    expect(issue.body).toMatch(/_\(not matched by request id\)_ control-plane error `PUBLISH_FAILED`/);
   });
 });
 

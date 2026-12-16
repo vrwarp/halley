@@ -16,6 +16,7 @@
  */
 import crypto from 'node:crypto';
 import {
+  HELP_EVENT_SCHEMA_VERSION,
   HELP_FINGERPRINT_VERSION,
   HELP_GOALS,
   HELP_OUTCOME_LABELS,
@@ -508,8 +509,9 @@ export class HelpIssues {
     const row = this.help.store.getCaseByCode(code);
     if (!row) return { state: 'already', issueId: null };
     if (row.issue_id) return { state: 'already', issueId: row.issue_id };
-    if (row.outcome === 'stuck_note' || row.outcome === 'duplicate') return { state: 'already', issueId: null };
-    if (row.moment === 'stuck') {
+    if (row.outcome === 'duplicate' || (row.outcome === 'stuck_note' && by !== 'contact')) return { state: 'already', issueId: null };
+    // A stuck moment stays a quiet note, unless an editor or admin sends it by hand (decision 32)
+    if (row.moment === 'stuck' && by !== 'contact') {
       this.stuckNote(row);
       return { state: 'stuck_note', issueId: null };
     }
@@ -792,7 +794,7 @@ export class HelpIssues {
       'app build': dev?.appBuild ?? null,
       'service worker': dev?.swVersion ?? null,
       node: process.version,
-      'event schema': String(HELP_FINGERPRINT_VERSION),
+      'event schema': String(HELP_EVENT_SCHEMA_VERSION),
     };
   }
 

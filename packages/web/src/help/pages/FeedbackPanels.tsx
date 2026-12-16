@@ -271,7 +271,8 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
         )}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        {!card.issue && detail.moment !== 'stuck' && (
+        {/* Decision 32: a stuck case too, by hand (it never goes by itself) */}
+        {!card.issue && (
           <Button testId="help-joy-send" onClick={() => void act(() => helpApi.sendToDeveloper(card.caseId), 'Sent to the developer.')}>
             Send to the developer
           </Button>

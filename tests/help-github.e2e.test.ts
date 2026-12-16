@@ -114,8 +114,8 @@ describe('Halley Help and GitHub (E2E)', () => {
       // 4. The running build contains the fix: "Fixed, try again", and the "fixed" message is drafted
       gh.contains.add(FIX);
       await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
-      // The developer's parts are folded under one heading on the board (fix round 1)
-      await admin.getByTestId('help-admin-fold').locator('summary').click();
+      // Changed by design (decision 33): the developer's and admins' sections are open on the board, for everyone on it
+      await admin.getByTestId('help-dev-sections').waitFor();
       await admin.getByTestId('help-sync-github').click();
       await until(async () => (await tracker()).stage === 'fixed_live', 'the fix to reach Halley');
       await until(() => issue.comments.some((c) => c.body.includes('fixed-message ok')), 'the drafted message on the issue');
@@ -209,6 +209,78 @@ describe('Halley Help and GitHub (E2E)', () => {
     } finally {
       leakySummary = null;
       await ctx.close();
+    }
+  });
+  it('decisions 32 and 33: Joy (an editor) sees the developer and admin sections, read only, and sends a stuck case to the developer by hand', async ({ expect }) => {
+    const gh = stack.fakeGitHub.help;
+    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
+    const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+    const joyCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
+    try {
+      const admin = await adminCtx.newPage();
+      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
+      expect((await admin.request.post('/api/admin/allowlist', { data: { kind: 'email', value: 'joyeditor@thecrossing.website', role: 'editor' } })).status()).toBe(201);
+      // Ruth is only stuck: Help keeps it in Halley as a quiet note
+      const ruth = await ruthCtx.newPage();
+      await signIn(ruth, stack.baseUrl, 'ruthstuck@thecrossing.website');
+      await ruth.getByTestId('help-button').click();
+      const filed = ruth.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST' && r.status() === 201);
+      await ruth.getByTestId('help-answer-publish').click();
+      await filed;
+      const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
+      const c = ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case: { id: string; moment: string; issueId: string | null } }).case;
+      expect(c.moment).toBe('stuck');
+      const before = new Set(gh.issues.keys());
+
+      const joy = await joyCtx.newPage();
+      await signIn(joy, stack.baseUrl, 'joyeditor@thecrossing.website');
+      // 33: the board's developer and admin sections are there for her, open, and read only
+      await joy.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
+      await joy.getByTestId('help-dev-sections').waitFor();
+      await joy.getByTestId('help-issues-table').waitFor();
+      expect(await joy.getByTestId('help-dev-sections-readonly').textContent()).toBe('Only admins can change these.');
+      expect(await joy.getByTestId('help-sync-github').count()).toBe(0);
+      // 32: on Ruth's stuck case, Send to the developer
+      await joy.goto(`${stack.baseUrl}/?view=help&case=${c.id}`, { waitUntil: 'networkidle' });
+      await joy.getByTestId('help-joy-send').click();
+      await until(() => [...gh.issues.keys()].some((n) => !before.has(n)), 'the issue for the stuck case');
+      const issue = [...gh.issues.entries()].find(([n]) => !before.has(n))![1];
+      expect(issue.body).toContain(code);
+    } finally {
+      await adminCtx.close();
+      await ruthCtx.close();
+      await joyCtx.close();
+    }
+  });
+  it('decision 31: a report with no request ids of its own carries the time window in full, other sessions\' lines marked "not matched by request id"', async ({ expect }) => {
+    const gh = stack.fakeGitHub.help;
+    const ctx = await browser.newContext({ baseURL: stack.baseUrl });
+    const adminCtx = await browser.newContext({ baseURL: stack.baseUrl });
+    try {
+      // Someone else is using Halley meanwhile (their requests are in the server's notes)
+      const admin = await adminCtx.newPage();
+      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
+      // A borrowed phone: the standalone /help page, no app, nothing recorded
+      const phone = await ctx.newPage();
+      const res = await phone.request.post('/help', { form: { doing: 'publishing', happened: 'wont_open', words: 'It will not open' } });
+      expect(res.status()).toBe(201);
+      const code = /data-testid="help-page-code">(HLP-[A-Z0-9-]+)</.exec(await res.text())![1]!;
+      const before = new Set(gh.issues.keys());
+      expect((await admin.request.post(`/api/help/cases/${code}/send-to-developer`)).status()).toBe(200);
+      await until(() => [...gh.issues.keys()].some((n) => !before.has(n)), 'the issue for the /help report');
+      const issue = [...gh.issues.entries()].find(([n]) => !before.has(n))![1];
+      expect(issue.body).toContain('**not matched by request id**');
+      const bundle = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(issue.body)![1]!) as { evidence: { matchedBy: string; serverLines: Array<{ requestId?: string; route?: string; notMatchedById?: boolean }> } };
+      expect(bundle.evidence.matchedBy).toBe('time_window');
+      // In full: other sessions' lines with their request ids and routes, each labelled
+      const others = bundle.evidence.serverLines.filter((l) => l.notMatchedById);
+      expect(others.length).toBeGreaterThan(0);
+      expect(others.some((l) => Boolean(l.requestId) && Boolean(l.route))).toBe(true);
+      // Still nothing personal
+      expect(gh.outwardText().toLowerCase()).not.toContain('thecrossing');
+    } finally {
+      await ctx.close();
+      await adminCtx.close();
     }
   });
 });

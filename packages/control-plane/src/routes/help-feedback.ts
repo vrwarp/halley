@@ -248,7 +248,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     if (!user) return forbidden(c);
     const row = caseOf(c, user);
     if (!row) return notFound(c);
-    if (row.moment === 'stuck') return c.json({ error: 'Stuck moments stay in Halley as "hard to find" notes.' }, 400);
+    // Decision 32: editors and admins may send a stuck case by hand (it never goes by itself)
     help.store.updateCase(row.id, { outcome: null });
     const r = await issues.sendCase(row.code, 'contact');
     drainSoon();
@@ -346,8 +346,10 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     return c.json(await issues.developerCase(row));
   });
 
+  // Decision 33: everyone on the Help board (editors and admins) sees the developer's and admins'
+  // sections; changing them (sync, the outbox, retention) stays with admins
   app.get(`${base}/health-board`, async (c) => {
-    if (!admin(c)) return c.json({ error: 'Only admins can see this.' }, 403);
+    if (!staff(c)) return c.json({ error: 'Only editors and admins can see this.' }, 403);
     return c.json(await issues.healthBoard());
   });
 
@@ -380,7 +382,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
   });
 
   app.get(`${base}/retention`, (c) => {
-    if (!admin(c)) return c.json({ error: 'Only admins can see this.' }, 403);
+    if (!staff(c)) return c.json({ error: 'Only editors and admins can see this.' }, 403);
     return c.json(help.retentionSettings());
   });
 

@@ -212,7 +212,9 @@ but not taken), the steps in plain sentences,
 
 - **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who had the same
   problem.
-- **Send to the developer** for a case Help kept back, or **Sorted, no need to send**.
+- **Send to the developer** for a case Help kept back, or **Sorted, no need to send**. This works for
+  a moment where someone was only stuck too: Help never sends those by itself, but you can, when you
+  think it is really a problem in Halley.
 - **This is the same as… (a code)** with **Join**: attach a phone call to an open case.
 - Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
   **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
@@ -246,13 +248,14 @@ one tap; Halley keeps who chose it and why, and says so on the issue (*Sent with
 who emailed in). It can also be approved from GitHub, by the same rule: a reply of `/fixed-message ok`
 waits for the replay check, and `/fixed-message ok anyway` sends it without one.
 
-Below the board, folded under *For the developer and admins: GitHub, the outbox, disk and retention*,
-admins have **Help issues on GitHub** (every problem with its step, how many
+Below the board, under *For the developer and admins: GitHub, the outbox, disk and retention*,
+everyone who uses the Help board (editors and admins) sees **Help issues on GitHub** (every problem with its step, how many
 people, when it was last seen and whether it is still happening), **Check GitHub now**,
 **The outbox** (anything waiting to reach GitHub and why, with **Try now**; anything the export gate
 left out, by name and reason, with **Send without it** or **Clear**), and
 **Help's disk and retention**: how much space Help uses and how long it keeps things, saved with
-**Save retention**. Small amounts show in KB, so you can see the logs being written. By default the device keeps 10 minutes or 5 MB and problems frozen on the device
+**Save retention**. Only admins can check GitHub, use the outbox's buttons or change the numbers;
+editors see the same, with the line *Only admins can change these.* Small amounts show in KB, so you can see the logs being written. By default the device keeps 10 minutes or 5 MB and problems frozen on the device
 for 7 days; Halley keeps logs 14 days (about 200 MB), cases 90 days or 30 days after the problem is
 closed (always while it is open), replays 90 days with at most 4 MB for one replay
 (**One replay: MB at most**), and at most 2 GB for Help, removing the oldest replays first (the
@@ -305,6 +308,10 @@ can't be recorded, so it shows as a grey box.
 - Issues open in Halley's own code repository (by default `vrwarp/halley`), one per problem
   "fingerprint" (the error code, Halley's own code locations, the screen and the step), with
   later reports added as comments.
+- When none of Halley's notes carry the report's own request ids, the issue says *not matched by
+  request id* and carries all of Halley's notes from a few minutes around it, in full (codes, routes,
+  statuses, timings and request ids; never names or words), including other people's activity; each
+  of those lines is marked as not matched.
 - Halley's server keeps the web app's source maps for itself. They are made when Halley is built,
   kept beside the app, never sent to a browser (the app's files don't point at them, and asking for
   one gets "not found") and never sent to GitHub. Help uses them to turn the app's shortened code

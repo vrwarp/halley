@@ -727,12 +727,6 @@ function ownPrefixes(f: CaseFile): Set<string> {
   return out;
 }
 
-const RESTART_CODES = new Set(['CP_START', 'SUPERVISOR_START', 'RUNNER_START', 'LOG_GAP']);
-
-/** A server line worth listing beside a time-window match: trouble, a code, or a restart. */
-function notableLine(l: ExportableLogLine): boolean {
-  return l.level === 'warn' || l.level === 'error' || (l.status !== undefined && l.status >= 400) || (l.code !== undefined && l.code !== 'HTTP_REQUEST') || RESTART_CODES.has(l.code ?? '');
-}
 
 /** The case's own line, by its request id's session prefix (exact prefix, never a substring). */
 function ownLine(l: ExportableLogLine, prefixes: Set<string>): boolean {
@@ -741,18 +735,15 @@ function ownLine(l: ExportableLogLine, prefixes: Set<string>): boolean {
 }
 
 /**
- * The server lines that leave: matched by request id, the window around the failing request (so the
- * failure is never cut off); matched only by time, just the lines that show trouble, with other
- * people's request ids left out (fix round 1: their traffic goes as counts, not as this case's evidence).
+ * The server lines that leave: the window around the failing request (so the failure is never cut
+ * off). Matched only by time (decision 31), every line in the window goes in full (allowlisted fields
+ * only, like any line), and each line from another session is marked `notMatchedById`.
  */
-export function serverLinesOutward(f: CaseFile, max = 150): ExportableLogLine[] {
-  const all = (f.server?.lines ?? []).map((l) => toExportableLogLine(l));
+export function serverLinesOutward(f: CaseFile, max = 150): Array<ExportableLogLine & { notMatchedById?: true }> {
+  let all: Array<ExportableLogLine & { notMatchedById?: true }> = (f.server?.lines ?? []).map((l) => toExportableLogLine(l));
   if (f.server?.matchedBy === 'time_window') {
     const prefixes = ownPrefixes(f);
-    return all
-      .filter((l) => ownLine(l, prefixes) || notableLine(l))
-      .map((l) => (ownLine(l, prefixes) ? l : { ...l, requestId: undefined }))
-      .slice(-max);
+    all = all.map((l) => (ownLine(l, prefixes) ? l : { ...l, notMatchedById: true as const }));
   }
   if (all.length <= max) return all;
   const failed = failedRequest(f);
@@ -763,18 +754,11 @@ export function serverLinesOutward(f: CaseFile, max = 150): ExportableLogLine[] 
   return all.slice(from, from + max);
 }
 
-/** Other people's traffic in a time window, as counts: "23 requests, all 200". */
-export function otherTrafficCounts(f: CaseFile): Array<{ component: string; status: number | null; count: number }> {
+/** How many of the time window's lines came from other sessions (decision 31: they go in full, labelled). */
+export function otherSessionLines(f: CaseFile): number {
+  if (f.server?.matchedBy !== 'time_window') return 0;
   const prefixes = ownPrefixes(f);
-  const counts = new Map<string, { component: string; status: number | null; count: number }>();
-  for (const l of (f.server?.lines ?? []).map((x) => toExportableLogLine(x))) {
-    if (ownLine(l, prefixes) || notableLine(l)) continue;
-    const key = `${l.component}|${l.status ?? ''}`;
-    const c = counts.get(key) ?? { component: l.component, status: l.status ?? null, count: 0 };
-    c.count++;
-    counts.set(key, c);
-  }
-  return [...counts.values()];
+  return (f.server?.lines ?? []).map((x) => toExportableLogLine(x)).filter((l) => !ownLine(l, prefixes)).length;
 }
 
 /** The request ids in the bundle's `evidence.requests`, in order (the same selection as the bundle). */
@@ -819,7 +803,7 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     stepStrip: stepStrip(f, gate),
     evidence: {
       matchedBy: f.server?.matchedBy ?? 'none',
-      ...(f.server?.matchedBy === 'time_window' ? { notMatchedById: true, otherTraffic: otherTrafficCounts(f) } : {}),
+      ...(f.server?.matchedBy === 'time_window' ? { notMatchedById: true, linesFromOtherSessions: otherSessionLines(f) } : {}),
       partial: (f.server?.partial ?? []).map((p) => ({ component: p.component, reason: p.reason, dropped: p.dropped ?? null })),
       requests: reqs,
       events,
@@ -994,7 +978,7 @@ export function composeIssue(
   const brief = buildBrief(f, { summary: null, sameCauseTraces: ctx.sameCauseTraces });
   const h = hypothesis(f, { sameCauseTraces: ctx.sameCauseTraces });
   const bundle = composeBundle(f, gate, ctx);
-  const ev = bundle.evidence as { requests: Array<Record<string, unknown>>; serverLines: Array<Record<string, unknown>>; crashNotes: Array<Record<string, unknown>>; otherTraffic?: Array<{ component: string; status: number | null; count: number }> };
+  const ev = bundle.evidence as { requests: Array<Record<string, unknown>>; serverLines: Array<Record<string, unknown>>; crashNotes: Array<Record<string, unknown>>; linesFromOtherSessions?: number };
   const bundleIds = ev.requests.map((r) => String(r.requestId ?? ''));
   const code = f.row.code;
   const fp = ctx.fingerprint;
@@ -1097,7 +1081,7 @@ export function composeIssue(
         '### Evidence',
         `- Request ids: ${namedRequestIds(f, gate, bundleIds).join(', ') || '_none_'} → \`evidence.requests\``,
         sm === 'time_window'
-          ? `- Server lines (**not matched by request id**: a time window around the case; only lines showing trouble are listed, other people's request ids are left out): ${ev.serverLines.length} → \`evidence.serverLines\`${ev.otherTraffic?.length ? `; other traffic as counts: ${ev.otherTraffic.map((o) => `${o.count} × ${gate.v('label', o.component)}${o.status ? ` ${o.status}` : ''}`).join(', ')}` : ''}`
+          ? `- Server lines (**not matched by request id**: a time window around the case, every line in full; ${ev.linesFromOtherSessions ?? 0} from other sessions, each marked \`notMatchedById\`): ${ev.serverLines.length} → \`evidence.serverLines\``
           : `- Server lines (${sm ?? 'not collected'}${f.server?.partial.length ? ', partial' : ''}): ${ev.serverLines.length} → \`evidence.serverLines\``,
         '',
         ...evidenceTable(f, gate, ev.serverLines),
@@ -1230,7 +1214,7 @@ export function stitchedTrace(f: CaseFile, gate: ExportGate, max = 30): string[]
   }
   for (const l of serverLinesOutward(f)) {
     const routine = l.level === 'info' && (l.status ?? 200) < 400 && Boolean(l.route && isRoutineRequest({ method: l.method ?? 'GET', route: l.route, outcome: 'ok' }));
-    rows.push({ at: Date.parse(l.ts), routine, text: `${failed && l.requestId === failed.requestId ? '**→** ' : ''}${l.component} ${l.level}${l.code ? ` \`${gate.maybe('code', l.code) ?? 'held'}\`` : ''}${l.route ? ` ${l.method ?? ''} \`${gate.maybe('route', l.route) ?? '?'}\``.replace('  ', ' ') : ''}${l.status ? ` ${l.status}` : ''}${l.requestId ? ` [\`${gate.maybe('id', l.requestId) ?? '?'}\`]` : ''}${lineMs(l) !== undefined ? ` ${readableMs(lineMs(l))}` : ''}` });
+    rows.push({ at: Date.parse(l.ts), routine, text: `${failed && l.requestId === failed.requestId ? '**→** ' : ''}${l.notMatchedById ? '_(not matched by request id)_ ' : ''}${l.component} ${l.level}${l.code ? ` \`${gate.maybe('code', l.code) ?? 'held'}\`` : ''}${l.route ? ` ${l.method ?? ''} \`${gate.maybe('route', l.route) ?? '?'}\``.replace('  ', ' ') : ''}${l.status ? ` ${l.status}` : ''}${l.requestId ? ` [\`${gate.maybe('id', l.requestId) ?? '?'}\`]` : ''}${lineMs(l) !== undefined ? ` ${readableMs(lineMs(l))}` : ''}` });
   }
   rows.sort((a, b) => a.at - b.at);
   // Routine polling collapses to one count line between the lines that matter
