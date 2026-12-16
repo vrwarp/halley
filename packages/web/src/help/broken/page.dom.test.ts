@@ -76,7 +76,8 @@ describe('the broken-day page at /help', () => {
     await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering.", 'the verdict');
     expect([...document.querySelectorAll('[data-testid="help-lite-checks"] [data-link]')].map((e) => `${e.getAttribute('data-link')}:${e.getAttribute('data-state')}`)).toEqual(['phone:ok', 'address:ok', 'halley:down']);
     // Changed by design (fix round 5): it says it waits, as the line under the button does
-    expect(byId('help-lite-status')!.textContent).toBe("Simple mode: Halley's server is away. I can still help, and I'll send this when Halley is back.");
+    // Changed by design (fix round 6): when it goes is said once, under the button
+    expect(byId('help-lite-status')!.textContent).toBe("Simple mode: Halley's server is away. I can still help.");
     // The ways to tell someone, with the admin's contacts (names and emails; decision 51: no phone or hours)
     const code = byId('help-lite-code')!.textContent!;
     expect(decodeURIComponent(byId('help-lite-email')!.getAttribute('href')!)).toContain(code);

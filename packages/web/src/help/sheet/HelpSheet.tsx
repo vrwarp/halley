@@ -1331,7 +1331,7 @@ function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; de
           : delivery === 'sending'
             ? 'Sending…'
             : sent === 'stuck_note'
-              ? 'Kept in Halley. It helps us see what is hard to find.'
+              ? 'Kept in Halley.'
               : sent === 'sent' || sent === 'folded' || sent === 'already'
                 ? `Sent to ${developer}. You'll see it move in My help.`
                 : sent === 'held'

@@ -63,7 +63,7 @@ When Halley's server or the preview is the problem, a line says once: *You didn'
 Anything Halley had already saved is safe.*
 
 A line at the top says what Help can still do, for example
-*Simple mode: Halley's server is away. I can still help, and I'll send this when Halley is back.*
+*Simple mode: Halley's server is away. I can still help.* (once the checks have found it)
 
 Then, biggest first:
 

@@ -76,7 +76,8 @@ export function statusLine(phase: Phase, situation: string, goal: HelpGoalState 
   if (s.asking) return 'One question first';
   if (s.told) return s.kept ? (known ? `Kept in Halley: ${topic}` : 'Kept in Halley') : known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
   if (phase === 'helping') return s.ended ? '' : known ? `Trying: ${topic}` : 'Trying something';
-  if (s.asked) return s.asked;
+  // Under its ending card ("It's on Joy's Help board.") the line goes quiet: said once (fix round 6)
+  if (s.asked) return s.ended ? '' : s.asked;
   if (phase === 'sending') return 'Ready to send';
   return known ? `Looking at: ${topic}` : '';
 }

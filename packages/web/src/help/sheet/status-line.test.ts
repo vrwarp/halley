@@ -22,6 +22,8 @@ describe('the sheet\'s status line (decision 40)', () => {
     // Fix round 4: the countdown is said once, in the bar with Undo; the status line waits
     expect(statusLine('gathering', 'publish_failed', null, { told: true, sendingIn: 8, developer: 'Sam' })).toBe('');
     expect(statusLine('sending', 'general', null, { told: false, asked: "On Joy's Help board" })).toBe("On Joy's Help board");
+    // Fix round 6: under the ending card that says it, quiet
+    expect(statusLine('sending', 'general', null, { told: false, asked: "On Joy's Help board", ended: true })).toBe('');
     expect(statusLine('gathering', 'assistant_not_answering', null, { told: true, withdrawn: true, developer: 'Sam' })).toBe('Taken back: nothing was sent');
     expect(statusLine('gathering', 'assistant_not_answering', null, { told: false, withdrawn: true })).not.toMatch(/Sent|Told/);
     expect(statusLine('sending', 'cant_edit_text', null, { told: true, kept: true, developer: 'Sam' })).toBe('Kept in Halley: changing words');

@@ -251,13 +251,15 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
           : settled
             ? null
             : sentLine(cfg)
-        : state.verdict === 'halley_answering' || state.verdict === 'app_failed'
+        : // Nothing until the checks have said it (fix round 6: "server is away" over "checking…")
+          !state.verdict || state.verdict === 'halley_answering' || state.verdict === 'app_failed'
           ? null
           : state.verdict === 'preview_stopped'
             ? "Simple mode: your draft's preview is away. I can still help and send this."
             : state.verdict === 'phone_offline'
-              ? "Simple mode: this phone is offline. I can still help, and send this when it's back."
-              : "Simple mode: Halley's server is away. I can still help, and I'll send this when Halley is back.";
+              ? 'Simple mode: this phone is offline. I can still help.'
+              : // When it goes is said once, under the button (fix round 6)
+                "Simple mode: Halley's server is away. I can still help.";
       if (status) sheet.append(statusLine(status));
       if (outage && state.verdict) sheet.append(h('p', { style: S.reassure, 'data-testid': 'help-lite-reassure' }, "You didn't break anything. Anything Halley had already saved is safe."));
       if (!settled) {
@@ -314,7 +316,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         sheet.append(tellPanel(facts(), cfg));
       }
       // One Email … on the page: the tell panel's, when it shows (fix round 4)
-      const tray = await trayPanel(cfg, sent ? facts() : null, state.verdict, state.left ? state.code : null);
+      const tray = await trayPanel(cfg, sent ? facts() : null, state.verdict, state.left ? state.code : null, !state.left && !(answering || state.verdict === 'halley_answering' || state.verdict === 'app_failed'));
       if (tray) sheet.append(tray);
       if (!sent) sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
       if (!state.left) sheet.append(codeLine(state.code));

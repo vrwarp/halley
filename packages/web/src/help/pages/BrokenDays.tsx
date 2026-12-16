@@ -9,7 +9,7 @@
  * - **Joy's broken-day kit** (on her board): the office log (works with Halley away), what to do with
  *   a Copy report someone sends her, and the one outage message drafted for her.
  */
-import { HELP_PRACTICE_LABELS, HELP_PRACTICE_MINUTES, HELP_PRACTICE_DEFAULT_MINUTES, HELP_PRACTICE_SWITCH_STATES, HELP_REAL_STOP_DEFAULT_MINUTES, HELP_REAL_STOP_MINUTES, clockTime, type HelpRealStopStatus, outageSpan, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState } from '@halley/shared';
+import { HELP_PRACTICE_LABELS, HELP_PRACTICE_MINUTES, HELP_PRACTICE_DEFAULT_MINUTES, HELP_PRACTICE_SWITCH_STATES, HELP_REAL_STOP_DEFAULT_MINUTES, HELP_REAL_STOP_MINUTES, clockTime, practiceLine, type HelpRealStopStatus, outageSpan, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState } from '@halley/shared';
 import { useEffect, useState } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 import { refreshConfig } from '../broken/config.js';
@@ -97,8 +97,15 @@ export function RealStop() {
   const [status, setStatus] = useState<HelpRealStopStatus | null>(null);
   const [minutes, setMinutes] = useState<number>(HELP_REAL_STOP_DEFAULT_MINUTES);
   const [confirming, setConfirming] = useState(false);
-  const [stopping, setStopping] = useState<string | null>(null);
+  const [stopping, setStopping] = useState<{ since: string; until: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The phones' rule: once the announced moment has passed, it has stopped (fix round 6)
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!stopping) return;
+    const t = setInterval(() => tick((n) => n + 1), 2_000);
+    return () => clearInterval(t);
+  }, [stopping]);
   useEffect(() => {
     helpApi
       .realStop()
@@ -108,7 +115,7 @@ export function RealStop() {
   const stop = async () => {
     try {
       const r = await helpApi.realStopNow(minutes);
-      setStopping(r.until);
+      setStopping({ since: new Date().toISOString(), until: r.until });
       setConfirming(false);
     } catch (err) {
       setNotice(plainHelpError(err));
@@ -133,7 +140,7 @@ export function RealStop() {
         </p>
       ) : stopping ? (
         <p className="mt-2 text-sm font-semibold" style={{ color: '#6B4A10' }} data-testid="help-real-stop-stopping">
-          Halley is stopping now. It will be back by about {clockTime(stopping)}.
+          {practiceLine({ state: 'real_stop', since: stopping.since, until: stopping.until } as HelpPractice).replace(/^Practice: /, '')}
         </p>
       ) : confirming ? (
         <div className="mt-2 rounded-xl p-3" style={{ background: '#FDF6E3' }} data-testid="help-real-stop-confirm">
