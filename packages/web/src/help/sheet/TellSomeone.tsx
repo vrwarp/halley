@@ -1,14 +1,14 @@
 /**
  * In the full Help sheet, when something waits on this device (Halley's server didn't answer): what is
- * waiting and when it goes (honestly: "I'll send this next time you open Halley" where the phone has
- * no Background Sync), with **Text …** now, **Call …** and **Copy report**. The same pieces the help
+ * waiting and when it goes (honestly: the page sends it, decision 62), with **Email … now** and
+ * **Copy report**. The same pieces the help
  * bundle shows on the layer-2 page.
  */
 import type { HelpVerdict } from '@halley/shared';
 import { useEffect, useState } from 'react';
 import { cachedConfig, contactWord } from '../broken/config.js';
 import { deviceKind, mailtoHref, reportText, whenLine } from '../broken/report.js';
-import { expectedSendLine, hasBackgroundSync, onTrayChange, trayItems, waitingLine, type TrayItem } from '../tray.js';
+import { expectedSendLine, onTrayChange, trayItems, waitingLine, type TrayItem } from '../tray.js';
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A' };
 
@@ -38,7 +38,6 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
   const facts = { code, at, verdict, situation, doing, route: null, device: deviceKind() };
   // Decision 51: email only
   const mail = first ? mailtoHref(first, facts) : null;
-  const bg = hasBackgroundSync();
   const button = 'flex min-h-12 items-center justify-center rounded-2xl border bg-white px-3 text-base font-medium';
   return (
     <div data-testid="help-tell-someone" className="mt-4 rounded-2xl border bg-white/70 p-3 text-sm" style={{ borderColor: C.border, color: C.ink }}>
@@ -51,7 +50,7 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
             </p>
           ))}
           <p className="mt-1" data-testid="help-waiting-when">
-            {expectedSendLine({ background: bg, jitterMs: cfg.jitterMs })}
+            {expectedSendLine()}
           </p>
         </div>
       )}
@@ -59,7 +58,7 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
       <div className="mt-1 grid grid-cols-2 gap-2">
         {mail && (
           <a href={mail} data-testid="help-email-contact" className={button} style={{ borderColor: C.border }}>
-            {bg ? `Email ${contactWord(first)}` : `Email ${contactWord(first)} now`}
+            {`Email ${contactWord(first)} now`}
           </a>
         )}
         <button

@@ -1,14 +1,14 @@
 /**
  * The help bundle's settings, kept on this device for broken days: the admin-configured contacts
  * (decision 8: nothing built in; neutral wording when none are set), the developer's name, where
- * issues go, Halley's address and the waiting tray's jitter. Fetched from `/help-lite/config.json`
+ * issues go and Halley's address. Fetched from `/help-lite/config.json`
  * when Halley answers (the Service Worker keeps a copy too) and kept in local storage.
  */
-import { type HelpPractice, HELP_LITE_CONFIG, HELP_TRAY_JITTER_MS, HelpLiteConfigSchema, type HelpContact, type HelpLiteConfig } from '@halley/shared';
+import { type HelpPractice, HELP_LITE_CONFIG, HelpLiteConfigSchema, type HelpContact, type HelpLiteConfig } from '@halley/shared';
 
 const KEY = 'halley.help.config';
 
-export const EMPTY_CONFIG: HelpLiteConfig = { v: 1, at: '', contacts: [], developerName: 'the developer', repo: '', publicUrl: '', jitterMs: HELP_TRAY_JITTER_MS, practice: null };
+export const EMPTY_CONFIG: HelpLiteConfig = { v: 1, at: '', contacts: [], developerName: 'the developer', repo: '', publicUrl: '', practice: null };
 
 function ls(): Storage | null {
   try {

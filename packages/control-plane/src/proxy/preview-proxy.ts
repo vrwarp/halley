@@ -232,8 +232,8 @@ const ASTRO_TOOLBAR_STUB_JS = 'export default {};\nexport const loadDevToolbarAp
  *    (`/help-lite/help.js`) and its settings in a cache of their own, versioned by their content and
  *    refreshed after every update. A page load that fails, hangs, answers 5xx, or answers without
  *    Halley's mark (`X-Halley: 1`: a NAS's or router's error page) gets the help page instead, the
- *    preview tab included (Halley's own preview pages pass through). Background Sync sends the waiting
- *    tray (IndexedDB `halley-help-tray`) where the browser has it.
+ *    preview tab included (Halley's own preview pages pass through). The waiting tray is sent by the
+ *    page only (decision 62).
  */
 export const HALLEY_PREVIEW_SW_JS = `
 const SW_VERSION = '__HALLEY_SW_VERSION__';
@@ -257,7 +257,6 @@ const PRECACHE_URLS = [
 // A page that doesn't answer in this long counts as down (the preview gets longer: a cold draft)
 const NAV_TIMEOUT_MS = 8000;
 const PREVIEW_NAV_TIMEOUT_MS = 30000;
-const TRAY_SYNC_TAG = 'halley-help-tray';
 
 const clientSessions = new Map();
 
@@ -463,64 +462,6 @@ function navigate(event, where, sid) {
     })
     .finally(() => clearTimeout(timer));
 }
-
-// ---- the waiting tray: Background Sync sends what waited on this phone (where the browser can) ----
-
-function openTray() {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open('halley-help-tray', 1);
-    open.onupgradeneeded = () => {
-      if (!open.result.objectStoreNames.contains('items')) open.result.createObjectStore('items', { keyPath: 'id' });
-    };
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-  });
-}
-
-function trayRequest(db, mode, fn) {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('items', mode);
-    const r = fn(tx.objectStore('items'));
-    tx.oncomplete = () => resolve(r && r.result);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function sendTray() {
-  const db = await openTray();
-  try {
-    const items = ((await trayRequest(db, 'readonly', (s) => s.getAll())) || []).sort((a, b) => a.order - b.order);
-    let sent = 0;
-    for (const item of items) {
-      const body = Object.assign({}, item.body);
-      if (body.queued) body.queued = Object.assign({}, body.queued, { sentAt: Date.now() });
-      const url = item.kind === 'file' ? '/api/help/cases' : '/api/help/cases/' + encodeURIComponent(item.code) + '/enrich';
-      const res = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      // Halley still away (or busy): stop here, Background Sync tries again later
-      if (!isHalleyAnswer(res) || res.status >= 500 || res.status === 429 || res.status === 401) throw new Error('Halley is not taking the waiting tray yet (' + res.status + ')');
-      await trayRequest(db, 'readwrite', (s) => s.delete(item.id));
-      sent++;
-      // The replay's frames the phone kept with the case go too (best effort: the case already went)
-      if (item.kind === 'file' && res.ok && Array.isArray(item.replay) && item.replay.length > 0) {
-        try {
-          await fetch('/api/help/cases/' + encodeURIComponent(item.code) + '/replay', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: item.replay }) });
-        } catch (err) {
-          console.warn('[halley] help: the waiting case went; its replay could not', err);
-        }
-      }
-    }
-    if (sent > 0) {
-      const all = await self.clients.matchAll({ includeUncontrolled: true });
-      for (const c of all) c.postMessage({ type: 'HELP_TRAY_SENT', sent });
-    }
-  } finally {
-    db.close();
-  }
-}
-
-self.addEventListener('sync', (event) => {
-  if (event.tag === TRAY_SYNC_TAG) event.waitUntil(sendTray());
-});
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // Halley Help on broken days, in the Service Worker (HALLEY_PREVIEW_SW_JS): the help bundle and the
 // layer-2 help page are precached in Help's own versioned cache; "answered, but wrong" counts as down
 // (5xx, no answer in time, or HTML without Halley's mark); a dead preview tab gets the same help page;
-// and Background Sync sends the waiting tray.
+// and (decision 62) no Background Sync: the page sends the waiting tray.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const previewProxyPath = path.resolve(__dirname, '../../../control-plane/src/proxy/preview-proxy.ts');
@@ -242,69 +242,9 @@ describe('the Service Worker on broken days', () => {
     expect(await kept!.json()).toEqual({ v: 1, contacts: [{ name: 'Joy' }] });
   });
 
-  it('Background Sync sends the waiting tray in order and stops while Halley is still away', async () => {
-    const idb = new IDBFactory();
-    await new Promise<void>((resolve, reject) => {
-      const open = idb.open('halley-help-tray', 1);
-      open.onupgradeneeded = () => open.result.createObjectStore('items', { keyPath: 'id' });
-      open.onsuccess = () => {
-        const tx = open.result.transaction('items', 'readwrite');
-        tx.objectStore('items').put({ id: 'b', order: 2, kind: 'enrich', code: 'HLP-7K2Q-M4XA', at: 2, body: { words: 'more', trayId: 'bbbbbbbb' } });
-        tx.objectStore('items').put({ id: 'a', order: 1, kind: 'file', code: 'HLP-7K2Q-M4XA', at: 1, body: { code: 'HLP-7K2Q-M4XA', queued: { trayId: 'aaaaaaaa', at: 1, sentAt: 1 } } });
-        tx.oncomplete = () => {
-          open.result.close();
-          resolve();
-        };
-      };
-      open.onerror = () => reject(open.error);
-    });
-    let away = true;
-    const sent: Array<{ url: string; body: { queued?: { sentAt: number } } }> = [];
-    const sw = await installed({
-      idb,
-      fetch: helpFilesFetch((p, init) => {
-        if (!p.startsWith('/api/help/')) return null;
-        if (away) return Promise.resolve(new Response('<h1>502</h1>', { status: 502 }));
-        sent.push({ url: p, body: JSON.parse(String(init!.body)) });
-        return Promise.resolve(halley('{}', { status: 201 }, 'application/json'));
-      }),
-    });
-    await expect(sw.waitUntil('sync', { tag: 'halley-help-tray' })).rejects.toThrow(/not taking the waiting tray/);
-    expect(sent).toEqual([]);
-    away = false;
-    await sw.waitUntil('sync', { tag: 'halley-help-tray' });
-    expect(sent.map((s) => s.url)).toEqual(['/api/help/cases', '/api/help/cases/HLP-7K2Q-M4XA/enrich']);
-    expect(sent[0]!.body.queued!.sentAt).toBeGreaterThan(1);
-    expect(sw.posted).toEqual([{ type: 'HELP_TRAY_SENT', sent: 2 }]);
-  });
-
-  it('a waiting case sent by Background Sync carries the replay frames the phone kept with it (fix round 1 leftover)', async () => {
-    const idb = new IDBFactory();
-    const frames = [{ v: 1, t: 1, seq: 1, kind: 'dom', vw: 390, vh: 844, nodes: [] }];
-    await new Promise<void>((resolve, reject) => {
-      const open = idb.open('halley-help-tray', 1);
-      open.onupgradeneeded = () => open.result.createObjectStore('items', { keyPath: 'id' });
-      open.onsuccess = () => {
-        const tx = open.result.transaction('items', 'readwrite');
-        tx.objectStore('items').put({ id: 'a', order: 1, kind: 'file', code: 'HLP-7K2Q-M4XA', at: 1, body: { code: 'HLP-7K2Q-M4XA', queued: { trayId: 'aaaaaaaa', at: 1, sentAt: 1 } }, replay: frames });
-        tx.oncomplete = () => {
-          open.result.close();
-          resolve();
-        };
-      };
-      open.onerror = () => reject(open.error);
-    });
-    const sent: Array<{ url: string; body: unknown }> = [];
-    const sw = await installed({
-      idb,
-      fetch: helpFilesFetch((p, init) => {
-        if (!p.startsWith('/api/help/')) return null;
-        sent.push({ url: p, body: JSON.parse(String(init!.body)) });
-        return Promise.resolve(halley('{}', { status: 201 }, 'application/json'));
-      }),
-    });
-    await sw.waitUntil('sync', { tag: 'halley-help-tray' });
-    expect(sent.map((s) => s.url)).toEqual(['/api/help/cases', '/api/help/cases/HLP-7K2Q-M4XA/replay']);
-    expect(sent[1]!.body).toEqual({ events: frames });
+  // Changed by design (decision 62): the waiting tray is sent by the page only; the Service Worker
+  // has no Background Sync (its two tests, sending in order and sending the replay frames, went with it)
+  it('has no Background Sync: the Service Worker never sends the waiting tray', () => {
+    expect(swSource()).not.toMatch(/addEventListener\('sync'|halley-help-tray/);
   });
 });

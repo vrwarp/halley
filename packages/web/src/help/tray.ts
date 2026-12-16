@@ -1,26 +1,20 @@
 /**
  * Help's waiting tray on this device: what Halley couldn't take (its server was away) waits here and
  * is sent, in order, when Halley answers again. It lives in IndexedDB (`halley-help-tray`), so the
- * main app, the help bundle on the layer-2 help page and the Service Worker (Background Sync, where
- * the browser has it) all see the same tray. Without IndexedDB it falls back to local storage.
+ * main app and the help page see the same tray. Without IndexedDB it falls back to local storage.
  *
- * Honest about sending: where Background Sync exists the tray goes by itself as soon as Halley is
- * back; elsewhere (iPhone and iPad) "I'll send this next time you open Halley". After an outage
- * every phone waits a random moment (0 to 60 s) before sending, so they don't all arrive at once.
- * Each item carries an id that the server uses to take a step only once (the page and Background
- * Sync may both send it).
+ * Decision 62: the page sends it, and only the page: no Background Sync, no random wait after an
+ * outage, no server-side check for a step sent twice, no move from an older tray.
  */
-import { HALLEY_MARK_HEADER, HELP_TRAY_JITTER_MS, type CreateHelpCaseRequest, type EnrichHelpCaseRequest, type HelpEvent } from '@halley/shared';
+import { HALLEY_MARK_HEADER, type CreateHelpCaseRequest, type EnrichHelpCaseRequest, type HelpEvent } from '@halley/shared';
 import { mediumEvidence } from './case-payload.js';
 import { getRecorder } from './instance.js';
 
 const DB_NAME = 'halley-help-tray';
 const STORE = 'items';
-const LEGACY_KEY = 'halley.help.tray';
 const LS_KEY = 'halley.help.tray.items';
 /** At most this many steps wait (the oldest go first when it is full). */
 const MAX_ITEMS = 40;
-export const TRAY_SYNC_TAG = 'halley-help-tray';
 
 export interface TrayItemBase {
   kind: 'file' | 'enrich';
@@ -33,7 +27,7 @@ export interface TrayItemBase {
   officeLog?: { who: string; how: string; doing: string; what: string; notes: string; code: string };
   /**
    * The replay's frames this phone held when the case was left (fix round 1 leftover): they go with
-   * the case whoever sends it, the page or the Service Worker's Background Sync.
+   * the case.
    */
   replay?: HelpEvent[];
 }
@@ -129,19 +123,6 @@ export function trayStore(): TrayStore {
   if (typeof indexedDB !== 'undefined') defaultStore = idbStore(indexedDB);
   else if (ls) defaultStore = localStore(ls);
   else defaultStore = memoryTrayStore();
-  // Steps kept by the earlier tray (local storage) move over once
-  if (ls) {
-    try {
-      const legacy = ls.getItem(LEGACY_KEY);
-      if (legacy) {
-        ls.removeItem(LEGACY_KEY);
-        const items = JSON.parse(legacy) as TrayItemInput[];
-        if (Array.isArray(items)) for (const it of items) void addToTray(it, defaultStore);
-      }
-    } catch (err) {
-      console.warn('[halley] help: the earlier waiting tray could not be moved', err);
-    }
-  }
   return defaultStore;
 }
 
@@ -159,7 +140,7 @@ export function onTrayChange(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-/** Something else changed the tray (the Service Worker sent it): tell the screens. */
+/** Something else changed the tray (another tab sent it): tell the screens. */
 export function notifyTrayChanged(): void {
   changed();
 }
@@ -184,7 +165,7 @@ function newId(): string {
 export async function addToTray(item: TrayItemInput, store: TrayStore = trayStore()): Promise<TrayItem | null> {
   const id = newId();
   const full = { ...item, id, order: Date.now() * 1000 + counter } as TrayItem;
-  // A case that waited carries its tray id (taken once), when it happened and Halley's clock offset
+  // A case that waited carries when it happened and Halley's clock offset
   if (full.kind === 'file') {
     if (!full.replay) {
       try {
@@ -197,15 +178,12 @@ export async function addToTray(item: TrayItemInput, store: TrayStore = trayStor
     full.body = {
       ...full.body,
       queued: {
-        trayId: id,
         at: item.at,
         sentAt: item.at,
         clockOffsetMs: Math.round(clockOffsetMs()),
         ...(full.body.queued?.verdict ? { verdict: full.body.queued.verdict } : {}),
       },
     };
-  } else {
-    full.body = { ...full.body, trayId: id };
   }
   try {
     const all = await store.all();
@@ -217,7 +195,6 @@ export async function addToTray(item: TrayItemInput, store: TrayStore = trayStor
     return null;
   }
   changed();
-  void requestBackgroundSync();
   return full;
 }
 
@@ -366,49 +343,13 @@ export function flushTray(opts: { store?: TrayStore; send?: TraySender; replay?:
   return flushing;
 }
 
-/**
- * After an outage: waits a random moment (0 to `jitterMs`, default 60 s) and sends. Every phone
- * waits its own moment, so a reconnect storm arrives spread out. Returns a cancel function.
- */
-export function flushTrayAfterJitter(jitterMs = HELP_TRAY_JITTER_MS, opts: { store?: TrayStore; send?: TraySender; replay?: (code: string, kept?: HelpEvent[]) => Promise<void>; random?: () => number; onDone?: (sent: number) => void } = {}): () => void {
-  const wait = Math.floor((opts.random ?? Math.random)() * Math.max(0, jitterMs));
-  const timer = setTimeout(() => {
-    void flushTray(opts)
-      .then((n) => opts.onDone?.(n))
-      .catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
-  }, wait);
-  return () => clearTimeout(timer);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Honest about sending
 // ---------------------------------------------------------------------------------------------
 
-/** True when this browser can send the tray in the background (Background Sync). iPhone can't. */
-export function hasBackgroundSync(): boolean {
-  return typeof window !== 'undefined' && 'SyncManager' in window && typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
-}
-
-/** Asks the Service Worker to send the tray when the connection is back (where the browser can). */
-export async function requestBackgroundSync(): Promise<boolean> {
-  if (!hasBackgroundSync()) return false;
-  try {
-    const reg = (await navigator.serviceWorker.getRegistration()) as (ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }) | undefined;
-    if (!reg?.sync) return false;
-    await reg.sync.register(TRAY_SYNC_TAG);
-    return true;
-  } catch (err) {
-    console.warn('[halley] help: Background Sync is not available here', err);
-    return false;
-  }
-}
-
-/** What the tray says about when it goes: honest per device. */
-export function expectedSendLine(opts: { background?: boolean; jitterMs?: number } = {}): string {
-  const background = opts.background ?? hasBackgroundSync();
-  if (!background) return "I'll send this next time you open Halley.";
-  const jitter = Math.round((opts.jitterMs ?? HELP_TRAY_JITTER_MS) / 1000);
-  return jitter > 0 ? `I'll send this by myself within a minute of Halley being back, even if you close this page.` : "I'll send this by myself as soon as Halley is back, even if you close this page.";
+/** What the tray says about when it goes: the page sends it (decision 62), so the same on every device. */
+export function expectedSendLine(): string {
+  return "I'll send this as soon as Halley is back while this page is open, or next time you open Halley.";
 }
 
 /** "1 message waiting to send" / "2 messages waiting to send". */
@@ -420,7 +361,7 @@ const SEEN_KEY = 'halley.help.trayReports';
 
 /**
  * The reports (filed cases) that were waiting the last time this phone looked and aren't any more:
- * they went (by this page, another tab, or the Service Worker). Each is returned once.
+ * they went (by this page or another tab). Each is returned once.
  */
 export function sentSinceLastLook(items: readonly TrayItem[]): Array<{ code: string; at: number }> {
   const now = items.filter((i) => i.kind === 'file').map((i) => ({ code: i.code, at: i.at }));

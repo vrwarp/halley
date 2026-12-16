@@ -5,9 +5,9 @@
  * and **a saved case that comes out the other side** when the state is cleared (the waiting tray
  * empties, the case is filed, and an outage folds into one issue).
  *
- * One stack, one state at a time (the practice switch is global). The waiting tray's random wait
- * after an outage is shortened for the test (HALLEY_HELP_TRAY_JITTER_MS), so nothing here waits on
- * the clock longer than the Service Worker's own 8-second "no answer" limit.
+ * One stack, one state at a time (the practice switch is global). The waiting tray goes as soon as
+ * Halley answers (decision 62: no random wait), so nothing here waits on the clock longer than the
+ * Service Worker's own 8-second "no answer" limit.
  */
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
@@ -97,7 +97,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     await until(async () => (await page.getByTestId('help-lite-tray').getAttribute('data-waiting').catch(() => null)) === '1', 'the waiting tray to hold it');
   }
 
-  /** A case arrives at Halley from this device: from the page, or from the Service Worker's Background Sync. */
+  /** A case arrives at Halley from this device: from the page (decision 62: the page only). */
   const filedFrom = (ctx: BrowserContext, status = 201) =>
     ctx.waitForEvent('response', { predicate: (r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST' && r.status() === status, timeout: 20_000 });
 
@@ -114,7 +114,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
     // The real stop (decision 29) is on as in the Docker setup; the harness starts the control plane
     // again like Docker's restart policy, and the stop lasts seconds here, not minutes
-    stack = await startStack('help-broken', { env: { HALLEY_HELP_TRAY_JITTER_MS: '300', HALLEY_HELP_TICK_MS: '600000', HALLEY_HELP_REAL_STOP: 'on', HALLEY_HELP_PRACTICE_QUICK: '1' }, restartLikeDocker: true });
+    stack = await startStack('help-broken', { env: { HALLEY_HELP_TICK_MS: '600000', HALLEY_HELP_REAL_STOP: 'on', HALLEY_HELP_PRACTICE_QUICK: '1' }, restartLikeDocker: true });
     adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
     admin = await adminCtx.newPage();
     await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
@@ -250,8 +250,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       const code = await helpPageSays(ruth.page, "Your phone isn't connected to the internet. Halley is probably fine.");
       expect(await ruth.page.locator('[data-link="phone"]').getAttribute('data-state')).toBe('down');
       await leaveIt(ruth.page);
-      // No Background Sync in this browser test: honest about when it goes
-      expect(await ruth.page.getByTestId('help-lite-tray-when').textContent()).toMatch(/send this/);
+      // Changed by design (decision 62): the page sends it, and says so
+      expect(await ruth.page.getByTestId('help-lite-tray-when').textContent()).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
       const sent = filedFrom(ruth.ctx);
       await ruth.ctx.setOffline(false);
       await sent;
@@ -271,7 +271,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     try {
       const page = await ctx.newPage();
       await signIn(page, stack.baseUrl, 'ruthbundle@thecrossing.website');
-      await page.evaluate((joy) => localStorage.setItem('halley.help.config', JSON.stringify({ v: 1, at: '', contacts: [joy], developerName: 'the developer', repo: 'vrwarp/halley', publicUrl: '', jitterMs: 300, practice: null })), JOY);
+      await page.evaluate((joy) => localStorage.setItem('halley.help.config', JSON.stringify({ v: 1, at: '', contacts: [joy], developerName: 'the developer', repo: 'vrwarp/halley', publicUrl: '', practice: null })), JOY);
       await ctx.route(/\/assets\/index-[^/]+\.js$/, (r) => r.abort());
       await page.reload();
       const card = page.getByTestId('help-lite-error-card');

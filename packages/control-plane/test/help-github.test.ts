@@ -598,7 +598,7 @@ describe('stuck moments, ideas, email and retention', () => {
     const t = await setup();
     const code = newCode();
     const at = Date.now() - 60_000;
-    expect((await t.call(t.tom, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', evidence: {}, answers: [{ card: 'areas', answer: 'something_else', label: 'Something else', at }], sentByPerson: true, queued: { trayId: `t${code.replace(/-/g, '')}`, at, sentAt: Date.now(), clockOffsetMs: 0 } })).status).toBe(201);
+    expect((await t.call(t.tom, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', evidence: {}, answers: [{ card: 'areas', answer: 'something_else', label: 'Something else', at }], sentByPerson: true, queued: { at, sentAt: Date.now(), clockOffsetMs: 0 } })).status).toBe(201);
     const res = await t.call(t.tom, 'POST', `/cases/${code}/send`, { confirmed: true });
     expect(((await res.json()) as { result: string }).result).not.toBe('stuck_note');
     await t.issues.drainOutbox(true);
@@ -753,7 +753,7 @@ describe('the export gate on a broken day (fix round 1)', () => {
     await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam', contacts: [{ name: 'Joy', how: 'Church office', email: null }, { name: 'Sam', how: 'Looks after Halley', email: null }] });
     // An earlier outage, already told, then Joy's log of a call arrives
     const first = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code: first, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], sentByPerson: true, queued: { trayId: 'q1', at: Date.now() - 3 * 3600_000, sentAt: Date.now() - 3 * 3600_000 + 60_000, clockOffsetMs: 0, verdict: 'halley_not_answering' } });
+    await t.call(t.ruth, 'POST', '/cases', { code: first, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], sentByPerson: true, queued: { at: Date.now() - 3 * 3600_000, sentAt: Date.now() - 3 * 3600_000 + 60_000, clockOffsetMs: 0, verdict: 'halley_not_answering' } });
     t.cp.help.outages.settle(true);
     const code = newCode();
     const res = await t.call(t.admin, 'POST', '/cases', {
@@ -766,7 +766,7 @@ describe('the export gate on a broken day (fix round 1)', () => {
       onBehalfOf: 'Margaret Ellison',
       words: 'How they reached the office: Phone call\nHalley would not open on her laptop, just a grey page saying bad gateway',
       sentByPerson: true,
-      queued: { trayId: 'office1', at: Date.now() - 60_000, sentAt: Date.now(), clockOffsetMs: 0 },
+      queued: { at: Date.now() - 60_000, sentAt: Date.now(), clockOffsetMs: 0 },
     });
     expect(res.status).toBe(201);
     // Halley's own log line about the outage (its wording repeats in the outage issue's template)

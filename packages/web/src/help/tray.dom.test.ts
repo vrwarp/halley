@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addToTray, expectedSendLine, flushTray, flushTrayAfterJitter, memoryTrayStore, rememberClockOffset, rememberIdentity, trayItems, trayStore, setTrayStore, waitingLine, type TraySendResult } from './tray.js';
+import { addToTray, expectedSendLine, flushTray, memoryTrayStore, rememberClockOffset, rememberIdentity, trayItems, trayStore, setTrayStore, waitingLine, type TraySendResult } from './tray.js';
 
 const body = { code: 'HLP-7K2Q-M4XA', moment: 'stuck' as const, source: 'button' as const };
 
@@ -53,15 +53,15 @@ describe('the waiting tray', () => {
     expect(await trayItems(store)).toEqual([]);
   });
 
-  // Changed by design (decision 63): no identity goes with a step
-  it('marks each step so Halley takes it once, with when it happened and the clock offset, and never the last known identity', async () => {
+  // Changed by design (decisions 62 and 63): no tray id for the server to take a step once, and no identity
+  it('marks each step with when it happened and the clock offset, and nothing else', async () => {
     const store = memoryTrayStore();
     rememberClockOffset(1234);
     rememberIdentity({ email: 'ruth@example.org', name: 'Ruth', role: 'editor' });
-    const filed = await addToTray({ kind: 'file', code: body.code, at: 1000, body: { ...body, queued: { trayId: 'pending', at: 1000, sentAt: 1000, clockOffsetMs: 0, verdict: 'halley_not_answering' } } }, store);
+    const filed = await addToTray({ kind: 'file', code: body.code, at: 1000, body: { ...body, queued: { at: 1000, sentAt: 1000, clockOffsetMs: 0, verdict: 'halley_not_answering' } } }, store);
     const more = await addToTray({ kind: 'enrich', code: body.code, at: 2000, body: { words: 'x' } }, store);
-    expect(filed!.kind === 'file' && filed!.body.queued).toEqual({ trayId: filed!.id, at: 1000, sentAt: 1000, clockOffsetMs: 1234, verdict: 'halley_not_answering' });
-    expect(more!.kind === 'enrich' && more!.body.trayId).toBe(more!.id);
+    expect(filed!.kind === 'file' && filed!.body.queued).toEqual({ at: 1000, sentAt: 1000, clockOffsetMs: 1234, verdict: 'halley_not_answering' });
+    expect(more!.kind === 'enrich' && more!.body).toEqual({ words: 'x' });
   });
 
   it('an office-log step waiting for staff to sign in does not hold up the rest', async () => {
@@ -75,31 +75,28 @@ describe('the waiting tray', () => {
     expect(left[0]!.lastError).toBe('signin');
   });
 
-  it('lives in IndexedDB, shared with the help bundle and the Service Worker, and moves the old tray over', async () => {
+  // Changed by design (decision 62): no move from an older tray
+  it('lives in IndexedDB, shared with the help page, and leaves an older tray alone', async () => {
     localStorage.setItem('halley.help.tray', JSON.stringify([{ kind: 'file', code: body.code, at: 5, body }]));
     setTrayStore(null);
     const store = trayStore();
     expect(store.kind).toBe('indexeddb');
     await new Promise((r) => setTimeout(r, 20));
-    expect((await trayItems(store)).map((i) => i.code)).toEqual([body.code]);
-    expect(localStorage.getItem('halley.help.tray')).toBeNull();
+    expect(await trayItems(store)).toEqual([]);
   });
 
-  it('after an outage each phone waits its own random moment (0 to 60 s) before sending', async () => {
-    vi.useFakeTimers();
+  // Changed by design (decision 62): no random wait; the page sends as soon as Halley answers
+  it('sends at once when asked, with no random wait', async () => {
     const store = memoryTrayStore();
     await addToTray({ kind: 'file', code: body.code, at: 1, body }, store);
     const send = vi.fn(async (): Promise<TraySendResult> => 'sent');
-    flushTrayAfterJitter(60_000, { store, send, random: () => 0.5 });
-    await vi.advanceTimersByTimeAsync(29_000);
-    expect(send).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1_500);
+    expect(await flushTray({ store, send })).toBe(1);
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('is honest about when it sends: by itself where the browser can, next time Halley opens on iPhone', () => {
-    expect(expectedSendLine({ background: false })).toBe("I'll send this next time you open Halley.");
-    expect(expectedSendLine({ background: true })).toMatch(/by myself .* even if you close this page/);
+  // Changed by design (decision 62): the page sends it, so the line is the same on every device
+  it('is honest about when it sends: while this page is open, or next time Halley opens', () => {
+    expect(expectedSendLine()).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
     expect(waitingLine(1)).toBe('1 message waiting to send');
     expect(waitingLine(2)).toBe('2 messages waiting to send');
   });

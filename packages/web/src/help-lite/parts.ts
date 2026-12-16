@@ -6,7 +6,7 @@
 import { practiceLine, type HelpLiteConfig, type HelpPractice } from '@halley/shared';
 import { contactWord } from '../help/broken/config.js';
 import { githubIssueHref, mailtoHref, reportText, whenLine, type ReportFacts } from '../help/broken/report.js';
-import { expectedSendLine, hasBackgroundSync, lastIdentityInfo, trayItems, waitingLine } from '../help/tray.js';
+import { expectedSendLine, lastIdentityInfo, trayItems, waitingLine } from '../help/tray.js';
 import { C, S, copyText, h } from './dom.js';
 
 /** "Practice: … It turns itself off at 10:42. This is a rehearsal." (or plain words when only the Service Worker knew). */
@@ -82,21 +82,20 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
   return box;
 }
 
-/** The waiting tray: what is waiting, when it goes (honestly), and Text … now on phones without Background Sync. */
+/** The waiting tray: what is waiting, when it goes (honestly), and Email … now. */
 export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null): Promise<HTMLElement | null> {
   const all = await trayItems();
   // One line per report, not one per step that waits with it
   const items = all.filter((i, n) => all.findIndex((j) => j.code === i.code) === n);
   if (items.length === 0) return null;
-  const bg = hasBackgroundSync();
   const box = h('div', { style: S.box, 'data-testid': 'help-lite-tray', 'data-waiting': String(items.length) });
   box.append(h('p', { style: 'margin:0;font-weight:600;' }, waitingLine(items.length)));
   for (const it of items.slice(0, 5)) {
     box.append(h('p', { style: `margin:4px 0 0;color:${C.soft};` }, `${it.label ?? (it.kind === 'file' ? 'A report' : 'More for a report')} · ${it.code} · ${whenLine(it.at)}`));
   }
-  box.append(h('p', { style: 'margin:6px 0 0;', 'data-testid': 'help-lite-tray-when' }, expectedSendLine({ background: bg, jitterMs: cfg.jitterMs })));
+  box.append(h('p', { style: 'margin:6px 0 0;', 'data-testid': 'help-lite-tray-when' }, expectedSendLine()));
   const first = cfg.contacts[0];
-  if (!bg && first && facts) {
+  if (first && facts) {
     const mail = mailtoHref(first, facts);
     if (mail) box.append(h('a', { href: mail, style: S.button, 'data-testid': 'help-lite-email-now' }, `Email ${first.name} now`));
   }

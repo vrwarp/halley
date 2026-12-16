@@ -83,7 +83,8 @@ describe('the layer-2 help page', () => {
     // Changed by design (decision 63): the identity the phone knew never goes with the report
     expect((kept[0] as { body: { queued: Record<string, unknown> } }).body.queued).not.toHaveProperty('identity');
     await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
-    expect(byId('help-lite-tray-when')!.textContent).toBe("I'll send this next time you open Halley.");
+    // Changed by design (decision 62): the page sends the tray, so the line is the same everywhere
+    expect(byId('help-lite-tray-when')!.textContent).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
     expect(byId('help-lite-email-now')!.textContent).toBe('Email Joy now');
     // What they were doing (optional, one tap)
     [...byId('help-lite-doing')!.querySelectorAll('button')].find((b) => b.textContent === 'Publishing')!.click();

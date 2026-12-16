@@ -188,7 +188,7 @@ export const HELP_CASE_COLUMNS_V20: ReadonlyArray<[string, string]> = [
 /**
  * Migration 21 (broken days): outages (queued cases after an outage fold into one outage issue) and
  * the case columns for the waiting tray: what it carried when it waited on the device (`queued_json`),
- * the tray items already taken (a step sent twice is taken once), "help failed at step X", and its outage.
+ * "help failed at step X", and its outage.
  */
 export const HELP_SCHEMA_V21_SQL = `
   CREATE TABLE IF NOT EXISTS help_outages (
@@ -210,7 +210,6 @@ export const HELP_SCHEMA_V21_SQL = `
 
 export const HELP_CASE_COLUMNS_V21: ReadonlyArray<[string, string]> = [
   ['queued_json', 'TEXT'],
-  ['tray_ids_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['help_failed_at', 'TEXT'],
   ['outage_id', 'TEXT'],
 ];
@@ -255,6 +254,7 @@ export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [
   ['help_issues', 'duplicate_of'],
   ['help_cases', 'same_as'],
   ['help_cases', 'claimed_email'],
+  ['help_cases', 'tray_ids_json'],
 ];
 /** Settings of what was removed (in the `settings` table, under `help.`). */
 export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen', 'help.recorder_off'];

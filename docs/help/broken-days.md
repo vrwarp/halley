@@ -99,15 +99,10 @@ If Help itself stops on a screen, it shows **Help stopped on this screen.** with
 ## The waiting tray
 
 Reports Halley couldn't take wait on your phone. The help page and the Help sheet show how many
-(for example *1 message waiting to send*), what each is about, and when it goes:
-
-- On most Android phones and computers: *I'll send this by myself within a minute of Halley being
-  back, even if you close this page.*
-- On iPhone and iPad (they can't send in the background):
-  *I'll send this next time you open Halley.* with **Email … now**.
-
-After Halley has been down, every phone waits its own short random moment before sending, so they
-don't all arrive at once. If your sign-in ran out meanwhile, the report arrives without your name
+(for example *1 message waiting to send*), what each is about, and when it goes: *I'll send this as
+soon as Halley is back while this page is open, or next time you open Halley.*, with **Email … now**.
+The page sends it; nothing is sent once you close it until you open Halley again. If your sign-in ran
+out meanwhile, the report arrives without your name
 and doesn't show in your **My help**; give its code if you want to follow it up.
 
 Inside Halley, the Help sheet says the same when something waits: *Halley's server didn't answer.
@@ -217,7 +212,8 @@ GitHub when the practice ends* in the Halley Help settings (it is ticked to begi
 ## Common questions
 
 **Halley says "Your internet is fine. Halley's server isn't answering." What do I do?** Tap
-**Leave it with Halley**. Your report waits on your phone and goes by itself when Halley is back. If
+**Leave it with Halley**. Your report waits on your phone and goes when Halley is back, while the page is open or next time
+you open Halley. If
 it's urgent, use **Email …**.
 
 **Did I lose my work?** No. Everything Halley had already saved is safe on Halley's side.

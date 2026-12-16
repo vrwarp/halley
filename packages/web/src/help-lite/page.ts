@@ -15,7 +15,7 @@ import { deviceKind, type ReportFacts } from '../help/broken/report.js';
 import { getRecorder } from '../help/instance.js';
 import { tracedFetch } from '../help/traced-fetch.js';
 import { installHelpRecorder } from '../help/instrument.js';
-import { addToTray, flushTray, flushTrayAfterJitter, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../help/tray.js';
+import { addToTray, flushTray, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../help/tray.js';
 import { C, S, clear, h } from './dom.js';
 import { officeLog } from './office-log.js';
 import { codeLine, practiceLabel, sentLine, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
@@ -296,7 +296,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         evidence,
         answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict) : 'Not checked', at: Date.now() }],
         sentByPerson: true,
-        queued: { trayId: 'pending', at: state.at, sentAt: state.at, clockOffsetMs: 0, ...(state.verdict ? { verdict: state.verdict } : {}) },
+        queued: { at: state.at, sentAt: state.at, clockOffsetMs: 0, ...(state.verdict ? { verdict: state.verdict } : {}) },
         // A rehearsal (the banner showed it): marked as practice everywhere
         ...(cfg.practice
           ? { practice: { state: cfg.practice.state, since: cfg.practice.since, until: cfg.practice.until } }
@@ -319,7 +319,6 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     await render();
   };
 
-  let jitterCancel: (() => void) | null = null;
   const check = async () => {
     state.steps = [];
     state.verdict = null;
@@ -338,9 +337,10 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       cfg = { ...cfg, practice: await practiceNow() };
       rememberPractice(cfg.practice ?? null);
       heardBack = true;
-      // Halley is back: what waited goes (each phone after its own random moment)
-      jitterCancel?.();
-      jitterCancel = flushTrayAfterJitter(cfg.jitterMs, { onDone: () => void render() });
+      // Halley is back: what waited goes now (decision 62: the page sends it)
+      void flushTray()
+        .then(() => render())
+        .catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
     }
     await render();
   };
@@ -351,12 +351,6 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   setInterval(() => {
     if (state.verdict !== 'halley_answering') void check();
   }, 30_000);
-  window.addEventListener('message', (e) => {
-    if ((e.data as { type?: string } | null)?.type === 'HELP_TRAY_SENT') void render();
-  });
-  navigator.serviceWorker?.addEventListener?.('message', (e) => {
-    if ((e.data as { type?: string } | null)?.type === 'HELP_TRAY_SENT') void render();
-  });
   await render();
   await check();
   // The settings may be fresher in the Service Worker's copy

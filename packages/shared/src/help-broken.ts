@@ -6,8 +6,8 @@
  *   5xx, or HTML without the mark (a router's or a NAS's own error page), counts as down.
  * - **The help bundle** (`/help-lite/help.js`): Help's error card and device layer as a small bundle
  *   of its own, precached by the Service Worker next to the offline page. Its settings
- *   (`/help-lite/config.json`: the admin-configured contacts, the developer's name, the waiting
- *   tray's jitter) are cached with it.
+ *   (`/help-lite/config.json`: the admin-configured contacts, the developer's name) are cached
+ *   with it.
  * - **The digest**: a one-line, non-personal summary of a problem (`HLPD1 …`) that Copy report and
  *   the QR carry; email intake links it back to the full case later.
  * - **The practice switch** (decision 11): an admin breaks Halley on purpose, for a while.
@@ -30,9 +30,6 @@ export const HELP_LITE_CONFIG = '/help-lite/config.json';
 export const HELP_OFFLINE_PAGE = '/offline.html';
 /** The tiny standalone help page for a device that never opened Halley (decision 19: the control plane serves it). */
 export const HELP_PAGE_PATH = '/help';
-
-/** The waiting tray sends after an outage with a random wait up to this long (the reconnect storm). */
-export const HELP_TRAY_JITTER_MS = 60_000;
 
 // ---------------------------------------------------------------------------------------------
 // Contacts (the help bundle's settings, `HelpLiteConfigSchema`, are in help-api.ts)
@@ -156,14 +153,12 @@ export function digestTitle(d: HelpDigest): string {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A case that waited on the device (Halley was away): when it happened by the device's clock, the
- * clock's offset from Halley's (from the last answer Halley gave), the tray item's id (so a step sent
- * twice, by the page and by Background Sync, is taken once), and the identity last known on the
- * device when the sign-in had expired meanwhile (filed under it and confirmed later).
+ * A case that waited on the device (Halley was away): when it happened by the device's clock and the
+ * clock's offset from Halley's (from the last answer Halley gave). Decision 62: no tray id (the page
+ * alone sends it) and decision 63: no identity.
  */
 export const HelpQueuedSchema = z
   .object({
-    trayId: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/),
     /** Device time when it happened, epoch ms. */
     at: z.number().int().min(0),
     /** Device time when it was sent, epoch ms. */

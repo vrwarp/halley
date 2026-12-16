@@ -447,7 +447,8 @@ describe('Halley Help (DOM)', () => {
     // …and the sheet says what waits, when it goes, and how to tell someone now
     // One line per report (its later steps wait with it)
     expect((await screen.findByTestId('help-waiting-tray')).getAttribute('data-waiting')).toBe('1');
-    expect(screen.getByTestId('help-waiting-when').textContent).toBe("I'll send this next time you open Halley.");
+    // Changed by design (decision 62): the page sends the tray, so the line is the same everywhere
+    expect(screen.getByTestId('help-waiting-when').textContent).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
     expect(screen.getByTestId('help-copy-report')).toBeTruthy();
     setTrayStore(null);
   });

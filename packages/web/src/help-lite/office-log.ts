@@ -115,7 +115,7 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
           onBehalfOf: name,
           words: [`How they reached the office: ${how.value}`, doing.value.trim() ? `What they were trying to do: ${doing.value.trim()}` : '', notes.value.trim()].filter(Boolean).join('\n').slice(0, 5000),
           sentByPerson: true,
-          queued: { trayId: 'pending', at, sentAt: at, clockOffsetMs: 0 },
+          queued: { at, sentAt: at, clockOffsetMs: 0 },
         },
       });
       await render('Saved to the log.');

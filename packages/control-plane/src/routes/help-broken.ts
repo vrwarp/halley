@@ -10,7 +10,6 @@ import {
   HELP_LITE_CONFIG,
   HELP_PAGE_PATH,
   HELP_SITUATIONS,
-  HELP_TRAY_JITTER_MS,
   makeReferenceCode,
   normalizeReferenceCode,
   type HelpContact,
@@ -190,7 +189,6 @@ export function registerBrokenDays(app: App, ctx: ControlPlaneContext, help: Hel
 
   const config = (): HelpLiteConfig => {
     const s = help.settings();
-    const jitter = Number(process.env.HALLEY_HELP_TRAY_JITTER_MS);
     return {
       v: 1,
       at: new Date(ctx.clock.now()).toISOString(),
@@ -198,7 +196,6 @@ export function registerBrokenDays(app: App, ctx: ControlPlaneContext, help: Hel
       developerName: help.developerName(),
       repo: s.repoInUse,
       publicUrl: ctx.config.publicUrl,
-      jitterMs: Number.isFinite(jitter) && jitter >= 0 ? Math.min(jitter, 10 * 60_000) : HELP_TRAY_JITTER_MS,
       practice: practiceNow(),
     };
   };

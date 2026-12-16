@@ -94,7 +94,7 @@ async function setup() {
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   /** A case that waited on a phone while Halley was away (the waiting tray). */
-  const queued = (code: string, o: { at: number; trayId?: string; verdict?: string; offset?: number } ): CreateHelpCaseRequest => ({
+  const queued = (code: string, o: { at: number; verdict?: string; offset?: number } ): CreateHelpCaseRequest => ({
     code,
     moment: 'most_broken',
     source: 'help_page',
@@ -102,7 +102,7 @@ async function setup() {
     evidence: {},
     answers: [],
     sentByPerson: true,
-    queued: { trayId: o.trayId ?? `t${code.replace(/-/g, '')}`, at: o.at, sentAt: Date.now(), clockOffsetMs: o.offset ?? 0, verdict: (o.verdict ?? 'halley_not_answering') as 'halley_not_answering' },
+    queued: { at: o.at, sentAt: Date.now(), clockOffsetMs: o.offset ?? 0, verdict: (o.verdict ?? 'halley_not_answering') as 'halley_not_answering' },
   });
   return { cp, gh, admin, ruth, tom, call, queued, tmp };
 }
@@ -222,14 +222,15 @@ describe('the practice switch', () => {
 });
 
 describe('the waiting tray, on the server', () => {
-  it('takes a step once, even when the page and Background Sync both send it', async () => {
+  // Changed by design (decision 62): the page alone sends the tray, so there is no tray id to take a step once
+  it('takes a waiting case with when it happened; a tray id is refused', async () => {
     const t = await setup();
     const code = newCode();
-    const body = t.queued(code, { at: Date.now() - 60_000, trayId: 'tray-aaaa-1' });
+    const body = t.queued(code, { at: Date.now() - 60_000 });
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...body, queued: { ...body.queued!, trayId: 'tray-aaaa-1' } })).status).toBe(400);
     expect((await t.call(t.ruth, 'POST', '/cases', body)).status).toBe(201);
-    expect((await t.call(t.ruth, 'POST', '/cases', body)).status).toBe(201);
-    const enrich = { answers: [{ card: 'help_page.doing', answer: 'publishing', label: 'Publishing', at: 1 }], trayId: 'tray-bbbb-2' };
-    await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, enrich);
+    const enrich = { answers: [{ card: 'help_page.doing', answer: 'publishing', label: 'Publishing', at: 1 }] };
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { ...enrich, trayId: 'tray-bbbb-2' })).status).toBe(400);
     await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, enrich);
     expect((await t.cp.help.files.readIntake(code)).map((l) => l.op)).toEqual(['create', 'enrich']);
     const detail = (await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
@@ -240,7 +241,7 @@ describe('the waiting tray, on the server', () => {
   it('a case the phone sent while signed out stays signed out: no identity, no "Was this you?", no claim', async () => {
     const t = await setup();
     const code = newCode();
-    const withIdentity = { ...t.queued(code, { at: Date.now() - 1000 }), queued: { ...t.queued(code, { at: Date.now() - 1000 }).queued!, identity: 'ruth@church.org' } };
+    const withIdentity = { ...t.queued(code, { at: Date.now() - 1000 }), queued: { ...t.queued(code, { at: Date.now() - 1000 }).queued!, identity: 'ruth@church.org' } } as unknown as CreateHelpCaseRequest;
     expect((await t.call(null, 'POST', '/cases', withIdentity)).status).toBe(400);
     expect((await t.call(null, 'POST', '/cases', t.queued(code, { at: Date.now() - 1000 }))).status).toBe(201);
     expect('unconfirmed' in ((await (await t.call(t.ruth, 'GET', '/me')).json()) as Record<string, unknown>)).toBe(false);

@@ -546,8 +546,6 @@ export const EnrichHelpCaseRequestSchema = z
     brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
     /** What the person thinks happened, beside what the evidence shows (clarifying questions). */
     clarify: HelpClarifySchema.optional(),
-    /** The waiting tray item this step came from (a step sent twice is taken once). */
-    trayId: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/).optional(),
     /** "Help failed at step X": Help's own failure, logged into the case. */
     helpFailedAt: HelpCardIdSchema.optional(),
   })
@@ -729,7 +727,7 @@ export type HelpStatus = z.infer<typeof HelpStatusSchema>;
 /**
  * What the help bundle needs when Halley is away (`/help-lite/config.json`), cached on the device:
  * the admin-configured contacts (decision 8: none built in), the developer's name, where issues go,
- * Halley's address, the waiting tray's jitter, and a practice state that is on.
+ * Halley's address, and a practice state that is on.
  */
 export const HelpLiteConfigSchema = z.object({
   v: z.literal(1),
@@ -738,7 +736,6 @@ export const HelpLiteConfigSchema = z.object({
   developerName: z.string(),
   repo: z.string(),
   publicUrl: z.string(),
-  jitterMs: z.number().int().min(0).max(10 * 60_000),
   practice: HelpPracticeSchema.nullable(),
 });
 export type HelpLiteConfig = z.infer<typeof HelpLiteConfigSchema>;

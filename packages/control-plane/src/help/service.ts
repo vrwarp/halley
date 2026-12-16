@@ -107,10 +107,6 @@ function caseTitle(row: HelpCaseRecord): string {
   return helpSituationTitle(row.situation) ?? HELP_MOMENT_LABELS[row.moment];
 }
 
-function trayIdsOf(row: HelpCaseRecord): string[] {
-  return parseJson<string[]>(row.tray_ids_json ?? '[]', []);
-}
-
 /**
  * The waiting tray's columns: when it happened by Halley's clock (the device's time corrected by the
  * offset the device measured; else the device events' own offsets), when it arrived, the verdict, the
@@ -127,7 +123,6 @@ function queuedColumns(body: CreateBody, line: IntakeLine, events: HelpEvent[]):
   const happened = Math.min(Date.parse(line.at), q.at + offset);
   return {
     queued_json: JSON.stringify({ happenedAt: new Date(happened).toISOString(), arrivedAt: line.at, verdict: q.verdict ?? null, deviceAt: q.at, clockOffsetMs: offset }),
-    tray_ids_json: JSON.stringify([q.trayId]),
   };
 }
 
@@ -253,8 +248,6 @@ export class HelpService {
     const { body, medium } = takeMediumOut(input);
     const existing = this.store.getCaseByCode(body.code);
     if (existing) {
-      // The same waiting-tray step, sent twice (by the page and by Background Sync): taken once
-      if (body.queued && trayIdsOf(existing).includes(body.queued.trayId)) return existing;
       const email = user?.email.toLowerCase();
       if (existing.person_email && existing.person_email !== email && existing.filed_by_email !== email) {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
@@ -273,7 +266,7 @@ export class HelpService {
         this.store.addMessage(existing.id, 'system', 'Opened Help again in the same sitting.');
       }
       // (the card seen and the brain travel on as they are)
-      return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, ...(queued ? { trayId: queued.trayId } : {}), events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
+      return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
     }
     // Fix round 3 (theme E): "Halley unreachable" only on evidence that Halley didn't answer
     outageOnEvidence(body, this.outages.openAround(this.ctx.clock.now()));
@@ -329,7 +322,7 @@ export class HelpService {
         ...(email.user ? { forPerson: email.user.email } : { onBehalfOf: who.slice(0, 200) }),
         sentByPerson: true,
         // When it happened: the digest's time, or when the email came in (the snapshot is from then)
-        queued: { trayId: `email_${email.id}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), at: signal.digest?.at ?? received, sentAt: received, clockOffsetMs: 0, ...(signal.digest ? { verdict: signal.digest.verdict } : {}) },
+        queued: { at: signal.digest?.at ?? received, sentAt: received, clockOffsetMs: 0, ...(signal.digest ? { verdict: signal.digest.verdict } : {}) },
       },
       null,
     );
@@ -339,7 +332,6 @@ export class HelpService {
 
   /** Adds answers, events, the goal, words or the lights to a case. */
   async enrichCase(row: HelpCaseRecord, input: EnrichBody, user: UserDto | null): Promise<HelpCaseRecord> {
-    if (input.trayId && trayIdsOf(row).includes(input.trayId)) return row;
     const { body, medium } = takeMediumOut(input);
     const line = await this.appendIntake(row.code, { op: 'enrich', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const next = this.apply(row.code, line);
@@ -445,7 +437,6 @@ export class HelpService {
           }
         : {}),
       ...(body.clarify ? { clarify_json: JSON.stringify(body.clarify) } : {}),
-      ...(body.trayId ? { tray_ids_json: JSON.stringify([...trayIdsOf(existing), body.trayId].slice(-200)) } : {}),
       ...(body.helpFailedAt ? { help_failed_at: body.helpFailedAt } : {}),
     });
   }

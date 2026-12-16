@@ -28,7 +28,7 @@ import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
 import { deviceEvidence } from './case-payload.js';
 import { helpStep, openLiteHelp } from './lite-loader.js';
-import { flushTrayAfterJitter, notifyTrayChanged, onTrayChange, rememberClockOffset, rememberIdentity, sentSinceLastLook, trayItems } from './tray.js';
+import { flushTray, onTrayChange, rememberClockOffset, rememberIdentity, sentSinceLastLook, trayItems } from './tray.js';
 import { refreshConfig, rememberPractice } from './broken/config.js';
 import { practiceLine } from '@halley/shared';
 import { helpSafe, noteHelpFailed, placeKey, saneDrafts } from './safe.js';
@@ -282,7 +282,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   /** Cancels a waiting-tray send that is waiting for its random moment. */
-  const stopFlush = useRef<(() => void) | null>(null);
 
   const open = useCallback((req: HelpOpenRequest) => {
     setPulse(null);
@@ -318,11 +317,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         return refreshConfig();
       })
       .then(async (cfg) => {
-        // Halley answered: what waited on this device goes, after this phone's own random moment
-        if (!cancelled && cfg && (await trayItems()).length > 0) {
-          stopFlush.current?.();
-          stopFlush.current = flushTrayAfterJitter(cfg.jitterMs);
-        }
+        // Halley answered: what waited on this device goes now (decision 62: the page sends it)
+        if (!cancelled && cfg && (await trayItems()).length > 0) void flushTray().catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
       })
       .catch((err) => console.warn('[halley] help: status unavailable; Help works without it', err));
     return () => {
@@ -402,27 +398,18 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     installRescue();
   }, []);
 
-  // Back online: the waiting tray goes after this phone's own random moment (the reconnect storm)
+  // Back online: the waiting tray goes now
   useEffect(() => {
     const onOnline = () => {
-      void refreshConfig().then((cfg) => {
-        stopFlush.current?.();
-        stopFlush.current = flushTrayAfterJitter(cfg.jitterMs);
-      });
-    };
-    const onSw = (e: MessageEvent) => {
-      if ((e.data as { type?: string } | null)?.type === 'HELP_TRAY_SENT') notifyTrayChanged();
+      void refreshConfig()
+        .then(() => flushTray())
+        .catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
     };
     window.addEventListener('online', onOnline);
-    navigator.serviceWorker?.addEventListener?.('message', onSw);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      navigator.serviceWorker?.removeEventListener?.('message', onSw);
-      stopFlush.current?.();
-    };
+    return () => window.removeEventListener('online', onOnline);
   }, []);
 
-  // A report that waited on this phone went (by the page or the Service Worker): say so once (fix round 1)
+  // A report that waited on this phone went (by this page or another tab): say so once (fix round 1)
   const [traySent, setTraySent] = useState<{ code: string; at: number }[]>([]);
   /** Where the last report that waited ended up (fix round 3: a stuck note never "reached Sam"). */
   const [trayFate, setTrayFate] = useState<'kept' | 'sent' | 'with_help' | null>(null);

@@ -60,7 +60,6 @@ export interface HelpCaseRecord {
   seen_at: string | null;
   // migration 21
   queued_json: string | null;
-  tray_ids_json: string;
   help_failed_at: string | null;
   outage_id: string | null;
   /** What the case's replay keeps (migration 22): `ReplayKept`. */
@@ -126,7 +125,6 @@ type V19Columns =
   | 'news_at'
   | 'seen_at'
   | 'queued_json'
-  | 'tray_ids_json'
   | 'help_failed_at'
   | 'outage_id';
 
@@ -179,7 +177,6 @@ export class HelpStore {
       after_recovery: row.after_recovery ?? 0,
       last_card_json: row.last_card_json ?? null,
       queued_json: row.queued_json ?? null,
-      tray_ids_json: row.tray_ids_json ?? '[]',
       practice_json: row.practice_json ?? null,
     };
     const keys = Object.keys(cols);
