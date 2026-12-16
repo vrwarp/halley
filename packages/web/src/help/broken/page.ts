@@ -106,14 +106,9 @@ function codeForThisVisit(): string {
   }
 }
 
-/** "under 0.1 s", "0.4 s": a real check never reads "0.0 s". */
-export function seconds(ms: number): string {
-  return ms < 100 ? 'under 0.1 s' : `${(ms / 1000).toFixed(1)} s`;
-}
-
 function stepRow(s: CheckStep): HTMLElement {
   const mark = s.state === 'ok' ? '✓' : s.state === 'down' ? '✗' : s.state === 'slow' ? '…' : s.state === 'skipped' ? '–' : '·';
-  const words = s.state === 'checking' ? 'checking…' : s.state === 'ok' ? `fine${s.ms !== null ? ` (${seconds(s.ms)})` : ''}` : s.state === 'down' ? 'no' : s.state === 'slow' ? (s.ms !== null ? `no answer in ${Math.max(1, Math.round(s.ms / 1000))} s` : 'no answer in time') : 'not checked';
+  const words = s.state === 'checking' ? 'checking…' : s.state === 'ok' ? 'fine' : s.state === 'down' ? 'no' : s.state === 'slow' ? (s.ms !== null ? `no answer in ${Math.max(1, Math.round(s.ms / 1000))} s` : 'no answer in time') : 'not checked';
   return h('li', { 'data-link': s.link, 'data-state': s.state, style: 'display:flex;gap:8px;margin:2px 0;' }, h('span', { style: `width:1.2em;color:${s.state === 'ok' ? C.accent : C.ink};font-weight:700;` }, mark), `${CHECK_LINK_WORDS[s.link]}: ${words}`);
 }
 
@@ -143,8 +138,10 @@ async function practiceNow(): Promise<HelpPractice | null> {
  * Reload, and "Clear this phone's copy of Halley" (the existing repair: Help's own store and the
  * waiting tray are kept), for a phone where Halley's page didn't start.
  */
-function appFailedRepairs(): HTMLElement {
-  const said = h('p', { style: S.soft, 'data-testid': 'help-lite-cleared' });
+function appFailedRepairs(sent: boolean): HTMLElement {
+  const said = h('p', { style: S.soft, 'data-testid': 'help-lite-cleared' }, 'Your drafts are safe on Halley.');
+  // Once the report went, Reload is the one thing left to do (fix round 5)
+  if (sent) return h('div', { 'data-testid': 'help-lite-app-repairs' }, h('a', { href: '/', style: S.button, 'data-testid': 'help-lite-reload' }, 'Reload'));
   return h(
     'div',
     { style: S.grid2, 'data-testid': 'help-lite-app-repairs' },
@@ -265,7 +262,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       if (outage && state.verdict) sheet.append(h('p', { style: S.reassure, 'data-testid': 'help-lite-reassure' }, "You didn't break anything. Anything Halley had already saved is safe."));
       if (!settled) {
         sheet.append(
-          h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict, { again: sawDown }) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
+          h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict, { again: sawDown, reassured: outage }) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
         );
         sheet.append(h('ul', { style: `list-style:none;padding:0;margin:10px 0 0;font-size:15px;`, 'data-testid': 'help-lite-checks' }, ...state.steps.map(stepRow)));
       }
@@ -274,7 +271,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       const answering = state.verdict === 'preview_stopped';
       // Halley answers but its page didn't start on this phone: Reload, or clear this phone's copy of
       // Halley (one of Help's own repairs); never one big "Open Halley" back into the same failure (fix round 4)
-      if (state.verdict === 'app_failed') sheet.append(appFailedRepairs());
+      if (state.verdict === 'app_failed') sheet.append(appFailedRepairs(sent));
       // Only one big button on the page: the form's own (fix round 4); opening Halley again is a quiet link
       if (state.verdict === 'halley_answering' && !state.left) {
         sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/[?#].*$/, '') : '/', style: `${S.quiet};display:inline-block;margin-top:10px;`, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
@@ -317,7 +314,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         sheet.append(tellPanel(facts(), cfg));
       }
       // One Email … on the page: the tell panel's, when it shows (fix round 4)
-      const tray = await trayPanel(cfg, sent ? facts() : null, state.verdict);
+      const tray = await trayPanel(cfg, sent ? facts() : null, state.verdict, state.left ? state.code : null);
       if (tray) sheet.append(tray);
       if (!sent) sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
       if (!state.left) sheet.append(codeLine(state.code));

@@ -62,26 +62,28 @@ export type HelpVerdict = z.infer<typeof HelpVerdictSchema>;
  * The plain verdict, in Help's voice. `again`: this page itself saw Halley away first (fix round 5:
  * "again" only then, never on a phone that never saw it away).
  */
-export function verdictLine(v: HelpVerdict, opts: { again?: boolean } = {}): string {
+export function verdictLine(v: HelpVerdict, opts: { again?: boolean; reassured?: boolean } = {}): string {
+  // On the help page the reassurance has its own line: said once (fix round 5)
+  const fault = opts.reassured ? '' : " That isn't your fault.";
   switch (v) {
     case 'phone_offline':
       return "Your phone isn't connected to the internet. Halley is probably fine.";
     case 'halley_unreachable':
-      return "Your internet is fine. Halley's server can't be reached. That isn't your fault.";
+      return `Your internet is fine. Halley's server can't be reached.${fault}`;
     case 'halley_not_answering':
-      return "Your internet is fine. Halley's server isn't answering. That isn't your fault.";
+      return `Your internet is fine. Halley's server isn't answering.${fault}`;
     case 'halley_slow':
-      return "Your internet is fine. Halley's server is answering very slowly. That isn't your fault.";
+      return `Your internet is fine. Halley's server is answering very slowly.${fault}`;
     case 'halley_answering':
       return opts.again ? 'Halley is answering again.' : 'Halley is answering.';
     case 'preview_stopped':
-      return "Halley is fine. Your draft's preview stopped. That isn't your fault.";
+      return `Halley is fine. Your draft's preview stopped.${fault}`;
     case 'app_failed':
       return "Halley's server is answering, but Halley didn't open on this phone. You didn't break anything.";
     case 'help_failed':
       return "Help stopped on this screen. You didn't break anything.";
     case 'cant_tell':
-      return "I can't tell whether it's your internet or Halley's server. That isn't your fault.";
+      return `I can't tell whether it's your internet or Halley's server.${fault}`;
   }
 }
 

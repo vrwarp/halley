@@ -74,6 +74,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
   }
 
   /** The broken-day page: the verdict, then the ways to tell someone, all with the code. */
+  // Changed by design (fix round 5): the page's verdict no longer adds "That isn't your fault." under
+  // its own "You didn't break anything" line
   async function helpPageSays(page: Page, verdict: string | RegExp): Promise<string> {
     const v = page.getByTestId('help-lite-verdict');
     let last = '';
@@ -139,7 +141,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await practice('server_502');
       // Decision 77: Halley's own rehearsed 502 (with its mark): a 5xx counts as down
       await ruth.page.reload();
-      const ruthCode = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
+      const ruthCode = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering.");
       expect(await ruth.page.getByTestId('help-lite-practice').textContent()).toContain('This is a rehearsal.');
       // Changed by design (fix round 1): the reassurance also says what is safe
       expect(await ruth.page.getByTestId('help-lite-reassure').textContent()).toBe("You didn't break anything. Anything Halley had already saved is safe.");
@@ -150,11 +152,11 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // A dead preview tab: the same help page
       const tab = await tom.ctx.newPage();
       await tab.goto(`${stack.baseUrl}/p/sess-none/`);
-      await tab.getByText("Your internet is fine. Halley's server isn't answering. That isn't your fault.").waitFor({ timeout: 25_000 });
+      await tab.getByText("Your internet is fine. Halley's server isn't answering.").waitFor({ timeout: 25_000 });
       await tab.close();
 
       await tom.page.reload();
-      const tomCode = await helpPageSays(tom.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
+      const tomCode = await helpPageSays(tom.page, "Your internet is fine. Halley's server isn't answering.");
       await leaveIt(tom.page);
       expect(await helpCase(ruthCode)).toBeNull();
 
@@ -231,7 +233,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     try {
       await practice('server_hang');
       await ruth.page.reload({ waitUntil: 'commit' });
-      const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
+      const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering.");
       expect(await ruth.page.locator('[data-link="halley"]').getAttribute('data-state')).toBe('slow');
       // The hang rehearsal says it is practice too, from the one address the switch never breaks (fix round 1)
       await ruth.page.getByTestId('help-lite-practice').waitFor({ timeout: 10_000 });
@@ -468,7 +470,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await tab.getByTestId('preview-stopped').waitFor();
       expect(await tab.getByTestId('preview-stopped').textContent()).toContain("You didn't break anything.");
       await tab.getByTestId('preview-stopped-help').click();
-      const code = await helpPageSays(tab, "Halley is fine. Your draft's preview stopped. That isn't your fault.");
+      const code = await helpPageSays(tab, "Halley is fine. Your draft's preview stopped.");
       const filed = filedFrom(ruth.ctx);
       await tab.getByTestId('help-lite-leave').click();
       await filed;
@@ -523,7 +525,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // The phone: the help page's verdict, and the report left with Halley waits on the phone
       // (nothing answers at all here, so the page says the server can't be reached, not that it answered wrong)
       await ruth.page.reload();
-      const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server can't be reached. That isn't your fault.");
+      const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server can't be reached.");
       // ...and keeps it while Halley is away (it remembered the announcement)
       expect(await ruth.page.getByTestId('help-lite-practice').isVisible()).toBe(true);
       await leaveIt(ruth.page);

@@ -77,7 +77,7 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
 }
 
 /** The waiting tray: what is waiting, when it goes (honestly), and Email … now. */
-export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null, verdict: HelpVerdict | null = null): Promise<HTMLElement | null> {
+export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null, verdict: HelpVerdict | null = null, shownCode: string | null = null): Promise<HTMLElement | null> {
   const all = await trayItems();
   // One line per report, not one per step that waits with it
   const items = all.filter((i, n) => all.findIndex((j) => j.code === i.code) === n);
@@ -85,7 +85,8 @@ export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null, 
   const box = h('div', { style: S.box, 'data-testid': 'help-lite-tray', 'data-waiting': String(items.length) });
   box.append(h('p', { style: 'margin:0;font-weight:600;' }, waitingLine(items.length)));
   for (const it of items.slice(0, 5)) {
-    box.append(h('p', { style: `margin:4px 0 0;color:${C.soft};` }, `${it.label ?? (it.kind === 'file' ? 'A report' : 'More for a report')} · ${it.code} · ${whenLine(it.at)}`));
+    // The code the page already shows on its stub is not said again (fix round 5)
+    box.append(h('p', { style: `margin:4px 0 0;color:${C.soft};` }, [it.label ?? (it.kind === 'file' ? 'A report' : 'More for a report'), it.code === shownCode ? null : it.code, whenLine(it.at)].filter(Boolean).join(' · ')));
   }
   box.append(h('p', { style: 'margin:6px 0 0;', 'data-testid': 'help-lite-tray-when' }, expectedSendLine(verdict)));
   const first = cfg.contacts[0];

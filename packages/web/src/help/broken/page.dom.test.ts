@@ -73,7 +73,7 @@ describe('the broken-day page at /help', () => {
     const root = document.createElement('div');
     document.body.append(root);
     await startHelpPage(root);
-    await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering. That isn't your fault.", 'the verdict');
+    await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering.", 'the verdict');
     expect([...document.querySelectorAll('[data-testid="help-lite-checks"] [data-link]')].map((e) => `${e.getAttribute('data-link')}:${e.getAttribute('data-state')}`)).toEqual(['phone:ok', 'address:ok', 'halley:down']);
     // Changed by design (fix round 5): it says it waits, as the line under the button does
     expect(byId('help-lite-status')!.textContent).toBe("Simple mode: Halley's server is away. I can still help, and I'll send this when Halley is back.");
@@ -137,6 +137,8 @@ describe('the broken-day page at /help', () => {
       expect(byId('help-lite-open-halley')).toBeNull();
       expect(byId('help-lite-reload')!.getAttribute('href')).toBe('/');
       expect(byId('help-lite-clear-copy')!.textContent).toBe("Clear this phone's copy of Halley");
+      // Fix round 5: clearing never sounds like losing work
+      expect(byId('help-lite-cleared')!.textContent).toBe('Your drafts are safe on Halley.');
       expect(byId('help-lite-leave')!.textContent).toBe('Send it to Halley');
       byId('help-lite-leave')!.click();
       await until(async () => posts.length === 1, 'sent');
@@ -145,6 +147,9 @@ describe('the broken-day page at /help', () => {
       await until(() => byId('help-lite-status')?.textContent === 'Sent. Joy and the developer have it.', 'sent');
       expect(root.textContent).not.toContain('Halley is back');
       expect(byId('help-lite-ending')).toBeNull();
+      // Fix round 5: once it went, Reload is the one thing left
+      expect(byId('help-lite-clear-copy')).toBeNull();
+      expect(byId('help-lite-reload')).not.toBeNull();
     } finally {
       history.replaceState(null, '', before);
     }
@@ -165,7 +170,7 @@ describe('the broken-day page at /help', () => {
       const root = document.createElement('div');
       document.body.append(root);
       await startHelpPage(root);
-      await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering. That isn't your fault.", 'the verdict');
+      await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering.", 'the verdict');
       const ping = seen.find((s) => s.url.startsWith('/api/help/ping'))!;
       expect(ping.id).toMatch(/^b-[A-Za-z0-9]+-\d+$/);
       // Never on the probe outside Halley

@@ -33,7 +33,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
 }
 
 export const S = {
-  sheet: `background:${C.sheet};color:${C.ink};border:1px solid ${C.border};border-bottom:0;border-radius:24px 24px 0 0;box-shadow:0 -8px 40px rgba(31,58,46,.18);max-width:36rem;width:100%;margin:0 auto;max-height:92dvh;overflow:auto;padding:16px 20px calc(20px + env(safe-area-inset-bottom));font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45;`,
+  sheet: `background:${C.sheet};color:${C.ink};border:1px solid ${C.border};border-radius:24px;box-shadow:0 8px 40px rgba(31,58,46,.12);max-width:36rem;width:100%;margin:8px auto 0;max-height:92dvh;overflow:auto;padding:16px 20px calc(20px + env(safe-area-inset-bottom));font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45;`,
   brand: `color:${C.accent};font-weight:600;font-size:14px;letter-spacing:.02em;margin:0;`,
   status: `margin:8px 0 0;padding:8px 12px;border-radius:14px;background:${C.accentSoft};color:${C.ink};font-size:14px;`,
   practice: `margin:8px 0 0;padding:8px 12px;border-radius:14px;background:#FFF7E6;border:1px solid #F2D49B;color:#6B4A10;font-size:14px;font-weight:600;`,
