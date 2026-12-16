@@ -277,7 +277,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 </>
               )}
               {/* Counts and Help's own workings are for the helpers, not the person's page (fix round 4) */}
-              {helperView && detail.afterRecovery && <li>Help ran without its AI for this case.</li>}
+              {helperView && (detail.brain === 'scripted' || detail.brain === 'mixed') && <li>Help ran without its AI for this case.</li>}
               {/* The office log's time is the office's estimate: it never waited on the person's device (fix round 5) */}
               {detail.queued && detail.source !== 'office_log' && Date.parse(detail.queued.arrivedAt) - Date.parse(detail.queued.happenedAt) > 60_000 && (
                 <li data-testid="help-case-queued">

@@ -24,7 +24,7 @@ import { makeReferenceCode } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
-import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_CASE_COLUMNS_V22, HELP_CASE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V22, HELP_ISSUE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V24, HELP_CUT_COLUMNS_V25, HELP_CUT_SETTINGS_V25, HELP_CUT_SETTINGS_V26, HELP_CUT_COLUMNS_V27, HELP_CUT_TABLES_V25, HELP_OUTAGE_COLUMNS_V23, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
+import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_CASE_COLUMNS_V22, HELP_CASE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V22, HELP_ISSUE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V24, HELP_CUT_COLUMNS_V25, HELP_CUT_SETTINGS_V25, HELP_CUT_SETTINGS_V26, HELP_CUT_COLUMNS_V27, HELP_CUT_COLUMNS_V28, HELP_CUT_TABLES_V25, HELP_OUTAGE_COLUMNS_V23, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
 import { IMPROVEMENTS_SCHEMA_SQL } from './help/legacy-improvements-schema.js';
 import { ignore } from './log.js';
 import {
@@ -1048,6 +1048,14 @@ export const MIGRATIONS: Migration[] = [
     name: 'Halley Help: no technical summary',
     up: (d) => {
       for (const [table, column] of HELP_CUT_COLUMNS_V27) if (d.tableColumns(table).has(column)) d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    },
+  },
+  // ---- Halley Help, decision 83's leftover: `after_recovery` repeated `brain` ----
+  {
+    version: 28,
+    name: 'Halley Help: no after-recovery flag',
+    up: (d) => {
+      for (const [table, column] of HELP_CUT_COLUMNS_V28) if (d.tableColumns(table).has(column)) d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
     },
   },
 ];

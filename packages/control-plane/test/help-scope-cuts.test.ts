@@ -176,6 +176,8 @@ describe('decision 83: no automatically written technical summary', () => {
     expect(calls).toBe(0);
     expect('writeSummary' in t.cp.help.issues).toBe(false);
     expect(t.cp.db.tableColumns('help_issues').has('summary_written')).toBe(false);
+    // Decision 83's leftover (fix round 6, migration 28): the after-recovery flag only repeated `brain`
+    expect(t.cp.db.tableColumns('help_cases').has('after_recovery')).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@
  *
  * When the AI is away, out of Help's own allowance, or answers with anything that isn't a valid
  * card, the device carries on with the scripted brain: the guide gets less fluent, never
- * disappears, and the case is marked so the write-up is completed after recovery.
+ * disappears, and the case notes that Help ran without its AI (decision 83: nothing is written up afterwards).
  */
 import { z } from 'zod';
 import { HelpRepairIdSchema, HelpCardIdSchema, HelpLightsSchema, HelpAnswerSchema } from './help-api.js';

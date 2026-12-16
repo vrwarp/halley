@@ -417,7 +417,6 @@ export class HelpService {
         created_at: line.at,
         fingerprint: frozen && frozen.trigger.kind !== 'manual' ? fingerprintKey(frozen.trigger) : null,
         brain: body.brain ?? null,
-        after_recovery: body.brain && body.brain !== 'agent' ? 1 : 0,
         last_card_json: body.card ? JSON.stringify(body.card) : null,
         ...queuedColumns(body, line, newEvents),
         // A rehearsal: the device's mark, or the switch that was on when it happened (fix round 1)
@@ -440,13 +439,7 @@ export class HelpService {
       sent_by_person: body.sentByPerson ? 1 : existing.sent_by_person,
       intake_seq: line.seq,
       ...(body.card ? { last_card_json: JSON.stringify(body.card) } : {}),
-      ...(body.brain
-        ? {
-            brain: existing.brain && existing.brain !== body.brain ? 'mixed' : body.brain,
-            // Cards ran on the scripted brain (the AI away or the allowance used)
-            after_recovery: body.brain === 'agent' ? existing.after_recovery : 1,
-          }
-        : {}),
+      ...(body.brain ? { brain: existing.brain && existing.brain !== body.brain ? 'mixed' : body.brain } : {}),
       ...(body.clarify ? { clarify_json: JSON.stringify(body.clarify) } : {}),
       ...(body.helpFailedAt ? { help_failed_at: body.helpFailedAt } : {}),
     });
@@ -768,7 +761,6 @@ export class HelpService {
       lastCard: parseJson<HelpSeenCard | null>(row.last_card_json, null),
       clarify: parseJson<HelpClarify | null>(row.clarify_json, null),
       fingerprint: row.fingerprint,
-      afterRecovery: row.after_recovery === 1,
       watch: parseJson<HelpCaseDetail['watch']>(row.watch_json, null),
       queued: (() => {
         const q = parseJson<{ happenedAt?: string; arrivedAt?: string; verdict?: string | null } | null>(row.queued_json, null);

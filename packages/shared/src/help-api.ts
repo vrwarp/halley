@@ -589,7 +589,7 @@ export const HelpCaseSchema = z.object({
   practice: z.boolean().default(false),
   /** "Ask Joy now": who it was handed to, and when (shown first on the admin list). */
   askedPerson: z.object({ name: z.string(), at: z.string() }).nullable().default(null),
-  /** Which brain wrote the cards. `scripted` while the AI was away: the write-up is completed after recovery. */
+  /** Which brain wrote the cards: `scripted` (or `mixed`) when Help ran without its AI for some of them. */
   brain: z.enum(['agent', 'scripted', 'mixed']).nullable().default(null),
   /** How it ended besides the tracker (sorted, kept back, a stuck note, won't fix, answering again). */
   outcome: HelpOutcomeSchema.nullable().default(null),
@@ -648,8 +648,6 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
   clarify: HelpClarifySchema.nullable().default(null),
   /** The case's fingerprint-lite (`502|/api/sessions/:x/publish|publish.start`), when it has one. */
   fingerprint: z.string().nullable().default(null),
-  /** The write-up is to be completed after the AI is back. */
-  afterRecovery: z.boolean().default(false),
   /** "Try it while I watch": when it ran (or was saved for later). */
   watch: z
     .object({ state: z.enum(['later', 'running', 'done']), startedAt: z.string().nullable(), until: z.string().nullable(), prefix: z.string().nullable() })

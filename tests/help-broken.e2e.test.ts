@@ -339,7 +339,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await ruth.page.getByTestId('help-answer-stopped').click();
       const code = (await ruth.page.getByTestId('help-sheet-code').textContent())!;
       await until(async () => (await helpCase(code))?.brain === 'scripted', 'the case on the scripted brain');
-      expect((await helpCase(code))!.afterRecovery).toBe(true);
+      // (changed by design, fix round 6: `afterRecovery` only repeated `brain`, checked above)
       // Decision 30: Help's own agent call met the rehearsed 529 and logged it with its practice code;
       // the case's evidence found that line by the request's id (the phone recorded the request)
       await until(async () => {

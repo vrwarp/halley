@@ -42,7 +42,6 @@ export interface HelpCaseRecord {
   asked_person_name: string | null;
   last_card_json: string | null;
   brain: string | null;
-  after_recovery: number;
   clarify_json: string | null;
   workaround: string | null;
   watch_json: string | null;
@@ -106,7 +105,6 @@ type V19Columns =
   | 'asked_person_name'
   | 'last_card_json'
   | 'brain'
-  | 'after_recovery'
   | 'clarify_json'
   | 'workaround'
   | 'watch_json'
@@ -168,7 +166,6 @@ export class HelpStore {
       fingerprint: row.fingerprint ?? null,
       goal_state_json: row.goal_state_json ?? null,
       brain: row.brain ?? null,
-      after_recovery: row.after_recovery ?? 0,
       last_card_json: row.last_card_json ?? null,
       queued_json: row.queued_json ?? null,
       practice_json: row.practice_json ?? null,

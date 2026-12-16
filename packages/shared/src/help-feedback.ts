@@ -128,7 +128,7 @@ export const HELP_CONFIDENCE_WORDS: Record<HelpConfidence, string> = { near_cert
 
 export const HelpBriefFactSchema = z.object({
   text: z.string(),
-  /** `live`: seen as it happened; `afterwards`: filled in later (server logs, a write-up after recovery). */
+  /** `live`: seen as it happened; `afterwards`: filled in later (server logs collected after it). */
   seen: z.enum(['live', 'afterwards']),
   /** The field in the JSON bundle that backs it (`evidence.requests[2]`). */
   ref: z.string().nullable(),
