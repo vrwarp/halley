@@ -74,7 +74,7 @@ Answered on 2026-12-16. They override anything below, like round 1.
 | 32 | Joy (editors and admins) may **send a stuck case to the developer by hand**. |
 | 33 | **Everyone on the board** sees the developer and admin sections, as now. |
 | 34 | Volunteers get one sentence first; the lights chain is **behind Show me** for anyone. |
-| 35 | Outside office hours **"Ask Joy now" still goes to Joy**, and the person is told honestly when she'll see it. |
+| 35 | Outside office hours **"Ask Joy now" still goes to Joy**, ~~and the person is told honestly when she'll see it~~ (**hours part superseded by decision 51**: no hours are kept or shown). |
 | 36 | The person's own replay is the **storyboard with the "where Halley stopped" arrow**, the full replay one tap away. |
 | 37 | "Restart my draft" is offered **only after "Restart my draft's preview" was tried** and didn't help. |
 | 38 | On a phone the first card after an error is the **quick card** ("Sent" + "Here's what you can do now"), full walk on request. |
@@ -96,6 +96,18 @@ Answered on 2026-12-16. They override anything below, like rounds 1 and 2.
 | 47 | "Really stop Halley" **announces "practice stop in 10 s"** before it exits; phones that are open remember it and show the practice banner until Halley is back. |
 | 48 | A report filed **while Halley itself was failing always goes to the developer**, whatever chip the person picked. |
 | 49 | The **one extra question is asked before sending**, so the first report is complete; it is skipped when Help already knows the goal. The undo starts after the question is answered. |
+| 50 | When Halley comes back while someone is on the help page, an **ending card**: "Halley is back, your report went", with a **Back to Halley** button (never an automatic return). No doubled "Sent", no "Tell someone now" once sent, and the practice banner clears. |
+| 51 | **Descoped ("only have email, let's remove phone number and hours from the plan (fixed priority)"):** contacts are **email only**, shown in the **fixed order the admin lists them**, with no time-based switching. No phone numbers, Call/Text buttons, `tel:`/`sms:` links, office hours or out-of-hours wording anywhere (settings, help page, waiting screens, the night card, Ask Joy, the office card, the call sheet, the outage kit). "Ask Joy now" still goes to Joy, with no hours shown. The old settings fields may be dropped. **Supersedes the hours part of decision 35.** |
+| 51b | Joy's office/call sheet and the outage kit keep their purpose, with email addresses only. The "mark callers Joy must ring" idea is dropped. |
+| 52 | A `/help` report from a borrowed computer that says "Halley won't open" opens "[most-broken] Halley unreachable", as now. A single 502 with the other checks answering is never "most-broken". |
+| 53 | The issue's evidence table folds Help's own lines (`/api/help/*`, `HELP_*`) into one count ("+N Help lines"); every line stays in `evidence.serverLines`. |
+| 54 | The proxy's log is **not** collected for now; briefs keep saying "in front of Halley" and what would prove it. |
+| 55 | **No** real disk-full rehearsal; disk-full stays simulated. |
+| 56 | The rebuilt replay (layer B) and the person's storyboard show **Halley as it was underneath**, with Help folded into one small chip, not Help's own sheet and buttons. |
+| 57 | **Descoped ("descope workarounds and ki's in favor of simplicity and lack of scope creep"):** the known-problem feature and workarounds are removed entirely (the "This is a known problem" cards and messages, workaround fields and text on issues, cases and the board, any developer-entered workaround). Fingerprint de-duplication stays (a new case joins an open issue as +1 and updates "Seen"), and so do Help's own repairs and "try" options; "Already tried" stays truthful. |
+
+Decided by the coordinator with the owner's knowledge (fix round 3): the ~10 s **undo applies only to the "That didn't work" pill**, not to Get help (decision 28); a person's **"See the full replay" is a person's version** (the same scrubber and rebuilt screen, with no milliseconds, status codes or internal names; decision 36).
+
 
 ## The idea in one paragraph
 
