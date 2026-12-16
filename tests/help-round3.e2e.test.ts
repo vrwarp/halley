@@ -93,4 +93,19 @@ describe.concurrent('Halley Help, fix round 3 (E2E)', () => {
       await ctx.close();
     }
   });
+
+  it('M: what she typed comes back in her own words', async ({ expect }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: stack.baseUrl, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'typed3@thecrossing.website');
+      await page.getByTestId('help-button').click();
+      await page.getByTestId('help-type-instead').click();
+      await page.getByTestId('help-typed').fill('The Harvest Supper notice for Saturday will not go on the front page');
+      await page.getByText('Use these words').click();
+      expect(await page.getByTestId('help-reflect-line').textContent()).toBe('So: “The Harvest Supper notice for Saturday will not go on the front page”. Right?');
+    } finally {
+      await ctx.close();
+    }
+  });
 });

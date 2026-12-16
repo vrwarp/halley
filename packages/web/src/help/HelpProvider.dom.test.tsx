@@ -359,10 +359,25 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(await screen.findByTestId('help-type-instead'));
     fireEvent.change(screen.getByTestId('help-typed'), { target: { value: 'I want to publish the website' } });
     fireEvent.click(screen.getByText('Use these words'));
-    expect(screen.getByTestId('help-reflect').textContent).toContain('So: Publish my changes. Right?');
+    // Changed by design (fix round 3): her own words come back; the category is said quietly under them
+    expect(screen.getByTestId('help-reflect-line').textContent).toBe('So: “I want to publish the website”. Right?');
+    expect(screen.getByTestId('help-reflect-means').textContent).toBe("I'll look at it as: publish my changes.");
     fireEvent.click(screen.getByText('Yes'));
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect(filed()[0]!.body).toMatchObject({ answers: [{ answer: 'publish', typed: 'I want to publish the website' }] });
+  });
+
+  it('fix round 3 (theme M): words that fit no answer come back as they were typed, never as an unrelated guess', async () => {
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-type-instead'));
+    fireEvent.change(screen.getByTestId('help-typed'), { target: { value: '  The Harvest Supper notice for Saturday will not go on the front page.  ' } });
+    fireEvent.click(screen.getByText('Use these words'));
+    expect(screen.getByTestId('help-reflect-line').textContent).toBe('So: “The Harvest Supper notice for Saturday will not go on the front page”. Right?');
   });
 
   it('struggle: the button pulses gently and a quiet note is filed, never a pop-up', async () => {

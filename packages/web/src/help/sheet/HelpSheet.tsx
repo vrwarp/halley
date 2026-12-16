@@ -221,6 +221,11 @@ export function simpleModeLine(o: { aiAway: boolean; assistantDown: boolean; hel
   return `Simple mode: the assistant is resting. I can still help and send this.${o.sent ? ` ${who} Try again after a while.` : ''}`;
 }
 
+/** The person's words read back, lightly tidied (spaces, a closing full stop), never replaced. */
+export function tidyTyped(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+}
+
 export function HelpSheet({ request, place, status, onClose, navigator, brain: givenBrain, alongside = noAlongside }: Props) {
   const openedAt = useRef(Date.now());
   // The help agent writes cards in front of the scripted brain (signed in only; it falls back by itself)
@@ -995,15 +1000,21 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
 
               {engine.reflect ? (
                 <div data-testid="help-reflect" className="mt-5 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
-                  <p className="text-lg font-semibold">
-                    So: {engine.reflect.answer ? engine.reflect.answer.label.replace(/\.$/, '') : `“${engine.reflect.text}”`}. Right?
+                  {/* Her own words come back, never a category in their place (fix round 3); the category is said quietly under them */}
+                  <p className="text-lg font-semibold" data-testid="help-reflect-line">
+                    So: “{tidyTyped(engine.reflect.text)}”. Right?
                   </p>
+                  {engine.reflect.answer && (
+                    <p className="mt-1 text-sm" style={{ color: C.soft }} data-testid="help-reflect-means">
+                      I'll look at it as: {engine.reflect.answer.label.replace(/\.$/, '').toLowerCase()}.
+                    </p>
+                  )}
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <BigButton onClick={() => dispatch({ type: 'reflect_yes', at: now() })} icon="check">
                       Yes
                     </BigButton>
                     <BigButton onClick={() => dispatch({ type: 'reflect_no' })} icon="pencil" quiet>
-                      No, let me change it
+                      No, change it
                     </BigButton>
                   </div>
                 </div>
