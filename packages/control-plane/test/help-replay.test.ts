@@ -283,9 +283,12 @@ describe('replay on GitHub', () => {
     expect(issue.body).toContain(`pnpm repro --case ${code} --report`);
     expect(seedsIn(t.gh.outwardText())).toEqual([]);
     const json = /```json\n([\s\S]+?)\n```/.exec(issue.body)![1]!;
-    const bundle = JSON.parse(json) as { evidence: { events: Array<{ kind: string }> }; reproduction: { steps: Array<Record<string, string>>; failing: Record<string, unknown> }; replay: { rebuilt: number; masked: number } };
+    const bundle = JSON.parse(json) as { evidence: { events: Array<{ kind: string }> }; reproduction: { steps: Array<Record<string, string>>; failing: Record<string, unknown> }; replay: Record<string, unknown> };
     expect(bundle.evidence.events.some((e) => e.kind === 'state' || e.kind === 'dom')).toBe(false);
-    expect(bundle.replay).toMatchObject({ rebuilt: 1, masked: 1 });
+    // Fix round 8: no counts written at open (the screens often arrive later and nothing rewrote them)
+    expect(Object.keys(bundle.replay).sort()).toEqual(['inHalley', 'strip']);
+    expect(issue.body).toContain("The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.");
+    expect(issue.body).not.toMatch(/no rebuilt screens|no masked recording|\d+ rebuilt screens?|\d+ masked frames?/);
     expect(bundle.reproduction.steps).toContainEqual({ do: 'type', text: '<typed text 1>' });
     expect(bundle.reproduction.steps).toContainEqual({ do: 'tap', label: 'editor.publish' });
     expect(bundle.reproduction.failing).toEqual({ method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502 });

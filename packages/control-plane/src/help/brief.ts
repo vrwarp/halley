@@ -1050,7 +1050,7 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     hypothesis: { component: h.component, confidence: h.confidence, codeArea: h.codeArea, refs: h.refs },
     completeness: completeness(f).items.map((i) => ({ id: i.id, ok: i.ok, required: i.required })),
     versions: ctx.versions,
-    replay: { strip: true, rebuilt: f.replay?.b ?? 0, masked: f.replay?.a ?? 0, inHalley: replayLink(f.row.code) },
+    replay: { strip: true, inHalley: replayLink(f.row.code) },
     reproduction,
   };
 }
@@ -1354,7 +1354,8 @@ export function composeIssue(
       field: 'replay',
       lines: () => [
         '### Replay',
-        `The full replay stays in Halley: the steps, ${f.replay?.b ? `${f.replay.b} rebuilt ${f.replay.b === 1 ? 'screen' : 'screens'}` : 'no rebuilt screens'}, ${f.replay?.a ? `${f.replay.a} masked ${f.replay.a === 1 ? 'frame' : 'frames'}` : 'no masked recording'} and the server's lines on one scrubber.`,
+        // No counts (fix round 8): the screens often arrive after the issue opens; the label says when they did
+        "The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.",
         `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office and admins can see it there).`,
       ],
     },
