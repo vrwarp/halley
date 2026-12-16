@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: cee6331
+reviewed: 0f507ef
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -74,8 +74,10 @@ The card's own answers come first. Under them, only what fits the moment:
 
 - **I'm not sure**: a real answer on every card that asks you something. Help carries on without
   it. Cards that only tell you something (for example *That fixed it.* or *Let's try this.*) don't
-  have it; where you could go on past them, they have **Skip this** instead. A card that offers to
-  ask a person itself doesn't repeat **Ask … now** in its bottom row.
+  have it; where you could go on past them, they have **Skip this** instead (with an arrow, not a
+  tick: skipping isn't something you tried). A card that offers to ask a person itself doesn't
+  repeat **Ask … now** in its bottom row, and neither does a card whose waiting box already offers
+  **Email … now**.
 - **More**: the detail behind a one-line card.
 - **Send it**: only when something went wrong and nothing has been sent yet. On the first card it
   sits beside **Walk me through it**, which goes on with Help instead. When Help is showing you how
@@ -96,9 +98,10 @@ Cards that end something (*That fixed it.*, *It's on Joy's Help board.*, the rec
 button's answer, *Restart your draft's preview?*) show only their own answers.
 
 The line at the top says what Help is looking at and where your report is, for example *Looking at:
-publishing*, *Trying: your draft's preview*, *Ready to send*, *Sending to the developer in 8 s*,
-*Told the developer about publishing*, *Kept in Halley* (for a "hard to find" note) or *Taken back:
-nothing was sent*. It never says a report went before it has.
+publishing*, *Trying: your draft's preview*, *One question first*, *Ready to send*, *Sending to the
+developer in 8 s*, *Told the developer about publishing*, *Kept in Halley* (for a "hard to find"
+note) or *Taken back: nothing was sent*. It never says a report went before it has, and once
+something worked (*That fixed it.*) it no longer says *Trying*.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
 failed and when), with your code underneath. Tap **Not right** next to anything that is wrong.
 
@@ -108,8 +111,8 @@ it takes the short way: **That didn't work. I've told …** (the developer), the
 If Help can't tell what you were hoping to do, it asks that one question first (*One thing first,
 so the report is complete: what were you hoping to do?*); nothing is sent until you answer (or tap
 **I'm not sure**), and meanwhile the card says *I'll tell … once you've answered*. After
-When you are stuck and tap **Send it** without having said what you were hoping to do, Help asks the
-same one question before it sends. After
+When you are stuck and tap **Send it** without having said what you were hoping to do, the card shows
+only that question; *Noted* and your code come after you answer (or tap **I'm not sure**). After
 **Didn't work** beside the assistant, the quick card asks what didn't work (**It changed the wrong
 thing**, **It changed nothing**, **It said it couldn't**). It asks only while the 10-second countdown runs;
 your answer goes with the report when the countdown ends (answering doesn't send it sooner).
@@ -130,15 +133,16 @@ and hand you to a person. See the help topic on Help step by step.
 
 ## The quick check
 
-![Help's quick check after "Publishing didn't finish": the goal card with Not now, You didn't break anything, one sentence first, then the chain behind Show me with each part's state and timing (parts with nothing to check are grey), and the notes from the device underneath](images/help-lights.jpg)
+![Help's quick check after "Publishing didn't finish": You didn't break anything, one sentence first (it couldn't see why yet; the goal card waits while a failure shows), then the chain behind Show me with each part's state and timing (parts with nothing to check are grey), and the notes from the device underneath](images/help-lights.jpg)
 
 Help checks your phone, Halley's server, your draft, its preview, the assistant, email and GitHub,
 each for at most 2 seconds. It says what it found in one sentence first, for example *Your phone
 and the server are fine; your draft's preview stopped.* **Show me** opens the whole chain with each
 part's state and how long it took; **Check again** runs it again.
 
-When Help opened because something just failed, the sentence names that first, for example
-*Publishing didn't go through.* If everything Help can check answers now, it says
+When Help opened because something just failed, or you told it something stopped, the sentence names
+that first, for example *Publishing didn't go through.* (unless the card's own first line already
+says what failed). If everything Help can check answers now, it says
 so honestly: *Your phone is fine, and everything I can check answers now, so I couldn't see why
 yet.* When something stopped without a request failing (a screen that crashed), it says *Your phone
 and Halley's server answer now, so I couldn't see why yet.*, never that everything is fine. It
@@ -165,7 +169,7 @@ only when Halley knows it is; otherwise **Everything Halley had already saved is
 - **Try again**: tries once more. If it fails twice, **Get help** becomes the big button.
 - **Get help**: opens Help, already knowing what failed.
 - **Carry on** (or **Carry on from my drafts**, **Back to dashboard**): leave it and go on.
-- **Your reference code**, for example *HLP-7K2Q-M4XA*, on Help's ticket stub (the same green stub
+- **Your code**, for example *HLP-7K2Q-M4XA*, on Help's ticket stub (the same green stub
   as on the receipt, in My help and on the help page).
 
 When Halley could not load at all, the card also says it will try again by itself and when.
@@ -326,7 +330,8 @@ as a badge next to Help while this page stays open (not on another device, and n
 it). Pressing **Help** then offers
 **Carry on with: …** or **Something new**.
 
-**Can I talk to a person?** Yes, **Ask … now** is on every card.
+**Can I talk to a person?** Yes, **Ask … now** is on every card (or **Email … now**, when something
+is waiting to send).
 
 **Where did "Report a problem" and "My reports" go?** Halley Help replaced them. Earlier reports
 are under **My help**, each with a code.

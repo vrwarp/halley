@@ -2,7 +2,7 @@
 topic: help-step-by-step
 title: Help step by step: goals, fixes and a person
 summary: How Help guesses your goal and shows the next button, Not now and the goal badge, safe fixes like restarting the preview, watching you try, and asking a person.
-reviewed: cee6331
+reviewed: 0f507ef
 sources:
   - packages/shared/src/help-goals.ts
   - packages/shared/src/help-api.ts
@@ -45,7 +45,7 @@ done it says so at the top of the screen, *Done: your changes are on their way t
 for sticking with it.*, and the strip goes by itself after a few seconds (it never covers a reply
 arriving below). A *Next: …* strip goes when you move to another screen.
 
-- **Not now** on the goal card closes Help and keeps the goal as a small badge (for example *Start a new draft · step 2 of 2*) next to the **Help**
+- **Not now** on the goal card closes Help and keeps the goal as a small badge (for example *Start a new draft · step 2 of 2*; a long goal's name may be shortened, never the step) next to the **Help**
   tab. Tap the badge later, on this page, until you close it, to carry on.
   Pressing **Help** itself while a goal waits asks first: **Carry on with: …** (the goal) or
   **Something new**. Only one goal shows at a time: starting a new one puts the waiting goal aside,
@@ -53,7 +53,9 @@ arriving below). A *Next: …* strip goes when you move to another screen.
 - **Show me where** (or **Show me how to do something** on the first card, for when nothing is
   wrong) puts a soft green outline round the real button to press next and shows a slim strip with
   the step. The outline never covers the button; on a small screen the strip moves to the other end
-  of the screen, and it never sits on the round chat button. This works on a phone too: the outline
+  of the screen, and it never sits on the round chat button. When the step is inside the preview
+  (for example *Tap the words in the preview and type.*), the outline is drawn just inside the
+  screen's edge and the strip stays at the bottom, clear of the words at the top. This works on a phone too: the outline
   goes round the phone's **Edit** and **Publish** at the top. When the step is in the chat and the
   chat is closed, Help outlines the round chat button and says *Open the chat with the round button,
   then: …*. Doing the step yourself ticks it off. **I'll find it myself** hides the outline; the
@@ -73,7 +75,7 @@ arriving below). A *Next: …* strip goes when you move to another screen.
   after **Restart my draft's preview** was tried and didn't help. A restart asks first (**Restart it** or **Not now**) and says
   **This won't lose your words.** Help checks before and after, and tells you what happened, for
   example *Restart my draft's preview: fixed it, ready in 1.2 s.* It tells the developer even when it
-  worked. If the part that runs previews is down, Help says restarting won't help instead of
+  worked (the case goes to them by itself after a quiet spell). If the part that runs previews is down, Help says restarting won't help instead of
   trying. Clearing this phone's copy of Halley keeps Help's own notes and your kept words, and only
   happens after Help has saved what it needs.
 - Before sending, Help may ask up to three quick questions, such as
@@ -89,8 +91,10 @@ arriving below). A *Next: …* strip goes when you move to another screen.
 
 **Ask … now** is in the small row at the bottom of every card that asks you something. It hands
 your problem to the person your church set (for example Joy in the office). Help then says, for
-example, *It's on Joy's Help board.* Halley doesn't email them: they see it next time they look at the
-Help board, with the same goal card and the card you were looking at. Halley keeps no office hours.
+example, *It's on Joy's Help board.*, and your case's conversation says the same. Halley doesn't email
+them: they see it next time they look at the Help board, with the same goal card and the card you
+were looking at. Halley keeps no office hours. While something is waiting on your phone to send, the
+card offers **Email … now** instead.
 
 When nobody is set up, the button says **Ask a person (on the Help board)**, and Help says honestly where it goes:
 *It's on Halley's Help board. Nobody is set up to answer straight away; the developer or an admin

@@ -2,7 +2,7 @@
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
 summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the office card, practice.
-reviewed: cee6331
+reviewed: 0f507ef
 sources:
   - packages/web/help.html
   - packages/web/index.html
@@ -46,23 +46,24 @@ instead. A phone that has opened Halley before keeps a copy of the page, so it w
 Halley. Draft previews opened in their own tab get the same page.
 
 It checks one thing at a time and shows each one: **Your phone online**, **Halley's address
-reachable**, **Halley answering**, each with how long it took (*under 0.1 s* when it was quick).
-When nothing answered in time it says *no answer in 5 s*, not *fine*. Then it says what it found in
-one sentence, for example:
+reachable**, **Halley answering**, each with *fine* or *no*. When nothing answered in time it says
+*no answer in 5 s*, not *fine*. Then it says what it found in one sentence, for example:
 
-- *Your internet is fine. Halley's server isn't answering. That isn't your fault.*
-- *Your internet is fine. Halley's server can't be reached. That isn't your fault.*
+- *Your internet is fine. Halley's server isn't answering.*
+- *Your internet is fine. Halley's server can't be reached.*
 - *Your phone isn't connected to the internet. Halley is probably fine.*
-- *I can't tell whether it's your internet or Halley's server. That isn't your fault.* (when the
+- *I can't tell whether it's your internet or Halley's server.* (when the
   phone says it is online but nothing answered, as can happen on a church Wi-Fi with a filter)
-- *Halley is fine. Your draft's preview stopped. That isn't your fault.*
+- *Halley is fine. Your draft's preview stopped.*
+- *Halley is answering.* (*Halley is answering again.* only when this page saw Halley away first)
 - *Halley's server is answering, but Halley didn't open on this phone. You didn't break anything.*
   (when Halley's own screens sent your phone here and its server answers: see below)
 
-Under it: *You didn't break anything. Anything Halley had already saved is safe.*
+When Halley's server or the preview is the problem, a line says once: *You didn't break anything.
+Anything Halley had already saved is safe.*
 
 A line at the top says what Help can still do, for example
-*Simple mode: Halley's server is away. I can still help and send this.*
+*Simple mode: Halley's server is away. I can still help, and I'll send this when Halley is back.*
 
 Then, biggest first:
 
@@ -76,7 +77,8 @@ Then, biggest first:
   **Your name, so I can tell you when it is fixed**, **A code, if Halley showed you one** (your
   report then keeps that code) and **In your own words**. You can send it without any of them.
 - When it has gone and Halley answers again after the page saw it away, the page ends with
-  *Halley is back, your report went.* and a **Back to Halley** button; when Halley was answering all
+  *Halley is back, your report went.* and a **Back to Halley** button; when it was your phone that
+  was offline, it says *Your phone is back online. Your report went.*; when Halley was answering all
   along, the card says *Sent. Joy and the developer have it.* instead (it never takes you back by itself). **Tell someone now** and
   **Check again** are no longer offered then, and a practice banner goes once the rehearsal is over.
 - When Halley itself answers (only the preview stopped, or you opened the page while Halley works),
@@ -84,15 +86,15 @@ Then, biggest first:
 - **Email …** (for example *Email Joy*): opens an email to the first person your church set up,
   already filled in with your code, what you were doing, the time and the report.
 - **Copy report**: copies a short report (your code, when, what Help found and your kind of device)
-  to paste into an email, and shows the text it copied.
+  to paste into an email (*Copied. Paste it into an email.*), and shows the text it copied.
 - **Who to contact**: the people your church set up, with their email, in the order an admin
   listed them. Halley keeps no phone numbers or hours. If none are set, Help
   says *You can also tell the person who looks after Halley at your church.*
-- **Check again**: checks once more. When Halley answers again, the page says
+- **Check again**: checks once more. When Halley answers after the page saw it away, the page says
   *Halley is answering again.* with a small **Open Halley** link (or **Open the preview again**), and
   the form still there if you want to send a report.
 
-Your code is at the bottom, on Help's ticket stub (the same look as everywhere in Help), until you leave your report; then it is beside *Your code:*. Read it out to whoever helps you.
+Your code is at the bottom, on Help's ticket stub (the same look as everywhere in Help), until you leave your report; then it is beside *Your code:*, and the waiting box doesn't repeat it. Read it out to whoever helps you.
 
 Admins and the people set up as contacts see **For the office:** with a link to the
 **office log**.
@@ -102,8 +104,8 @@ Admins and the people set up as contacts see **For the office:** with a link to 
 If Halley's own screens fail to load, your phone goes to the help page by itself. When Halley's
 server answers there, the page says *Halley's server is answering, but Halley didn't open on this
 phone. You didn't break anything.* and offers **Reload** and **Clear this phone's copy of Halley**
-(Help's notes and anything waiting to send are kept), with **Send it to Halley** to tell the
-developer. It never says Halley is "back", because it never went away. The same happens when Help
+(*Your drafts are safe on Halley.*; Help's notes and anything waiting to send are kept), with
+**Send it to Halley** to tell the developer. Once your report has gone, only **Reload** is left. It never says Halley is "back", because it never went away. The same happens when Help
 or Halley stopped on a screen and sent you here with your code. The help page is
 part of the same Halley app, so on a day when an update has broken the app itself it may not open
 either. Then it shows plain words: *Halley can't be reached right now.* *You didn't break
@@ -118,7 +120,9 @@ your report where Help stopped.
 
 Reports Halley couldn't take wait on your phone. The help page and the Help sheet show how many
 (for example *1 message waiting to send*), what each is about, and when it goes: *I'll send this as
-soon as Halley is back while this page is open, or next time you open Halley.*, with **Email … now**
+soon as Halley is back while this page is open, or next time you open Halley.* (when your phone is
+offline: *I'll send this when your phone is back online …*; when Halley answers but couldn't take it,
+for example its disk is full: *I'll send this as soon as Halley can take it …*), with **Email … now**
 on the help page once your own report has gone (until then, the **Email …** under **Tell someone
 now** is the one to use).
 The page sends it; nothing is sent once you close it until you open Halley again. If your sign-in ran
@@ -175,12 +179,17 @@ The **Help board** has **For days when Halley is down**:
   it), **What they were trying to do**, **What happened**, **Their code, if they had one** and
   **Notes**, then press **Leave it with Halley**. It goes into Halley as a case for that person
   straight away, or, when Halley is down, waits on that computer in the same waiting tray as the
-  help page and goes when Halley is back and you are signed in.
+  help page and goes when Halley is back and you are signed in. Afterwards the form is empty again
+  and **When it happened** is back to *Just now* for the next person. A report filed for someone
+  else carries none of the office computer's own notes, and its case shows your notes as *The office
+  wrote: …*.
 - **Someone sent you a report?** explains what to do: forward the email to Halley's email address,
   or put the code they read out in the office log.
 - **Outages people reported**: each outage with the one message already drafted for you, who it goes
   to by name (*It goes to: …*, people from the office log too), and **Copy the message** for the
   ones you speak to. For a practice run it says *Practice cases were cleared; nobody needs telling.*
+  A real report never joins a practice run's outage (nor a practice report a real one), so it is
+  never counted there or told it was practice.
 
 ## For admins: contacts, the office card and practice
 
@@ -208,8 +217,9 @@ itself after the minutes you choose (2, 5 or 10). **Really stop Halley…** asks
 (*Stop Halley for 2 minutes?* *Nobody can use Halley until it is back, you included.*), then
 **Stop Halley now**. Halley announces the practice stop about 10 seconds before it goes, so phones
 that are open show the yellow *Practice:* line and keep it, on the help page too, until Halley is
-back. Meanwhile phones show the help page (*Your internet is fine. Halley's server
-can't be reached. That isn't your fault.*), and reports left with Halley wait on the phones and go
+back; once the moment has passed it reads *Practice: Halley is stopped on purpose and is back by
+about …*. Meanwhile phones show the help page (*Your internet is fine. Halley's server
+can't be reached.*), and reports left with Halley wait on the phones and go
 when it is back. Nothing is lost: work already saved, drafts and reports already sent stay as they
 were. Afterwards the panel shows *Last real stop:* with the times. It is only offered where
 something starts Halley again by itself (Halley's own Docker setup does); otherwise the panel

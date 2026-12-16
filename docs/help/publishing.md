@@ -2,8 +2,9 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: cee6331
+reviewed: 0f507ef
 sources:
+  - packages/web/src/help/error-card/words.ts
   - packages/web/src/components/PublishModal.tsx
   - packages/web/src/pages/EditorPage.tsx
   - packages/control-plane/src/routes/publish.ts
@@ -61,7 +62,7 @@ Publishing sends only what this draft changed, and nothing else on the site is t
 
 Next to it, a small **That didn't work** button opens Halley Help about publishing, for when publishing did not do what you expected (see the help topic on getting help with Halley itself).
 
-If Halley's server doesn't take the publish at all (it answers with a fault, or not at all), the window says so itself, above its buttons: **That didn't work.** **You didn't break anything.** *Publishing didn't finish. Your changes are still in your draft.*, with **Try again**, **Get help** (opens Help already knowing that publishing failed), **Carry on** (hides the card) and **Your reference code**. After two tries that didn't work, **Get help** becomes the big button. Nothing went live, and your draft is untouched.
+If Halley's server doesn't take the publish at all (it answers with a fault, or not at all), the window says so itself, above its buttons: **That didn't work.** **You didn't break anything.** *Publishing didn't finish. Your changes are still in your draft.*, with **Try again**, **Get help** (opens Help already knowing that publishing failed), **Carry on** (hides the card) and **Your code**. After two tries that didn't work, **Get help** becomes the big button. Nothing went live, and your draft is untouched.
 
 ## What happens after you click Publish to Live Site
 

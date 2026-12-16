@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, ideas, and the Help board for editors and admins.
-reviewed: cee6331
+reviewed: 0f507ef
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -85,7 +85,9 @@ case in **My help** and find **What happened (replay)**.
 
 On your own case you see up to five small pictures in one column, each with your step in words
 (*You opened the editor.*, *You pressed Publish.*) and a big red arrow at the step that failed:
-*This is where Halley stopped. Not you.* (once, at that step). The pictures show Halley's own
+*This is where Halley stopped. Not you.* (once, at that step, on the full replay too). Each picture
+is labelled with Halley's own name for what that step touched (for example *New edit*), and the one
+where it went wrong says *That didn't work*. The pictures show Halley's own
 button and heading names, never your page's words or anything you typed. There are no times or
 codes, Help's own steps are left out, and it fits a phone's width. This picture story is always what your case shows first; the full
 replay is one tap away with **See the full replay** (**Back to the pictures** returns).
@@ -131,10 +133,10 @@ When something new happens on one of your cases, a small dot appears on the corn
 tab (screen readers hear "Help (something new in My help)"); the first Help card then says
 *Something new in My help.* with **Open My help**, and the case shows **Something new**.
 
-When the change has reached Halley and the developer has checked the message, your case shows
-**What changed** with the same short message for everyone, for example *Sam changed Halley because
-of what you told us. Please try it again.*, how many people your report helped (*Your report helped
-6 people.*), and **Try again**, which takes you back to the draft and shows the step where it went
+When the change has reached Halley and the developer has checked the message, your case's line says
+the same short message for everyone, for example *Sam changed Halley because of what you told us.
+Please try it again.*, and **What changed** under it says how many people your report helped (*Your
+report helped 6 people.*), with **Try again**, which takes you back to the draft and shows the step where it went
 wrong, with the outline on its button (for a publish that failed: *Tap Publish at the top right.*).
 A case where you were stuck (nothing broke) gets the same message, without **Try again**, and the
 developer approves it without a replay check: there is nothing to replay.
@@ -171,7 +173,7 @@ it** sends it as it is. Ideas go to the developer like problems; your words stay
 ## Picking up a paused goal
 
 If you paused a goal with **Not now** and press **Help** again, Help first asks
-**Welcome back. What would you like to do?** with **Carry on with: …** (your goal) and
+**What would you like to do?** with **Carry on with: …** (your goal) and
 **Something new** side by side. Tapping the goal badge itself carries on straight away.
 
 ## By email
@@ -201,7 +203,9 @@ and anything they write back goes into the case in their own words.
 
 Opening someone else's case shows **For the helper** (never on your own case): a one-line summary you
 can read in ten seconds (who, what they couldn't do, what was tried and what came of it, for example
-*Tried: restart my draft's preview (it worked)*, and where it went), the steps in plain sentences,
+*Tried: restart my draft's preview (it worked)*, and where it went, for example *Goes to Sam by
+itself* for a problem that goes to the developer after a quiet spell; skipping a card never counts as
+something tried), the steps in plain sentences,
 **Suggested reply** (an email to copy, with **Copy**), and:
 
 - One message box: **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who
@@ -215,10 +219,11 @@ can read in ten seconds (who, what they couldn't do, what was tried and what cam
   short reason of your own (optional); it goes to GitHub without names, and is left out if it names
   someone: then the rest still goes, and the case says *Sent to … . Your reason wasn't sent: it had a
   name from the people list in it.* If the export gate holds the whole report instead, it says *Not
-  sent yet: the export gate is holding it until an admin looks at it.* On the person's own case your
-  reason shows as *The office added: …*. Their case stays quiet about it: it keeps showing **What the
-  office sees** and *Received. Help has it.*, says nothing about GitHub once it went, and gets the
-  same ending message as everyone when the change reaches Halley.
+  sent yet: the export gate is holding it until an admin looks at it.* Your reason shows as *The
+  office added: …* on the helpers' view of the case only, never on the person's own page. Their case
+  stays quiet about it: it keeps showing **What the office sees** and *Received. Help has it.*, says
+  nothing about GitHub once it went, and gets the same ending message as everyone when the change
+  reaches Halley.
 
 **Help them now** (with the person on the phone) is explained in the help topic on Help step by
 step.
@@ -238,10 +243,11 @@ into one *In Help* line, except a Help request that failed or that Halley's serv
 for), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out). When a fix has reached
-Halley, the drafted "fixed" message waits there, with a line above **Approve and send** saying
+Halley, the drafted message waits there under **The message to send:**, with a line above **Approve and send** saying
 whether the replay was run again on the fix: *failed before ✓ · passes after ✓* with where each half
-ran (*simulated: the recorded failure was replayed* when the reported build wasn't run), *Replay
-still fails*, *Couldn't reproduce: the replay never failed, so passing proves nothing yet.*, or
+ran (*simulated: the recorded failure was replayed* when the reported build wasn't run), *Failed on
+the reported build* (the first half of a proving run: the person hears nothing until the result),
+*Replay still fails* (only on a build with the fix; the person is told then), *Couldn't reproduce: the replay never failed, so passing proves nothing yet.*, or
 *Replay not rerun since the fix.* A pass only counts when it ran on a build with the fix, when the
 failure was Halley's own (not from in front of Halley), and, for a replayed recording, only when the
 failure was in Halley's own code (Halley's server logged an error for the very request the replay
@@ -250,7 +256,9 @@ proof: …* with the reason, in red. A replay that passes on the reported build 
 failure: the line says *Couldn't reproduce on the reported build*, and a replayed recording never
 counts after that, until a run fails on a real build.
 **Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
-check* above it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
+check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its message
+sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
+for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
 **Approve and send** sends the message to everyone with that problem (in Halley; by email to people
 who emailed in). It can also be approved from GitHub, by the same rule: a reply of `/fixed-message ok`
@@ -261,8 +269,8 @@ everyone who uses the Help board (editors and admins) sees **Help issues on GitH
 people, when it was last seen and whether it was seen in the last hour), **Check GitHub now**,
 **The outbox** (anything waiting to reach GitHub and why, with **Try now**; anything the export gate
 left out, by name and reason, with **Send without it** or **Clear**), and
-**Help's disk**: how much space Help uses and its cap (*The cap is 2048 MB; the oldest goes first.
-Admins change it in Admin, Halley Help.*). Only admins can check GitHub or use the outbox's buttons;
+**Help's disk**: how much space Help uses and its cap (*The cap is 2048 MB; the oldest goes first.*;
+admins also see *Change it in Admin, Halley Help.*). Only admins can check GitHub or use the outbox's buttons;
 editors see the same, with the line *Only admins can change these.* Small amounts show in KB, so you can see the logs being written, and *Log files:* says how many
 log files each part of Halley has (for example *control-plane 3 files (30 MB)*). The device always keeps 10 minutes or 5 MB and problems frozen on the device for 7 days,
 and one replay keeps at most 4 MB. Nothing in Help goes by age: under the cap (2 GB unless an admin
