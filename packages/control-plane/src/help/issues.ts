@@ -197,11 +197,18 @@ export function parseFixedMessageOk(body: string): { anyway: boolean } | null {
 
 /** `/replay passes [commit]` / `/replay fails [commit]` (the reproduction rerun after a fix). */
 export function parseReplayCheck(body: string): { state: 'passes' | 'fails'; commit: string | null; inFront: boolean } | null {
+  return parseReplayChecks(body)[0] ?? null;
+}
+
+/** Every `/replay` line of one comment, in order (fix round 5: `--report` posts the pair as one comment). */
+export function parseReplayChecks(body: string): Array<{ state: 'passes' | 'fails'; commit: string | null; inFront: boolean }> {
   // `recorded`: the reproduction replayed the recorded failure (no reported build to run against);
   // `in-front`: the failure came from in front of Halley, so a pass shows no code fix (fix round 3)
-  const m = /^\/replay\s+(passes|fails)\b(?:[^\S\n]+([0-9a-f]{7,40}|recorded)\b)?(?:[^\S\n]+(in-front)\b)?/im.exec(body);
-  if (!m) return null;
-  return { state: m[1] === 'passes' ? 'passes' : 'fails', commit: m[2] ?? null, inFront: m[3] === 'in-front' };
+  return [...body.matchAll(/^\/replay\s+(passes|fails)\b(?:[^\S\n]+([0-9a-f]{7,40}|recorded)\b)?(?:[^\S\n]+(in-front)\b)?/gim)].map((m) => ({
+    state: m[1] === 'passes' ? 'passes' : 'fails',
+    commit: m[2] ?? null,
+    inFront: m[3] === 'in-front',
+  }));
 }
 
 /**
@@ -1033,11 +1040,7 @@ export class HelpIssues {
       }
       return;
     }
-    const replay = parseReplayCheck(body);
-    if (replay) {
-      await this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`);
-      return;
-    }
+    for (const replay of parseReplayChecks(body)) await this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`);
   }
 
   /**
@@ -1084,9 +1087,12 @@ export class HelpIssues {
     }
     this.refreshTriage(issue.id, code);
     const proved = replayCheckProvesFix(rec);
-    // Fix round 4: "failed before the fix" only when the reported build really ran; a simulated before says less
+    // Fix round 4: "failed before the fix" only when the reported build really ran; a simulated before says less.
+    // Fix round 5: a fail is "still fails" for the person only on a build with the fix; the "before" half
+    // of a proving run tells them nothing (they hear only the verdict)
+    const failedOnFix = realFail && (await this.ranOnFix(issue, check.commit)) === true;
     const said =
-      check.state === 'fails' && check.commit !== 'recorded'
+      failedOnFix
         ? 'The developer replayed your steps: they still fail, so the fix goes on.'
         : proved
           ? rec.failedBefore?.commit === 'recorded'

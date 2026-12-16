@@ -12,7 +12,7 @@ import { HELP_EVENT_SCHEMA_VERSION, HelpReplaySchema, HelpReplayUploadResponseSc
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
-import { parseReplayCheck } from '../src/help/issues.js';
+import { parseReplayCheck, parseReplayChecks } from '../src/help/issues.js';
 import { startPractice, stopPractice } from '../src/help/practice.js';
 import { REPLAY_CASE_MAX_MB, replayKept, takeMediumOut } from '../src/help/replay.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
@@ -340,6 +340,20 @@ describe('replay on GitHub', () => {
     expect(issue.comments.some((c) => c.body.includes('failed before ✓ (on 0123456789ab) · passes after ✓ (on fedcba987654)'))).toBe(true);
     // The drafted message on the issue carries the check too
     expect(issue.comments.some((c) => c.body.includes('fixed-message') && /failed before ✓|Couldn't reproduce/.test(c.body))).toBe(true);
+    // Fix round 5: `--report` posts the pair as one comment, read in order
+    expect(parseReplayChecks('/replay fails 0123456789ab\n/replay passes fedcba987654').map((c) => c.state)).toEqual(['fails', 'passes']);
+    // A fail on a build without the fix is a "before": the person is told nothing
+    const stillFail = () => t.cp.help.store.listMessages(row.id).filter((m) => m.body.includes('they still fail')).length;
+    const told = stillFail();
+    t.gh.contains.clear();
+    t.gh.comment(issue.number, '/replay fails 0123456789ab');
+    await t.cp.help.issues.syncAll(true);
+    expect(stillFail()).toBe(told);
+    // Only a fail on a build with the fix is "still fails"
+    t.gh.contains.add('fix0000000000000000000000000000000000000f');
+    t.gh.comment(issue.number, '/replay fails abcabcabcabc');
+    await t.cp.help.issues.syncAll(true);
+    expect(stillFail()).toBe(told + 1);
   });
 });
 

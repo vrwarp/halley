@@ -166,7 +166,7 @@ export function pairVerdict(failing, before, after, opts = {}) {
   if (after.state === 'reproduced') return { state: 'still_fails', line: `Reproduced: ${what} still fails on ${opts.afterName ?? 'this Halley'} (${after.line.replace(/^Reproduced: /, '')})` };
   if (before.state !== 'reproduced') return { state: 'not_reproduced', line: `Couldn't reproduce: it never failed ${opts.beforeName ?? 'before'}, so passing proves nothing.` };
   // Fix round 3: a failure from in front of Halley passing now proves no code fix; it never counts as one
-  if (opts.transient) return { state: 'not_proof', inFront: true, line: `failed before ✓ · passes after ✓ (${what} answers now). Not proof: it came from in front of Halley, so this doesn't show a code fix.` };
+  if (opts.transient) return { state: 'not_proof', inFront: true, line: `${what} failed before and answers now. Not proof: it came from in front of Halley, so this doesn't show a code fix.` };
   return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answered ${after.status ?? 'fine'})` };
 }
 

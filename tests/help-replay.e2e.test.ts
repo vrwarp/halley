@@ -170,7 +170,9 @@ describe('Halley Help replay (E2E)', () => {
         });
       const repro = await runRepro(['--github-api', stack.fakeGitHub.url, '--repo', 'vrwarp/halley', '--report', '--commit', 'abcdef0123456789']);
       expect(planted(repro.stderr)).toEqual([]);
-      expect(repro.stdout).toContain('failed before ✓ · passes after ✓');
+      // Changed by design (fix round 5): the ticks print only when they are the answer (exit 0)
+      expect(repro.stdout).not.toContain('failed before ✓ · passes after ✓');
+      expect(repro.stdout).toContain('Simulated from the recording (not run)');
       // Changed by design (fix round 3): this failure came from in front of Halley (the browser's 502, no
       // server line), so passing now proves no code fix
       expect(repro.stdout).toContain("Not proof: it came from in front of Halley, so this doesn't show a code fix.");
@@ -182,8 +184,8 @@ describe('Halley Help replay (E2E)', () => {
       // Nothing the gate would block: no planted name, address or typed words in the script or its output
       expect(planted(script)).toEqual([]);
       expect(planted(repro.stdout)).toEqual([]);
-      expect(issue.comments.some((c) => c.body.startsWith('/replay fails recorded'))).toBe(true);
-      expect(issue.comments.some((c) => c.body.startsWith('/replay passes') && c.body.includes(' in-front'))).toBe(true);
+      // Changed by design (fix round 5): the pair is one comment, read by Halley in order
+      expect(issue.comments.some((c) => c.body.startsWith('/replay fails recorded\n/replay passes') && c.body.includes(' in-front'))).toBe(true);
 
       // A run that never sees it fail says "couldn't reproduce", never "passes"
       const tamperedBundle = path.join(tmp, `case-${code}-tampered.json`);

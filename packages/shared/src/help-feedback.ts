@@ -428,7 +428,12 @@ export function replayCheckLine(check: HelpReplayCheck | null, code: string): st
   const on = (c: string | null | undefined) => (c === 'recorded' ? " (simulated: the recorded failure was replayed; the reported build wasn't run)" : c ? ` (on ${shortSha(c)})` : '');
   if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\` on the reported build, then on the fix.`;
   // Fix round 3: replaying the recorded failure only shows the replay reaches the failing step
-  if (check.state === 'fails') return check.commit === 'recorded' ? 'The recorded failure was replayed (simulated: the reported build wasn\'t run).' : `Replay still fails${on(check.commit)}.`;
+  if (check.state === 'fails') {
+    if (check.commit === 'recorded') return 'The recorded failure was replayed (simulated: the reported build wasn\'t run).';
+    // Fix round 5: a fail on the reported build is the "before" half, not "still fails"
+    if (check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7))) return `Failed on the reported build${on(check.commit)}.`;
+    return `Replay still fails${on(check.commit)}.`;
+  }
   if (check.failedBefore) {
     const why = replayCheckNotProof(check);
     return `failed before ✓${on(check.failedBefore.commit)} · passes after ✓${on(check.commit)}${why ? `. Not proof: ${why}.` : ''}`;
