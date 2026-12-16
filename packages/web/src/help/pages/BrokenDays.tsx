@@ -238,10 +238,10 @@ export function BrokenDayKit() {
       <p className="mt-2" style={{ color: C.soft }}>
         The office log works on this computer even when Halley is down. What you write there goes into Halley as a case for that person when it's back.
       </p>
-      <p className="mt-3 font-semibold">Someone sent you a report or a QR code?</p>
+      <p className="mt-3 font-semibold">Someone sent you a report?</p>
       <p data-testid="help-digest-note" className="mt-1" style={{ color: C.soft }}>
-        A Copy report (it starts "Halley help report HLP-…" and ends with a line starting HLPD1) or a photo of the QR code holds their code and what Help found, nothing personal.
-        Forward the text or email to Halley's email address, or type the code into "Someone rang or emailed you?" on the Help board: it joins their case, and the full case arrives by itself when their phone is back
+        A Copy report (it starts "Halley help report HLP-…" and ends with a line starting HLPD1) holds their code and what Help found, nothing personal.
+        Forward the email to Halley's email address, or type the code into "Someone rang or emailed you?" on the Help board: it joins their case, and the full case arrives by itself when their phone is back
         online. If Halley is down, write it in the office log.
       </p>
       {outages.length > 0 && (
