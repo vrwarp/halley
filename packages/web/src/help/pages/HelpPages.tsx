@@ -31,6 +31,7 @@ import {
   type HelpSettings,
   type HelpStage,
   type HelpOutcome,
+  personStage,
   type HelpStuckNote,
 } from '@halley/shared';
 import { ArrowLeft, Check } from 'lucide-react';
@@ -158,7 +159,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           {c.brain === 'scripted' || c.brain === 'mixed' ? ' · write-up to finish after recovery' : ''}
         </p>
         <div className="mt-3">
-          <ParcelTracker stage={c.stage} outcome={c.outcome} developer={developer} helper={showPerson} />
+          <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} outcome={c.outcome} developer={developer} helper={showPerson} />
         </div>
       </button>
     </li>
@@ -241,7 +242,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               {detail.person ? ` · ${detail.person.name}` : detail.onBehalfOf ? ` · for ${detail.onBehalfOf}` : ''}
             </p>
             <div className="mt-4">
-              <ParcelTracker stage={detail.stage} outcome={detail.outcome} developer={developer} helper={staff && !detail.ownProblem} words={false} />
+              <ParcelTracker stage={staff && !detail.ownProblem ? detail.stage : personStage(detail.moment, detail.stage)} outcome={detail.outcome} developer={developer} helper={staff && !detail.ownProblem} words={false} />
             </div>
             <div className="mt-3 flex flex-col gap-3">
               <PersonPanel detail={detail} onOpenSession={onOpenSession} onChanged={load} />

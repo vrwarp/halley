@@ -71,6 +71,10 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
   const [receipt, setReceipt] = useState<HelpReceipt | null>(null);
   const [exact, setExact] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Decision 73: a stuck note stays quiet for the person, even once the office passed it on: what the
+  // office sees, and nothing about GitHub once it went (nothing false either)
+  const quietStuck = detail.moment === 'stuck' || receipt?.outward.state === 'not_sent';
+  const hideOutward = detail.moment === 'stuck' && receipt?.outward.state !== 'not_sent';
   useEffect(() => {
     helpApi.tracker(detail.code).then(setTracker).catch((err) => setError(plainHelpError(err)));
     helpApi.receipt(detail.code).then(setReceipt).catch((err) => console.warn('[halley] help: the receipt could not be read', err));
@@ -116,11 +120,11 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
         </Section>
       )}
       {receipt && (
-        <Section title={receipt.outward.state === 'not_sent' ? 'What the office sees' : 'What was sent'} testId="help-case-receipt">
+        <Section title={quietStuck ? 'What the office sees' : 'What was sent'} testId="help-case-receipt">
           <p className="leading-relaxed">{receipt.sentence}</p>
           {/* The person's words, past tense once sent, a circle for "not yet" (fix round 3: no "goal ×");
               nothing about the developer while nothing goes to them (fix round 4) */}
-          {receipt.outward.state !== 'not_sent' && (
+          {!quietStuck && (
             <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-case-meter">
               {personCompletenessLine(receipt.completeness.items, help.status?.developerName ?? 'the developer', receipt.confirmed || tracker.stage !== 'received' || receipt.outward.state === 'sent')}
             </p>
@@ -134,15 +138,17 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
               ))}
             </ul>
           )}
-          {(receipt.outward.held ?? []).length > 0 && (
+          {!hideOutward && (receipt.outward.held ?? []).length > 0 && (
             <p data-testid="help-case-held" className="mt-2 text-sm" style={{ color: C.noteInk }}>
               Kept in Halley (the export gate left it out of what went to GitHub): {(receipt.outward.held ?? []).map((h) => h.field).join(', ')}. The rest went.
             </p>
           )}
+          {!hideOutward && (
           <button type="button" data-testid="help-case-what-leaves" onClick={() => setExact((v) => !v)} className="mt-3 text-left text-xs underline-offset-4 hover:underline" style={{ color: C.soft }}>
             {receipt.outward.line} {receipt.outward.body ? (exact ? 'Hide' : 'See exactly what went') : ''}
           </button>
-          {exact && receipt.outward.body && <pre className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-[#FAF9F7] p-2 text-xs">{`${receipt.outward.title}\n${receipt.outward.labels.join(', ')}\n\n${receipt.outward.body}`}</pre>}
+          )}
+          {!hideOutward && exact && receipt.outward.body && <pre className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-[#FAF9F7] p-2 text-xs">{`${receipt.outward.title}\n${receipt.outward.labels.join(', ')}\n\n${receipt.outward.body}`}</pre>}
         </Section>
       )}
     </>

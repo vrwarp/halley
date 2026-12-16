@@ -215,8 +215,9 @@ can read in ten seconds (who, what they couldn't do, what was tried and what cam
   someone: then the rest still goes, and the case says *Sent to … . Your reason wasn't sent: it had a
   name from the people list in it.* If the export gate holds the whole report instead, it says *Not
   sent yet: the export gate is holding it until an admin looks at it.* On the person's own case your
-  reason shows as *The office added: …*, and once you have sent it, the case no longer says nothing
-  goes to GitHub. Before that, a stuck note's case shows **What the office sees**.
+  reason shows as *The office added: …*. Their case stays quiet about it: it keeps showing **What the
+  office sees** and *Received. Help has it.*, says nothing about GitHub once it went, and gets the
+  same ending message as everyone when the change reaches Halley.
 - Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
   **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
 

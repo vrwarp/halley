@@ -28,6 +28,7 @@ import {
   capitalise,
   helpSituationTitle,
   helpEndingMessage,
+  personStage,
   helpStageLine,
   isHelpGoalId,
   isHelpOwnEvent,
@@ -1380,7 +1381,7 @@ export class HelpIssues {
     const fixed = issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null;
     const waiting = issue && issue.number === null ? (this.db.prepared("SELECT * FROM help_outbox WHERE issue_id = ? AND state != 'sent' ORDER BY created_at ASC LIMIT 1").get(issue.id) as OutboxRecord | undefined) : undefined;
     const developer = this.help.developerName();
-    let line = helpStageLine(row.stage, developer);
+    let line = helpStageLine(personStage(row.moment, row.stage), developer);
     if (waiting?.state === 'waiting' && waiting.attempts > 0) line = `Waiting to reach ${developer}. Halley keeps trying; nothing is lost.`;
     if (row.outcome === 'stuck_note') line = "This stays in Halley: it helps us see where things are hard to find. Nothing was broken.";
     if (row.outcome === 'sorted') line = 'Sorted. Nothing needed sending.';

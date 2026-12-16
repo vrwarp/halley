@@ -261,6 +261,14 @@ export const HelpTrackerSchema = z.object({
 export type HelpTracker = z.infer<typeof HelpTrackerSchema>;
 
 
+/**
+ * Decision 73: a stuck note the office passed on stays quiet for the person: until the change is in
+ * Halley, their tracker reads as received (nothing says it went to the developer, nothing false).
+ */
+export function personStage(moment: string, stage: z.infer<typeof HelpStageSchema>): z.infer<typeof HelpStageSchema> {
+  return moment === 'stuck' && (stage === 'understood' || stage === 'sent' || stage === 'working' || stage === 'fixed') ? 'received' : stage;
+}
+
 /** The person-facing line for each stage (decision 1: `developer` is "the developer" or a first name). */
 export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer: string): string {
   switch (stage) {
