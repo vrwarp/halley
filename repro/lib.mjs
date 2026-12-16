@@ -94,7 +94,10 @@ export function readBundle(bundle, code) {
   }
   // A failure that came from in front of Halley (no server line) can't be fixed in Halley's code
   const transient = rep.transient === true;
-  return { steps, failing, notes, schemaVersion: bundle.schemaVersion, transient };
+  // The build the problem was reported on (fix round 4): a pass there proves nothing
+  const commit = bundle.versions && typeof bundle.versions === 'object' ? bundle.versions['Halley commit'] : null;
+  const reported = typeof commit === 'string' && /^[0-9a-f]{7,40}$/i.test(commit) ? commit : null;
+  return { steps, failing, notes, schemaVersion: bundle.schemaVersion, transient, reported };
 }
 
 function cleanStep(s) {
@@ -167,7 +170,7 @@ export function pairVerdict(failing, before, after, opts = {}) {
   return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answered ${after.status ?? 'fine'})` };
 }
 
-export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4, not_proof: 6, wrong_commit: 7 };
+export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4, not_proof: 6, wrong_commit: 7, reported_build: 8 };
 
 /** Two commit ids name the same commit (one may be short). */
 export function sameCommit(a, b) {

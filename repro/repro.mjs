@@ -17,7 +17,8 @@
  *    (exit 1), "not reached" (exit 2) or "Couldn't reproduce" (exit 4): a run that never saw it fail
  *    never says it passes. A failure from in front of Halley that answers now is "Not proof" (exit 6,
  *    reported as `/replay passes <commit> in-front`), and a `--commit` that isn't what the Halley at
- *    `--base` runs exits 7 (fix round 3). The commit named is each Halley's own (read from it), never what was typed.
+ *    `--base` runs exits 7 (fix round 3). A pass "after" on the reported build (the bundle's Halley commit)
+ *    is "Not proof: this is the reported build" (exit 8, fix round 4). The commit named is each Halley's own (read from it), never what was typed.
  *    With `--report` it comments `/replay fails <commit>` and `/replay passes <commit>` on the issue,
  *    and Halley shows the pair before the "fixed" message is approved.
  *
@@ -133,6 +134,12 @@ async function main() {
     }
   }
   if (wrongCommit && v.state === 'fixed') return EXIT.wrong_commit;
+  // Fix round 4: "after" ran on the build the problem was reported on, so passing there shows the
+  // replay doesn't catch the failure; Halley is told the commit and keeps it as not proof
+  if (v.state === 'fixed' && afterCommit && read.reported && sameCommit(afterCommit, read.reported)) {
+    console.log(`Not proof: this is the reported build (${read.reported.slice(0, 12)}). The replay passes on the build the problem happened on, so it doesn't catch this failure.`);
+    return EXIT.reported_build;
+  }
   return EXIT[v.state] ?? 2;
 }
 

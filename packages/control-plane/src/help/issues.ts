@@ -105,6 +105,9 @@ import { helpRoleOf, practiceEnded, type HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 import { hasMediumReplay, replayKept } from './replay.js';
 
+/** Two commit ids name the same commit (one may be short). */
+const sameSha = (a: string, b: string): boolean => a.startsWith(b.slice(0, 7)) || b.startsWith(a.slice(0, 7));
+
 export interface HelpIssueRecord {
   id: string;
   fingerprint: string;
@@ -1033,8 +1036,13 @@ export class HelpIssues {
     const issue = this.getIssue(given.id) ?? given;
     // A pass proves the fix only after a failure on another build: keep the failure it follows
     const prev = parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null);
-    const failedBefore = check.state === 'fails' ? null : prev?.state === 'fails' ? { commit: prev.commit, at: prev.at } : (prev?.failedBefore ?? null);
     const reported = issue.reported_build ?? null;
+    // Fix round 4: a pass on the reported build shows the replay doesn't catch the failure: it clears
+    // any earlier "failed before", and a simulated one never counts again until a real build fails
+    const onReported = check.state === 'passes' && Boolean(reported && check.commit && check.commit !== 'recorded' && sameSha(check.commit, reported));
+    const realFail = check.state === 'fails' && Boolean(check.commit && check.commit !== 'recorded');
+    const passedOnReported = onReported || (Boolean(prev?.passedOnReported) && !realFail);
+    const failedBefore = check.state === 'fails' || onReported ? null : prev?.state === 'fails' ? { commit: prev.commit, at: prev.at } : (prev?.failedBefore ?? null);
     const rec: HelpReplayCheck = {
       state: check.state,
       at: this.iso(),
@@ -1045,6 +1053,7 @@ export class HelpIssues {
       onFix: check.state === 'passes' ? await this.ranOnFix(issue, check.commit) : null,
       reported,
       ownCode: await this.failedInOwnCode(issue),
+      passedOnReported,
     };
     this.updateIssue(issue.id, { replay_check_json: JSON.stringify(rec) });
     const code = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '';
@@ -1061,7 +1070,15 @@ export class HelpIssues {
     }
     this.refreshTriage(issue.id, code);
     const proved = replayCheckProvesFix(rec);
-    const said = check.state === 'fails' && check.commit !== 'recorded' ? 'The developer replayed your steps: they still fail, so the fix goes on.' : proved ? 'The developer replayed your steps: they failed before the fix and work now.' : null;
+    // Fix round 4: "failed before the fix" only when the reported build really ran; a simulated before says less
+    const said =
+      check.state === 'fails' && check.commit !== 'recorded'
+        ? 'The developer replayed your steps: they still fail, so the fix goes on.'
+        : proved
+          ? rec.failedBefore?.commit === 'recorded'
+            ? 'The developer replayed your steps: they work now.'
+            : 'The developer replayed your steps: they failed before the fix and work now.'
+          : null;
     if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
     logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state, proved });
     return rec;
@@ -1114,13 +1131,20 @@ export class HelpIssues {
     if (next !== body) this.enqueue(issueId, null, 'update_issue', { body: next });
   }
 
-  /** Decision 42: the issue's failure was in Halley's own code (a stack frame, or a server error line). */
+  /**
+   * Decision 42: the failure the replay checks was in Halley's own code (fix round 4: decided from that
+   * failure, not from anything else on the case or the issue). The replay (the first case's bundle)
+   * checks its failing request: own code when Halley's server logged an error for that very request.
+   * With no failing request, it is the error the case froze on: own code when it has a stack frame.
+   */
   private async failedInOwnCode(issue: HelpIssueRecord): Promise<boolean | null> {
     const row = this.help.store.listCasesByIssue(issue.id)[0];
     if (!row) return null;
     try {
       const f = await this.caseFile(row);
-      return serverErrorLines(f).some((l) => l.code && !/^PRACTICE_/.test(l.code)) || f.events.some((e) => e.kind === 'error' && e.source !== 'caught' && e.frames.some((fr) => exportableFrame(fr) !== null));
+      const failing = failedRequestId(f);
+      if (failing) return serverErrorLines(f).some((l) => l.requestId === failing && l.code && !/^PRACTICE_/.test(l.code));
+      return f.events.some((e) => e.kind === 'error' && e.source !== 'caught' && e.frames.some((fr) => exportableFrame(fr) !== null));
     } catch (err) {
       ignore(err, 'help: the case file could not be read for the replay check', { issueId: issue.id });
       return null;

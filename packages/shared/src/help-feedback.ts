@@ -391,6 +391,11 @@ export const HelpReplayCheckSchema = z.object({
    * may a simulated "failed before" (the recorded failure replayed) count. `null`: not known.
    */
   ownCode: z.boolean().nullable().default(null),
+  /**
+   * Fix round 4: the replay passed on the reported build, so it doesn't catch this failure. A
+   * simulated "before" never counts after that, until a run fails on a real build.
+   */
+  passedOnReported: z.boolean().default(false),
 });
 export type HelpReplayCheck = z.infer<typeof HelpReplayCheckSchema>;
 
@@ -400,6 +405,7 @@ const shortSha = (c: string) => c.slice(0, 12);
 export function replayCheckNotProof(check: HelpReplayCheck | null | undefined): string | null {
   if (!check || check.state !== 'passes' || !check.failedBefore) return null;
   if (check.inFront) return "it came from in front of Halley, so this can't show a code fix";
+  if (check.failedBefore.commit === 'recorded' && check.passedOnReported) return "the replay also passed on the reported build, so it doesn't catch this failure; only a run that fails on the reported build can show it";
   // Decision 42: a simulated "before" counts only for a failure in Halley's own code
   if (check.failedBefore.commit === 'recorded' && check.ownCode !== true) return "the failure was simulated and wasn't in Halley's own code (no stack frame or server error line), so only a run on the reported build can show it";
   if (check.onFix === false) return check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7)) ? `it passed on the reported build ${shortSha(check.commit)}, not on the fix` : `it passed on ${check.commit ? shortSha(check.commit) : 'a build that did not say'}, which doesn't contain the fix`;
@@ -417,6 +423,8 @@ export function replayCheckLine(check: HelpReplayCheck | null, code: string): st
     const why = replayCheckNotProof(check);
     return `failed before ✓${on(check.failedBefore.commit)} · passes after ✓${on(check.commit)}${why ? `. Not proof: ${why}.` : ''}`;
   }
+  if (check.passedOnReported && check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7)))
+    return `Couldn't reproduce on the reported build${on(check.commit)}: the replay passes there too, so it doesn't catch this failure.`;
   return `Couldn't reproduce: the replay never failed, so passing${on(check.commit)} proves nothing yet. Run it on the reported build first.`;
 }
 

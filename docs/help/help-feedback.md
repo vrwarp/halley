@@ -239,7 +239,11 @@ ran (*simulated: the recorded failure was replayed* when the reported build wasn
 still fails*, *Couldn't reproduce: the replay never failed, so passing proves nothing yet.*, or
 *Replay not rerun since the fix.* A pass only counts when it ran on a build with the fix, when the
 failure was Halley's own (not from in front of Halley), and, for a replayed recording, only when the
-failure was in Halley's own code; otherwise the line ends *Not proof: …* with the reason, in red.
+failure was in Halley's own code (Halley's server logged an error for the very request the replay
+checks, or, with no failing request, the error has a stack frame); otherwise the line ends *Not
+proof: …* with the reason, in red. A replay that passes on the reported build doesn't catch the
+failure: the line says *Couldn't reproduce on the reported build*, and a replayed recording never
+counts after that, until a run fails on a real build.
 **Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
 check* above it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
@@ -306,7 +310,8 @@ can't be recorded, so it shows as a grey box.
   It names each Halley's own build. `--report` comments `/replay fails …` and `/replay passes …` on
   the issue, which Halley shows as *failed before ✓ · passes after ✓*. A run that never saw it fail
   says *Couldn't reproduce*; a failure from in front of Halley that answers now is *Not proof* (exit
-  6, reported with `in-front`); a `--commit` that isn't what ran exits 7.
+  6, reported with `in-front`); a `--commit` that isn't what ran exits 7; a pass on the reported build
+  itself (the bundle names it) is *Not proof: this is the reported build* (exit 8).
 - The issue's evidence table folds Halley Help's own lines into one *+N Help lines* count; every line
   is still in the bundle. An issue remembers the build it opened on, so a pass on that build is not
   proof.

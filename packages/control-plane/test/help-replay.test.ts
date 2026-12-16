@@ -477,6 +477,10 @@ describe('pnpm repro', () => {
     expect(lib.reportComment(lib.pairVerdict(failing, failed, passes, { transient: true }), 'abcdef0123456789')).toBe('/replay passes abcdef012345 in-front');
     expect(lib.EXIT.not_proof).not.toBe(0);
     expect(lib.EXIT.wrong_commit).not.toBe(0);
+    // Fix round 4: the bundle names the reported build; a pass there is not proof (its own exit)
+    expect(lib.EXIT.reported_build).not.toBe(0);
+    expect(lib.readBundle({ schemaVersion: 1, code: 'HLP-7K2Q-M4XA', versions: { 'Halley commit': 'a1b2c3d4e5f6' } }, 'HLP-7K2Q-M4XA').reported).toBe('a1b2c3d4e5f6');
+    expect(lib.readBundle({ schemaVersion: 1, code: 'HLP-7K2Q-M4XA', versions: { 'Halley commit': 'not a sha' } }, 'HLP-7K2Q-M4XA').reported).toBeNull();
     expect(lib.sameCommit('abcdef0', 'abcdef0123456789')).toBe(true);
     expect(lib.sameCommit('f1e2d3c4b5a6', 'a1b2c3d4e5f6')).toBe(false);
     expect(lib.EXIT.not_reproduced).not.toBe(0);

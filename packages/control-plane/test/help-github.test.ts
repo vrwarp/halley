@@ -949,12 +949,12 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     await t.issues.syncAll(true);
     await t.issues.drainOutbox(true);
     const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
-    expect(check).toMatchObject({ state: 'passes', onFix: false, reported: REPORTED });
+    // Fix round 4: the pass on the reported build clears the simulated "failed before"
+    expect(check).toMatchObject({ state: 'passes', onFix: false, reported: REPORTED, failedBefore: null, passedOnReported: true });
     expect(replayCheckProvesFix(check)).toBe(false);
     expect((await approve(t)).status).toBe(409);
     const comments = t.gh.issues.get(t.n)!.comments.map((c) => c.body).join('\n');
-    expect(comments).toContain('Not proof: it passed on the reported build abcd12340000');
-    expect(comments).toContain('Before: the recorded failure was replayed (simulated; the reported build was not run).');
+    expect(comments).toContain("Couldn't reproduce on the reported build (on abcd12340000): the replay passes there too, so it doesn't catch this failure.");
     expect(comments).toContain('After: passed on `abcd12340000` (not the fix).');
     // Replaying the recorded failure is never "Replay still fails"
     expect(comments).not.toContain('Replay still fails');
@@ -1002,6 +1002,52 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(check).toMatchObject({ ownCode: false, onFix: true });
     expect(replayCheckProvesFix(check)).toBe(false);
     expect(replayCheckNotProof(check)).toContain("wasn't in Halley's own code");
+  });
+
+  it('fix round 4: after a pass on the reported build, a simulated "before" and a pass on the fix still prove nothing; a real failure does', async () => {
+    const t = await setUpFixed('b-trg06-1');
+    for (const c of ['/replay fails recorded', '/replay passes abcd12340000', '/replay fails recorded', '/replay passes fee1dead0000']) t.gh.comment(t.n, c);
+    await t.issues.syncAll(true);
+    const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(check).toMatchObject({ onFix: true, ownCode: true, passedOnReported: true, failedBefore: { commit: 'recorded' } });
+    expect(replayCheckProvesFix(check)).toBe(false);
+    expect(replayCheckNotProof(check)).toContain('also passed on the reported build');
+    expect((await approve(t)).status).toBe(409);
+    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(t.code)!.id).some((m) => /replayed your steps/.test(m.body))).toBe(false);
+    // A run that really fails on the reported build, then a pass on the fix: proof
+    t.gh.comment(t.n, '/replay fails abcd12340000');
+    t.gh.comment(t.n, '/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    expect(replayCheckProvesFix(t.issues.issueView(t.issues.listIssues()[0]!).replayCheck)).toBe(true);
+    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(t.code)!.id).map((m) => m.body)).toContain('The developer replayed your steps: they failed before the fix and work now.');
+  });
+
+  it("fix round 4: \"own code\" is the failure the replay checks: a stack frame elsewhere on the case doesn't count for a request with no server line", async () => {
+    process.env.HALLEY_BUILD_SHA = REPORTED;
+    const t = await setup();
+    // A TypeError with frames on the case, but the replayed failure is a request Halley's server never logged
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-trg07-1', error: true });
+    const n = [...t.gh.issues.keys()][0]!;
+    t.gh.mergePr(t.gh.openPr(n), FIX);
+    t.gh.contains.add(FIX);
+    await t.issues.syncAll(true);
+    t.gh.comment(n, '/replay fails recorded');
+    t.gh.comment(n, '/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(check).toMatchObject({ ownCode: false, onFix: true });
+    expect(replayCheckProvesFix(check)).toBe(false);
+    expect(code).toBeTruthy();
+  });
+
+  it('a simulated "before" that proves a fix in Halley\'s own code tells the person only that their steps work now', async () => {
+    const t = await setUpFixed('b-trg08-1');
+    t.gh.comment(t.n, '/replay fails recorded');
+    t.gh.comment(t.n, '/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    const said = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(t.code)!.id).map((m) => m.body);
+    expect(said).toContain('The developer replayed your steps: they work now.');
+    expect(said.some((m) => /failed before/.test(m))).toBe(false);
   });
 
   it('failed before and passes on the fix: proof, and Approve and send goes', async () => {
