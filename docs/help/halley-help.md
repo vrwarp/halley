@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 9a624da
+reviewed: 1a756f7
 sources:
   - packages/web/src/help/replay/OwnReplay.tsx
   - packages/web/src/help/HelpProvider.tsx
@@ -43,7 +43,7 @@ sources:
 
 # Getting help with Halley itself
 
-![The Help sheet open over the dashboard: the line Simple mode: the assistant is resting (Help running on its own set questions), a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, Send now and Tell me more, Ask the office now, I'll do it myself and Show me how to do something, and the green Help tab on the left edge](images/help-sheet.jpg)
+![The Help sheet open over the dashboard: a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, then one quiet row (Ask a person, I'll do it myself, What I know so far) and Show me how to do something; nothing has gone wrong yet, so there is nothing to send. The green Help tab is on the left edge](images/help-sheet.jpg)
 
 Halley Help is for when Halley itself gets in your way: something didn't work, a button is greyed
 out, or you can't find how to do something. It is about the Halley app, not about the church
@@ -108,7 +108,7 @@ and hand you to a person. See the help topic on Help step by step.
 
 ## The quick check
 
-![Help's quick check after "Publishing didn't finish": the line Simple mode: the assistant is resting, the goal card with Not now, one sentence first, then the chain behind Show me with each part's state and timing, and the notes from the device underneath](images/help-lights.jpg)
+![Help's quick check after "Publishing didn't finish": the goal card with Not now, You didn't break anything, one sentence first, then the chain behind Show me with each part's state and timing (parts with nothing to check are grey), and the notes from the device underneath](images/help-lights.jpg)
 
 Help checks your phone, Halley's server, your draft, its preview, the assistant, email and GitHub,
 each for at most 2 seconds. It says what it found in one sentence first, for example *Your phone
@@ -198,8 +198,9 @@ greyed-out button isn't a problem to report. This works for **Publish to Live Si
 - Press and hold any button for a moment: **This isn't working** appears. Tap it and Help opens
   about that button (it notes which one).
 - A small **That didn't work** button sits in the publish window next to **Publish to Live Site**,
-  at the bottom of the **Add** menu (for uploads), next to the send button (on a phone it is shorter:
-  **Didn't work**), and on Halley's red notices in the editor. It marks the moment and opens Help.
+  at the bottom of the **Add** menu (for uploads), by the assistant's box (on a phone it is shorter,
+  **Didn't work**, and sits on the far side of **Add**, away from the send button), and on Halley's
+  red notices in the editor. It marks the moment and opens Help.
 
 ## When things look fiddly
 

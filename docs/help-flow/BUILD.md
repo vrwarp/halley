@@ -1050,3 +1050,197 @@ developer's case page shows "Replay now passes ✓" above **Approve and send** �
   masked line in `help-replay.ts`.
 - `HelpReplays.shedding()` is the place to add other load signals; `SHED_WORDS` the wording.
 - The reproduction's step shapes are mirrored in `repro/lib.mjs` (`cleanStep`); change both together.
+
+## Fix round 1 (walkthrough review round 1)
+
+Every Blocking and Should-fix item of the eight reviews (ruth, tomas, joy, imani, developer, ken,
+blackout, expander), mapped to the commit that fixes it, or why not. Owner-wait items (FIX-1.md's
+list) are left as they were and named here. Commits, oldest first:
+
+| Commit | Theme |
+|---|---|
+| `4ad5ba9` | A: the bottom of a card fits the moment |
+| `e52c513` | B: never state a cause Help didn't measure |
+| `cfaf67b` | C: the publish window says when publishing doesn't start |
+| `2c0a109` | D: the phone editor: point, tick, prepare, one goal, try again |
+| `c1613fc` | E + G: Joy's world; rehearsals marked as practice |
+| `5ec6969` | F + H: the gate leaves out a field, not the issue; the developer's issue tells the truth |
+| `a3f68bf` | I: `pnpm repro` proves something (failed before, passes after, or couldn't reproduce) |
+| `34c7419` | J: the replay for people |
+| `5185edf` | Should-fix batch (the /help page, "Show me where", restart grouping, goal grid, tray labels, the assistant's Didn't work chip) |
+| `afe9217` | e2e proof (practice marking, a gate-held field, exact request-id match); summary holds named; stuck vs broken truthful |
+| `ac60355` | Plain error words first; news on the Help tab; the issue closes when people are told; since-last-good names its request |
+| `f3514ce` | Broken days: one outage one issue, "From the phones", tray replays, the hang rehearsal's banner |
+| `1a756f7` | The failure's own replay frame; office links for the office; the /help page's limits said |
+| docs commit after `1a756f7` | Help docs reviewed, three screenshots retaken, this section |
+
+K, L and M have no commits of their own: K (disabled-control answers send nothing) is in `4ad5ba9`
+and `5185edf`, L (the extra question, "Here's what I'll send" from the short path) in `4ad5ba9` and
+`5ec6969`, M (tracker labels on a phone) in `c1613fc`.
+
+### Where reviewers disagreed (chose the one closer to CHARTER.md)
+
+- **The case page's order** (Joy: the person and her helper panel first; Developer: the brief
+  first). CHARTER puts the person first and keeps developer words away from people. Chosen: the
+  page reads for the person; for admins a one-line developer bar sits at the top (triage, issue
+  number, repro state) and the full brief is folded under "For the developer" (`5ec6969`).
+- **Simple mode** (Ruth: no banner unless the AI is really down; Expander: say why a card was
+  scripted). Chosen: Ruth's. The "Simple mode" line shows only for the real AI-away reasons
+  (`e52c513`); a refused agent answer quietly falls back to the scripted card.
+- **The welcome back** (Tomás SF6: say when and where). Owner decision 14 keeps the welcome back to
+  one line without times; left as decided.
+
+### Ruth
+
+Blocking: 1 "I've told Sam" then Send it, `4ad5ba9`. 2 "Everything is fine" after a failed
+publish, `e52c513` (the lights name the failure or say "I couldn't see why yet"). 3 seven extra
+controls on every card, `4ad5ba9`. 4 "I'm not sure" where it makes no sense, `4ad5ba9`. 5 her
+replay is a developer screen, `34c7419`. 6 the publish window says nothing, `cfaf67b`. 7 her case
+page talks about her, `c1613fc` (the helper panel only on other people's cases). 8 tracker words
+cut off, `c1613fc`.
+Should fix: 1 what happens next, `4ad5ba9` (ticket: "Sent to … You'll see it move in My help.").
+2 Help over the thing it explains, `5185edf` ("Show me where" closes the sheet and outlines the
+control). 3 restart among the gentle choices, `5185edf` (under "More things to try", "Restart my
+draft (keeps your words)"). 4 Simple mode, `e52c513`. 5 "What Sam will get" jargon and the goal
+cross, `5ec6969` (plain labels, the one question asked). 6 two Try agains, `2c0a109`. 7 "23:41 to
+23:41", `c1613fc`. 8 offline tray label, `5185edf`. 9 nothing says the waiting report went,
+`c1613fc`. 10 technical words: HTTP status under More `ac60355`; "(0.0 s)" `e52c513`; office
+links only for admins and contacts `1a756f7`. 11 Help tab and pill cover the screen, `ac60355`
+(a small New badge on the tab; the tab itself unchanged, see below). 12 picture tiles wrap,
+`5185edf`.
+
+### Tomás
+
+Blocking: 1 pointing does nothing on the phone, `2c0a109` (e2e: "phone editor pointing"). 2
+prepare hides what it prepared, `2c0a109`. 3 two goals at once, `2c0a109`. 4 "I've told Sam" next
+to Send it, `4ad5ba9`. 5 the footer takes half the screen, `4ad5ba9`. 6 Try again drops him at the
+top, `2c0a109`.
+Should fix: 1 phone tracker, `c1613fc`. 2 the tray never says Sent, `c1613fc`. 3 offline report
+mislabelled, `5185edf`. 4 Simple mode, `e52c513`. 5 "Didn't work" by Send, `5185edf`. 6 welcome
+back when and where: not changed (owner decision 14, above). 7 preview stopped but lights fine,
+`e52c513`. 8 "Fixed it" ends there, `4ad5ba9`. 9 Text Joy below the fold, `e52c513` ("Tell
+someone" above the optional pick). 10 Help's taps in his replay and repro, `34c7419` / `5ec6969`.
+11 "Request failed (HTTP 502)", `ac60355`.
+
+### Joy
+
+Blocking: 1 the office-log call vanished, `5ec6969` (the gate counted Halley's own log wording as
+inside words; it now leaves a distrusted field out and says so) and `c1613fc` (the log reads back
+what she wrote, with Change it). 2 one sitting became five cases, `c1613fc`. 3 her card talks
+developer, `c1613fc`. 4 "Help them now" without a goal, `c1613fc`. 5 passing a stuck case to Sam
+by hand: owner-wait ("Joy sending a stuck case by hand"), not built. 6 the outage message,
+`c1613fc` (span words, who it goes to) and `afe9217` (never "It's fixed" for a rehearsal).
+Should fix: 1 "You've been told" on her board, `c1613fc` ("Person told", shorter stage names). 2
+"Ask Joy now" at midnight: owner-wait (out-of-hours "Ask Joy now"); "they" is now her name
+("Joy usually replies within a day"), `c1613fc`. 3 Ruth sees the helper panel, `c1613fc`. 4 the
+call sheet and office card weren't shown: they are real pages (`#call-sheet`, `#office-card`);
+the walkthrough captured the wrong frame, nothing to change in code; the card's wording changed
+in `1a756f7`. 5 the office log keeps no readable record, US dates, `c1613fc`. 6 her board is the
+developer's board, `c1613fc` (developer parts under one admin fold). 7 two "file for someone"
+boxes, `c1613fc` ("Someone rang or emailed you?"). 8 steps in a muddled order and "Workaround
+given: none", `c1613fc`. 9 "Ask the office now" with nobody set up, `4ad5ba9` ("Ask a person",
+and who will see it).
+
+### Imani
+
+Blocking: 1 the footer drowns the question, `4ad5ba9`. 2 the most important failure is silent,
+`cfaf67b`. 3 Help states causes it doesn't know, `e52c513`. 4 Ruth's replay is a developer tool,
+`34c7419`. 5 pointing and preparing on the phone, `2c0a109`.
+Should fix: 1 the progress bar: owner-wait ("progress meter"), unchanged. 2 jargon in "What Sam
+will get", `5ec6969`. 3 the receipt's next step, `4ad5ba9`. 4 "Fixed, and you've been told",
+`c1613fc` ("It's fixed. Thank you for spotting it."). 5 tracker labels, `c1613fc`. 6 the pill
+covers content, `ac60355`; tucking the Help tab itself when it overlaps content is not done (the
+tab keeps its place; a moving tab was judged riskier for finding Help than the overlap). 7 "Show
+me how" disappears with the agent, `4ad5ba9` (it belongs to the card frame). 8 the wrong guess has
+no pictures, `5185edf` (No, something else goes to the picture grid). 9 the /help page form,
+`5185edf` (one question per screen). 10 "Is that right?" about device notes, `5ec6969`. 11 the
+struggle pulse on scrubbing, `34c7419`. 12 the recorder-off message blames the device, `e52c513`.
+
+### Developer
+
+Blocking: 1 "seen live" points at the wrong requests, `5ec6969` (exact id match; e2e in
+`afe9217`). 2 triage blames the wrong layer, `5ec6969`. 3 the evidence misses the failure,
+`5ec6969`. 4 other people's traffic, `5ec6969` (labelled "not matched by request id", counts
+only). 5 the fingerprint splits one bug, `5ec6969` (v2: minified names dropped to the file, the
+status code, Help's own steps left out); source maps: owner-wait. 6 repro passes without
+reproducing, `a3f68bf`. 7 Halley and GitHub disagree, `5ec6969`. 8 a held case never reaches him,
+`5ec6969` (opens without the field, says which and why; e2e in `afe9217`; the technical summary
+the gate refuses is now named too, `afe9217`). 9 rehearsals open real, unmarked, critical issues,
+`c1613fc` / `5ec6969` (marked, labelled, left open; close-on-practice-end is a setting, off). 10 one
+502 on one phone is "critical", `5ec6969` (severity from the evidence).
+Should fix: 1 the case page leads with the person, `5ec6969` (disagreement above). 2 numbers,
+`5ec6969`. 3 Seen goes stale on +1, `5ec6969`. 4 goal not known, `5ec6969`. 5 the issue stays
+open after the fixed message, `ac60355`. 6 the enormous bundle, `5ec6969` (compact, size shown).
+7 plurals, `5ec6969`. 8 "Still happening? yes", `5ec6969`. 9 "logs 0 MB", `c1613fc` (KB). 10
+Listen closer shows no state, `c1613fc`. 11 the recorder switch, `c1613fc` (on the Help panel;
+the environment variable still wins). 12 versions unknown: the app build is filled in now; the
+service worker version and Astro stay "unknown" until those parts report a version (not built).
+
+### Ken
+
+Blocking: 1 refs don't resolve, `5ec6969`. 2 the failing request missing, `5ec6969`. 3 time-window
+traffic, `5ec6969`. 4 the fingerprint's parts, `5ec6969` (source maps: owner-wait). 5 Help's own
+activity dominates, `34c7419` / `5ec6969`. 6 the lights can't see the failure, `e52c513`. 7
+rehearsed faults leave no server trace: owner-wait ("the practice switch logging faults
+server-side"). 8 the recorder's status, `e52c513`.
+Should fix: 1 exported line fields, `5ec6969` (route, method, status, code on every line). 2
+bundle size, `5ec6969`. 3 Replay A misses the failure, `34c7419` (a frame on typing and sending)
+and `1a756f7` (a failed step uses the frame taken just after it). 4 rebuilt screens use ids,
+`34c7419`. 5 Listen closer state, `c1613fc`. 6 "logs 0 MB", `c1613fc` (KB; per-component file
+counts are not shown yet). 7 outage window precision, `c1613fc`. 8 time-window evidence crosses
+people, `5ec6969`. 9 since last good, `ac60355` (names the request it is based on).
+
+### Blackout
+
+Blocking: 1 a rehearsal becomes a real outage, `c1613fc` / `afe9217`. 2 the gate holds a case
+forever, `5ec6969`. 3 one outage, several issues, `f3514ce` (most-broken cases filed straight away
+join the open outage). 4 the outage issue has no evidence, `f3514ce` ("From the phones") and
+`5ec6969` (codes in the snapshot, the phone's last answer); practice log lines: owner-wait. 5 the
+rehearsal never exercises the real failure: owner-wait ("a real stop-the-server rehearsal"). 6
+verdicts state unmeasured things, `e52c513`.
+Should fix: 1 the hang rehearsal has no banner, `f3514ce`. 2 gstatic filtered, `e52c513` ("I
+can't tell"). 3 "(0.0 s)", `e52c513`. 4 Text Joy below the fold, `e52c513`. 5 Copy report shows
+nothing, `e52c513`. 6 a tray case goes silently, `c1613fc`. 7 the recorder's shed rule, `e52c513`.
+8 "/help works even when Halley won't open", `5185edf` / `1a756f7`. 9 the stitched trace hides
+the failure, `5ec6969`. 10 US dates in the office log, `c1613fc`. 11 "Replay now passes" on a
+transient 502, `a3f68bf`. 12 broken-day cases carry only the step strip, `f3514ce` (the tray sends
+the frames the phone holds; Background Sync sends from the service worker, which still sends the
+case only). 13 "Ask the office now" with no contacts, `4ad5ba9`. 14 iPhone wording never captured:
+not done; this environment has Chromium only (no WebKit). The iPhone line is covered by the tray
+unit tests.
+
+### Expander
+
+Blocking: 1 walking alongside buried under send, `4ad5ba9`. 2 pointing and prepare on the phone,
+`2c0a109`. 3 the medium replay is a placeholder and mostly Help, `34c7419`. 4 "Replay now passes"
+proves nothing, `a3f68bf`. 5 the brief forgets what Help knew, `5ec6969` (confirmed goal, repairs
+tried, workaround, seen count).
+Should fix: 1 Simple mode, `e52c513`. 2 "Show me how" disappears, `4ad5ba9`. 3 the lights never
+check what failed, `e52c513`. 4 polling fills the trace, `5ec6969`. 5 "Try it while I watch" and
+the live tail: Listen closer is built; making "Try it while I watch" a default is owner-wait. 6
+the known-problems moment: the full card ("This is a known problem… you're the 2nd", workaround
+first) is built and shows when the case matches a known issue; the walkthrough's case wasn't on
+the shelf yet. 7 the thank-you trail ("earlier today"), `5ec6969`. 8 Joy's board wording and two
+forms, `c1613fc`. 9 the helper panel on Ruth's own case, `c1613fc`. 10 settings split three ways:
+the recorder switch joined the Help panel (`c1613fc`); the model stays in Admin → Models and
+retention on the Help board (not moved this round). 11 "Here's what I'll send" from any send,
+`4ad5ba9` / `5ec6969`. 12 typing stays a side door: unchanged (each typed answer is reflected back
+as a card); a second typed turn is for the next walkthrough to capture.
+
+### Owner-wait items, unchanged
+
+Approve-and-send blocking; source maps on the server; rehearsal issue auto-close / Halley-only
+(left open, labelled; close-on-practice-end is a setting, default off); a real stop-the-server
+rehearsal; the practice switch logging faults server-side; undo for mis-tapped reports; opening
+the short card by itself on failure; quick card default on phone; "Try it while I watch" default;
+volunteers seeing the lights chain; "Restart my draft" for every volunteer; the progress meter;
+which replay view the person gets; Joy sending a stuck case by hand; editors seeing developer
+sections; out-of-hours "Ask Joy now"; a signature look.
+
+### Found while fixing
+
+- A 5xx on a route no rule knows was filed as "stuck" and kept in Halley while the card said "Sent.
+  The developer has it." It is broken now (it goes to the developer), and a stuck moment's card
+  says "Noted. This stays in Halley…" (`afe9217`).
+- Evidence collection read the log files before this process's buffered lines were written, so a
+  fresh failure fell back to a time window. It writes them first now (`afe9217`).

@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
-reviewed: 9a624da
+reviewed: 1a756f7
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -28,7 +28,7 @@ sources:
 
 # After you send: the developer, fixes and the Help board
 
-![The Help board: For days when Halley is down at the top (Open the office log, Print a call sheet, what to do with a report someone sends), then Check now with its one-sentence answer, New case for…, Known problems right now, and the cases in columns from Received to You've been told, oldest first](images/help-board.jpg)
+![The Help board: For days when Halley is down at the top (Open the office log, Print a call sheet, what to do with a report someone sends), then Check now with its one-sentence answer, Someone rang or emailed you?, Known problems right now, and the cases in columns from Received to Person told, oldest first](images/help-board.jpg)
 
 When Help sends a problem on, it goes to the developer who looks after Halley, and you can follow
 it in **My help** until it is fixed. This page explains what is sent, what stays in your church's
