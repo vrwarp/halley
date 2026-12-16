@@ -21,6 +21,9 @@ export const ELSE_ID = 'something_else';
 export const NOT_SURE_LABEL = "I'm not sure";
 export const ELSE_LABEL = 'No, something else';
 export const ASK_PERSON_ID = 'ask_person';
+/** On a card that says something rather than asks (fix round 4): the way on, instead of "I'm not sure". */
+export const SKIP_ID = 'skip_this';
+export const SKIP_LABEL = 'Skip this';
 export const MYSELF_ID = 'myself';
 export const MYSELF_LABEL = "I'll do it myself";
 
@@ -114,23 +117,39 @@ export function isEnding(card: CardDef, ctx: HelpCtx): boolean {
   return typeof card.noFooter === 'function' ? card.noFooter(ctx) : Boolean(card.noFooter);
 }
 
+/** The card asks the person something (its line ends with a question, or it offers a guess). */
+export function asksSomething(card: CardDef, ctx: HelpCtx): boolean {
+  if (card.guess) return true;
+  try {
+    return /\?\s*$/.test(card.line(ctx).trim());
+  } catch (err) {
+    console.warn('[halley] help: a card line could not be read', err);
+    return true;
+  }
+}
+
 /** The card's answers as shown, with "No, something else" and "I'm not sure" added. */
 export function answersOf(card: CardDef, ctx: HelpCtx): AnswerDef[] {
   const own = card.answers(ctx);
   if (card.special === 'thinking') return [];
   const ending = isEnding(card, ctx);
+  // One way to ask a person per card (fix round 4): a card that offers it itself gets no footer copy
+  const asksPerson = own.some((a) => a.act === 'ask_person');
   const footer: AnswerDef[] = ending
     ? []
     : [
         // A person at every layer: a normal answer on any card
-        { id: ASK_PERSON_ID, label: askPersonLabel(ctx.contact), icon: 'hand', act: 'ask_person', next: 'asked', useful: true, footer: true },
+        ...(asksPerson ? [] : [{ id: ASK_PERSON_ID, label: askPersonLabel(ctx.contact), icon: 'hand' as const, act: 'ask_person' as const, next: 'asked', useful: true, footer: true }]),
         // Closes Help; the next step stays visible
         { id: MYSELF_ID, label: MYSELF_LABEL, act: 'myself', close: true, footer: true },
       ];
   if (ending || card.noNotSure || card.special === 'sent' || (card.special === 'repair' && own.length === 0)) return [...own, ...footer];
   const out = [...own];
   if (card.guess) out.push({ id: ELSE_ID, label: ELSE_LABEL, next: card.elseNext ?? 'areas', icon: 'question' });
-  out.push({ id: NOT_SURE_ID, label: NOT_SURE_LABEL, next: notSureTarget(card, ctx), icon: 'question' });
+  // "I'm not sure" answers a question: only on a card that asks one (fix round 4: not under "Let's try
+  // this."). A statement card keeps the same way on, said as what it is: "Skip this"
+  if (asksSomething(card, ctx)) out.push({ id: NOT_SURE_ID, label: NOT_SURE_LABEL, next: notSureTarget(card, ctx), icon: 'question' });
+  else out.push({ id: SKIP_ID, label: SKIP_LABEL, next: notSureTarget(card, ctx), icon: 'check' });
   return [...out, ...footer];
 }
 

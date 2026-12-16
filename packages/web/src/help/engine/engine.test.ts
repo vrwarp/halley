@@ -2,7 +2,7 @@ import { HELP_EVENT_SCHEMA_VERSION, HELP_SITUATION_IDS, type FrozenCase, type He
 import { describe, expect, it } from 'vitest';
 import { allCardIds, scriptedBrain } from '../brain/cards.js';
 import { matchFrozenCase } from '../brain/match.js';
-import { answersOf, currentCard, ELSE_ID, footerOf, isEnding, NOT_SURE_ID, startEngine, step, type EngineState } from './engine.js';
+import { answersOf, asksSomething, ASK_PERSON_ID, currentCard, ELSE_ID, footerOf, isEnding, NOT_SURE_ID, startEngine, step, type EngineState } from './engine.js';
 import type { HelpCtx } from './types.js';
 
 function frozen(trigger: FrozenCase['trigger']): FrozenCase {
@@ -67,6 +67,19 @@ function isUsefulAnswer(card: ReturnType<typeof currentCard>, answerId: string, 
 describe('the card engine', () => {
   // Changed by design (fix round 1): "I'm not sure" only where Help asks something; ending and
   // confirm cards ("That fixed it", "Joy has it", "Restart it?") have their own answers only
+  it('fix round 4: a statement card ("Let\'s try this.") has no "I\'m not sure"; a card that offers a person itself has no second "Ask … now"', () => {
+    const c = CONTEXTS.button!;
+    const tryCard = scriptedBrain.card('general.try', { ...c, situation: 'general' })!;
+    expect(tryCard.line({ ...c, situation: 'general' })).not.toMatch(/\?$/);
+    expect(answersOf(tryCard, { ...c, situation: 'general' }).some((a) => a.id === NOT_SURE_ID)).toBe(false);
+    // The same way on, said as what it is
+    expect(answersOf(tryCard, { ...c, situation: 'general' }).find((a) => a.id === 'skip_this')?.label).toBe('Skip this');
+    const own = { id: 'c1', rhythm: 'found' as const, line: () => 'Is that it?', answers: () => [{ id: 'joy', label: 'Ask Joy', act: 'ask_person' as const, next: 'asked' }] };
+    const shown = answersOf(own as never, { ...c, contact: 'Joy' });
+    expect(shown.filter((a) => a.act === 'ask_person').map((a) => a.id)).toEqual(['joy']);
+    expect(shown.some((a) => a.id === ASK_PERSON_ID)).toBe(false);
+  });
+
   it('every question card has one line, 2–4 big answers, and "I\'m not sure" as a real answer', () => {
     for (const [name, base] of Object.entries(CONTEXTS)) {
       for (const id of allCardIds()) {
@@ -89,7 +102,9 @@ describe('the card engine', () => {
         expect(answers.length, `${name}: ${id} answers`).toBeGreaterThanOrEqual(2);
         // The picture grid of Halley's main areas is pictures, not big answers: up to six
         expect(card!.answers(c).length, `${name}: ${id} own answers`).toBeLessThanOrEqual(card!.special === 'goals' ? 6 : 4);
-        expect(answers.some((a) => a.id === NOT_SURE_ID), `${id} I'm not sure`).toBe(true);
+        // Fix round 4: "I'm not sure" only where the card asks something; never under a statement
+        expect(answers.some((a) => a.id === NOT_SURE_ID), `${id} I'm not sure`).toBe(asksSomething(card!, c));
+        if (/\?\s*$/.test(line)) expect(answers.some((a) => a.id === NOT_SURE_ID), `${id} asks, so I'm not sure`).toBe(true);
         if (card!.guess) expect(answers.some((a) => a.id === ELSE_ID)).toBe(true);
       }
     }

@@ -17,6 +17,7 @@ const CONTROLS: Record<string, string> = {
   myself: 'Chose to carry on alone',
   next_time: 'Saved "Try it while I watch" for next time',
   skip: 'Skipped it',
+  skip_this: 'Skipped a step',
   something_else: 'Said it was something else',
 };
 

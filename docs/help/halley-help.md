@@ -73,7 +73,9 @@ what it already knows, so the first card is often a guess, with **No, something 
 The card's own answers come first. Under them, only what fits the moment:
 
 - **I'm not sure**: a real answer on every card that asks you something. Help carries on without
-  it. Cards that only tell you something (for example *That fixed it.*) don't have it.
+  it. Cards that only tell you something (for example *That fixed it.* or *Let's try this.*) don't
+  have it; where you could go on past them, they have **Skip this** instead. A card that offers to
+  ask a person itself doesn't repeat **Ask … now** in its bottom row.
 - **More**: the detail behind a one-line card.
 - **Send it**: only when something went wrong and nothing has been sent yet. On the first card it
   sits beside **Walk me through it**, which goes on with Help instead. When Help is showing you how

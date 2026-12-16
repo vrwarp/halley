@@ -134,7 +134,8 @@ describe('Halley Help (DOM)', () => {
     await screen.findByText('What were you hoping to do?');
     // "I'm not sure" until Help offers to send what it saw
     for (let i = 0; i < 6 && !screen.queryByTestId('help-answer-send_it'); i++) {
-      fireEvent.click(screen.getByTestId('help-answer-not_sure'));
+      // "I'm not sure" on a question, "Skip this" on a statement (fix round 4)
+      fireEvent.click(screen.queryByTestId('help-answer-not_sure') ?? screen.getByTestId('help-answer-skip_this'));
       await new Promise((r) => setTimeout(r, 20));
     }
     const before = enriched().length + filed().length;
