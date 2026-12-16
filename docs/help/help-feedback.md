@@ -30,7 +30,7 @@ sources:
 
 # After you send: the developer, fixes and the Help board
 
-![The Help board: For days when Halley is down at the top (Open the office log, Print a call sheet, what to do with a report someone sends), then Check now with its one-sentence answer, Someone rang or emailed you?, and the cases in columns from Received to Person told, oldest first](images/help-board.jpg)
+![The Help board: For days when Halley is down at the top (Open the office log, what to do with a report someone sends), then Check now with its one-sentence answer, and the cases in columns from Received to Person told, oldest first](images/help-board.jpg)
 
 When Help sends a problem on, it goes to the developer who looks after Halley, and you can follow
 it in **My help** until it is fixed. This page explains what is sent, what stays in your church's
