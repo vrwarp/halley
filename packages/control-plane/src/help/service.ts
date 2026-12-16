@@ -195,6 +195,25 @@ export function practiceMarkFor(body: CreateBody, filedAt: string): string | nul
   return mark ? JSON.stringify(mark) : null;
 }
 
+/**
+ * Fix round 3 (theme E): a case is "most broken / Halley unreachable" only on evidence that Halley did
+ * not answer: the help page's checks, the waiting tray (it waited because Halley was away), email from
+ * the office, or the lights' server check failing. A single failed request filed live, while Halley
+ * answered this very filing and the lights' server check, is an ordinary broken case on its route.
+ */
+export function outageOnEvidence(body: CreateBody, outageOpen = false): void {
+  if (body.moment !== 'most_broken' || body.situation !== 'server_unreachable' || outageOpen) return;
+  // Only a failure the device saw answered (a 5xx came back): what a person picked themselves stays theirs
+  if (body.evidence?.frozenCase?.trigger.kind !== 'http_5xx') return;
+  if (body.queued || body.source === 'help_page' || body.source === 'office_log' || body.source === 'email' || body.inboundEmailId) return;
+  const serverDown = body.lights?.lights.some((l) => l.lens === 'server' && (l.state === 'down' || l.state === 'no_answer'));
+  if (serverDown) return;
+  // The phone itself was offline when it failed: not Halley's outage either, but still not "Halley answered"
+  const events = [...(body.evidence?.frozenCase?.events ?? []), ...(body.evidence?.snapshot?.events ?? [])];
+  if (events.some((e) => e.kind === 'network' && !(e as { online?: boolean }).online)) return;
+  (body as { moment: CreateBody['moment'] }).moment = 'broken';
+}
+
 /** Ways into Help that start a conversation (not a failure with its own frozen case): they join the sitting's case. */
 const SITTING_SOURCES = new Set(['button', 'struggle', 'menu', 'nudge', 'long_press']);
 
@@ -255,6 +274,8 @@ export class HelpService {
       // (the card seen and the brain travel on as they are)
       return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, ...(queued ? { trayId: queued.trayId } : {}), events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
     }
+    // Fix round 3 (theme E): "Halley unreachable" only on evidence that Halley didn't answer
+    outageOnEvidence(body, this.outages.openAround(this.ctx.clock.now()));
     const line = await this.appendIntake(body.code, { op: 'create', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const row = this.apply(body.code, line);
     this.keepReplay(row, medium);

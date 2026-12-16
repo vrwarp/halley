@@ -817,6 +817,12 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     const issue = [...t.gh.issues.values()][0]!;
     expect(issue.labels).not.toContain('severity:critical');
     expect(issue.labels).not.toContain('help:server-down');
+    // Fix round 3 (theme E): Halley answered this filing, so it is not "Halley unreachable" at all
+    expect(issue.title).not.toContain('[most-broken]');
+    expect(issue.title).not.toContain('Halley unreachable');
+    expect(issue.title).toMatch(/^\[help\]\[broken\]\[auth\] One request failed while Halley answered/);
+    expect(issue.labels).toContain('severity:medium');
+    expect(issue.body).toContain('One request on one device failed; Halley answered the rest.');
   });
 
   it('changed by design (decision 31): matched only by time, every line goes in full, the ones from other sessions labelled "not matched by request id"', async () => {

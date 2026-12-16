@@ -195,6 +195,8 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await expect.poll(() => first.getAttribute('data-card')).not.toBe('short');
       await page.getByTestId('help-close').click();
       await until(async () => (await caseStatus(page, code)) === 200, 'the case to be filed');
+      // Fix round 3 (theme E): one 502 while Halley answered is an ordinary broken case, not an outage
+      expect(((await (await page.request.get(`/api/help/cases/${code}`)).json()) as { case: { moment: string } }).case.moment).toBe('broken');
       // 36: the person's own case: the storyboard with "where Halley stopped", the full replay a tap away
       await page.goto(`${stack.baseUrl}/?view=help&case=${code}#replay`, { waitUntil: 'networkidle' });
       const replay = page.getByTestId('help-replay');

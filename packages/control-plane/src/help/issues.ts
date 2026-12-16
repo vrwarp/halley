@@ -698,7 +698,8 @@ export class HelpIssues {
   private stillHappeningOf(i: HelpIssueRecord): boolean {
     const outage = this.db.prepared('SELECT to_at FROM help_outages WHERE issue_id = ? LIMIT 1').get(i.id) as { to_at: string | null } | undefined;
     if (outage) return outage.to_at === null;
-    return Boolean(i.last_at && this.now() - Date.parse(i.last_at) < 24 * 60 * 60_000);
+    // Fix round 3: "still happening" means seen in the last hour, not any time today
+    return Boolean(i.last_at && this.now() - Date.parse(i.last_at) < 60 * 60_000);
   }
 
   /** The issue's body as last sent (the opening, or the latest edit), to edit one line of it. */

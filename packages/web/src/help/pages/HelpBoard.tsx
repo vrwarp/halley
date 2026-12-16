@@ -349,7 +349,8 @@ export function IssueHealthBoard({ canChange = true }: { canChange?: boolean }) 
                   <td className="pr-2">{HELP_STAGE_LABELS_HELPER[i.stage]}{i.state === 'closed' ? ` (closed${i.closedReason ? `: ${i.closedReason.replace('_', ' ')}` : ''})` : ''}</td>
                   <td className="pr-2">{i.people} · {i.times}×</td>
                   <td className="pr-2">{when(i.lastAt)}</td>
-                  <td className="pr-2">{i.stillHappening ? 'yes' : 'no'}</td>
+                  {/* Fix round 3: "not since 03:46" rather than a bare no */}
+                  <td className="pr-2">{i.stillHappening ? 'yes' : i.lastAt ? `not since ${new Date(i.lastAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'no'}</td>
                   <td className="pr-2">{i.hypothesis ? `${i.hypothesis.text} (${i.hypothesis.confidence.replace('_', ' ')})` : '–'}</td>
                 </tr>
               ))}

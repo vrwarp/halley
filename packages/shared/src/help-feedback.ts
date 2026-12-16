@@ -579,6 +579,9 @@ export const HELP_EMAIL_QUESTIONS: ReadonlyArray<{ id: string; question: string;
 ];
 
 /** Issue titles in the developer's words, per situation (Halley's own fixed wording: they may leave). */
+/** The title for one failed request while Halley answered (fix round 3: not "Halley unreachable"). */
+export const HELP_ISSUE_TITLE_ONE_REQUEST = 'One request failed while Halley answered';
+
 export const HELP_ISSUE_TITLES: Record<string, string> = {
   preview_not_loading: 'Preview never loads',
   publish_failed: 'Publish does not finish',

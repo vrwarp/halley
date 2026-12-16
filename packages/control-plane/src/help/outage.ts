@@ -142,6 +142,13 @@ export class HelpOutages {
    * answered, the /help form) during an open outage joins it, so one outage makes one issue (fix
    * round 1, blackout review). It never starts an outage by itself.
    */
+  /** Whether an outage is open around this moment (evidence that Halley was away; fix round 3). */
+  openAround(atMs: number): boolean {
+    return (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).some(
+      (o) => atMs >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && atMs <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
+    );
+  }
+
   noteLive(row: HelpCaseRecord): HelpOutageRecord | null {
     if (row.queued_json || row.outage_id || row.moment !== 'most_broken' || row.source === 'email') return null;
     const at = Date.parse(row.created_at);

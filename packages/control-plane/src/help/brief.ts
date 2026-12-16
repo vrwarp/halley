@@ -19,6 +19,7 @@ import {
   HELP_GOALS,
   HELP_ISSUE_AREAS,
   HELP_ISSUE_TITLES,
+  HELP_ISSUE_TITLE_ONE_REQUEST,
   HELP_PRACTICE_LABELS,
   HELP_REPAIR_LABELS,
   completenessLine,
@@ -621,6 +622,7 @@ function severityOf(f: CaseFile): HelpBrief['severity'] {
   // "Halley is down" only on evidence: an outage, the lights saying the server was down, or a crash
   if (f.row.moment === 'most_broken' && serverDownOnEvidence(f)) return { level: 'critical', words: 'Blocks: everyone using Halley while it lasted.' };
   if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks} on this device; nothing else shows Halley was down.` };
+  if (oneRequestFailed(f)) return { level: 'medium', words: 'One request on one device failed; Halley answered the rest.' };
   if (f.row.moment === 'broken' && fixedByRepair) return { level: 'low', words: `Blocks nothing now: a repair fixed it. Workaround given: ${wordsW}.` };
   if (f.row.moment === 'broken') return { level: workaround || t.offered ? 'medium' : 'high', words: `Blocks: ${blocks}. Workaround given: ${wordsW}.` };
   return { level: 'low', words: f.row.moment === 'idea' ? 'An idea: nothing is blocked.' : `Slows down: ${blocks}.` };
@@ -782,17 +784,23 @@ export function helpCausedIt(f: CaseFile): boolean {
 export function areaOf(f: CaseFile): string {
   if (helpCausedIt(f)) return 'help';
   const s = f.row.situation ?? 'general';
-  if (s !== 'general') return HELP_ISSUE_AREAS[s] ?? 'app';
+  if (s !== 'general' && !oneRequestFailed(f)) return HELP_ISSUE_AREAS[s] ?? 'app';
   const r = caseRoute(f) ?? '';
   if (r.includes('/publish')) return 'publish';
   if (r.includes('/uploads')) return 'uploads';
   if (r.startsWith('/p/')) return 'preview';
   if (r.includes('/sessions')) return 'editor';
+  if (r.startsWith('/api/auth')) return 'auth';
   return 'app';
 }
 
+/** A server_unreachable case that turned out to be one failed request while Halley answered (fix round 3). */
+export function oneRequestFailed(f: Pick<CaseFile, 'row'>): boolean {
+  return f.row.situation === 'server_unreachable' && f.row.moment === 'broken';
+}
+
 export function issueTitle(f: CaseFile, gate: ExportGate, times: number): string {
-  const base = gate.v('fixed', HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!, 'title');
+  const base = gate.v('fixed', oneRequestFailed(f) ? HELP_ISSUE_TITLE_ONE_REQUEST : (HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!), 'title');
   const step = gate.maybe('label', failingStep(f) ?? '');
   // A rehearsal says so first, so nobody triages it as real (fix round 1)
   return `${f.row.practice_json ? '[practice]' : ''}[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;

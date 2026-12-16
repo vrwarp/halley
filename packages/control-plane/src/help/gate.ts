@@ -19,6 +19,7 @@ import {
   HALLEY_ROUTE_WORDS,
   HELP_GOALS,
   HELP_ISSUE_TITLES,
+  HELP_ISSUE_TITLE_ONE_REQUEST,
   HELP_REPAIR_LABELS,
   HELP_SITUATIONS,
   HelpCodeSchema,
@@ -97,6 +98,8 @@ const VOCABULARY: Set<string> = (() => {
   }
   for (const l of Object.values(HELP_REPAIR_LABELS)) add(l);
   for (const l of Object.values(HELP_ISSUE_TITLES)) add(l);
+  add(HELP_ISSUE_TITLE_ONE_REQUEST);
+  for (const l of Object.values(WORKAROUND_WORDS)) add(l);
   add(COMMON_WORDS);
   return words;
 })();
@@ -181,6 +184,7 @@ const FIXED: Set<string> = new Set([
   ...Object.values(HELP_GOALS).map((g) => g.title),
   ...Object.values(HELP_REPAIR_LABELS),
   ...Object.values(HELP_ISSUE_TITLES),
+  HELP_ISSUE_TITLE_ONE_REQUEST,
   // The ways round Help offers (Halley's own words), for "Already tried" (fix round 3)
   ...Object.values(WORKAROUND_WORDS),
   // Halley's own words about the device's notes (deviceStorageLine)
