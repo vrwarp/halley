@@ -115,6 +115,14 @@ Answered on 2026-12-16. They override anything below, like rounds 1 and 2.
 | 65 | **Cut:** both recorder off-switches; the recorder is always on (decision 6). |
 | 66 | **Cut:** `/ask` and the numbered email questions. |
 | 67 | **Cut:** voice notes only; screenshots and Help's memory about a person stay. |
+| 68 | **Office log only (completes 58):** Joy files for someone who rang with the office log on `/help` **only**: the board's "Someone rang or emailed you?" box and `POST /board/new-case` go; the office log's name field gains **pick a person** from Halley's list. The office log is the `/help` case form's office version, not a separate form with its own Save to the log and its own waiting list. |
+| 69 | **Cut:** the paper call sheet (`callSheetHtml` and its button) and the office card's "printed" tracking ("Not printed yet", the stored hash, `POST /office-card/printed`). The office card itself stays. |
+| 70 | **Cut:** the HLPD1 digest line in Copy report and the admin "Open a GitHub issue with the digest" button (`encodeHelpDigest`/`parseHelpDigest` and their tests). Copy report keeps the case code. |
+| 71 | **Stuck cases skip the replay check**, as failures in front of Halley do (decision 43): no "Can't be replayed, send anyway" and no "Sent without a replay check" note for them. |
+| 72 | **One neutral ending message for every case**, for example "Sam changed Halley because of what you told us. Please try it again." No separate stuck wording; stuck cases get **no Try again** button. Decision 43's "Halley is answering again" keeps its own message and never says "fixed". |
+| 73 | When Joy passes a person's stuck note to Sam, **the person's case stays quiet**: no "Joy passed this to Sam" step, and nothing false (no "Nothing goes to GitHub" once it went; nothing about it at all). |
+| 74 | A question about a **greyed-out button** that Help answers **keeps nothing**: no case in My help, nothing on the board. |
+| 75 | **"Ask Joy now" sends no email.** Everywhere it says the truth: "It's on Joy's Help board"; never "Joy usually replies within a day" or anything implying Joy has been told. |
 | Kept | The owner said no to cutting: duplicate settings (repo, model, auto-close), the full practice switch, replay layer A, the automatic replay-check gate (23, 42), all six repairs. |
 
 Decided by the coordinator with the owner's knowledge (fix round 3): the ~10 s **undo applies only to the "That didn't work" pill**, not to Get help (decision 28); a person's **"See the full replay" is a person's version** (the same scrubber and rebuilt screen, with no milliseconds, status codes or internal names; decision 36).
