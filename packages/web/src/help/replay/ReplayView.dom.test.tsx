@@ -75,3 +75,27 @@ describe('ReplayView', () => {
     expect(screen.getByText(/It went wrong here/)).toBeTruthy();
   });
 });
+
+describe("the person's replay (fix round 1)", () => {
+  it('fits a phone: one column, their words, no times or codes, and "This is where Halley stopped. Not you."', () => {
+    render(<ReplayView replay={replay()} person />);
+    const board = screen.getByTestId('replay-storyboard');
+    expect(board.getAttribute('data-person')).toBe('true');
+    expect(board.className).toContain('flex-col');
+    expect(board.className).not.toContain('overflow-x-auto');
+    expect(board.textContent).toContain('You pressed Publish.');
+    expect(board.textContent).toContain('This is where Halley stopped. Not you.');
+    expect(screen.getByTestId('replay-failure-arrow')).toBeTruthy();
+    expect(screen.getByTestId('replay-current').textContent).toBe('This is where Halley stopped. Not you.');
+    const all = screen.getByTestId('replay').textContent ?? '';
+    expect(all).not.toMatch(/\d\d:\d\d:\d\d|502|Clocks lined up|Step \d+ of/);
+    expect(screen.queryByTestId('replay-server')).toBeNull();
+  });
+
+  it('the rebuilt screen uses Halley\'s real labels, laid out as the screen was', () => {
+    render(<ReplayView replay={replay()} />);
+    const sketch = screen.getByTestId('replay-sketch');
+    expect(sketch.querySelector('[data-replay-control="editor.publish"]')!.textContent).toBe('Publish (greyed out)');
+    expect(sketch.textContent).toContain('The preview of the site');
+  });
+});

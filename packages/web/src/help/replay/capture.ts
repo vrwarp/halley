@@ -124,7 +124,8 @@ export class ReplayCapture {
       this.state = { ...this.state, screen: ev.screen, route: ev.route };
       this.stateSoon(this.o.stateDelayMs);
       this.frameSoon('screen', this.o.frameDelayMs);
-    } else if (ev.kind === 'tap') {
+    } else if (ev.kind === 'tap' || (ev.kind === 'intent' && /^(assistant\.send|page\.create|draft\.create|publish\.start)$/.test(ev.action))) {
+      // Typing and sending keep a frame of their own, so "Show words" has the words (fix round 1)
       this.stateSoon(this.o.stateDelayMs);
       this.frameSoon('tap', this.o.frameDelayMs);
     } else if ((ev.kind === 'request' && ev.outcome !== 'ok' && ev.outcome !== 'aborted') || ev.kind === 'error') {

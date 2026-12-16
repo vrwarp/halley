@@ -60,7 +60,7 @@ import { forgetRescued, rescueToOffer } from '../rescue.js';
 import { Thumb } from './Thumb.js';
 import { SITUATIONS } from '../brain/situations.js';
 import { deviceEvidence } from '../case-payload.js';
-import { setReplayState } from '../replay/capture.js';
+import { captureReplayFrame, setReplayState } from '../replay/capture.js';
 import { sendReplay } from '../replay/send.js';
 import { OwnReplay } from '../replay/OwnReplay.js';
 import { answersOf, ASK_PERSON_ID, currentCard, footerOf, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
@@ -717,6 +717,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const wrong = cardCtx && engine ? somethingWrong(cardCtx, engine) : false;
   const cardLine = card && cardCtx ? card.line(cardCtx) : null;
   cardLineRef.current = cardLine;
+
+  // Replay A: the person's own words read back on the card ("So: … Right?") get a frame of their own
+  useEffect(() => {
+    if (engine?.reflect) captureReplayFrame('help');
+  }, [engine?.reflect]);
 
   // Replay B: the Help card on screen is part of what the person saw
   useEffect(() => {

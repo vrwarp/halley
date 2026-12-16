@@ -143,3 +143,36 @@ describe('storyboard and the step strip', () => {
     expect(stepStripLine(req, (k, v) => (k === 'id' ? null : v))).toBe('POST `/api/x` → 500 (12 ms) [`?`]');
   });
 });
+
+describe("the person's replay, in their words (fix round 1)", () => {
+  const t0 = Date.parse('2026-12-15T11:00:00Z');
+  const events = () => [
+    ev({ t: t0, kind: 'screen', screen: 'editor', route: '/?session=:x' }),
+    ev({ t: t0 + 100, kind: 'tap', role: 'button', label: 'help-button' }),
+    ev({ t: t0 + 200, kind: 'intent', action: 'help.open' }),
+    ev({ t: t0 + 300, kind: 'tap', role: 'button', label: 'help-card' }),
+    ev({ t: t0 + 400, kind: 'tap', role: 'button', label: 'help-close' }),
+    ev({ t: t0 + 500, kind: 'request', requestId: 'b-pp-1', method: 'POST', route: '/api/help/agent', outcome: 'ok', status: 200 }),
+    ev({ t: t0 + 600, kind: 'tap', role: 'button', label: 'dashboard.new-edit' }),
+    ev({ t: t0 + 700, kind: 'tap', role: 'button', label: 'editor.publish' }),
+    ev({ t: t0 + 800, kind: 'request', requestId: 'b-pp-2', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502 }),
+  ];
+
+  it('captions from Halley\'s own labels, never test ids; Help\'s own steps fold away', () => {
+    const r = buildHelpReplay({ code: 'HLP-7K2Q-M4XA', events: events() });
+    const lines = r.steps.map((s) => s.line);
+    expect(lines.join(' ')).not.toMatch(/help type instead|help card\.|help close/);
+    expect(lines).toContain('In Help: Close Help.');
+    expect(lines).toContain('Tapped New edit.');
+    expect(r.steps.filter((s) => s.help).length).toBe(3);
+    expect(storyboard(r).some((p) => /Help/.test(p.line))).toBe(false);
+  });
+
+  it('the person\'s storyboard: their steps, no codes or times, and "This is where Halley stopped. Not you."', () => {
+    const r = buildHelpReplay({ code: 'HLP-7K2Q-M4XA', events: events() });
+    const panels = storyboard(r, 8, { person: true });
+    expect(panels.map((p) => p.line)).toEqual(['You opened the editor.', 'You pressed New edit.', 'You pressed Publish.', 'This is where Halley stopped. Not you.']);
+    expect(panels.at(-1)!.failure).toBe(true);
+    expect(panels.map((p) => p.line).join(' ')).not.toMatch(/\d{3}|\d\d:\d\d/);
+  });
+});

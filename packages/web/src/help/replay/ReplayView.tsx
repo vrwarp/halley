@@ -124,16 +124,7 @@ export function StateView({ state, words, compact }: { state: HelpStateEvent; wo
             Notice: {labelWords(n)}
           </p>
         ))}
-        {!compact && state.controls && state.controls.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {state.controls.map((c) => (
-              <span key={c.label} data-replay-control={c.label} className="rounded-lg border bg-white px-2 py-1 text-xs" style={{ borderColor: C.border, opacity: c.disabled ? 0.45 : 1 }} title={c.disabled ? 'Greyed out' : undefined}>
-                {labelWords(c.label)}
-                {c.disabled ? ' (greyed out)' : ''}
-              </span>
-            ))}
-          </div>
-        )}
+        {!compact && state.controls && state.controls.length > 0 && <ScreenSketch state={state} />}
         {(turns.length > 0 || (state.turns ?? 0) > 0) && !compact && (
           <div className="flex flex-col gap-1">
             {(turns.length ? turns : Array.from({ length: Math.min(state.turns ?? 0, 4) }, () => null)).slice(-4).map((t, i) => (
@@ -157,13 +148,129 @@ export function StateView({ state, words, compact }: { state: HelpStateEvent; wo
   );
 }
 
+/** One of Halley's controls drawn as it looks (its real label, greyed out when it was). */
+function Control({ label, disabled, wide }: { label: string; disabled?: boolean; wide?: boolean }) {
+  const primary = /publish|new-edit|send/.test(label);
+  return (
+    <span
+      data-replay-control={label}
+      title={disabled ? 'Greyed out' : undefined}
+      className={`inline-flex items-center rounded-lg border px-2 py-1 text-xs ${wide ? 'flex-1' : ''}`}
+      style={{ borderColor: C.border, background: primary ? (disabled ? '#A8A29E' : '#1C1917') : '#FFFFFF', color: primary ? '#FFFFFF' : C.ink, opacity: disabled ? 0.5 : 1 }}
+    >
+      {labelWords(label)}
+      {disabled ? ' (greyed out)' : ''}
+    </span>
+  );
+}
+
+/**
+ * The screen rebuilt from its controls (fix round 1: more than a row of chips, with Halley's real
+ * labels): the toolbar, the box and buttons of the list of drafts, the chat with its box and Send,
+ * and the preview with what it was doing.
+ */
+function ScreenSketch({ state }: { state: HelpStateEvent }) {
+  const controls = state.controls ?? [];
+  const group = (re: RegExp) => controls.filter((c) => re.test(c.label));
+  const toolbar = group(/^(editor\.|preview\.|page\.switcher|publish|chat\.open)/);
+  const chat = group(/^(composer|chat\.(?!open))/);
+  const main = controls.filter((c) => !toolbar.includes(c) && !chat.includes(c));
+  const preview = state.draft?.preview;
+  return (
+    <div data-testid="replay-sketch" className="flex flex-col gap-2 rounded-lg border bg-white p-2" style={{ borderColor: C.border }}>
+      {toolbar.length > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-1 border-b pb-2" style={{ borderColor: C.border }}>
+          {toolbar.map((c) => (
+            <Control key={c.label} label={c.label} disabled={c.disabled} />
+          ))}
+        </div>
+      )}
+      {state.screen === 'dashboard' && (
+        <div className="flex flex-col gap-1">
+          {main.some((c) => c.label === 'dashboard.title') && <span className="h-7 rounded-lg border" style={{ borderColor: C.border }} aria-label="the box for what to change" />}
+          <div className="flex flex-wrap gap-1">
+            {main
+              .filter((c) => c.label !== 'dashboard.title')
+              .map((c) => (
+                <Control key={c.label} label={c.label} disabled={c.disabled} />
+              ))}
+          </div>
+          {[0, 1, 2].map((k) => (
+            <span key={k} className="h-3 rounded-sm" style={{ background: '#EFECE7', width: `${80 - k * 15}%` }} />
+          ))}
+        </div>
+      )}
+      {state.screen !== 'dashboard' && (
+        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+          {(chat.length > 0 || (state.turns ?? 0) > 0) && (
+            <div className="flex min-w-0 flex-col justify-end gap-1 rounded-md p-1" style={{ background: '#FAF9F7' }}>
+              <span className="text-[10px] font-semibold" style={{ color: C.soft }}>
+                The chat
+              </span>
+              <div className="flex items-center gap-1">
+                {chat.some((c) => c.label === 'composer-input') && <span className="h-6 flex-1 rounded-md border bg-white" style={{ borderColor: C.border }} />}
+                {chat
+                  .filter((c) => c.label !== 'composer-input')
+                  .map((c) => (
+                    <Control key={c.label} label={c.label} disabled={c.disabled} />
+                  ))}
+              </div>
+            </div>
+          )}
+          {state.screen === 'editor' && (
+            <div className="flex min-h-16 items-center justify-center rounded-md text-xs" style={{ background: 'repeating-linear-gradient(45deg,#F2F5F3,#F2F5F3 6px,#E9EEEB 6px,#E9EEEB 12px)', color: C.soft }}>
+              {preview === 'stopped' ? 'The preview had stopped' : preview === 'starting' ? 'The preview was starting' : 'The preview of the site'}
+            </div>
+          )}
+          {main.length > 0 && (
+            <div className="flex flex-wrap gap-1 sm:col-span-2">
+              {main.map((c) => (
+                <Control key={c.label} label={c.label} disabled={c.disabled} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // The storyboard
 // ---------------------------------------------------------------------------------------------
 
-export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow }: { replay: HelpReplay; max?: number; words: boolean; onPick?: (step: number) => void; current?: number; bigArrow?: boolean }) {
-  const panels = storyboard(replay, max);
+export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, person }: { replay: HelpReplay; max?: number; words: boolean; onPick?: (step: number) => void; current?: number; bigArrow?: boolean; person?: boolean }) {
+  const panels = storyboard(replay, person ? Math.min(max, 5) : max, { person });
   if (panels.length === 0) return <p className="text-sm" style={{ color: C.soft }}>Nothing to show yet.</p>;
+  if (person) {
+    // The person's own replay (fix round 1): their steps in their words, fitting a phone (no sideways
+    // scroll), no times or codes, and a big arrow at the step where Halley stopped
+    return (
+      <ol data-testid="replay-storyboard" data-person="true" className="flex w-full min-w-0 flex-col gap-2">
+        {panels.map((p) => {
+          const frame = p.frame !== null ? replay.frames[p.frame]?.ev : undefined;
+          const state = p.state !== null ? replay.states[p.state]?.ev : undefined;
+          return (
+            <li key={p.step} className="flex min-w-0 items-center gap-3">
+              <button type="button" data-testid="replay-panel" data-failure={p.failure ? 'true' : undefined} onClick={() => onPick?.(p.step)} className="relative w-28 shrink-0 text-left">
+                {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} /> : state ? <StateView state={state} words={words} compact /> : <div className="h-16 rounded-lg border bg-[#FAF9F7]" style={{ borderColor: p.failure ? C.fail : C.border }} />}
+              </button>
+              <div className="min-w-0 flex-1">
+                {p.failure && bigArrow && (
+                  <span data-testid="replay-failure-arrow" aria-hidden className="mr-1 align-middle text-3xl leading-none" style={{ color: C.fail }}>
+                    ⬅
+                  </span>
+                )}
+                <span className="text-base leading-snug" style={{ color: p.failure ? C.fail : C.ink, fontWeight: p.failure ? 700 : 400 }}>
+                  {p.line}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
   return (
     <ol data-testid="replay-storyboard" className="flex gap-2 overflow-x-auto pb-1">
       {panels.map((p, i) => {
@@ -200,7 +307,7 @@ function layerWord(name: string, l: HelpReplayLayer): string {
   return `${name}: none`;
 }
 
-export function ReplayView({ replay }: { replay: HelpReplay }) {
+export function ReplayView({ replay, person = false }: { replay: HelpReplay; person?: boolean }) {
   const [i, setI] = useState(() => replay.failure ?? Math.max(0, replay.steps.length - 1));
   const [showWords, setShowWords] = useState(false);
   const step = replay.steps[i];
@@ -214,11 +321,11 @@ export function ReplayView({ replay }: { replay: HelpReplay }) {
   }, [replay.server, step]);
   const why = [replay.layers.b, replay.layers.a, replay.layers.server].map((l) => l.why).filter((w): w is string => Boolean(w));
   return (
-    <div data-testid="replay" className="flex flex-col gap-3 text-sm" style={{ color: C.ink }}>
-      <p data-testid="replay-layers" className="text-xs" style={{ color: C.soft }}>
+    <div data-testid="replay" data-person={person ? 'true' : undefined} className="flex w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden text-sm" style={{ color: C.ink }}>
+      {!person && <p data-testid="replay-layers" className="text-xs" style={{ color: C.soft }}>
         {[layerWord('Steps', replay.layers.strip), layerWord('Rebuilt screens', replay.layers.b), layerWord('Masked recording', replay.layers.a), layerWord("Server's lines", replay.layers.server)].join(' · ')}
         {replay.clock.source === 'requests' ? ` · Clocks lined up (this device was ${Math.abs(Math.round(replay.clock.offsetMs / 100) / 10)} s ${replay.clock.offsetMs >= 0 ? 'behind' : 'ahead of'} Halley)` : ''}
-      </p>
+      </p>}
       {[...why, ...replay.notes].map((n) => (
         <p key={n} data-testid={n === PREVIEW_NOT_RECORDED_NOTE ? 'replay-preview-note' : 'replay-note'} className="rounded-lg px-3 py-2 text-xs" style={{ background: C.note, color: C.noteInk }}>
           {n}
@@ -239,11 +346,11 @@ export function ReplayView({ replay }: { replay: HelpReplay }) {
           </div>
           {step && (
             <p data-testid="replay-current" className="font-medium" style={{ color: step.failed ? C.fail : C.ink }}>
-              Step {i + 1} of {replay.steps.length} · {clock(step.at)} · {step.line}
+              {person ? (step.person ?? (step.help ? 'In Help.' : '…')) : `Step ${i + 1} of ${replay.steps.length} · ${clock(step.at)} · ${step.line}`}
             </p>
           )}
-          <Storyboard replay={replay} words={words} current={i} onPick={setI} />
-          <div className="grid gap-3 lg:grid-cols-2">
+          <Storyboard replay={replay} words={words} current={i} onPick={setI} person={person} bigArrow={person} />
+          <div className="grid min-w-0 gap-3 lg:grid-cols-2">
             <section>
               <h3 className="mb-1 text-xs font-semibold" style={{ color: C.soft }}>
                 What they saw (rebuilt from Halley's state)
@@ -264,14 +371,14 @@ export function ReplayView({ replay }: { replay: HelpReplay }) {
               {frame ? <FrameWidth>{(w) => <FrameView testId="replay-frame" frame={frame} words={words && showWords} ring={ring} width={w} failure={step?.failed} />}</FrameWidth> : <p className="text-xs" style={{ color: C.soft }}>{replay.layers.a.why ?? 'No masked frame for this step.'}</p>}
             </section>
           </div>
-          <section>
+          {!person && <section>
             <h3 className="mb-1 text-xs font-semibold" style={{ color: C.soft }}>
               The steps
             </h3>
             <ol data-testid="replay-strip" className="max-h-56 overflow-y-auto rounded-lg border bg-white p-2 text-xs" style={{ borderColor: C.border }}>
               {replay.steps.map((s) => (
                 <li key={s.i}>
-                  <button type="button" onClick={() => setI(s.i)} className="w-full rounded px-1 py-0.5 text-left" style={{ background: s.i === i ? C.accentSoft : undefined, color: s.failed ? C.fail : C.ink }} aria-current={s.i === i ? 'step' : undefined}>
+                  <button type="button" onClick={() => setI(s.i)} className="w-full rounded px-1 py-0.5 text-left" style={{ background: s.i === i ? C.accentSoft : undefined, color: s.failed ? C.fail : s.help ? C.soft : C.ink }} aria-current={s.i === i ? 'step' : undefined}>
                     <span className="font-mono" style={{ color: C.soft }}>
                       {clock(s.at)}
                     </span>{' '}
@@ -281,8 +388,8 @@ export function ReplayView({ replay }: { replay: HelpReplay }) {
                 </li>
               ))}
             </ol>
-          </section>
-          <section>
+          </section>}
+          {!person && <section>
             <h3 className="mb-1 text-xs font-semibold" style={{ color: C.soft }}>
               Halley's server at this moment
             </h3>
@@ -302,7 +409,7 @@ export function ReplayView({ replay }: { replay: HelpReplay }) {
                 ))}
               </ul>
             )}
-          </section>
+          </section>}
         </>
       )}
     </div>
@@ -327,7 +434,7 @@ function FrameWidth({ children }: { children: (w: number) => ReactNode }) {
 }
 
 /** The case page's replay: for the person, Joy and admins (the server says no to anyone else). */
-export function ReplaySection({ code }: { code: string }) {
+export function ReplaySection({ code, person = false }: { code: string; person?: boolean }) {
   const [replay, setReplay] = useState<HelpReplay | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(() => takeOpenReplay(code));
@@ -343,7 +450,7 @@ export function ReplaySection({ code }: { code: string }) {
   }, [open, replay]);
   if (error) return null;
   return (
-    <section ref={ref} id="replay" data-testid="help-replay" className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
+    <section ref={ref} id="replay" data-testid="help-replay" className="min-w-0 max-w-full overflow-hidden rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">What happened (replay)</h2>
         <button type="button" data-testid="help-replay-toggle" onClick={() => setOpen((v) => !v)} className="text-sm underline underline-offset-4" style={{ color: C.soft }}>
@@ -354,11 +461,11 @@ export function ReplaySection({ code }: { code: string }) {
         <p className="mt-2 text-xs" style={{ color: C.soft }}>Loading…</p>
       ) : open ? (
         <div className="mt-3">
-          <ReplayView replay={replay} />
+          <ReplayView replay={replay} person={person} />
         </div>
       ) : (
         <div className="mt-3">
-          <Storyboard replay={replay} words={!replay.masked} bigArrow max={6} onPick={() => setOpen(true)} />
+          <Storyboard replay={replay} words={!replay.masked} bigArrow max={6} onPick={() => setOpen(true)} person={person} />
         </div>
       )}
     </section>

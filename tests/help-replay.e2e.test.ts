@@ -93,7 +93,9 @@ describe('Halley Help replay (E2E)', () => {
       const own = ruth.getByTestId('help-own-replay-open');
       await own.getByTestId('replay-storyboard').waitFor();
       expect(await own.getByTestId('replay-failure-arrow').count()).toBe(1);
-      expect(await own.textContent()).toContain('It went wrong here');
+      expect(await own.textContent()).toContain('This is where Halley stopped. Not you.');
+      // It fits the screen: no sideways scroll in the person's own replay (fix round 1)
+      expect(await own.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await ruth.unroute('**/api/auth/me');
 
       // 3. The issue in the fake GitHub: masked step strip, the admin path, help:replay-attached, nothing planted

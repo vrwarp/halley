@@ -48,6 +48,15 @@ export function questionSimilarity(a: string, b: string): number {
   return shared / (wa.size + wb.size - shared);
 }
 
+/**
+ * Places where repeated taps are the work, not struggle (fix round 1): watching a replay (stepping
+ * through it), the Help board, a case page and the admin screens. No pulse and no note there.
+ */
+export function struggleQuietHere(screen: string | null, doc: Document | null = typeof document !== 'undefined' ? document : null): boolean {
+  if (screen === 'help' || screen === 'help-admin' || screen === 'admin') return true;
+  return Boolean(doc?.querySelector('[data-testid="replay"], [data-help-quiet]'));
+}
+
 export class StruggleWatcher {
   private taps: Array<{ t: number; key: string }> = [];
   private disabledTaps: Array<{ t: number; key: string }> = [];

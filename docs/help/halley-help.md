@@ -167,8 +167,9 @@ church's Halley. The developer gets a careful, nameless version on GitHub: no na
 addresses or words. The help topic "After you send" explains what is sent, the steps up to
 **Fixed, try again**, and the Help board.
 
-When Help says what it found, **Want to see what happened?** under the card shows a short strip of
-pictures of your last steps, with a red arrow and **It went wrong here** at the step that failed.
+When Help says what it found, **Want to see what happened?** under the card shows up to five small
+pictures of your last steps, each in words (*You pressed Publish.*), with a big red arrow and
+*This is where Halley stopped. Not you.* at the step that failed. Help's own steps are left out.
 It is made on your device, so it works even when Halley's server doesn't answer. Once the case is
 filed, **See the full replay** opens the case in **My help** at its replay.
 
@@ -204,7 +205,8 @@ If you tap the same thing again and again, undo several times in a row, go back 
 two screens, tap a greyed-out button twice, or ask the assistant the same thing three times, the
 **Help** tab pulses gently and says **Looks fiddly. Want a hand?** Nothing pops up; tap it if you
 like. Halley also keeps a quiet, anonymous count of where people get stuck, so the screens can be
-made clearer.
+made clearer. Stepping through a replay, and working on the Help board, case pages and the admin
+screens, never count as struggling.
 
 When you come back to the dashboard and one of your drafts has changes that were never published,
 Help may ask once: *You were working on "…". Pick up where you left off?* with **Open it** and

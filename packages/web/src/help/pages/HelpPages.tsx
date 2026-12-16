@@ -330,7 +330,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               </button>
             )}
           </section>
-          <ReplaySection code={detail.code} />
+          {/* The person sees their own replay in their words; helpers and admins the full one */}
+          <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />
           <WhatTheySaw detail={detail} />
           {staff && !detail.ownProblem && <HelpingSomeone detail={detail} />}
           {admin && <WatchLive detail={detail} />}

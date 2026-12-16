@@ -82,14 +82,23 @@ The developer sees your problem by its code and its number on GitHub. You only e
 ## Watching what happened: the replay
 
 Each case keeps a replay of what was on the screen, so nobody has to guess "was it me?". Open the
-case in **My help** and find **What happened (replay)**: a strip of pictures of the last steps, with
-a red ring where a button was tapped and **It went wrong here** at the step that failed. **Watch it**
-opens the whole replay (**Hide** closes it):
+case in **My help** and find **What happened (replay)**.
 
-- a slider with **‹** and **›** to go step by step, and the list of steps with their times;
-- *What they saw (rebuilt from Halley's state)*: the screen as Halley knew it at that step (which
-  screen, the draft's state, which buttons were greyed out, the Help card shown and the last
-  messages with the assistant);
+On your own case you see up to five small pictures in one column, each with your step in words
+(*You opened the editor.*, *You pressed Publish.*) and a big red arrow at the step that failed:
+*This is where Halley stopped. Not you.* There are no times or codes, Help's own steps are left out,
+and it fits a phone's width. **Watch it** goes step by step with **‹** and **›**, in the same words.
+
+The office and admins see a strip of pictures with a red ring where a button was tapped and
+**It went wrong here** at the step that failed (Help's own steps are left out of the strip). For
+them **Watch it** opens the whole replay (**Hide** closes it):
+
+- a slider with **‹** and **›** to go step by step, and the list of steps with their times (Help's
+  own steps shown in grey, as *In Help: …*);
+- *What they saw (rebuilt from Halley's state)*: the screen as Halley knew it at that step, drawn
+  with Halley's own labels (the toolbar and its buttons, the list of drafts with its box and
+  **New edit**, the chat with its box and Send, the preview and what it was doing), which buttons
+  were greyed out, the Help card shown and the last messages with the assistant;
 - *The Halley page (masked recording)*: the page's layout with every word shown as a grey block.
   **Show words** shows the words (**Hide words** hides them again). The site's preview inside the
   editor can't be recorded; it shows as a grey box marked *Site preview (can't be recorded)*;

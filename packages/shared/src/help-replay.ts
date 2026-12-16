@@ -76,6 +76,10 @@ export const HelpReplayStepSchema = z.object({
   frame: z.number().int().nullable(),
   /** Server lines joined to this step by id. */
   server: z.array(z.number().int()),
+  /** One of Help's own steps (its sheet, cards, calls): folded away in the storyboards (fix round 1). */
+  help: z.boolean().default(false),
+  /** The step in the person's words ("You pressed Publish"), for their own replay. */
+  person: z.string().nullable().default(null),
 });
 export type HelpReplayStep = z.infer<typeof HelpReplayStepSchema>;
 
@@ -176,6 +180,16 @@ const LABEL_WORDS: Record<string, string> = {
   'error-card.try-again': 'Try again',
   'help-send-now': 'Send it',
   'help-tell-more': 'Walk me through it',
+  'help-card': 'a Help card',
+  'help-close': 'Close Help',
+  'help-type-instead': 'Type or say it instead',
+  'help-show-me-how': 'Show me how to do something',
+  'help-own-replay': 'Want to see what happened?',
+  'didnt-work.publish': "That didn't work",
+  'didnt-work.upload': "That didn't work",
+  'didnt-work.assistant': "Didn't work",
+  'didnt-work.save': "That didn't work",
+  'error-card.carry-on': 'Carry on',
 };
 
 /**
@@ -225,9 +239,11 @@ export function stepPlainLine(ev: HelpEvent): string | null {
       if (ev.action.startsWith('help.')) return null;
       return `${ACTION_WORDS[ev.action] ?? `Started ${ev.action.replace(/[._]/g, ' ')}`}.`;
     case 'tap':
+      // Help's own controls in Help's words ("In Help: Close Help"), never as ids
+      if (ev.label && isHelpOwnEvent(ev)) return `In Help: ${ev.label.startsWith('help-answer-') ? 'chose an answer' : labelWords(ev.label)}.`;
       return `Tapped ${ev.label ? labelWords(ev.label) : `a ${ev.role}`}${ev.disabled ? ' (it was greyed out)' : ''}.`;
     case 'request':
-      if (ev.outcome === 'ok') return /^(POST|PUT|PATCH|DELETE)$/.test(ev.method) ? `Halley took it (${ev.status ?? 200}).` : null;
+      if (ev.outcome === 'ok') return /^(POST|PUT|PATCH|DELETE)$/.test(ev.method) && !isHelpOwnEvent(ev) ? `Halley took it (${ev.status ?? 200}).` : null;
       if (ev.outcome === 'hanging' || ev.outcome === 'timeout') return "Halley didn't answer.";
       if (ev.outcome === 'network_error') return "The device couldn't reach Halley.";
       if (ev.outcome === 'aborted') return null;
@@ -242,6 +258,29 @@ export function stepPlainLine(ev: HelpEvent): string | null {
       return `The page froze for ${Math.round(ev.ms / 100) / 10} s.`;
     case 'assistant_run':
       return ev.phase === 'start' ? 'The assistant started.' : ev.outcome === 'ok' ? 'The assistant finished.' : 'The assistant stopped with a problem.';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The step in the person's own words, for their replay (fix round 1): no codes, no times, no Help.
+ * "You opened the editor", "You pressed Publish", "This is where Halley stopped. Not you."
+ */
+export function personStepLine(ev: HelpEvent, failed: boolean): string | null {
+  if (isHelpOwnEvent(ev)) return null;
+  if (failed) return 'This is where Halley stopped. Not you.';
+  switch (ev.kind) {
+    case 'screen':
+      return `You opened ${SCREEN_WORDS[ev.screen] ?? ev.screen.replace(/[-_]/g, ' ')}.`;
+    case 'tap':
+      return ev.label ? `You pressed ${labelWords(ev.label)}${ev.disabled ? ' (it was greyed out)' : ''}.` : null;
+    case 'intent': {
+      const w = ACTION_WORDS[ev.action];
+      return w ? `You ${w.charAt(0).toLowerCase()}${w.slice(1)}.` : null;
+    }
+    case 'network':
+      return ev.online ? null : 'Your device went offline.';
     default:
       return null;
   }
@@ -333,6 +372,8 @@ export function buildHelpReplay(input: BuildReplayInput): HelpReplay {
       failed: isFailed(ev),
       requestId: ev.kind === 'request' ? ev.requestId : ev.kind === 'assistant_run' ? (ev.runId ?? null) : null,
       label: ev.kind === 'tap' ? (ev.label ?? null) : null,
+      help: isHelpOwnEvent(ev),
+      person: personStepLine(ev, isFailed(ev)),
       state: lastIndexAtOrBefore(states, at + 50),
       frame: lastIndexAtOrBefore(frames, at + 50),
       server: [],
@@ -465,8 +506,9 @@ export function ringFor(frame: HelpDomEvent | null | undefined, label: string | 
  * The storyboard: screens, taps and the failure, at most `max` panels, always keeping the failure
  * and what led to it.
  */
-export function storyboard(r: HelpReplay, max = 8): HelpStoryboardPanel[] {
-  const picked = r.steps.filter((s) => s.kind === 'screen' || s.kind === 'tap' || s.kind === 'intent' || s.failed);
+export function storyboard(r: HelpReplay, max = 8, opts: { person?: boolean } = {}): HelpStoryboardPanel[] {
+  // Help's own steps never make a panel; the person's storyboard keeps only steps with their words
+  const picked = r.steps.filter((s) => !s.help && (s.kind === 'screen' || s.kind === 'tap' || s.kind === 'intent' || s.failed) && (!opts.person || s.person));
   let panels = picked;
   if (panels.length > max) {
     const failAt = r.failure === null ? panels.length - 1 : Math.max(0, panels.findIndex((p) => p.i === r.failure));
@@ -475,7 +517,7 @@ export function storyboard(r: HelpReplay, max = 8): HelpStoryboardPanel[] {
   }
   return panels.map((s) => ({
     step: s.i,
-    line: s.line,
+    line: opts.person ? (s.person ?? s.line) : s.line,
     failure: s.i === r.failure,
     ring: s.kind === 'tap' ? ringFor(s.frame !== null ? r.frames[s.frame]?.ev : null, s.label) : null,
     frame: s.frame,

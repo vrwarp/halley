@@ -20,7 +20,7 @@ import { helpApi } from './api.js';
 import { disabledAnswer } from './brain/disabled.js';
 import type { DisabledAnswer } from './engine/types.js';
 import { installPressGestures, type PressTarget } from './gestures/press.js';
-import { setStruggleWatcher, StruggleWatcher, type StruggleSignal } from './gestures/struggle.js';
+import { setStruggleWatcher, StruggleWatcher, struggleQuietHere, type StruggleSignal } from './gestures/struggle.js';
 import { getRecorder } from './instance.js';
 import { halfFinishedDraft, markNudged } from './nudge.js';
 import { GoalOffer } from './sheet/GoalOffer.js';
@@ -354,6 +354,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   // Struggle: a gentle pulse and a quiet note, never a pop-up
   useEffect(() => {
     const watcher = new StruggleWatcher((signal) => {
+      // Stepping through a replay or working the Help board is not struggling
+      if (struggleQuietHere(placeRef.current.screen)) return;
       if (!openRef.current) setPulse(signal);
       void helpApi
         .note({ kind: signal.kind, ...(signal.route ? { route: signal.route } : {}), ...(signal.helpId ? { helpId: signal.helpId } : {}) })

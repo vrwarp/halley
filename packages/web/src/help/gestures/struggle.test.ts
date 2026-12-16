@@ -65,3 +65,15 @@ describe('struggle detection', () => {
     expect(got).toHaveLength(1);
   });
 });
+
+describe('no struggle where repeated taps are the work (fix round 1)', () => {
+  it('stepping through a replay, the Help board and the admin screens are quiet', async () => {
+    const { struggleQuietHere } = await import('./struggle.js');
+    expect(struggleQuietHere('help-admin', null)).toBe(true);
+    expect(struggleQuietHere('help', null)).toBe(true);
+    expect(struggleQuietHere('admin', null)).toBe(true);
+    expect(struggleQuietHere('editor', null)).toBe(false);
+    const doc = { querySelector: (sel: string) => (sel.includes('replay') ? {} : null) } as unknown as Document;
+    expect(struggleQuietHere('editor', doc)).toBe(true);
+  });
+});

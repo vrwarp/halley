@@ -22,7 +22,7 @@ export function OwnReplay({ code, frozen, onOpenFull }: { code: string; frozen: 
   }
   return (
     <div data-testid="help-own-replay-open" className="mt-3 rounded-2xl border bg-white p-3" style={{ borderColor: C.border }}>
-      {replay && replay.steps.length > 0 ? <Storyboard replay={replay} words max={5} bigArrow /> : <p className="text-sm" style={{ color: C.soft }}>This device didn't keep the steps this time.</p>}
+      {replay && replay.steps.length > 0 ? <Storyboard replay={replay} words max={5} bigArrow person /> : <p className="text-sm" style={{ color: C.soft }}>This device didn't keep the steps this time.</p>}
       <div className="mt-2 flex flex-wrap gap-3 text-sm">
         {onOpenFull && (
           <button type="button" data-testid="help-own-replay-full" onClick={onOpenFull} className="font-semibold underline underline-offset-4" style={{ color: C.accent }}>
