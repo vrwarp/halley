@@ -1,16 +1,18 @@
 /**
- * The case form on the broken-day page at `/help` (decision 58: one form; the office log merged in).
- * The same fields as a case, for everyone: what happened, what they were trying to do, a code if
- * Halley showed one, and their own words; all optional for the person themselves.
+ * The case form on the broken-day page at `/help` (decisions 58 and 68: one form; the office log is
+ * its office version). The same fields as a case, for everyone: what happened, what they were trying
+ * to do, a code if Halley showed one, and their own words; all optional for the person themselves.
  *
- * The office log is the same form for Joy on the office computer (`/help#office-log`), with who it
- * is, how they reached her and when, saved for that person. Each entry is kept on this computer in
- * the waiting tray and sent as a case when Halley is back (signed in as staff), readable and
- * changeable until it goes. Next to it: the printable call sheet, with the same fields on paper.
+ * The office log (`/help#office-log`) is the only way Joy files for someone who rang or emailed
+ * (decision 68): the same form with who it is (picked from Halley's people when Halley answers, or
+ * typed), how they reached her and when, and the same **Leave it with Halley** and waiting tray as
+ * the page.
  */
 import { HELP_SITUATIONS, normalizeReferenceCode, type HelpLiteConfig, type HelpSituationId } from '@halley/shared';
 import { getRecorder } from '../instance.js';
-import { addToTray, expectedSendLine, flushTray, onTrayChange, trayItems, trayStore } from '../tray.js';
+import { addToTray, flushTray, onTrayChange } from '../tray.js';
+import { tracedFetch } from '../traced-fetch.js';
+import { trayPanel } from './parts.js';
 import { C, S, clear, h } from './dom.js';
 
 const HOW = ['Phone call', 'Text message', 'Email', 'In person'] as const;
@@ -71,8 +73,11 @@ export function caseWords(v: CaseFormValues, office: boolean): string {
  * The form, made once and kept while the page draws itself again (what was typed stays). The office
  * adds who, how and when; the person's own details are folded under "Add details (optional)".
  */
-export function caseForm(o: { office: boolean; what: HelpSituationId; onSubmit: (v: CaseFormValues, at: number) => void }) {
-  const who = h('input', { style: S.input, name: 'who', 'data-testid': 'case-form-who', maxlength: 120, autocomplete: o.office ? 'off' : 'name', ...(o.office ? { required: true } : {}) });
+export function caseForm(o: { office: boolean; what: HelpSituationId; people?: ReadonlyArray<{ name: string; email: string }>; onSubmit: (v: CaseFormValues, at: number) => void }) {
+  // Decision 68: the office picks a person from Halley's list (or types a name)
+  const people = o.people ?? [];
+  const who = h('input', { style: S.input, name: 'who', 'data-testid': 'case-form-who', maxlength: 120, autocomplete: o.office ? 'off' : 'name', ...(o.office ? { required: true } : {}), ...(people.length > 0 ? { list: 'case-form-people' } : {}) });
+  const peopleList = h('datalist', { id: 'case-form-people', 'data-testid': 'case-form-people' }, ...people.map((p) => h('option', { value: p.name })));
   const how = h('select', { style: S.input, name: 'how', 'data-testid': 'case-form-how' }, ...HOW.map((x) => h('option', { value: x }, x)));
   const now = Date.now();
   const when = h('select', { style: S.input, name: 'when', 'data-testid': 'case-form-when' }, ...WHEN_CHOICES.map(([label, min]) => h('option', { value: String(min) }, `${label} (${localClock(now - min * 60_000)})`)));
@@ -111,28 +116,42 @@ export function caseForm(o: { office: boolean; what: HelpSituationId; onSubmit: 
       },
     },
     ...(o.office
-      ? [field('Who', who), field('How they reached you', how), field('When it happened', when), ...shared]
+      ? [field(people.length > 0 ? 'Who (pick a person or type a name)' : 'Who', who), peopleList, field('How they reached you', how), field('When it happened', when), ...shared]
       : [h('details', { 'data-testid': 'case-form-details', style: 'margin-top:12px;font-size:15px;' }, h('summary', { style: `cursor:pointer;color:${C.ink};font-weight:600;` }, 'Add details (optional)'), field('Your name, so I can tell you when it is fixed', who), ...shared)]),
     submit,
   );
   return { form, submit, fill };
 }
 
-/** Joy's office log: the case form for someone who rang, emailed or came in, and what waits to go. */
+/** Halley's people, for the office log's "pick a person" (empty when Halley doesn't answer or isn't signed in). */
+async function peopleList(): Promise<Array<{ name: string; email: string }>> {
+  try {
+    const res = await tracedFetch('/api/help/board/people', { credentials: 'same-origin', headers: { Accept: 'application/json' } }, { intent: 'help.config', expectFailures: true });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { people?: Array<{ name?: unknown; email?: unknown }> };
+    return (body.people ?? []).flatMap((p) => (typeof p.name === 'string' && typeof p.email === 'string' ? [{ name: p.name, email: p.email }] : []));
+  } catch (err) {
+    console.warn('[halley] help: the people list waits for Halley', err);
+    return [];
+  }
+}
+
+/** Joy's office log: the case form for someone who rang, emailed or came in (decision 68: the only way). */
 export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise<void> {
   let saved: string | null = null;
-  const { form, submit, fill } = caseForm({ office: true, what: 'server_unreachable', onSubmit: (v, at) => void save(v, at) });
-  submit.textContent = 'Save to the log';
+  const people = await peopleList();
+  const { form, submit, fill } = caseForm({ office: true, what: 'server_unreachable', people, onSubmit: (v, at) => void save(v, at) });
+  // The same button as the page's (decision 68: no "Save to the log")
+  submit.textContent = 'Leave it with Halley';
   submit.setAttribute('data-testid', 'office-log-save');
   const save = async (v: CaseFormValues, at: number) => {
     const caseCode = v.code || getRecorder().newReferenceCode();
+    const picked = people.find((p) => p.name === v.who || p.email.toLowerCase() === v.who.toLowerCase());
     await addToTray({
       kind: 'file',
       code: caseCode,
       at,
-      label: `Office log: ${v.who}`,
-      // Kept with the waiting item (never sent): what Joy wrote, to read back and change before it goes
-      officeLog: { who: v.who, how: v.how, doing: v.doing.trim(), what: v.what, notes: v.notes.trim(), code: v.code },
+      label: `For ${v.who}`,
       body: {
         code: caseCode,
         moment: HELP_SITUATIONS[v.what].moment,
@@ -141,53 +160,26 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
         evidence: {},
         answers: [],
         onBehalfOf: v.who,
+        ...(picked ? { forPerson: picked.email } : {}),
         words: caseWords(v, true),
         sentByPerson: true,
         queued: { at, sentAt: at, clockOffsetMs: 0 },
       },
     });
     fill({});
-    await render('Saved to the log.');
+    await render(`Left with Halley. Their code is ${caseCode}.`);
     void flushTray().catch((err) => console.warn('[halley] help: the office log waits for Halley', err));
   };
   const render = async (note?: string) => {
     if (note) saved = note;
     const sheet = h('section', { 'aria-label': 'Office log', 'data-testid': 'help-lite-office-log', style: S.sheet + 'border-radius:24px;margin-top:16px;' });
     sheet.append(h('p', { style: S.brand }, 'Halley Help · Office log'));
-    sheet.append(h('p', { style: S.status }, 'Write down each call or message here. It stays on this computer and goes into Halley as a case for that person when Halley is back.'));
+    sheet.append(h('p', { style: S.status }, 'For someone who rang, emailed or came in. It goes into Halley as a case for them; when Halley is down it waits on this computer.'));
     sheet.append(form);
     if (saved) sheet.append(h('p', { style: `color:${C.accent};font-weight:600;margin:8px 0 0;`, 'data-testid': 'office-log-saved' }, saved));
-    const items = (await trayItems()).filter((i) => i.body && (i.body as { source?: string }).source === 'office_log');
-    const list = h('div', { style: S.box, 'data-testid': 'office-log-list', 'data-waiting': String(items.length) });
-    list.append(h('p', { style: 'margin:0;font-weight:600;' }, items.length === 0 ? 'Nothing waiting: everything in the log has gone into Halley.' : `${items.length} waiting to go into Halley`));
-    for (const it of items) {
-      // What was written, readable before it goes, with "Change it" to fix a typo (fix round 1)
-      const entry = it.officeLog;
-      const row = h('div', { style: 'margin:6px 0 0;', 'data-testid': 'office-log-entry' });
-      row.append(h('p', { style: `margin:0;color:${C.soft};` }, `${it.label ?? 'Office log'} · ${localClock(it.at)}${it.lastError === 'signin' ? ' · sign in to Halley to send it' : ''}`));
-      if (entry?.notes || entry?.doing) row.append(h('p', { style: 'margin:2px 0 0;white-space:pre-wrap;', 'data-testid': 'office-log-entry-words' }, [entry.doing, entry.notes].filter(Boolean).join('\n')));
-      if (entry)
-        row.append(
-          h(
-            'button',
-            {
-              type: 'button',
-              style: `${S.quiet};font-size:14px;`,
-              'data-testid': 'office-log-change',
-              onclick: async () => {
-                // Taken back out of the waiting list: it goes again when saved
-                await trayStore().remove(it.id);
-                fill({ ...entry, what: (WHAT.find(([id]) => id === entry.what)?.[0] ?? 'general') });
-                await render('Change it, then save it again.');
-              },
-            },
-            'Change it',
-          ),
-        );
-      list.append(row);
-    }
-    if (items.length > 0) list.append(h('p', { style: 'margin:6px 0 0;' }, expectedSendLine()));
-    sheet.append(list);
+    // The page's own waiting tray (decision 68: no separate list)
+    const tray = await trayPanel(cfg, null);
+    if (tray) sheet.append(tray);
     sheet.append(h('a', { href: '/help', style: `${S.quiet};display:inline-block;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'Back to the help page'));
     clear(root);
     root.append(sheet);

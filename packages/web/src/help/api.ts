@@ -55,7 +55,6 @@ import {
   HelpDeveloperCaseSchema,
   HelpHealthBoardSchema,
   HelpJoyCardSchema,
-  HelpPersonFailuresSchema,
   HelpReceiptSchema,
   HelpRetentionSchema,
   HelpTrackerSchema,
@@ -67,7 +66,6 @@ import {
   type HelpFixedMessage,
   type HelpHealthBoard,
   type HelpJoyCard,
-  type HelpPersonFailures,
   type HelpReceipt,
   type HelpRetention,
   type HelpTracker,
@@ -189,9 +187,6 @@ export const helpApi = {
   sendToDeveloper: (idOrCode: string, reason?: string): Promise<unknown> => call(`${base}/cases/${enc(idOrCode)}/send-to-developer`, null, json('POST', reason ? { reason } : {})),
   sorted: (idOrCode: string): Promise<unknown> => call(`${base}/cases/${enc(idOrCode)}/sorted`, null, json('POST', {})),
   people: async (): Promise<Array<{ email: string; name: string }>> => (await call(`${base}/board/people`, HelpPeopleSchema)).people,
-  personFailures: (email: string): Promise<HelpPersonFailures> => call(`${base}/board/person?email=${enc(email)}`, HelpPersonFailuresSchema),
-  newCaseFor: async (req: { email?: string; name?: string; code?: string; words?: string }): Promise<HelpCaseDetail> =>
-    (await call(`${base}/board/new-case`, HelpCaseResponseSchema, json('POST', req))).case,
   checkNow: (): Promise<HelpCheckNow> => call(`${base}/board/check`, HelpCheckNowSchema, json('POST', {})),
   developerCase: (idOrCode: string): Promise<HelpDeveloperCase> => call(`${base}/cases/${enc(idOrCode)}/developer`, HelpDeveloperCaseSchema),
   healthBoard: (): Promise<HelpHealthBoard> => call(`${base}/health-board`, HelpHealthBoardSchema),
@@ -204,8 +199,6 @@ export const helpApi = {
   retryOutbox: (id: string): Promise<HelpHealthBoard> => call(`${base}/outbox/${enc(id)}/retry`, HelpHealthBoardSchema, json('POST', {})),
   retention: (): Promise<HelpRetention> => call(`${base}/retention`, HelpRetentionSchema),
   saveRetention: (r: Partial<HelpRetention>): Promise<HelpRetention> => call(`${base}/retention`, HelpRetentionSchema, json('PUT', r)),
-  inboundEmails: async (): Promise<Array<{ id: string; from: string; subject: string; receivedAt: string }>> =>
-    ((await call(`${base}/inbound-emails`, null)) as { emails: Array<{ id: string; from: string; subject: string; receivedAt: string }> }).emails,
   // ---- slice 5: broken days ----
   /** The address the practice switch never breaks: is a rehearsal on (decision 47: a real stop is announced here)? */
   practiceNow: async (): Promise<HelpPractice | null> => (await call(`${base}/practice/now`, HelpPracticeResponseSchema, { signal: timeoutSignal(4_000) })).practice,

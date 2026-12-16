@@ -23,8 +23,6 @@ export interface TrayItemBase {
   at: number;
   /** What it is about, in plain words ("Halley wasn't answering"), for the tray's list. */
   label?: string;
-  /** An office-log entry as Joy wrote it (kept on this computer, never sent as such): to read back and change. */
-  officeLog?: { who: string; how: string; doing: string; what: string; notes: string; code: string };
   /**
    * The replay's frames this phone held when the case was left (fix round 1 leftover): they go with
    * the case.

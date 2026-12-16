@@ -133,6 +133,17 @@ describe('decision 61: grouping is the fingerprint plus outages only', () => {
   });
 });
 
+describe('decisions 68 and 69: the office log is the only way to file for someone; no call sheet, no printed mark', () => {
+  it("has no board route to file for someone or look up a person's failures, and no office-card printed route", async () => {
+    const t = await setup();
+    expect((await t.call(t.admin, 'POST', '/board/new-case', { name: 'Margaret' })).status).toBe(404);
+    expect((await t.call(t.admin, 'GET', '/board/person?email=ruth@church.org')).status).toBe(404);
+    expect((await t.call(t.admin, 'POST', '/office-card/printed')).status).toBe(404);
+    // Kept: the people the office log's "pick a person" offers
+    expect((await t.call(t.admin, 'GET', '/board/people')).status).toBe(200);
+  });
+});
+
 describe('decision 70: no HLPD1 digest', () => {
   it('Halley has no digest to write or read; an email carries only the code', async () => {
     expect(Object.keys(shared)).not.toEqual(expect.arrayContaining(['encodeHelpDigest']));

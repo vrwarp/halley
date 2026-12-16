@@ -187,10 +187,8 @@ and anything they write back goes into the case in their own words.
 - **Check now** (under **Is Halley the problem?**): checks Halley's server, the assistant, email
   and the link to the developer, and says in one sentence whether Halley is the problem, and how
   many people had trouble in the last hour.
-- **Someone rang or emailed you?**: **Pick a person…** (or type their name) to see their recent
-  cases and what Halley saw go wrong for them in the last day; type the code they read out, what
-  happened in their words, and, if it came by email, the email it came in with. **Open the case**
-  opens it. Their device adds its notes from the last few minutes the next time they open Halley.
+- **Open the office log** (under **For days when Halley is down**): the one way to file for someone
+  who rang or emailed in, explained in the help topic on broken days.
 - **Asked for a person**: anyone who asked for a person comes first, in their own row, with the time
   they asked.
 - The cases in columns by step, oldest first, with short names for the helper: Received,

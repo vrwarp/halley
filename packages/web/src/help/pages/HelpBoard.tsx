@@ -14,12 +14,10 @@ import {
   type HelpBoard as Board,
   type HelpCheckNow,
   type HelpHealthBoard,
-  type HelpPersonFailures,
   type HelpRetention,
 } from '@halley/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
-import { getRecorder } from '../instance.js';
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A', accentSoft: '#E3EEE7', note: '#FCEFD6', noteInk: '#7A4B00' };
 
@@ -86,7 +84,6 @@ export function JoyBoard({ onOpenCase }: { onOpenCase: (id: string) => void }) {
             </>
           )}
         </Box>
-        <NewCaseFor onOpenCase={onOpenCase} />
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {/* Someone asked for a person: first, in their own row, with when they asked (fix round 1) */}
@@ -150,110 +147,6 @@ export function JoyBoard({ onOpenCase }: { onOpenCase: (id: string) => void }) {
         })}
       </div>
     </div>
-  );
-}
-
-/**
- * "Someone rang or emailed you?": one box for filing for someone (fix round 1: it used to be two,
- * "New case for…" and "File help for someone"). Pick the person (their recent cases and the failures
- * Halley saw appear), or type their name; the code they read out; what happened in their words; and
- * the email it came in with, if any.
- */
-function NewCaseFor({ onOpenCase }: { onOpenCase: (id: string) => void }) {
-  const [people, setPeople] = useState<Array<{ email: string; name: string }>>([]);
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [words, setWords] = useState('');
-  const [emailId, setEmailId] = useState('');
-  const [inbound, setInbound] = useState<Array<{ id: string; from: string; subject: string }>>([]);
-  const [info, setInfo] = useState<HelpPersonFailures | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    helpApi.people().then(setPeople).catch((err) => console.warn('[halley] help: the people list could not be read', err));
-    helpApi.inboundEmails().then(setInbound).catch((err) => console.warn('[halley] help: the emails could not be read', err));
-  }, []);
-  useEffect(() => {
-    if (!email) return setInfo(null);
-    helpApi.personFailures(email).then(setInfo).catch((err) => setError(plainHelpError(err)));
-  }, [email]);
-  const open = async () => {
-    setError(null);
-    try {
-      const w = words.trim();
-      const c = emailId
-        ? await helpApi.fileCase({
-            code: code.trim() || getRecorder().newReferenceCode(),
-            moment: 'broken',
-            source: 'email',
-            ...(email ? { forPerson: email } : { onBehalfOf: name.trim() || 'Someone who emailed' }),
-            ...(w ? { words: w } : {}),
-            inboundEmailId: emailId,
-            sentByPerson: true,
-          })
-        : await helpApi.newCaseFor({ ...(email ? { email } : {}), ...(name.trim() ? { name: name.trim() } : {}), ...(code.trim() ? { code: code.trim() } : {}), ...(w ? { words: w } : {}) });
-      onOpenCase(c.id);
-    } catch (err) {
-      setError(plainHelpError(err));
-    }
-  };
-  return (
-    <Box title="Someone rang or emailed you?" testId="help-new-case-for">
-      <select aria-label="Who it is for" value={email} onChange={(e) => setEmail(e.target.value)} className="min-h-10 w-full rounded-xl border px-2" style={{ borderColor: C.border }}>
-        <option value="">Pick a person…</option>
-        {people.map((p) => (
-          <option key={p.email} value={p.email}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-      {!email && <input aria-label="Or their name" placeholder="Or their name" value={name} onChange={(e) => setName(e.target.value)} className="mt-2 min-h-10 w-full rounded-xl border px-2" style={{ borderColor: C.border }} />}
-      {info && (
-        <div className="mt-2 text-xs" data-testid="help-person-failures">
-          {info.cases.length > 0 && <p className="font-semibold">Their recent cases</p>}
-          <ul>
-            {info.cases.map((c) => (
-              <li key={c.id}>
-                <button type="button" className="underline" onClick={() => onOpenCase(c.id)}>
-                  {c.code}
-                </button>{' '}
-                {c.summary} · {when(c.createdAt)}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1 font-semibold">What Halley saw go wrong for them</p>
-          {info.failures.length === 0 ? <p style={{ color: C.soft }}>Nothing in the last day.</p> : null}
-          <ul>
-            {info.failures.map((f, i) => (
-              <li key={i}>
-                {when(f.at)}: {f.line}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1" style={{ color: C.soft }}>
-            Their device adds its notes from the last few minutes the next time they open Halley.
-          </p>
-        </div>
-      )}
-      <input aria-label="The code they read out" placeholder="The code they read out (optional)" value={code} onChange={(e) => setCode(e.target.value)} className="mt-2 min-h-10 w-full rounded-xl border px-2 font-mono" style={{ borderColor: C.border }} />
-      <textarea aria-label="What happened, in their words" placeholder="What happened, in their words (optional)" value={words} onChange={(e) => setWords(e.target.value)} rows={2} className="mt-2 w-full rounded-xl border p-2" style={{ borderColor: C.border }} />
-      {inbound.length > 0 && (
-        <select aria-label="The email it came in with (optional)" value={emailId} onChange={(e) => setEmailId(e.target.value)} className="mt-2 min-h-10 w-full rounded-xl border px-2" style={{ borderColor: C.border }}>
-          <option value="">No email</option>
-          {inbound.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.from}: {m.subject}
-            </option>
-          ))}
-        </select>
-      )}
-      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
-      <div className="mt-2">
-        <Btn testId="help-new-case-open" disabled={!email && !name.trim() && !code.trim()} onClick={() => void open()}>
-          Open the case
-        </Btn>
-      </div>
-    </Box>
   );
 }
 

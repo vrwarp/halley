@@ -348,14 +348,7 @@ export const HelpReplyRequestSchema = z.object({ caseIds: z.array(z.string()).mi
 export const HelpForwardRequestSchema = z.object({ kind: z.enum(['text', 'email', 'call']), body: z.string().trim().min(1).max(20_000) }).strict();
 
 
-/** `GET /board/person?email=`: New case for… (their recent cases and the failures Halley saw). */
-export const HelpPersonFailuresSchema = z.object({
-  person: z.object({ email: z.string(), name: z.string() }),
-  cases: z.array(z.object({ id: z.string(), code: HelpCaseCodeSchema, summary: z.string(), createdAt: z.string() })),
-  /** Failures Halley's server logged for them lately ("iPad, 10:04, preview didn't answer"). */
-  failures: z.array(z.object({ at: z.string(), line: z.string(), requestId: z.string().nullable() })),
-});
-export type HelpPersonFailures = z.infer<typeof HelpPersonFailuresSchema>;
+
 
 /** `POST /board/check`: Check now: the lights chain, one sentence, and others' trouble in the last hour. */
 export const HelpCheckNowSchema = z.object({ sentence: z.string(), others: z.string(), lenses: z.array(z.object({ lens: z.string(), state: z.string(), code: z.string() })) });

@@ -273,8 +273,8 @@ you already have, so it keeps one code. Open one to see what was sent, where it 
 Editors and admins have **Help cases** in the account menu. It opens the **Help board** (see the
 help topic "After you send"), then everyone's cases and **Where people get stuck** (the quiet
 counts, including stuck moments still open and steps people took a long time to find while Help
-showed them how). To file for a person who phoned or emailed in, use **Someone rang or emailed you?**
-on the board. It gets its own code.
+showed them how). To file for a person who phoned or emailed in, use the office log
+(**Open the office log** on the board). It gets its own code.
 
 Cases where someone asked for a person come first, marked **Asked for a person · …** with the
 person's name. Opening someone else's case shows **What they saw in Help** (the goal card and the

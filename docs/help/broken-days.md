@@ -167,17 +167,17 @@ sends its report later, the two join up.
 
 The **Help board** has **For days when Halley is down**:
 
-- **Open the office log**: the help page's form, for the office, on the office computer; it works
-  there even when Halley is down if that computer has opened Halley before. Write
-  each call or message there (**Who**, **How they reached you**, **When it happened** (choices such
-  as *Just now* or *About 30 minutes ago*, with the time written the way your computer writes it),
-  **What they were trying to do**, **What happened**, **Their code, if they had one**, **Notes**)
-  and press **Save to the log**. Each one goes into Halley as a case for that person when Halley is
-  back and you are signed in. Entries waiting to go show what you wrote, with **Change it** to fix a
-  typo first. Entries waiting for you to sign in say so.
-- **Someone sent you a report?** explains what to do: forward the email to
-  Halley's email address, or type the code into **Someone rang or emailed you?**; if Halley is down, write it in
-  the office log.
+- **Open the office log**: the only way to file for someone who rang, emailed or came in. It is the
+  help page's form, for the office, on the office computer; it works there even when Halley is down
+  if that computer has opened Halley before. Fill in **Who** (when Halley answers you can pick a
+  person from Halley's list, or type a name), **How they reached you**, **When it happened** (choices
+  such as *Just now* or *About 30 minutes ago*, with the time written the way your computer writes
+  it), **What they were trying to do**, **What happened**, **Their code, if they had one** and
+  **Notes**, then press **Leave it with Halley**. It goes into Halley as a case for that person
+  straight away, or, when Halley is down, waits on that computer in the same waiting tray as the
+  help page and goes when Halley is back and you are signed in.
+- **Someone sent you a report?** explains what to do: forward the email to Halley's email address,
+  or put the code they read out in the office log.
 - **Outages people reported**: each outage with the one message already drafted for you, who it goes
   to by name (*It goes to: …*, people from the office log too), and **Copy the message** for the
   ones you speak to. For a practice run it says *Practice cases were cleared; nobody needs telling.*
@@ -244,9 +244,8 @@ it's urgent, use **Email …**.
 background, so open Halley again later, or email the contact now.
 
 **Someone emailed me a report starting "Halley help report HLP-…". What is it?** Their code and what
-Help found, with nothing personal. Forward it to Halley's email address or type the code into
-**Someone rang or emailed you?** on the Help board; their full report joins it when their phone is
-back online.
+Help found, with nothing personal. Forward it to Halley's email address or put the code in the
+office log; their full report joins it when their phone is back online.
 
 **Is practice dangerous?** No. It only pretends: nothing is deleted, Halley's health checks keep
 working, and it turns itself off. The real stop really stops Halley for a few minutes, so use it

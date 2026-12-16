@@ -20,18 +20,13 @@ import {
   HelpReplyRequestSchema,
   HelpRetentionSchema,
   HelpSendRequestSchema,
-  makeReferenceCode,
   normalizeReferenceCode,
-  routeTemplate,
   type HelpAttachment,
   type HelpCheckNow,
-  type HelpPersonFailures,
   type UserDto,
 } from '@halley/shared';
-import { listLogFiles } from '@halley/shared/log-files';
 import type { Context } from 'hono';
 import type { ZodTypeAny, z } from 'zod';
-import { resolveLogDir } from '../config.js';
 import { type App, type ControlPlaneContext, type Env } from '../control-plane-context.js';
 import { attachmentsOf } from '../help/brief.js';
 import { isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
@@ -233,58 +228,15 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     return c.json({ card: await issues.joyCard(help.store.getCase(row.id)!) });
   });
 
-  /** New case for…: the people Joy can pick from (names and addresses, inside only). */
+  /** The office log's "pick a person" (decision 68): names and addresses, inside only. */
   app.get(`${base}/board/people`, (c) => {
     if (!staff(c)) return forbidden(c);
     return c.json({ people: ctx.db.listUsers().map((u) => ({ email: u.email, name: u.name || u.email })) });
   });
 
-  /** New case for…: a person's recent cases and the failures Halley's server saw for them. */
-  app.get(`${base}/board/person`, async (c) => {
-    if (!staff(c)) return forbidden(c);
-    const email = (c.req.query('email') || '').toLowerCase();
-    const person = email ? ctx.db.getUserByEmail(email) : null;
-    if (!person) return notFound(c);
-    const cases = help.store
-      .listCasesFor(email)
-      .slice(0, 10)
-      .map((r) => ({ id: r.id, code: r.code as HelpPersonFailures['cases'][number]['code'], summary: help.summaryOf(r), createdAt: r.created_at }));
-    const failures = await failuresFor(ctx, person.id);
-    const out: HelpPersonFailures = { person: { email, name: person.name || email }, cases, failures };
-    return c.json(out);
-  });
 
-  app.post(`${base}/board/new-case`, async (c) => {
-    const user = staff(c);
-    if (!user) return forbidden(c);
-    const raw = (await readJsonObject(c)) as { email?: unknown; name?: unknown; code?: unknown; words?: unknown };
-    const typed = typeof raw.code === 'string' && raw.code.trim() ? normalizeReferenceCode(raw.code) : null;
-    if (typeof raw.code === 'string' && raw.code.trim() && !typed) return c.json({ error: "That code doesn't look right. Codes look like HLP-7K2Q-M4XA." }, 400);
-    if (typed) {
-      const existing = help.store.getCaseByCode(typed);
-      if (existing) return c.json({ case: help.toDetail(existing, user), existing: true });
-    }
-    const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase() : '';
-    const person = email ? ctx.db.getUserByEmail(email) : null;
-    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 200) : (person?.name ?? email);
-    if (!name) return c.json({ error: 'Who it is for: pick a person or type a name.' }, 400);
-    const code = typed ?? makeReferenceCode({ atMs: ctx.clock.now(), deviceId: 'JY' });
-    const row = await help.createCase(
-      {
-        code,
-        moment: 'broken',
-        source: 'on_behalf',
-        evidence: {},
-        answers: [],
-        onBehalfOf: name,
-        ...(person ? { forPerson: person.email } : {}),
-        ...(typeof raw.words === 'string' && raw.words.trim() ? { words: raw.words.trim().slice(0, 5000) } : {}),
-        sentByPerson: true,
-      },
-      user,
-    );
-    return c.json({ case: help.toDetail(row, user), existing: false }, 201);
-  });
+
+  // Decision 68: filing for someone who rang is the office log on /help only (no board new-case route)
 
   /** Check now: the lights chain on the server, one sentence, and who else had trouble lately. */
   app.post(`${base}/board/check`, async (c) => {
@@ -371,32 +323,3 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
   });
 }
 
-/** Server-side failures for one person lately (5xx answers to their requests), from the access lines. */
-async function failuresFor(ctx: ControlPlaneContext, userId: string): Promise<HelpPersonFailures['failures']> {
-  const out: HelpPersonFailures['failures'] = [];
-  const since = ctx.clock.now() - 24 * 60 * 60_000;
-  const files = listLogFiles(resolveLogDir(ctx.config), 'control-plane').filter((f) => f.mtimeMs >= since).reverse().slice(0, 4);
-  for (const f of files) {
-    let text: string;
-    try {
-      text = await fs.readFile(f.path, 'utf8');
-    } catch (err) {
-      ignore(err, 'help: a log file could not be read for a person', {}, 'debug');
-      continue;
-    }
-    for (const l of text.split('\n').reverse()) {
-      if (!l.includes(userId)) continue;
-      let rec: { ts?: string; userId?: string; status?: number; method?: string; path?: string; requestId?: string };
-      try {
-        rec = JSON.parse(l) as typeof rec;
-      } catch (err) {
-        if (!(err instanceof SyntaxError)) throw err;
-        continue;
-      }
-      if (rec.userId !== userId || typeof rec.status !== 'number' || rec.status < 500 || !rec.ts || Date.parse(rec.ts) < since) continue;
-      out.push({ at: rec.ts, line: `${rec.method ?? ''} ${rec.path ? routeTemplate(rec.path) : ''} answered ${rec.status}`.trim(), requestId: rec.requestId ?? null });
-      if (out.length >= 10) return out;
-    }
-  }
-  return out;
-}

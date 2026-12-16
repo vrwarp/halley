@@ -278,8 +278,8 @@ describe('the broken-day page at /help', () => {
   });
 });
 
-describe("Joy's office log: the same case form (decision 58)", () => {
-  it('works with Halley away: the same fields as a case, kept on this computer, sent when Halley is back', async () => {
+describe("Joy's office log: the page's case form, its office version (decisions 58 and 68)", () => {
+  it('works with Halley away: the same fields as a case, the same Leave it with Halley and waiting tray, sent when Halley is back', async () => {
     halley = 'away';
     const root = document.createElement('div');
     document.body.append(root);
@@ -291,42 +291,37 @@ describe("Joy's office log: the same case form (decision 58)", () => {
     byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     await until(() => Boolean(byId('office-log-saved')), 'saved');
     const [item] = await trayItems(tray);
-    expect(item).toMatchObject({ kind: 'file', label: 'Office log: Ruth Ashcombe', body: { source: 'office_log', onBehalfOf: 'Ruth Ashcombe', situation: 'publish_failed', moment: 'broken' } });
+    expect(item).toMatchObject({ kind: 'file', label: 'For Ruth Ashcombe', body: { source: 'office_log', onBehalfOf: 'Ruth Ashcombe', situation: 'publish_failed', moment: 'broken' } });
     expect((item!.body as { words: string }).words).toBe('How they reached the office: Phone call\nWhat they were trying to do: posting the announcement');
-    // Changed by design (decision 58): the office's form is the page's case form, with who, how and when
     expect(byId('case-form-details')).toBeNull();
-    expect(byId('office-log-save')!.textContent).toBe('Save to the log');
-    await until(() => byId('office-log-list')?.getAttribute('data-waiting') === '1', 'the list');
+    // Decision 68: the page's button and the page's waiting tray, no "Save to the log" or list of its own
+    expect(byId('office-log-save')!.textContent).toBe('Leave it with Halley');
+    expect(byId('office-log-list')).toBeNull();
+    await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
     halley = 'up';
     window.dispatchEvent(new Event('online'));
     await until(async () => (await trayItems(tray)).length === 0, 'sent');
     expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Ruth Ashcombe' });
   });
 
-  it('reads back what was written, can change it before it goes, and times are choices in this browser\'s own writing (fix round 1)', async () => {
-    halley = 'away';
+  it("decision 68: when Halley answers, pick a person from Halley's list; the case is theirs. Times are choices in this browser's own writing", async () => {
+    halley = 'up';
+    const inner = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith('/api/help/board/people') ? json({ people: [{ email: 'margaret@church.org', name: 'Margaret Ellison' }] }) : inner(input, init),
+    ) as typeof fetch;
     const root = document.createElement('div');
     document.body.append(root);
     await officeLog(root, CONFIG);
+    expect([...byId('case-form-people')!.querySelectorAll('option')].map((o) => o.value)).toEqual(['Margaret Ellison']);
     const when = byId('case-form-when') as HTMLSelectElement;
-    expect(when.tagName).toBe('SELECT');
     expect(when.options[0]!.textContent).toMatch(/^Just now \(/);
     (byId('case-form-who') as HTMLInputElement).value = 'Margaret Ellison';
-    (byId('case-form-notes') as HTMLTextAreaElement).value = 'A grey pgae saying bad gateway';
     when.value = '30';
     byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
-    await until(() => byId('office-log-list')?.getAttribute('data-waiting') === '1', 'the list');
-    expect(byId('office-log-entry-words')!.textContent).toBe('A grey pgae saying bad gateway');
-    const [item] = await trayItems(tray);
-    expect(Math.abs(item!.at - (Date.now() - 30 * 60_000))).toBeLessThan(5_000);
-    // What Joy wrote stays with the waiting item; it is not part of what is sent
-    expect((item!.body as Record<string, unknown>).officeLog).toBeUndefined();
-    byId('office-log-change')!.click();
-    await until(() => (byId('case-form-notes') as HTMLTextAreaElement | null)?.value === 'A grey pgae saying bad gateway', 'back in the form');
-    expect(await trayItems(tray)).toHaveLength(0);
-    (byId('case-form-notes') as HTMLTextAreaElement).value = 'A grey page saying bad gateway';
-    byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
-    await until(() => byId('office-log-entry-words')?.textContent === 'A grey page saying bad gateway', 'saved again');
+    await until(() => posts.length === 1, 'sent');
+    expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Margaret Ellison', forPerson: 'margaret@church.org' });
+    expect(Math.abs((posts[0]!.body as { queued: { at: number } }).queued.at - (Date.now() - 30 * 60_000))).toBeLessThan(5_000);
   });
 });
 
