@@ -253,7 +253,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [undo, setUndo] = useState<{ until: number; left: number } | null>(null);
   const [withdrawn, setWithdrawn] = useState(false);
   /** Decision 49: the one extra question, asked before anything is sent (only when the goal isn't known). */
-  const [goalFirst, setGoalFirst] = useState(false);
+  /** Decision 49's question is showing: on a card that opened for a failure, or alone before a stuck note is sent. */
+  const [goalFirst, setGoalFirst] = useState<'open' | 'send' | false>(false);
   const goalFirstRef = useRef<(() => void) | null>(null);
   const pendingFile = useRef<CreateHelpCaseRequest | null>(null);
   const withdrawnRef = useRef(false);
@@ -519,7 +520,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             answered();
           };
           queue.current = queue.current.then(() => asked);
-          setGoalFirst(true);
+          setGoalFirst('send');
         }
         if (e.type === 'file') {
           filedRef.current = true;
@@ -770,7 +771,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             answered();
           };
           queue.current = queue.current.then(() => asked);
-          setGoalFirst(true);
+          setGoalFirst('open');
         } else startUndo();
         run(r.effects);
         getRecorder().recordIntent('help.open');
@@ -806,7 +807,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
 
   const card = ctx && engine ? currentCard(brain, ctx, engine) : null;
   // While the undo counts down nothing says it went (fix round 3)
-  const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation, sendingIn: undo ? Math.max(1, undo.left) : null, askingFirst: goalFirst } : null;
+  const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation, sendingIn: undo ? Math.max(1, undo.left) : null, askingFirst: Boolean(goalFirst) } : null;
   const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
   const footerAnswers = allAnswers.filter((a) => a.footer);
   const answers = allAnswers.filter((a) => !a.footer);
@@ -867,6 +868,28 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     rec.start();
   };
 
+  // Decision 49's one question. On the stuck path it stands alone before anything is sent (fix round 5:
+  // it sat above "Noted" and a ticket saying "Received"); on a failure card it sits above the card
+  const goalQuestion = (
+    <div data-testid="help-goal-first" className="mb-3 rounded-2xl border bg-white p-3" style={{ borderColor: C.border }}>
+      <p className="text-base font-medium">One thing first, so the report is complete: what were you hoping to do?</p>
+      <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+        {HELP_GOAL_IDS.map((g) => (
+          <button key={g} type="button" data-testid={`help-goal-first-${g}`} className="min-h-11 rounded-xl border bg-white px-3 text-left text-sm font-medium" style={{ borderColor: C.border }} onClick={() => {
+            pinGoal(g, HELP_GOALS[g].title, 'confirmed');
+            if (pendingFile.current && !pendingFile.current.goal) pendingFile.current.goal = { words: HELP_GOALS[g].title, confirmed: true };
+            goalFirstRef.current?.();
+          }}>
+            {HELP_GOALS[g].title}
+          </button>
+        ))}
+        <button type="button" data-testid="help-goal-first-skip" className="min-h-11 rounded-xl px-3 text-left text-sm underline underline-offset-4" style={{ color: C.soft }} onClick={() => goalFirstRef.current?.()}>
+          I'm not sure
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div data-help-ui className="fixed inset-0 z-[400] flex flex-col justify-end">
       <div className="halley-help-backdrop absolute inset-0 bg-[#1F3A2E]/25" aria-hidden onClick={onClose} />
@@ -888,6 +911,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             {engine
               ? statusLine(phase, engine.situation, goal, {
                   told: told && !goalFirst,
+                  asking: Boolean(goalFirst),
                   sendingIn: undo ? Math.max(1, undo.left) : null,
                   withdrawn,
                   developer: ctx?.developer ?? status?.developerName ?? 'the developer',
@@ -914,31 +938,17 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                 </BigButton>
               </div>
             </div>
+          ) : goalFirst === 'send' ? (
+            <div className="halley-help-card" data-testid="help-card" data-card="goal_first">
+              {goalQuestion}
+            </div>
           ) : !card || !cardCtx || !engine ? (
             <p className="py-8 text-base" style={{ color: C.soft }}>
               One moment…
             </p>
           ) : (
             <div key={engine.cardId} className="halley-help-card" data-testid="help-card" data-card={engine.cardId} data-brain={engine.cardId.startsWith('ai.') ? 'agent' : 'scripted'}>
-              {goalFirst && (
-                <div data-testid="help-goal-first" className="mb-3 rounded-2xl border bg-white p-3" style={{ borderColor: C.border }}>
-                  <p className="text-base font-medium">One thing first, so the report is complete: what were you hoping to do?</p>
-                  <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    {HELP_GOAL_IDS.map((g) => (
-                      <button key={g} type="button" data-testid={`help-goal-first-${g}`} className="min-h-11 rounded-xl border bg-white px-3 text-left text-sm font-medium" style={{ borderColor: C.border }} onClick={() => {
-                        pinGoal(g, HELP_GOALS[g].title, 'confirmed');
-                        if (pendingFile.current && !pendingFile.current.goal) pendingFile.current.goal = { words: HELP_GOALS[g].title, confirmed: true };
-                        goalFirstRef.current?.();
-                      }}>
-                        {HELP_GOALS[g].title}
-                      </button>
-                    ))}
-                    <button type="button" data-testid="help-goal-first-skip" className="min-h-11 rounded-xl px-3 text-left text-sm underline underline-offset-4" style={{ color: C.soft }} onClick={() => goalFirstRef.current?.()}>
-                      I'm not sure
-                    </button>
-                  </div>
-                </div>
-              )}
+              {goalFirst === 'open' && goalQuestion}
               {undo && (
                 <div data-testid="help-undo" role="status" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2 text-sm" style={{ borderColor: C.border }}>
                   <span>Sending to {cardCtx.developer} in {Math.max(1, undo.left)} s. Tapped it by mistake?</span>

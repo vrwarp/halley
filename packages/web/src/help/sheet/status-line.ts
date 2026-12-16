@@ -55,6 +55,8 @@ export interface StatusState {
   kept?: boolean;
   /** Handed to a person with "Ask … now" (fix round 4, decision 75): "On Joy's Help board", not "Ready to send". */
   asked?: string | null;
+  /** Decision 49's one question is showing: nothing has gone yet (fix round 5: not "Ready to send"). */
+  asking?: boolean;
 }
 
 /**
@@ -69,6 +71,7 @@ export function statusLine(phase: Phase, situation: string, goal: HelpGoalState 
   if (s.withdrawn) return 'Taken back: nothing was sent';
   // The countdown is said once, in the bar with Undo (fix round 4): the status line waits
   if (s.sendingIn) return '';
+  if (s.asking) return 'One question first';
   if (s.told) return s.kept ? (known ? `Kept in Halley: ${topic}` : 'Kept in Halley') : known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
   if (phase === 'helping') return known ? `Trying: ${topic}` : 'Trying something';
   if (s.asked) return s.asked;

@@ -141,6 +141,10 @@ describe('Halley Help (DOM)', () => {
     const before = enriched().length + filed().length;
     fireEvent.click(screen.getByTestId('help-answer-send_it'));
     expect(await screen.findByTestId('help-goal-first')).toBeTruthy();
+    // Fix round 5: the question stands alone: no "Noted", no ticket saying "Received", no "Ready to send"
+    expect(screen.getByTestId('help-card').getAttribute('data-card')).toBe('goal_first');
+    expect(screen.queryByTestId('help-card-line')).toBeNull();
+    expect(screen.getByTestId('help-status').textContent).toBe('One question first');
     await new Promise((r) => setTimeout(r, 50));
     const sentNow = () => [...filed(), ...enriched()].filter((c) => (c.body as { sentByPerson?: boolean }).sentByPerson === true);
     expect(sentNow()).toHaveLength(0);
