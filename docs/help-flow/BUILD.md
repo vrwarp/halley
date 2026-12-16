@@ -1705,3 +1705,64 @@ Measured as before (`git diff --numstat e903458 <rev>`, grouped):
 - `pnpm help:stale` lists nothing; `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
 - `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 444, control-plane 462, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files): 96 of 96 passed on the first run.
+
+## Fix round 5 (walkthrough review round 4)
+
+All nine reviewers of round 4 were "not satisfied". Their Blocking and Should-fix items were merged
+into themes A to R in `wt-review-4/FIX-4.md`, which marks the items that wait for the owner
+([OWNER]) and the ones that would add a part ([SCOPE?], not built). Truthfulness came first: every
+fix is a condition, a reuse or a deletion. No route, table, setting, job or build was added.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| A Real reports folded into a rehearsal | `ce099af` | A case that isn't practice never joins a practice outage (and the other way round), so Margaret's report is not told "practice run", not counted in Joy's kit and not blamed on `PRACTICE_SERVER_502`. Tray items filed for someone else (`onBehalfOf`) send no replay from the office computer; the case page doesn't say it waited on her device; the office's notes read "The office wrote". |
+| B Export gate | `2f9dd97` | Area words, moments and the failing step are Halley's own words, never needles, so an error message saying "drafts" no longer holds "[help][broken][drafts] …". A title still held falls back to `[help] Case <code>` (decision 26). "Send without it" never marks a row sent when nothing was queued. |
+| C Proving run | `f9f0abb` | A fail on a build without the fix is a "before": said on GitHub ("Failed on the reported build"), never to the person. `--report` posts the pair as one comment, read in order. `pnpm repro` prints the ticks only on exit 0 (not on the reported build, a wrong commit or in front of Halley); a replayed recording reads "Simulated from the recording (not run)". |
+| D "Back" and "again" | `8df7102` | "Halley is answering." unless the page saw Halley away. Offline: the tray waits for the phone and the ending is "Your phone is back online. Your report went."; a Halley that answers but couldn't take it: "as soon as Halley can take it". The page's verdict is noted as "The help page said: …", never a choice; what was typed as the goal is the goal. The remembered real-stop banner says "is stopped on purpose" once the moment passed; the status line and the admin's real-stop text say it waits. |
+| E New edit's silent failure | `9a83263` | The dashboard shows the existing error card when New edit fails. |
+| F Decision 73 | `5cf0afe` | "The office added: …" shows on helper views only. |
+| G Decision 75 | `6b321a6` | The conversation says "… asked for a person. It's on Joy's Help board." |
+| H Decision 72 | `a73eef3` | The tracker's "told" line is `helpEndingMessage`; the What changed box doesn't repeat it; "It's fixed now", "Fixed, …" and 'The "fixed" message:' are gone (Joy: "Sam changed Halley", Sam: "The message to send:"). |
+| I Decision 78 | `063d313` | Every box of the person's storyboard carries Halley's own label for what the step touched; the failing box says "That didn't work"; an error card's internal name is never shown; the full replay says "This is where Halley stopped" once and its panels fit the phone. |
+| J Decision 49 on the stuck path | `b5a091a` | Send it shows the question alone, with the status "One question first"; "Noted" and the ticket come after the answer. |
+| K "Tried: skip this." | `74a2421` | `NOT_A_TRY` knows `skip_this`, `send_now` and `ask_joy`. |
+| L Real-stop evidence | `b168a2e` | A rehearsal's evidence starts at its own switch (the real stop's announcement, so the stop line is in it), a real outage takes 15 s either side; the snapshot uses the same window. A network error's absence row says "no answer". |
+| M Issues that contradict themselves | `90e2770` | Triage "Reproduced", "What would prove it", the paste block and the footer follow one no-fix reason (rehearsal, in front of Halley, stuck); a stuck issue has no Reproduce section (decision 71). A real check rewrites the paste block's triage line too; nothing else overwrites a no-fix issue's words. |
+| N Cards | `498abd2`, `09efa0c`, `45f0668` (e2e) | A target bigger than half the screen keeps the strip at the bottom and its outline inside the screen; the badge never cuts "step 2 of 2". Cards about a failure the person chose use "I couldn't see why yet" and park the goal strip; the lights don't repeat a headline that names the failure; Skip this has an arrow; no "Trying: …" under "That fixed it."; a card whose waiting box offers Email … now drops Ask … now. |
+| O Docs | `78bbb36` | Six help documents match the build (decision 71 in `help-feedback.md`, the stuck order in `halley-help.md`, and this round's wording); `help-lights` and `help-board` retaken. |
+| P Pat's leftovers | `bdefc3c` | The disk cap is a plain setting (`disk_cap_mb`): `HelpRetentionSchema`, its merge and the board's `retention` field are gone. One sentence on who changes it. "Your code" on the error card. "Help them now" is not a heading over the same button; the column is "Cause"; no "Welcome back" within a sitting; stale comments gone. |
+| Q `/help` density | `1c20ddd` | The sheet starts at the top; "You didn't break anything" said once; the checks read "fine"; the stub's code is not repeated in the waiting box; "Clear this phone's copy of Halley" says "Your drafts are safe on Halley." and goes once the report went. |
+| R Small truths | `a93ee60`, `1063e0a` | The office log resets "When it happened"; the board says "Goes to Sam by itself" for a broken case not yet sent; "Halley" keeps its capital. Readable times on the case page and the outage issue; "evidence:" in the Cause line. (`0f507ef` closed a late rehearsal issue in the same tick; it broke an e2e step and was reverted in `6c24dd9`: the issue already closes itself on the next tick, which the walkthrough caught between ticks.) |
+
+### Not done, and why
+
+- **[OWNER], waiting for answers:** "Your report helped 1 person" (Imani Q2); the outage ending's "It's fixed" vs decision 72 (Pat Q2); practice issues closed as not planned (Developer Q1, Ken SF6); the agent's technical summary kept or dropped (Developer Q2); a reported build that both passed and failed (Ken Q1); a WebKit run of offline `/help` (Blackout Q1); who sees the office-log link on `/help` (Pat Q1, Joy SF4); "Carry on" after Ask Joy (Expander Q1); hints on the two preview fixes (Tomás Q1); the stub on "Help stopped on this screen" (Expander Q2). Theme F was built as a decision-73 fix; Ruth's and Imani's question about it is still open to the owner (one condition back if the owner wants it shown).
+- **[SCOPE?], not built:** a masked input step in the recorder; file names on fingerprint frames; the practice page load carrying Halley's mark; the replay naming the failing request and a "no server line" row; the crash issue's sentence; step names out of titles; runner log codes; the dev login's rename (harness); "Change Help's model" scroll; a capture of Try it while I watch.
+- **Not done this round:** the footer merge into one "More" (Tomás B5: a rearrangement of every card's bottom row; the two-routes part is done); "Since last good" with one sample on the outage issue; "(no answer)" in the agent's summary (the scripted fake's prose; the prompt already forbids it); the outbox's "Waiting to go (not tried yet)" after Try now (not reproduced here); the full Help tab over the case page (the tuck rule was left alone); "told you on the phone" on the helper's box, kept because "Add as call notes" and the office log's "Phone call" stay (Joy asked for them); the scattered "changed by design" tests (moving tests, no behaviour; none weakened). The error card still draws its own stub: a unit test keeps it importing nothing but React and its words, so it can render when the app is broken.
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`c4d0056`) | After (`45f0668`) |
+|---|---|---|
+| Code lines added / removed | +29182 / −3600 (222 files) | +29357 / −3602 (222 files) |
+| Docs | +4577 / −172 | +4607 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +11970 / −1374 (81 files) | +12151 / −1374 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged (the disk cap's key is now `disk_cap_mb`, a plain value) |
+
+Code grew by 173 lines net, mostly conditions and one shared window function; tests by 181.
+
+### Checks
+
+On `45f0668` (with the review stamp on `help-feedback.md` after the revert):
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing; `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 448, control-plane 466, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): the first run, on `78bbb36`, had 94 of 96: the lights test still expected "everything is fine" on a failure the person chose (updated, changed by design, `45f0668`), and the practice-outage test caught `0f507ef` closing the rehearsal's issue a tick early (reverted, `6c24dd9`). The run on `45f0668`: 96 of 96 passed.
+- Screenshots retaken: `help-lights` (the goal strip parked, "I couldn't see why yet") and `help-board` ("Goes to the developer by itself").
