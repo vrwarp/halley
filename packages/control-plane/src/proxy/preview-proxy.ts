@@ -451,7 +451,8 @@ function navigate(event, where, sid) {
         if (res.status >= 500 || type.includes('text/html') || !type) return helpPage(res.status >= 500 ? '5xx' : 'not_halley', where, practice, sid, nav(res.status));
         return res;
       }
-      if (res.status >= 500 && where !== 'preview') return helpPage('5xx', where, practice, sid, nav(res.status));
+      // A rehearsed 5xx (decision 77: it carries Halley's mark) shows the help page on a preview too
+      if (res.status >= 500 && (where !== 'preview' || practice)) return helpPage('5xx', where, practice, sid, nav(res.status));
       return res;
     })
     .catch((err) => {

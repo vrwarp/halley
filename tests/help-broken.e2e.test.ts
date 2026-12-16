@@ -137,7 +137,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     const tom = await device('tom502@thecrossing.website', { mobile: true });
     try {
       await practice('server_502');
-      // The NAS answers 502 without Halley's mark: "answered, but wrong" counts as down
+      // Decision 77: Halley's own rehearsed 502 (with its mark): a 5xx counts as down
       await ruth.page.reload();
       const ruthCode = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
       expect(await ruth.page.getByTestId('help-lite-practice').textContent()).toContain('This is a rehearsal.');

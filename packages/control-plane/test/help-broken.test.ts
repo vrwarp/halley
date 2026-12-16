@@ -136,13 +136,14 @@ describe('the practice switch', () => {
     expect((await (await t.call(t.ruth, 'GET', '/status')).json()).practice).toBeNull();
   });
 
-  it('server_502: every page and API answers a plain 502 without Halley’s mark; health and the switch itself still answer', async () => {
+  it('server_502: every page and API answers a 502 that is Halley\'s own (decision 77: its mark and the request id); health and the switch itself still answer', async () => {
     const t = await setup();
     startPractice('server_502', 5, 'test');
     for (const url of ['/', '/api/help/status', '/api/help/ping', '/help', '/p/s1/']) {
       const res = await t.call(t.ruth, 'GET', url);
       expect(res.status, url).toBe(502);
-      expect(res.headers.get('X-Halley'), url).toBeNull();
+      expect(res.headers.get('X-Halley'), url).toBe('1');
+      expect(res.headers.get('X-Request-Id'), url).toBeTruthy();
       expect(res.headers.get('X-Halley-Practice')).toBe('server_502');
     }
     expect((await t.call(null, 'GET', '/api/health')).status).toBe(200);

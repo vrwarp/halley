@@ -4,8 +4,9 @@
  * off), clearly labelled while on (every screen says so, and the fake answers carry
  * `X-Halley-Practice`), and off by itself after the chosen minutes.
  *
- * - `server_502`: every page and API answers a plain 502 error page **without Halley's mark**, as a
- *   NAS or router in front of Halley would.
+ * - `server_502`: every page and API answers a plain 502 error page **with Halley's mark** and the
+ *   request's id (decision 77: it rehearses Halley's own 5xx, so the phone and the log agree that
+ *   Halley answered).
  * - `server_hang`: requests hang for 60 seconds, then a plain 504 (released at once when turned off).
  * - `preview_down`: drafts' previews answer "The preview stopped".
  * - `ai_529`: the AI answers "overloaded" (529), for the assistant and for Help's own agent.
@@ -18,6 +19,7 @@
  * runners talking to the control plane).
  */
 import {
+  HALLEY_MARK_HEADER,
   HALLEY_PRACTICE_HEADER,
   HELP_PRACTICE_HANG_MS,
   HELP_PRACTICE_LABELS,
@@ -26,7 +28,7 @@ import {
 } from '@halley/shared';
 import type { MiddlewareHandler } from 'hono';
 import { logger } from '../log.js';
-import { resolveRequestId } from '../request-context.js';
+import { REQUEST_ID_HEADER, SERVER_TIME_HEADER, resolveRequestId } from '../request-context.js';
 
 interface PracticeOn {
   state: HelpPracticeState;
@@ -162,7 +164,7 @@ export function isPracticeExempt(path: string): boolean {
   return path === '/api/help/practice' || path === '/api/help/practice/now' || path === '/api/help/practice/real-stop' || path === '/api/health' || path.startsWith('/api/health/') || path.startsWith('/internal/');
 }
 
-const BAD_GATEWAY_HTML = '<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>';
+const SERVER_ERROR_HTML = '<html><head><title>502</title></head><body><h1>Halley had a problem (practice)</h1><p>This is a rehearsal: an admin is breaking Halley on purpose.</p></body></html>';
 const GATEWAY_TIMEOUT_HTML = '<html><head><title>504 Gateway Time-out</title></head><body><center><h1>504 Gateway Time-out</h1></center><hr><center>nginx</center></body></html>';
 
 function notHalley(status: number, html: string, state: HelpPracticeState): Response {
@@ -181,8 +183,13 @@ export function practiceMiddleware(): MiddlewareHandler {
     // The request's own id (the phone's, when it sent one), so the evidence matches the line exactly
     const at = () => ({ requestId: resolveRequestId(c.req.header('x-request-id')), method: c.req.method, path: c.req.path });
     if (p.state === 'server_502') {
-      logPracticeFault(p.state, { ...at(), status: 502 });
-      return notHalley(502, BAD_GATEWAY_HTML, p.state);
+      const req = at();
+      logPracticeFault(p.state, { ...req, status: 502 });
+      // Decision 77: Halley's own 5xx, so it carries Halley's mark and the request's id
+      return new Response(SERVER_ERROR_HTML, {
+        status: 502,
+        headers: { 'content-type': 'text/html', 'cache-control': 'no-store', [HALLEY_PRACTICE_HEADER]: p.state, [HALLEY_MARK_HEADER]: '1', [REQUEST_ID_HEADER]: req.requestId, [SERVER_TIME_HEADER]: String(Date.now()) },
+      });
     }
     if (p.state === 'server_hang') {
       logPracticeFault(p.state, { ...at(), status: 504 });

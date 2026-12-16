@@ -217,7 +217,8 @@ says so and the button isn't there.
 
 Each rehearsed failure also writes a line in Halley's own log, with a code starting *PRACTICE_*
 (for example *PRACTICE_SERVER_502*), so the developer's evidence for a rehearsal's report looks like
-a real one's and says it was practice.
+a real one's and says it was practice. The rehearsed error page (502) is Halley's own error: it
+carries Halley's mark, so phones and Halley's log agree that Halley answered it.
 
 Everything reported during a rehearsal is marked as practice while it runs: in **My help**
 (*Practice: a rehearsal, nothing was really down*), on the Help board (**Practice**), on the outage,
