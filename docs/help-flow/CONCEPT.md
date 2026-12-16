@@ -123,6 +123,11 @@ Answered on 2026-12-16. They override anything below, like rounds 1 and 2.
 | 73 | When Joy passes a person's stuck note to Sam, **the person's case stays quiet**: no "Joy passed this to Sam" step, and nothing false (no "Nothing goes to GitHub" once it went; nothing about it at all). |
 | 74 | A question about a **greyed-out button** that Help answers **keeps nothing**: no case in My help, nothing on the board. |
 | 75 | **"Ask Joy now" sends no email.** Everywhere it says the truth: "It's on Joy's Help board"; never "Joy usually replies within a day" or anything implying Joy has been told. |
+| 76 | During the "That didn't work" countdown, answering **"What didn't work?" does not send early**: the 10 s countdown still runs out, and the answer goes with what is sent. |
+| 77 | The **practice 502 rehearses Halley's own 5xx**: the practice answer carries Halley's mark, so the phone and the log agree Halley answered; practice 502 issues never say "something in front of Halley answered". |
+| 78 | The person's **storyboard boxes show Halley's own fixed labels** (button and heading text from Halley's code, never page content or anything typed), as decision 5 allows for the full replay. No grey bars. |
+| 79 | The **reference code on the error card and `/help` uses the ticket stub look** (decision 41), reusing the existing style. |
+| Not built | "Try again" after "answering again" going back to the failing screen: only if it needs no new state and is already what Try again does. |
 | Kept | The owner said no to cutting: duplicate settings (repo, model, auto-close), the full practice switch, replay layer A, the automatic replay-check gate (23, 42), all six repairs. |
 
 Decided by the coordinator with the owner's knowledge (fix round 3): the ~10 s **undo applies only to the "That didn't work" pill**, not to Get help (decision 28); a person's **"See the full replay" is a person's version** (the same scrubber and rebuilt screen, with no milliseconds, status codes or internal names; decision 36).

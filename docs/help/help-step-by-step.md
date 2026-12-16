@@ -89,8 +89,8 @@ arriving below). A *Next: …* strip goes when you move to another screen.
 
 **Ask … now** is in the small row at the bottom of every card that asks you something. It hands
 your problem to the person your church set (for example Joy in the office). Help then says, for
-example, *Joy has it. Joy usually replies within a day.* It goes to them at any hour; Halley keeps
-no office hours. They see the same goal card and the card you were looking at.
+example, *It's on Joy's Help board.* Halley doesn't email them: they see it next time they look at the
+Help board, with the same goal card and the card you were looking at. Halley keeps no office hours.
 
 When nobody is set up, the button says **Ask a person (on the Help board)**, and Help says honestly where it goes:
 *It's on Halley's Help board. Nobody is set up to answer straight away; the developer or an admin

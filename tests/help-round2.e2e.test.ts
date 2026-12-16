@@ -159,7 +159,7 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await ruth.getByTestId('help-answer-goal.start_draft').click();
       await ruth.getByTestId('help-answer-ask_person').click();
       // Changed by design (decision 51): no hours are kept or said; it still goes to Joy
-      await ruth.getByText('Joy has it. Joy usually replies within a day.').waitFor();
+      await ruth.getByText("It's on Joy's Help board.").waitFor();
       expect(await ruth.getByText(/isn't in just now|from 9:00/).count()).toBe(0);
       const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
       // It went to Joy all the same

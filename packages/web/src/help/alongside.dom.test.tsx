@@ -201,7 +201,7 @@ describe('goal first, and the goal card', () => {
 });
 
 describe('a person, repairs, and the agent', () => {
-  it('Ask Joy now hands the case over: "Joy has it. Joy usually replies within a day."', async () => {
+  it('Ask Joy now hands the case over: "It\'s on Joy\'s Help board." (decision 75)', async () => {
     render(
       <HelpProvider>
         <Place />
@@ -209,7 +209,7 @@ describe('a person, repairs, and the agent', () => {
     );
     fireEvent.click(screen.getByTestId('help-button'));
     fireEvent.click(await screen.findByTestId('help-answer-ask_person'));
-    expect(await screen.findByText('Joy has it. Joy usually replies within a day.')).toBeTruthy();
+    expect(await screen.findByText("It's on Joy's Help board.")).toBeTruthy();
     // An ending card: nothing under it
     expect(screen.queryByTestId('help-footer')).toBeNull();
     expect(screen.queryByTestId('help-answer-not_sure')).toBeNull();

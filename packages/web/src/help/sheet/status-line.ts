@@ -53,7 +53,7 @@ export interface StatusState {
   developer?: string;
   /** A stuck note: it stays in Halley, it never goes to the developer. */
   kept?: boolean;
-  /** Handed to a person with "Ask … now" (fix round 4): "With Joy" or "On the Help board", not "Ready to send". */
+  /** Handed to a person with "Ask … now" (fix round 4, decision 75): "On Joy's Help board", not "Ready to send". */
   asked?: string | null;
 }
 

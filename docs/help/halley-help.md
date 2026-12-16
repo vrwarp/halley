@@ -89,7 +89,7 @@ The card's own answers come first. Under them, only what fits the moment:
   sometimes with a quiet line under them saying how it will look at it. It never turns into a chat.
 - **Show me how to do something** on the first card when nothing has gone wrong.
 
-Cards that end something (*That fixed it.*, *Joy has it.*, the receipt after sending, a greyed-out
+Cards that end something (*That fixed it.*, *It's on Joy's Help board.*, the receipt after sending, a greyed-out
 button's answer, *Restart your draft's preview?*) show only their own answers.
 
 The line at the top says what Help is looking at and where your report is, for example *Looking at:

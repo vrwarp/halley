@@ -99,7 +99,7 @@ describe('a person (and no known-problems shelf, decision 57)', () => {
   // Changed by design (fix round 1): with nobody set up, Help says honestly who will see it and where
   it('"Ask … now" is a normal answer on every question card: the configured name, else "Ask a person"', () => {
     for (const [contact, label, line] of [
-      ['Joy', 'Ask Joy now', 'Joy has it. Joy usually replies within a day.'],
+      ['Joy', 'Ask Joy now', "It's on Joy's Help board."],
       // Changed by design (fix round 3): it says where it goes
       [null, 'Ask a person (on the Help board)', "It's on Halley's Help board. Nobody is set up to answer straight away; Sam or an admin will see it there."],
     ] as const) {

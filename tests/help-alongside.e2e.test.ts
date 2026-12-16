@@ -127,7 +127,7 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       const ask = ruth.getByTestId('help-answer-ask_person');
       expect(await ask.textContent()).toBe('Ask Joy now');
       await ask.click();
-      await ruth.getByText('Joy has it. Joy usually replies within a day.').waitFor();
+      await ruth.getByText("It's on Joy's Help board.").waitFor();
       const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
 
       await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });

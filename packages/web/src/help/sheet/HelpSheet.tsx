@@ -890,7 +890,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   withdrawn,
                   developer: ctx?.developer ?? status?.developerName ?? 'the developer',
                   kept: engine.moment === 'stuck',
-                  asked: engine.cardId === 'asked' ? (cardCtx?.contact ? `With ${cardCtx.contact}` : 'On the Help board') : null,
+                  asked: engine.cardId === 'asked' ? (cardCtx?.contact ? `On ${cardCtx.contact}'s Help board` : 'On the Help board') : null,
                 })
               : ''}
           </p>
