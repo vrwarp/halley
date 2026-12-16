@@ -147,7 +147,9 @@ describe('Halley Help and GitHub (E2E)', () => {
       await fixed.waitFor();
       // Decision 72: one neutral ending for every case
       expect(await fixed.textContent()).toContain('What changed');
-      expect(await fixed.textContent()).toContain('changed Halley because of what you told us. Please try it again.');
+      // Changed by design (decision 72, fix round 5): said once, in the tracker line; the box adds the thanks and Try again
+      expect(await ruth.getByTestId('help-tracker-line').textContent()).toContain('changed Halley because of what you told us. Please try it again.');
+      expect(await fixed.textContent()).not.toContain('changed Halley because');
       expect(await ruth.getByTestId('help-thanks').textContent()).toBe('Your report helped 2 people.');
       expect(await ruth.getByTestId('help-try-again').isVisible()).toBe(true);
       expect(await ruth.getByTestId('help-tracker').locator('[aria-current="step"]').textContent()).toBe("You've been told");

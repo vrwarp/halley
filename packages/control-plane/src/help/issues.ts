@@ -1582,7 +1582,7 @@ export class HelpIssues {
           .filter((r) => r.id !== row.id)
           .map((r) => ({ caseId: r.id, code: r.code as HelpJoyCard['code'], who: this.help.person(r.person_email)?.name ?? r.on_behalf_of ?? 'Someone' }))
       : [];
-    const status = issue?.fixed_message_json && parseJson<HelpFixedMessage>(issue.fixed_message_json, null as never)?.approvedAt ? "It's fixed now" : row.issue_id ? `${capitalise(developer)} has it` : "I'm looking into it";
+    const status = issue?.fixed_message_json && parseJson<HelpFixedMessage>(issue.fixed_message_json, null as never)?.approvedAt ? `${capitalise(developer)} changed Halley` : row.issue_id ? `${capitalise(developer)} has it` : "I'm looking into it";
     return {
       caseId: row.id,
       code: row.code as HelpJoyCard['code'],

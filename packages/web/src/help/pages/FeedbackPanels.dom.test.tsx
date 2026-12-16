@@ -123,6 +123,12 @@ describe('for the person', () => {
     fireEvent.click(screen.getByTestId('help-try-again'));
     expect(opened).toEqual(['s1']);
     expect(screen.queryByTestId('help-ask')).toBeNull();
+    // Fix round 5 (decision 72): the one ending is said once; the box repeats it only when the tracker line doesn't say it
+    cleanup();
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: fixed.text, outcome: null, outcomeLabel: null, fixed, easierWay: null, people: 6 });
+    render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
+    expect((await screen.findByTestId('help-tracker-line')).textContent).toBe(fixed.text);
+    expect(screen.getByTestId('help-fixed-message').textContent).not.toContain(fixed.text);
     // Changed by design (decision 59): no "Still happening?"
     expect(screen.queryByTestId('help-still')).toBeNull();
     expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('You were trying to post the Easter notice.');

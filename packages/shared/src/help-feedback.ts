@@ -228,7 +228,7 @@ export const HelpSendRequestSchema = z.object({ confirmed: z.boolean(), change: 
 // ---------------------------------------------------------------------------------------------
 
 export const HelpFixedMessageSchema = z.object({
-  /** "The photo problem you found on Thursday is fixed. Thank you for spotting it." */
+  /** The one ending (decision 72): "Sam changed Halley because of what you told us. Please try it again." */
   text: z.string(),
   /** "Your report helped 6 people." (decision 72: never "fixed") */
   thanks: z.string(),
@@ -285,8 +285,8 @@ export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer:
     case 'fixed_live':
       return 'The change is in Halley now.';
     case 'told':
-      // Decision 72: one neutral ending, never "fixed" (a stuck case never broke)
-      return `${capitalise(developer)} changed Halley because of what you told us.`;
+      // Decision 72: one neutral ending from one function, never "fixed" (a stuck case never broke)
+      return helpEndingMessage(developer);
   }
 }
 

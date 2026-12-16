@@ -103,9 +103,12 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
       )}
       {tracker.fixed && (
         <Section title="What changed" testId="help-fixed-message" tone="note">
-          <p className="text-base" style={{ color: C.ink }}>
-            {tracker.fixed.text}
-          </p>
+          {/* Decision 72: said once; the tracker line above already says the one ending (fix round 5) */}
+          {tracker.fixed.text !== tracker.line && (
+            <p className="text-base" style={{ color: C.ink }}>
+              {tracker.fixed.text}
+            </p>
+          )}
           <p data-testid="help-thanks" className="mt-1 font-medium" style={{ color: C.noteInk }}>
             {tracker.fixed.thanks}
           </p>
@@ -205,7 +208,7 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
       )}
       {card.fixed && (
         <p className="mt-3 rounded-xl p-3" style={{ background: C.accentSoft }} data-testid="help-joy-fixed">
-          {card.fixed.approvedAt ? 'Fixed, and they have been told: ' : 'Fixed; the message waiting for approval: '}“{card.fixed.text}”
+          {card.fixed.approvedAt ? 'They have been told: ' : 'The message waiting for approval: '}“{card.fixed.text}”
         </p>
       )}
       {/* Decision 51: email only, so one suggested reply, an email (no text-message version) */}
@@ -392,7 +395,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
             {fixed && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
                 {stuckIssue && <p className="text-xs" style={{ color: C.soft }} data-testid="help-dev-no-replay">A stuck case: nothing broke, so there is nothing to replay.</p>}
-                <p className="font-medium">The "fixed" message:</p>
+                <p className="font-medium">The message to send:</p>
                 <p className="mt-1">{fixed.text} {fixed.thanks}</p>
                 {/* Once it went, the instruction to run the replay is history: show the outcome only (fix round 3) */}
                 {!(fixed.approvedAt && !dev.issue.replayCheck) && !stuckIssue && (
