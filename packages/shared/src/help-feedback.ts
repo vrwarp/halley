@@ -168,33 +168,30 @@ export type HelpBrief = z.infer<typeof HelpBriefSchema>;
 // For the person: "Here's what I'll send", the meter, the "what leaves" note, attachments
 // ---------------------------------------------------------------------------------------------
 
-export const HELP_ATTACHMENT_KINDS = ['voice', 'screenshot'] as const;
+export const HELP_ATTACHMENT_KINDS = ['screenshot'] as const;
 export const HelpAttachmentSchema = z.object({
   id: z.string(),
   kind: z.enum(HELP_ATTACHMENT_KINDS),
   mime: z.string(),
   bytes: z.number().int(),
   at: z.string(),
-  /** A voice note's words as the device heard them (they go into the brief; the recording is kept). */
-  transcript: z.string().nullable(),
 });
 export type HelpAttachment = z.infer<typeof HelpAttachmentSchema>;
 
-/** `POST /cases/:code/attachments`: a voice note or a screenshot with a scribble. Stays inside the church. */
+/** `POST /cases/:code/attachments`: a screenshot with a scribble. Stays inside the church. */
 export const HelpAttachmentRequestSchema = z
   .object({
     kind: z.enum(HELP_ATTACHMENT_KINDS),
-    mime: z.string().regex(/^(audio|image)\/[a-z0-9.+-]{1,40}(;.{0,60})?$/),
+    mime: z.string().regex(/^image\/[a-z0-9.+-]{1,40}(;.{0,60})?$/),
     /** Base64 of the file: at most about 6 MB. */
     data: z.string().max(8_000_000),
-    transcript: z.string().max(5000).optional(),
   })
   .strict();
 export type HelpAttachmentRequest = z.infer<typeof HelpAttachmentRequestSchema>;
 
 /** What will leave (or left) for GitHub: the exact text, after the export gate. */
 export const HelpOutwardSchema = z.object({
-  /** One line for the receipt: "Going to GitHub: steps, codes, timings. Staying in Halley: your words, your voice note." */
+  /** One line for the receipt: "Going to GitHub: steps, codes, timings. Staying in Halley: your words, your screenshot." */
   line: z.string(),
   /** The exact title, labels and body (or +1 comment) that leave, as the gate let them out. */
   title: z.string().nullable(),

@@ -1572,7 +1572,7 @@ export class HelpIssues {
 
   /** What leaves for GitHub, exactly (or would leave), for the receipt's "what leaves" note. */
   async outward(row: HelpCaseRecord): Promise<HelpOutward> {
-    const stays = ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'voice') ? ['your voice note'] : []), ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
+    const stays = ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
     const replay = hasMediumReplay(replayKept(row));
     const line = `Going to GitHub: the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}, under a number, not your name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
     if (row.moment === 'stuck' || row.outcome === 'stuck_note') return { line: 'Nothing goes to GitHub: this stays in Halley.', title: null, labels: [], body: null, state: 'not_sent', held: [] };
@@ -1693,7 +1693,6 @@ export class HelpIssues {
       ...plainSteps(f, 30),
       ...f.answers.map((a) => `Answered “${a.typed ?? a.label}” on ${a.card}`),
       ...(row.words ? [`In their words: ${row.words}`] : []),
-      ...f.attachments.filter((a) => a.transcript).map((a) => `Voice note: ${a.transcript}`),
       ...f.notes.map((n) => `Note: ${n}`),
     ];
     const outward = await this.outward(row);

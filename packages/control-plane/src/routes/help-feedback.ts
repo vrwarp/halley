@@ -110,7 +110,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     return c.json({ result: result.state, receipt: await issues.receipt(fresh), tracker: issues.tracker(fresh) });
   });
 
-  /** A voice note or a screenshot with a scribble: kept in the case's folder, inside the church. */
+  /** A screenshot with a scribble: kept in the case's folder, inside the church. */
   app.post(`${base}/cases/:id/attachments`, async (c) => {
     const user = viewer(c);
     const row = caseOf(c, user);
@@ -118,9 +118,9 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     const parsed = await body(c, HelpAttachmentRequestSchema);
     if (!parsed.ok) return parsed.res;
     const bytes = Buffer.from(parsed.data.data, 'base64');
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_ATTACHMENT_BYTES) return c.json({ error: 'That file is too big to keep. Try a shorter note or a smaller picture.' }, 413);
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_ATTACHMENT_BYTES) return c.json({ error: 'That file is too big to keep. Try a smaller picture.' }, 413);
     const id = crypto.randomUUID().slice(0, 12);
-    const ext = parsed.data.kind === 'voice' ? (parsed.data.mime.includes('mp4') ? 'm4a' : parsed.data.mime.includes('ogg') ? 'ogg' : 'webm') : parsed.data.mime.includes('png') ? 'png' : 'jpg';
+    const ext = parsed.data.mime.includes('png') ? 'png' : 'jpg';
     const dir = help.files.dir(row.code);
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, `attachment-${id}.${ext}`), bytes, { mode: 0o600 });
@@ -130,7 +130,6 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
       mime: parsed.data.mime.split(';')[0]!,
       bytes: bytes.byteLength,
       at: help.store.nowIso(),
-      transcript: parsed.data.transcript?.trim() || null,
     };
     const list = [...attachmentsOf(row), att].slice(-10);
     help.store.updateCase(row.id, { attachments_json: JSON.stringify(list) });

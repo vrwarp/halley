@@ -1,13 +1,13 @@
 /**
  * "Here's what I'll send: …  Is that right?" — the person's rendering of the case file: the sentence
  * the server wrote from the evidence, the completeness meter ("What the developer will get: steps ✓
- * logs ✓ goal ✗") with at most **one more question** to fill a gap, an optional voice note or a
- * screenshot with a scribble (both stay inside the church), and the one-line "what leaves" note with
+ * logs ✓ goal ✗") with at most **one more question** to fill a gap, an optional screenshot
+ * with a scribble (it stays inside the church), and the one-line "what leaves" note with
  * the exact text behind it.
  */
 import { TicketStub } from '../TicketStub.js';
 import { HELP_COMPLETENESS_PERSON_LABELS, HELP_GOALS, HELP_GOAL_IDS, HELP_RECEIPT_NOTHING_TO_REFLECT, type HelpAttachment, type HelpCompletenessItemId, type HelpReceipt } from '@halley/shared';
-import { Camera, Check, Mic, Square, X } from 'lucide-react';
+import { Camera, Check, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { helpApi } from '../api.js';
 
@@ -163,14 +163,13 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <VoiceNote onDone={(a) => void attach(a, 'Voice note')} />
         <ScreenshotButton onDone={(a) => void attach(a, 'Screenshot')} />
       </div>
       {attachments.length > 0 && (
         <ul className="mt-2 text-sm" data-testid="help-attachments" style={{ color: C.soft }}>
           {attachments.map((a) => (
             <li key={a.id}>
-              {a.kind === 'voice' ? 'Voice note' : 'Screenshot'} kept in Halley{a.transcript ? `: “${a.transcript.slice(0, 80)}”` : ''}
+              Screenshot kept in Halley
             </li>
           ))}
         </ul>
@@ -201,77 +200,6 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
         </div>
       )}
     </div>
-  );
-}
-
-type SpeechCtor = new () => { lang: string; continuous: boolean; interimResults: boolean; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; start(): void; stop(): void };
-
-function toBase64(blob: Blob): Promise<string> {
-  return blob.arrayBuffer().then((buf) => {
-    let bin = '';
-    const bytes = new Uint8Array(buf);
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return btoa(bin);
-  });
-}
-
-/** A voice note: recorded on the device, kept in Halley; its words go into the brief when the browser can hear them. */
-function VoiceNote({ onDone }: { onDone: (a: { kind: 'voice'; mime: string; data: string; transcript?: string }) => void }) {
-  const [recording, setRecording] = useState(false);
-  const rec = useRef<MediaRecorder | null>(null);
-  const speech = useRef<InstanceType<SpeechCtor> | null>(null);
-  const words = useRef('');
-  if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) return null;
-  const start = async () => {
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (err) {
-      console.warn('[halley] help: the microphone was not available', err);
-      return;
-    }
-    const chunks: Blob[] = [];
-    const r = new MediaRecorder(stream);
-    r.ondataavailable = (e) => chunks.push(e.data);
-    r.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(chunks, { type: r.mimeType || 'audio/webm' });
-      void toBase64(blob).then((data) => onDone({ kind: 'voice', mime: blob.type || 'audio/webm', data, ...(words.current.trim() ? { transcript: words.current.trim() } : {}) }));
-    };
-    rec.current = r;
-    words.current = '';
-    const Speech = ((window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition) as SpeechCtor | undefined;
-    if (Speech) {
-      const s = new Speech();
-      s.lang = navigator.language || 'en-GB';
-      s.continuous = true;
-      s.interimResults = false;
-      s.onresult = (e) => {
-        words.current = Array.from(e.results)
-          .map((res) => res[0]?.transcript ?? '')
-          .join(' ');
-      };
-      try {
-        s.start();
-        speech.current = s;
-      } catch (err) {
-        console.warn('[halley] help: the words could not be heard', err);
-      }
-    }
-    r.start();
-    setRecording(true);
-  };
-  const stop = () => {
-    speech.current?.stop();
-    rec.current?.stop();
-    setRecording(false);
-  };
-  return (
-    <button type="button" data-testid="help-voice-note" onClick={() => void (recording ? stop() : start())} className="flex min-h-10 items-center gap-1.5 rounded-xl border bg-white px-3 text-sm" style={{ borderColor: C.border }}>
-      {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-      {recording ? 'Stop and keep it' : 'Add a voice note'}
-    </button>
   );
 }
 

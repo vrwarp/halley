@@ -1,0 +1,93 @@
+/**
+ * The owner's scope cuts (decisions 58 to 67): what was removed stays removed, and what was kept
+ * still works. Each test names its decision.
+ */
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { makeReferenceCode } from '@halley/shared';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
+import { createControlPlane } from '../src/index.js';
+import { FakeHelpRepo } from './helpers/fake-help-github.js';
+
+const tmpDirs: string[] = [];
+const planes: Array<ReturnType<typeof createControlPlane>> = [];
+
+afterEach(async () => {
+  for (const cp of planes.splice(0)) {
+    cp.dispose();
+    cp.db.close();
+  }
+  for (const dir of tmpDirs.splice(0)) await fs.rm(dir, { recursive: true, force: true });
+});
+
+const driver: WorkspaceDriver = {
+  ensureRunning: async () => ({ runnerUrl: 'http://runner.test', astroUrl: 'http://astro.test', astroBase: '/', baseSha: 'abc1234' }),
+  stop: async () => {},
+  destroy: async () => {},
+  duplicateWorkspace: async () => {},
+  pushSessionBranch: async () => {},
+  fetchIntoSession: async () => {},
+};
+
+let n = 300;
+const newCode = () => makeReferenceCode({ atMs: Date.now(), deviceId: '9C', random: () => ((n++ * 37) % 576) / 576 });
+
+async function setup() {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-cuts-'));
+  tmpDirs.push(tmp);
+  const gh = new FakeHelpRepo('vrwarp/halley');
+  const cfg = {
+    ...loadConfig(),
+    dataDir: tmp,
+    logDir: path.join(tmp, 'logs'),
+    devLoginEnabled: true,
+    adminEmails: ['admin@church.org'],
+    allowedEmails: [],
+    allowedDomains: ['church.org'],
+    sessionSecret: 'test-secret-help-cuts',
+    dbBackupIntervalMs: 0,
+    githubToken: 'tok',
+    githubAppId: '',
+    githubApiBaseUrl: 'http://gh.test',
+    anthropicApiKey: '',
+    opencodeApiKey: '',
+    publicUrl: 'https://halley.church.org',
+  };
+  const cp = createControlPlane(cfg, driver, undefined, { fetch: gh.fetch('http://gh.test'), helpLoop: false });
+  planes.push(cp);
+  const login = async (email: string, name: string) => {
+    const res = await cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name }) });
+    return (res.headers.get('set-cookie') || '').split(';')[0]!;
+  };
+  const admin = await login('admin@church.org', 'Pastor Mark');
+  const ruth = await login('ruth@church.org', 'Ruth');
+  const call = (cookie: string | null, method: string, url: string, body?: unknown) =>
+    cp.app.request(url.startsWith('/') && !url.startsWith('/api') && !url.startsWith('/help') ? `/api/help${url}` : url, {
+      method,
+      headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  const newCase = async (cookie = ruth) => {
+    const code = newCode();
+    expect((await call(cookie, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'general', evidence: {}, answers: [] })).status).toBe(201);
+    return code;
+  };
+  return { cp, gh, admin, ruth, call, newCase, tmp };
+}
+
+describe('decision 67: voice notes are gone, screenshots stay', () => {
+  it('refuses an audio attachment and keeps a screenshot, with no transcript anywhere', async () => {
+    const t = await setup();
+    const code = await t.newCase();
+    const audio = await t.call(t.ruth, 'POST', `/cases/${code}/attachments`, { kind: 'voice', mime: 'audio/webm', data: Buffer.from('ogg').toString('base64'), transcript: 'it broke' });
+    expect(audio.status).toBe(400);
+    const png = await t.call(t.ruth, 'POST', `/cases/${code}/attachments`, { kind: 'screenshot', mime: 'image/png', data: Buffer.from('png').toString('base64') });
+    expect(png.status).toBe(201);
+    const { attachment } = (await png.json()) as { attachment: Record<string, unknown> };
+    expect(attachment.kind).toBe('screenshot');
+    expect('transcript' in attachment).toBe(false);
+  });
+});

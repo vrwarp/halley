@@ -355,8 +355,6 @@ export function personSentence(f: CaseFile): string {
   const tried = f.repairs.filter((r) => r.outcome !== 'running').map((r) => HELP_REPAIR_LABELS[r.repair].toLowerCase());
   if (tried.length > 0) parts.push(`Help tried: ${tried.join(', ')}.`);
   if (f.row.words?.trim()) parts.push(`In your words: “${f.row.words.trim().slice(0, 300)}”`);
-  const voice = f.attachments.find((a) => a.kind === 'voice' && a.transcript);
-  if (voice?.transcript) parts.push(`Your voice note: “${voice.transcript.slice(0, 300)}”`);
   return parts.length > 0 ? parts.join(' ') : HELP_RECEIPT_NOTHING_TO_REFLECT;
 }
 
@@ -1532,7 +1530,6 @@ export function insideTextsOf(f: CaseFile): string[] {
     if (inside) for (const v of Object.values(inside)) if (v) out.push(v);
   }
   if (f.clarify?.personThinks) out.push(f.clarify.personThinks);
-  for (const a of f.attachments) if (a.transcript) out.push(a.transcript);
   out.push(...f.notes);
   for (const l of f.server?.lines ?? []) {
     // A log line's `msg` is Halley's own fixed wording ("help: an outage is known from the reports

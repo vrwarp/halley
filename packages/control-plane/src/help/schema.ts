@@ -209,7 +209,7 @@ export const HELP_SCHEMA_V20_SQL = `
 /**
  * Migration 20 columns on `help_cases`: the issue it went into, how it ended (`outcome`), when it was
  * sent and when the person was told, "Still happening?" (asked, answered), the heartbeat, "This is
- * the same as…", attachments (voice notes, screenshots), the idea's answers, the person's confirmation
+ * the same as…", attachments (screenshots), the idea's answers, the person's confirmation
  * of "Here's what I'll send".
  */
 export const HELP_CASE_COLUMNS_V20: ReadonlyArray<[string, string]> = [

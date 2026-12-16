@@ -77,6 +77,8 @@ describe('for the person', () => {
     fireEvent.click(screen.getByTestId('help-what-leaves'));
     expect(screen.getByTestId('help-what-leaves-exact').textContent).toContain('[help][broken][publish] Publish does not finish');
     expect(screen.getByTestId('help-screenshot')).toBeTruthy();
+    // Decision 67: voice notes are gone; screenshots stay
+    expect(screen.queryByTestId('help-voice-note')).toBeNull();
   });
 
   it('nothing of the person\'s to read back: no "Is that right?"; a broken case asks the goal when it isn\'t known (fix round 1)', async () => {

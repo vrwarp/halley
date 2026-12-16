@@ -162,8 +162,7 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
             <ul className="mt-2 flex flex-col gap-2">
               {receipt.attachments.map((a) => (
                 <li key={a.id}>
-                  {a.kind === 'voice' ? <audio controls src={helpApi.attachmentUrl(detail.code, a.id)} /> : <img alt="Your screenshot" className="max-h-48 rounded-xl" src={helpApi.attachmentUrl(detail.code, a.id)} />}
-                  {a.transcript && <p className="text-xs" style={{ color: C.soft }}>“{a.transcript}”</p>}
+                  <img alt="Your screenshot" className="max-h-48 rounded-xl" src={helpApi.attachmentUrl(detail.code, a.id)} />
                 </li>
               ))}
             </ul>
