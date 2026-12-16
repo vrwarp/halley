@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
-reviewed: 2b86deb
+reviewed: c4cc8b2
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts

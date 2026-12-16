@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 2b86deb
+reviewed: c4cc8b2
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -47,7 +47,7 @@ sources:
 
 # Getting help with Halley itself
 
-![The Help sheet open over the dashboard: a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, then one quiet row (Ask a person, I'll do it myself, What I know so far) and Show me how to do something; nothing has gone wrong yet, so there is nothing to send. The green Help tab is on the left edge](images/help-sheet.jpg)
+![The Help sheet open over the dashboard, its top line saying "Looking at: what you were doing": a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, then one quiet row (Ask a person, I'll do it myself, What I know so far) and Show me how to do something; nothing has gone wrong yet, so there is nothing to send. The green Help tab is on the left edge](images/help-sheet.jpg)
 
 Halley Help is for when Halley itself gets in your way: something didn't work, a button is greyed
 out, or you can't find how to do something. It is about the Halley app, not about the church
