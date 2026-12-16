@@ -161,12 +161,25 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       const prefix = (await detail())!.prefix!;
       expect((await live()).lines.every((l) => l.requestId.startsWith(prefix))).toBe(true);
       await page.keyboard.press('Escape');
-      // "That's it": the watch ends, the server is told, and Help comes back with what it saw, ready to send
+      // The try went through, and the strip said so
+      await expect.poll(async () => (await strip.textContent()) ?? '').toContain('That went through.');
+      // "That's it": the watch ends, the server is told what it saw, and Help finishes like a working repair (decision 94)
       await page.getByTestId('help-watch-done').click();
       await expect.poll(() => strip.count()).toBe(0);
       await expect.poll(async () => (await detail())?.state).toBe('done');
       await page.getByTestId('help-sheet').waitFor();
       expect(await page.getByTestId('help-sheet-code').textContent()).toBe(watchCode);
+      expect(await page.getByTestId('help-card').getAttribute('data-card')).toBe('watch_worked');
+      expect(await page.getByTestId('help-card-line').textContent()).toBe("That went through while I watched. I've told the developer anyway.");
+      expect(await page.getByTestId('help-answer-carry_on').textContent()).toBe('Carry on');
+      expect(await page.getByTestId('help-answer-send').count()).toBe(0);
+      // The watched try is in the one "Tried:" line the helper reads, and Sam's view says what it saw
+      const card = (await (await admin.request.get(`/api/help/cases/${watchCode}/card`)).json()) as { caseId: string; tenSeconds: string };
+      expect(card.tenSeconds).toMatch(/Tried: .*try it while I watch — it went through/);
+      await admin.goto(`${stack.baseUrl}/?view=help&case=${card.caseId}`, { waitUntil: 'networkidle' });
+      await expect.poll(async () => (await admin.getByTestId('help-watch-live').textContent()) ?? '').toContain('Watched: it went through.');
+      await page.getByTestId('help-answer-carry_on').click();
+      await expect.poll(() => page.getByTestId('help-sheet').count()).toBe(0);
     } finally {
       await ctx.close();
       await adminCtx.close();

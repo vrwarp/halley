@@ -9,7 +9,7 @@ import { Check, Eye, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { helpApi } from './api.js';
 import { GhostHand, stripLift, stripPlacement, useFirstTarget, useTargetBox } from './ghost/GhostHand.js';
-import { narrate } from './ghost/narrate.js';
+import { narrate, watchVerdict } from './ghost/narrate.js';
 import { getRecorder } from './instance.js';
 
 const C = { sheet: '#F3F8F5', border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A', accentSoft: '#E3EEE7' };
@@ -203,7 +203,7 @@ export function TogetherStrip({
 }
 
 /** Try it while I watch: high-detail capture for 2 minutes, with live narration. */
-export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (finished: boolean) => void }) {
+export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (finished: boolean, result: 'went_through' | 'failed' | null) => void }) {
   const [events, setEvents] = useState<HelpEvent[]>([]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -217,11 +217,12 @@ export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (
     };
   }, [watching.since]);
   const left = Math.max(0, Math.round((watching.until - now) / 1000));
+  const lines = narrate(events);
+  const result = watchVerdict(lines);
   useEffect(() => {
-    if (left === 0) onDone(true);
+    if (left === 0) onDone(true, result);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left === 0]);
-  const lines = narrate(events);
   return (
     <div data-help-ui data-testid="help-watch" role="status" className="fixed inset-x-2 bottom-2 z-[395] mx-auto max-w-xl rounded-2xl border px-4 py-3 shadow-lg" style={{ background: C.sheet, borderColor: C.border, color: C.ink }}>
       <p className="text-xs font-semibold" style={{ color: C.accent }}>
@@ -236,10 +237,10 @@ export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (
         </ul>
       )}
       <div className="mt-2 flex gap-3">
-        <button type="button" data-testid="help-watch-done" className="min-h-10 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }} onClick={() => onDone(true)}>
+        <button type="button" data-testid="help-watch-done" className="min-h-10 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }} onClick={() => onDone(true, result)}>
           That's it
         </button>
-        <button type="button" className="text-sm underline underline-offset-4" onClick={() => onDone(false)}>
+        <button type="button" className="text-sm underline underline-offset-4" onClick={() => onDone(false, result)}>
           Stop watching
         </button>
       </div>

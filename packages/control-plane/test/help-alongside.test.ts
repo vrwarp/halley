@@ -363,6 +363,22 @@ describe('Halley Help: try it while I watch', () => {
     expect(HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json()).watchLater.map((w) => w.code)).toContain(later);
   });
 
+  it('decision 94: what the strip saw goes into the one "Tried:" record (the helper, the brief)', async () => {
+    const t = await setup();
+    const code = await t.file(t.ruth);
+    await t.call(t.ruth, 'POST', `/cases/${code}/watch`, { state: 'running', prefix: 'b-w4tch2-' });
+    const done = await t.call(t.ruth, 'POST', `/cases/${code}/watch`, { state: 'done', result: 'went_through' });
+    expect(HelpCaseResponseSchema.parse(await done.json()).case.watch).toMatchObject({ state: 'done', result: 'went_through' });
+    const card = (await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json()) as { tenSeconds: string };
+    expect(card.tenSeconds).toContain('Tried: try it while I watch — it went through.');
+    const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { alreadyTried: string[] } };
+    expect(dev.brief.alreadyTried).toContain('Tried: try it while I watch — it went through');
+    // A try that failed again says so
+    const other = await t.file(t.ruth);
+    await t.call(t.ruth, 'POST', `/cases/${other}/watch`, { state: 'done', result: 'failed' });
+    expect(((await (await t.call(t.admin, 'GET', `/cases/${other}/card`)).json()) as { tenSeconds: string }).tenSeconds).toContain('try it while I watch — it failed again');
+  });
+
   // Changed by design (decision 60): "Listen closer" is gone; "Try it while I watch" is the only live view
   it('has no "listen closer": no route, no high-detail switch in the status, no debug lines for a person', async () => {
     const t = await setup();

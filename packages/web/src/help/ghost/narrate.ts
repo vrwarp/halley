@@ -54,3 +54,12 @@ export function narrate(events: readonly HelpEvent[], max = 6): string[] {
   const out = lines.filter((l, i) => l !== lines[i - 1]);
   return out.slice(-max);
 }
+
+/** What the strip saw last (decision 94): the try went through, it failed again, or nothing yet. */
+export function watchVerdict(lines: readonly string[]): 'went_through' | 'failed' | null {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i] === 'That went through.') return 'went_through';
+    if (lines[i]!.endsWith("That's the stuck step.")) return 'failed';
+  }
+  return null;
+}

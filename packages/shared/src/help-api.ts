@@ -653,7 +653,14 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
   fingerprint: z.string().nullable().default(null),
   /** "Try it while I watch": when it ran (or was saved for later). */
   watch: z
-    .object({ state: z.enum(['later', 'running', 'done']), startedAt: z.string().nullable(), until: z.string().nullable(), prefix: z.string().nullable() })
+    .object({
+      state: z.enum(['later', 'running', 'done']),
+      startedAt: z.string().nullable(),
+      until: z.string().nullable(),
+      prefix: z.string().nullable(),
+      /** What the strip saw last (decision 94): the try went through, or it failed again. */
+      result: z.enum(['went_through', 'failed']).nullable().default(null),
+    })
     .nullable()
     .default(null),
   /** It waited on the device while Halley was away: when it happened (Halley's clock), and when it arrived. */
@@ -789,8 +796,16 @@ export const HelpWatchRequestSchema = z
     state: z.enum(['later', 'running', 'done']),
     /** The device's request-id prefix (`b-<session>-`): the server logs these at debug level for 2 minutes. */
     prefix: z.string().regex(/^[A-Za-z0-9._:-]{3,64}$/).optional(),
+    /** With `done`: what the strip saw last (decision 94). */
+    result: z.enum(['went_through', 'failed']).optional(),
   })
   .strict();
+export type HelpWatchResult = 'went_through' | 'failed';
+/** The watched try in the one "Tried:" record (decision 94). */
+export const HELP_WATCH_TRIED: Record<HelpWatchResult, string> = {
+  went_through: 'try it while I watch — it went through',
+  failed: 'try it while I watch — it failed again',
+};
 export const HELP_WATCH_MS = 2 * 60_000;
 
 /** `GET /api/help/cases/:code/live` (admins): the server's lines for the watched request ids. */

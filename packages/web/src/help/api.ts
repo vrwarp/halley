@@ -160,8 +160,8 @@ export const helpApi = {
   me: (): Promise<HelpMe> => call(`${base}/me`, HelpMeSchema, { signal: timeoutSignal(4_000) }),
   setGoal: async (code: string, state: HelpGoalStateInput | null): Promise<HelpCaseDetail> => (await call(`${base}/cases/${enc(code)}/goal`, HelpCaseResponseSchema, json('PUT', { state }))).case,
   askPerson: (code: string): Promise<HelpAskPersonResponse> => call(`${base}/cases/${enc(code)}/ask-person`, HelpAskPersonResponseSchema, json('POST', {})),
-  watch: async (code: string, state: 'later' | 'running' | 'done', prefix?: string): Promise<HelpCaseDetail> =>
-    (await call(`${base}/cases/${enc(code)}/watch`, HelpCaseResponseSchema, json('POST', { state, ...(prefix ? { prefix } : {}) }))).case,
+  watch: async (code: string, state: 'later' | 'running' | 'done', prefix?: string, result?: 'went_through' | 'failed'): Promise<HelpCaseDetail> =>
+    (await call(`${base}/cases/${enc(code)}/watch`, HelpCaseResponseSchema, json('POST', { state, ...(prefix ? { prefix } : {}), ...(result ? { result } : {}) }))).case,
   live: (code: string): Promise<HelpLiveLines> => call(`${base}/cases/${enc(code)}/live`, HelpLiveLinesSchema),
   steps: (code: string): Promise<HelpCaseSteps> => call(`${base}/cases/${enc(code)}/steps`, HelpCaseStepsSchema),
   repair: async (code: string, repair: HelpRepairId, req: HelpRepairRequest): Promise<HelpRepairRecord> =>

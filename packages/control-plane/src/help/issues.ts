@@ -60,6 +60,7 @@ import {
   type HelpStage,
   type HelpTracker,
   type UserDto,
+  HELP_WATCH_TRIED,
 } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
@@ -101,6 +102,7 @@ import {
   readableIso,
   serverErrorLines,
   triedFromAnswers,
+  watchedResult,
 } from './brief.js';
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
@@ -1556,6 +1558,8 @@ export class HelpIssues {
     const tried = [
       ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${REPAIR_RESULT_WORDS[r.outcome] ?? 'tried'})`),
       ...triedFromAnswers(f.answers),
+      // Decision 94: the watched try and what the strip saw
+      ...(watchedResult(row) ? [HELP_WATCH_TRIED[watchedResult(row)!]] : []),
     ];
     const issue = this.getIssue(row.issue_id);
     const developer = this.help.developerName();

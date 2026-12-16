@@ -14,7 +14,7 @@ import { FlightRecorder } from './recorder.js';
 import { setRepairTiming } from './sheet/repair-timing.js';
 import { findTarget, firstTarget, outlineBox, stripLift, stripPlacement } from './ghost/GhostHand.js';
 import { onRequestPrepared, prepareRequest } from './prepare.js';
-import { narrate } from './ghost/narrate.js';
+import { narrate, watchVerdict } from './ghost/narrate.js';
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
@@ -362,6 +362,12 @@ describe('the ghost hand and narration', () => {
         ev(3, { kind: 'request', requestId: 'b-x-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'hanging' }),
       ]),
     ).toEqual(['You tapped Publish…', "It's working on publishing…", "It's waiting and not getting an answer. That's the stuck step."]);
+  });
+
+  it('decision 94: the strip\'s verdict is the last outcome it said', () => {
+    expect(watchVerdict(['That went through.', 'You tapped Publish…', "It's working on publishing…"])).toBe('went_through');
+    expect(watchVerdict(['That went through.', "Halley didn't finish that. That's the stuck step."])).toBe('failed');
+    expect(watchVerdict(['You tapped Publish…'])).toBeNull();
   });
 });
 

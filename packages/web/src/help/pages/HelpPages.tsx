@@ -673,7 +673,7 @@ function WatchLive({ detail }: { detail: HelpCaseDetail }) {
     <section data-testid="help-watch-live" className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
       <h2 className="text-sm font-semibold">Try it while I watch</h2>
       <p className="mt-1" style={{ color: C.soft }}>
-        {detail.watch.state === 'later' ? 'Saved for later; offered again at their next visit.' : live?.watching ? 'Watching now: their requests are logged in detail for 2 minutes.' : 'Watched.'}
+        {detail.watch.state === 'later' ? 'Saved for later; offered again at their next visit.' : live?.watching ? 'Watching now: their requests are logged in detail for 2 minutes.' : detail.watch.result === 'went_through' ? 'Watched: it went through.' : detail.watch.result === 'failed' ? 'Watched: it failed again.' : 'Watched.'}
       </p>
       {live && live.lines.length > 0 && (
         <ul className="mt-2 max-h-72 overflow-y-auto font-mono text-xs">

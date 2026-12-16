@@ -36,6 +36,7 @@ import {
   type UserDto,
   HELP_GOALS,
   HELP_WATCH_MS,
+  type HelpWatchResult,
   HelpContactSchema,
   fingerprintKey,
   goalProgress,
@@ -886,7 +887,7 @@ export class HelpService {
   }
 
   /** "Try it while I watch": later, running (debug logging for the device's request ids for 2 minutes), done. */
-  setWatch(row: HelpCaseRecord, state: 'later' | 'running' | 'done', prefix: string | null): HelpCaseRecord {
+  setWatch(row: HelpCaseRecord, state: 'later' | 'running' | 'done', prefix: string | null, result: HelpWatchResult | null = null): HelpCaseRecord {
     const now = this.ctx.clock.now();
     const prev = parseJson<HelpCaseDetail['watch']>(row.watch_json, null);
     const p = prefix ?? prev?.prefix ?? null;
@@ -897,6 +898,8 @@ export class HelpService {
       startedAt: state === 'running' ? new Date(now).toISOString() : (prev?.startedAt ?? null),
       until: state === 'running' ? new Date(now + HELP_WATCH_MS).toISOString() : (prev?.until ?? null),
       prefix: p,
+      // Decision 94: what the strip saw last, kept for the one "Tried:" record
+      result: state === 'done' ? result : null,
     };
     if (state === 'running') logger.info('help: watching closely', { code: 'HELP_WATCH_STARTED', caseCode: row.code, prefix: p });
     return this.store.updateCase(row.id, { watch_json: JSON.stringify(watch) });

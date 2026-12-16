@@ -208,6 +208,16 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
   },
 
   // ---- try it while I watch ----
+  // Decision 94: the watched try went through; it ends like a working repair (one Carry on)
+  watch_worked: {
+    id: 'watch_worked',
+    rhythm: 'try',
+    useful: true,
+    noFooter: true,
+    noNotSure: true,
+    line: (ctx) => `That went through while I watched. ${toldWords(ctx)} anyway.`,
+    answers: () => [{ id: 'carry_on', label: 'Carry on', icon: 'check', useful: true, close: true }],
+  },
   watch_offer: {
     id: 'watch_offer',
     rhythm: 'try',

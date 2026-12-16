@@ -272,7 +272,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     if (!user && !allowAnonymous()) return tooBusy(c);
     const parsed = await body(c, HelpWatchRequestSchema);
     if (!parsed.ok) return parsed.res;
-    const next = help.setWatch(row, parsed.data.state, parsed.data.prefix ?? null);
+    const next = help.setWatch(row, parsed.data.state, parsed.data.prefix ?? null, parsed.data.result ?? null);
     return c.json({ case: help.toDetail(next, user) });
   });
 

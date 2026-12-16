@@ -55,6 +55,8 @@ import {
   type HelpStackFrame,
   replayCheckNotProof,
   type HelpReplayCheck,
+  HELP_WATCH_TRIED,
+  type HelpWatchResult,
 } from '@halley/shared';
 import { LIFECYCLE_CODES, toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
 import { caseFingerprint, isMinifiedFile, stableFile, type Fingerprint } from './fingerprint.js';
@@ -518,17 +520,24 @@ export interface TriedRecord {
   fromCards: string[];
   /** The same, as the answers' ids (what may leave for GitHub). */
   fromCardIds: string[];
+  /** The watched try and what the strip saw (decision 94): "try it while I watch — it went through". */
+  watched: HelpWatchResult | null;
 }
 
-export function triedRecord(f: Pick<CaseFile, 'repairs' | 'answers'>): TriedRecord {
+/** What the strip saw when "Try it while I watch" ended (decision 94), or null. */
+export function watchedResult(row: Pick<HelpCaseRecord, 'watch_json'>): HelpWatchResult | null {
+  return parseJson<{ state?: string; result?: HelpWatchResult | null } | null>(row.watch_json, null)?.result ?? null;
+}
+
+export function triedRecord(f: Pick<CaseFile, 'repairs' | 'answers' | 'row'>): TriedRecord {
   const ids: string[] = [];
   for (const a of f.answers) if (TRY_CARD.test(a.card) && !NOT_A_TRY.test(a.answer) && !ids.includes(a.answer)) ids.push(a.answer);
-  return { repairs: f.repairs.filter((r) => r.outcome !== 'running').map((r) => repairLine(r)), fromCards: triedFromAnswers(f.answers), fromCardIds: ids };
+  return { repairs: f.repairs.filter((r) => r.outcome !== 'running').map((r) => repairLine(r)), fromCards: triedFromAnswers(f.answers), fromCardIds: ids, watched: watchedResult(f.row) };
 }
 
 /** "Already tried" in words, for Halley's own screens (the brief, the case page). */
 export function triedLines(t: TriedRecord): string[] {
-  return [...t.repairs, ...t.fromCards.map((w) => `Tried from Help: ${w}`)];
+  return [...t.repairs, ...t.fromCards.map((w) => `Tried from Help: ${w}`), ...(t.watched ? [`Tried: ${HELP_WATCH_TRIED[t.watched]}`] : [])];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1254,6 +1263,8 @@ export function composeIssue(
     const safe = gate.maybe('label', id);
     if (safe) tried.push(`- Tried from Help's cards: \`${safe}\``);
   }
+  // Decision 94: the watched try, in Halley's own fixed words
+  if (tr.watched) tried.push(`- ${HELP_WATCH_TRIED[tr.watched]}`);
   const questions = completeness(f)
     .items.filter((i) => !i.ok)
     .map((i) => `- ${i.label}: ${i.why}`);

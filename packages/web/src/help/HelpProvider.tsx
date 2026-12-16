@@ -56,7 +56,7 @@ export interface HelpOpenRequest {
   retry?: (() => void | Promise<void>) | null;
   /** Whether the person's work is known to be saved. */
   workSaved?: boolean | null;
-  /** Open on this card (after "Try it while I watch", Help comes back to sending). */
+  /** Open on this card (after "Try it while I watch": what it saw, decision 94, or sending). */
   startAt?: string;
   /** A goal resumed from the badge (on any device). */
   goal?: HelpGoalState | null;
@@ -585,14 +585,14 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     [me],
   );
 
-  const finishWatch = (finished: boolean) => {
+  const finishWatch = (finished: boolean, result: 'went_through' | 'failed' | null) => {
     const w = watching;
     setWatching(null);
     getRecorder().setHighDetail(0);
     if (!w) return;
-    void helpApi.watch(w.code, 'done').catch((err) => console.warn('[halley] help: could not say the watch ended', err));
-    // Back to Help, with what it saw, ready to send
-    if (finished) open({ source: 'button', code: w.code, startAt: 'send' });
+    void helpApi.watch(w.code, 'done', undefined, result ?? undefined).catch((err) => console.warn('[halley] help: could not say the watch ended', err));
+    // Decision 94: a try that went through ends like a working repair; otherwise back to sending
+    if (finished) open({ source: 'button', code: w.code, startAt: result === 'went_through' ? 'watch_worked' : 'send' });
   };
 
   const dismissNudge = (go: boolean) => {
