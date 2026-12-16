@@ -105,7 +105,7 @@ import { exportableFrame, ExportGate, GateRefusal, buildNeedles } from './gate.j
 import { HelpGitHub, githubReason, type GhComment } from './github-help.js';
 import { openHelpConversation } from './model.js';
 import { registerRepairHook } from './repairs.js';
-import { helpRoleOf, type HelpService } from './service.js';
+import { helpRoleOf, practiceEnded, type HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 import { hasMediumReplay, replayKept } from './replay.js';
 
@@ -1749,7 +1749,8 @@ export class HelpIssues {
   }
 
   async board(): Promise<HelpBoard> {
-    const rows = this.help.store.listCases(300);
+    // Decision 46: a rehearsal's cases leave the board once it has ended
+    const rows = this.help.store.listCases(300).filter((r) => !practiceEnded(r));
     const order = (r: HelpCaseRecord) => stageRank(r.stage);
     const sorted = [...rows].sort((a, b) => order(a) - order(b) || a.created_at.localeCompare(b.created_at));
     const cards: HelpJoyCard[] = [];

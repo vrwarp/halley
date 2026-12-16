@@ -68,7 +68,7 @@ import { workaroundWords } from './brief.js';
 import { HelpOutages } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
-import { practiceAt, practiceFails, practiceKnown } from './practice.js';
+import { practiceAt, practiceFails, practiceKnown, practiceNow } from './practice.js';
 import type { CaseFile } from './brief.js';
 import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
@@ -212,6 +212,17 @@ export function outageOnEvidence(body: CreateBody, outageOpen = false): void {
   const events = [...(body.evidence?.frozenCase?.events ?? []), ...(body.evidence?.snapshot?.events ?? [])];
   if (events.some((e) => e.kind === 'network' && !(e as { online?: boolean }).online)) return;
   (body as { moment: CreateBody['moment'] }).moment = 'broken';
+}
+
+/**
+ * Decision 46: a rehearsal's cases disappear from My help and Joy's board once it has ended (they stay
+ * in Halley's records, and their GitHub issues close with a practice comment, decision 24).
+ */
+export function practiceEnded(row: Pick<HelpCaseRecord, 'practice_json'>): boolean {
+  if (!row.practice_json) return false;
+  const mark = parseJson<{ state?: string; since?: string | null } | null>(row.practice_json, null);
+  const now = practiceNow();
+  return !now || (mark?.since ? now.since !== mark.since : now.state !== mark?.state);
 }
 
 /** Ways into Help that start a conversation (not a failure with its own frozen case): they join the sitting's case. */
@@ -770,11 +781,11 @@ export class HelpService {
   }
 
   listMine(viewer: UserDto): HelpCase[] {
-    return this.store.listCasesFor(viewer.email).map((r) => this.toCase(r, viewer));
+    return this.store.listCasesFor(viewer.email).filter((r) => !practiceEnded(r)).map((r) => this.toCase(r, viewer));
   }
 
   listAll(viewer: UserDto): HelpCase[] {
-    return this.store.listCases().map((r) => this.toCase(r, viewer));
+    return this.store.listCases().filter((r) => !practiceEnded(r)).map((r) => this.toCase(r, viewer));
   }
 
   /**

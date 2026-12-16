@@ -363,9 +363,12 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     const ruthCase = (await (await t.call(t.ruth, 'GET', `/cases/${a}`)).json()).case;
     expect(ruthCase.practice).toBe(true);
     expect(JSON.parse(t.cp.help.store.getCaseByCode(b)!.practice_json!)).toMatchObject({ state: 'server_502' });
-    // Joy's board marks them
+    // Changed by design (decision 46): the rehearsal is over, so its cases have left Joy's board and My help
+    // (they stay in Halley's records, and their issues close with a practice comment)
     const board = (await (await t.call(t.admin, 'GET', '/board')).json()).cards;
-    expect(board.find((c: { code: string }) => c.code === a).practice).toBe(true);
+    expect(board.find((c: { code: string }) => c.code === a)).toBeUndefined();
+    const mine = (await (await t.call(t.ruth, 'GET', '/cases')).json()).cases as Array<{ code: string }>;
+    expect(mine.some((c) => c.code === a)).toBe(false);
     // The issue: [practice] first, the help:practice label, and the first line says so (no names)
     await Promise.all([a, b].map((code) => t.cp.help.issues.sendCase(code, 'auto')));
     await t.cp.help.issues.drainOutbox(true);
@@ -384,6 +387,23 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     const thread = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(a)!.id).map((m) => m.body);
     expect(thread.some((m) => /It's fixed/.test(m))).toBe(false);
     expect(t.cp.help.store.getCaseByCode(a)!.stage).not.toBe('told');
+  });
+
+  it('decision 46: during a rehearsal its cases show on My help and the board; once it ends they disappear', async () => {
+    const t = await setup();
+    forgetPracticeHistory();
+    startPractice('email_refused', 15, 'Pastor Mark');
+    const code = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'email_not_arriving', evidence: {}, answers: [] })).status).toBe(201);
+    const mine = async () => ((await (await t.call(t.ruth, 'GET', '/cases')).json()).cases as Array<{ code: string }>).some((c) => c.code === code);
+    const onBoard = async () => ((await (await t.call(t.admin, 'GET', '/board')).json()).cards as Array<{ code: string }>).some((c) => c.code === code);
+    expect(await mine()).toBe(true);
+    expect(await onBoard()).toBe(true);
+    stopPractice();
+    expect(await mine()).toBe(false);
+    expect(await onBoard()).toBe(false);
+    // Still in Halley's records
+    expect((await t.call(t.ruth, 'GET', `/cases/${code}`)).status).toBe(200);
   });
 
   it('fix round 3 (theme F): a real case filed a second after the switch went off is real, never folds into the rehearsal\'s issue, and rehearsals never count as others\' trouble', async () => {
