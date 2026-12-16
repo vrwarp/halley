@@ -136,6 +136,37 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       // 39: now, or next time, as equal choices
       expect(await page.getByTestId('help-answer-watch_now').textContent()).toBe("Yes, I'll try it now");
       expect(await page.getByTestId('help-answer-watch_later').textContent()).toBe('Next time');
+
+      // Fix round 7: past the offer: the person accepts, tries while Help watches, and the watch ends with what it saw
+      await page.getByTestId('help-answer-watch_now').click();
+      const strip = page.getByTestId('help-watch');
+      await strip.waitFor();
+      expect(await strip.textContent()).toMatch(/I'm watching · [12]:\d{2} left/);
+      expect(await strip.textContent()).toContain('Try it now, the same way as before.');
+      const watched = (await page.getByTestId('help-sheet-code').count()) > 0 ? (await page.getByTestId('help-sheet-code').textContent())! : null;
+      const watchCode = watched ?? (await (async () => {
+        const mine = ((await (await page.request.get('/api/help/cases')).json()) as { cases: Array<{ code: string }> }).cases;
+        return mine[0]!.code;
+      })());
+      // The server knows it is watching this device's requests
+      const detail = async () => ((await (await page.request.get(`/api/help/cases/${watchCode}`)).json()) as { case: { watch: { state: string; prefix: string | null } | null } }).case.watch;
+      await expect.poll(async () => (await detail())?.state).toBe('running');
+      // The try: the person presses Publish again; Help says what it saw, in Halley's words
+      await page.locator('[data-help-id="editor.publish"]:visible').first().click();
+      await expect.poll(async () => (await strip.textContent()) ?? '').toContain('You tapped Publish…');
+      // The developer's live view gets this device's request lines while it watches
+      const live = async () => ((await (await admin.request.get(`/api/help/cases/${watchCode}/live`)).json()) as { watching: boolean; lines: Array<{ requestId: string }> });
+      await expect.poll(async () => (await live()).lines.length).toBeGreaterThan(0);
+      expect((await live()).watching).toBe(true);
+      const prefix = (await detail())!.prefix!;
+      expect((await live()).lines.every((l) => l.requestId.startsWith(prefix))).toBe(true);
+      await page.keyboard.press('Escape');
+      // "That's it": the watch ends, the server is told, and Help comes back with what it saw, ready to send
+      await page.getByTestId('help-watch-done').click();
+      await expect.poll(() => strip.count()).toBe(0);
+      await expect.poll(async () => (await detail())?.state).toBe('done');
+      await page.getByTestId('help-sheet').waitFor();
+      expect(await page.getByTestId('help-sheet-code').textContent()).toBe(watchCode);
     } finally {
       await ctx.close();
       await adminCtx.close();
