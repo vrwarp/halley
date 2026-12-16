@@ -110,6 +110,9 @@ describe('Halley Help and GitHub (E2E)', () => {
       // 5. The developer approves it with one tap on the case page
       const caseId = ((await (await admin.request.get(`/api/help/cases/${ruthCode}`)).json()) as { case: { id: string } }).case.id;
       await admin.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
+      // The triage line sits at the top; the full brief is folded under "For the developer" (fix round 1)
+      await admin.getByTestId('help-dev-bar').waitFor();
+      await admin.getByTestId('help-dev-fold').locator('summary').click();
       await admin.getByTestId('help-brief-triage').waitFor();
       expect(await admin.getByTestId('help-dev-issue-number').textContent()).toBe(`#${issue.number}`);
       await admin.getByTestId('help-approve-fixed').click();

@@ -110,7 +110,8 @@ describe('exportable view', () => {
     seed();
     const ev = await collectEvidence(dir, { requestIds: ['b-k7-12'] });
     const out = ev.lines.map(toExportableLogLine);
-    expect(out[0]).toEqual({ ts: iso(0), component: 'control-plane', level: 'info', requestId: 'b-k7-12', durations: { durationMs: 12 }, status: 202 });
+    // Changed by design (fix round 1): access lines carry their method and route template (never the raw path)
+    expect(out[0]).toEqual({ ts: iso(0), component: 'control-plane', level: 'info', requestId: 'b-k7-12', durations: { durationMs: 12 }, status: 202, method: 'POST', route: '/api/sessions/:x/publish' });
     expect(out[4]).toEqual({
       ts: iso(60_000),
       component: 'control-plane',

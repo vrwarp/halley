@@ -68,7 +68,10 @@ your screenshot, the replay of what was on your screen, names, email addresses a
 pages stay in Halley. GitHub only gets the list of steps with every word left out, and a link to the
 replay. The link carries your Halley's web address, but it only opens for people signed in to Halley
 who are allowed to watch it. Apart from that one link, Halley checks everything that would leave
-against the names and addresses of everyone it knows, and holds it back if anything matches.
+against the names and addresses of everyone it knows. If one part might carry something from inside
+the church, that part is left out and the rest still goes: the issue says which part was left out
+and why (never the words themselves), and your case says *Kept in Halley … The rest went.* The
+receipt says the same before you send: *Kept in Halley: … The developer gets the rest.*
 
 The last line of **Here's what I'll send** says this in one sentence. Tap it
 (**See exactly what goes**) to read exactly what will go; on your case in **My help** the same line
@@ -208,10 +211,15 @@ step.
 
 ## For admins: the developer's view
 
-Admins also see, on every case, **The brief** (the problem written for the developer, with a
+Admins see a line at the top of every case: *For the developer* (or the name an admin set), the
+issue's number, the first line of the brief, and **Copy everything for my coding agent**. The rest of
+the developer's view is folded at the bottom of the case under *For the developer: the brief,
+GitHub and the stitched trace*. There, admins see **The brief** (the problem written for the developer, with a
 first line that sums it up, the steps, the evidence, what was tried, the likely cause and how sure
 Help is, open questions, and how serious it is), the issue's number on GitHub, **The stitched
-trace** (the device's steps and Halley's own notes on one timeline), everything the person did and
+trace** (the device's steps and Halley's own notes on one timeline, with the request that failed
+marked in red, a line saying so when Halley's server never saw it, and routine status checks
+counted on one line), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out). When a fix has reached
 Halley, the drafted "fixed" message waits there, with a line above **Approve and send** saying
@@ -222,9 +230,10 @@ problem (in Halley; by email to people who emailed in). It can also be approved 
 Below the board, folded under *For the developer and admins: GitHub, the outbox, disk and retention*,
 admins have **Help issues on GitHub** (every problem with its step, how many
 people, when it was last seen and whether it is still happening), **Check GitHub now**,
-**The outbox** (anything waiting to reach GitHub and why, with **Try now**), and
+**The outbox** (anything waiting to reach GitHub and why, with **Try now**; anything the export gate
+left out, by name and reason, with **Send without it** or **Clear**), and
 **Help's disk and retention**: how much space Help uses and how long it keeps things, saved with
-**Save retention**. By default the device keeps 10 minutes or 5 MB and problems frozen on the device
+**Save retention**. Small amounts show in KB, so you can see the logs being written. By default the device keeps 10 minutes or 5 MB and problems frozen on the device
 for 7 days; Halley keeps logs 14 days (about 200 MB), cases 90 days or 30 days after the problem is
 closed (always while it is open), replays 90 days with at most 4 MB for one replay
 (**One replay: MB at most**), and at most 2 GB for Help, removing the oldest replays first (the

@@ -265,5 +265,16 @@ function recordDeviceFacts(recorder: FlightRecorder): void {
     standalone: window.matchMedia?.('(display-mode: standalone)').matches === true,
     deviceId: recorder.deviceId,
     ...(recorder.status().persisted !== null ? { storagePersisted: recorder.status().persisted === true } : {}),
+    ...(appBuild() ? { appBuild: appBuild()! } : {}),
   });
+}
+
+/**
+ * The app build this page runs (fix round 1: the issue said "app build: unknown"): the main bundle's
+ * own name (`index-Ab12Cd34`), which changes with every build and maps the minified frames.
+ */
+export function appBuild(doc: Document | undefined = typeof document !== 'undefined' ? document : undefined): string | null {
+  const src = doc?.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]')?.getAttribute('src') ?? '';
+  const m = /\/assets\/([A-Za-z0-9_-]{1,60})\.js/.exec(src);
+  return m ? m[1]! : null;
 }

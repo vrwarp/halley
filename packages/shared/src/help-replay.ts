@@ -165,12 +165,38 @@ const LABEL_WORDS: Record<string, string> = {
   'chat.add': 'Add',
   'page.new': 'New page',
   'page.create': 'Create page',
-  'dashboard.new-edit': 'New draft',
+  'dashboard.new-edit': 'New edit',
+  'dashboard.title': 'the box for what to change',
+  'preview.edit-mode': 'Edit',
+  'page.switcher': 'the page list',
+  'chat.open': 'the chat button',
+  'editor.more': 'More actions',
+  'composer-send': 'Send',
   'error-card.get-help': 'Get help',
   'error-card.try-again': 'Try again',
   'help-send-now': 'Send it',
   'help-tell-more': 'Walk me through it',
 };
+
+/**
+ * Help's own steps: its sheet, cards and lights (taps on `help-…` controls, the error card's and
+ * "That didn't work" buttons), its own intents (`help.open`) and its own calls (`/api/help/…`). They
+ * stay in Halley's replay, folded into one line; the GitHub step strip, the fingerprint and the
+ * reproduction leave them out or collapse them (fix round 1: the person's steps, not Help's).
+ */
+export function isHelpOwnEvent(ev: { kind: string; action?: string; label?: string; route?: string }): boolean {
+  if (ev.kind === 'intent') return typeof ev.action === 'string' && ev.action.startsWith('help.');
+  if (ev.kind === 'tap') return typeof ev.label === 'string' && /^(help[-.]|didnt-work[-.]|error-card\.)/.test(ev.label);
+  if (ev.kind === 'request') return typeof ev.route === 'string' && ev.route.startsWith('/api/help');
+  return false;
+}
+
+/** Routine background calls (status, polling): counted, not listed, beside a failure. */
+export function isRoutineRequest(r: { method?: string; route?: string; outcome?: string; status?: number }): boolean {
+  if (r.outcome !== undefined && r.outcome !== 'ok') return false;
+  if (r.method && r.method !== 'GET') return false;
+  return typeof r.route === 'string' && /^\/api\/(help\/|email\/waiting|history|sessions$|auth\/me$|health)/.test(r.route);
+}
 
 /** Halley's own label in words: `editor.publish` → "Publish", `page.switcher` → "page switcher". */
 export function labelWords(label: string): string {

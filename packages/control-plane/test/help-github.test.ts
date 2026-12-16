@@ -236,16 +236,38 @@ describe('the export gate', () => {
     expect(gate.summary('The publish request will fail with PUBLISH_FAILED; a TypeError in publishNow follows.')).toContain('PUBLISH_FAILED');
     expect(findLeak('nothing personal here', gate.needles)).toBeNull();
 
-    // End to end: an agent summary carrying a seeded name holds the whole issue back
+    // End to end: an agent summary carrying a seeded name is held back. Changed by design (fix round
+    // 1): the gate leaves that field out and opens the issue without it, saying so by name and reason
     const t = await setup();
     const ref = { provider: 'anthropic' as const, modelId: 'x' };
     t.cp.help.helpModel = () => ref;
     // A summary writer that let a name through: the gate on the whole issue still holds it back
     t.issues.writeSummary = async () => `${SEED.member} pressed publish`;
-    await t.fileBroken(t.ruth).catch(() => undefined);
+    const { code } = await t.fileBroken(t.ruth);
+    expect(t.gh.issues.size).toBe(1);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.body).toContain('> **Held back by the export gate:** technical summary (a name from the people list).');
+    for (const seed of SEEDS) expect(`${issue.title}\n${issue.body}`.toLowerCase()).not.toContain(seed);
+    // Halley says what was held back and why (the field and the reason, never the words)
+    const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
+    expect(board.outbox.some((o) => o.state === 'held' && o.caseCode === code && /technical summary \(a name from the people list\)/.test(o.reason ?? ''))).toBe(true);
+    const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
+    expect(receipt.outward.held).toEqual([{ field: 'technical summary', reason: 'a name from the people list' }]);
+  });
+
+  it('with the owner\'s "wait for an admin" policy, a distrusted field holds the issue until an admin sends it without it (fix round 1)', async () => {
+    const t = await setup();
+    t.issues.gateHeldPolicy = 'wait_for_admin';
+    t.cp.help.helpModel = () => ({ provider: 'anthropic' as const, modelId: 'x' });
+    t.issues.writeSummary = async () => `${SEED.member} pressed publish`;
+    await t.fileBroken(t.ruth);
     expect(t.gh.issues.size).toBe(0);
     const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
-    expect(board.outbox.some((o) => o.state === 'held' && /export gate held back/.test(o.reason ?? ''))).toBe(true);
+    const heldItem = board.outbox.find((o) => o.state === 'held')!;
+    expect(heldItem.reason).toMatch(/technical summary/);
+    // Try now: an admin sends it without the field
+    await t.call(t.admin, 'POST', `/outbox/${heldItem.id}/retry`, {});
+    expect(t.gh.issues.size).toBe(1);
   });
 });
 
@@ -256,10 +278,11 @@ describe('fingerprints and folding', () => {
     const a = caseFingerprint({ ...base, events: frames(1, 'Ab12Cd') });
     const b = caseFingerprint({ ...base, events: frames(77, 'Qw34Er') });
     expect(a.hash).toBe(b.hash);
-    expect(a.v).toBe(1);
+    // Changed by design (fix round 1, v2): minified bundle frames are keyed by file only
+    expect(a.v).toBe(2);
     expect(a.parts.code).toBe('TypeError');
     expect(a.parts.frames).toHaveLength(3);
-    expect(a.parts.frames[0]).toMatch(/^[a-f0-9]{8}:publishNow$/);
+    expect(a.parts.frames[0]).toMatch(/^[a-f0-9]{8}:$/);
     expect(a.key).not.toContain('index');
     const other = caseFingerprint({ ...base, trigger: { ...base.trigger, action: 'image.upload' }, events: frames(1, 'Ab12Cd') });
     expect(other.hash).not.toBe(a.hash);
@@ -281,7 +304,7 @@ describe('fingerprints and folding', () => {
     const issue = [...t.gh.issues.values()][0]!;
     expect(issue.title).toMatch(/^\[help\]\[broken\]\[publish\] Publish does not finish during publish\.start \(x3\)$/);
     expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:broken', 'area:publish', 'severity:high']));
-    expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[a-f0-9]{12}` \(v1\)/);
+    expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[a-f0-9]{12}` \(v2\)/);
     const folds = issue.comments.filter((c) => c.body.includes('**+1**'));
     expect(folds).toHaveLength(2);
     expect(folds[0]!.body).toContain('2 people, 2 times');
@@ -590,5 +613,160 @@ describe("Joy's world (fix round 1)", () => {
     const other = newCode();
     await t.call(t.ruth, 'POST', '/cases', { code: other, moment: 'broken', source: 'button', situation: 'publish_failed', answers: [] });
     expect((await (await t.call(t.admin, 'GET', `/cases/${other}`)).json()).case.ownProblem).toBe(false);
+  });
+});
+
+describe('the export gate on a broken day (fix round 1)', () => {
+  it("Joy's ordinary office-log words never hold back a whole issue", async () => {
+    const t = await setup();
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam', contacts: [{ name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Thu, 9 to 1' }, { name: 'Sam', how: 'Looks after Halley', email: null, phone: '', hours: 'Evenings' }] });
+    // An earlier outage, already told, then Joy's log of a call arrives
+    const first = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code: first, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], sentByPerson: true, queued: { trayId: 'q1', at: Date.now() - 3 * 3600_000, sentAt: Date.now() - 3 * 3600_000 + 60_000, clockOffsetMs: 0, verdict: 'halley_not_answering' } });
+    t.cp.help.outages.settle(true);
+    const code = newCode();
+    const res = await t.call(t.admin, 'POST', '/cases', {
+      code,
+      moment: 'most_broken',
+      source: 'office_log',
+      situation: 'server_unreachable',
+      evidence: {},
+      answers: [],
+      onBehalfOf: 'Margaret Ellison',
+      words: 'How they reached the office: Phone call\nHalley would not open on her laptop, just a grey page saying bad gateway',
+      sentByPerson: true,
+      queued: { trayId: 'office1', at: Date.now() - 60_000, sentAt: Date.now(), clockOffsetMs: 0 },
+    });
+    expect(res.status).toBe(201);
+    // Halley's own log line about the outage (its wording repeats in the outage issue's template)
+    const dir = path.join(t.tmp, 'logs', 'control-plane');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.appendFile(path.join(dir, '2026-12-15T09-00-00.000Z-1-1.jsonl'), `${JSON.stringify({ ts: new Date(Date.now() - 30_000).toISOString(), level: 'info', code: 'HELP_OUTAGE_OPENED', msg: 'help: an outage is known from the reports people left' })}\n`);
+    await t.cp.help.collectServerEvidence(code);
+    // The cause was Halley's own log wording counted as inside words: it no longer holds anything back
+    expect((await t.issues.sendCase(code, 'auto')).state).toBe('sent');
+    await t.issues.drainOutbox(true);
+    expect(t.gh.issues.size).toBe(1);
+  });
+});
+
+describe("the developer's issue tells the truth (fix round 1)", () => {
+  /** A case with a publish 502, the ids given, Help's own steps around it, and server lines as given. */
+  async function fileCase(t: Awaited<ReturnType<typeof setup>>, o: { prefix: string; lines?: Array<Record<string, unknown>>; status?: number; route?: string; moment?: 'broken' | 'most_broken'; situation?: string; action?: string }) {
+    const code = newCode();
+    const now = Date.now();
+    const route = o.route ?? '/api/sessions/:x/publish';
+    const id = (n: number) => `${o.prefix}-${n}`;
+    const fc: FrozenCase = {
+      v: HELP_EVENT_SCHEMA_VERSION,
+      code,
+      createdAt: now,
+      expiresAt: now + 86_400_000,
+      deviceId: '7K',
+      trigger: { kind: 'http_5xx', route, method: route.endsWith('/me') ? 'GET' : 'POST', status: o.status ?? 502, ...(o.action === '' ? {} : { action: o.action ?? 'publish.start' }) },
+      events: [
+        ev(now - 9000, 1, { kind: 'device', os: 'ipados', browser: 'safari', deviceClass: 'tablet', screenW: 1024, screenH: 768, dpr: 2, standalone: false, deviceId: '7K', appBuild: 'index-Ab12Cd' }),
+        ev(now - 8000, 2, { kind: 'screen', screen: 'editor', route: '/?session=:x' }),
+        ev(now - 7500, 3, { kind: 'request', requestId: id(3), method: 'GET', route: '/api/sessions', outcome: 'ok', status: 200, ms: 9 }),
+        ev(now - 7000, 4, { kind: 'request', requestId: id(2), method: 'GET', route: '/api/help/status', outcome: 'ok', status: 200, ms: 3 }),
+        ev(now - 6000, 5, { kind: 'tap', role: 'button', label: 'help-button' }),
+        ev(now - 5900, 6, { kind: 'intent', action: 'help.open' }),
+        ev(now - 5800, 7, { kind: 'request', requestId: id(4), method: 'POST', route: '/api/help/agent', outcome: 'ok', status: 200, ms: 30 }),
+        ev(now - 5700, 8, { kind: 'tap', role: 'button', label: 'help-close' }),
+        ...(o.action === '' ? [] : [ev(now - 3000, 9, { kind: 'intent', action: o.action ?? 'publish.start' })]),
+        ev(now - 2900, 10, { kind: 'tap', role: 'button', label: 'editor.publish' }),
+        ev(now - 2000, 11, { kind: 'request', requestId: id(31), method: route.endsWith('/me') ? 'GET' : 'POST', route, outcome: 'http_error', status: o.status ?? 502, ms: 11 }),
+      ],
+    };
+    if (o.lines) {
+      const dir = path.join(t.tmp, 'logs', 'control-plane');
+      await fs.mkdir(dir, { recursive: true });
+      await fs.appendFile(path.join(dir, '2026-12-15T09-00-00.000Z-1-1.jsonl'), o.lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    }
+    const res = await t.call(t.ruth, 'POST', '/cases', { code, moment: o.moment ?? 'broken', source: 'error_card', situation: o.situation ?? 'publish_failed', route: '/?session=:x', evidence: { frozenCase: fc }, answers: [] });
+    expect(res.status).toBe(201);
+    await t.cp.help.flushEvidence();
+    await t.issues.sendCase(code, 'auto');
+    await t.issues.drainOutbox(true);
+    return { code, id, now };
+  }
+
+  const bundleOf = (body: string) => JSON.parse(/```json\n([\s\S]*?)\n```/.exec(body)![1]!) as { evidence: { requests: Array<{ requestId: string }>; serverLines: Array<Record<string, unknown>>; otherTraffic?: unknown[] }; reproduction: { steps: Array<{ do: string; label?: string; action?: string }> } };
+
+  it('every evidence link names the record with the same request id (exact match: -3 is not -31)', async () => {
+    const t = await setup();
+    const at = new Date().toISOString();
+    const { id } = await fileCase(t, { prefix: 'b-exact1', lines: [{ ts: at, level: 'info', code: 'HTTP_REQUEST', msg: 'http request', requestId: 'b-exact1-3', method: 'GET', path: '/api/sessions', status: 200, durationMs: 4 }] });
+    const issue = [...t.gh.issues.values()][0]!;
+    const bundle = bundleOf(issue.body);
+    const links = [...issue.body.matchAll(/\[`(b-[a-z0-9]+-\d+)`\][^\n]*?→ `evidence\.requests\[(\d+)\]`/g)];
+    expect(links.length).toBeGreaterThan(0);
+    for (const [, rid, n] of links) expect(bundle.evidence.requests[Number(n)]!.requestId).toBe(rid);
+    expect(issue.body).toContain(`[\`${id(31)}\`]`);
+  });
+
+  it('a proxy 502 with no server line: triage blames what is in front of Halley, the failing request has its own row, polling is a count, durations are words', async () => {
+    const t = await setup();
+    const base = Date.now() - 4000;
+    const lines = [2, 5, 6, 7].map((n, i) => ({ ts: new Date(base + i * 300).toISOString(), level: 'info', code: 'HTTP_REQUEST', msg: 'http request', requestId: `b-proxy1-${n}`, method: 'GET', path: '/api/help/status', status: 200, durationMs: 2 }));
+    const { id } = await fileCase(t, { prefix: 'b-proxy1', lines });
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.body).toMatch(/\*\*Triage:\*\* Likely cause \([a-z ]+\): POST \/api\/sessions\/:x\/publish answered 502 in 11 ms with no server line for its request id: the answer came from in front of Halley/);
+    expect(issue.body).not.toMatch(/app error ApiError/);
+    expect(issue.body).toContain('`network / proxy in front of control-plane`');
+    expect(issue.body).toContain(`**→** \`${id(31)}\``);
+    expect(issue.body).toContain('**no server line**');
+    expect(issue.body).toMatch(/_1 routine request \(status checks and polling, all answered\) not listed/);
+    expect(issue.body.split('### JSON bundle')[0]).not.toContain('{"durationMs"');
+    expect(issue.body).toContain('after 11 ms');
+    // Help's own steps fold into one line in the strip and stay out of the reproduction
+    expect(issue.body).toMatch(/\d+\. used Help \(\d+ steps; the replay in Halley shows them\)/);
+    expect(issue.body).not.toMatch(/tap button `help-close`/);
+    const repro = bundleOf(issue.body).reproduction.steps;
+    expect(repro.some((s) => (s.label ?? '').startsWith('help') || (s.action ?? '').startsWith('help.'))).toBe(false);
+    // The goal comes from the failing step when nobody confirmed one
+    expect(issue.body).toContain('Publish your changes · goal confidence: from the failing step');
+  });
+
+  it('"Seen" moves with every +1, with plurals right', async () => {
+    const t = await setup();
+    await fileCase(t, { prefix: 'b-seen1' });
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.body).toMatch(/\*\*Seen:\*\* 1 person, 1 time,/);
+    const second = newCode();
+    const fc = frozen(second, { requestId: 'b-seen2-31' });
+    await t.call(t.tom, 'POST', '/cases', { code: second, moment: 'broken', source: 'error_card', situation: 'publish_failed', route: '/?session=:x', evidence: { frozenCase: fc }, answers: [] });
+    await t.issues.sendCase(second, 'auto');
+    await t.issues.drainOutbox(true);
+    expect(issue.body).toMatch(/\*\*Seen:\*\* 2 people, 2 times,/);
+    expect(issue.title).toMatch(/\(x2\)$/);
+    // Halley names the issue as GitHub does
+    const view = t.issues.issueView(t.issues.listIssues()[0]!);
+    expect(view.title).toBe(issue.title);
+  });
+
+  it('one 502 on one phone is not "Halley is down": no critical severity, no server-down label', async () => {
+    const t = await setup();
+    await fileCase(t, { prefix: 'b-blip1', route: '/api/auth/me', moment: 'most_broken', situation: 'server_unreachable', action: '' });
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.labels).not.toContain('severity:critical');
+    expect(issue.labels).not.toContain('help:server-down');
+  });
+
+  it('matched only by time: labelled "not matched by request id"; other people\'s lines go as counts, without their ids', async () => {
+    const t = await setup();
+    const base = Date.now() - 5000;
+    const lines = [
+      ...[1, 2, 3].map((n) => ({ ts: new Date(base + n * 100).toISOString(), level: 'info', code: 'HTTP_REQUEST', msg: 'http request', requestId: `b-other9-${n}`, method: 'GET', path: '/api/sessions', status: 200, durationMs: 3 })),
+      { ts: new Date(base + 900).toISOString(), level: 'error', code: 'PUBLISH_FAILED', msg: 'publish failed', requestId: 'b-other9-4' },
+    ];
+    // The case's own ids match nothing, so the time window is used
+    await fileCase(t, { prefix: 'b-alone1', lines });
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.body).toContain('**not matched by request id**');
+    const bundle = bundleOf(issue.body);
+    expect(JSON.stringify(bundle.evidence.serverLines)).not.toContain('b-other9');
+    expect(bundle.evidence.serverLines.some((l) => l.code === 'PUBLISH_FAILED')).toBe(true);
+    expect(bundle.evidence.otherTraffic).toEqual([{ component: 'control-plane', status: 200, count: 3 }]);
   });
 });

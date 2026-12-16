@@ -183,6 +183,7 @@ describe('Halley Help replay (E2E)', () => {
         return issue.comments.some((c) => c.body.includes('**Replay now passes ✓'));
       }, 'Halley to read the replay check');
       await admin.goto(`${stack.baseUrl}/?view=help&case=${code}`, { waitUntil: 'networkidle' });
+      await admin.getByTestId('help-dev-fold').locator('summary').click();
       const check = admin.getByTestId('help-dev-replay-check');
       await check.waitFor();
       expect(await check.textContent()).toContain('Replay now passes ✓');

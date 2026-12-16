@@ -280,4 +280,6 @@ export const HELP_OUTAGE_COLUMNS_V23: ReadonlyArray<[string, string]> = [['pract
 export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['practice', 'INTEGER NOT NULL DEFAULT 0'],
   ['held_json', 'TEXT'],
+  // The title as it went to GitHub, so Halley and the issue never disagree
+  ['title', 'TEXT'],
 ];

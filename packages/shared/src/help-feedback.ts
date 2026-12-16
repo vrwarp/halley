@@ -15,7 +15,12 @@ import { HelpCaseCodeSchema, HelpMomentSchema, HelpOutcomeSchema, HelpStageSchem
 // ---------------------------------------------------------------------------------------------
 
 /** The fingerprint's version: a change to how fingerprints are made bumps it, so groups never split silently. */
-export const HELP_FINGERPRINT_VERSION = 1;
+/**
+ * v2 (fix round 1): Help's own steps and calls are left out; a failed HTTP status beats the client
+ * error that wraps it (`HTTP_502`, not `ApiError`); frames in the minified bundle are keyed by file
+ * only (minified names change with every build).
+ */
+export const HELP_FINGERPRINT_VERSION = 2;
 
 // ---------------------------------------------------------------------------------------------
 // Completeness: "enough", per case type, checked by code
@@ -108,6 +113,8 @@ export const HelpBriefFactSchema = z.object({
   seen: z.enum(['live', 'afterwards']),
   /** The field in the JSON bundle that backs it (`evidence.requests[2]`). */
   ref: z.string().nullable(),
+  /** The request it is about (matched exactly, never as a substring). */
+  requestId: z.string().nullable().optional(),
 });
 export type HelpBriefFact = z.infer<typeof HelpBriefFactSchema>;
 
@@ -176,6 +183,8 @@ export const HelpOutwardSchema = z.object({
   body: z.string().nullable(),
   /** `will_send`, `sent`, `not_sent` (stuck moments and kept-back cases), `held` (the gate refused). */
   state: z.enum(['will_send', 'sent', 'not_sent', 'held']),
+  /** Parts the export gate left out (the field and the reason class, never the words); the rest went. */
+  held: z.array(z.object({ field: z.string(), reason: z.string() })).default([]),
 });
 export type HelpOutward = z.infer<typeof HelpOutwardSchema>;
 
@@ -446,7 +455,7 @@ export const HelpDeveloperCaseSchema = z.object({
   brief: HelpBriefSchema,
   completeness: HelpCompletenessSchema,
   /** The stitched trace: browser and server lines on one timeline, by request id. */
-  trace: z.array(z.object({ at: z.string(), side: z.enum(['device', 'server']), text: z.string(), requestId: z.string().nullable() })),
+  trace: z.array(z.object({ at: z.string(), side: z.enum(['device', 'server']), text: z.string(), requestId: z.string().nullable(), failed: z.boolean().optional() })),
   /** The unmasked trail: what the person did, with their words (inside only). */
   trail: z.array(z.string()),
   issue: HelpIssueSchema.nullable(),

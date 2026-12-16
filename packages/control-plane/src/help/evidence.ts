@@ -15,6 +15,8 @@ import readline from 'node:readline';
 import {
   HelpCodeSchema,
   HelpIdSchema,
+  RouteTemplateSchema,
+  routeTemplate,
   normalizeStack,
   type HelpStackFrame,
 } from '@halley/shared';
@@ -282,6 +284,9 @@ export interface ExportableLogLine {
   durations?: Record<string, number>;
   /** An HTTP status, when the line has one. */
   status?: number;
+  /** The request's method and route template (`POST /api/sessions/:x/publish`), for access lines. */
+  method?: string;
+  route?: string;
   /** The error's class name and errno-style code, when they are plain identifiers. */
   errName?: string;
   errCode?: string;
@@ -321,6 +326,12 @@ export function toExportableLogLine(line: Pick<EvidenceLine, 'ts' | 'component' 
   }
   if (Object.keys(durations).length > 0) out.durations = durations;
   if (typeof rec.status === 'number' && Number.isInteger(rec.status) && rec.status >= 100 && rec.status <= 599) out.status = rec.status;
+  // Access lines: the route as a template (ids replaced), never the raw path (fix round 1)
+  if (typeof rec.method === 'string' && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(rec.method)) out.method = rec.method;
+  if (typeof rec.path === 'string' && rec.path.startsWith('/')) {
+    const route = routeTemplate(rec.path);
+    if (RouteTemplateSchema.safeParse(route).success) out.route = route;
+  }
   const err = rec.err;
   if (err && typeof err === 'object') {
     const e = err as { name?: unknown; code?: unknown; stack?: unknown };

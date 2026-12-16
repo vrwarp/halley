@@ -62,3 +62,16 @@ describe('recorder instrumentation', () => {
     });
   });
 });
+
+describe('the app build on the device facts (fix round 1)', () => {
+  it('is the main bundle name, so the issue no longer says "app build: unknown"', async () => {
+    const { appBuild } = await import('./instrument.js');
+    const doc = document.implementation.createHTMLDocument('x');
+    const s = doc.createElement('script');
+    s.type = 'module';
+    s.setAttribute('src', '/assets/index-Ab12Cd34.js');
+    doc.head.append(s);
+    expect(appBuild(doc)).toBe('index-Ab12Cd34');
+    expect(appBuild(document.implementation.createHTMLDocument('y'))).toBeNull();
+  });
+});

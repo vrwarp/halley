@@ -102,6 +102,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     }
     if (parsed.data.confirmed) current = help.store.updateCase(current.id, { confirmed_at: help.store.nowIso(), sent_by_person: 1 });
     const result = await issues.sendCase(current.code, 'person');
+    if (parsed.data.confirmed && result.state === 'already') issues.noteConfirmed(help.store.getCase(current.id)!);
     drainSoon();
     const fresh = help.store.getCase(current.id)!;
     return c.json({ result: result.state, receipt: await issues.receipt(fresh), tracker: issues.tracker(fresh) });
@@ -367,6 +368,8 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
   app.post(`${base}/outbox/:itemId/retry`, async (c) => {
     if (!admin(c)) return c.json({ error: 'Only admins can do this.' }, 403);
     ctx.db.prepared("UPDATE help_outbox SET next_at = ? WHERE id = ? AND state = 'waiting'").run(help.store.nowIso(), c.req.param('itemId'));
+    // A held item: send it without the field the export gate distrusts (or clear a note about one that opened)
+    await issues.retryHeld(c.req.param('itemId'));
     await issues.drainOutbox(true);
     return c.json(await issues.healthBoard());
   });

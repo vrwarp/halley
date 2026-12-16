@@ -268,7 +268,8 @@ export function createControlPlane(
     if (isLogLevelEnabled(level) || debug) {
       // The user id (never a name) lets Halley Help show a helper the failures a person ran into
       const userId = (c.get('user') as { id?: string } | undefined)?.id;
-      const fields = { requestId, method: c.req.method, path: p, status: c.res.status, durationMs: Math.round((performance.now() - startedAt) * 10) / 10, ...(userId ? { userId } : {}) };
+      // A stable code on access lines too (fix round 1: the issue's evidence table had an empty code column)
+      const fields = { code: 'HTTP_REQUEST', requestId, method: c.req.method, path: p, status: c.res.status, durationMs: Math.round((performance.now() - startedAt) * 10) / 10, ...(userId ? { userId } : {}) };
       runWithContext({ requestId, ...(debug ? { debug: true } : {}) }, () => log(level, 'http request', fields));
     }
   });

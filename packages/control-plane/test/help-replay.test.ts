@@ -250,7 +250,7 @@ describe('replay on GitHub', () => {
     const { code } = await t.file([stateEv(now - 4100), domEv(now - 2600)], { send: true });
     const issue = [...t.gh.issues.values()][0]!;
     expect(issue.labels).toContain('help:replay-attached');
-    expect(issue.body).toContain('### Steps (masked step strip)');
+    expect(issue.body).toContain("### Steps (masked step strip; Help's own steps folded into one line)");
     expect(issue.body).toContain('tap button `editor.publish`');
     // Owner decision: the full link, with Halley's own address, and only there
     expect(issue.body).toContain(`Admins open it in Halley at ${t.publicUrl}/?view=help&case=${code}#replay (only`);

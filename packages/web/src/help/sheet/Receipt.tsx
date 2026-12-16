@@ -174,6 +174,11 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
         </p>
       )}
 
+      {receipt && (receipt.outward.held ?? []).length > 0 && (
+        <p data-testid="help-receipt-held" className="mt-2 text-sm" style={{ color: C.soft }}>
+          Kept in Halley: {(receipt.outward.held ?? []).map((h) => h.field).join(', ')}. {developer} gets the rest.
+        </p>
+      )}
       {receipt && (
         <div className="mt-3 border-t pt-2" style={{ borderColor: C.border }}>
           <button type="button" data-testid="help-what-leaves" onClick={() => setExact((v) => !v)} className="text-left text-sm underline-offset-4 hover:underline" style={{ color: C.soft }}>

@@ -181,7 +181,8 @@ export class HelpOutages {
       to: o.to_at,
       restarts,
       lines: found?.lines.length ?? 0,
-      errorCodes: [...new Set((found?.lines ?? []).filter((l) => l.level === 'error' && l.code).map((l) => l.code!))].slice(0, 20),
+      // Codes of every line that shows trouble in the window (a full disk logs HELP_DISK_FULL), not only errors
+      errorCodes: [...new Set((found?.lines ?? []).filter((l) => (l.level === 'error' || l.level === 'fatal' || l.level === 'warn') && l.code && l.code !== 'HTTP_REQUEST').map((l) => l.code!))].slice(0, 20),
       crashNotes: found?.crashNotes.length ?? 0,
       partial: (found?.partial.length ?? 0) > 0 || !found,
       outbox,

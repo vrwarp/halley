@@ -293,7 +293,8 @@ export function IssueHealthBoard() {
       setBusy(false);
     }
   };
-  const mb = (b: number) => `${Math.round(b / (1024 * 1024))} MB`;
+  // Small amounts in KB, so the rolling logs can be seen being written (fix round 1: "logs 0 MB")
+  const mb = (b: number) => (b < 1024 * 1024 ? `${Math.max(b > 0 ? 1 : 0, Math.round(b / 1024))} KB` : `${Math.round(b / (1024 * 1024))} MB`);
   const field = (k: keyof HelpRetention, label: string) => (
     <label key={k} className="text-xs font-medium">
       {label}
@@ -361,9 +362,9 @@ export function IssueHealthBoard() {
             .map((o) => (
               <li key={o.id} data-testid="help-outbox-item">
                 {o.kind.replace('_', ' ')} {o.caseCode ?? ''} · {o.reason ?? o.state}
-                {o.state === 'waiting' && (
-                  <button type="button" className="ml-2 underline" onClick={() => void helpApi.retryOutbox(o.id).then(setBoard).catch((err) => setError(plainHelpError(err)))}>
-                    Try now
+                {(o.state === 'waiting' || o.state === 'held') && (
+                  <button type="button" data-testid="help-outbox-retry" className="ml-2 underline" onClick={() => void helpApi.retryOutbox(o.id).then(setBoard).catch((err) => setError(plainHelpError(err)))}>
+                    {o.state === 'waiting' ? 'Try now' : o.kind === 'open_issue' || o.kind === 'comment' ? 'Send without it' : 'Clear'}
                   </button>
                 )}
               </li>

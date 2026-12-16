@@ -38,7 +38,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
-import { DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
+import { DeveloperBar, DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
 import { ReplaySection } from '../replay/ReplayView.js';
 import { IssueHealthBoard, JoyBoard } from './HelpBoard.js';
 
@@ -257,6 +257,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
       {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
       {detail && (
         <div className="flex flex-col gap-4" data-testid="help-case-page">
+          {admin && <DeveloperBar detail={detail} developer={developer} />}
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
             <p className="font-mono text-lg font-semibold" style={{ color: C.accent }}>
               {detail.code}
@@ -282,7 +283,6 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           </section>
           {/* "For the helper" is for someone helping a person other than themselves (fix round 1) */}
           {staff && !detail.ownProblem && <JoyPanel detail={detail} onChanged={load} />}
-          {admin && <DeveloperPanel detail={detail} onChanged={load} />}
           <section className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">What Help noted</h2>
             <ul className="mt-2 flex flex-col gap-1">
@@ -335,6 +335,14 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           {staff && !detail.ownProblem && <HelpingSomeone detail={detail} />}
           {admin && <WatchLive detail={detail} />}
           {admin && <ListenCloser detail={detail} />}
+          {admin && (
+            <details data-testid="help-dev-fold" className="rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
+              <summary className="cursor-pointer text-sm font-semibold">For {developer}: the brief, GitHub and the stitched trace</summary>
+              <div className="mt-3">
+                <DeveloperPanel detail={detail} onChanged={load} />
+              </div>
+            </details>
+          )}
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">Conversation</h2>
             {detail.thread.length === 0 && <p className="mt-2 text-sm" style={{ color: C.soft }}>No messages yet.</p>}
@@ -715,6 +723,11 @@ function ListenCloser({ detail }: { detail: HelpCaseDetail }) {
           );
         })}
       </div>
+      {targets.map((x) => on(x.kind, x.target)).some(Boolean) && (
+        <p data-testid="help-listen-state" className="mt-2 text-xs font-semibold" style={{ color: C.accent }}>
+          On: {targets.filter((x) => on(x.kind, x.target)).map((x) => `${x.label} until ${when(on(x.kind, x.target)!.until)}`).join('; ')}. The detailed lines arrive on the stitched trace as debug lines.
+        </p>
+      )}
       {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
     </section>
   );
@@ -725,7 +738,7 @@ function ContactsEditor({ contacts, onChange }: { contacts: HelpContact[]; onCha
   const set = (i: number, patch: Partial<HelpContact>) => onChange(contacts.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   return (
     <div className="mt-4" data-testid="help-contacts">
-      <p className="text-xs font-medium text-stone-700">People to ask (the first is shown as “Ask … now”; with none, Help says “the office”)</p>
+      <p className="text-xs font-medium text-stone-700">People to ask (the first is shown as “Ask … now”; with none, Help says “Ask a person” and the case waits on the Help board)</p>
       <p className="mt-1 text-xs text-stone-500">When Halley is down, the help page and the office card show these people, with Text and Call for the first one.</p>
       {contacts.map((c, i) => (
         <div key={i} className="mt-2 grid gap-2 sm:grid-cols-[1fr_2fr_auto]">

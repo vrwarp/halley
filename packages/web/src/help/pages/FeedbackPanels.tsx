@@ -166,6 +166,11 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
               ))}
             </ul>
           )}
+          {(receipt.outward.held ?? []).length > 0 && (
+            <p data-testid="help-case-held" className="mt-2 text-sm" style={{ color: C.noteInk }}>
+              Kept in Halley (the export gate left it out of what went to GitHub): {(receipt.outward.held ?? []).map((h) => h.field).join(', ')}. The rest went.
+            </p>
+          )}
           <button type="button" data-testid="help-case-what-leaves" onClick={() => setExact((v) => !v)} className="mt-3 text-left text-xs underline-offset-4 hover:underline" style={{ color: C.soft }}>
             {receipt.outward.line} {receipt.outward.body ? (exact ? 'Hide' : 'See exactly what went') : ''}
           </button>
@@ -313,6 +318,45 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
 // For the developer
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Admins: the developer's view, in two parts (fix round 1, between Joy's "fold it away" and the
+ * developer's "put it first"): a one-line bar at the top of the case (the triage line, the issue and
+ * Copy everything for my coding agent), and the full brief, GitHub and the trace folded at the bottom.
+ */
+export function DeveloperBar({ detail, developer }: { detail: HelpCaseDetail; developer: string }) {
+  const [dev, setDev] = useState<HelpDeveloperCase | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    helpApi
+      .developerCase(detail.code)
+      .then(setDev)
+      .catch((err) => setNotice(plainHelpError(err)));
+  }, [detail.code, detail.updatedAt]);
+  if (!dev) return notice ? <p className="text-sm text-red-700">{notice}</p> : null;
+  return (
+    <div data-testid="help-dev-bar" className="rounded-2xl border bg-white px-4 py-3 text-sm" style={{ borderColor: C.border }}>
+      <p className="text-xs font-semibold" style={{ color: C.soft }}>
+        For {developer}
+        {dev.issue?.number ? (
+          <>
+            {' · '}
+            <a className="underline" href={dev.issue.url ?? '#'} target="_blank" rel="noreferrer">
+              #{dev.issue.number}
+            </a>
+          </>
+        ) : null}
+      </p>
+      <p className="mt-1" style={{ color: C.ink }}>
+        {dev.brief.triage}
+      </p>
+      <button type="button" className="mt-1 text-xs font-semibold underline" style={{ color: C.accent }} onClick={() => void copy(dev.forCodingAgent).then(() => setNotice('Copied. Paste it to your coding agent.'))}>
+        Copy everything for my coding agent
+      </button>
+      {notice && <span className="ml-2 text-xs">{notice}</span>}
+    </div>
+  );
+}
+
 export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChanged: () => void }) {
   const [dev, setDev] = useState<HelpDeveloperCase | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -375,7 +419,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
               ) : (
                 'Waiting to open'
               )}{' '}
-              · {dev.issue.title} · {dev.issue.people} people, {dev.issue.times} times · fingerprint <code>{dev.issue.fingerprint}</code> (v{dev.issue.fingerprintV})
+              · {dev.issue.title} · {dev.issue.people} {dev.issue.people === 1 ? 'person' : 'people'}, {dev.issue.times} {dev.issue.times === 1 ? 'time' : 'times'} · fingerprint <code>{dev.issue.fingerprint}</code> (v{dev.issue.fingerprintV})
             </p>
             {fixed && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
@@ -416,9 +460,10 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
         </details>
       </Section>
       <Section title="The stitched trace" testId="help-dev-trace">
-        <ul className="max-h-80 overflow-y-auto font-mono text-xs">
+        {/* The failing request is marked and scrolled to; routine polling is one count line (fix round 1) */}
+        <ul className="max-h-80 overflow-y-auto font-mono text-xs" ref={(el) => el?.querySelector('[data-failed="true"]')?.scrollIntoView?.({ block: 'center' })}>
           {dev.trace.map((t, i) => (
-            <li key={i} style={{ color: t.side === 'server' ? C.noteInk : C.ink }}>
+            <li key={i} data-failed={t.failed ? 'true' : undefined} className={t.failed ? 'rounded px-1 font-semibold' : undefined} style={{ color: t.failed ? '#B42318' : t.side === 'server' ? C.noteInk : C.ink, background: t.failed ? '#FDECEA' : undefined }}>
               {t.at.slice(11, 23)} {t.side === 'device' ? 'device' : 'server'} {t.text}
               {t.requestId ? ` [${t.requestId}]` : ''}
             </li>

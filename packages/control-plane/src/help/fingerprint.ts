@@ -6,7 +6,7 @@
  * comments); different-looking cases that share one server error code group by **root cause**.
  */
 import crypto from 'node:crypto';
-import { HELP_FINGERPRINT_VERSION, type FrozenCaseTriggerInfo, type HelpEvent, type HelpStackFrame } from '@halley/shared';
+import { HELP_FINGERPRINT_VERSION, isHelpOwnEvent, type FrozenCaseTriggerInfo, type HelpEvent, type HelpStackFrame } from '@halley/shared';
 import { exportableFrame } from './gate.js';
 
 export interface FingerprintParts {
@@ -35,10 +35,16 @@ export function stableFile(file: string): string {
   return file.replace(/-[A-Za-z0-9_]{6,12}(\.m?js)$/, '$1').replace(/\/(dist|src)\//, '/');
 }
 
+/** True for the web app's minified bundle, whose function names change with every build. */
+export function isMinifiedFile(file: string): boolean {
+  return /^assets\/[A-Za-z0-9_.-]+\.js$/.test(file);
+}
+
 export function frameKey(f: HelpStackFrame): string | null {
   const ok = exportableFrame(f);
   if (!ok) return null;
-  return `${sha(stableFile(ok.file)).slice(0, 8)}:${ok.fn ?? '?'}`;
+  // Minified names (`Te`) change with every build: the file alone, so a deploy doesn't split one bug
+  return `${sha(stableFile(ok.file)).slice(0, 8)}:${isMinifiedFile(ok.file) ? '' : (ok.fn ?? '?')}`;
 }
 
 export interface FingerprintInput {
@@ -56,16 +62,19 @@ export function caseFingerprint(input: FingerprintInput): Fingerprint {
   const t = input.trigger ?? null;
   const serverCode = input.serverErrorCodes.find((c) => /^[A-Z][A-Z0-9_]{2,60}$/.test(c)) ?? null;
   const error = [...input.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'error' }> => e.kind === 'error');
+  // Help's own calls and steps never make the fingerprint (the same 502 with or without Help opened first)
   const failed = [...input.events]
     .reverse()
-    .find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.outcome !== 'ok' && e.outcome !== 'aborted');
+    .find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.outcome !== 'ok' && e.outcome !== 'aborted' && !isHelpOwnEvent(e));
+  const status = t?.status ?? failed?.status;
+  // A failed HTTP status beats the client error that wraps it (`ApiError` is only the fetch wrapper)
   const code =
     serverCode ??
+    (status !== undefined && status >= 400 ? `HTTP_${status}` : null) ??
     t?.name ??
     error?.code ??
     error?.name ??
-    (t?.status !== undefined ? String(t.status) : null) ??
-    (failed?.status ? String(failed.status) : failed ? failed.outcome : null) ??
+    (failed ? failed.outcome : null) ??
     t?.kind ??
     `situation:${input.situation ?? 'general'}`;
   const frames = [...(error?.frames ?? []), ...(input.serverFrames ?? [])]
@@ -73,7 +82,7 @@ export function caseFingerprint(input: FingerprintInput): Fingerprint {
     .filter((k): k is string => k !== null)
     .slice(0, 3);
   const route = t?.route ?? failed?.route ?? input.route ?? '';
-  const intent = [...input.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'intent' }> => e.kind === 'intent');
+  const intent = [...input.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'intent' }> => e.kind === 'intent' && !isHelpOwnEvent(e));
   const step = t?.action ?? intent?.action ?? '';
   const parts: FingerprintParts = { code, frames, route, step };
   const key = `v${HELP_FINGERPRINT_VERSION}|${code}|${frames.join(',')}|${route}|${step}`;
