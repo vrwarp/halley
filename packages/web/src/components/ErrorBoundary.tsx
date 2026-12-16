@@ -78,6 +78,7 @@ export function retryLine(ms: number): string {
  * next automatic try), Get help and Carry on.
  */
 export function LoadErrorScreen({
+  details = null,
   message,
   retryInMs,
   onRetry,
@@ -86,6 +87,8 @@ export function LoadErrorScreen({
   safety = 'server_kept',
 }: {
   message: string;
+  /** The technical words, folded under "More" on the card (fix round 1). */
+  details?: string | null;
   retryInMs: number | null;
   onRetry: () => void;
   onCarryOn?: () => void;
@@ -105,6 +108,7 @@ export function LoadErrorScreen({
             code={code}
             safety={safety}
             what={message}
+            details={details}
             onTryAgain={onRetry}
             onGetHelp={() => help.open({ source: 'error_card', code, frozen, retry: onRetry })}
             onCarryOn={onCarryOn ?? null}

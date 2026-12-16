@@ -1179,7 +1179,10 @@ export class HelpIssues {
       }
     }
     const people = new Set(this.help.store.listCasesByIssue(issue.id).map((r) => r.person_email ?? r.code)).size;
-    this.enqueue(issue.id, null, 'comment', { body: `${MARK} told -->\nThe "fixed" message went out to ${people} ${people === 1 ? 'person' : 'people'} in Halley.` });
+    const live = issue.fix_commit ? `Fix live in \`${issue.fix_commit.slice(0, 12)}\`, people told. ` : 'People told. ';
+    this.enqueue(issue.id, null, 'comment', { body: `${MARK} told -->\n${live}The "fixed" message went out to ${people} ${people === 1 ? 'person' : 'people'} in Halley.` });
+    // The fix is live and people know: an issue still open is closed (fix round 1: it stayed open)
+    if (this.getIssue(issue.id)?.state === 'open' && issue.number !== null) this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
     logger.info('help: the fixed message went out', { code: 'HELP_FIXED_TOLD', issueId: issue.id, people });
     return approved;
   }

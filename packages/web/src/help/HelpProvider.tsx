@@ -487,6 +487,20 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         >
           Help
         </button>
+        {/* News lives on the tab itself, small, so it never covers what's on the page (fix round 1) */}
+        {(status?.news ?? 0) > 0 && !request && (
+          <button
+            type="button"
+            data-testid="help-news"
+            aria-label="Something new in My help"
+            title="Something new in My help"
+            onClick={() => navRef.current?.openMyHelp()}
+            className="pointer-events-auto -ml-3.5 -mt-9 self-start rounded-full border px-1.5 text-[11px] font-semibold leading-5 shadow-sm"
+            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
+          >
+            New
+          </button>
+        )}
         {paused && !request && !pulse && !together && (
           <button
             type="button"
@@ -508,17 +522,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
           >
             Sent. Your report from {new Date(traySent.at(-1)!.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} ({traySent.at(-1)!.code}) reached {status?.developerName ?? 'the developer'}.
-          </button>
-        )}
-        {(status?.news ?? 0) > 0 && !request && (
-          <button
-            type="button"
-            data-testid="help-news"
-            onClick={() => navRef.current?.openMyHelp()}
-            className="pointer-events-auto rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm"
-            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
-          >
-            Something new in My help
           </button>
         )}
         {pulse && !request && (

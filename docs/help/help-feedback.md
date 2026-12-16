@@ -126,8 +126,9 @@ name:
 - **Fixed, try again**: the fix is now in your church's Halley.
 - **You've been told**: the "fixed" message went out to you.
 
-When something new happens on one of your cases, **Something new in My help** appears next to the
-**Help** tab, and the case shows **Something new**.
+When something new happens on one of your cases, a small **New** badge appears on the corner of the
+**Help** tab (it reads "Something new in My help" to a screen reader; tap it to open My help), and
+the case shows **Something new**.
 
 When the fix has reached Halley and the developer has checked the message, your case shows
 **Fixed, try again** with a short message, for example *The problem you found yesterday is fixed.

@@ -19,6 +19,8 @@ export interface ErrorCardProps {
   safety: ErrorCardSafety;
   /** A short extra line about what happened, in plain words (no codes or statuses). */
   what?: string | null;
+  /** The technical words (an HTTP status, an error message), folded under "More" (fix round 1). */
+  details?: string | null;
   onTryAgain?: (() => void | Promise<void>) | null;
   onGetHelp?: (() => void) | null;
   onCarryOn?: (() => void) | null;
@@ -44,6 +46,7 @@ export function ErrorCard({
   code,
   safety,
   what,
+  details,
   onTryAgain,
   onGetHelp,
   onCarryOn,
@@ -88,6 +91,12 @@ export function ErrorCard({
         <p className="mt-2 text-sm leading-relaxed" style={{ color: C.soft }}>
           {what}
         </p>
+      )}
+      {details && (
+        <details data-testid="help-error-details" className="mt-2 text-sm" style={{ color: C.soft }}>
+          <summary className="cursor-pointer">{ERROR_CARD_WORDS.more}</summary>
+          <p className="mt-1 break-words font-mono text-xs">{details}</p>
+        </details>
       )}
       {tries >= 2 && onTryAgain && (
         <p className="mt-2 text-sm leading-relaxed" style={{ color: C.soft }}>

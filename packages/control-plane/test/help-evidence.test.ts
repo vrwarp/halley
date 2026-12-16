@@ -143,3 +143,13 @@ describe('exportable view', () => {
     });
   });
 });
+
+describe('since last good names what it is based on (fix round 1)', () => {
+  it('says which request last answered without an error, not "this step"', async () => {
+    const { sinceLastGoodLine } = await import('../src/help/brief.js');
+    const base = { lastGoodAt: '2026-12-15T00:01:18.682Z', events: [] as unknown[] };
+    const failing = { ...base, events: [{ v: 1, t: 1, seq: 0, kind: 'request', requestId: 'b-x-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502 }] };
+    expect(sinceLastGoodLine(failing as never)).toBe('POST `/api/sessions/:x/publish` last answered without an error for anyone at 2026-12-15T00:01:18.682Z.');
+    expect(sinceLastGoodLine({ ...base, lastGoodAt: null } as never)).toBeNull();
+  });
+});

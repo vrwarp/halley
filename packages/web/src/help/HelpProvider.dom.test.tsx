@@ -121,6 +121,24 @@ describe('Halley Help (DOM)', () => {
     expect(await screen.findByText("Publishing didn't finish. Your changes are still in your draft.")).toBeTruthy();
   });
 
+  it('news sits on the Help tab as a small badge, not a pill over the page (fix round 1)', async () => {
+    const inner = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam', news: 1 });
+      return inner(input, init);
+    }) as typeof fetch;
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    const badge = await screen.findByTestId('help-news');
+    expect(badge.textContent).toBe('New');
+    expect(badge.getAttribute('aria-label')).toBe('Something new in My help');
+    expect(document.body.textContent).not.toContain('Something new in My help');
+  });
+
   it('the lights: one sentence first, the chain behind Show me', async () => {
     render(
       <HelpProvider>

@@ -31,7 +31,7 @@ sources:
 - Trying to sign in again, however many times, does not lock your account in Halley. If one Google account is refused, choose the account your administrator added (often your church or work address, not a personal one).
 - Signing out does not delete anything. Text you typed in a chat's message box but did not send is kept in that browser for that chat, and is still there when you sign in again on the same browser.
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
-- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself. **Try again** tries at once, **Get help** opens Halley Help (see the help topic on getting help with Halley itself). The **Help** tab on the left edge works on the sign-in screen too.
+- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar saying *Something didn't load. Halley will try again by itself.* with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself. The technical message (for example an HTTP status) is folded under **More** on the card, for whoever helps you. **Try again** tries at once, **Get help** opens Halley Help (see the help topic on getting help with Halley itself). The **Help** tab on the left edge works on the sign-in screen too.
 
 ## Drafts and access levels
 

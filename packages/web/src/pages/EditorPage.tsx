@@ -1409,7 +1409,8 @@ export function EditorPage({
         <>
           {overlays}
           <LoadErrorScreen
-            message={`This draft didn't open. ${initialLoadError.message}`}
+            message="This draft didn't open."
+            details={initialLoadError.message}
             retryInMs={initialLoadError.retryInMs}
             onRetry={retryInitialLoad}
             onCarryOn={onBack}

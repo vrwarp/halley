@@ -490,7 +490,17 @@ export function serverDownOnEvidence(f: CaseFile): boolean {
 
 /** "Since last good": when this step last worked for anyone (from the server's access lines). */
 export function sinceLastGoodLine(f: CaseFile): string | null {
-  return f.lastGoodAt ? `This step last worked for anyone at ${f.lastGoodAt}.` : null;
+  return f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${f.lastGoodAt}.` : null;
+}
+
+/**
+ * What "since last good" is based on (fix round 1): the failing request's method and route, whose
+ * last answer below 400 in the access lines gave the time. Never a guess about another step.
+ */
+function lastGoodBasis(f: CaseFile, route: (r: string) => string | null): string {
+  const failed = [...requests(f)].reverse().find((e) => e.outcome !== 'ok' && e.outcome !== 'aborted');
+  const r = failed ? route(failed.route) : null;
+  return failed && r ? `${failed.method} \`${r}\`` : 'This step';
 }
 
 export function buildBrief(f: CaseFile, opts: { summary?: string | null; sameCauseTraces?: number; writtenAfterRecovery?: boolean } = {}): HelpBrief {
@@ -1005,7 +1015,7 @@ export function composeIssue(
       held.push({ field: 'technical summary', reason: err.why });
     }
   }
-  const lastGood = f.lastGoodAt ? `this step last worked for anyone at ${f.lastGoodAt}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${deviceLastGood(f)}` : 'not known';
+  const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => gate.maybe('route', r))} last answered without an error for anyone at ${f.lastGoodAt}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${deviceLastGood(f)}` : 'not known';
   const bundleJson = JSON.stringify(bundle);
   const paste = [
     `You are fixing a bug in Halley (this repository), reported by a person through Halley Help.`,

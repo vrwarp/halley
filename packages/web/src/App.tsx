@@ -171,7 +171,10 @@ export function App() {
         role="alert"
         className="fixed inset-x-0 top-2 z-[100] mx-auto flex w-fit max-w-[calc(100%-32px)] items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 shadow"
       >
-        <span className="min-w-0 break-words">{loadError.message}</span>
+        {/* Plain words; the technical message stays in the tooltip (fix round 1: no "HTTP 502" up front) */}
+        <span className="min-w-0 break-words" title={loadError.message} data-testid="load-error-bar-line">
+          Something didn't load. Halley will try again by itself.
+        </span>
         <button
           type="button"
           onClick={() => void refresh({ manual: true })}
@@ -206,7 +209,8 @@ export function App() {
   if (!auth && loadError) {
     view = (
       <LoadErrorScreen
-        message={`Halley didn't load. ${loadError.message}`}
+        message="Halley didn't load."
+        details={loadError.message}
         retryInMs={loadError.retryInMs}
         onRetry={() => void refresh({ manual: true })}
       />
