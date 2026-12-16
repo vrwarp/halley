@@ -187,7 +187,9 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
     }
   });
 
-  it("on a phone editor: Help points at the phone's Edit toggle and Publish, and doing the step ticks it (fix round 1)", async ({ expect }) => {
+  // On its own, after the others: a second draft's preview starting at the same moment slowed the
+  // repair test's preview restart past its 45 s check (the product's limit, not the test's)
+  it.sequential("on a phone editor: Help points at the phone's Edit toggle and Publish, and doing the step ticks it (fix round 1)", async ({ expect }) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: stack.baseUrl, isMobile: true, hasTouch: true });
     const page = await context.newPage();
     try {

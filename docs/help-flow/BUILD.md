@@ -1102,9 +1102,9 @@ Should fix: 1 what happens next, `4ad5ba9` (ticket: "Sent to … You'll see it m
 2 Help over the thing it explains, `5185edf` ("Show me where" closes the sheet and outlines the
 control). 3 restart among the gentle choices, `5185edf` (under "More things to try", "Restart my
 draft (keeps your words)"). 4 Simple mode, `e52c513`. 5 "What Sam will get" jargon and the goal
-cross, `5ec6969` (plain labels, the one question asked). 6 two Try agains, `2c0a109`. 7 "23:41 to
+cross, `e52c513` / `5ec6969` (plain labels, the one question asked). 6 two Try agains, `2c0a109`. 7 "23:41 to
 23:41", `c1613fc`. 8 offline tray label, `5185edf`. 9 nothing says the waiting report went,
-`c1613fc`. 10 technical words: HTTP status under More `ac60355`; "(0.0 s)" `e52c513`; office
+`e52c513` / `c1613fc`. 10 technical words: HTTP status under More `ac60355`; "(0.0 s)" `e52c513`; office
 links only for admins and contacts `1a756f7`. 11 Help tab and pill cover the screen, `ac60355`
 (a small New badge on the tab; the tab itself unchanged, see below). 12 picture tiles wrap,
 `5185edf`.
@@ -1115,7 +1115,7 @@ Blocking: 1 pointing does nothing on the phone, `2c0a109` (e2e: "phone editor po
 prepare hides what it prepared, `2c0a109`. 3 two goals at once, `2c0a109`. 4 "I've told Sam" next
 to Send it, `4ad5ba9`. 5 the footer takes half the screen, `4ad5ba9`. 6 Try again drops him at the
 top, `2c0a109`.
-Should fix: 1 phone tracker, `c1613fc`. 2 the tray never says Sent, `c1613fc`. 3 offline report
+Should fix: 1 phone tracker, `c1613fc`. 2 the tray never says Sent, `e52c513` / `c1613fc`. 3 offline report
 mislabelled, `5185edf`. 4 Simple mode, `e52c513`. 5 "Didn't work" by Send, `5185edf`. 6 welcome
 back when and where: not changed (owner decision 14, above). 7 preview stopped but lights fine,
 `e52c513`. 8 "Fixed it" ends there, `4ad5ba9`. 9 Text Joy below the fold, `e52c513` ("Tell
@@ -1147,13 +1147,13 @@ Blocking: 1 the footer drowns the question, `4ad5ba9`. 2 the most important fail
 `cfaf67b`. 3 Help states causes it doesn't know, `e52c513`. 4 Ruth's replay is a developer tool,
 `34c7419`. 5 pointing and preparing on the phone, `2c0a109`.
 Should fix: 1 the progress bar: owner-wait ("progress meter"), unchanged. 2 jargon in "What Sam
-will get", `5ec6969`. 3 the receipt's next step, `4ad5ba9`. 4 "Fixed, and you've been told",
+will get", `e52c513` / `5ec6969`. 3 the receipt's next step, `4ad5ba9`. 4 "Fixed, and you've been told",
 `c1613fc` ("It's fixed. Thank you for spotting it."). 5 tracker labels, `c1613fc`. 6 the pill
 covers content, `ac60355`; tucking the Help tab itself when it overlaps content is not done (the
 tab keeps its place; a moving tab was judged riskier for finding Help than the overlap). 7 "Show
 me how" disappears with the agent, `4ad5ba9` (it belongs to the card frame). 8 the wrong guess has
 no pictures, `5185edf` (No, something else goes to the picture grid). 9 the /help page form,
-`5185edf` (one question per screen). 10 "Is that right?" about device notes, `5ec6969`. 11 the
+`5185edf` (one question per screen). 10 "Is that right?" about device notes, `e52c513`. 11 the
 struggle pulse on scrubbing, `34c7419`. 12 the recorder-off message blames the device, `e52c513`.
 
 ### Developer
@@ -1171,8 +1171,8 @@ the gate refuses is now named too, `afe9217`). 9 rehearsals open real, unmarked,
 Should fix: 1 the case page leads with the person, `5ec6969` (disagreement above). 2 numbers,
 `5ec6969`. 3 Seen goes stale on +1, `5ec6969`. 4 goal not known, `5ec6969`. 5 the issue stays
 open after the fixed message, `ac60355`. 6 the enormous bundle, `5ec6969` (compact, size shown).
-7 plurals, `5ec6969`. 8 "Still happening? yes", `5ec6969`. 9 "logs 0 MB", `c1613fc` (KB). 10
-Listen closer shows no state, `c1613fc`. 11 the recorder switch, `c1613fc` (on the Help panel;
+7 plurals, `5ec6969`. 8 "Still happening? yes", `5ec6969`. 9 "logs 0 MB", `5ec6969` (KB). 10
+Listen closer shows no state, `5ec6969`. 11 the recorder switch, `e52c513` (on the Help panel;
 the environment variable still wins). 12 versions unknown: the app build is filled in now; the
 service worker version and Astro stay "unknown" until those parts report a version (not built).
 
@@ -1186,7 +1186,7 @@ server-side"). 8 the recorder's status, `e52c513`.
 Should fix: 1 exported line fields, `5ec6969` (route, method, status, code on every line). 2
 bundle size, `5ec6969`. 3 Replay A misses the failure, `34c7419` (a frame on typing and sending)
 and `1a756f7` (a failed step uses the frame taken just after it). 4 rebuilt screens use ids,
-`34c7419`. 5 Listen closer state, `c1613fc`. 6 "logs 0 MB", `c1613fc` (KB; per-component file
+`34c7419`. 5 Listen closer state, `5ec6969`. 6 "logs 0 MB", `5ec6969` (KB; per-component file
 counts are not shown yet). 7 outage window precision, `c1613fc`. 8 time-window evidence crosses
 people, `5ec6969`. 9 since last good, `ac60355` (names the request it is based on).
 
@@ -1200,7 +1200,7 @@ rehearsal never exercises the real failure: owner-wait ("a real stop-the-server 
 verdicts state unmeasured things, `e52c513`.
 Should fix: 1 the hang rehearsal has no banner, `f3514ce`. 2 gstatic filtered, `e52c513` ("I
 can't tell"). 3 "(0.0 s)", `e52c513`. 4 Text Joy below the fold, `e52c513`. 5 Copy report shows
-nothing, `e52c513`. 6 a tray case goes silently, `c1613fc`. 7 the recorder's shed rule, `e52c513`.
+nothing, `c1613fc`. 6 a tray case goes silently, `c1613fc`. 7 the recorder's shed rule, `e52c513`.
 8 "/help works even when Halley won't open", `5185edf` / `1a756f7`. 9 the stitched trace hides
 the failure, `5ec6969`. 10 US dates in the office log, `c1613fc`. 11 "Replay now passes" on a
 transient 502, `a3f68bf`. 12 broken-day cases carry only the step strip, `f3514ce` (the tray sends
@@ -1220,9 +1220,9 @@ check what failed, `e52c513`. 4 polling fills the trace, `5ec6969`. 5 "Try it wh
 the live tail: Listen closer is built; making "Try it while I watch" a default is owner-wait. 6
 the known-problems moment: the full card ("This is a known problem… you're the 2nd", workaround
 first) is built and shows when the case matches a known issue; the walkthrough's case wasn't on
-the shelf yet. 7 the thank-you trail ("earlier today"), `5ec6969`. 8 Joy's board wording and two
+the shelf yet. 7 the thank-you trail ("earlier today"), `2c0a109`. 8 Joy's board wording and two
 forms, `c1613fc`. 9 the helper panel on Ruth's own case, `c1613fc`. 10 settings split three ways:
-the recorder switch joined the Help panel (`c1613fc`); the model stays in Admin → Models and
+the recorder switch joined the Help panel (`e52c513`); the model stays in Admin → Models and
 retention on the Help board (not moved this round). 11 "Here's what I'll send" from any send,
 `4ad5ba9` / `5ec6969`. 12 typing stays a side door: unchanged (each typed answer is reflected back
 as a card); a second typed turn is for the next walkthrough to capture.
