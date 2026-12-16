@@ -134,9 +134,12 @@ and the server are fine; your draft's preview stopped.* **Show me** opens the wh
 part's state and how long it took; **Check again** runs it again.
 
 When Help opened because something just failed, the sentence names that first, for example
-*Publishing didn't go through on Halley's side.* If everything Help can check answers now, it says
+*Publishing didn't go through.* If everything Help can check answers now, it says
 so honestly: *Your phone is fine, and everything I can check answers now, so I couldn't see why
-yet.* It never shows only green next to something that failed: **Show me** lists the step that
+yet.* When something stopped without a request failing (a screen that crashed), it says *Your phone
+and Halley's server answer now, so I couldn't see why yet.*, never that everything is fine. It
+mentions other people's trouble in the last hour only when they had the same kind of problem. It
+never shows only green next to something that failed: **Show me** lists the step that
 failed at the top, with the time. A part that didn't answer within
 2 seconds is shown as **no answer in 2 seconds**, which is not the same as not working. When
 Halley's server isn't answering, Help says so and tells you what your device saw: when Halley last

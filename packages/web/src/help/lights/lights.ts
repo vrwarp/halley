@@ -86,6 +86,10 @@ export interface LightsDeps {
   memory?: () => number | null;
   /** The failure Help opened from (the frozen case), if any. */
   failed?: () => HelpFailedLight | null;
+  /** Help opened because something failed (fix round 4: then never "everything is fine"). */
+  fromFailure?: () => boolean;
+  /** What this case is about, so "others had trouble" counts only the same kind (fix round 4). */
+  situation?: () => string | null | undefined;
 }
 
 /**
@@ -146,7 +150,8 @@ export function failedWords(f: HelpFailedLight): string {
   const noun = failedNoun(f);
   if (f.unseen) return `${noun} didn't go through. I can't see why: Help's notes are switched off on this device.`;
   if (f.status === 0) return `${noun} didn't get an answer from Halley's server.`;
-  if (f.status >= 500) return `${noun} didn't go through on Halley's side.`;
+  // A 5xx may come from Halley or from something in front of it: say what is known (fix round 4)
+  if (f.status >= 500) return `${noun} didn't go through.`;
   return `${noun} didn't go through.`;
 }
 
@@ -293,7 +298,7 @@ export async function runLights(deps: LightsDeps): Promise<LightsReport> {
     slowest: slow ? SLOW_NAME[slow.lens] : null,
     failed: deps.failed?.() ?? null,
   };
-  report.sentence = lightsSentence(report);
+  report.sentence = lightsSentence({ ...report, fromFailure: deps.fromFailure?.() ?? false, situation: deps.situation?.() ?? null });
   return report;
 }
 
@@ -301,7 +306,7 @@ const PROBLEM: Partial<Record<HelpChainLens, Partial<Record<LensState, string>>>
   draft: { down: 'your draft stopped', degraded: 'your draft is still starting', no_answer: "your draft didn't answer in time" },
   preview: { down: "your draft's preview stopped", degraded: "your draft's preview is still starting", no_answer: "your draft's preview didn't answer in time" },
   assistant: { down: "the assistant isn't answering", degraded: 'the assistant is having trouble', no_answer: "the assistant didn't answer in time" },
-  email: { down: "Halley hasn't checked its email for a while", degraded: 'some emails to Halley are waiting', no_answer: "email didn't answer in time" },
+  email: { down: "Halley's email isn't working just now", degraded: 'some emails to Halley are waiting', no_answer: "email didn't answer in time" },
   github: { down: "Halley can't reach GitHub right now", degraded: 'GitHub is slow to answer', no_answer: "GitHub didn't answer in time" },
 };
 
@@ -314,8 +319,13 @@ function numberWord(n: number): string {
  * states a cause it didn't measure: when a request just failed, the sentence names it first, and
  * when every check looks fine it says "I couldn't see why yet" instead of "everything is fine".
  */
-export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'> & { failed?: HelpFailedLight | null }): string {
+export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'> & { failed?: HelpFailedLight | null; fromFailure?: boolean; situation?: string | null }): string {
+  // Others count only when they had the same kind of trouble as this case (fix round 4)
+  const same = r.others && r.situation && r.situation !== 'general' && r.others.situation === r.situation ? r : { ...r, others: null };
+  r = same;
   const base = lightsSentenceBase(r);
+  // Opened by a failure Help has no request for (a crash): never "everything is fine" (fix round 4)
+  if (!r.failed && r.fromFailure && base.startsWith('Your phone and the server are fine, and so is everything else')) return "Your phone and Halley's server answer now, so I couldn't see why yet.";
   if (!r.failed || r.byLens.phone?.state === 'down') return base;
   const fine = base.startsWith('Your phone and the server are fine, and so is everything else');
   if (fine && r.failed.unseen) return `${failedWords(r.failed)} Your phone and Halley's server answer now.${othersLine(r)}`;

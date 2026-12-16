@@ -671,7 +671,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     setChecking(true);
     try {
       const recorder = getRecorder();
-      const report = await runLights({ sessionId: place.sessionId, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status(), failed: () => failedFromCase(frozenRef.current ?? request.frozen ?? null) ?? failedFromSituation(request.situation ?? engineRef.current?.situation, recorder.status().state === 'off', Date.now()) });
+      const report = await runLights({ sessionId: place.sessionId, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status(), failed: () => failedFromCase(frozenRef.current ?? request.frozen ?? null) ?? failedFromSituation(request.situation ?? engineRef.current?.situation, recorder.status().state === 'off', Date.now()), fromFailure: () => Boolean(frozenRef.current ?? request.frozen) || request.source === 'error_card' || request.source === 'mini_button', situation: () => engineRef.current?.situation ?? request.situation });
       setLights(report);
       if (filedRef.current && ctxRef.current) deliver('enrich', ctxRef.current.code, { lights: { at: report.at, sentence: report.sentence, lights: report.lights, failed: report.failed } });
       return report;

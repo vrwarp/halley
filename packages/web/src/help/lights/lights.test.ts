@@ -47,9 +47,17 @@ describe('the lights', () => {
       deps({
         assistant: ok('assistant', { state: 'degraded', code: 'allowance_used' }),
         'recent-errors': ok('recent-errors', { state: 'degraded', code: 'others_had_trouble', facts: { otherPeople: 2, 'situation.preview_not_loading': 2 } }),
-      }),
+      }, { situation: () => 'preview_not_loading' }),
     );
     expect(r.sentence).toBe('Your phone and the server are fine; the assistant has done its work for today. Two others had preview trouble in the last hour.');
+    // Fix round 4: others count only when they had the same kind of trouble as this case
+    const other = await runLights(
+      deps({
+        assistant: ok('assistant', { state: 'degraded', code: 'allowance_used' }),
+        'recent-errors': ok('recent-errors', { state: 'degraded', code: 'others_had_trouble', facts: { otherPeople: 2, 'situation.preview_not_loading': 2 } }),
+      }, { situation: () => 'publish_failed' }),
+    );
+    expect(other.sentence).toBe('Your phone and the server are fine; the assistant has done its work for today.');
   });
 
   it('when the server is away, the device lenses speak', async () => {
@@ -96,12 +104,19 @@ describe('the lights', () => {
 });
 
 describe('the lights never state a cause they did not measure (fix round 1)', () => {
+  it('fix round 4: opened by a failure with no failed request (a crash), never "everything is fine"', async () => {
+    const r = await runLights(deps({}, { fromFailure: () => true }));
+    expect(r.sentence).toBe("Your phone and Halley's server answer now, so I couldn't see why yet.");
+    expect(r.sentence).not.toMatch(/fine/);
+  });
+
   const failed = { action: 'publish.start', route: '/api/sessions/:x/publish', status: 502, at: 5_000 };
 
   it('a request that just failed is named first; all green beside it says "I couldn\'t see why yet"', async () => {
     const r = await runLights(deps({}, { failed: () => failed }));
     expect(r.failed).toEqual(failed);
-    expect(r.sentence).toBe("Publishing didn't go through on Halley's side. Your phone is fine, and everything I can check answers now, so I couldn't see why yet.");
+    // Fix round 4: a 5xx may come from in front of Halley, so not "on Halley's side"
+    expect(r.sentence).toBe("Publishing didn't go through. Your phone is fine, and everything I can check answers now, so I couldn't see why yet.");
     expect(r.sentence).not.toMatch(/everything else I can check/);
   });
 
