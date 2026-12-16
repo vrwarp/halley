@@ -181,7 +181,7 @@ const COMMON: Record<string, CardDef> = {
     // "That didn't work" only when Halley saw it fail; when the person told us (and nothing failed
     // that Halley could see), thank them instead of stating a failure (fix round 1)
     line: (ctx) =>
-      `${ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. ${toldWords(ctx)}.` : `That didn't work. ${toldWords(ctx)}.`}${ctx.situation === 'assistant_not_answering' && ctx.source === 'mini_button' ? " What didn't work?" : ''}`,
+      `${ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. ${toldWords(ctx)}.` : `That didn't work. ${toldWords(ctx)}.`}${asksWhatDidntWork(ctx) ? " What didn't work?" : ''}`,
     // Nothing on the quick card asks a question you could be unsure of (fix round 3)
     noNotSure: true,
     more: (ctx) => foundLine(ctx),
@@ -190,7 +190,7 @@ const COMMON: Record<string, CardDef> = {
     answers: (ctx) => {
       const after = triesWithHelp(ctx, ctx.situation).length > 0 ? 'short.try' : 'sent';
       // "Didn't work" beside the assistant: one question first, what didn't work (fix round 3)
-      if (ctx.situation === 'assistant_not_answering' && ctx.source === 'mini_button') {
+      if (asksWhatDidntWork(ctx)) {
         return [
           { id: 'wrong_thing', label: 'It changed the wrong thing', icon: 'question' as const, next: after },
           { id: 'changed_nothing', label: 'It changed nothing', icon: 'question' as const, next: after },
@@ -316,7 +316,7 @@ const COMMON: Record<string, CardDef> = {
     // Thanks matter
     reassure: () => "Thank you. That's really helpful.",
     // A stuck moment stays in Halley (decision 11): never "the developer has it" for those (fix round 1)
-    line: (ctx) => (momentFor(ctx.situation, ctx) === 'stuck' ? 'Noted. This stays in Halley: it helps us see where things are hard to find.' : ctx.sendingIn ? `Sending to ${ctx.developer} in ${ctx.sendingIn} s.` : `Sent. ${capital(ctx.developer)} has it.`),
+    line: (ctx) => (momentFor(ctx.situation, ctx) === 'stuck' ? 'Noted. This stays in Halley: it helps us see where things are hard to find.' : ctx.sendingIn ? `I'll tell ${ctx.developer}.` : `Sent. ${capital(ctx.developer)} has it.`),
     more: (ctx) => (ctx.signedIn ? "You'll see it move in My help. You don't need to do anything else." : `Keep your code: ${ctx.contact ?? capital(ctx.developer)} can look it up.`),
     answers: (ctx) => [
       { id: 'done', label: 'Done', icon: 'check', close: true },
@@ -417,6 +417,14 @@ function situationCard(id: string): CardDef | null {
     };
   }
   return null;
+}
+
+/**
+ * "Didn't work" beside the assistant asks what didn't work while the report can still take the answer
+ * (decision 28's countdown); once it has gone, no question is left hanging (fix round 4).
+ */
+function asksWhatDidntWork(ctx: HelpCtx): boolean {
+  return ctx.situation === 'assistant_not_answering' && ctx.source === 'mini_button' && Boolean(ctx.sendingIn);
 }
 
 export const scriptedBrain: CardSource = {

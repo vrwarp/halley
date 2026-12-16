@@ -87,7 +87,8 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await undo.waitFor();
       expect(await undo.textContent()).toMatch(/Sending to .+ in \d+ s\./);
       // Fix round 3 (theme A): while the undo counts down, nothing on screen says it went
-      expect(await page.getByTestId('help-status').textContent()).toMatch(/^Sending to .+ in \d+ s$/);
+      // Fix round 4: the countdown is said once, in the bar with Undo
+      expect(await page.getByTestId('help-status').textContent()).toBe('');
       expect(await page.getByTestId('help-sheet').textContent()).not.toMatch(/I've told|✓ ?Sent|Sent to |Told /);
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
       await page.getByTestId('help-undo-button').click();

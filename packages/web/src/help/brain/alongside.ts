@@ -29,7 +29,8 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
  */
 export function toldWords(ctx: Pick<HelpCtx, 'developer' | 'sendingIn' | 'askingFirst'>): string {
   if (ctx.askingFirst) return `I'll tell ${ctx.developer} once you've answered`;
-  return ctx.sendingIn ? `I'll tell ${ctx.developer} in ${ctx.sendingIn} s` : `I've told ${ctx.developer}`;
+  // The countdown itself is said once, in the bar with Undo (fix round 4)
+  return ctx.sendingIn ? `I'll tell ${ctx.developer}` : `I've told ${ctx.developer}`;
 }
 
 /** Where a goal's trouble usually lies, for "Something is in the way". */

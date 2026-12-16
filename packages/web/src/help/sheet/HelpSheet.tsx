@@ -890,6 +890,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   withdrawn,
                   developer: ctx?.developer ?? status?.developerName ?? 'the developer',
                   kept: engine.moment === 'stuck',
+                  asked: engine.cardId === 'asked' ? (cardCtx?.contact ? `With ${cardCtx.contact}` : 'On the Help board') : null,
                 })
               : ''}
           </p>
@@ -1147,18 +1148,14 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                     <span data-testid="help-sending-in" className="font-semibold" style={{ color: C.accent }}>
                       Not sent yet: one question first
                     </span>
-                  ) : undo ? (
-                    <span data-testid="help-sending-in" className="font-semibold" style={{ color: C.accent }}>
-                      Sending to {cardCtx.developer} in {Math.max(1, undo.left)} s
-                    </span>
-                  ) : (
+                  ) : undo ? null : (
                     <span className="flex items-center gap-1 font-semibold" style={{ color: C.accent }}>
                       <Check className="h-4 w-4" /> Sent to {cardCtx.developer}
                     </span>
                   )}
                   {engine.cardId !== 'send' && (
                     <button type="button" data-testid="help-tell-dev-more" className="min-h-10 underline underline-offset-4" onClick={() => dispatch({ type: 'goto', id: 'send' })}>
-                      See what I sent
+                      {goalFirst || undo ? "See what I'll send" : 'See what I sent'}
                     </button>
                   )}
                 </p>

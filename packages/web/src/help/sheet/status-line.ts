@@ -53,6 +53,8 @@ export interface StatusState {
   developer?: string;
   /** A stuck note: it stays in Halley, it never goes to the developer. */
   kept?: boolean;
+  /** Handed to a person with "Ask … now" (fix round 4): "With Joy" or "On the Help board", not "Ready to send". */
+  asked?: string | null;
 }
 
 /**
@@ -65,9 +67,11 @@ export function statusLine(phase: Phase, situation: string, goal: HelpGoalState 
   const topic = statusTopic(situation, goal);
   const known = topic !== 'what you were doing';
   if (s.withdrawn) return 'Taken back: nothing was sent';
-  if (s.sendingIn) return `Sending to ${dev} in ${s.sendingIn} s`;
+  // The countdown is said once, in the bar with Undo (fix round 4): the status line waits
+  if (s.sendingIn) return '';
   if (s.told) return s.kept ? (known ? `Kept in Halley: ${topic}` : 'Kept in Halley') : known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
   if (phase === 'helping') return known ? `Trying: ${topic}` : 'Trying something';
+  if (s.asked) return s.asked;
   if (phase === 'sending') return 'Ready to send';
   return known ? `Looking at: ${topic}` : '';
 }

@@ -16,7 +16,9 @@ describe('the sheet\'s status line (decision 40)', () => {
   });
 
   it('never says it went during the undo, or after Undo (fix round 3)', () => {
-    expect(statusLine('gathering', 'publish_failed', null, { told: true, sendingIn: 8, developer: 'Sam' })).toBe('Sending to Sam in 8 s');
+    // Fix round 4: the countdown is said once, in the bar with Undo; the status line waits
+    expect(statusLine('gathering', 'publish_failed', null, { told: true, sendingIn: 8, developer: 'Sam' })).toBe('');
+    expect(statusLine('sending', 'general', null, { told: false, asked: 'With Joy' })).toBe('With Joy');
     expect(statusLine('gathering', 'assistant_not_answering', null, { told: true, withdrawn: true, developer: 'Sam' })).toBe('Taken back: nothing was sent');
     expect(statusLine('gathering', 'assistant_not_answering', null, { told: false, withdrawn: true })).not.toMatch(/Sent|Told/);
     expect(statusLine('sending', 'cant_edit_text', null, { told: true, kept: true, developer: 'Sam' })).toBe('Kept in Halley: changing words');

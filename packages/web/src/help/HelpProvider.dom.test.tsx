@@ -307,9 +307,11 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(screen.getByTestId('didnt-work-upload'));
     // Changed by design (fix round 1): Halley saw no failed request, so Help thanks rather than asserting a failure
     // Changed by design (fix round 3): during the undo nothing says it went
-    expect(await screen.findByText(/^Thanks for telling me\. I'll tell Sam in \d s\.$/)).toBeTruthy();
+    // Fix round 4: the countdown is said once, in the bar with Undo
+    expect(await screen.findByText("Thanks for telling me. I'll tell Sam.")).toBeTruthy();
     expect(screen.getByTestId('help-undo').textContent).toMatch(/Sending to Sam in \d s\./);
-    expect(screen.getByTestId('help-status').textContent).toMatch(/^Sending to Sam in \d s$/);
+    expect(screen.getByTestId('help-status').textContent).toBe('');
+    expect(document.body.textContent!.match(/Sending to Sam in \d s/g)).toHaveLength(1);
     expect(screen.getByTestId('help-sheet').textContent).not.toMatch(/I've told|✓|Sent to Sam|Told Sam/);
     expect(filed()).toHaveLength(0);
     await waitFor(() => expect(filed()).toHaveLength(1));
