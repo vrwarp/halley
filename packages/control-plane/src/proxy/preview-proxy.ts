@@ -399,10 +399,10 @@ async function helpPage(reason, where, practice, sid, nav) {
   const html = cached ? await cached.text() : MINIMAL_HELP_HTML;
   const meta =
     '<meta name="halley-reason" content="' + reason + '">' +
-    (nav && nav.id ? '<meta name="halley-nav" content="' + nav.id + '|' + (nav.status || 0) + '|' + Math.max(0, Math.round(nav.ms || 0)) + '">' : '') +
     '<meta name="halley-where" content="' + where + '">' +
     (practice ? '<meta name="halley-practice" content="' + String(practice).replace(/[^a-z0-9_]/g, '') + '">' : '') +
-    (sid ? '<meta name="halley-session" content="' + encodeURIComponent(sid) + '">' : '');
+    (sid ? '<meta name="halley-session" content="' + encodeURIComponent(sid) + '">' : '') +
+    (nav && nav.id ? '<meta name="halley-nav" content="' + nav.id + '|' + (nav.status || 0) + '|' + Math.max(0, Math.round(nav.ms || 0)) + '">' : '');
   return new Response(html.replace('<head>', '<head>' + meta), {
     status: 200,
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Halley-Help': reason },

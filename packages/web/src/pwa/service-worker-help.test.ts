@@ -166,6 +166,22 @@ describe('the Service Worker on broken days', () => {
     expect((await sw.navigate('/')).headers.get('X-Halley-Help')).toBe('offline');
   });
 
+  it('fix round 3 (theme D): a page load carries a request id, and the help page is told which one failed', async () => {
+    const seen: Array<string | null> = [];
+    const files = helpFilesFetch();
+    const sw = await installed({
+      fetch: async (input: unknown, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : (input as Request).url;
+        if (new URL(url, ORIGIN).pathname !== '/') return files(input, init);
+        seen.push(typeof input === 'string' ? null : (input as Request).headers.get('X-Request-Id'));
+        return new Response('<h1>502 Bad Gateway</h1>', { status: 502, headers: { 'Content-Type': 'text/html' } });
+      },
+    });
+    const res = await sw.navigate('/');
+    expect(seen[0]).toMatch(/^b-sw[a-z0-9]+-\d+$/);
+    expect(await res.text()).toContain(`<meta name="halley-nav" content="${seen[0]}|502|`);
+  });
+
   it('"answered, but wrong" counts as down: a NAS 502 page, Halley’s own 5xx, or HTML without Halley’s mark', async () => {
     let answer: Response = halley('');
     const sw = await installed({ fetch: helpFilesFetch((p) => (p === '/' ? Promise.resolve(answer.clone()) : null)) });
