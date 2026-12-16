@@ -95,6 +95,13 @@ describe('for the person', () => {
     expect(screen.getByTestId('help-fill').textContent).toContain('One more thing: what were you hoping to do?');
   });
 
+  it('fix round 3 (theme J): a stuck note\'s receipt says what stays in Halley, never "What Sam will get"', async () => {
+    const r = receipt({ outward: { line: 'Nothing goes to GitHub: this stays in Halley.', title: null, labels: [], body: null, state: 'not_sent' } });
+    render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
+    expect((await screen.findByTestId('help-meter-title')).textContent).toBe('What stays in Halley for the office:');
+    expect(screen.getByTestId('help-receipt').textContent).not.toContain('What Sam will get');
+  });
+
   it('fix round 3 (theme H): a goal Help is fairly sure of is one tap ("Right? Yes / No, something else"); the list only after No', async () => {
     const base = receipt();
     const r = { ...base, likelyGoal: { id: 'publish', title: 'Publish your changes' } };

@@ -241,6 +241,17 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
   }
 }
 
+/**
+ * The pill after a report that waited on this phone went (fix round 3): "reached Sam" only when it did;
+ * a stuck note stays in Halley for the office, and says so.
+ */
+export function trayPillWords(fate: 'kept' | 'sent' | 'with_help' | null, item: { code: string; at: number }, developer: string, contact: string | null): string {
+  const when = new Date(item.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (fate === 'kept') return `Saved. Your note from ${when} (${item.code}) is in Halley for ${contact ?? 'the office'}. It didn't go to ${developer}.`;
+  if (fate === 'sent') return `Sent. Your report from ${when} (${item.code}) reached ${developer}.`;
+  return `Sent. Your report from ${when} (${item.code}) is with Halley Help.`;
+}
+
 const PULSE_MS = 12_000;
 /** How often a phone showing the rehearsal banner asks whether it is still on. */
 export const PRACTICE_RECHECK_MS = 15_000;
@@ -385,6 +396,27 @@ export function HelpProvider({ children }: { children: ReactNode }) {
 
   // A report that waited on this phone went (by the page or the Service Worker): say so once (fix round 1)
   const [traySent, setTraySent] = useState<{ code: string; at: number }[]>([]);
+  /** Where the last report that waited ended up (fix round 3: a stuck note never "reached Sam"). */
+  const [trayFate, setTrayFate] = useState<'kept' | 'sent' | 'with_help' | null>(null);
+  const lastTray = traySent.at(-1)?.code ?? null;
+  useEffect(() => {
+    setTrayFate(null);
+    if (!lastTray) return;
+    let gone = false;
+    helpApi
+      .tracker(lastTray)
+      .then((t) => !gone && setTrayFate(t.outcome === 'stuck_note' ? 'kept' : t.stage === 'received' || t.stage === 'understood' ? 'with_help' : 'sent'))
+      .catch((err) => {
+        console.warn('[halley] help: could not see where the waiting report went', err);
+        if (!gone) setTrayFate('with_help');
+      });
+    // The pill goes by itself after a while, so it never sits over the page for long
+    const t = setTimeout(() => setTraySent([]), 20_000);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [lastTray]);
   useEffect(() => {
     const check = () =>
       void trayItems()
@@ -649,7 +681,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             className="pointer-events-auto max-w-[16rem] rounded-2xl border px-2.5 py-1 text-left text-xs font-semibold shadow-sm"
             style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
           >
-            Sent. Your report from {new Date(traySent.at(-1)!.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} ({traySent.at(-1)!.code}) reached {status?.developerName ?? 'the developer'}.
+            {trayPillWords(trayFate, traySent.at(-1)!, status?.developerName ?? 'the developer', status?.contactName ?? null)}
           </button>
         )}
         {pulse && !request && (

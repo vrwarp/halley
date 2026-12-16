@@ -126,8 +126,9 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
 
       {receipt && (
         <div className="mt-3" data-testid="help-meter">
-          <p className="text-sm font-medium" style={{ color: C.ink }}>
-            What {developer} will get:
+          {/* A stuck note stays in Halley: never "What Sam will get" above "Nothing goes to GitHub" (fix round 3) */}
+          <p className="text-sm font-medium" style={{ color: C.ink }} data-testid="help-meter-title">
+            {receipt.outward.state === 'not_sent' ? 'What stays in Halley for the office:' : `What ${developer} will get:`}
           </p>
           <ul className="mt-1 flex flex-wrap gap-1.5 text-sm">
             {receipt.completeness.items.map((i) => (
