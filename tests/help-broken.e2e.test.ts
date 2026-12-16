@@ -202,7 +202,9 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       expect(outageIssues[0]!.title.startsWith('[practice]')).toBe(true);
       expect(outageIssues[0]!.labels).toContain('help:practice');
       expect(outageIssues[0]!.body).toContain('> **Practice:** This was a practice run of');
-      expect(outageIssues[0]!.state).toBe('open');
+      // Changed by design (fix round 7): the rehearsal is already over, so the pass that opens its issue
+      // also closes it (decision 24); the close no longer waits a whole pass
+      expect(outageIssues[0]!.state).toBe('closed');
       const ruthCase = await helpCase(ruthCode);
       const tomCase = await helpCase(tomCode);
       expect(ruthCase).toMatchObject({ source: 'help_page', situation: 'server_unreachable', practice: true });

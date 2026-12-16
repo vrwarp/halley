@@ -136,8 +136,8 @@ describe('Halley Help and GitHub (E2E)', () => {
       await ruth.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
       const fixed = ruth.getByTestId('help-fixed-message');
       await fixed.waitFor();
-      // Decision 72: one neutral ending for every case
-      expect(await fixed.textContent()).toContain('What changed');
+      // Changed by design (decision 91, fix round 7): no sentence from the developer, so no "What changed" heading
+      expect(await fixed.textContent()).not.toContain('What changed');
       // Changed by design (decision 72, fix round 5): said once, in the tracker line; the box adds the thanks and Try again
       expect(await ruth.getByTestId('help-tracker-line').textContent()).toContain('changed Halley because of what you told us. Please try it again.');
       expect(await fixed.textContent()).not.toContain('changed Halley because');
