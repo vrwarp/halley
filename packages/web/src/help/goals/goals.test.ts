@@ -30,6 +30,8 @@ describe('goals come from the help documents', () => {
         expect(s.say).toMatch(/^Ask them to /);
       }
     }
+    // Fix round 4: "Change some words" step 2 outlines something (the preview), never nothing
+    expect(HELP_GOALS.change_words.steps.every((s) => Boolean(s.target))).toBe(true);
   });
 });
 

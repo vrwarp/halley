@@ -118,6 +118,8 @@ export const HELP_GOALS: Record<HelpGoalId, HelpGoalDef> = {
         id: 'type',
         line: 'Tap the words in the preview and type. Halley saves as you go.',
         say: 'Ask them to tap the words in the preview and type the new ones.',
+        // The preview itself is outlined (its words are inside a frame Help can't reach; fix round 4)
+        target: 'preview.frame',
         screen: 'editor',
         done: { request: ['POST /p/', 'PATCH /p/', 'PUT /p/'] },
       },

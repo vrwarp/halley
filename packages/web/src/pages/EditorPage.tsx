@@ -3211,6 +3211,7 @@ export function EditorPage({
                   src={previewSrc}
                   onLoad={handlePreviewLoad}
                   title="Live Astro Preview"
+                  data-help-id="preview.frame"
                   className="h-full w-full border-0"
                 />
               )}
