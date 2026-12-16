@@ -137,6 +137,24 @@ export class HelpOutages {
     return outage;
   }
 
+  /**
+   * A most-broken case filed straight away (not from the waiting tray: the error card once Halley
+   * answered, the /help form) during an open outage joins it, so one outage makes one issue (fix
+   * round 1, blackout review). It never starts an outage by itself.
+   */
+  noteLive(row: HelpCaseRecord): HelpOutageRecord | null {
+    if (row.queued_json || row.outage_id || row.moment !== 'most_broken' || row.source === 'email') return null;
+    const at = Date.parse(row.created_at);
+    const open = (this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open' ORDER BY from_at DESC").all() as unknown as HelpOutageRecord[]).find(
+      (o) => at >= Date.parse(o.from_at) - OUTAGE_JOIN_MS && at <= Date.parse(o.to_at ?? o.last_case_at) + OUTAGE_JOIN_MS,
+    );
+    if (!open) return null;
+    let outage = this.update(open.id, { case_codes_json: JSON.stringify([...parseJson<string[]>(open.case_codes_json, []), row.code]), last_case_at: this.iso() });
+    if (row.practice_json && !outage.practice_json) outage = this.update(outage.id, { practice_json: row.practice_json });
+    this.help.store.updateCase(row.id, { outage_id: outage.id, ...(row.situation === null || row.situation === 'general' ? { situation: 'server_unreachable' } : {}) });
+    return outage;
+  }
+
   /** When Halley was back: the first control-plane start after `from` (the restart counter), else the first arrival. */
   private recoveredAt(fromMs: number, firstArrivalMs: number): string {
     try {

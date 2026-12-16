@@ -118,7 +118,7 @@ export function practiceFault(state: HelpPracticeState): boolean {
 
 /** Paths that keep answering whatever the practice state (see the module comment). */
 export function isPracticeExempt(path: string): boolean {
-  return path === '/api/help/practice' || path === '/api/health' || path.startsWith('/api/health/') || path.startsWith('/internal/');
+  return path === '/api/help/practice' || path === '/api/help/practice/now' || path === '/api/health' || path.startsWith('/api/health/') || path.startsWith('/internal/');
 }
 
 const BAD_GATEWAY_HTML = '<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>';

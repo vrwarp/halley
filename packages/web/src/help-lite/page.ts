@@ -6,7 +6,7 @@
  * **Copy report**, the **QR code**, and the contacts. The office's broken-day kit lives here too
  * (`#office-log`, `#call-sheet`, `#office-card`), so it works on Joy's computer with Halley away.
  */
-import { HELP_PRACTICE_STATES, HELP_SITUATIONS, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpPracticeState, type HelpVerdict } from '@halley/shared';
+import { HELP_PRACTICE_STATES, HELP_SITUATIONS, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpPractice, type HelpPracticeState, type HelpVerdict } from '@halley/shared';
 import { deviceEvidence } from '../help/case-payload.js';
 import { runChecks, CHECK_LINK_WORDS, type CheckStep } from '../help/broken/checks.js';
 import { cachedConfig, refreshConfig } from '../help/broken/config.js';
@@ -79,6 +79,19 @@ export interface PageState {
   at: number;
 }
 
+/** Whether a rehearsal is on, from the address the practice switch never breaks; null when not known. */
+async function practiceNow(): Promise<HelpPractice | null> {
+  try {
+    const res = await fetch('/api/help/practice/now', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { practice?: HelpPractice | null };
+    return body.practice ?? null;
+  } catch (err) {
+    console.warn('[halley] help page: could not ask whether a rehearsal is on', err);
+    return null;
+  }
+}
+
 /** Draws and runs the layer-2 help page in `root`. */
 export async function startHelpPage(root: HTMLElement): Promise<void> {
   if (!(window as unknown as { __halleyApp?: boolean }).__halleyApp) installHelpRecorder();
@@ -96,6 +109,15 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     return;
   }
   const why = pageReason();
+  // A rehearsal switched on after this phone last heard from Halley (the hang rehearsal): ask the one
+  // address the practice switch never breaks, so the page says it is practice (fix round 1)
+  if (!cfg.practice) {
+    void practiceNow().then((p) => {
+      if (!p) return;
+      cfg = { ...cfg, practice: p };
+      return render();
+    });
+  }
   const state: PageState = { verdict: null, steps: [], left: null, doing: null, code: codeForThisVisit(), at: Date.now() };
   const facts = (): ReportFacts => ({
     code: state.code,

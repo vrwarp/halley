@@ -136,6 +136,27 @@ export function deviceLastGood(f: CaseFile): string | null {
   return new Date(ok.serverTime ?? ok.t + (ok.clockOffsetMs ?? 0)).toISOString();
 }
 
+/**
+ * "From the phones": the device's own facts from before and during an outage (exportable only):
+ * its last good answer, each failed request (whether Halley's mark was on the answer), the help
+ * page's verdict and the clock offset. Help's own taps are not listed.
+ */
+export function fromThePhones(f: CaseFile, gate: ExportGate): string[] {
+  const q = parseJson<{ verdict?: string | null; clockOffsetMs?: number } | null>(f.row.queued_json, null);
+  const failedOnes = requests(f).filter((r) => r.outcome !== 'ok' && r.outcome !== 'aborted').slice(-8);
+  const last = deviceLastGood(f);
+  const offset = q?.clockOffsetMs ?? [...requests(f)].reverse().find((r) => r.clockOffsetMs !== undefined)?.clockOffsetMs;
+  return [
+    '### From the phones',
+    `- Last good answer from Halley: ${last ? `\`${gate.v('iso', last.replace(/\.\d{3}Z$/, 'Z'))}\`` : 'not known on this phone'}`,
+    ...(failedOnes.length
+      ? failedOnes.map((r) => `- ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? (r.outcome === 'network_error' ? 'no answer' : r.outcome)}${r.ms !== undefined ? ` after ${readableMs(r.ms)}` : ''} · Halley's mark: ${r.echoedId ? 'yes' : 'no (something in front of Halley answered)'}`)
+      : ['- No failed request recorded on this phone']),
+    `- The help page's check: ${q?.verdict ? `\`${gate.maybe('label', q.verdict) ?? 'held back'}\`` : 'not run'}`,
+    `- Clock offset (server minus phone): ${offset !== undefined ? `${offset} ms` : 'not known'}`,
+  ];
+}
+
 export function failingStep(f: CaseFile): string | null {
   if (f.frozen?.trigger.action) return f.frozen.trigger.action;
   const intent = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'intent' }> => e.kind === 'intent' && !e.action.startsWith('help.'));
@@ -1042,6 +1063,8 @@ export function composeIssue(
         `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code \`${gate.maybe('code', fp.parts.code) ?? 'held back'}\` · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ') || '-'}${ctx.groupedByRootCause ? ' · grouped by root cause' : ''}`,
       ],
     },
+    // An outage: what the phones saw before and during it, at the top (fix round 1, blackout review)
+    ...(ctx.outage ? [{ field: 'from the phones', lines: () => fromThePhones(f, gate) }] : []),
     {
       field: 'goal',
       lines: () => ['### Goal', `${goal ?? 'Not known'} · goal confidence: ${GOAL_CONFIDENCE_WORDS[g.confidence]}`],

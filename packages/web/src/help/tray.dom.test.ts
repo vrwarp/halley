@@ -31,6 +31,21 @@ describe('the waiting tray', () => {
     expect(await trayItems(store)).toEqual([]);
   });
 
+  it('a waiting case goes with the replay frames the phone still holds, once it is in (fix round 1)', async () => {
+    const store = memoryTrayStore();
+    await addToTray({ kind: 'file', code: body.code, at: 1, body }, store);
+    await addToTray({ kind: 'enrich', code: body.code, at: 2, body: { words: 'more' } }, store);
+    const order: string[] = [];
+    const n = await flushTray({ store, send: async (i) => (order.push(i.kind), 'sent'), replay: async (code) => void order.push(`replay ${code}`) });
+    expect(n).toBe(2);
+    expect(order).toEqual(['file', `replay ${body.code}`, 'enrich']);
+    // Not sent: no replay
+    await addToTray({ kind: 'file', code: 'HLP-7K2Q-M4XB', at: 3, body: { ...body, code: 'HLP-7K2Q-M4XB' } }, store);
+    const replays: string[] = [];
+    await flushTray({ store, send: async () => 'wait', replay: async (code) => void replays.push(code) });
+    expect(replays).toEqual([]);
+  });
+
   it('drops a step Halley refused for good (it would never go)', async () => {
     const store = memoryTrayStore();
     await addToTray({ kind: 'enrich', code: body.code, at: 1, body: { words: 'x' } }, store);

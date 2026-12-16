@@ -153,10 +153,16 @@ describe('the practice switch', () => {
     });
     await new Promise((r) => setTimeout(r, 50));
     expect(done).toBe(false);
+    // While it hangs, anyone can still ask whether a rehearsal is on (fix round 1: the help page shows
+    // the practice banner); no admin's name leaves
+    const now = await t.call(null, 'GET', '/api/help/practice/now');
+    expect(now.status).toBe(200);
+    expect(((await now.json()) as { practice: { state: string; by: string } }).practice).toMatchObject({ state: 'server_hang', by: 'an admin' });
     stopPractice();
     const res = await pending;
     expect(res.status).toBe(200);
     expect(res.headers.get('X-Halley')).toBe('1');
+    expect(((await (await t.call(null, 'GET', '/api/help/practice/now')).json()) as { practice: unknown }).practice).toBeNull();
   });
 
   it('email_refused, preview_down and disk_full show in the lights; a full disk keeps the step on the device (507)', async () => {
@@ -299,6 +305,30 @@ describe('outages, from the reports people left (no watchdog)', () => {
     // Who it goes to, by name, for Joy (fix round 1), and their trackers moved on: they were told
     expect([...board[0].who].sort()).toEqual(['Ruth', 'Tom']);
     expect(t.cp.help.store.getCaseByCode(b)!.stage).toBe('told');
+  });
+
+  it('a most-broken case filed straight away during an open outage joins it: one issue, with "From the phones" at the top (fix round 1)', async () => {
+    const t = await setup();
+    const a = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(a, { at: Date.now() - 5 * 60_000 }))).status).toBe(201);
+    // The error card once Halley answered again: not from the tray, most broken
+    const live = newCode();
+    expect((await t.call(t.tom, 'POST', '/cases', { code: live, moment: 'most_broken', source: 'error_card', situation: 'server_unreachable', evidence: {}, answers: [], sentByPerson: true })).status).toBe(201);
+    const outage = t.cp.help.outages.list()[0]!;
+    expect(t.cp.help.store.getCaseByCode(live)!.outage_id).toBe(outage.id);
+    // An ordinary broken case is not part of it, and a live case never starts an outage by itself
+    const other = newCode();
+    await t.call(t.tom, 'POST', '/cases', { code: other, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: {}, answers: [], sentByPerson: true });
+    expect(t.cp.help.store.getCaseByCode(other)!.outage_id).toBeNull();
+    await Promise.all([a, live].map((code) => t.cp.help.issues.sendCase(code, 'auto')));
+    await t.cp.help.issues.drainOutbox(true);
+    await t.cp.help.issues.drainOutbox(true);
+    const outageIssues = [...t.gh.issues.values()].filter((i) => i.body.includes('### Outage'));
+    expect(outageIssues).toHaveLength(1);
+    const body = outageIssues[0]!.body;
+    expect(body).toContain('### From the phones');
+    expect(body.indexOf('### From the phones')).toBeLessThan(body.indexOf('### Steps'));
+    expect(body).toContain("The help page's check: `halley_not_answering`");
   });
 
   it('a short outage is "for about a minute", never "from 23:59 to 23:59" (fix round 1)', () => {

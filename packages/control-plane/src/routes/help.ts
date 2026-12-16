@@ -124,6 +124,13 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
 
   // ---- the practice switch (decision 11): admins only, never on by default, off by itself ----
 
+  // Anyone, even while the practice switch hangs the server (exempt): whether a rehearsal is on, so
+  // the help page can say so (fix round 1: the hang rehearsal looked like a real outage). No name.
+  app.get(`${base}/practice/now`, (c) => {
+    c.header('Cache-Control', 'no-store');
+    const p = practiceNow();
+    return c.json({ practice: p ? { ...p, by: 'an admin' } : null });
+  });
   app.get(`${base}/practice`, auth.requireAdmin, (c) => c.json({ practice: practiceNow() }));
   app.put(`${base}/practice`, auth.requireAdmin, async (c) => {
     const parsed = await body(c, PutHelpPracticeRequestSchema);

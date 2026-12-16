@@ -198,6 +198,9 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await ruth.page.reload({ waitUntil: 'commit' });
       const code = await helpPageSays(ruth.page, "Your internet is fine. Halley's server isn't answering. That isn't your fault.");
       expect(await ruth.page.locator('[data-link="halley"]').getAttribute('data-state')).toBe('slow');
+      // The hang rehearsal says it is practice too, from the one address the switch never breaks (fix round 1)
+      await ruth.page.getByTestId('help-lite-practice').waitFor({ timeout: 10_000 });
+      expect(await ruth.page.getByTestId('help-lite-practice').textContent()).toContain('This is a rehearsal.');
       await leaveIt(ruth.page);
       await practice(null);
       await backAndSent(ruth.page, code);

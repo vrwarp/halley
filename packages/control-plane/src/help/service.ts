@@ -249,6 +249,8 @@ export class HelpService {
     this.scheduleEvidence(row.code, 0);
     // It waited on a device while Halley was away: it may belong to an outage (folded before any AI work)
     if (row.queued_json) this.outages.noteQueued(row);
+    // Filed straight away while an outage is open (the error card, the /help form): it joins it
+    else this.outages.noteLive(row);
     // Someone who emailed "Halley is broken": the same questions, as numbered choices, on their thread
     if (row.inbound_email_id && this.ctx.email) {
       void this.ctx.email
