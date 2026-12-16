@@ -1410,7 +1410,7 @@ for the "That didn't work" pill only, and a person's full replay is a person's v
 | I Hand-sent stuck case | `7bbbc8e`, `49685a1` (45) | The confirmed goal (picked or in Help's own words) is the issue's goal and title ("[help][stuck][app] Start a new draft"); the fingerprint names the situation when there is no code. (45) Joy's optional reason goes to GitHub through the gate under "Why the office sent it", held back by name when distrusted, and never used as a needle against the rest. |
 | J Stuck-note honesty | `2354348`, `da54f1c` (48) | The tray pill asks where the report went: "reached Sam" only when it did; a stuck note "is in Halley for Joy. It didn't go to Sam."; it goes after 20 s. A stuck note's receipt says "What stays in Halley for the office:". (48) a report that waited on the phone because Halley was failing always goes to the developer. |
 | K Help never covers | `572e804` | The tab stays its small "?" over content while pulsing; the tuck check samples the whole tab; news is a dot on the tab and a line in the sheet; reduced motion gets a still ring; the "Done" strip docks at the top and goes after a few seconds; a "Next: …" strip goes with its screen; "Didn't work" beside the assistant asks what didn't work; no "I'm not sure" on the quick card. |
-| L Recorder off | `bd3504f` | With Help's notes off, a failure Help opened from is named as unseen ("I can't see why: Help's notes are switched off on this device"), never "everything is fine"; "Want to see what happened?" is hidden when nothing was kept. |
+| L Recorder off | `bd3504f`, shrunk by `ec30304` (decision 65) | With Help's notes off, a failure Help opened from is named as unseen, never "everything is fine"; "Want to see what happened?" is hidden when nothing was kept. After decision 65 "off" only happens when the recorder turns itself off to protect the device. |
 | M Typed words | `aa1ef5a` | "So: “…”. Right?" reads back the person's own words; a matched answer is said quietly under them. |
 | B One code | `e3f70e3` (decision 44) | "That didn't work" right after its action failed, and the pulsing tab, open Help on that failure's case: the error card's code is the case's code. |
 
@@ -1428,12 +1428,12 @@ for the "That didn't work" pill only, and a person's full replay is a person's v
 
 ### Not done, and why
 
-- Held by the coordinator pending the Pruner's audit (adds scope): per-person ticks in the outage kit, Listen closer's on/off state, extra replay frames (Help-closed and typing frames), per-goal "Try again" labels, runner log codes, ticket stubs on broken-day pages, the agent re-reading the issue on each +1, a real disk-full drill (also decision 55), an iPhone (WebKit) run, Joy's "Help them now" and "Try it while I watch" capture frames, "Ask Joy at night: show me the next step", two message boxes on Joy's case, frames by hash in the fingerprint line, "Likely cause (likely)" wording, the stack list in the issue body, the clock-offset sample count.
+- Held by the coordinator pending the Pruner's audit (adds scope), then not built: per-person ticks in the outage kit, Listen closer's on/off state (Listen closer itself is gone, decision 60), extra replay frames (Help-closed and typing frames), per-goal "Try again" labels, runner log codes, ticket stubs on broken-day pages, the agent re-reading the issue on each +1, a real disk-full drill (also decision 55), an iPhone (WebKit) run, Joy's "Help them now" and "Try it while I watch" capture frames, "Ask Joy at night: show me the next step", two message boxes on Joy's case, frames by hash in the fingerprint line, "Likely cause (likely)" wording, the stack list in the issue body, the clock-offset sample count.
 - "mark callers Joy must ring": dropped by decision 51b.
 - The audit's item 4 (one record of what Help knows read by every screen) is built only where it was cheap: one tried record (H), one cause and confidence (H), one status sentence (A/J). A single shared case-knowledge object across web and server was not built this round.
 - "Change Help's model" not moving to the picker was not reproduced in tests (the link already scrolls and focuses the element when it is on the page); left as is.
-- No e2e for theme L (switching the recorder off is a global setting and would disturb the concurrent tests in the same stack); unit and DOM tests cover it.
-- Screenshots in `docs/help/images` that show old wording (the Help sheet's "Looking at: what you were doing", the board's "Known problems right now", Text/Call on the help page) were not retaken; the text around them is up to date.
+- No e2e for theme L (the recorder only turns itself off under load or after its own errors, which a browser run can't cause on demand); unit and DOM tests cover it.
+- Screenshots: the Help board was retaken in `246aea2` (no "Known problems right now"). The others that show old wording (the Help sheet's "Looking at: what you were doing", Text/Call on the help page) were not retaken; the text and captions around them are up to date.
 - Proxy logs (54): not collected, as decided.
 
 ### Found while fixing
@@ -1441,3 +1441,68 @@ for the "That didn't work" pill only, and a person's full replay is a person's v
 - `recordReplayCheck` used the issue record passed to it, which went stale when several comments arrived in one sync (the second saw no "failed before"); it reads the issue afresh now.
 - The gate's needles included every typed answer, so a reason Joy typed would have held back unrelated sections as "words from inside the church"; the office reason is checked on its own and excluded from the needles.
 - Help's own `/api/help/status` polling counted as "routine requests" in the evidence table; with decision 53 it is in the "+N Help lines" count.
+
+### Owner decisions 58 to 67 (scope cuts)
+
+Recorded in CONCEPT.md in `82691b5` (decision 10's separate settings superseded by 64). Each cut
+removed the code, its tests (rewritten as "Changed by design" tests that the thing is gone), e2e
+lines, docs and settings; `packages/control-plane/test/help-scope-cuts.test.ts` checks the removed
+routes, tables and settings stay gone. Migration 25 drops what the cuts left in the database:
+tables `help_asks`, `help_brief_examples`, `help_pseudonyms`; columns `help_cases.still_asked_at`,
+`still_answer`, `heartbeat_at`, `same_as`, `claimed_email`, `tray_ids_json` and
+`help_issues.confirmed_fixed_json`, `useful`, `heartbeat_at`, `root_key`, `duplicate_of`; settings
+`help.listen`, `help.recorder_off`.
+
+| Decision | Commit | Removed |
+|---|---|---|
+| 67 voice notes only | `d1be01e` | **Add a voice note** on the receipt (MediaRecorder, speech recognition), its playback in My help, the `voice` attachment kind, `transcript` on attachments, the transcript in the receipt sentence, the trail and the gate's inside text, audio file types on the server. Screenshots and Help's memory stay; the sheet's "Say it" dictation is not a voice note and stays. |
+| 66 `/ask` and numbered email questions | `fdcaf09` | The `/ask` comment and its parser, the tap-question on the person's case, Joy's card and the developer's page, `POST /asks/:id/answer`, `HelpAsk*` schemas, `help_asks`; the numbered questions emailed to someone who wrote in (`HELP_EMAIL_QUESTIONS`, `emailQuestionsText`, `parseNumberedAnswers`) and the `/ask` line in the brief's footer. A reply on a Help email thread now goes into the case as the person's words (`emailReply`). |
+| 60 Listen closer and the helped stream | `ef482fb` | The admin's **Listen closer** panel, `GET/POST/DELETE /listen`, `HelpListen*` schemas, the stored setting, `highDetailUntil` in the status, the access log's person/draft lookup, `markHelped`/`startHelpedStream` (live steps sent for an hour after **Ask … now**). **Try it while I watch** keeps its debug lines. **Help them now** ticks only from steps the device already sent and says "Ask them to say when each step is done." |
+| 59 Still happening?, heartbeat, confirmed fixed, 👍/👎 examples, Person #N | `f292ea6` | The one-tap "Still happening?" (route, tracker field, GitHub comment), "Still on the developer's list.", the confirmed-fixed comment, `brief:useful`/`brief:not-useful` kept as agent examples and the board's count, `Person #N` pseudonyms (the reporter is now "volunteer, iPad"). The board's "still happening" column stays: it is evidence (seen in the last hour), not the cut question. |
+| 61 fingerprint plus outages only | `5c36567` | Root-cause grouping (`rootKey`, folding by a shared server code, "grouped by root cause"), **This is the same as…** (Joy's Join box, `POST /cases/:id/same-as`), merging duplicates closed by hand on GitHub, and the case outcome `duplicate` nothing set any more. |
+| 65 both recorder off-switches | `ec30304` | `HALLEY_HELP_RECORDER`, the admin's *Keep Help's notes on people's devices*, `helpRecorder` in `/api/auth/me`, the device's remembered kill switch and its `kill_switch` reason, "an admin switched them off". |
+| 63 identity claims; a goal per sitting | `d3c971e` | The identity a phone sent with a waiting report, filing under it, "Was this you?" (**Yes, this was me**), `POST /cases/:id/claim`, `claimed_email`; the paused goal (`activeGoal`) in `/api/help/me`, so the badge lives in the page only. The remembered identity only picks the help page's links for the person's role. |
+| 62 tray from the page only | `491e80c` | The Service Worker's Background Sync and `HELP_TRAY_SENT`, the random wait after an outage (`HALLEY_HELP_TRAY_JITTER_MS`, `jitterMs`), tray ids and the server's take-once check (`tray_ids_json`), the move from the older local-storage tray. The tray says "I'll send this as soon as Halley is back while this page is open, or next time you open Halley." on every device. Decision 48 still applies. |
+| 64 one disk cap | `eaf5553` | Nine of the ten retention settings (device minutes and MB, frozen-case days, log days and MB, case days and days after close, replay days, one replay's MB) and the status's device limits; Help no longer sets the log files' retention (they keep `HALLEY_LOG_*`). Nothing goes by age; over the cap the oldest goes first: masked recordings, rebuilt screens, closed cases' attachments, then whole cases whose issue isn't open (never when the logs alone are over the cap). One replay keeps at most 4 MB, fixed. |
+| 58 one broken-day page | not built: held for the owner | See below. |
+| Kept | (no change) | Duplicate settings, the full practice switch, replay layer A, the automatic replay-check gate, the six repairs. |
+
+**Decision 58 is held, as the owner asked ("stop and tell me why before deleting").** The single
+page at `/help` cannot survive a broken main bundle without its own build. The help page's script
+imports what the app also imports (`@halley/shared` with zod, the recorder, the tray, the cards). In
+one Vite build with two entries, Rollup puts every module both entries use into shared chunks, so the
+help page would load the app's chunks and break with them (a bad shared chunk, or a deploy that
+leaves the page with chunk names the server no longer has). Today's separate build makes one
+self-contained `help-lite/help.js` that the Service Worker precaches by a fixed name; that is what
+keeps the page working when the app's scripts don't. Nothing of 58 was deleted. The parts that do not
+depend on this (removing `help-lite/overlay.ts` in favour of sending people to the page, serving the
+JS page at `/help` instead of the server-rendered form, merging the office log into the case form)
+can go ahead once the owner says whether the separate build stays.
+
+Also fixed while cutting: with the confirmed-fixed column gone, an issue is read back from GitHub
+until its "fixed" message is approved (`json_extract(fixed_message_json, '$.approvedAt') IS NULL`),
+so a `/fixed-message ok` on a closed issue still arrives.
+
+### Scope cuts: size before and after
+
+Measured the way `pruner.md` does: `git diff --numstat e903458 HEAD`, grouped (tests are files under
+`test/`, `tests/` or named `.test.`/`.e2e.`; docs are `.md`; `gen` is `*.generated.ts`), plus counts
+of Help's routes, tables, settings keys and `it(` blocks.
+
+| | Before the cuts (`49f6bc8`) | After (`246aea2`) |
+|---|---|---|
+| Code lines added / removed | +30705 / −3566 | +29597 / −3567 |
+| Docs | +4217 / −172 | +4250 / −172 |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +11381 / −1371 | +11454 / −1371 |
+| Help routes | 66 | 59 |
+| Help tables | 11 | 8 |
+| Help settings keys read | 10 | 8 |
+| Retention settings an admin sets | 10 | 1 |
+| Unit `it` blocks | 1217 | 1220 |
+| Help e2e `it` blocks | 31 | 31 |
+
+The code is about 1100 lines smaller. Tests grew a little because each removed feature's tests were
+rewritten to check it is gone rather than deleted. Decision 58 (the biggest cut, about 1000 lines of
+`help-lite/` and the `/help` form) is not in these numbers.
+
