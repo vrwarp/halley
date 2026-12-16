@@ -165,8 +165,8 @@ describe('since last good names what it is based on (fix round 1)', () => {
     const { sinceLastGoodLine } = await import('../src/help/brief.js');
     const base = { lastGoodAt: '2026-12-15T00:01:18.682Z', events: [] as unknown[] };
     const failing = { ...base, events: [{ v: 1, t: 1, seq: 0, kind: 'request', requestId: 'b-x-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502 }] };
-    // Changed by design (fix round 5): a readable time, as the issue has it
-    expect(sinceLastGoodLine(failing as never)).toBe('POST `/api/sessions/:x/publish` last answered without an error for anyone at 15 Dec 00:01:18 UTC.');
+    // Changed by design (fix round 5): a readable time, as the issue has it; fix round 7: no backticks on the page
+    expect(sinceLastGoodLine(failing as never)).toBe('POST /api/sessions/:x/publish last answered without an error for anyone at 15 Dec 00:01:18 UTC.');
     expect(sinceLastGoodLine({ ...base, lastGoodAt: null } as never)).toBeNull();
   });
 });

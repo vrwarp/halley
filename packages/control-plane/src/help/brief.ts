@@ -617,6 +617,17 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
   // A failed HTTP status beats the client error that wraps it; a 5xx the server never logged came
   // from in front of Halley (a proxy or gateway), not from the web app (fix round 1)
   const failedFirst = failedRequest(f);
+  // Decision 77: a rehearsal's 5xx is Halley's own (the practice switch), never "in front of Halley"
+  if (f.row.practice_json && failedFirst && (failedFirst.status ?? 0) >= 500 && !hasServerLine(f, failedFirst.requestId)) {
+    return {
+      text: `${failedFirst.method} ${failedFirst.route} answered ${failedFirst.status}: a rehearsed fault (the practice switch was on)`,
+      confidence: raise('likely'),
+      component: 'control-plane',
+      codeArea: 'control-plane/src/help/practice.ts',
+      refs: ['evidence.requests'],
+      wouldProve: 'Nothing to prove: this was a rehearsal.',
+    };
+  }
   if (failedFirst && (failedFirst.status ?? 0) >= 500 && !hasServerLine(f, failedFirst.requestId)) {
     const others = (f.server?.lines.length ?? 0) > 0 && f.server?.matchedBy === 'ids';
     return {
@@ -699,7 +710,8 @@ export function serverDownOnEvidence(f: CaseFile): boolean {
 /** "Since last good": when this step last worked for anyone (from the server's access lines). */
 export function sinceLastGoodLine(f: CaseFile): string | null {
   // A readable time, as the issue has it (fix round 5: a raw ISO time on the case page)
-  return f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}.` : null;
+  // Plain text on the case page (fix round 7: the issue's backticks showed there)
+  return f.lastGoodAt ? `${lastGoodBasis(f, (r) => r).replace(/`/g, '')} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}.` : null;
 }
 
 /**

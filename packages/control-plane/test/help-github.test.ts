@@ -359,9 +359,8 @@ describe('the tracker', () => {
     expect(parseFixedMessageOk('/fixed-message ok anyway')).toEqual({ anyway: true });
     expect(parseFixedMessageOk('/fixed-message anyway')).toEqual({ anyway: true });
     expect(parseFixedMessageOk('please run /fixed-message ok')).toBeNull();
-    // Fix round 6: `/message ok` works the same (the message never says "fixed")
-    expect(parseFixedMessageOk('/message ok')).toEqual({ anyway: false });
-    expect(parseFixedMessageOk('/message ok anyway')).toEqual({ anyway: true });
+    // Changed by design (fix round 7): one command; the `/message ok` alias went
+    expect(parseFixedMessageOk('/message ok')).toBeNull();
   });
 
   it('sent → working → fixed (waiting) → fixed, try again only once the running build contains the fix → told after approval', async () => {
@@ -1193,6 +1192,18 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     const comments = t.gh.issues.get(t.n)!.comments.map((c) => c.body).join('\n');
     expect(comments).toContain('Before: failed on `abcd12340000` (the reported build). After: passed on `fee1dead0000` (contains the fix).');
     expect((await approve(t)).status).toBe(200);
+  });
+
+  it('fix round 7: one `--report` comment with the pair gets one replay-check comment from Halley, with both halves gets one replay-check comment from Halley, with both halves', async () => {
+    const t = await setUpFixed('b-trg10-1');
+    const before = t.gh.issues.get(t.n)!.comments.filter((c) => c.body.includes('replay-check -->')).length;
+    t.gh.comment(t.n, '/replay fails abcd12340000\n/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    const checks = t.gh.issues.get(t.n)!.comments.filter((c) => c.body.includes('replay-check -->'));
+    expect(checks.length - before).toBe(1);
+    expect(checks.at(-1)!.body).toContain('Before: failed on `abcd12340000` (the reported build). After: passed on `fee1dead0000` (contains the fix).');
+    expect(replayCheckProvesFix(t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!)).toBe(true);
   });
 });
 

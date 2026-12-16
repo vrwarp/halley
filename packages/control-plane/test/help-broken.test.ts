@@ -412,6 +412,26 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(o!.to_at).toBe(new Date(back).toISOString());
   });
 
+  it('decision 77 (fix round 7): a rehearsal\'s 502 with no server line for it is a rehearsed fault, never "in front of Halley"; its close goes in the same pass', async () => {
+    const t = await setup();
+    // A rehearsal that has ended (the 502 answers every request while it is on)
+    rememberPracticeWindow('server_502', Date.now() - 5 * 60_000, Date.now() - 60_000, 'Pastor Mark');
+    const t0 = Date.now() - 3 * 60_000;
+    const code = newCode();
+    const failed = { v: HELP_EVENT_SCHEMA_VERSION, t: t0, seq: 1, kind: 'request', requestId: 'b-p77-1', method: 'GET', route: '/api/auth/me', outcome: 'http_error', status: 502, ms: 9 };
+    const frozenCase = { v: HELP_EVENT_SCHEMA_VERSION, code, createdAt: t0 + 1_000, expiresAt: t0 + 86_400_000, deviceId: '7K', trigger: { kind: 'http_5xx', route: '/api/auth/me', method: 'GET', status: 502, requestId: 'b-p77-1' }, events: [failed] };
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'signed_out', evidence: { frozenCase }, answers: [], sentByPerson: true })).status).toBe(201);
+    await t.cp.help.issues.sendCase(code, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.title.startsWith('[practice]')).toBe(true);
+    expect(issue.body).toContain('GET /api/auth/me answered 502: a rehearsed fault (the practice switch was on)');
+    expect(issue.body).not.toContain('in front of Halley (a proxy or gateway)');
+    // It is over: one pass closes it (the close no longer waits for the next pass)
+    await t.cp.help.issues.tick({ force: true });
+    expect(issue.state).toBe('closed');
+  });
+
   it('a most-broken case filed straight away during an open outage joins it: one issue, with "From the phones" at the top (fix round 1)', async () => {
     const t = await setup();
     const a = newCode();

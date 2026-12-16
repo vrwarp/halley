@@ -192,11 +192,11 @@ export function stageFor(o: { likely: boolean; triaged: boolean; issueOpen: bool
 const stageRank = (s: HelpStage) => HELP_STAGES.indexOf(s);
 
 /**
- * `/fixed-message ok` (waits for the replay check) or `/fixed-message ok anyway` (decision 23);
- * `/message ok` works the same (fix round 6: the message never says "fixed", decision 72).
+ * `/fixed-message ok` (waits for the replay check) or `/fixed-message ok anyway` (decisions 12, 23).
+ * One command (fix round 7: the `/message ok` alias was taught nowhere, so it went).
  */
 export function parseFixedMessageOk(body: string): { anyway: boolean } | null {
-  const m = /^\/(?:fixed-)?message\s+(?:ok\b[^\S\n]*(anyway\b)?|(anyway)\b)/im.exec(body);
+  const m = /^\/fixed-message\s+(?:ok\b[^\S\n]*(anyway\b)?|(anyway)\b)/im.exec(body);
   if (!m) return null;
   return { anyway: Boolean(m[1] || m[2]) };
 }
@@ -273,10 +273,12 @@ export class HelpIssues {
         await this.autoSend();
         await this.drainOutbox(opts.force);
         await this.syncAll(opts.force);
-        await this.drainOutbox(opts.force);
         this.closeEndedRehearsals();
         // Outages that have settled: one message to everyone affected, drafted for Joy too
         this.help.outages.settle(opts.force);
+        // What those queued (a rehearsal's close, an outage's) goes in the same pass (fix round 7: a
+        // practice issue waited a whole tick, "not tried yet", to close)
+        await this.drainOutbox(opts.force);
         if (opts.force || this.now() - this.lastRetentionAt > 60 * 60_000) {
           this.lastRetentionAt = this.now();
           await this.help.retention().catch((err) => ignore(err, 'help: retention did not finish'));
@@ -798,7 +800,8 @@ export class HelpIssues {
           : r.state === 'waiting'
             ? this.getIssue(r.issue_id)?.number === null
               ? 'Waiting for its issue to open on GitHub first'
-              : 'Waiting to go (not tried yet)'
+              : // Which issue it is for (fix round 7: the rows named none)
+                `Waiting to go${this.getIssue(r.issue_id)?.number ? ` to #${this.getIssue(r.issue_id)!.number}` : ''} (not tried yet)`
             : null;
     return { id: r.id, kind: r.kind, caseCode: r.case_code, state: r.state, attempts: r.attempts, reason, nextAt: r.state === 'waiting' ? r.next_at : null, createdAt: r.created_at };
   }
@@ -967,7 +970,9 @@ export class HelpIssues {
       }
       return;
     }
-    for (const replay of parseReplayChecks(body)) await this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`);
+    // One `--report` comment carries the pair: Halley answers it once, with the verdict (fix round 7)
+    const checks = parseReplayChecks(body);
+    for (const [i, replay] of checks.entries()) await this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`, { comment: i === checks.length - 1 });
   }
 
   /**
@@ -975,7 +980,7 @@ export class HelpIssues {
    * `pnpm repro --case <code> --report`): "Replay now passes ✓" shows on the developer's case page
    * before the "fixed" message is approved, and is said on the issue.
    */
-  async recordReplayCheck(given: HelpIssueRecord, check: { state: 'passes' | 'fails'; commit: string | null; inFront?: boolean }, by: string): Promise<HelpReplayCheck> {
+  async recordReplayCheck(given: HelpIssueRecord, check: { state: 'passes' | 'fails'; commit: string | null; inFront?: boolean }, by: string, opts: { comment?: boolean } = {}): Promise<HelpReplayCheck> {
     // The issue as it is now (several comments can arrive in one sync; the fix may have just merged)
     const issue = this.getIssue(given.id) ?? given;
     // A pass proves the fix only after a failure on another build: keep the failure it follows
@@ -1008,16 +1013,18 @@ export class HelpIssues {
     };
     this.updateIssue(issue.id, { replay_check_json: JSON.stringify(rec) });
     const code = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '';
-    try {
-      // Fix round 3: say exactly where each half ran, never more
-      const before = rec.failedBefore ? (rec.failedBefore.commit === 'recorded' ? 'Before: the recorded failure was replayed (simulated; the reported build was not run).' : `Before: failed on \`${(rec.failedBefore.commit ?? 'a build that did not say').slice(0, 12)}\`${rec.failedBefore.commit && reported && rec.failedBefore.commit.startsWith(reported.slice(0, 7)) ? ' (the reported build)' : ''}.`) : null;
-      const after = check.state === 'passes' ? `After: passed on \`${(check.commit ?? 'a build that did not say').slice(0, 12)}\`${rec.onFix === true ? ' (contains the fix)' : rec.onFix === false ? ' (not the fix)' : " (Halley couldn't tell whether it contains the fix)"}.` : null;
-      const ran = [before, after].filter(Boolean).join(' ');
-      const body = this.fixedGate().seal({ body: `${MARK} replay-check -->\n**${replayCheckLine(rec, code)}**${ran ? `\n\n${ran}` : ''}` }).body;
-      this.enqueue(issue.id, null, 'comment', { body });
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      this.held(issue.id, null, 'comment', err);
+    if (opts.comment !== false) {
+      try {
+        // Fix round 3: say exactly where each half ran, never more
+        const before = rec.failedBefore ? (rec.failedBefore.commit === 'recorded' ? 'Before: the recorded failure was replayed (simulated; the reported build was not run).' : `Before: failed on \`${(rec.failedBefore.commit ?? 'a build that did not say').slice(0, 12)}\`${rec.failedBefore.commit && reported && rec.failedBefore.commit.startsWith(reported.slice(0, 7)) ? ' (the reported build)' : ''}.`) : null;
+        const after = check.state === 'passes' ? `After: passed on \`${(check.commit ?? 'a build that did not say').slice(0, 12)}\`${rec.onFix === true ? ' (contains the fix)' : rec.onFix === false ? ' (not the fix)' : " (Halley couldn't tell whether it contains the fix)"}.` : null;
+        const ran = [before, after].filter(Boolean).join(' ');
+        const body = this.fixedGate().seal({ body: `${MARK} replay-check -->\n**${replayCheckLine(rec, code)}**${ran ? `\n\n${ran}` : ''}` }).body;
+        this.enqueue(issue.id, null, 'comment', { body });
+      } catch (err) {
+        if (!(err instanceof GateRefusal)) throw err;
+        this.held(issue.id, null, 'comment', err);
+      }
     }
     this.refreshTriage(issue.id, code);
     const proved = replayCheckProvesFix(rec);
