@@ -80,6 +80,7 @@ import {
   lowerFirst,
   issueLabels,
   issueTitle,
+  briefConfirmedWords,
   failedRequestId,
   readableMs,
   seenLine,
@@ -507,7 +508,10 @@ export class HelpIssues {
         return { state: 'held', issueId: issue.id };
       }
       const prev = parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null);
-      const next = !prev || confidenceRank(fold.hypothesis.confidence) >= confidenceRank(prev.confidence) ? fold.hypothesis : prev;
+      // Fix round 4: the body keeps the first case's facts; a +1 may only raise the confidence (its own
+      // evidence is in its +1 comment)
+      const next = !prev ? fold.hypothesis : confidenceRank(fold.hypothesis.confidence) > confidenceRank(prev.confidence) ? { text: prev.text, confidence: fold.hypothesis.confidence } : prev;
+      const firstCode = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? code;
       const updated = this.updateIssue(issue.id, {
         times,
         people_json: JSON.stringify([...people]),
@@ -525,7 +529,7 @@ export class HelpIssues {
         // "Seen: N people, M times" in the body moves with every +1 (fix round 1)
         const body = this.latestBody(issue.id);
         const seen = `**Seen:** ${seenLine(people.size, times, issue.first_at, now)}`;
-        const nextBody = body ? this.withTriage(body.replace(/^\*\*Seen:\*\* .*$/m, seen), next, parseJson<HelpReplayCheck | null>(updated.replay_check_json ?? null, null), code) : null;
+        const nextBody = body ? this.withTriage(body.replace(/^\*\*Seen:\*\* .*$/m, seen), next, parseJson<HelpReplayCheck | null>(updated.replay_check_json ?? null, null), firstCode) : null;
         this.enqueue(issue.id, null, 'update_issue', { title, ...(nextBody && nextBody !== body ? { body: nextBody } : {}) });
         this.updateIssue(issue.id, { title });
       } catch (err) {
@@ -657,7 +661,10 @@ export class HelpIssues {
     if (!issue || !issue.number && !this.latestBody(issue.id)) return;
     const body = this.latestBody(issue.id);
     if (!body) return;
-    const next = body.replace(/^Agent-written, not confirmed/m, 'Confirmed by the reporter').replace(/goal confidence: guessed by Help, not confirmed/, 'goal confidence: confirmed by the reporter');
+    // Fix round 4: reading and sending the brief doesn't confirm a guessed goal; the Brief line says what
+    // the Goal line above it says (the same words as the case page)
+    const goalConfirmed = /goal confidence: confirmed by the reporter/.test(body);
+    const next = body.replace(/^Agent-written, not confirmed/m, briefConfirmedWords('reporter', goalConfirmed ? 'confirmed' : 'guessed'));
     if (next !== body) this.enqueue(issue.id, null, 'update_issue', { body: next });
   }
 
@@ -1116,10 +1123,31 @@ export class HelpIssues {
     let out = body;
     if (cause) {
       const words = HELP_CONFIDENCE_WORDS[cause.confidence];
-      out = out.replace(/^(\*\*Triage:\*\* Likely cause \()[^)]*(\): ).*?( · Evidence: )/m, (_m, a: string, b: string, c: string) => `${a}${words}${b}${cause.text}${c}`);
-      out = out.replace(/^### Likely cause \([^)]*\)\n.*?( · log lines: )/m, (_m, a: string) => `### Likely cause (${words})\n${cause.text}${a}`);
+      out = out.replace(/^(\*\*Triage:\*\* Cause \()[^)]*(\): ).*?( · Evidence: )/m, (_m, a: string, b: string, c: string) => `${a}${words}${b}${cause.text}${c}`);
+      out = out.replace(/^### Cause \([^)]*\)\n.*?( · log lines: )/m, (_m, a: string) => `### Cause (${words})\n${cause.text}${a}`);
     }
     return out.replace(/^(\*\*Triage:\*\* .*? · Reproduced: ).*$/m, (_m, a: string) => `${a}${reproducedWords(check, code)}`);
+  }
+
+  /**
+   * A case's own evidence came in after its issue opened (fix round 4): when it makes the cause surer,
+   * the issue's stored cause and its body say so too, so the case page, the board and the issue agree.
+   * Only the first case's cause text is kept in the body; a later case only raises the confidence.
+   */
+  async raiseCause(issueId: string, code: string): Promise<void> {
+    const issue = this.getIssue(issueId);
+    const row = this.help.store.getCaseByCode(code);
+    if (!issue || !row) return;
+    const h = hypothesis(await this.caseFile(row));
+    const prev = parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null);
+    if (prev && confidenceRank(h.confidence) <= confidenceRank(prev.confidence)) return;
+    const first = this.help.store.listCasesByIssue(issueId)[0]?.code ?? code;
+    const next = { text: first === code || !prev ? h.text : prev.text, confidence: h.confidence };
+    this.updateIssue(issueId, { hypothesis_json: JSON.stringify(next) });
+    const body = this.latestBody(issueId);
+    if (!body) return;
+    const nextBody = this.withTriage(body, next, parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null), first);
+    if (nextBody !== body) this.enqueue(issueId, null, 'update_issue', { body: nextBody });
   }
 
   /** After a replay check: the triage line on the issue says what was reproduced (fix round 3). */
@@ -1428,7 +1456,7 @@ export class HelpIssues {
     const issueCause = issue ? parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
     if (issueCause && confidenceRank(issueCause.confidence) > confidenceRank(brief.likelyCause.confidence)) brief.likelyCause = { ...brief.likelyCause, text: issueCause.text, confidence: issueCause.confidence };
     const check = issue ? parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null) : null;
-    brief.triage = `Likely cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? 'the step strip'} · Reproduced: ${reproducedWords(check, row.code).replace(/`/g, '')}`;
+    brief.triage = `Cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? 'the step strip'} · Reproduced: ${reproducedWords(check, row.code).replace(/`/g, '')}`;
     // The stitched trace: device requests on the server's clock (by their recorded offset), server lines
     // by time; the failing request marked (with a row saying when the server has no line for it), and
     // routine polling folded into count lines (fix round 1)

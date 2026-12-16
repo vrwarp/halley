@@ -140,6 +140,17 @@ export function briefGoal(f: CaseFile): { title: string | null; confidence: 'con
 }
 
 
+/**
+ * Whether Halley itself answered a failed request (fix round 4): no answer at all is never "something
+ * answered", and a line Halley logged for that very request says Halley answered it itself.
+ */
+function halleysMark(f: CaseFile, r: Extract<HelpEvent, { kind: 'request' }>): string {
+  if (r.echoedId) return "Halley's mark: yes";
+  if (r.status === undefined || r.status === 0) return 'no answer (nothing reached Halley, or it never answered)';
+  if (hasServerLine(f, r.requestId)) return "Halley's mark: no, but Halley logged this request itself (it answered)";
+  return "Halley's mark: no (something in front of Halley answered)";
+}
+
 /** "the phone last got an answer from Halley at …": the device's last good answer, on Halley's clock. */
 export function deviceLastGood(f: CaseFile): string | null {
   const failed = failedRequest(f);
@@ -163,7 +174,7 @@ export function fromThePhones(f: CaseFile, gate: ExportGate): string[] {
     '### From the phones',
     `- Last good answer from Halley: ${last ? `\`${gate.v('iso', last.replace(/\.\d{3}Z$/, 'Z'))}\`` : 'not known on this phone'}`,
     ...(failedOnes.length
-      ? failedOnes.map((r) => `- ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? (r.outcome === 'network_error' ? 'no answer' : r.outcome)}${r.ms !== undefined ? ` after ${readableMs(r.ms)}` : ''} · Halley's mark: ${r.echoedId ? 'yes' : 'no (something in front of Halley answered)'}`)
+      ? failedOnes.map((r) => `- ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? (r.outcome === 'network_error' ? 'no answer' : r.outcome)}${r.ms !== undefined ? ` after ${readableMs(r.ms)}` : ''} · ${halleysMark(f, r)}`)
       : ['- No failed request recorded on this phone']),
     ...darkWindowLine(f, gate),
     `- The help page's check: ${q?.verdict ? `\`${gate.maybe('label', q.verdict) ?? 'held back'}\`` : 'not run'}`,
@@ -670,7 +681,7 @@ export function buildBrief(f: CaseFile, opts: { summary?: string | null; sameCau
   for (const item of completeness(f).items) if (!item.ok) questions.push(`${item.label}: ${item.why}`);
   if (f.clarify && f.clarify.standing.length > 1) questions.push(`Help could not tell apart: ${f.clarify.standing.join(', ')}.`);
   if (failed && !f.server?.lines.length) questions.push('Did the request reach Halley at all?');
-  const triage = `Likely cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${h.text} · Evidence: ${h.refs[0] ?? 'the step strip'} · Reproduced: not attempted`;
+  const triage = `Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${h.text} · Evidence: ${h.refs[0] ?? 'the step strip'} · Reproduced: not attempted`;
   return {
     code: f.row.code as HelpBrief['code'],
     moment: f.row.moment,
@@ -1190,9 +1201,19 @@ export function composeIssue(
       held.push({ field: 'technical summary', reason: err.why });
     }
   }
-  const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => gate.maybe('route', r))} last answered without an error for anyone at ${f.lastGoodAt}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${deviceLastGood(f)}` : 'not known';
+  const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => gate.maybe('route', r))} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
   const bundleJson = JSON.stringify(bundle);
-  const paste = [
+  // Fix round 4 (decisions 24, 43): a rehearsal, or a failure from in front of Halley, has nothing to fix
+  // in Halley's code; the coding agent is told so instead of being sent to "fix" it
+  const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
+  const nothingToFix = f.row.practice_json
+    ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
+    : inFront
+      ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
+      : null;
+  const paste = nothingToFix
+    ? [nothingToFix, `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage}`, `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}).`].join('\n')
+    : [
     `You are fixing a bug in Halley (this repository), reported by a person through Halley Help.`,
     `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage}`,
     `Failing step: ${step ?? 'unknown'} on ${route ?? 'an unknown route'}${failed ? `; ${failed.method} ${gate.maybe('route', failed.route)} answered ${failed.status ?? failed.outcome}${hasServerLine(f, failed.requestId) ? '' : ' (no server line for it)'}` : ''}.`,
@@ -1210,7 +1231,7 @@ export function composeIssue(
       field: 'summary',
       lines: () => [
         ...(practice ? [practice, ''] : []),
-        `**Triage:** Likely cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: \`${h.refs[0] ?? 'stepStrip'}\` · Reproduced: not attempted (run \`pnpm repro --case ${code}\`)`,
+        `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: \`${h.refs[0] ?? 'stepStrip'}\` · Reproduced: not attempted (run \`pnpm repro --case ${code}\`)`,
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
         `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
@@ -1272,7 +1293,7 @@ export function composeIssue(
       lines: () => [
         '### Suspected component',
         `\`${h.component}\``,
-        `### Likely cause (${HELP_CONFIDENCE_WORDS[h.confidence]})`,
+        `### Cause (${HELP_CONFIDENCE_WORDS[h.confidence]})`,
         `${hypText} · log lines: ${h.refs.map((r) => `\`${r}\``).join(', ') || '-'} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
       ],
     },
@@ -1296,7 +1317,7 @@ export function composeIssue(
       lines: () => [
         '### Reproduce',
         `\`pnpm repro --case ${code}\` finds this issue's JSON bundle (with \`GITHUB_TOKEN\`, or \`--bundle case-${code}.json\`), writes \`repro/out/case-${code}.mjs\` (a Playwright script built from the person's steps, Help's own left out; typed text is replaced by placeholders) and runs it against your own Halley (\`--base <address>\` or \`HALLEY_REPRO_BASE\`; \`--email\` signs in with dev login; \`--session <draft id>\` for draft screens). It names the commit of the Halley it ran against, read from that Halley.`,
-        `Run it on the reported build first (it must fail there), then after the fix: \`pnpm repro --case ${code} --report\` comments the pair here, and Halley shows "failed before ✓ · passes after ✓". A run that never saw it fail says "couldn't reproduce".`,
+        nothingToFix ?? `Run it on the reported build first (it must fail there), then after the fix: \`pnpm repro --case ${code} --report\` comments the pair here, and Halley shows "failed before ✓ · passes after ✓". A run that never saw it fail says "couldn't reproduce".`,
       ],
     },
     {
@@ -1402,7 +1423,7 @@ export function stitchedTrace(f: CaseFile, gate: ExportGate, max = 30): string[]
     if (isHelpOwnEvent(r)) continue;
     const at = r.serverTime ?? r.t + (r.clockOffsetMs ?? 0);
     const mark = r === failed ? '**→** ' : '';
-    rows.push({ at, routine: false, text: `${mark}device ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? r.outcome}${r.ms !== undefined ? ` (${readableMs(r.ms)})` : ''} [\`${gate.maybe('id', r.requestId) ?? '?'}\`]${r === failed && !hasServerLine(f, r.requestId) ? ' · no server line: something in front of Halley answered, or Halley never logged it' : ''}` });
+    rows.push({ at, routine: false, text: `${mark}device ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? r.outcome}${r.ms !== undefined ? ` (${readableMs(r.ms)})` : ''} [\`${gate.maybe('id', r.requestId) ?? '?'}\`]${r === failed && !hasServerLine(f, r.requestId) ? ' · no server line: something in front of Halley answered, or Halley never logged it' : ''}${r.outcome === 'aborted' && hasServerLine(f, r.requestId) ? ' · the browser gave up; the server finished it later (its line below)' : ''}` });
   }
   for (const l of serverLinesOutward(f)) {
     const routine = l.level === 'info' && (l.status ?? 200) < 400 && Boolean(l.route && isRoutineRequest({ method: l.method ?? 'GET', route: l.route, outcome: 'ok' }));

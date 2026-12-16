@@ -552,6 +552,8 @@ export class HelpService {
     };
     if (this.closed) return null;
     this.store.updateCase(row.id, { server_json: JSON.stringify(summary) });
+    // Evidence that arrived after the issue opened can raise its cause: one confidence everywhere (fix round 4)
+    if (row.issue_id) await this.issues.raiseCause(row.issue_id, code).catch((err) => ignore(err, 'help: the issue cause could not be raised', { caseCode: code }));
     return summary;
   }
 

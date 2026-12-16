@@ -865,7 +865,7 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     const lines = [2, 5, 6, 7].map((n, i) => ({ ts: new Date(base + i * 300).toISOString(), level: 'info', code: 'HTTP_REQUEST', msg: 'http request', requestId: `b-proxy1-${n}`, method: 'GET', path: '/api/help/status', status: 200, durationMs: 2 }));
     const { id } = await fileCase(t, { prefix: 'b-proxy1', lines });
     const issue = [...t.gh.issues.values()][0]!;
-    expect(issue.body).toMatch(/\*\*Triage:\*\* Likely cause \([a-z ]+\): POST \/api\/sessions\/:x\/publish answered 502 in 11 ms with no server line for its request id: the answer came from in front of Halley/);
+    expect(issue.body).toMatch(/\*\*Triage:\*\* Cause \([a-z ]+\): POST \/api\/sessions\/:x\/publish answered 502 in 11 ms with no server line for its request id: the answer came from in front of Halley/);
     expect(issue.body).not.toMatch(/app error ApiError/);
     expect(issue.body).toContain('`network / proxy in front of control-plane`');
     expect(issue.body).toContain(`**→** \`${id(31)}\``);
