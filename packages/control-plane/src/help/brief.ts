@@ -214,6 +214,11 @@ export function reproducedWords(check: HelpReplayCheck | null | undefined, code:
   return not ? `failed before, passes after${sha(check.commit)} (not proof: ${not})` : `failed before, passes on the fix${sha(check.commit)}`;
 }
 
+/** The reason Joy typed when she sent a stuck case by hand (decision 45), the latest. */
+export function officeReason(f: Pick<CaseFile, 'answers'>): string | null {
+  return [...f.answers].reverse().find((a) => a.card === 'office.reason' && a.typed)?.typed ?? null;
+}
+
 export function failingStep(f: CaseFile): string | null {
   if (f.frozen?.trigger.action) return f.frozen.trigger.action;
   const intent = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'intent' }> => e.kind === 'intent' && !e.action.startsWith('help.'));
@@ -1276,6 +1281,8 @@ export function composeIssue(
         `${hypText} · log lines: ${h.refs.map((r) => `\`${r}\``).join(', ') || '-'} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
       ],
     },
+    // Decision 45: the office's own reason for sending a stuck case by hand, through the gate (held if distrusted)
+    ...(officeReason(f) ? [{ field: 'office reason', lines: () => ['### Why the office sent it', gate.summary(officeReason(f)!, 'office reason')] }] : []),
     { field: 'questions', lines: () => ['### Questions Help could not answer', questions.join('\n') || '_none_'] },
     {
       field: 'what the person thinks',
@@ -1534,7 +1541,8 @@ export function insideTextsOf(f: CaseFile): string[] {
   if (f.row.on_behalf_of) out.push(f.row.on_behalf_of);
   if (f.goalState?.words) out.push(f.goalState.words);
   if (f.goal?.words) out.push(f.goal.words);
-  for (const a of f.answers) if (a.typed) out.push(a.typed);
+  // The office's reason (decision 45) is meant to leave: it is checked by the gate itself, never a needle
+  for (const a of f.answers) if (a.typed && a.card !== 'office.reason') out.push(a.typed);
   for (const e of f.events) {
     const inside = (e as { inside?: Record<string, string | undefined> }).inside;
     if (inside) for (const v of Object.values(inside)) if (v) out.push(v);

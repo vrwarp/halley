@@ -194,6 +194,7 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
   const [card, setCard] = useState<HelpJoyCard | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reply, setReply] = useState('');
+  const [sendReason, setSendReason] = useState('');
   const [forward, setForward] = useState('');
   const [same, setSame] = useState('');
   const load = () => helpApi.card(detail.code).then(setCard).catch((err) => setNotice(plainHelpError(err)));
@@ -282,10 +283,17 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
       </div>
       </>
       )}
-      <div className="mt-4 flex flex-wrap gap-2">
+      {/* Decision 45: a short reason of the office's own goes with it, through the export gate */}
+      {!card.issue && (
+        <label className="mt-4 block text-xs font-medium" htmlFor="help-joy-send-reason">
+          Why are you sending this to the developer? (optional; it goes to GitHub without names)
+          <input id="help-joy-send-reason" data-testid="help-joy-send-reason" value={sendReason} maxLength={300} onChange={(e) => setSendReason(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border px-2 font-normal" style={{ borderColor: C.border }} />
+        </label>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
         {/* Decision 32: a stuck case too, by hand (it never goes by itself) */}
         {!card.issue && (
-          <Button testId="help-joy-send" onClick={() => void act(() => helpApi.sendToDeveloper(card.caseId), 'Sent to the developer.')}>
+          <Button testId="help-joy-send" onClick={() => void act(() => helpApi.sendToDeveloper(card.caseId, sendReason.trim() || undefined), 'Sent to the developer.')}>
             Send to the developer
           </Button>
         )}

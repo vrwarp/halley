@@ -575,6 +575,26 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(issue.body).not.toContain('code `held back`');
   });
 
+  it('decision 45: Joy\'s short reason goes to GitHub through the export gate, and is held back when it names someone', async () => {
+    const send = async (reason: string, goal: 'publish' | 'start_draft') => {
+      // Each in its own Halley (stuck cases with no error share a fingerprint and would fold together)
+      const t = await setup();
+      const code = newCode();
+      const title = goal === 'publish' ? 'Publish your changes' : 'Start a new draft';
+      await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [{ card: 'goal_grid', answer: `goal.${goal}`, label: title, at: Date.now() }], goal: { words: title, confirmed: true } });
+      expect((await t.call(t.admin, 'POST', `/cases/${code}/send-to-developer`, { reason })).status).toBe(200);
+      await t.issues.drainOutbox(true);
+      return [...t.gh.issues.values()].find((i) => i.body.includes(code))!;
+    };
+    const ok = await send('Three people asked me this week; the publish button is hard to find', 'publish');
+    expect(ok.body).toContain('### Why the office sent it');
+    expect(ok.body).toContain('Three people asked me this week; the publish button is hard to find');
+    const named = await send(`${SEED.member} asked me about it twice`, 'start_draft');
+    expect(named.body).not.toContain('asked me about it twice');
+    expect(outwardHasNoSeeds(named.body)).toEqual([]);
+    expect(named.body).toMatch(/held back[^\n]*office reason|office reason[^\n]*held back/i);
+  });
+
   it('decision 48: a report that waited on the phone while Halley was failing goes to the developer, whatever chip was picked', async () => {
     const t = await setup();
     const code = newCode();

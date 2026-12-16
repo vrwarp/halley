@@ -249,6 +249,13 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     const row = caseOf(c, user);
     if (!row) return notFound(c);
     // Decision 32: editors and admins may send a stuck case by hand (it never goes by itself)
+    // Decision 45: with a short reason of the office's own, which goes through the export gate
+    const raw = c.req.header('content-type')?.includes('application/json') ? ((await c.req.json().catch((err: unknown) => {
+      ignore(err, 'help: no reason came with send-to-developer', {}, 'debug');
+      return {};
+    })) as { reason?: unknown }) : {};
+    const reason = typeof raw.reason === 'string' ? raw.reason.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    if (reason) await help.enrichCase(row, { answers: [{ card: 'office.reason', answer: 'office_reason', label: 'Why the office sent it', at: ctx.clock.now(), typed: reason }] }, user);
     help.store.updateCase(row.id, { outcome: null });
     const r = await issues.sendCase(row.code, 'contact');
     drainSoon();
