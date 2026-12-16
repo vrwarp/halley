@@ -42,7 +42,7 @@ says otherwise; passages they change are marked **(owner: …)**.
 | 7 | Issues go to **vrwarp/halley**, one per fingerprint with +1 comments. |
 | 8 | Yes, the phone may go around a dead server. **The contacts shown (offline page, office card, "Text …") are admin-configurable**, with no built-in default. |
 | 9 | Progress and fixes are told **in Halley only** (badges and the parcel tracker); no notification emails, no daily digest. |
-| 10 | Retention and the disk cap are **admin settings**, with the panel's numbers as defaults (device 10 min / 5 MB, frozen cases 7 days; logs 14 days, ~200 MB; cases 90 days or 30 days after close; replays 90 days; 2 GB cap, oldest replays first). |
+| 10 | (**Separate settings superseded by decision 64: one disk cap.**) Retention and the disk cap are **admin settings**, with the panel's numbers as defaults (device 10 min / 5 MB, frozen cases 7 days; logs 14 days, ~200 MB; cases 90 days or 30 days after close; replays 90 days; 2 GB cap, oldest replays first). |
 | 11 | The **practice switch**, with a **comprehensive Playwright end-to-end test for every broken state it can produce**. No weekly summary for Joy; stuck moments do not open usability issues (they stay as in-Halley "hard to find" notes). |
 | 12 | The agent drafts the "fixed" message; **the developer approves** with one tap (in Halley or `/fixed-message ok`). |
 | 13 | **Point, prepare, hand over.** Help highlights the button and prepares the step; the person presses the final button. Help never edits the site. |
@@ -105,6 +105,17 @@ Answered on 2026-12-16. They override anything below, like rounds 1 and 2.
 | 55 | **No** real disk-full rehearsal; disk-full stays simulated. |
 | 56 | The rebuilt replay (layer B) and the person's storyboard show **Halley as it was underneath**, with Help folded into one small chip, not Help's own sheet and buttons. |
 | 57 | **Descoped ("descope workarounds and ki's in favor of simplicity and lack of scope creep"):** the known-problem feature and workarounds are removed entirely (the "This is a known problem" cards and messages, workaround fields and text on issues, cases and the board, any developer-entered workaround). Fingerprint de-duplication stays (a new case joins an open issue as +1 and updates "Seen"), and so do Help's own repairs and "try" options; "Already tried" stays truthful. |
+| 58 | **Cut:** one broken-day page at `/help`; no plain-DOM copy of the scripted cards (`help-lite/overlay.ts`), no separate bundle build, no duplicate form; the office log merges into the case form. The ending card with **Back to Halley** (50) and the request-id chain stay. |
+| 59 | **Cut:** "Still happening?", the heartbeat, "confirmed fixed" after quiet days, the 👍/👎 brief examples and the "Person #N" pseudonyms. |
+| 60 | **Cut:** "Listen closer" and the helped stream; "Try it while I watch" is the only live view. |
+| 61 | **Cut:** grouping is the fingerprint plus outages only; no root-cause grouping, no "same as" path, no merging duplicates. |
+| 62 | **Cut:** the waiting tray sends from the page only (no Background Sync, duplicate-step check, jitter or old-tray migration). Decision 48 still applies. |
+| 63 | **Cut:** no identity claims (signed-out cases stay signed out); a goal lasts one sitting, not across devices. |
+| 64 | **Cut:** one disk cap replaces the ten retention settings; the oldest data goes first. **Supersedes decision 10's separate settings.** |
+| 65 | **Cut:** both recorder off-switches; the recorder is always on (decision 6). |
+| 66 | **Cut:** `/ask` and the numbered email questions. |
+| 67 | **Cut:** voice notes only; screenshots and Help's memory about a person stay. |
+| Kept | The owner said no to cutting: duplicate settings (repo, model, auto-close), the full practice switch, replay layer A, the automatic replay-check gate (23, 42), all six repairs. |
 
 Decided by the coordinator with the owner's knowledge (fix round 3): the ~10 s **undo applies only to the "That didn't work" pill**, not to Get help (decision 28); a person's **"See the full replay" is a person's version** (the same scrubber and rebuilt screen, with no milliseconds, status codes or internal names; decision 36).
 
