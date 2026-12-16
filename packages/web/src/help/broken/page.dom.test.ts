@@ -97,11 +97,12 @@ describe('the broken-day page at /help', () => {
     await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
     // Changed by design (decision 62): the page sends the tray, so the line is the same everywhere
     expect(byId('help-lite-tray-when')!.textContent).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
-    expect(byId('help-lite-email-now')!.textContent).toBe('Email Joy now');
+    // Fix round 4: one Email Joy on the page while it waits (the tell panel's), and the code once
+    expect(document.querySelectorAll('[data-testid="help-lite-email"], [data-testid="help-lite-email-now"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-testid="help-lite-code"]')).toHaveLength(0);
     // Halley is back: Check again → it answers → the tray goes and empties
     halley = 'up';
     byId('help-lite-try-again')!.click();
-    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'Halley back');
     await until(async () => (await trayItems(tray)).length === 0, 'the tray to empty');
     expect(posts.map((p) => p.url)).toEqual(['/api/help/cases']);
     expect(byId('help-lite-tray')).toBeNull();
@@ -113,6 +114,37 @@ describe('the broken-day page at /help', () => {
     // Decision 50: the ending card, with Back to Halley (no automatic return)
     expect(byId('help-lite-ending')!.textContent).toContain('Halley is back, your report went.');
     expect(byId('help-lite-back')!.getAttribute('href')).toBe('/');
+    // Fix round 4: said once: no status line or verdict repeating it above the ending card
+    expect(byId('help-lite-status')).toBeNull();
+    expect(byId('help-lite-verdict')).toBeNull();
+  });
+
+  it("fix round 4: sent here because Halley's own page failed, with the server answering: the app didn't open on this phone; Reload or clear this phone's copy; never \"again\" or \"back\"", async () => {
+    halley = 'up';
+    const before = location.href;
+    history.replaceState(null, '', '/help?from=boot');
+    try {
+      const root = document.createElement('div');
+      document.body.append(root);
+      await startHelpPage(root);
+      await until(() => byId('help-lite-verdict')?.textContent === "Halley's server is answering, but Halley didn't open on this phone. You didn't break anything.", 'the verdict');
+      expect(root.textContent).not.toContain('answering again');
+      expect(byId('help-lite-status')).toBeNull();
+      // No big Open Halley back into the same failure: Reload, and the existing repair
+      expect(byId('help-lite-open-halley')).toBeNull();
+      expect(byId('help-lite-reload')!.getAttribute('href')).toBe('/');
+      expect(byId('help-lite-clear-copy')!.textContent).toBe("Clear this phone's copy of Halley");
+      expect(byId('help-lite-leave')!.textContent).toBe('Send it to Halley');
+      byId('help-lite-leave')!.click();
+      await until(async () => posts.length === 1, 'sent');
+      const body = posts[0]!.body as { situation: string; moment: string; queued: { verdict: string } };
+      expect(body).toMatchObject({ situation: 'app_crashed', moment: 'broken', queued: { verdict: 'app_failed' } });
+      await until(() => byId('help-lite-status')?.textContent === 'Sent. Joy and the developer have it.', 'sent');
+      expect(root.textContent).not.toContain('Halley is back');
+      expect(byId('help-lite-ending')).toBeNull();
+    } finally {
+      history.replaceState(null, '', before);
+    }
   });
 
   it("fix round 3 (theme D): the page's checks carry the phone's request ids and are recorded as the failed requests they were; so is the page load it stands in for", async () => {

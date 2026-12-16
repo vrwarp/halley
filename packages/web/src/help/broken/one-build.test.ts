@@ -64,7 +64,7 @@ describe('one build (decision 58)', () => {
 
   it("the app's boot check sends the person to /help when the app's scripts fail", () => {
     const index = fs.readFileSync(path.join(webDir, 'index.html'), 'utf8');
-    expect(index).toContain("window.location.replace('/help')");
+    expect(index).toContain("window.location.replace('/help?from=boot')");
     expect(index).not.toContain('help-lite');
     expect(index).not.toContain('__halleyHelpPending');
   });

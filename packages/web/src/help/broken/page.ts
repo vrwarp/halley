@@ -16,7 +16,8 @@ import { deviceKind, type ReportFacts } from './report.js';
 import { getRecorder } from '../instance.js';
 import { tracedFetch } from '../traced-fetch.js';
 import { installHelpRecorder } from '../instrument.js';
-import { addToTray, flushTray, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../tray.js';
+import { addToTray, expectedSendLine, flushTray, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../tray.js';
+import { clearAppCache } from '../cache.js';
 import { C, S, clear, h } from './dom.js';
 import { caseForm, caseWords, officeLog, type CaseFormValues } from './case-form.js';
 import { codeLine, practiceLabel, sentLine, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
@@ -79,6 +80,16 @@ function halleyFetch(intent: string): typeof fetch {
 
 const CODE_KEY = 'halley.help.page.code';
 
+/**
+ * Halley's own page failed on this phone and sent the person here: the boot check (`?from=boot`) or
+ * an error card (`?code=…`). Then the checks passing means the server answers but the app didn't
+ * start here (fix round 4): never "Halley is answering again".
+ */
+export function arrivedFromFailedApp(search = location.search): boolean {
+  const q = new URLSearchParams(search);
+  return q.get('from') === 'boot' || Boolean(normalizeReferenceCode(q.get('code') ?? ''));
+}
+
 /** This visit's code; the app's own (`/help?code=…`, from its error card) when it sent the person here (decision 44: one code). */
 function codeForThisVisit(): string {
   try {
@@ -128,6 +139,34 @@ async function practiceNow(): Promise<HelpPractice | null> {
   }
 }
 
+/**
+ * Reload, and "Clear this phone's copy of Halley" (the existing repair: Help's own store and the
+ * waiting tray are kept), for a phone where Halley's page didn't start.
+ */
+function appFailedRepairs(): HTMLElement {
+  const said = h('p', { style: S.soft, 'data-testid': 'help-lite-cleared' });
+  return h(
+    'div',
+    { style: S.grid2, 'data-testid': 'help-lite-app-repairs' },
+    h('a', { href: '/', style: S.button, 'data-testid': 'help-lite-reload' }, 'Reload'),
+    h(
+      'button',
+      {
+        type: 'button',
+        style: S.button,
+        'data-testid': 'help-lite-clear-copy',
+        onclick: async () => {
+          said.textContent = 'Clearing…';
+          await clearAppCache().catch((err) => console.warn('[halley] help page: the copy could not be cleared', err));
+          location.replace('/');
+        },
+      },
+      "Clear this phone's copy of Halley",
+    ),
+    said,
+  );
+}
+
 /** Draws and runs the layer-2 help page in `root`. */
 export async function startHelpPage(root: HTMLElement): Promise<void> {
   installHelpRecorder();
@@ -157,6 +196,9 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   }
   /** Halley answered a check on this page: the Service Worker's practice mark is history. */
   let heardBack = false;
+  /** This page itself saw Halley not answering: only then is it "again", and "Halley is back" (fix round 4). */
+  let sawDown = false;
+  const appFailed = why.where === 'app' && arrivedFromFailedApp();
   const state: PageState = { verdict: null, steps: [], left: null, doing: null, code: codeForThisVisit(), at: Date.now() };
   // The case form: made once, so what was typed stays while the page checks again
   const situation = why.where === 'preview' ? 'preview_not_loading' : 'server_unreachable';
@@ -200,65 +242,82 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       const outage = state.verdict ? verdictIsOutage(state.verdict) || state.verdict === 'preview_stopped' : true;
       // Once what was left has gone, say so (fix round 1: "Sent", not "Saved … as soon as this is sent")
       const waitingNow = state.left ? (await trayItems()).some((i) => i.code === state.code) : false;
-      sheet.append(
-        statusLine(
-          state.left
-            ? waitingNow
-              ? `Saved on this phone. ${whoKnowsLine(cfg, false)}`
-              : sentLine(cfg)
-            : state.verdict === 'halley_answering'
-              ? 'Halley is answering again.'
-              : state.verdict === 'preview_stopped'
-                ? "Simple mode: your draft's preview is away. I can still help and send this."
-              : state.verdict === 'phone_offline'
-                ? "Simple mode: this phone is offline. I can still help, and send this when it's back."
-                : "Simple mode: Halley's server is away. I can still help and send this.",
-        ),
-      );
+      const sent = Boolean(state.left && !waitingNow);
+      // Once it has gone and Halley answers, there is nobody left to tell (fix round 3)
+      const settled = sent && state.verdict === 'halley_answering';
+      // Each line once (fix round 4): the verdict says "answering"; the ending card says "sent"
+      const status = state.left
+        ? waitingNow
+          ? `Saved on this phone. ${whoKnowsLine(cfg, false)}`
+          : settled
+            ? null
+            : sentLine(cfg)
+        : state.verdict === 'halley_answering' || state.verdict === 'app_failed'
+          ? null
+          : state.verdict === 'preview_stopped'
+            ? "Simple mode: your draft's preview is away. I can still help and send this."
+            : state.verdict === 'phone_offline'
+              ? "Simple mode: this phone is offline. I can still help, and send this when it's back."
+              : "Simple mode: Halley's server is away. I can still help and send this.";
+      if (status) sheet.append(statusLine(status));
       if (outage && state.verdict) sheet.append(h('p', { style: S.reassure, 'data-testid': 'help-lite-reassure' }, "You didn't break anything. Anything Halley had already saved is safe."));
-      sheet.append(
-        h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
-      );
-      sheet.append(h('ul', { style: `list-style:none;padding:0;margin:10px 0 0;font-size:15px;`, 'data-testid': 'help-lite-checks' }, ...state.steps.map(stepRow)));
+      if (!settled) {
+        sheet.append(
+          h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
+        );
+        sheet.append(h('ul', { style: `list-style:none;padding:0;margin:10px 0 0;font-size:15px;`, 'data-testid': 'help-lite-checks' }, ...state.steps.map(stepRow)));
+      }
 
       // Halley itself answers (only the preview stopped): what is left goes now, and the words say so
       const answering = state.verdict === 'preview_stopped';
+      // Halley answers but its page didn't start on this phone: Reload, or clear this phone's copy of
+      // Halley (one of Help's own repairs); never one big "Open Halley" back into the same failure (fix round 4)
+      if (state.verdict === 'app_failed') sheet.append(appFailedRepairs());
+      // Only one big button on the page: the form's own (fix round 4); opening Halley again is a quiet link
       if (state.verdict === 'halley_answering' && !state.left) {
-        sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/[?#].*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
+        sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/[?#].*$/, '') : '/', style: `${S.quiet};display:inline-block;margin-top:10px;`, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
       }
       if (!state.left) {
         // The one case form (decision 58): a borrowed phone or a working Halley sends it straight away
-        const now = answering || state.verdict === 'halley_answering';
+        const now = answering || state.verdict === 'halley_answering' || state.verdict === 'app_failed';
         submit.textContent = now ? 'Send it to Halley' : 'Leave it with Halley';
         sheet.append(form);
-        sheet.append(h('p', { style: S.soft }, now ? 'Halley is answering, so it goes straight away.' : "I'll keep it on this phone and send it the moment Halley is back."));
+        // The tray's own sentence (decision 62); offline, it waits for the phone, not for Halley (fix round 4)
+        sheet.append(
+          h(
+            'p',
+            { style: S.soft, 'data-testid': 'help-lite-when' },
+            now ? 'Halley is answering, so it goes straight away.' : state.verdict === 'phone_offline' ? "I'll send it when your phone is back online. What you typed is kept on this phone." : expectedSendLine(),
+          ),
+        );
       } else {
-        // "Sent" is said once, in the status line (fix round 3: it said "Sent" twice)
+        // "Sent" is said once, in the status line (fix round 3: it said "Sent" twice); the code once (fix round 4)
         sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved. ' : ''}Your code is ${state.code}.`));
       }
 
-      // Once it has gone and Halley answers, there is nobody left to tell (fix round 3)
-      const settled = Boolean(state.left && !waitingNow && state.verdict === 'halley_answering');
-      // Decision 50: an ending card with Back to Halley (never an automatic return)
+      // Decision 50: an ending card with Back to Halley (never an automatic return). "Halley is back"
+      // only when this page saw it away; otherwise it was never away (fix round 4)
       if (settled) {
         sheet.append(
           h(
             'div',
             { 'data-testid': 'help-lite-ending', style: `margin-top:14px;padding:14px;border-radius:16px;background:#fff;border:1px solid ${C.border};` },
-            h('p', { style: `${S.line};font-size:18px;margin:0 0 10px;` }, 'Halley is back, your report went.'),
+            h('p', { style: `${S.line};font-size:18px;margin:0 0 10px;` }, sawDown ? 'Halley is back, your report went.' : sentLine(cfg)),
             h('a', { href: why.where === 'preview' ? location.href.replace(/[?#].*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-back' }, 'Back to Halley'),
           ),
         );
       }
-      if (!settled) {
+      // "Tell someone now" and "Check again" are for before it has gone (decision 50)
+      if (!sent) {
         // Tell someone stays right under the verdict; the optional question comes after it
         sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));
         sheet.append(tellPanel(facts(), cfg));
       }
-      const tray = await trayPanel(cfg, facts());
+      // One Email … on the page: the tell panel's, when it shows (fix round 4)
+      const tray = await trayPanel(cfg, sent ? facts() : null);
       if (tray) sheet.append(tray);
-      if (!settled) sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
-      sheet.append(codeLine(state.code));
+      if (!sent) sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
+      if (!state.left) sheet.append(codeLine(state.code));
       const me = lastIdentityInfo();
       // The office's own tools: for admins and the people set up as contacts, not every editor
       // (fix round 1: "For the office" on Ruth's iPad was noise to her)
@@ -286,18 +345,20 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     if (v.code) state.code = v.code;
     state.doing = v.doing.trim() || null;
     const words = caseWords(v, false);
+    // Halley's page didn't start on this phone while its server answered: an app failure, not an outage (fix round 4)
+    const what = state.verdict === 'app_failed' && v.what === situation ? 'app_crashed' : v.what;
     const item = await addToTray({
       kind: 'file',
       code: state.code,
       at: state.at,
       // The phone itself was offline: say that, not "Halley wasn't answering" (fix round 3, as in the app's sheet)
-      label: state.verdict === 'phone_offline' ? 'Your phone was offline' : HELP_SITUATIONS[v.what].title,
+      label: state.verdict === 'phone_offline' ? 'Your phone was offline' : state.verdict === 'app_failed' && what === 'app_crashed' ? "Halley didn't open on this phone" : HELP_SITUATIONS[what].title,
       body: {
         code: state.code,
         // What the checks found decides how broken it was, unless the person said it was something else
-        moment: v.what !== situation ? HELP_SITUATIONS[v.what].moment : state.verdict === 'preview_stopped' ? 'broken' : 'most_broken',
+        moment: what !== situation ? HELP_SITUATIONS[what].moment : state.verdict === 'preview_stopped' ? 'broken' : 'most_broken',
         source: 'help_page',
-        situation: v.what,
+        situation: what,
         evidence,
         answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict) : 'Not checked', at: Date.now() }],
         ...(words ? { words } : {}),
@@ -314,7 +375,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     state.left = item;
     await render();
     // Halley itself answers (only the preview stopped): it goes now
-    if (state.verdict === 'preview_stopped' || state.verdict === 'halley_answering') void flushTray().then(() => render());
+    if (state.verdict === 'preview_stopped' || state.verdict === 'halley_answering' || state.verdict === 'app_failed') void flushTray().then(() => render());
   };
 
   const check = async () => {
@@ -327,6 +388,9 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     });
     state.verdict = r.verdict;
     state.steps = r.steps;
+    if (r.verdict !== 'halley_answering') sawDown = true;
+    // Sent here by Halley's own page failing, and this page never saw Halley away: the app didn't start here
+    else if (appFailed && !sawDown) state.verdict = 'app_failed';
     // Halley answers, but this page stands in for a draft's preview: is the preview answering?
     if (r.verdict === 'halley_answering' && why.where === 'preview' && why.session && !(await previewAnswers(why.session))) state.verdict = 'preview_stopped';
     if (r.verdict === 'halley_answering') {
@@ -347,7 +411,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   window.addEventListener('online', () => void check());
   // Keep checking quietly while the page is open
   setInterval(() => {
-    if (state.verdict !== 'halley_answering') void check();
+    if (state.verdict !== 'halley_answering' && state.verdict !== 'app_failed') void check();
   }, 30_000);
   await render();
   await check();

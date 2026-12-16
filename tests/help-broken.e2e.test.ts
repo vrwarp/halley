@@ -162,7 +162,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await practice(null);
       await backAndSent(ruth.page, ruthCode);
       await backAndSent(tom.page, tomCode);
-      expect(await ruth.page.getByTestId('help-lite-verdict').textContent()).toBe('Halley is answering again.');
+      // Fix round 4: said once: the ending card says Halley is back; no verdict repeating it
+      expect(await ruth.page.getByTestId('help-lite-verdict').count()).toBe(0);
       // Fix round 3 (theme F): the rehearsal is over, so its banner has gone
       await expect.poll(() => ruth.page.getByTestId('help-lite-practice').count(), { timeout: 10_000 }).toBe(0);
       // It went and Halley answers: "Sent" once, nobody left to tell, nothing left to check
@@ -278,8 +279,11 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await page.evaluate((joy) => localStorage.setItem('halley.help.config', JSON.stringify({ v: 1, at: '', contacts: [joy], developerName: 'the developer', repo: 'vrwarp/halley', publicUrl: '', practice: null })), JOY);
       await ctx.route(/\/assets\/index-[^/]+\.js$/, (r) => r.abort());
       await page.reload();
-      await page.waitForURL(/\/help$/, { timeout: 25_000 });
-      const code = await helpPageSays(page, 'Halley is answering again.');
+      // Fix round 4: the boot check says why it sent the phone, so the page never says "answering again"
+      await page.waitForURL(/\/help\?from=boot$/, { timeout: 25_000 });
+      const code = await helpPageSays(page, "Halley's server is answering, but Halley didn't open on this phone. You didn't break anything.");
+      expect(await page.getByTestId('help-lite-open-halley').count()).toBe(0);
+      expect(await page.getByTestId('help-lite-clear-copy').textContent()).toBe("Clear this phone's copy of Halley");
       const filed = page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 201);
       expect(await page.getByTestId('help-lite-leave').textContent()).toBe('Send it to Halley');
       await page.getByTestId('case-form-details').locator('summary').click();
@@ -290,11 +294,13 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       expect(sent.request().headers()['x-request-id']).toMatch(/^b-[A-Za-z0-9]+-\d+$/);
       expect(sent.headers()['x-request-id']).toBe(sent.request().headers()['x-request-id']);
       expect(Number(sent.headers()['x-halley-time'])).toBeGreaterThan(0);
-      await page.getByTestId('help-lite-ending').waitFor();
-      expect(await helpCase(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', sentByPerson: true });
-      // Decision 50: Back to Halley; cleared, the app loads again
+      // Halley was never away: "Sent", not "Halley is back", and no Back to Halley into the same failure
+      await until(async () => (await page.getByTestId('help-lite-status').textContent().catch(() => '')) === 'Sent. Joy and the developer have it.', 'sent');
+      expect(await page.getByTestId('help-lite-ending').count()).toBe(0);
+      expect(await helpCase(code)).toMatchObject({ source: 'help_page', situation: 'app_crashed', moment: 'broken', sentByPerson: true });
+      // Reload: cleared, the app loads again
       await ctx.unroute(/\/assets\/index-[^/]+\.js$/);
-      await page.getByTestId('help-lite-back').click();
+      await page.getByTestId('help-lite-reload').click();
       await page.getByTestId('help-button').waitFor();
     } finally {
       await ctx.close();

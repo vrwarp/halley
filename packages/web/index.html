@@ -33,7 +33,7 @@
         function openHelp() {
           if (window.__halleyApp || gone) return;
           gone = true;
-          window.location.replace('/help');
+          window.location.replace('/help?from=boot');
         }
         window.addEventListener(
           'error',

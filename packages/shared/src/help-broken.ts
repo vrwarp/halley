@@ -76,7 +76,7 @@ export function verdictLine(v: HelpVerdict): string {
     case 'preview_stopped':
       return "Halley is fine. Your draft's preview stopped. That isn't your fault.";
     case 'app_failed':
-      return "Halley didn't open on this phone. You didn't break anything.";
+      return "Halley's server is answering, but Halley didn't open on this phone. You didn't break anything.";
     case 'help_failed':
       return "Help stopped on this screen. You didn't break anything.";
     case 'cant_tell':

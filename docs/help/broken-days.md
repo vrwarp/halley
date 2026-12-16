@@ -56,6 +56,8 @@ one sentence, for example:
 - *I can't tell whether it's your internet or Halley's server. That isn't your fault.* (when the
   phone says it is online but nothing answered, as can happen on a church Wi-Fi with a filter)
 - *Halley is fine. Your draft's preview stopped. That isn't your fault.*
+- *Halley's server is answering, but Halley didn't open on this phone. You didn't break anything.*
+  (when Halley's own screens sent your phone here and its server answers: see below)
 
 Under it: *You didn't break anything. Anything Halley had already saved is safe.*
 
@@ -64,15 +66,18 @@ A line at the top says what Help can still do, for example
 
 Then, biggest first:
 
-- **Leave it with Halley**: keeps your report on this phone and sends it the moment Halley is back.
+- **Leave it with Halley**: keeps your report on this phone. Under it: *I'll send this as soon as
+  Halley is back while this page is open, or next time you open Halley.* (when your phone is the one
+  offline: *I'll send it when your phone is back online. What you typed is kept on this phone.*).
   It shows *Saved. Your code is …*; once it has gone, the page says *Sent. Joy and the developer
   have it.* (with the names your church set) and *Your code is …*. Above it,
   **Add details (optional)** opens the rest of the form, all optional: **What were you trying to do?**,
   **What happened** (choices such as *Halley wouldn't open* or *Couldn't sign in*),
   **Your name, so I can tell you when it is fixed**, **A code, if Halley showed you one** (your
   report then keeps that code) and **In your own words**. You can send it without any of them.
-- When it has gone and Halley answers again, the page ends with *Halley is back, your report went.*
-  and a **Back to Halley** button (it never takes you back by itself). **Tell someone now** and
+- When it has gone and Halley answers again after the page saw it away, the page ends with
+  *Halley is back, your report went.* and a **Back to Halley** button; when Halley was answering all
+  along, the card says *Sent. Joy and the developer have it.* instead (it never takes you back by itself). **Tell someone now** and
   **Check again** are no longer offered then, and a practice banner goes once the rehearsal is over.
 - When Halley itself answers (only the preview stopped, or you opened the page while Halley works),
   the button is **Send it to Halley**: *Halley is answering, so it goes straight away.*
@@ -84,10 +89,10 @@ Then, biggest first:
   listed them. Halley keeps no phone numbers or hours. If none are set, Help
   says *You can also tell the person who looks after Halley at your church.*
 - **Check again**: checks once more. When Halley answers again, the page says
-  *Halley is answering again.* and offers **Open Halley** (or **Open the preview again**), with the
-  form still there if you want to send a report.
+  *Halley is answering again.* with a small **Open Halley** link (or **Open the preview again**), and
+  the form still there if you want to send a report.
 
-Your code is at the bottom. Read it out to whoever helps you.
+Your code is at the bottom until you leave your report; then it is in *Your code is …*. Read it out to whoever helps you.
 
 Admins also see **Open a GitHub issue with the digest (admins)**, a new issue already filled in
 with the short line only. Admins and the people set up as contacts see **For the office:** with links to the
@@ -95,7 +100,12 @@ with the short line only. Admins and the people set up as contacts see **For the
 
 ## When Halley doesn't open on your phone
 
-If Halley's own screens fail to load, your phone goes to the help page by itself. The help page is
+If Halley's own screens fail to load, your phone goes to the help page by itself. When Halley's
+server answers there, the page says *Halley's server is answering, but Halley didn't open on this
+phone. You didn't break anything.* and offers **Reload** and **Clear this phone's copy of Halley**
+(Help's notes and anything waiting to send are kept), with **Send it to Halley** to tell the
+developer. It never says Halley is "back", because it never went away. The same happens when Help
+or Halley stopped on a screen and sent you here with your code. The help page is
 part of the same Halley app, so on a day when an update has broken the app itself it may not open
 either. Then it shows plain words: *Halley can't be reached right now.* *You didn't break
 anything.*, who to tell (the first contact your church set, if the phone knows it) and
@@ -109,7 +119,9 @@ your report where Help stopped.
 
 Reports Halley couldn't take wait on your phone. The help page and the Help sheet show how many
 (for example *1 message waiting to send*), what each is about, and when it goes: *I'll send this as
-soon as Halley is back while this page is open, or next time you open Halley.*, with **Email … now**.
+soon as Halley is back while this page is open, or next time you open Halley.*, with **Email … now**
+on the help page once your own report has gone (until then, the **Email …** under **Tell someone
+now** is the one to use).
 The page sends it; nothing is sent once you close it until you open Halley again. If your sign-in ran
 out meanwhile, the report arrives without your name
 and doesn't show in your **My help**; give its code if you want to follow it up.
