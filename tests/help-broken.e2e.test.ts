@@ -167,7 +167,8 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       // Fix round 3 (theme F): the rehearsal is over, so its banner has gone
       await expect.poll(() => ruth.page.getByTestId('help-lite-practice').count(), { timeout: 10_000 }).toBe(0);
       // It went and Halley answers: "Sent" once, nobody left to tell, nothing left to check
-      expect(await ruth.page.getByTestId('help-lite-left').textContent()).toBe(`Your code is ${ruthCode}.`);
+      // Decision 79: the code as Help's ticket stub
+      expect(await ruth.page.getByTestId('help-lite-left-code').textContent()).toBe(ruthCode);
       expect(await ruth.page.getByTestId('help-lite-tell').count()).toBe(0);
       expect(await ruth.page.getByTestId('help-lite-try-again').count()).toBe(0);
       // Decision 50: an ending card with Back to Halley

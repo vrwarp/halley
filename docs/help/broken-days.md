@@ -69,8 +69,8 @@ Then, biggest first:
 - **Leave it with Halley**: keeps your report on this phone. Under it: *I'll send this as soon as
   Halley is back while this page is open, or next time you open Halley.* (when your phone is the one
   offline: *I'll send it when your phone is back online. What you typed is kept on this phone.*).
-  It shows *Saved. Your code is …*; once it has gone, the page says *Sent. Joy and the developer
-  have it.* (with the names your church set) and *Your code is …*. Above it,
+  It shows *Saved. Your code:* with your code on Help's ticket stub; once it has gone, the page says *Sent. Joy and the developer
+  have it.* (with the names your church set) and *Your code:* with the stub. Above it,
   **Add details (optional)** opens the rest of the form, all optional: **What were you trying to do?**,
   **What happened** (choices such as *Halley wouldn't open* or *Couldn't sign in*),
   **Your name, so I can tell you when it is fixed**, **A code, if Halley showed you one** (your
@@ -92,7 +92,7 @@ Then, biggest first:
   *Halley is answering again.* with a small **Open Halley** link (or **Open the preview again**), and
   the form still there if you want to send a report.
 
-Your code is at the bottom until you leave your report; then it is in *Your code is …*. Read it out to whoever helps you.
+Your code is at the bottom, on Help's ticket stub (the same look as everywhere in Help), until you leave your report; then it is beside *Your code:*. Read it out to whoever helps you.
 
 Admins and the people set up as contacts see **For the office:** with a link to the
 **office log**.
@@ -143,7 +143,7 @@ at the top.
 
 Anyone can open your Halley's address followed by */help* (for example on a borrowed phone). It is
 the same help page with the same form: when Halley answers, the button is **Send it to Halley** and
-the report goes straight away, with a code to keep (*Your code is …*). A phone that has never
+the report goes straight away, with a code to keep (*Your code:*). A phone that has never
 opened Halley has no copy of the page, so if Halley's server itself is down it can't open either,
 and the people on the office card are the way.
 

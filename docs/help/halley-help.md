@@ -162,7 +162,8 @@ only when Halley knows it is; otherwise **Everything Halley had already saved is
 - **Try again**: tries once more. If it fails twice, **Get help** becomes the big button.
 - **Get help**: opens Help, already knowing what failed.
 - **Carry on** (or **Carry on from my drafts**, **Back to dashboard**): leave it and go on.
-- **Your reference code**, for example *HLP-7K2Q-M4XA*.
+- **Your reference code**, for example *HLP-7K2Q-M4XA*, on Help's ticket stub (the same green stub
+  as on the receipt, in My help and on the help page).
 
 When Halley could not load at all, the card also says it will try again by itself and when.
 

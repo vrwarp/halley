@@ -107,7 +107,9 @@ describe('the broken-day page at /help', () => {
     expect(posts.map((p) => p.url)).toEqual(['/api/help/cases']);
     expect(byId('help-lite-tray')).toBeNull();
     // Fix round 3: it went and Halley answers: "Sent" once, and nothing left to tell or check
-    await until(() => byId('help-lite-left')?.textContent === `Your code is ${code}.`, 'the code line');
+    // Decision 79: the code as Help's ticket stub
+    await until(() => byId('help-lite-left-code')?.textContent === code, 'the code line');
+    expect(byId('help-lite-left')!.querySelector('[data-help-stub]')).not.toBeNull();
     expect(byId('help-lite-tell')).toBeNull();
     expect(byId('help-lite-email')).toBeNull();
     expect(byId('help-lite-try-again')).toBeNull();
@@ -346,7 +348,7 @@ describe('the one case form, for a phone that never opened Halley (decision 58)'
     byId('help-lite-leave')!.click();
     await until(() => posts.length === 1, 'sent');
     expect(posts[0]).toMatchObject({ url: '/api/help/cases', body: { code: GIVEN, source: 'help_page', situation: 'cannot_sign_in', moment: 'stuck', words: 'Name given: Ruth\nIt says my link is old' } });
-    await until(() => byId('help-lite-left')?.textContent === `Your code is ${GIVEN}.`, 'the code line');
+    await until(() => byId('help-lite-left-code')?.textContent === GIVEN, 'the code line');
     // Decision 50: the ending card once it went and Halley answers
     await until(() => Boolean(byId('help-lite-ending')), 'the ending card');
   });

@@ -3,7 +3,7 @@
  * waiting tray, and the ways to tell someone (Email, Copy report, the contacts' emails,
  * and for admins and the developer a pre-filled GitHub issue).
  */
-import { practiceLine, type HelpLiteConfig, type HelpPractice } from '@halley/shared';
+import { practiceLine, spokenCode, type HelpLiteConfig, type HelpPractice } from '@halley/shared';
 import { contactWord } from './config.js';
 import { mailtoHref, reportText, whenLine, type ReportFacts } from './report.js';
 import { expectedSendLine, lastIdentityInfo, trayItems, waitingLine } from '../tray.js';
@@ -96,6 +96,19 @@ export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null):
   return box;
 }
 
+/**
+ * Decision 79: the code as Help's ticket stub (decision 41), drawn in plain DOM with the same look as
+ * the app's (Help's green, a dashed tear line, the code easy to read out).
+ */
+export function ticketStub(code: string, testId: string): HTMLElement {
+  return h(
+    'span',
+    { role: 'group', 'aria-label': `Your reference code: ${spokenCode(code)}`, 'data-help-stub': 'small', style: `display:inline-flex;align-items:stretch;border:1px solid ${C.accent};border-radius:12px;overflow:hidden;background:#fff;vertical-align:middle;` },
+    h('span', { style: `display:flex;flex-direction:column;justify-content:center;padding:2px 8px;background:#E3EEE7;color:${C.accent};font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;line-height:1.2;border-right:2px dashed #CFE0D5;` }, 'Halley', h('br', {}), 'Help'),
+    h('span', { style: `${S.code};padding:4px 10px;`, 'data-testid': testId }, code),
+  );
+}
+
 export function codeLine(code: string): HTMLElement {
-  return h('p', { style: S.soft }, 'Your code: ', h('span', { style: S.code, 'data-testid': 'help-lite-code' }, code));
+  return h('p', { style: S.soft }, 'Your code: ', ticketStub(code, 'help-lite-code'));
 }

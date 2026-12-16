@@ -20,7 +20,7 @@ import { addToTray, expectedSendLine, flushTray, lastIdentityInfo, onTrayChange,
 import { clearAppCache } from '../cache.js';
 import { C, S, clear, h } from './dom.js';
 import { caseForm, caseWords, officeLog, type CaseFormValues } from './case-form.js';
-import { codeLine, practiceLabel, sentLine, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
+import { codeLine, practiceLabel, sentLine, statusLine, tellPanel, ticketStub, trayPanel, whoKnowsLine } from './parts.js';
 
 /** What the Service Worker said when it served this page instead of Halley's. */
 export function pageReason(doc: Document = document): { reason: string; where: 'app' | 'preview'; practice: string | null; session: string | null } {
@@ -292,7 +292,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         );
       } else {
         // "Sent" is said once, in the status line (fix round 3: it said "Sent" twice); the code once (fix round 4)
-        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved. ' : ''}Your code is ${state.code}.`));
+        // Decision 79: the code as Help's ticket stub
+        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved. ' : ''}Your code: `, ticketStub(state.code, 'help-lite-left-code')));
       }
 
       // Decision 50: an ending card with Back to Halley (never an automatic return). "Halley is back"
