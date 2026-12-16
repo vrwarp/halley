@@ -38,7 +38,7 @@ import type { HelpService } from './service.js';
 export { parseModelAnswer } from './model.js';
 
 /** Read-only lenses: what the agent may look at. */
-export const HELP_AGENT_READ_TOOLS = ['check_lens', 'read_help_doc', 'known_problems', 'past_fixes', 'read_assistant_chat'] as const;
+export const HELP_AGENT_READ_TOOLS = ['check_lens', 'read_help_doc', 'past_fixes', 'read_assistant_chat'] as const;
 /** Support actions: what the agent may do. Showing a card is the only one; the card's answers are the person's to tap. */
 export const HELP_AGENT_SUPPORT_TOOLS = ['show_card'] as const;
 export type HelpAgentToolName = (typeof HELP_AGENT_READ_TOOLS)[number] | (typeof HELP_AGENT_SUPPORT_TOOLS)[number];
@@ -54,11 +54,6 @@ export const HELP_AGENT_TOOLS: ReadonlyArray<{ name: HelpAgentToolName; descript
     name: 'read_help_doc',
     description: "Read one of Halley's help documents (read-only), to answer from them or to say Halley behaved as documented.",
     input_schema: { type: 'object', properties: { topic: { type: 'string', enum: HELP_DOCS.map((d) => d.topic) } }, required: ['topic'] },
-  },
-  {
-    name: 'known_problems',
-    description: 'The known-problems shelf (read-only): how many open cases share this problem, and whether one like it was fixed before.',
-    input_schema: { type: 'object', properties: {} },
   },
   {
     name: 'past_fixes',
@@ -91,7 +86,7 @@ export const HELP_AGENT_TOOLS: ReadonlyArray<{ name: HelpAgentToolName; descript
             properties: {
               label: { type: 'string' },
               icon: { type: 'string' },
-              do: { type: 'object', description: 'One support action: {"kind":"next"} | {"kind":"card","card":"send|goal_grid|areas|hoping|clarify|after_try"} | {"kind":"situation","situation":id} | {"kind":"goal","goalId":id,"words":"…"} | {"kind":"repair","repair":"restart_preview|restart_workspace|retry_save|resend_email|clear_cache"} | {"kind":"workaround","situation":id} | {"kind":"point","goalId":id} | {"kind":"prepare_request","text":"…"} | {"kind":"ask_person"} | {"kind":"watch"} | {"kind":"send"} | {"kind":"close"}' },
+              do: { type: 'object', description: 'One support action: {"kind":"next"} | {"kind":"card","card":"send|goal_grid|areas|hoping|clarify|after_try"} | {"kind":"situation","situation":id} | {"kind":"goal","goalId":id,"words":"…"} | {"kind":"repair","repair":"restart_preview|restart_workspace|retry_save|resend_email|clear_cache"} | {"kind":"point","goalId":id} | {"kind":"prepare_request","text":"…"} | {"kind":"ask_person"} | {"kind":"watch"} | {"kind":"send"} | {"kind":"close"}' },
             },
             required: ['label', 'do'],
           },
@@ -143,10 +138,6 @@ export async function runHelpAgentTool(d: HelpAgentDeps, name: string, input: Re
       const doc = HELP_DOCS.find((x) => x.topic === input.topic);
       return doc ? `${doc.title}\n\n${doc.body}`.slice(0, 12_000) : JSON.stringify({ error: 'no such topic', topics: HELP_DOCS.map((x) => x.topic) });
     }
-    case 'known_problems': {
-      const row = d.help.store.getCaseByCode(q.code);
-      return JSON.stringify(d.help.known(row?.fingerprint ?? null, q.code, q.situation));
-    }
     case 'past_fixes': {
       const situation = String(input.situation ?? q.situation);
       const rows = d.help.store.listCasesBySituation(situation, 20).filter((r) => r.stage === 'fixed' || r.stage === 'fixed_live' || r.stage === 'told');
@@ -174,8 +165,8 @@ function systemPrompt(developer: string, contact: string, memory: unknown): stri
     'You ALWAYS answer by calling the show_card tool exactly once. Never write prose. You cannot edit the website, send anything to the assistant, or publish: you have no tool for it. To help someone change the site, use {"kind":"prepare_request"} (it puts the words in the assistant box; the person presses Send) or {"kind":"point"} (it highlights the button to press).',
     'Voice: short sentences, one idea each; never blame; reassure only when true ("You didn\'t break anything."); always say what happens next; plain words, no codes or developer words ("error", status numbers); no exclamation marks, no emoji. One question per card, two to four answers. Do not add "I\'m not sure" or "No, something else": the app adds them.',
     `Goal first: work out what the person is trying to do (goal ids: ${HELP_GOAL_IDS.map((g) => `${g} = ${HELP_GOALS[g].title}`).join('; ')}). Offer your best guess as a card with "guess": true and confirm it with {"kind":"goal"}.`,
-    'Something useful must happen within three taps: an answer, a workaround ({"kind":"workaround"}), or a safe repair ({"kind":"repair"}). Prefer a workaround first; the problem is reported anyway. Check the lenses before offering a restart: if the part that runs drafts is down, restarting won\'t help.',
-    'Clarifying questions: ask at most three, each chosen to split what could have happened. If the problem is known (known_problems), say so plainly.',
+    'Something useful must happen within three taps: an answer, something to try from the situation, or a safe repair ({"kind":"repair"}). Check the lenses before offering a restart: if the part that runs drafts is down, restarting won\'t help.',
+    'Clarifying questions: ask at most three, each chosen to split what could have happened.',
     `People: ${developer} looks at problems; a person to ask now is ${contact} ({"kind":"ask_person"}).`,
     `Situations you can hand over to (their scripted cards continue): ${Object.entries(HELP_SITUATIONS).map(([id, s]) => `${id} = ${s.title}`).join('; ')}.`,
     `What Halley remembers about this person, to guess better. NEVER mention it, hint at it or say "last time", "you usually": ${JSON.stringify(memory)}`,

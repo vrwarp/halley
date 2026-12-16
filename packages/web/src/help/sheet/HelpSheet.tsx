@@ -21,7 +21,6 @@ import {
   type HelpAllowance,
   type HelpGoalId,
   type HelpGoalState,
-  type HelpKnown,
   type HelpProbe,
   type HelpRepairId,
   type HelpRepairRecord,
@@ -172,8 +171,6 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
   // Goal first: the trail, the draft's assistant chat (decision 17) and, quietly, what Help remembers
   const chat = place.signedIn && place.sessionId ? await within(helpApi.assistantChat(place.sessionId).then((c) => c.messages.map((m) => m.text)), 1_500, [] as string[]) : [];
   const guess = inferGoals({ events, chat, screen: place.screen, memory: alongside.me?.memory ?? null });
-  // The known-problems shelf is checked first
-  const known: HelpKnown | null = place.signedIn && frozen ? await within(helpApi.known(code), 1_500, null) : null;
   const rescued = request.source === 'button' || request.source === 'struggle' || request.source === 'menu' ? rescueToOffer() : null;
   return {
     frozen,
@@ -199,7 +196,6 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
       contact: status?.contactName ?? null,
       goalGuesses: guess.confident ? guess.ranked : [],
       goal: request.goal ?? null,
-      known,
       repairs: [],
       rescue: rescued ? { key: rescued.key, text: rescued.text } : null,
       clarify: { asked: [], standing: [], says: [] },
@@ -527,8 +523,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           pinGoal(e.goalId, e.words, e.confidence);
         } else if (e.type === 'repair') {
           runRepair(e.repair);
-        } else if (e.type === 'workaround') {
-          deliver('enrich', c.code, { workaround: e.id.replace(/[^a-z0-9_.-]/g, '_').slice(0, 80) });
         } else if (e.type === 'clarify') {
           setClarify((prev) => {
             const keeps = e.keeps.length > 0 ? e.keeps : prev.standing;
@@ -818,8 +812,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const phase = card ? RHYTHM_PHASE[card.rhythm] : 'gathering';
   // One look in every layer, with an honest status line when Help runs without its AI
   const simple = simpleModeLine({ aiAway: Boolean(agentRef.current?.aiAway), assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: sendResult === 'sent' || sendResult === 'folded' || sendResult === 'already', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
-  // Won't fix: "Here's an easier way", pinned to the goal card
-  const easierWay = (alongside.me?.easierWays ?? []).find((e) => e.code === cardCtx?.code || (goal && e.goalId === goal.goalId))?.text ?? (alongside.me?.activeGoal && goal && alongside.me.activeGoal.state.goalId === goal.goalId ? alongside.me.activeGoal.easierWay : null);
   const known = cardCtx && engine ? knownSoFar(cardCtx, frozen?.events ?? getRecorder().snapshot().events, engine.goal) : [];
   const reassure = card && cardCtx ? (card.reassure?.(cardCtx) ?? null) : null;
   const more = card && cardCtx ? (card.more?.(cardCtx) ?? null) : null;
@@ -934,14 +926,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                     </button>
                   )}
                 </div>
-              )}
-              {goal && easierWay && (
-                <p data-testid="help-goal-easier" className="-mt-2 mb-3 rounded-b-2xl border border-t-0 bg-white px-3 py-2 text-sm" style={{ borderColor: C.border, color: C.ink }}>
-                  <span className="font-semibold" style={{ color: C.accent }}>
-                    Here's an easier way:
-                  </span>{' '}
-                  {easierWay}
-                </p>
               )}
               {reassure && (
                 <p data-testid="help-reassure" className="mb-1 text-base font-medium" style={{ color: C.accent }}>

@@ -185,9 +185,9 @@ describe('for Joy', () => {
     expect(screen.queryByText(/Reply to Someone/)).toBeNull();
   });
 
-  it('the board: stages oldest first, Check now in one sentence, known problems right now', async () => {
+  it('the board: stages oldest first, Check now in one sentence', async () => {
     const card = (code: string, stage: string, ten: string) => ({ caseId: code, code, tenSeconds: ten, who: 'X', steps: [], tried: [], workaround: null, stage, stageLabel: stage, outcome: stage === 'received' ? 'sorted' : null, replies: { text: '', email: '' }, same: [], issue: null, ask: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z' });
-    routes['/api/help/board'] = { cards: [card('HLP-7K2Q-M4XA', 'sent', 'First sent'), card('HLP-7K2Q-M4XB', 'sent', 'Second sent'), card('HLP-7K2Q-M4XC', 'received', 'A stuck one')], known: [{ issueId: 'i1', title: '[help][broken][publish] Publish does not finish', people: 3, lastAt: '2026-12-15T10:00:00Z', workaround: 'publish again in a few minutes' }] };
+    routes['/api/help/board'] = { cards: [card('HLP-7K2Q-M4XA', 'sent', 'First sent'), card('HLP-7K2Q-M4XB', 'sent', 'Second sent'), card('HLP-7K2Q-M4XC', 'received', 'A stuck one')]};
     routes['POST /api/help/board/check'] = { sentence: 'Halley is fine right now: the server, the assistant, email and the link to the developer all answered.', others: '2 people had trouble in the last hour.', lenses: [] };
     routes['/api/help/board/people'] = { people: [{ email: 'ruth@church.org', name: 'Ruth' }] };
     const opened: string[] = [];
@@ -196,7 +196,8 @@ describe('for Joy', () => {
     const sent = document.querySelector('[data-stage="sent"]')!;
     expect([...sent.querySelectorAll('[data-testid="help-board-card"]')].map((b) => b.textContent)).toEqual([expect.stringContaining('First sent'), expect.stringContaining('Second sent')]);
     expect(document.querySelector('[data-stage="received"]')!.textContent).toContain('Sorted, not sent');
-    expect(screen.getByTestId('help-known-now').textContent).toContain('3 people');
+    // Decision 57 (descoped): no "Known problems right now" list
+    expect(screen.queryByTestId('help-known-now')).toBeNull();
     fireEvent.click(screen.getByTestId('help-check-now-button'));
     expect((await screen.findByTestId('help-check-sentence')).textContent).toMatch(/^Halley is fine right now/);
     expect(screen.getByTestId('help-check-now').textContent).toContain('2 people had trouble in the last hour.');

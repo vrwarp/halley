@@ -295,7 +295,6 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               ))}
               {detail.words && <li className="whitespace-pre-wrap">{detail.words}</li>}
               {detail.lights && <li>The lights said: {detail.lights.sentence}</li>}
-              {detail.workaround && <li>Help gave a workaround.</li>}
               {detail.repairs.map((r, i) => (
                 <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
                   Already tried: {repairLine(r)}

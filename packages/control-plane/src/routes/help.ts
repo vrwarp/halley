@@ -264,12 +264,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return c.json({ case: help.toDetail(next, user) });
   });
 
-  app.get(`${base}/known`, auth.requireAuth, (c) => {
-    const code = normalizeReferenceCode(c.req.query('code') ?? '');
-    const row = code ? help.store.getCaseByCode(code) : null;
-    const fingerprint = c.req.query('fingerprint') || row?.fingerprint || null;
-    return c.json(help.known(fingerprint ? fingerprint.slice(0, 300) : null, code, c.req.query('situation') || row?.situation || null));
-  });
 
   // ---- a person at every layer: "Ask Joy now" ----
 

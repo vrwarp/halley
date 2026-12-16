@@ -4,7 +4,7 @@
  * scripted brain. The guide gets less fluent, never disappears.
  *
  * An agent card's answers can only do support things (`HelpSupportAction`): ask the agent again,
- * hand over to a scripted card or situation, confirm a goal, run a repair, give a workaround, point
+ * hand over to a scripted card or situation, confirm a goal, run a repair, point
  * at a button, prepare a request in the assistant box (the person presses Send), ask a person,
  * watch, send or close. None of them edits the website.
  */
@@ -54,8 +54,6 @@ function answerFor(a: HelpAgentCard['answers'][number], i: number, ctx: HelpCtx)
       return HELP_RESTART_REPAIRS.includes(d.repair)
         ? { ...base, next: `repair.confirm.${d.repair}` }
         : { ...base, repair: d.repair, next: 'repair.running', useful: true };
-    case 'workaround':
-      return { ...base, situation: d.situation as HelpSituationId, workaround: true, useful: true };
     case 'point':
       return { ...base, goalId: d.goalId, goal: { words: goalWords(d.goalId) }, act: 'point', useful: true, close: true };
     case 'prepare_request':

@@ -38,7 +38,7 @@ export interface EngineState {
   goal: HelpGoal | null;
   answers: HelpAnswer[];
   taps: number;
-  /** The tap count at which something useful first happened (an answer, a workaround, a sent case). */
+  /** The tap count at which something useful first happened (an answer, a sent case). */
   usefulAtTap: number | null;
   filing: 'none' | 'filed';
   sent: boolean;
@@ -86,7 +86,6 @@ export type EngineEffect =
   | { type: 'repair'; repair: HelpRepairId }
   /** A goal from Halley's list was confirmed (or guessed): pin the goal card. */
   | { type: 'goal'; goalId: HelpGoalId; words: string; confidence: 'confirmed' | 'guessed' }
-  | { type: 'workaround'; id: string }
   | { type: 'clarify'; q: string; keeps: string[]; says: string }
   | { type: 'close' };
 
@@ -278,12 +277,6 @@ function applyAnswer(src: CardSource, ctx: HelpCtx, state: EngineState, a: Answe
   if (a.moment) next.moment = a.moment;
   if (a.useful) next = useful(next);
   if (a.send) return send(src, ctx, state, at, 'send_now');
-  if (a.workaround) {
-    // Workaround first, report anyway: the case is sent, and the person gets on with it
-    const wa: HelpAnswer = { card: state.cardId, answer: a.id, label: a.label, at };
-    const r = send(src, ctx, { ...next, taps: state.taps }, at, 'send_now', 'workaround_sent', wa);
-    return { state: r.state, effects: [...r.effects, { type: 'workaround', id: `${next.situation}.${a.id}`.slice(0, 80) }] };
-  }
   const pre: EngineEffect[] = a.useCase ? [{ type: 'use_case', code: a.useCase }] : [];
   if (a.goalId && a.goal) pre.push({ type: 'goal', goalId: a.goalId, words: a.goal.words, confidence: a.goalConfidence ?? 'confirmed' });
   if (a.clarify) pre.push({ type: 'clarify', ...a.clarify });

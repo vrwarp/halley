@@ -35,7 +35,6 @@ import {
   HelpAgentResponseSchema,
   HelpAskPersonResponseSchema,
   HelpCaseStepsSchema,
-  HelpKnownSchema,
   HelpListenListSchema,
   HelpLiveLinesSchema,
   HelpMeSchema,
@@ -46,7 +45,6 @@ import {
   type HelpAskPersonResponse,
   type HelpCaseSteps,
   type HelpGoalStateInput,
-  type HelpKnown,
   type HelpListen,
   type HelpLiveLines,
   type HelpMe,
@@ -169,7 +167,6 @@ export const helpApi = {
   /** The paused goal (any device), "try it while I watch" saved for later, and quiet memory. */
   me: (): Promise<HelpMe> => call(`${base}/me`, HelpMeSchema, { signal: timeoutSignal(4_000) }),
   setGoal: async (code: string, state: HelpGoalStateInput | null): Promise<HelpCaseDetail> => (await call(`${base}/cases/${enc(code)}/goal`, HelpCaseResponseSchema, json('PUT', { state }))).case,
-  known: (code: string): Promise<HelpKnown> => call(`${base}/known?code=${enc(code)}`, HelpKnownSchema, { signal: timeoutSignal(HELP_LENS_TIMEOUT_MS) }),
   askPerson: (code: string): Promise<HelpAskPersonResponse> => call(`${base}/cases/${enc(code)}/ask-person`, HelpAskPersonResponseSchema, json('POST', {})),
   watch: async (code: string, state: 'later' | 'running' | 'done', prefix?: string): Promise<HelpCaseDetail> =>
     (await call(`${base}/cases/${enc(code)}/watch`, HelpCaseResponseSchema, json('POST', { state, ...(prefix ? { prefix } : {}) }))).case,

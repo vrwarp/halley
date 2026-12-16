@@ -87,17 +87,6 @@ export function JoyBoard({ onOpenCase }: { onOpenCase: (id: string) => void }) {
           )}
         </Box>
         <NewCaseFor onOpenCase={onOpenCase} />
-        <Box title="Known problems right now" testId="help-known-now">
-          {board?.known.length === 0 && <p style={{ color: C.soft }}>None open.</p>}
-          <ul className="flex flex-col gap-1.5">
-            {board?.known.map((k) => (
-              <li key={k.issueId}>
-                <span className="font-medium">{k.title}</span> · {k.people} {k.people === 1 ? 'person' : 'people'} · last {when(k.lastAt)}
-                {k.workaround ? <span style={{ color: C.soft }}> · For now: {k.workaround}</span> : null}
-              </li>
-            ))}
-          </ul>
-        </Box>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {/* Someone asked for a person: first, in their own row, with when they asked (fix round 1) */}

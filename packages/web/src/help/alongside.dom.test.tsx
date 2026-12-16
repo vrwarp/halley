@@ -21,7 +21,6 @@ let calls: Call[] = [];
 let serverGoal: { code: string; state: HelpGoalState } | null = null;
 let agentAnswer: unknown = { ok: false, reason: 'ai_failed' };
 let repairs: unknown[] = [];
-let easierWays: Array<{ code: string; goalId: string | null; text: string }> = [];
 
 function caseDetail(code: string) {
   return {
@@ -38,7 +37,6 @@ beforeEach(() => {
   serverGoal = null;
   agentAnswer = { ok: false, reason: 'ai_failed' };
   repairs = [];
-  easierWays = [];
   setRepairTiming(2_000, 5);
   setRecorder(new FlightRecorder({ openStore: undefined, local: null }));
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -47,7 +45,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, url, body });
     if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam', contactName: 'Joy', highDetailUntil: null });
-    if (url === '/api/help/me') return json({ activeGoal: serverGoal ? { ...serverGoal, easierWay: easierWays.find((e) => e.code === serverGoal!.code)?.text ?? null } : null, watchLater: [], easierWays, memory: { goals: [], halfFinished: [], situations: [] } });
+    if (url === '/api/help/me') return json({ activeGoal: serverGoal ?? null, watchLater: [], memory: { goals: [], halfFinished: [], situations: [] } });
     if (url.startsWith('/api/help/lens/assistant-chat')) return json({ state: 'ok', messages: [] });
     if (url.startsWith('/api/help/lens/')) {
       const lens = url.split('/').pop()!.split('?')[0];
@@ -134,20 +132,7 @@ describe('goal first, and the goal card', () => {
     expect(screen.getByTestId('help-goal-card').textContent).toMatch(/Goal: Publish your changes · Step 2 of 2/);
   });
 
-  it("won't fix: \"Here's an easier way\" is pinned to the goal card in the sheet", async () => {
-    serverGoal = { code: 'HLP-7K2Q-M4XA', state: { goalId: 'publish', words: 'publish your changes', confidence: 'confirmed', step: 1, steps: 2, since: Date.now() - 60_000, achievedAt: null, paused: true, sessionId: null } as HelpGoalState };
-    easierWays = [{ code: 'HLP-7K2Q-M4XA', goalId: 'publish', text: 'Post the announcement now and add the photo later.' }];
-    render(
-      <HelpProvider>
-        <Place />
-      </HelpProvider>,
-    );
-    fireEvent.click(await screen.findByTestId('help-goal-badge'));
-    const pinned = await screen.findByTestId('help-goal-easier');
-    expect(pinned.textContent).toBe("Here's an easier way: Post the announcement now and add the photo later.");
-    expect(screen.getByTestId('help-goal-card')).toBeTruthy();
-  });
-
+  // Decision 57 (descoped): "Here's an easier way" (a workaround pinned to the goal card) was removed with its test
   it('Help while a goal is paused offers "Carry on with" first and "Something new" as an equal second answer', async () => {
     serverGoal = { code: 'HLP-7K2Q-M4XA', state: { goalId: 'publish', words: 'publish your changes', confidence: 'confirmed', step: 1, steps: 2, since: Date.now() - 60_000, achievedAt: null, paused: true, sessionId: null } as HelpGoalState };
     render(

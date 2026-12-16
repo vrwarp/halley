@@ -283,8 +283,6 @@ export const HelpTrackerSchema = z.object({
   stillHappening: z.boolean(),
   /** The developer's question for this person, when one is open. */
   ask: HelpAskSchema.nullable(),
-  /** Won't fix: "Here's an easier way" with the workaround. */
-  easierWay: z.string().nullable(),
   /** People on the same problem (no names): "You're the 5th." */
   people: z.number().int(),
 });
@@ -324,12 +322,11 @@ export function capitalise(s: string): string {
 export const HelpJoyCardSchema = z.object({
   caseId: z.string(),
   code: HelpCaseCodeSchema,
-  /** "Ruth couldn't post the announcement. Tried: refresh, retry. Sent to the developer. Workaround given: posted without the photo." */
+  /** "Ruth couldn't post the announcement. Tried: refresh, retry. Sent to the developer.." */
   tenSeconds: z.string(),
   who: z.string(),
   steps: z.array(z.string()),
   tried: z.array(z.string()),
-  workaround: z.string().nullable(),
   stage: HelpStageSchema,
   stageLabel: z.string(),
   outcome: HelpOutcomeSchema.nullable(),
@@ -355,8 +352,6 @@ export type HelpJoyCard = z.infer<typeof HelpJoyCardSchema>;
 export const HelpBoardSchema = z.object({
   /** Cases by stage, oldest first. */
   cards: z.array(HelpJoyCardSchema),
-  /** Known problems right now: open issues, how many people. */
-  known: z.array(z.object({ issueId: z.string(), title: z.string(), people: z.number().int(), lastAt: z.string().nullable(), workaround: z.string().nullable() })),
 });
 export type HelpBoard = z.infer<typeof HelpBoardSchema>;
 

@@ -29,7 +29,6 @@ function ctx(over: Partial<HelpCtx> = {}): HelpCtx {
     contact: null,
     goalGuesses: [],
     goal: null,
-    known: null,
     repairs: [],
     rescue: null,
     clarify: { asked: [], standing: [], says: [] },
@@ -87,19 +86,14 @@ describe('goal first', () => {
   });
 });
 
-describe('the known-problems shelf, workarounds and a person', () => {
-  it('a known problem says so, with the workaround and the count, never names', () => {
-    const c = fromError({ kind: 'http_5xx', status: 413, route: '/api/sessions/:x/uploads', action: 'image.upload' }, { known: { known: true, count: 5, position: 5, fixed: [] } });
+describe('a person (and no known-problems shelf, decision 57)', () => {
+  // Decision 57 (descoped): the known-problems shelf and workarounds are gone; a recognised failure takes the short path
+  it('a failure Help recognises takes the quick path; there is no "known problem" card and no workaround to pick', () => {
+    const c = fromError({ kind: 'http_5xx', status: 413, route: '/api/sessions/:x/uploads', action: 'image.upload' });
     const st = startEngine(scriptedBrain, c).state;
-    expect(st.cardId).toBe('known');
-    expect(currentCard(scriptedBrain, c, st).line(c)).toBe("This is a known problem. Here's the workaround. I've added you; you're the 5th.");
-    // Workaround first, report anyway
-    const w = step(scriptedBrain, c, st, { type: 'answer', answerId: 'workaround.post_now', at: 1 });
-    expect(w.state.cardId).toBe('workaround_sent');
-    expect(w.state.sent).toBe(true);
-    expect(w.effects).toContainEqual(expect.objectContaining({ type: 'enrich', sentByPerson: true }));
-    expect(w.effects).toContainEqual({ type: 'workaround', id: 'upload_failed.workaround.post_now' });
-    expect(currentCard(scriptedBrain, c, w.state).line(c)).toBe("Good. Publish the words now and add the photo later. I've told Sam anyway.");
+    expect(st.cardId).not.toBe('known');
+    expect(scriptedBrain.card('known', c)).toBeNull();
+    expect(scriptedBrain.card('workaround_sent', c)).toBeNull();
   });
 
   // Changed by design (fix round 1): with nobody set up, Help says honestly who will see it and where

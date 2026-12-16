@@ -59,8 +59,6 @@ import {
 import { LIFECYCLE_CODES, toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
 import { caseFingerprint, isMinifiedFile, stableFile, type Fingerprint } from './fingerprint.js';
 import { ExportGate, GateRefusal, exportableFrame, findLeak } from './gate.js';
-import { WORKAROUND_WORDS, workaroundWords } from './workarounds.js';
-export { WORKAROUND_WORDS, workaroundWords };
 import { parseJson, type HelpCaseRecord } from './store.js';
 
 /** Everything Help knows about one case, read from its row and its folder. */
@@ -454,7 +452,7 @@ export function wentDarkAt(f: CaseFile): number | null {
 
 /** The cards where Help offered things to try. */
 const TRY_CARD = /(^|\.)try$|^known$|^after_try$|^short\.try$/;
-const NOT_A_TRY = /^(not_sure|something_else|myself|ask_person|send|send_it|what_now|walk|next_time|skip)$|^(repair|workaround|recent|goal)\./;
+const NOT_A_TRY = /^(not_sure|something_else|myself|ask_person|send|send_it|what_now|walk|next_time|skip)$|^(repair|recent|goal)\./;
 
 /** What the person tried from Help's cards ("Reload the preview"), in their words, once each. */
 export function triedFromAnswers(answers: readonly HelpAnswer[]): string[] {
@@ -474,24 +472,17 @@ export interface TriedRecord {
   fromCards: string[];
   /** The same, as the answers' ids (what may leave for GitHub). */
   fromCardIds: string[];
-  /** The way round the person took, in words. */
-  given: string | null;
-  /** The way round Help showed and the person didn't take. */
-  offered: string | null;
 }
 
-export function triedRecord(f: Pick<CaseFile, 'repairs' | 'answers' | 'row'>): TriedRecord {
-  const given = f.row.workaround ? workaroundWords(f.row.workaround) : null;
-  const sawTries = f.answers.some((a) => TRY_CARD.test(a.card));
-  const offered = !given && f.row.situation && WORKAROUND_WORDS[f.row.situation] && sawTries ? WORKAROUND_WORDS[f.row.situation]! : null;
+export function triedRecord(f: Pick<CaseFile, 'repairs' | 'answers'>): TriedRecord {
   const ids: string[] = [];
   for (const a of f.answers) if (TRY_CARD.test(a.card) && !NOT_A_TRY.test(a.answer) && !ids.includes(a.answer)) ids.push(a.answer);
-  return { repairs: f.repairs.filter((r) => r.outcome !== 'running').map((r) => repairLine(r)), fromCards: triedFromAnswers(f.answers), fromCardIds: ids, given, offered };
+  return { repairs: f.repairs.filter((r) => r.outcome !== 'running').map((r) => repairLine(r)), fromCards: triedFromAnswers(f.answers), fromCardIds: ids };
 }
 
 /** "Already tried" in words, for Halley's own screens (the brief, the case page). */
 export function triedLines(t: TriedRecord): string[] {
-  return [...t.repairs, ...t.fromCards.map((w) => `Tried from Help: ${w}`), ...(t.given ? [`Took the way round: ${t.given}`] : t.offered ? [`Way round offered: ${t.offered} (not taken)`] : [])];
+  return [...t.repairs, ...t.fromCards.map((w) => `Tried from Help: ${w}`)];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -631,15 +622,12 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
 function severityOf(f: CaseFile): HelpBrief['severity'] {
   const blocks = goalTitle(f) ?? helpSituationTitle(f.row.situation) ?? 'their work';
   const fixedByRepair = f.repairs.some((r) => r.outcome === 'fixed');
-  const t = triedRecord(f);
-  const workaround = Boolean(t.given);
-  const wordsW = t.given ? 'yes' : t.offered ? 'offered, not taken' : 'no';
   // "Halley is down" only on evidence: an outage, the lights saying the server was down, or a crash
   if (f.row.moment === 'most_broken' && serverDownOnEvidence(f)) return { level: 'critical', words: 'Blocks: everyone using Halley while it lasted.' };
   if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks} on this device; nothing else shows Halley was down.` };
   if (oneRequestFailed(f)) return { level: 'medium', words: 'One request on one device failed; Halley answered the rest.' };
-  if (f.row.moment === 'broken' && fixedByRepair) return { level: 'low', words: `Blocks nothing now: a repair fixed it. Workaround given: ${wordsW}.` };
-  if (f.row.moment === 'broken') return { level: workaround || t.offered ? 'medium' : 'high', words: `Blocks: ${blocks}. Workaround given: ${wordsW}.` };
+  if (f.row.moment === 'broken' && fixedByRepair) return { level: 'low', words: 'Blocks nothing now: a repair fixed it.' };
+  if (f.row.moment === 'broken') return { level: 'high', words: `Blocks: ${blocks}.` };
   return { level: 'low', words: f.row.moment === 'idea' ? 'An idea: nothing is blocked.' : `Slows down: ${blocks}.` };
 }
 
@@ -1182,8 +1170,6 @@ export function composeIssue(
     const safe = gate.maybe('label', id);
     if (safe) tried.push(`- Tried from Help's cards: \`${safe}\``);
   }
-  if (tr.given) tried.push(`- Took the way round: ${gate.maybe('fixed', tr.given) ?? 'the way round Help showed'}`);
-  else if (tr.offered) tried.push(`- Way round offered, not taken: ${gate.maybe('fixed', tr.offered) ?? 'the way round Help showed'}`);
   const questions = completeness(f)
     .items.filter((i) => !i.ok)
     .map((i) => `- ${i.label}: ${i.why}`);

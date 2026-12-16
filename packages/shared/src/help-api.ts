@@ -92,7 +92,7 @@ export const HELP_STAGE_LABELS_HELPER: Record<HelpStage, string> = {
  * - `sorted`: solved without the developer ("Sorted, not sent" on Joy's board);
  * - `kept_back`: Help did not send it on its own (Joy can **Send to the developer**);
  * - `stuck_note`: a stuck moment: stays in Halley as a "hard to find" note (decision 11);
- * - `wont_fix`: the developer closed it as not planned ("Here's an easier way");
+ * - `wont_fix`: the developer closed it as not planned;
  * - `duplicate`: moved to the surviving issue.
  */
 export const HELP_OUTCOMES = ['sorted', 'kept_back', 'stuck_note', 'wont_fix', 'duplicate'] as const;
@@ -103,7 +103,7 @@ export const HELP_OUTCOME_LABELS: Record<HelpOutcome, string> = {
   sorted: 'Sorted, not sent',
   kept_back: 'Kept back',
   stuck_note: 'Kept as a "hard to find" note',
-  wont_fix: "Here's an easier way",
+  wont_fix: 'Not planned',
   duplicate: 'Joined another case',
 };
 
@@ -558,8 +558,6 @@ export const EnrichHelpCaseRequestSchema = z
     brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
     /** What the person thinks happened, beside what the evidence shows (clarifying questions). */
     clarify: HelpClarifySchema.optional(),
-    /** A workaround Help gave ("post now, add the photo later"). */
-    workaround: HelpCardIdSchema.optional(),
     /** The waiting tray item this step came from (a step sent twice is taken once). */
     trayId: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/).optional(),
     /** "Help failed at step X": Help's own failure, logged into the case. */
@@ -648,7 +646,6 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
   /** The last card the person saw. */
   lastCard: HelpSeenCardSchema.nullable().default(null),
   clarify: HelpClarifySchema.nullable().default(null),
-  workaround: z.string().nullable().default(null),
   /** The case's fingerprint-lite (`502|/api/sessions/:x/publish|publish.start`), when it has one. */
   fingerprint: z.string().nullable().default(null),
   /** The write-up is to be completed after the AI is back. */
@@ -774,12 +771,7 @@ export type HelpLiteConfig = z.infer<typeof HelpLiteConfigSchema>;
  * used quietly (decision 14): never shown or said.
  */
 export const HelpMeSchema = z.object({
-  activeGoal: z.object({ code: HelpCaseCodeSchema, state: HelpGoalStateSchema, easierWay: z.string().nullable().default(null) }).nullable(),
-  /**
-   * Won't fix: "Here's an easier way". The workaround, pinned to the goal card in the Help sheet
-   * (by the case's code, or by the goal it was about).
-   */
-  easierWays: z.array(z.object({ code: HelpCaseCodeSchema, goalId: HelpGoalIdSchema.nullable(), text: z.string() })).max(10).default([]),
+  activeGoal: z.object({ code: HelpCaseCodeSchema, state: HelpGoalStateSchema }).nullable(),
   /** Cases filed under this person while their sign-in had expired: "Was this you?" */
   unconfirmed: z.array(z.object({ code: HelpCaseCodeSchema, at: z.string(), title: z.string() })).max(10).default([]),
   watchLater: z.array(z.object({ code: HelpCaseCodeSchema, situation: z.string().nullable() })).max(5),
@@ -799,20 +791,6 @@ export type HelpMe = z.infer<typeof HelpMeSchema>;
 /** `PUT /api/help/cases/:code/goal`. */
 export const PutHelpGoalRequestSchema = z.object({ state: HelpGoalStateSchema.nullable() }).strict();
 
-/**
- * `GET /api/help/known?fingerprint=…&situation=…`: the known-problems shelf. Open cases sharing a
- * fingerprint-lite: how many (no names), and whether a workaround is known.
- */
-export const HelpKnownSchema = z.object({
-  known: z.boolean(),
-  /** Open cases with this fingerprint, this one included. */
-  count: z.number().int(),
-  /** This case's place among them (1-based): "you're the 5th". */
-  position: z.number().int().nullable(),
-  /** Closed cases like it, newest first ("this looks like the one fixed in March"). */
-  fixed: z.array(z.object({ code: HelpCaseCodeSchema, closedAt: z.string(), note: z.string().nullable() })).max(3),
-});
-export type HelpKnown = z.infer<typeof HelpKnownSchema>;
 
 /** `POST /api/help/cases/:code/ask-person`: hand the case to a person. */
 export const HelpAskPersonResponseSchema = z.object({ name: z.string(), how: z.string(), named: z.boolean(), hours: z.string().nullable().default(null) });

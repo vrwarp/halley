@@ -449,7 +449,7 @@ describe('the tracker', () => {
     expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('came back after the fix reached Halley'))).toBe(true);
   });
 
-  it('won’t fix: "Here\'s an easier way"; a duplicate closed by hand moves both cases to the surviving issue', async () => {
+  it('won’t fix: "Not planned", said plainly (decision 57: no "easier way"); a duplicate closed by hand moves both cases to the surviving issue', async () => {
     const t = await setup();
     await t.serverLine('b-wf01-1', 'PUBLISH_FAILED');
     const a = await t.fileBroken(t.ruth, { requestId: 'b-wf01-1' });
@@ -465,7 +465,8 @@ describe('the tracker', () => {
     await t.issues.syncAll(true);
     const tr = HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${a.code}/tracker`)).json());
     expect(tr.outcome).toBe('wont_fix');
-    expect(tr.outcomeLabel).toBe("Here's an easier way");
+    expect(tr.outcomeLabel).toBe('Not planned');
+    expect(tr.line).toBe("This won't change soon. Thank you for telling us.");
   });
 
   it('"Still happening?" a week later; a heartbeat after 5 quiet days; the brief useful label is kept as an example', async () => {
@@ -725,7 +726,8 @@ describe("Joy's world (fix round 1)", () => {
     t.cp.help.recordRepair(code, { repair: 'restart_preview', at: new Date().toISOString(), where: 'server', outcome: 'fixed', before: null, after: null, note: null, reportQuietly: true });
     const card = HelpJoyCardSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json());
     expect(card.tenSeconds).toContain("Tried: restart my draft's preview (it worked), reload the preview.");
-    expect(card.tenSeconds).toContain('Workaround offered: carry on editing; the preview catches up (not taken).');
+    // Decision 57 (descoped): no workaround line on Joy's card
+    expect(card.tenSeconds).not.toMatch(/[Ww]orkaround/);
     expect(card.stageLabel).toBe('Received');
     // A stuck moment that went nowhere counts under "Where people get stuck", not in Received
     const stuck = newCode();
@@ -848,7 +850,8 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect(issue.body).toContain('`network / proxy in front of control-plane`');
     expect(issue.body).toContain(`**→** \`${id(31)}\``);
     expect(issue.body).toContain('**no server line**');
-    expect(issue.body).toMatch(/_1 routine request \(status checks and polling, all answered\) not listed/);
+    // Changed by design (decision 53): Help's own polling folds into the Help count
+    expect(issue.body).toMatch(/_\+\d+ Help lines? \(Halley Help's own requests and notes\) not listed/);
     expect(issue.body.split('### JSON bundle')[0]).not.toContain('{"durationMs"');
     expect(issue.body).toContain('after 11 ms');
     // Help's own steps fold into one line in the strip and stay out of the reproduction
@@ -1029,8 +1032,8 @@ describe('the brief tells one consistent truth (fix round 3, theme H)', () => {
     await t.issues.drainOutbox(true);
     const issue = [...t.gh.issues.values()].at(-1)!;
     expect(issue.body).toContain("- Tried from Help's cards: `publish_later`");
-    expect(issue.body).toContain('- Way round offered, not taken: publish again in a few minutes; your changes are kept');
-    expect(issue.body).toContain('Workaround given: offered, not taken.');
+    // Decision 57 (descoped): no workaround lines
+    expect(issue.body).not.toMatch(/[Ww]orkaround|Way round/);
     expect(issue.body).not.toContain('Confirmed by the reporter');
     expect(issue.body).toContain('Read and sent by the reporter; the goal was not confirmed');
     // The case page lists the same questions as the issue

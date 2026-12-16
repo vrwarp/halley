@@ -1,6 +1,6 @@
 /**
  * The scripted brain's cards for walking alongside: goal first (a guess with two alternatives as
- * screen thumbnails, the picture grid of Halley's areas), the known-problems shelf, workarounds,
+ * screen thumbnails, the picture grid of Halley's areas),
  * safe repairs (a confirm card for restarts, then the result with its proof), try it while I watch,
  * a person to ask, rescued words, "Show me how", and the ending card.
  *
@@ -73,11 +73,6 @@ export function repairsFor(ctx: HelpCtx, situation: HelpSituationId): AnswerDef[
  */
 export function previewRestartDidNotHelp(ctx: Pick<HelpCtx, 'repairs'>): boolean {
   return ctx.repairs.some((r) => r.repair === 'restart_preview' && r.outcome !== 'fixed' && r.outcome !== 'running');
-}
-
-export function workaroundAnswer(ctx: HelpCtx, situation: HelpSituationId): AnswerDef[] {
-  const w = SITUATIONS[situation].workaround;
-  return w ? [{ id: `workaround.${w.id}`, label: w.label, icon: 'hand', workaround: true, useful: true }] : [];
 }
 
 const lastRepair = (ctx: HelpCtx) => ctx.repairs.at(-1) ?? null;
@@ -153,36 +148,6 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     answers: () => [{ id: 'done', label: 'Done', icon: 'check', close: true }],
   },
 
-  // ---- the known-problems shelf ----
-  known: {
-    id: 'known',
-    rhythm: 'found',
-    first: true,
-    useful: true,
-    tells: true,
-    special: 'lights',
-    reassure: () => "You didn't break anything.",
-    line: (ctx) => {
-      const p = ctx.known?.position ?? ctx.known?.count ?? 0;
-      const w = SITUATIONS[ctx.situation].workaround;
-      return `This is a known problem.${w ? " Here's the workaround." : ''} I've added you${p >= 2 ? `; you're the ${ordinal(p)}` : ''}.`;
-    },
-    more: (ctx) => {
-      const fixed = ctx.known?.fixed[0];
-      return [SITUATIONS[ctx.situation].workaround?.line, fixed ? `One like it was fixed on ${new Date(fixed.closedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}.` : null].filter(Boolean).join(' ') || null;
-    },
-    answers: (ctx) => [...workaroundAnswer(ctx, ctx.situation), ...repairsFor(ctx, ctx.situation).slice(0, 1), { id: 'what_now', label: 'What happens now?', icon: 'hand' as const, next: 'sent' }].slice(0, 3),
-    notSureNext: (ctx) => `${ctx.situation}.try`,
-  },
-  workaround_sent: {
-    id: 'workaround_sent',
-    rhythm: 'sent',
-    useful: true,
-    noFooter: true,
-    special: 'sent',
-    line: (ctx) => `Good. ${SITUATIONS[ctx.situation].workaround?.line ?? ''} ${toldWords(ctx)} anyway.`.replace(/\s+/g, ' '),
-    answers: () => [{ id: 'done', label: 'Done', icon: 'check', close: true }],
-  },
 
   // ---- safe repairs ----
   'repair.running': {

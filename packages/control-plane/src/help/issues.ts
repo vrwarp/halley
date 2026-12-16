@@ -95,8 +95,6 @@ import {
   reproducedWords,
   serverErrorLines,
   triedFromAnswers,
-  triedRecord,
-  workaroundWords,
 } from './brief.js';
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
@@ -1044,12 +1042,12 @@ export class HelpIssues {
       if (surviving) this.mergeInto(issue, surviving);
       return this.getIssue(issue.id)!;
     }
-    // Won't fix: "Here's an easier way", with the workaround pinned to the goal card
+    // Won't fix: the person is told plainly (decision 57: no workaround or "easier way" is attached)
     if (gi.state === 'closed' && gi.state_reason === 'not_planned') {
       for (const row of this.help.store.listCasesByIssue(issue.id)) {
         if (row.outcome === 'wont_fix') continue;
         this.help.store.updateCase(row.id, { outcome: 'wont_fix', news_at: this.iso() });
-        this.help.store.addMessage(row.id, 'system', `Here's an easier way${row.workaround ? '' : ''}: ${easierWay(row)}`);
+        this.help.store.addMessage(row.id, 'system', "This won't change soon. Thank you for telling us.");
       }
       return issue;
     }
@@ -1462,7 +1460,7 @@ export class HelpIssues {
       if (now - quietSince >= HEARTBEAT_AFTER_MS && now - lastBeat >= HEARTBEAT_AFTER_MS && !issue.pr_merged_at) {
         this.updateIssue(issue.id, { heartbeat_at: this.iso() });
         for (const row of this.help.store.listCasesByIssue(issue.id)) {
-          this.help.store.addMessage(row.id, 'system', `Still on ${this.help.developerName()}'s list.${row.workaround ? ' Your workaround still works.' : ''}`);
+          this.help.store.addMessage(row.id, 'system', `Still on ${this.help.developerName()}'s list.`);
           this.help.store.updateCase(row.id, { heartbeat_at: this.iso() });
         }
       }
@@ -1531,7 +1529,7 @@ export class HelpIssues {
     if (row.outcome === 'stuck_note') line = "This stays in Halley: it helps us see where things are hard to find. Nothing was broken.";
     if (row.outcome === 'sorted') line = 'Sorted. Nothing needed sending.';
     if (row.outcome === 'kept_back') line = `Kept in Halley for now. ${this.help.contactName() ?? 'The office'} can send it on.`;
-    if (row.outcome === 'wont_fix') line = "This won't change soon. Here's an easier way.";
+    if (row.outcome === 'wont_fix') line = "This won't change soon. Thank you for telling us.";
     return {
       stage: row.stage,
       stageLabel: HELP_STAGE_LABELS[row.stage],
@@ -1541,7 +1539,6 @@ export class HelpIssues {
       fixed: fixed?.approvedAt ? fixed : null,
       stillHappening: Boolean(row.still_asked_at && !row.still_answer && issue?.state === 'open'),
       ask: open ? this.askView(open) : null,
-      easierWay: row.outcome === 'wont_fix' ? easierWay(row) : null,
       people: issue ? this.peopleOf(issue).length : 1,
     };
   }
@@ -1710,8 +1707,7 @@ export class HelpIssues {
     const developer = this.help.developerName();
     const sentTo = row.outcome === 'stuck_note' ? 'Kept in Halley as a "hard to find" note' : row.outcome === 'sorted' ? 'Sorted, not sent' : row.outcome === 'kept_back' ? 'Kept back' : row.issue_id ? `Sent to ${developer}` : 'Not sent yet';
     // One record of what was tried and offered, the same one the brief and the issue read (fix round 3)
-    const { given: workaround, offered } = triedRecord(f);
-    const tenSeconds = `${first} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}. ${workaround ? `Workaround given: ${workaround}.` : offered ? `Workaround offered: ${offered} (not taken).` : 'No workaround given.'}`;
+    const tenSeconds = `${first} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}.`;
     const same = issue
       ? this.help.store
           .listCasesByIssue(issue.id)
@@ -1727,13 +1723,12 @@ export class HelpIssues {
       who,
       steps: plainSteps(f),
       tried,
-      workaround,
       stage: row.stage,
       stageLabel: HELP_STAGE_LABELS_HELPER[row.stage],
       outcome: (row.outcome as HelpJoyCard['outcome']) ?? null,
       replies: {
-        text: `Hi ${first}, thanks for telling me. ${status}.${workaround ? ` For now: ${workaround}.` : ''} Your code is ${row.code}.`,
-        email: `Hi ${first},\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).${workaround ? `\n\nIn the meantime, ${workaround}.` : ''}\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
+        text: `Hi ${first}, thanks for telling me. ${status}. Your code is ${row.code}.`,
+        email: `Hi ${first},\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
       },
       same,
       issue: issue ? { id: issue.id, people: this.peopleOf(issue).length, times: issue.times } : null,
@@ -1755,12 +1750,8 @@ export class HelpIssues {
     const sorted = [...rows].sort((a, b) => order(a) - order(b) || a.created_at.localeCompare(b.created_at));
     const cards: HelpJoyCard[] = [];
     for (const r of sorted.slice(0, 150)) cards.push(await this.joyCard(r));
-    const known = (this.db.prepared("SELECT * FROM help_issues WHERE state != 'closed' AND duplicate_of IS NULL ORDER BY last_at DESC LIMIT 20").all() as unknown as HelpIssueRecord[]).map((i) => {
-      const firstCase = this.help.store.listCasesByIssue(i.id).find((r) => r.workaround);
-      // Joy reads these out: the plain title, never the issue's label list (fix round 1)
-      return { issueId: i.id, title: plainIssueTitle(i), people: this.peopleOf(i).length, lastAt: i.last_at, workaround: firstCase?.workaround ? workaroundWords(firstCase.workaround) : null };
-    });
-    return { cards, known };
+    // Decision 57: no known-problems list (fingerprint folding stays: a new case joins its issue as +1)
+    return { cards };
   }
 
   async healthBoard(): Promise<HelpHealthBoard> {
@@ -1821,9 +1812,6 @@ const REPAIR_RESULT_WORDS: Record<string, string> = {
 };
 
 
-function easierWay(row: HelpCaseRecord): string {
-  return row.workaround ? `${workaroundWords(row.workaround)}. It's pinned to your goal card.` : 'Help will show you the easiest way next time you press Help.';
-}
 
 /**
  * "earlier today", "yesterday", "on Tuesday", "on 3 December": when the person found it, said the way

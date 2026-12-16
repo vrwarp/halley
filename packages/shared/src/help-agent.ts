@@ -30,8 +30,6 @@ export const HelpSupportActionSchema = z.discriminatedUnion('kind', [
   /** Confirm a goal (pins the goal card). */
   z.object({ kind: z.literal('goal'), goalId: HelpGoalIdSchema, words: z.string().trim().min(1).max(120) }).strict(),
   z.object({ kind: z.literal('repair'), repair: HelpRepairIdSchema }).strict(),
-  /** A workaround from the situation's scripted list ("post now, add the photo later"). */
-  z.object({ kind: z.literal('workaround'), situation: SituationIdSchema }).strict(),
   /** Point at the next button with the ghost hand and tick steps off together. */
   z.object({ kind: z.literal('point'), goalId: HelpGoalIdSchema }).strict(),
   /**

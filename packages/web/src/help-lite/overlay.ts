@@ -100,7 +100,6 @@ export async function openOverlay(opts: LiteOpenOptions): Promise<void> {
     contact: cfg.contacts[0]?.name ?? null,
     goalGuesses: [],
     goal: null,
-    known: null,
     repairs: [],
     rescue: null,
     clarify: { asked: [], standing: [], says: [] },

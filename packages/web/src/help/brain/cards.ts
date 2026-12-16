@@ -10,7 +10,7 @@ import { momentFor } from '../engine/engine.js';
 import type { AnswerDef, CardDef, CardSource, HelpCtx } from '../engine/types.js';
 import { getRecorder } from '../instance.js';
 import { failedFromCase } from '../lights/lights.js';
-import { ALONGSIDE_CARDS, confirmCard, repairsFor, toldWords, workaroundAnswer } from './alongside.js';
+import { ALONGSIDE_CARDS, confirmCard, repairsFor, toldWords } from './alongside.js';
 import { clarifyCard } from './clarify.js';
 import { SITUATIONS } from './situations.js';
 
@@ -349,7 +349,7 @@ function triesWithHelp(ctx: HelpCtx, sid: HelpSituationId): AnswerDef[] {
   const gentle = repairs.filter((r) => !big.includes(r));
   // Decision 39: "Try it while I watch" is offered right away (with "Next time" beside it on its card)
   const watch = watchAnswer(ctx, sid);
-  const list = [...workaroundAnswer(ctx, sid), ...gentle, ...SITUATIONS[sid].tries(ctx)];
+  const list = [...gentle, ...SITUATIONS[sid].tries(ctx)];
   if (big.length === 0) return [...list.slice(0, watch ? 3 : 4), ...watch];
   return [...list.slice(0, watch ? 2 : 3), ...watch, { id: 'more_tries', label: 'More things I can try', icon: 'refresh', next: `${sid}.more` }];
 }
@@ -428,8 +428,6 @@ export const scriptedBrain: CardSource = {
     if (ctx.disabled) return 'disabled';
     // Words the person typed, kept safe: offered back before anything else
     if (ctx.rescue && (ctx.source === 'button' || ctx.source === 'struggle' || ctx.source === 'menu')) return 'rescue';
-    // The known-problems shelf is checked first
-    if (ctx.frozen && ctx.known?.known && ctx.matched) return 'known';
     if (ctx.matched?.known && ctx.frozen) return 'short';
     // Decision 38: on a phone, the first card after an error is the quick card ("Sent" + what you can
     // do now); the full walk is one tap away

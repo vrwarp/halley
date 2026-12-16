@@ -149,11 +149,6 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
           </div>
         </Section>
       )}
-      {tracker.easierWay && (
-        <Section title="Here's an easier way" testId="help-easier-way">
-          <p className="text-base">{tracker.easierWay}</p>
-        </Section>
-      )}
       {receipt && (
         <Section title="What was sent" testId="help-case-receipt">
           <p className="leading-relaxed">{receipt.sentence}</p>

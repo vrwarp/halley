@@ -248,25 +248,7 @@ describe('Halley Help: the goal card', () => {
   });
 });
 
-describe('Halley Help: the known-problems shelf', () => {
-  it('counts open cases with the same fingerprint, without names; "you’re the 3rd"', async () => {
-    const t = await setup();
-    const codes: string[] = [];
-    for (const who of [t.tom, t.admin, t.ruth]) {
-      const code = newCode();
-      codes.push(code);
-      await t.call(who, 'POST', '/cases', { code, moment: 'broken', source: 'error_card', situation: 'publish_failed', evidence: { frozenCase: frozenCase(code) } });
-    }
-    const known = HelpKnownSchema.parse(await (await t.call(t.ruth, 'GET', `/known?code=${codes[2]}`)).json());
-    expect(known).toMatchObject({ known: true, count: 3, position: 3 });
-    expect(JSON.stringify(known)).not.toMatch(/tom|ruth|admin/i);
-    const detail = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${codes[2]}`)).json()).case;
-    expect(detail.fingerprint).toBe('502|/api/sessions/:x/publish|publish.start');
-    // A one-off is not a known problem
-    const alone = await t.file(t.ruth);
-    expect(HelpKnownSchema.parse(await (await t.call(t.ruth, 'GET', `/known?code=${alone}`)).json())).toMatchObject({ known: false, count: 0 });
-  });
-});
+// Decision 57 (descoped): the known-problems shelf / "Here's an easier way" and its test were removed.
 
 describe('Halley Help: a person at every layer', () => {
   it('"Ask … now" hands the case to the configured contact; with none set, "the office"', async () => {

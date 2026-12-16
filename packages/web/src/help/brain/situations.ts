@@ -30,7 +30,6 @@ export interface Situation {
   tries: (ctx: HelpCtx) => AnswerDef[];
   fixes?: Record<string, KnownFix>;
   /** Workaround first, report anyway: what the person can do now while the developer looks. */
-  workaround?: { id: string; label: string; line: string };
   /** Safe repairs that fit this situation (each at most once per case). */
   repairs?: HelpRepairId[];
 }
@@ -44,7 +43,6 @@ const toDrafts: AnswerDef = { id: 'dashboard', label: 'Go back to my drafts', ic
 export const SITUATIONS: Record<HelpSituationId, Situation> = {
   preview_not_loading: {
     id: 'preview_not_loading',
-    workaround: { id: 'keep_going', label: "I'll keep going without the preview", line: 'Your changes still save while the preview is away.' },
     repairs: ['restart_preview', 'restart_workspace'],
     // Only what the preview light measured: "stopped" when it says so, otherwise what the person saw
     found: (ctx) => {
@@ -60,7 +58,6 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   publish_failed: {
     id: 'publish_failed',
-    workaround: { id: 'later', label: "I'll publish later; keep my changes", line: 'Your changes stay in your draft. Open Publish again later.' },
     found: () => "Publishing didn't finish. Your changes are still in your draft.",
     more: () => 'Nothing went live by halves. When publishing stops part way, the live website stays as it was and your draft keeps every change.',
     reassure: notYou,
@@ -77,7 +74,6 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   upload_failed: {
     id: 'upload_failed',
-    workaround: { id: 'post_now', label: 'Post it now, add the photo later', line: 'Publish the words now and add the photo later.' },
     found: () => "The picture didn't upload. Your draft is as it was.",
     reassure: notYou,
     tries: (ctx) => [retryOrReload(ctx, 'Try the upload again'), { id: 'smaller', label: "I'll try a smaller picture", icon: 'image', useful: true, close: true }],
@@ -87,7 +83,6 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   assistant_not_answering: {
     id: 'assistant_not_answering',
-    workaround: { id: 'edit_myself', label: "I'll change the words myself", line: 'Switch the preview to Edit and change the words yourself.' },
     found: (ctx) =>
       ctx.lights?.byLens.assistant?.state === 'down' ? "The assistant isn't answering right now. It isn't you." : "The assistant didn't answer that time.",
     more: () => 'The assistant runs on a service outside the church. When that service is busy it can stop part way. What you typed is kept in the chat.',

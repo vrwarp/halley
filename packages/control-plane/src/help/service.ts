@@ -46,7 +46,6 @@ import {
   type HelpClarify,
   type HelpContact,
   type HelpGoalState,
-  type HelpKnown,
   type HelpListen,
   type HelpLiveLines,
   type HelpMe,
@@ -64,7 +63,6 @@ import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines, setLogRe
 import { listLogFiles } from '@halley/shared/log-files';
 import { DEFAULT_HELP_RETENTION, HELP_EMAIL_QUESTIONS, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
 import { HelpIssues } from './issues.js';
-import { workaroundWords } from './brief.js';
 import { HelpOutages } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
@@ -105,11 +103,6 @@ export class HelpDiskFullError extends Error {
   }
 }
 
-/** Won't fix: the workaround in plain words, for the goal card ("Post now and add the photo later."). */
-export function easierWayText(workaround: string): string {
-  const w = workaroundWords(workaround);
-  return `${w.charAt(0).toUpperCase()}${w.slice(1)}.`;
-}
 
 /** A case in a few plain words. */
 function caseTitle(row: HelpCaseRecord): string {
@@ -461,7 +454,6 @@ export class HelpService {
           }
         : {}),
       ...(body.clarify ? { clarify_json: JSON.stringify(body.clarify) } : {}),
-      ...(body.workaround ? { workaround: body.workaround } : {}),
       ...(body.trayId ? { tray_ids_json: JSON.stringify([...trayIdsOf(existing), body.trayId].slice(-200)) } : {}),
       ...(body.helpFailedAt ? { help_failed_at: body.helpFailedAt } : {}),
     });
@@ -762,7 +754,6 @@ export class HelpService {
       repairs: this.repairs(row),
       lastCard: parseJson<HelpSeenCard | null>(row.last_card_json, null),
       clarify: parseJson<HelpClarify | null>(row.clarify_json, null),
-      workaround: row.workaround,
       fingerprint: row.fingerprint,
       afterRecovery: row.after_recovery === 1,
       watch: parseJson<HelpCaseDetail['watch']>(row.watch_json, null),
@@ -845,16 +836,12 @@ export class HelpService {
     const halfFinished = new Set<string>();
     const situations = new Map<string, number>();
     const watchLater: HelpMe['watchLater'] = [];
-    const easierWays: HelpMe['easierWays'] = [];
     for (const row of rows) {
       const g = this.goalState(row);
-      // Won't fix: "Here's an easier way", pinned to the goal card in the sheet
-      const easier = row.outcome === 'wont_fix' && row.workaround ? easierWayText(row.workaround) : null;
-      if (easier && easierWays.length < 10) easierWays.push({ code: row.code, goalId: g && isHelpGoalId(g.goalId) ? g.goalId : null, text: easier });
       if (g) {
         goals.set(g.goalId, (goals.get(g.goalId) ?? 0) + 1);
         if (!g.achievedAt) halfFinished.add(g.goalId);
-        if (!activeGoal && g.paused && !g.achievedAt && Date.parse(row.updated_at) >= since) activeGoal = { code: row.code, state: g, easierWay: easier };
+        if (!activeGoal && g.paused && !g.achievedAt && Date.parse(row.updated_at) >= since) activeGoal = { code: row.code, state: g };
       }
       if (row.situation && row.situation !== 'general') situations.set(row.situation, (situations.get(row.situation) ?? 0) + 1);
       const w = parseJson<{ state?: string } | null>(row.watch_json, null);
@@ -864,7 +851,6 @@ export class HelpService {
     return {
       activeGoal,
       watchLater,
-      easierWays,
       unconfirmed: this.store
         .listClaimedBy(user.email)
         .slice(0, 10)
@@ -885,29 +871,6 @@ export class HelpService {
   /** How many of the person's cases have something new for them (the badge on My help). */
   newsFor(user: UserDto): number {
     return this.store.listCasesFor(user.email).filter((r) => r.news_at && (!r.seen_at || r.seen_at < r.news_at)).length;
-  }
-
-  /**
-   * The known-problems shelf: open cases sharing this fingerprint-lite (how many, and this case's
-   * place among them: "you're the 5th"; never names), and closed ones like it with their fix note.
-   */
-  known(fingerprint: string | null, code: string | null, situation: string | null = null): HelpKnown {
-    const closed = (r: HelpCaseRecord) => r.stage === 'fixed' || r.stage === 'fixed_live' || r.stage === 'told';
-    const same = fingerprint ? this.store.listCasesByFingerprint(fingerprint) : [];
-    const open = same.filter((r) => !closed(r));
-    const at = code ? open.findIndex((r) => r.code === code) : -1;
-    const fixedRows = [...same.filter(closed), ...(situation ? this.store.listCasesBySituation(situation).filter(closed) : [])];
-    const seen = new Set<string>();
-    const fixed = fixedRows
-      .filter((r) => (seen.has(r.code) ? false : (seen.add(r.code), true)))
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-      .slice(0, 3)
-      .map((r) => {
-        const last = this.store.listMessages(r.id).at(-1);
-        return { code: r.code, closedAt: r.updated_at, note: last ? last.body.slice(0, 300) : null };
-      });
-    // A problem is known once a second person has it (or it was fixed before)
-    return { known: open.length >= 2 || fixed.length > 0, count: open.length, position: at >= 0 ? at + 1 : null, fixed };
   }
 
   /** "Ask Joy now": hands the case to the first contact (or "the office" when none is set). */

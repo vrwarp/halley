@@ -28,7 +28,6 @@ function ctx(over: Partial<HelpCtx> = {}): HelpCtx {
     contact: 'Joy',
     goalGuesses: [],
     goal: null,
-    known: null,
     repairs: [],
     rescue: null,
     clarify: { asked: [], standing: [], says: [] },

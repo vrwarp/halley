@@ -10,7 +10,6 @@ import type {
   HelpArea,
   HelpGoalId,
   HelpGoalState,
-  HelpKnown,
   HelpMoment,
   HelpRepairId,
   HelpRepairRecord,
@@ -124,8 +123,6 @@ export interface AnswerDef {
   thumb?: HelpArea;
   /** Runs a safe repair (restarts go through their confirm card first). */
   repair?: HelpRepairId;
-  /** A workaround: given now, and the problem reported anyway. */
-  workaround?: boolean;
   /** Ask the agent for the next card; `fallback` is the scripted card if it can't answer. */
   ask?: { fallback: string };
   /** For `prepare_request`: the words that go in the assistant box. */
@@ -227,8 +224,6 @@ export interface HelpCtx {
   goalGuesses: HelpGoalId[];
   /** The goal card, once a goal is confirmed (or resumed). */
   goal: HelpGoalState | null;
-  /** The known-problems shelf for this case. */
-  known: HelpKnown | null;
   /** Repairs on this case ("Already tried"), newest last. */
   repairs: HelpRepairRecord[];
   /** Words the person typed that Halley kept safe on this device. */

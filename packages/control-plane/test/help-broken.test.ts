@@ -573,19 +573,7 @@ describe('a never-seen device can still report', () => {
   });
 });
 
-describe("won't fix: here's an easier way", () => {
-  it('is pinned to the goal card in the sheet (by the case and its goal)', async () => {
-    const t = await setup();
-    const code = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'upload_failed', evidence: {}, answers: [] });
-    const row = t.cp.help.store.getCaseByCode(code)!;
-    t.cp.help.setGoal(row, { goalId: 'publish', words: 'post the announcement', confidence: 'confirmed', step: 1, steps: 4, since: Date.now(), achievedAt: null, paused: true, sessionId: null });
-    t.cp.help.store.updateCase(row.id, { outcome: 'wont_fix', workaround: 'upload_failed' });
-    const me = HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json());
-    expect(me.easierWays).toEqual([{ code, goalId: 'publish', text: expect.stringMatching(/^[A-Z].+\.$/) }]);
-    expect(me.activeGoal?.easierWay).toBe(me.easierWays[0]!.text);
-  });
-});
+// Decision 57 (descoped): the known-problems shelf / "Here's an easier way" and its test were removed.
 
 void HELP_EVENT_SCHEMA_VERSION;
 
