@@ -25,13 +25,20 @@ export function findTarget(target: string): TargetBox | null {
 }
 
 /** The outline around a target box (never inside it). */
-export function outlineBox(t: TargetBox): TargetBox {
-  return { top: t.top - PAD, left: t.left - PAD, width: t.width + PAD * 2, height: t.height + PAD * 2 };
+export function outlineBox(t: TargetBox, viewport?: { width: number; height: number }): TargetBox {
+  const o = { top: t.top - PAD, left: t.left - PAD, width: t.width + PAD * 2, height: t.height + PAD * 2 };
+  if (!viewport) return o;
+  // Kept inside the screen, so a target as big as the screen (the preview) still shows its outline (fix round 5)
+  const top = Math.max(2, o.top);
+  const left = Math.max(2, o.left);
+  return { top, left, width: Math.min(o.left + o.width, viewport.width - 2) - left, height: Math.min(o.top + o.height, viewport.height - 2) - top };
 }
 
 /** Where the strip goes so it never covers the target: the other half of the screen. */
 export function stripPlacement(t: TargetBox | null, viewportHeight: number): 'top' | 'bottom' {
   if (!t) return 'bottom';
+  // A target taller than half the screen (the preview): its words start at its top, so the strip goes below (fix round 5)
+  if (t.height > viewportHeight / 2) return 'bottom';
   return t.top + t.height / 2 > viewportHeight / 2 ? 'top' : 'bottom';
 }
 
@@ -98,7 +105,7 @@ export function useTargetBox(target: string | null): TargetBox | null {
 
 export function GhostHand({ target, box }: { target: string; box: TargetBox | null }) {
   if (!box) return null;
-  const o = outlineBox(box);
+  const o = outlineBox(box, typeof window === 'undefined' ? undefined : { width: window.innerWidth, height: window.innerHeight });
   return (
     <div
       data-help-ui

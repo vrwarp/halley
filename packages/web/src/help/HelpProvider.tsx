@@ -701,11 +701,13 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             data-testid="help-goal-badge"
             title={goalCardLine(paused.state)}
             onClick={() => open({ source: 'button', code: paused.code, goal: paused.state })}
-            className="pointer-events-auto max-w-[12rem] truncate rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm"
+            className="pointer-events-auto inline-flex max-w-[16rem] items-center rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm"
             style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
           >
-            {/* "step 2 of 2" is the step being worked on; "2/2" read as done (fix round 4) */}
-            {HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'} · step {Math.min(paused.state.step + 1, paused.state.steps)} of {paused.state.steps}
+            {/* "step 2 of 2" is the step being worked on; "2/2" read as done (fix round 4). The goal's name
+                may shorten, never the step (fix round 5: "step …") */}
+            <span className="min-w-0 truncate">{HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'}</span>
+            <span className="shrink-0 whitespace-pre">{` · step ${Math.min(paused.state.step + 1, paused.state.steps)} of ${paused.state.steps}`}</span>
           </button>
         )}
         {pulse && !request && (

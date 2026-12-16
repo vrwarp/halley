@@ -342,6 +342,13 @@ describe('the ghost hand and narration', () => {
     // Near the bottom of a small screen: the strip goes to the top
     expect(stripPlacement(box, 800)).toBe('top');
     expect(stripPlacement({ ...box, top: 40 }, 800)).toBe('bottom');
+    // Fix round 5: a target as big as the screen (the preview) keeps the strip at the bottom, clear of its words,
+    // and its outline inside the screen
+    const preview = { top: 60, left: 0, width: 390, height: 780 };
+    expect(stripPlacement(preview, 844)).toBe('bottom');
+    const po = outlineBox(preview, { width: 390, height: 844 });
+    expect(po.left).toBeGreaterThanOrEqual(2);
+    expect(po.left + po.width).toBeLessThanOrEqual(388);
     document.body.innerHTML = '';
   });
 
