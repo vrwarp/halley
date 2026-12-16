@@ -7,6 +7,8 @@
  * the draft's composer takes it.
  */
 const KEY = 'halley.help.prepared';
+/** The last prepared request a composer took (so the phone editor can still open its chat for it). */
+let lastTaken: { sessionId: string; at: number } | null = null;
 const EVENT = 'halley:help-prepared';
 
 interface Prepared {
@@ -43,6 +45,7 @@ export function prepareRequest(sessionId: string | null, text: string): void {
 export function onPreparedRequest(sessionId: string, put: (text: string) => void): () => void {
   const take = (p: Prepared | null) => {
     if (!p || (p.sessionId && p.sessionId !== sessionId) || Date.now() - p.at > 10 * 60_000) return;
+    lastTaken = { sessionId, at: Date.now() };
     try {
       window.sessionStorage.removeItem(KEY);
     } catch (err) {
@@ -53,5 +56,22 @@ export function onPreparedRequest(sessionId: string, put: (text: string) => void
   take(read());
   const onEvent = (e: Event) => take((e as CustomEvent<Prepared>).detail);
   window.addEventListener(EVENT, onEvent);
+  return () => window.removeEventListener(EVENT, onEvent);
+}
+
+/**
+ * For the phone editor: told when Help prepares a request for this draft, so it can open the chat
+ * and show it (fix round 1: on a phone the box was closed and hidden under Help's strip). Does not
+ * take the text; the composer does. Returns the unsubscribe.
+ */
+export function onRequestPrepared(sessionId: string, fn: () => void): () => void {
+  const onEvent = (e: Event) => {
+    const p = (e as CustomEvent<Prepared>).detail;
+    if (!p.sessionId || p.sessionId === sessionId) fn();
+  };
+  window.addEventListener(EVENT, onEvent);
+  const waiting = read();
+  if (waiting && (!waiting.sessionId || waiting.sessionId === sessionId) && Date.now() - waiting.at <= 10 * 60_000) fn();
+  else if (lastTaken && lastTaken.sessionId === sessionId && Date.now() - lastTaken.at <= 10_000) fn();
   return () => window.removeEventListener(EVENT, onEvent);
 }

@@ -23,7 +23,7 @@ import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { caseFingerprint } from '../src/help/fingerprint.js';
 import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
-import { parseAsk, stageFor } from '../src/help/issues.js';
+import { foundWhen, goalForSituation, parseAsk, stageFor } from '../src/help/issues.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { emailQuestionsText, parseNumberedAnswers } from '../src/help/service.js';
@@ -346,6 +346,8 @@ describe('the tracker', () => {
     expect(live.fixed).toBeNull();
     const view = t.issues.issueView(t.issues.listIssues()[0]!);
     expect(view.fixedMessage?.text).toMatch(/is fixed\. Thank you for spotting it\./);
+    // Found the same day: "earlier today", never the weekday of today (fix round 1)
+    expect(view.fixedMessage?.text).toMatch(/^The problem you found earlier today/);
     expect(view.fixedMessage?.approvedAt).toBeNull();
     // Joy sees the draft at the same moment
     const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
@@ -356,6 +358,8 @@ describe('the tracker', () => {
     expect(told.stage).toBe('told');
     expect(told.fixed?.thanks).toBe('Your report helped fix this for 1 person.');
     expect(told.fixed?.tryAgain).toMatchObject({ route: '/?session=:x' });
+    // Try again points at the step that failed (publishing: Tap Publish), even with no goal pinned
+    expect(told.fixed?.tryAgain).toMatchObject({ goalId: 'publish', step: 0 });
     await t.issues.drainOutbox(true);
     expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('went out to 1 person'))).toBe(true);
   });
@@ -522,5 +526,17 @@ describe('stuck moments, ideas, email and retention', () => {
     const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
     expect(board.usage.cases).toBe(1);
     expect(board.retention.caseDays).toBe(7);
+  });
+});
+
+describe('the fixed message says when, the way people do (fix round 1)', () => {
+  it('earlier today, yesterday, on a weekday this week, else the date', () => {
+    const now = new Date(2026, 11, 15, 21, 0).getTime();
+    expect(foundWhen(new Date(2026, 11, 15, 9, 0).getTime(), now)).toBe('earlier today');
+    expect(foundWhen(new Date(2026, 11, 14, 23, 0).getTime(), now)).toBe('yesterday');
+    expect(foundWhen(new Date(2026, 11, 11, 10, 0).getTime(), now)).toBe('on Friday');
+    expect(foundWhen(new Date(2026, 11, 1, 10, 0).getTime(), now)).toBe('on 1 December');
+    expect(goalForSituation('publish_failed')).toEqual({ goalId: 'publish', step: 0 });
+    expect(goalForSituation('upload_failed')).toBeNull();
   });
 });

@@ -186,4 +186,42 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       await context.close();
     }
   });
+
+  it("on a phone editor: Help points at the phone's Edit toggle and Publish, and doing the step ticks it (fix round 1)", async ({ expect }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: stack.baseUrl, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    try {
+      await signIn(page, stack.baseUrl, 'phone-point@thecrossing.website');
+      await page.fill('input[placeholder*="Easter service times"]', 'Phone pointing');
+      await page.click('button:has-text("New edit")');
+      await page.waitForSelector('iframe', { timeout: 60_000 });
+      await page.frameLocator('iframe').locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 60_000 });
+      // Change some words: the hand is on the phone's own Edit toggle
+      await page.getByTestId('help-button').click();
+      await page.getByTestId('help-show-me-how').click();
+      await page.getByTestId('help-answer-goal.change_words').click();
+      const hand = page.getByTestId('help-ghost-hand');
+      await hand.waitFor();
+      expect(await hand.getAttribute('data-target')).toBe('preview.edit-mode');
+      const edit = page.locator('header [data-help-id="preview.edit-mode"]');
+      expect(contains((await hand.boundingBox())!, (await edit.boundingBox())!)).toBe(true);
+      // Tapping Edit ticks the step
+      await edit.click();
+      await expect.poll(async () => page.getByTestId('help-together-next').textContent()).toBe('Tap the words in the preview and type. Halley saves as you go.');
+      await page.getByTestId('help-together-close').click();
+      // Publish: the hand is on the phone's Publish button
+      await page.getByTestId('help-button').click();
+      await page.getByTestId('help-show-me-how').click();
+      await page.getByTestId('help-answer-goal.publish').click();
+      await expect.poll(() => page.getByTestId('help-ghost-hand').getAttribute('data-target')).toBe('editor.publish');
+      const publish = page.locator('header [data-help-id="editor.publish"]');
+      expect(contains((await page.getByTestId('help-ghost-hand').boundingBox())!, (await publish.boundingBox())!)).toBe(true);
+      // The strip never covers what it points at
+      const strip = (await page.getByTestId('help-together').boundingBox())!;
+      const pb = (await publish.boundingBox())!;
+      expect(strip.y > pb.y + pb.height || strip.y + strip.height < pb.y).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
 });

@@ -109,6 +109,7 @@ export function MobileChatBubble({
         type="button"
         tabIndex={visible ? 0 : -1}
         aria-label="Open Halley chat"
+        data-help-id="chat.open"
         onPointerDown={(e) => {
           e.stopPropagation();
           suppressClickRef.current = false;

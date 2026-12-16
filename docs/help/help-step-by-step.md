@@ -46,16 +46,21 @@ done it says so: *Done: your changes are on their way to the website. Thanks for
 - **Not now** on the goal card closes Help and keeps the goal as a small badge next to the **Help**
   tab. Tap the badge later, on this device or another one where you are signed in, to carry on.
   Pressing **Help** itself while a goal waits asks first: **Carry on with: …** (the goal) or
-  **Something new**.
+  **Something new**. Only one goal shows at a time: starting a new one puts the waiting goal aside,
+  and the badge hides while Help is showing you steps.
 - When the developer decided not to change Halley for a problem you reported about this goal, the
   goal card has **Here's an easier way:** under it, with the simpler way round.
 - **Show me where** (or **Show me how to do something** on the first card, for when nothing is
   wrong) puts a soft green outline round the real button to press next and shows a slim strip with
   the step. The outline never covers the button; on a small screen the strip moves to the other end
-  of the screen. **I'll find it myself** hides the outline; the step stays in the strip. Nothing is
-  sent to anyone while Help is only showing you how.
+  of the screen, and it never sits on the round chat button. This works on a phone too: the outline
+  goes round the phone's **Edit** and **Publish** at the top. When the step is in the chat and the
+  chat is closed, Help outlines the round chat button and says *Open the chat with the round button,
+  then: …*. Doing the step yourself ticks it off. **I'll find it myself** hides the outline; the
+  step stays in the strip. Nothing is sent to anyone while Help is only showing you how.
 - When a change to the website needs the assistant, Help can put the request in the assistant box
-  for you. You read it and press **Send** yourself; Help never sends it.
+  for you. On a phone the chat opens with the request in the box. You read it and press **Send**
+  yourself; Help never sends it.
 - If you typed something and it didn't go through, Help may start with
   **I kept what you typed safe on this device.** with **Put it back in the box** and **Copy it**.
   These words stay on your device.

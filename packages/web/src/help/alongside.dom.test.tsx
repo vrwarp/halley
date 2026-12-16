@@ -11,7 +11,8 @@ import { HelpProvider, useHelpPlace } from './HelpProvider.js';
 import { setRecorder } from './instance.js';
 import { FlightRecorder } from './recorder.js';
 import { setRepairTiming } from './sheet/repair-timing.js';
-import { findTarget, outlineBox, stripPlacement } from './ghost/GhostHand.js';
+import { findTarget, firstTarget, outlineBox, stripLift, stripPlacement } from './ghost/GhostHand.js';
+import { onRequestPrepared, prepareRequest } from './prepare.js';
 import { narrate } from './ghost/narrate.js';
 
 type Call = { method: string; url: string; body: unknown };
@@ -260,6 +261,67 @@ describe('a person, repairs, and the agent', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/help/cases')).toBe(true));
     // The case knows the scripted brain wrote it: the write-up is finished after recovery
     expect(calls.find((c) => c.url === '/api/help/cases')!.body).toMatchObject({ brain: 'scripted' });
+  });
+});
+
+describe('walking alongside on a phone (fix round 1)', () => {
+  const box = (el: Element, top: number, left = 20, width = 60, height = 30) => {
+    (el as HTMLElement).getBoundingClientRect = () => ({ top, left, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
+  };
+
+  it('a closed chat: Help points at the chat button and says to open it; the strip never sits on it', async () => {
+    const view = render(
+      <HelpProvider>
+        <Place>
+          <button type="button" data-help-id="chat.open" aria-label="Open Halley chat" />
+        </Place>
+      </HelpProvider>,
+    );
+    box(view.container.querySelector('[data-help-id="chat.open"]')!, 700, 300, 54, 54);
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-show-me-how'));
+    fireEvent.click(await screen.findByTestId('help-answer-goal.ask_assistant'));
+    await waitFor(() => expect(screen.getByTestId('help-ghost-hand').getAttribute('data-target')).toBe('chat.open'));
+    expect(screen.getByTestId('help-together-next').textContent).toBe('Open the chat with the round button, then: type what you would like in the box.');
+    // The chat button is low on the screen: the strip goes to the top, never over it
+    expect(screen.getByTestId('help-together').getAttribute('data-place')).toBe('top');
+  });
+
+  it('the strip lifts above a chat button at the bottom, and the first control on screen wins', () => {
+    expect(stripLift({ top: 740, left: 300, width: 54, height: 54 }, 800)).toBe(68);
+    expect(stripLift({ top: 200, left: 300, width: 54, height: 54 }, 800)).toBe(0);
+    expect(stripLift(null, 800)).toBe(0);
+    document.body.innerHTML = '<button data-help-id="chat.open"></button>';
+    box(document.querySelector('button')!, 700);
+    expect(firstTarget(['composer-send', 'chat.open'])).toBe('chat.open');
+    document.body.innerHTML = '';
+  });
+
+  it('one goal at a time: a new goal replaces the paused one (its badge goes, the old goal is put aside)', async () => {
+    serverGoal = { code: 'HLP-7K2Q-M4XA', state: { goalId: 'change_words', words: 'change some words', confidence: 'confirmed', step: 0, steps: 2, since: 1, achievedAt: null, paused: true, sessionId: 's1' } };
+    render(
+      <HelpProvider>
+        <Place />
+      </HelpProvider>,
+    );
+    expect(await screen.findByTestId('help-goal-badge')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-offer-something_new'));
+    fireEvent.click(await screen.findByTestId('help-show-me-how'));
+    fireEvent.click(await screen.findByTestId('help-answer-goal.publish'));
+    await screen.findByTestId('help-together');
+    expect(screen.queryByTestId('help-goal-badge')).toBeNull();
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/cases/HLP-7K2Q-M4XA/goal' && (c.body as { state: HelpGoalState }).state.paused === false)).toBe(true));
+  });
+
+  it('a prepared request opens the phone\'s chat (the composer takes the words; the person presses Send)', () => {
+    const opened: string[] = [];
+    const off = onRequestPrepared('s1', () => opened.push('s1'));
+    prepareRequest('s1', 'Change the welcome words');
+    prepareRequest('other', 'Not this draft');
+    off();
+    expect(opened).toEqual(['s1']);
+    window.sessionStorage.clear();
   });
 });
 

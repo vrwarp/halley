@@ -35,6 +35,37 @@ export function stripPlacement(t: TargetBox | null, viewportHeight: number): 'to
   return t.top + t.height / 2 > viewportHeight / 2 ? 'top' : 'bottom';
 }
 
+/** The first of `targets` that is on screen (the step's own control, then its fallbacks). */
+export function firstTarget(targets: readonly string[]): string | null {
+  for (const t of targets) if (findTarget(t)) return t;
+  return null;
+}
+
+/**
+ * How far up a bottom strip sits so it never covers the phone's chat button (fix round 1: the strip
+ * used to sit right on the button Help told the person to tap). 0 when the button isn't in the way.
+ */
+export function stripLift(chat: TargetBox | null, viewportHeight: number, stripHeight = 160): number {
+  if (!chat) return 0;
+  if (chat.top + chat.height < viewportHeight - stripHeight - 16) return 0;
+  return Math.max(0, viewportHeight - chat.top + 8);
+}
+
+/** Follows the first of `targets` on screen as the page moves; returns it and its box. */
+export function useFirstTarget(targets: readonly string[]): { target: string | null; box: TargetBox | null } {
+  const key = targets.join('|');
+  const [found, setFound] = useState<string | null>(null);
+  useEffect(() => {
+    const list = key ? key.split('|') : [];
+    const update = () => setFound(firstTarget(list));
+    update();
+    const timer = setInterval(update, 400);
+    return () => clearInterval(timer);
+  }, [key]);
+  const box = useTargetBox(found);
+  return { target: found, box };
+}
+
 /** Follows the target as the page moves (scrolls, resizes, re-renders). */
 export function useTargetBox(target: string | null): TargetBox | null {
   const [box, setBox] = useState<TargetBox | null>(null);

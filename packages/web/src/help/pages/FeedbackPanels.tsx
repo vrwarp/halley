@@ -78,10 +78,8 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
       return;
     }
     if (t.sessionId) onOpenSession(t.sessionId);
-    if (t.goalId && isHelpGoalId(t.goalId)) {
-      const g = HELP_GOALS[t.goalId];
-      help.open({ source: 'button', goal: { goalId: t.goalId, words: g.title, confidence: 'confirmed', step: Math.min(t.step ?? 0, g.steps.length - 1), steps: g.steps.length, since: Date.now(), achievedAt: null, paused: false, sessionId: t.sessionId } });
-    }
+    // The strip and the outline on the step that failed ("Tap Publish"), straight away (fix round 1)
+    if (t.goalId && isHelpGoalId(t.goalId)) help.walk(t.goalId, Math.min(t.step ?? 0, HELP_GOALS[t.goalId].steps.length - 1), detail.code);
   };
   if (!tracker) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null;
   return (

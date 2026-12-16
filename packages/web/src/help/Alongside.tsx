@@ -8,7 +8,7 @@ import { HELP_GOALS, HELP_WATCH_MS, goalCardLine, goalProgress, type HelpEvent, 
 import { Check, Eye, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { helpApi } from './api.js';
-import { GhostHand, stripPlacement, useTargetBox } from './ghost/GhostHand.js';
+import { GhostHand, stripLift, stripPlacement, useFirstTarget, useTargetBox } from './ghost/GhostHand.js';
 import { narrate } from './ghost/narrate.js';
 import { getRecorder } from './instance.js';
 
@@ -87,6 +87,11 @@ export function startHelpedStream(everyMs = 5_000): () => void {
   return () => clearInterval(timer);
 }
 
+/** The step's words when Help points at the way to its control (the phone's closed chat). */
+const FALLBACK_LINES: Record<string, (line: string) => string> = {
+  'chat.open': (line) => `Open the chat with the round button, then: ${line.charAt(0).toLowerCase()}${line.slice(1)}`,
+};
+
 /** The together strip: the goal, its steps ticking off, the next step, and the ghost hand. */
 export function TogetherStrip({
   together,
@@ -111,8 +116,13 @@ export function TogetherStrip({
   }, [together.since]);
   const progress = together.goalId ? goalProgress(together.goalId, events, together.since, together.step) : null;
   const next = goal && progress && !progress.achieved ? goal.steps[progress.next]! : null;
-  const box = useTargetBox(together.hand && next?.target ? next.target : null);
-  const place = stripPlacement(box, typeof window === 'undefined' ? 800 : window.innerHeight);
+  // The step's own control, or where to go for it (a phone's closed chat: the chat button)
+  const { target, box } = useFirstTarget(together.hand && next?.target ? [next.target, ...(next.fallback ?? [])] : []);
+  const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+  const place = stripPlacement(box, vh);
+  // Never over the chat button (it may be what Help points at next)
+  const chatBox = useTargetBox('chat.open');
+  const lift = place === 'bottom' ? stripLift(chatBox, vh) : 0;
   const state = (over: Partial<HelpGoalState> = {}): HelpGoalState | null =>
     together.goalId && progress
       ? {
@@ -157,14 +167,15 @@ export function TogetherStrip({
 
   return (
     <>
-      {next?.target && together.hand && <GhostHand target={next.target} box={box} />}
+      {target && together.hand && <GhostHand target={target} box={box} />}
       <div
         data-help-ui
         data-testid="help-together"
         data-place={place}
         role="status"
         className={`fixed inset-x-2 z-[395] mx-auto max-w-xl rounded-2xl border px-4 py-3 shadow-lg sm:inset-x-auto sm:left-1/2 sm:w-[36rem] sm:-translate-x-1/2 ${place === 'top' ? 'top-2' : 'bottom-2'}`}
-        style={{ background: C.sheet, borderColor: C.border, color: C.ink, paddingBottom: place === 'bottom' ? 'max(0.75rem, env(safe-area-inset-bottom))' : undefined }}
+        data-lift={lift || undefined}
+        style={{ background: C.sheet, borderColor: C.border, color: C.ink, paddingBottom: place === 'bottom' ? 'max(0.75rem, env(safe-area-inset-bottom))' : undefined, ...(lift ? { bottom: lift } : {}) }}
       >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -179,7 +190,7 @@ export function TogetherStrip({
                   </p>
                 ) : (
                   <p data-testid="help-together-next" className="mt-1 text-base font-semibold">
-                    {next!.line}
+                    {target && next?.target && target !== next.target ? (FALLBACK_LINES[target]?.(next.line) ?? next!.line) : next!.line}
                   </p>
                 )}
                 <ol className="mt-2 flex gap-1.5" aria-label="Steps">

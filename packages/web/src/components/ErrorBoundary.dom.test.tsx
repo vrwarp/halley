@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function withHelp(open: HelpApi['open']) {
-  const value = { open, close: () => {}, isOpen: false, setPlace: () => {}, place: { screen: null, route: null, sessionId: null, signedIn: true }, status: null, setNavigator: () => {} } satisfies HelpApi;
+  const value = { open, close: () => {}, isOpen: false, setPlace: () => {}, place: { screen: null, route: null, sessionId: null, signedIn: true }, status: null, setNavigator: () => {}, walk: () => {} } satisfies HelpApi;
   return render(
     <HelpContext.Provider value={value}>
       <ErrorBoundary>

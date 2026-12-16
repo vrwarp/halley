@@ -99,6 +99,11 @@ export interface HelpApi {
   status: HelpStatus | null;
   /** Opens My help (set by the app; Help itself doesn't know the app's addresses). */
   setNavigator: (nav: HelpNavigator | null) => void;
+  /**
+   * Walks a goal from a step without opening the sheet: the strip and the outline on the button
+   * ("Try again" after a fix points at the step that failed).
+   */
+  walk: (goalId: HelpGoalId, step: number, code: string | null) => void;
 }
 
 export interface HelpNavigator {
@@ -118,6 +123,7 @@ const OFF: HelpApi = {
   place: { screen: null, route: null, sessionId: null, signedIn: false },
   status: null,
   setNavigator: noop,
+  walk: noop,
 };
 
 export const HelpContext = createContext<HelpApi>(OFF);
@@ -209,6 +215,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const [together, setTogether] = useState<Together | null>(null);
   const [watching, setWatching] = useState<Watching | null>(null);
   const [paused, setPaused] = useState<{ code: string; state: HelpGoalState } | null>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   /** Cancels a waiting-tray send that is waiting for its random moment. */
   const stopFlush = useRef<(() => void) | null>(null);
 
@@ -368,14 +376,23 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       setNavigator: (nav) => {
         navRef.current = nav;
       },
+      walk: (goalId, step, code) => {
+        setRequest(null);
+        setTogether({ goalId, words: HELP_GOALS[goalId].title.toLowerCase(), code, step, since: Date.now(), hand: true, showMe: false, sessionId: placeRef.current.sessionId });
+      },
     }),
     [open, close, request, setPlace, place, status],
   );
 
   const alongside = useMemo<HelpAlongside>(
     () => ({
-      point: (goalId, words, code, opts = {}) =>
-        setTogether({ goalId, words, code, step: opts.step ?? 0, since: opts.since ?? Date.now(), hand: true, showMe: Boolean(opts.showMe), sessionId: placeRef.current.sessionId }),
+      point: (goalId, words, code, opts = {}) => {
+        // One goal on screen at a time: a new goal replaces the paused one (fix round 1)
+        const p = pausedRef.current;
+        if (p && p.state.goalId !== goalId) void helpApi.setGoal(p.code, { ...p.state, paused: false }).catch((err) => console.warn('[halley] help: the earlier goal could not be put aside', err));
+        setPaused(null);
+        setTogether({ goalId, words, code, step: opts.step ?? 0, since: opts.since ?? Date.now(), hand: true, showMe: Boolean(opts.showMe), sessionId: placeRef.current.sessionId });
+      },
       myself: ({ goal, code, note }) =>
         setTogether(
           goal
@@ -454,7 +471,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         >
           Help
         </button>
-        {paused && !request && !pulse && (
+        {paused && !request && !pulse && !together && (
           <button
             type="button"
             data-testid="help-goal-badge"

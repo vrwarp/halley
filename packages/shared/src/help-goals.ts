@@ -43,6 +43,11 @@ export interface HelpGoalStep {
   say: string;
   /** The control the ghost hand points at (`data-help-id`), when there is one. */
   target?: string;
+  /**
+   * Where to point when the target isn't on screen (a phone's closed chat: the button that opens it).
+   * The first one on screen wins.
+   */
+  fallback?: string[];
   /** The screen the step happens on (`dashboard`, `editor`). */
   screen?: 'dashboard' | 'editor';
   done: HelpStepDone;
@@ -130,6 +135,7 @@ export const HELP_GOALS: Record<HelpGoalId, HelpGoalDef> = {
         line: 'Type what you would like in the box.',
         say: 'Ask them to type what they would like in the box under the chat.',
         target: 'composer-input',
+        fallback: ['chat.open'],
         screen: 'editor',
         done: { tap: ['composer-input', 'composer-send'], intent: ['assistant.send'] },
       },
@@ -138,6 +144,7 @@ export const HELP_GOALS: Record<HelpGoalId, HelpGoalDef> = {
         line: 'Tap Send.',
         say: 'Ask them to tap Send, at the bottom right of the box.',
         target: 'composer-send',
+        fallback: ['chat.open'],
         screen: 'editor',
         done: { intent: ['assistant.send'] },
       },
@@ -205,6 +212,7 @@ export const HELP_GOALS: Record<HelpGoalId, HelpGoalDef> = {
         line: 'Tap Undo under the last change.',
         say: 'Ask them to tap Undo under the last change in the chat.',
         target: 'chat.undo',
+        fallback: ['chat.open'],
         screen: 'editor',
         done: { intent: ['change.undo'] },
       },

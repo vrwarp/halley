@@ -26,6 +26,7 @@ import {
   helpSituationTitle,
   helpStageLine,
   isHelpGoalId,
+  type HelpGoalId,
   replayCheckLine,
   type FrozenCase,
   type HelpAnswer,
@@ -1013,9 +1014,10 @@ export class HelpIssues {
     if (!first) return;
     const people = new Set(cases.map((r) => r.person_email ?? r.on_behalf_of ?? r.code)).size;
     const what = helpSituationTitle(first.situation);
-    const day = new Date(Date.parse(first.created_at)).toLocaleDateString('en-GB', { weekday: 'long' });
-    const text = `${what && first.situation !== 'general' ? `The problem you found on ${day} (“${what}”)` : `The problem you found on ${day}`} is fixed. Thank you for spotting it.`;
-    const goal = this.help.goalState(first);
+    const day = foundWhen(Date.parse(first.created_at), this.now());
+    const text = `${what && first.situation !== 'general' ? `The problem you found ${day} (“${what}”)` : `The problem you found ${day}`} is fixed. Thank you for spotting it.`;
+    // Try again points at the step that failed: the goal Help pinned, or the one the failure was in (fix round 1)
+    const goal = this.help.goalState(first) ?? goalForSituation(first.situation ?? '');
     const msg: HelpFixedMessage = {
       text,
       thanks: `Your report helped fix this for ${people} ${people === 1 ? 'person' : 'people'}.`,
@@ -1440,4 +1442,32 @@ export function workaroundWords(id: string): string {
 
 function easierWay(row: HelpCaseRecord): string {
   return row.workaround ? `${workaroundWords(row.workaround)}. It's pinned to your goal card.` : 'Help will show you the easiest way next time you press Help.';
+}
+
+/**
+ * "earlier today", "yesterday", "on Tuesday", "on 3 December": when the person found it, said the way
+ * people say it (fix round 1: never "on Tuesday" on that same Tuesday).
+ */
+export function foundWhen(at: number, now: number): string {
+  const d = new Date(at);
+  const n = new Date(now);
+  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  const days = Math.round((day(n) - day(d)) / 86_400_000);
+  if (days <= 0) return 'earlier today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `on ${d.toLocaleDateString('en-GB', { weekday: 'long' })}`;
+  return `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+}
+
+/** The goal a failure sits in, for "Try again" when no goal was pinned: the step that leads back to it. */
+export function goalForSituation(situation: string): { goalId: HelpGoalId; step: number } | null {
+  const map: Partial<Record<string, HelpGoalId>> = {
+    publish_failed: 'publish',
+    new_page_failed: 'add_page',
+    assistant_not_answering: 'ask_assistant',
+    cant_edit_text: 'change_words',
+    undo_confusion: 'undo_change',
+  };
+  const goalId = map[situation];
+  return goalId ? { goalId, step: 0 } : null;
 }

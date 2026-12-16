@@ -44,6 +44,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
 import { useHelp } from '../help/HelpProvider.js';
+import { onRequestPrepared } from '../help/prepare.js';
 import { ErrorNoticeBanner, WsConnectionIndicator } from '../components/EditorStatusOverlays.js';
 import { errorMessage, reportIgnored, useStableCallback } from '../lib/retry.js';
 import { errorFrameText } from '../lib/client-frames.js';
@@ -517,6 +518,9 @@ export function EditorPage({
 
   // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app.
   useBackDismiss(isMobile && mobileChatOpen && 'chat', () => setMobileChatOpen(false));
+  // Help prepared a request for this draft (point, prepare, hand over): on a phone, open the chat so
+  // the person sees it in the box and presses Send themselves
+  useEffect(() => (isMobile ? onRequestPrepared(sessionId, () => setMobileChatOpen(true)) : undefined), [isMobile, sessionId]);
   useBackDismiss(isMobile && mobileSheet, (prev) =>
     setMobileSheet(prev as typeof mobileSheet),
   );
@@ -1696,6 +1700,7 @@ export function EditorPage({
             }
           }}
           aria-label="Switch page"
+          data-help-id="page.switcher"
           className="inline-flex min-h-[34px] min-w-0 flex-1 items-center justify-between gap-1 rounded-lg border border-stone-200 bg-[#FAF9F7] px-2 py-1 font-mono text-[11px] text-stone-800"
         >
           <span className="truncate">{currentRoute}</span>
@@ -1722,6 +1727,7 @@ export function EditorPage({
             </button>
             <button
               type="button"
+              data-help-id="preview.edit-mode"
               onClick={() => setMode('edit')}
               aria-pressed={mode === 'edit'}
               className={`inline-flex items-center justify-center gap-1 rounded-md text-[11px] whitespace-nowrap transition ${
@@ -1816,6 +1822,7 @@ export function EditorPage({
         ) : (session.canPublish ?? session.canEdit) ? (
           <button
             type="button"
+            data-help-id="editor.publish"
             onClick={() => {
               setMobileChatOpen(false);
               setShowPublish(true);
@@ -1884,6 +1891,7 @@ export function EditorPage({
             setMobileSheet('menu');
           }}
           aria-label="More actions"
+          data-help-id="editor.more"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-stone-600 hover:bg-stone-100"
         >
           <MoreHorizontal className="h-5 w-5" />

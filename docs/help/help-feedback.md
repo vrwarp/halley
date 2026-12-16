@@ -116,9 +116,11 @@ When something new happens on one of your cases, **Something new in My help** ap
 **Help** tab, and the case shows **Something new**.
 
 When the fix has reached Halley and the developer has checked the message, your case shows
-**Fixed, try again** with a short message, for example *The problem you found on Tuesday is fixed.
-Thank you for spotting it.*, how many people your report helped (*Your report helped fix this for 6
-people.*), and **Try again**, which takes you back to the draft and the step where it went wrong.
+**Fixed, try again** with a short message, for example *The problem you found yesterday is fixed.
+Thank you for spotting it.* (or *earlier today*, *on Tuesday*, *on 3 December*), how many people your
+report helped (*Your report helped fix this for 6 people.*), and **Try again**, which takes you back
+to the draft and shows the step where it went wrong, with the outline on its button (for a publish
+that failed: *Tap Publish at the top right.*).
 
 Other things you may see on your case:
 
