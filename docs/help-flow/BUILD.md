@@ -1813,3 +1813,79 @@ On `043267c`:
 - `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 450, control-plane 468, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run.
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=<webkit folder> pnpm test:e2e:webkit`, WebKit 2388 for Playwright 1.65.1): the two offline `/help` journeys passed on two runs in a row, with no code changes needed.
+
+## Fix round 6 (walkthrough review round 5)
+
+Tomás was satisfied; the other eight reviewers were not. Their Blocking and Should-fix items were
+merged into themes A to H in `wt-review-5/FIX-5.md`, which marks the items that wait for the owner
+([OWNER]) and the ones that would add a part ([SCOPE?], not built). Every fix is a condition, a reuse
+or a deletion. The only additions are one migration that drops a column, one `HelpCase` field (the
+tracker line, which moves work from the web to the server) and one exit code for `pnpm repro`.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| A Margaret's office-log outage (Ruth, Imani, Joy, Ken, Blackout, Developer, Expander B1) | `ae5bc74` | An office-log entry follows the email rule in `noteQueued`: it joins an outage the phones reported, never starts one, and estimates never move an outage's times, so nobody is told times Halley didn't see. A case that isn't practice never takes a line with a practice code (`PRACTICE_*`, `HELP_PRACTICE_*`, `HELP_REAL_STOP_*`) as evidence or cause; they stay counted, and a real outage's snapshot names none of their codes. Margaret's device trail came from `me().attachTrail` (her own device adding its later trail to any case filed for her, the cut "New case for" path): deleted. A case the office logged or an email made drops the device, last-good and steps items, says "Staying in Halley: what the office wrote, their name", and its receipt keeps the office's line breaks. |
+| B One status line (Pat B1) | `9897c42` | The server's tracker line is the one line, on `HelpCase.line`; `HelpService.endingOf` works out every ending once (answering again, a rehearsal that is over, an outage). My help shows it; the web's own answering-again literal is gone and the dots hide whenever an ending is set. A cleared practice case opened by its address ends on its practice sentence. |
+| C "Fixed" (Pat B2, SF1; Ken SF6; Developer SF4) | `8533fb3` | The bot's comments, the footer and the approve error say "the message". `/fixed-message ok` keeps working; `/message ok` does the same. The /help form asks for a name "so I can tell you what happened"; `help-feedback.md` no longer promises a "fixed" message. |
+| D "Reproduced" (Ken B3, B4, SF1; Developer B2, SF1, SF7) | `9c7c1b0` | `reproducedWords` checks `flaky` first ("flaky on the reported build: it both failed and passed; not proof"). One `noCheckWords` (rehearsal, in front of Halley, stuck) drives the issue, the developer case page's triage and "Copy everything for my coding agent"; the case page hides "Reproduce it" then (`noReplay`), and in-front and rehearsal issues drop the Reproduce section. A real check never overwrites a no-fix issue's line. `pnpm repro --report` reads the issue's earlier comments: after a pass on the reported build, a fail there is flaky (no ticks, exit 9). A request nothing answered reads "no answer" in the stitched trace too. |
+| E Records that claim things that didn't happen | `088d842` | Opening "Try it while I watch" is not a try. What Help noted: "Kept it in Halley." for Send it on a stuck case, "Said the guess was right." for a yes, no `”.`, the goal not said twice. The storyboard tells a tap once (no "You started a new draft." before the failure, no "Publish" after "Publish (confirm)"); the failing box names its screen; a picture shows only labels Halley has words for (the help page's form by its visible labels). The person's meter takes the failed step as the goal. The lights say "This computer" / "Your tablet" off a phone. A New edit failure is "A draft wouldn't open or start". |
+| F Broken-day pages | `8ceb68b` | /help's Simple-mode line waits for the checks and no longer repeats when it sends (said once, under the button; the waiting box doesn't repeat it then). The admin's real-stop panel uses the phones' rule ("stopped on purpose" once the moment passed). The stuck ticket says "Kept in Halley."; the status line is quiet under "It's on Joy's Help board.". |
+| G Ken's borrowed-phone issue (Imani SF5, Ken SF5, Blackout SF5, Developer SF3) | `ac58d97` | Decision 52's title stays; the issue says "The help page's check: `halley_answering` (Halley answered the page when this was sent)" and a typed goal reads "Typed by the person (their words stay in Halley)". |
+| H Leftovers | `5a37472`, `7c0ca11`, `9c7c082` | Decision 83's `after_recovery` column and `afterRecovery` field (they repeated `brain`) are gone, with migration 28. Stale names (the disk cap's test id, retired fixture texts, "Joy has it" comments). Readable times in "From the phones", "When it went dark", the practice window, the case page's phone "Since last good" and the sent-anyway comment. |
+| Docs | `ceb0d56`, `e3f2915` | `broken-days`, `help-feedback` and `halley-help` updated; every listed document re-stamped; generated files rebuilt. |
+
+Tests changed by design: the decision-30 evidence test files its case inside the rehearsal (a real
+case no longer takes a practice line); the stitched-trace test uses the agent's own failure code;
+the real-stop evidence test marks its case as the rehearsal it is; the web tracker test passes the
+server's ending; the lights test in a desktop browser (and the help e2e) reads "This computer"; the
+/help status test drops the second promise; the e2e's `afterRecovery` check is the `brain` check
+above it.
+
+### Not done, and why
+
+- **[OWNER], waiting for answers:** whether a real outage's automatic "Halley is working again"
+  should also comment on and close its issue, or wait for the admin (Developer Q1); the failing request
+  in Sam's replay (Developer Q2, also [SCOPE?]); a masked "typed into" recorder step and file names on
+  fingerprint frames (Ken Q1, both [SCOPE?]); "Show me how" after the stuck question (Expander Q1); one
+  sentence of what changed (Expander Q2, a new field); folding the card footer into "More" (Imani Q2,
+  Tomás Q1). Ruth Q1 / Imani Q1 (outage times) is settled by theme A within existing rules: an outage
+  always starts from the phones.
+- **[SCOPE?], not built:** "Halley's mark" on the practice page load, step names in titles, hashed
+  frames, the crash issue's sentence, "answer walk", the dev login's rename (harness), a capture of Try
+  it while I watch (a walkthrough task), "Halley's server had a problem with it" on the lights.
+- **Not done this round:** "(likely)" on board cells (fix round 5 chose it so the column could be
+  just "Cause"); `evidence.requests` without an index in the in-front cause; the outage window starting
+  at a stop line and "about a minute" for two (the window is set at intake, before the logs are read);
+  two "last good" samples on the outage issue; the full Help tab over the case page (the tuck rule
+  was left alone again); Skip's tick and "I'm not sure" on the Try-it-while-I-watch and found cards;
+  the outbox's "not tried yet" after Try now (caught between ticks, not reproduced); one Halley
+  comment per `--report`; the stub drawn four ways; scattered absence tests. The screenshots
+  `help-lights` and `help-board` were not retaken (no wording on them changed).
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`ae1e892`) | After (`e3f2915`) |
+|---|---|---|
+| Code | +29322 / −3602 (223 files) | +29489 / −3602 (223 files) |
+| Docs | +4747 / −173 | +4765 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +12238 / −1375 (82 files) | +12363 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged (migration 28 drops a column) |
+
+Code grew by 167 lines net (mostly conditions, `noCheckWords`, the one ending function and the flaky
+check in `pnpm repro`), tests by 125.
+
+### Checks
+
+On `ceb0d56` (code), with `e3f2915` adding only a docs sentence and the rebuilt generated files:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 60, astro-dev-edit 347 with 5 skipped, web 452, control-plane 470, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run.
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=<webkit folder> pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
