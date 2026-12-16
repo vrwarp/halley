@@ -9,7 +9,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { HELP_EVENT_SCHEMA_VERSION, HelpLiteConfigSchema, HelpMeSchema, makeReferenceCode, outageMessage, type CreateHelpCaseRequest } from '@halley/shared';
+import { HELP_EVENT_SCHEMA_VERSION, HelpJoyCardSchema, HelpLiteConfigSchema, HelpMeSchema, makeReferenceCode, outageMessage, type CreateHelpCaseRequest } from '@halley/shared';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
@@ -376,6 +376,18 @@ describe('outages, from the reports people left (no watchdog)', () => {
     t.cp.help.issues.outageOver(row.issue_id ?? t.cp.help.store.getCaseByCode(a)!.issue_id!, 'again');
     await t.cp.help.issues.drainOutbox(true);
     expect(issue.comments.filter((x) => x.body.includes('Halley answers again.'))).toHaveLength(1);
+    // Fix round 8: "answering again" on the server does nothing more for an outage's (closed) issue
+    const issueId = t.cp.help.store.getCaseByCode(a)!.issue_id!;
+    expect(await t.cp.help.issues.answeringAgain(issueId, 'admin')).toBe(true);
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.comments.filter((x) => x.body.includes('Halley answers again.'))).toHaveLength(1);
+    expect(t.cp.help.store.getCaseByCode(a)!.outcome).not.toBe('answering_again');
+    // The helper's suggested reply repeats the ending she was sent, not "you'll see it move"
+    const card = HelpJoyCardSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${a}/card`)).json());
+    const ending = t.cp.help.endingOf(t.cp.help.store.getCaseByCode(a)!)!;
+    expect(ending).toContain('Halley is working again');
+    expect(card.replies.email).toContain(ending);
+    expect(card.replies.email).not.toContain("you'll see it move");
   });
 
   it('fix round 7: "You tried N times" counts only the person\'s own tries, not Halley\'s background requests or Help\'s checks', async () => {

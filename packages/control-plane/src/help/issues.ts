@@ -1057,6 +1057,8 @@ export class HelpIssues {
   async answeringAgain(issueId: string, by: string): Promise<boolean> {
     const issue = this.getIssue(issueId);
     if (!issue) return false;
+    // One ending (fix round 8): an issue already closed, or an outage's (it ends by itself, decision 88), gets nothing more
+    if (issue.state === 'closed' || this.help.store.listCasesByIssue(issue.id).some((r) => r.outage_id)) return true;
     const now = this.iso();
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
       // The tracker ends on the message that was sent (outcome `answering_again`), never "It's fixed"
@@ -1574,7 +1576,11 @@ export class HelpIssues {
           .filter((r) => r.id !== row.id)
           .map((r) => ({ caseId: r.id, code: r.code as HelpJoyCard['code'], who: this.help.person(r.person_email)?.name ?? r.on_behalf_of ?? 'Someone' }))
       : [];
-    const status = issue?.fixed_message_json && parseJson<HelpFixedMessage>(issue.fixed_message_json, null as never)?.approvedAt ? `${capitalise(developer)} changed Halley` : row.issue_id ? `${capitalise(developer)} has it` : "I'm looking into it";
+    const fixedMsg = issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null;
+    const status = fixedMsg?.approvedAt ? `${capitalise(developer)} changed Halley` : row.issue_id ? `${capitalise(developer)} has it` : "I'm looking into it";
+    // Once the person has been told how it ended, the reply repeats those words (fix round 8: not "you'll see it move")
+    const ended = this.help.endingOf(row) ?? (row.stage === 'told' && fixedMsg?.approvedAt ? fixedMsg.text : null);
+    const greet = first ? `Hi ${first},` : 'Hello,';
     return {
       caseId: row.id,
       code: row.code as HelpJoyCard['code'],
@@ -1586,11 +1592,13 @@ export class HelpIssues {
       stageLabel: HELP_STAGE_LABELS_HELPER[row.stage],
       outcome: (row.outcome as HelpJoyCard['outcome']) ?? null,
       replies: {
-        email: `${first ? `Hi ${first},` : 'Hello,'}\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
+        email: ended
+          ? `${greet}\n\n${ended}\n\nYour reference is ${row.code}.`
+          : `${greet}\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
       },
       same,
       issue: issue ? { id: issue.id, people: this.peopleOf(issue).length, times: issue.times } : null,
-      fixed: issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null,
+      fixed: fixedMsg,
       askedPerson: Boolean(row.asked_person_at),
       askedAt: row.asked_person_at ?? null,
       practice: Boolean(row.practice_json),

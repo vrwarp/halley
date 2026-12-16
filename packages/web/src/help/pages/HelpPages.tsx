@@ -93,7 +93,8 @@ export function ParcelTracker({ stage, line = null, ending = null, changed = nul
   const at = HELP_STAGES.indexOf(stage);
   return (
     <div data-testid="help-tracker-wrap">
-      {!helper && words && (
+      {/* A helper sees a case's own ending in place of the dots, as the person does (fix round 8) */}
+      {(!helper || ending) && words && (
         <p data-testid="help-tracker-words" className="mb-1.5 text-sm font-semibold" style={{ color: C.ink }}>
           {/* The server works the line out once, endings included (fix round 6) */}
           {line ?? ending ?? helpStageLine(stage, developer)}
@@ -105,7 +106,7 @@ export function ParcelTracker({ stage, line = null, ending = null, changed = nul
           {changed}
         </p>
       )}
-      {/* The dots run to "fixed": a case with its own ending (answering again, an outage, practice) never went that way */}
+      {/* The dots run to "Changed": a case with its own ending (answering again, an outage, practice) never went that way */}
       {!ending && (
         <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
           {HELP_STAGES.map((s, i) => (
@@ -164,7 +165,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           {showPerson && (c.brain === 'scripted' || c.brain === 'mixed') ? ' · Help ran without its AI' : ''}
         </p>
         <div className="mt-3">
-          <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} line={showPerson ? null : c.line} ending={showPerson ? null : c.ending} changed={c.changed} developer={developer} helper={showPerson} />
+          <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} line={showPerson ? null : c.line} ending={c.ending} changed={c.changed} developer={developer} helper={showPerson} />
         </div>
       </button>
     </li>
@@ -249,7 +250,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               {detail.person ? ` · ${detail.person.name}` : detail.onBehalfOf ? ` · for ${detail.onBehalfOf}` : ''}
             </p>
             <div className="mt-4">
-              <ParcelTracker stage={staff && !detail.ownProblem ? detail.stage : personStage(detail.moment, detail.stage)} ending={staff && !detail.ownProblem ? null : detail.ending} developer={developer} helper={staff && !detail.ownProblem} words={false} />
+              <ParcelTracker stage={staff && !detail.ownProblem ? detail.stage : personStage(detail.moment, detail.stage)} ending={detail.ending} developer={developer} helper={staff && !detail.ownProblem} words={false} />
             </div>
             <div className="mt-3 flex flex-col gap-3">
               <PersonPanel detail={detail} onOpenSession={onOpenSession} onChanged={load} />
@@ -292,7 +293,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 </li>
               )}
               {/* Not again under the tracker line that already says the outage's ending (fix round 7) */}
-              {detail.outage && !(detail.ending && !(staff && !detail.ownProblem)) && (
+              {detail.outage && !detail.ending && (
                 <li data-testid="help-case-outage">
                   {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
                 </li>
