@@ -66,6 +66,12 @@ describe('My help', () => {
     expect(screen.queryByTestId('help-tracker-words')).toBeNull();
     expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Person told');
   });
+
+  it('after "Halley is answering again" the tracker says so, never "It\'s fixed" (decision 43, fix round 4)', () => {
+    render(<ParcelTracker stage="sent" outcome="answering_again" developer="Sam" />);
+    expect(screen.getByTestId('help-tracker-words').textContent).toBe('Halley is answering again. Please try once more.');
+    expect(screen.getByTestId('help-tracker-wrap').textContent).not.toMatch(/fixed/i);
+  });
 });
 
 describe("Halley Help's settings in one place (fix round 1 leftover)", () => {

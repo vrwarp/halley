@@ -876,9 +876,9 @@ export class HelpIssues {
         } else if (item.kind === 'comment') {
           await this.gh.addComment(issue.number!, payload.body!);
         } else if (item.kind === 'update_issue') {
-          const st = (payload as { state?: 'open' | 'closed' }).state;
-          await this.gh.updateIssue(issue.number!, { ...(payload.title ? { title: payload.title } : {}), ...(payload.body ? { body: payload.body } : {}), ...(payload.labels ? { labels: payload.labels } : {}), ...(st ? { state: st } : {}) });
-          if (st === 'closed') this.updateIssue(issue.id, { state: 'closed', closed_reason: 'completed' });
+          const { state: st, reason } = payload as { state?: 'open' | 'closed'; reason?: 'completed' | 'not_planned' };
+          await this.gh.updateIssue(issue.number!, { ...(payload.title ? { title: payload.title } : {}), ...(payload.body ? { body: payload.body } : {}), ...(payload.labels ? { labels: payload.labels } : {}), ...(st ? { state: st } : {}), ...(st === 'closed' && reason ? { state_reason: reason } : {}) });
+          if (st === 'closed') this.updateIssue(issue.id, { state: 'closed', closed_reason: reason ?? 'completed' });
         } else if (item.kind === 'reopen') {
           await this.gh.updateIssue(issue.number!, { state: 'open' });
           if (payload.body) await this.gh.addComment(issue.number!, payload.body);
@@ -962,7 +962,8 @@ export class HelpIssues {
     // Won't fix: the person is told plainly (decision 57: no workaround or "easier way" is attached)
     if (gi.state === 'closed' && gi.state_reason === 'not_planned') {
       for (const row of this.help.store.listCasesByIssue(issue.id)) {
-        if (row.outcome === 'wont_fix') continue;
+        // Decision 43: an issue closed after "answering again" is not planned on GitHub, never "won't change"
+        if (row.outcome === 'wont_fix' || row.outcome === 'answering_again') continue;
         this.help.store.updateCase(row.id, { outcome: 'wont_fix', news_at: this.iso() });
         this.help.store.addMessage(row.id, 'system', "This won't change soon. Thank you for telling us.");
       }
@@ -1076,13 +1077,15 @@ export class HelpIssues {
     if (!issue) return false;
     const now = this.iso();
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
-      this.help.store.updateCase(row.id, { stage: 'told', told_at: now, news_at: now });
+      // The tracker ends on the message that was sent (outcome `answering_again`), never "It's fixed"
+      this.help.store.updateCase(row.id, { outcome: 'answering_again', told_at: now, news_at: now });
       this.help.store.addMessage(row.id, 'system', HELP_ANSWERING_AGAIN_MESSAGE);
     }
     this.enqueue(issue.id, null, 'comment', { body: `${MARK} answering-again -->\nHalley answers again. The failure was in front of Halley (no code fix to replay), so the people were told "${HELP_ANSWERING_AGAIN_MESSAGE}" by an admin in Halley. Closing.` });
     if (issue.state !== 'closed') {
-      this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
-      this.updateIssue(issue.id, { state: 'closed', closed_reason: 'completed' });
+      // Nothing was fixed in Halley's code: closed as not planned, not completed
+      this.enqueue(issue.id, null, 'update_issue', { state: 'closed', reason: 'not_planned' });
+      this.updateIssue(issue.id, { state: 'closed', closed_reason: 'not_planned' });
     }
     logger.info('help: people told Halley answers again', { code: 'HELP_ANSWERING_AGAIN', issueId: issue.id, by: by ? 'admin' : 'unknown' });
     return true;
@@ -1327,6 +1330,7 @@ export class HelpIssues {
     if (row.outcome === 'sorted') line = 'Sorted. Nothing needed sending.';
     if (row.outcome === 'kept_back') line = `Kept in Halley for now. ${this.help.contactName() ?? 'The office'} can send it on.`;
     if (row.outcome === 'wont_fix') line = "This won't change soon. Thank you for telling us.";
+    if (row.outcome === 'answering_again') line = 'Halley is answering again. Please try once more.';
     return {
       stage: row.stage,
       stageLabel: HELP_STAGE_LABELS[row.stage],

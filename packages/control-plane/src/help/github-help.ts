@@ -121,7 +121,7 @@ export class HelpGitHub {
     return this.call('POST', '/issues', input);
   }
 
-  updateIssue(n: number, patch: { title?: string; body?: string; labels?: string[]; state?: 'open' | 'closed' }): Promise<GhIssue> {
+  updateIssue(n: number, patch: { title?: string; body?: string; labels?: string[]; state?: 'open' | 'closed'; state_reason?: 'completed' | 'not_planned' }): Promise<GhIssue> {
     return this.call('PATCH', `/issues/${n}`, patch);
   }
 

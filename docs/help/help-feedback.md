@@ -143,7 +143,8 @@ Other things you may see on your case:
   you for telling us.*
 - *Halley is answering again; please try once more.*: when the problem was in front of Halley (a
   network box) or Halley was down, there is no fix to make, so this is the message instead of
-  "fixed".
+  "fixed". The case and My help then say *Halley is answering again. Please try once more.* in
+  place of the progress steps; they never say it was fixed.
 - *Halley was down from 9:10 to 9:40. It's fixed. Your report helped.*: when your report was one of
   several left while Halley was down, everyone who reported it gets this one message.
 - When the same problem happened to other people, your case joins theirs, and the developer sees it

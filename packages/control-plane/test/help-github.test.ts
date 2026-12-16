@@ -1100,9 +1100,18 @@ describe('decision 43: a failure in front of Halley gets its own message, with n
     const thread = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).map((m) => m.body);
     expect(thread).toContain('Halley is answering again; please try once more.');
     expect(thread.some((m) => /is fixed/.test(m))).toBe(false);
-    expect(t.cp.help.store.getCaseByCode(code)!.stage).toBe('told');
+    // The person's tracker ends on that message, not "It's fixed" (fix round 4)
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    expect(row.outcome).toBe('answering_again');
+    expect(row.stage).not.toBe('told');
+    expect(t.issues.tracker(row).line).toBe('Halley is answering again. Please try once more.');
     expect(issue.comments.some((c) => c.body.includes('no code fix to replay'))).toBe(true);
     expect(issue.state).toBe('closed');
+    // Nothing was fixed in Halley's code: GitHub has it as not planned, and reading it back keeps the message
+    expect(issue.state_reason).toBe('not_planned');
+    await t.issues.syncAll(true);
+    expect(t.cp.help.store.getCaseByCode(code)!.outcome).toBe('answering_again');
+    expect(t.cp.help.store.listMessages(row.id).some((m) => /won't change/.test(m.body))).toBe(false);
   });
 });
 

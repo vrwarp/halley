@@ -30,6 +30,7 @@ import {
   type HelpLiveLines,
   type HelpSettings,
   type HelpStage,
+  type HelpOutcome,
   type HelpStuckNote,
 } from '@halley/shared';
 import { ArrowLeft, Check } from 'lucide-react';
@@ -88,25 +89,29 @@ function Shell({ title, onBack, children, wide = false }: { title: string; onBac
  * dots underneath. On a phone the dots carry no labels (fix round 1: "Receiv… Unders…" helped no
  * one); on a wider screen each dot has its short name. Helpers see their own words ("Person told").
  */
-export function ParcelTracker({ stage, developer = 'the developer', helper = false, words = true }: { stage: HelpStage; developer?: string; helper?: boolean; words?: boolean }) {
+export function ParcelTracker({ stage, outcome = null, developer = 'the developer', helper = false, words = true }: { stage: HelpStage; outcome?: HelpOutcome | null; developer?: string; helper?: boolean; words?: boolean }) {
   const at = HELP_STAGES.indexOf(stage);
   return (
     <div data-testid="help-tracker-wrap">
       {!helper && words && (
         <p data-testid="help-tracker-words" className="mb-1.5 text-sm font-semibold" style={{ color: C.ink }}>
-          {helpStageLine(stage, developer)}
+          {/* Decision 43: "answering again" is its own ending, never "It's fixed" */}
+          {outcome === 'answering_again' ? 'Halley is answering again. Please try once more.' : helpStageLine(stage, developer)}
         </p>
       )}
-      <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
-        {HELP_STAGES.map((s, i) => (
+      {/* The dots run to "fixed": an answering-again case never went that way, so it ends on its words */}
+      {outcome !== 'answering_again' && (
+        <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
+          {HELP_STAGES.map((s, i) => (
           <li key={s} aria-current={s === stage ? 'step' : undefined} aria-label={helper ? HELP_STAGE_LABELS_HELPER[s] : s === 'sent' ? `Sent to ${developer}` : HELP_STAGE_LABELS[s]} className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="h-1.5 rounded-full" style={{ background: i <= at ? C.accent : C.border }} />
             <span className="hidden text-[11px] leading-tight sm:block" style={{ color: i === at ? C.ink : C.soft, fontWeight: i === at ? 600 : 400 }}>
               {helper ? HELP_STAGE_LABELS_HELPER[s] : s === 'sent' ? `Sent to ${developer}` : HELP_STAGE_LABELS[s]}
             </span>
           </li>
-        ))}
-      </ol>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
@@ -132,7 +137,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
             Something new
           </p>
         )}
-        {c.outcome && (
+        {c.outcome && c.outcome !== 'answering_again' && (
           <p className="mt-1 text-xs" style={{ color: C.soft }}>
             {HELP_OUTCOME_LABELS[c.outcome]}
           </p>
@@ -153,7 +158,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           {c.brain === 'scripted' || c.brain === 'mixed' ? ' · write-up to finish after recovery' : ''}
         </p>
         <div className="mt-3">
-          <ParcelTracker stage={c.stage} developer={developer} helper={showPerson} />
+          <ParcelTracker stage={c.stage} outcome={c.outcome} developer={developer} helper={showPerson} />
         </div>
       </button>
     </li>
@@ -236,7 +241,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               {detail.person ? ` · ${detail.person.name}` : detail.onBehalfOf ? ` · for ${detail.onBehalfOf}` : ''}
             </p>
             <div className="mt-4">
-              <ParcelTracker stage={detail.stage} developer={developer} helper={staff && !detail.ownProblem} words={false} />
+              <ParcelTracker stage={detail.stage} outcome={detail.outcome} developer={developer} helper={staff && !detail.ownProblem} words={false} />
             </div>
             <div className="mt-3 flex flex-col gap-3">
               <PersonPanel detail={detail} onOpenSession={onOpenSession} onChanged={load} />

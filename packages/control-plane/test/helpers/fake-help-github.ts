@@ -102,7 +102,7 @@ export class FakeHelpRepo {
         if (b.labels) i.labels = b.labels;
         if (b.state) {
           i.state = b.state;
-          if (b.state === 'open') i.state_reason = null;
+          i.state_reason = b.state === 'open' ? null : (b.state_reason ?? 'completed');
         }
       }
       return { status: 200, json: view(i) };
