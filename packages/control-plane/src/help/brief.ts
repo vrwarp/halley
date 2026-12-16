@@ -1266,7 +1266,8 @@ export function composeIssue(
     ...(ctx.outage ? [{ field: 'from the phones', lines: () => fromThePhones(f, gate) }] : []),
     {
       field: 'goal',
-      lines: () => ['### Goal', `${goal ?? 'Not known'} · goal confidence: ${GOAL_CONFIDENCE_WORDS[g.confidence]}`],
+      // A goal the person typed stays in Halley (R11), but it is known (fix round 6: "Not known")
+      lines: () => ['### Goal', `${goal ?? (f.goal?.words ? 'Typed by the person (their words stay in Halley)' : 'Not known')} · goal confidence: ${GOAL_CONFIDENCE_WORDS[g.confidence]}`],
     },
     {
       field: 'what happened',
@@ -1279,6 +1280,12 @@ export function composeIssue(
             : goal && f.row.moment === 'stuck'
               ? `Stuck while trying to: ${goal}. Nothing failed that Halley could see.`
               : `${gate.v('fixed', HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? 'Problem')}.`,
+        // The help page's own check, when it disagrees with nothing but is all there is (fix round 6: a
+        // borrowed phone's report read "Halley unreachable" with no word that the page found it answering)
+        ...(() => {
+          const v = [...f.answers].reverse().find((a) => a.card === 'help_page.verdict')?.answer;
+          return v && !ctx.outage ? [`The help page's check: \`${gate.maybe('label', v) ?? 'held back'}\`${v === 'halley_answering' ? ' (Halley answered the page when this was sent)' : ''}.`] : [];
+        })(),
         '### Expected',
         step ? `\`${step}\` completes.` : f.row.moment === 'idea' ? 'See the idea below.' : 'The step completes without trouble.',
       ],

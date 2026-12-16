@@ -685,6 +685,20 @@ describe('a never-seen device can still report', () => {
     expect(t.cp.help.store.getCaseByCode(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', moment: 'most_broken' });
   });
 
+  it("fix round 6: the borrowed phone's issue says what the page measured, and that the typed goal is known but stays in Halley", async () => {
+    const t = await setup();
+    const code = makeReferenceCode({ atMs: Date.now(), deviceId: 'WR' });
+    const res = await t.call(null, 'POST', '/cases', { code, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [{ card: 'help_page.verdict', answer: 'halley_answering', label: 'Halley is answering.', at: Date.now() }], goal: { words: 'Opening Halley on the hall laptop', confirmed: true }, sentByPerson: true });
+    expect(res.status).toBe(201);
+    await t.cp.help.issues.sendCase(code, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.title).toContain('Halley unreachable');
+    expect(issue.body).toContain("The help page's check: `halley_answering` (Halley answered the page when this was sent).");
+    expect(issue.body).toContain('Typed by the person (their words stay in Halley)');
+    expect(issue.body).not.toContain('hall laptop');
+  });
+
   it('the office card says where its QR points; it keeps no "printed" mark (decision 69)', async () => {
     const t = await setup();
     expect(await (await t.call(t.admin, 'GET', '/office-card')).json()).toEqual({ helpPageUrl: 'https://halley.church.org/help' });
