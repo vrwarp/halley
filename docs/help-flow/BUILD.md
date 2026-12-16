@@ -1766,3 +1766,50 @@ On `45f0668` (with the review stamp on `help-feedback.md` after the revert):
 - `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 448, control-plane 466, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): the first run, on `78bbb36`, had 94 of 96: the lights test still expected "everything is fine" on a failure the person chose (updated, changed by design, `45f0668`), and the practice-outage test caught `0f507ef` closing the rehearsal's issue a tick early (reverted, `6c24dd9`). The run on `45f0668`: 96 of 96 passed.
 - Screenshots retaken: `help-lights` (the goal strip parked, "I couldn't see why yet") and `help-board` ("Goes to the developer by itself").
+
+## Owner decisions 80 to 87
+
+The owner answered the questions fix round 5 left open (recorded in CONCEPT.md in `19c8149`),
+choosing the simplest option each time. Each decision is a
+condition, a deletion or a test. The only additions are one field and a migration that drops a column.
+
+| # | Commit | What changed |
+|---|---|---|
+| 80 | `abb7c3a` | `/help` shows **For the office: office log** to everyone. During an outage the page can't know who you are, so it no longer checks the identity it last saw. The fix-round-1 test that kept it from editors was changed by design. |
+| 81 | `37388a9` | The outage message is "Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us." The person's tracker and My help end on it (the case's `ending`, from the told outage) with no dots running to Fixed, never on decision 72's "changed Halley". |
+| 82 | `25934e0` | A rehearsal's issue closes with an explicit `completed` (it was GitHub's default). Unit and e2e tests check `state_reason`. "Answering again" keeps `not_planned`. |
+| 83 | `5fb316b` | Removed the technical summary: `writeSummary`, its prompt, the after-recovery write-up comment, the brief's `summary` and `writtenAfterRecovery`, the `brief:written-after-recovery` label and "· written after recovery". Migration 27 drops `help_issues.summary_written`. The gate tests that used the summary as the leaking field now use the office's reason (decision 45), in the unit tests and the e2e journey (Joy types an address into her reason). The helper line now reads "Help ran without its AI for this case." |
+| 84 | `2535a23` | "The office added: …" shows on the person's own case too (`notedSentences` has no helper option). Nothing else about the pass-on is said (decision 73). The gate rules are unchanged. |
+| 85 | `1de64e4` | No behaviour change. A comment and a test note say the reporter counts ("1 person"), and so does the doc. |
+| 86 | `86798dc` | A new `flaky` field on the replay check is set when the reported build both failed and passed, in either order. No "failed before" comes from that build or a replayed recording. The line says "Not proof: the replay both failed and passed on the reported build (flaky), so it doesn't show a fix." The person is told nothing, and **Can't be replayed, send anyway** still works and is recorded. The fix-round-4 test that counted such a failure as proof was changed by design. |
+| 87 | `ce438d3` | `pnpm test:e2e:webkit` runs help-broken's "server 502" and "the phone is offline" journeys on WebKit (`HALLEY_E2E_BROWSER=webkit`), outside the default run. A new CI job `e2e-webkit` installs WebKit with the pinned Playwright. The README says how to run it. |
+| Docs | `043267c` | `broken-days` and `help-feedback` updated, all listed documents re-stamped, generated files rebuilt. |
+
+### Not done, and why
+
+- Fix round 5's other owner questions are still open: "Carry on" after Ask Joy, hints on the two preview fixes, and the stub on "Help stopped on this screen". The [SCOPE?] items stay as listed there.
+- The WebKit run covers only the two journeys decision 87 named. iPhone hardware is not run.
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`f68e12f`) | After (`043267c`) |
+|---|---|---|
+| Code | +29357 / −3602 (222 files) | +29322 / −3602 (223 files; the CI workflow is new to the diff) |
+| Docs | +4668 / −173 | +4700 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +12151 / −1374 (82 files) | +12238 / −1375 (82 files) |
+
+Code shrank by 35 lines, because the summary removal outweighed the flaky flag and the outage ending. Tests grew by 86 lines.
+
+### Checks
+
+On `043267c`:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 59, astro-dev-edit 347 with 5 skipped, web 450, control-plane 468, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 96 of 96 passed on the first run.
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=<webkit folder> pnpm test:e2e:webkit`, WebKit 2388 for Playwright 1.65.1): the two offline `/help` journeys passed on two runs in a row, with no code changes needed.
