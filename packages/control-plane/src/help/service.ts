@@ -858,7 +858,8 @@ export class HelpService {
 
   /** How many of the person's cases have something new for them (the badge on My help). */
   newsFor(user: UserDto): number {
-    return this.store.listCasesFor(user.email).filter((r) => r.news_at && (!r.seen_at || r.seen_at < r.news_at)).length;
+    // A rehearsal's cases left My help when it ended (decision 46): their news goes with them (fix round 4)
+    return this.store.listCasesFor(user.email).filter((r) => r.news_at && (!r.seen_at || r.seen_at < r.news_at) && !practiceEnded(r)).length;
   }
 
   /** "Ask Joy now": hands the case to the first contact (or "the office" when none is set). */

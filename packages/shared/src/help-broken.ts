@@ -320,9 +320,12 @@ export const PutHelpPracticeRequestSchema = z
   .strict();
 export type PutHelpPracticeRequest = z.input<typeof PutHelpPracticeRequestSchema>;
 
-/** "Practice: Halley's server answers with an error page (502). It turns itself off at 10:42." */
+/** "Practice: Halley's server answers with an error page (502). The practice ends at 10:42." */
 export function practiceLine(p: HelpPractice, timeZone?: string): string {
-  return `Practice: ${p.label}. It turns itself off at ${clockTime(p.until, timeZone)}.`;
+  // The real stop: Halley stops in a few seconds and is back later; "turns itself off at …" read as
+  // Halley switching off then (fix round 4)
+  if (p.state === 'real_stop') return `Practice: Halley stops in a few seconds and is back by about ${clockTime(p.until, timeZone)}.`;
+  return `Practice: ${p.label}. The practice ends at ${clockTime(p.until, timeZone)}.`;
 }
 
 export const HelpPracticeResponseSchema = z.object({ practice: HelpPracticeSchema.nullable() });

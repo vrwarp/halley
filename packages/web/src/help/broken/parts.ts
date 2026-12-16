@@ -9,7 +9,7 @@ import { githubIssueHref, mailtoHref, reportText, whenLine, type ReportFacts } f
 import { expectedSendLine, lastIdentityInfo, trayItems, waitingLine } from '../tray.js';
 import { C, S, copyText, h } from './dom.js';
 
-/** "Practice: … It turns itself off at 10:42. This is a rehearsal." (or plain words when only the Service Worker knew). */
+/** "Practice: … The practice ends at 10:42. This is a rehearsal." (or plain words when only the Service Worker knew). */
 export function practiceLabel(p: HelpPractice | string | null, testId = 'help-lite-practice'): HTMLElement | null {
   if (!p) return null;
   return h('p', { style: S.practice, 'data-testid': testId, role: 'note' }, `${typeof p === 'string' ? p : practiceLine(p)} This is a rehearsal.`);

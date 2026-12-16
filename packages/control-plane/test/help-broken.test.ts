@@ -373,6 +373,9 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(board.find((c: { code: string }) => c.code === a)).toBeUndefined();
     const mine = (await (await t.call(t.ruth, 'GET', '/cases')).json()).cases as Array<{ code: string }>;
     expect(mine.some((c) => c.code === a)).toBe(false);
+    // Fix round 4: and their news goes with them (no dot pointing at an empty My help)
+    t.cp.help.store.updateCase(t.cp.help.store.getCaseByCode(a)!.id, { news_at: new Date().toISOString() });
+    expect(t.cp.help.newsFor({ email: 'ruth@church.org' } as never)).toBe(0);
     // The issue: [practice] first, the help:practice label, and the first line says so (no names)
     await Promise.all([a, b].map((code) => t.cp.help.issues.sendCase(code, 'auto')));
     await t.cp.help.issues.drainOutbox(true);
