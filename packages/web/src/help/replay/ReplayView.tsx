@@ -65,20 +65,22 @@ export function FrameView({ frame, words, ring, width, failure, testId, plain }:
         }
         if (n.img) return <div key={i} className="absolute" style={{ ...style, background: '#D9DEDB' }} />;
         const word = words && n.ti !== undefined ? texts[n.ti] : undefined;
-        // A person's view never shows Halley's internal names for buttons (found in fix round 3: "answer what now")
-        const label = !plain && n.label && (n.role === 'button' || n.tag === 'button') ? labelWords(n.label) : null;
+        // Decision 78: the person's boxes show Halley's own fixed labels (from its code, never page
+        // content or anything typed), but never Help's own internal names (fix round 3: "answer what now")
+        const label = n.label && (plain ? !HELP_OWN.test(n.label) : n.role === 'button' || n.tag === 'button') ? labelWords(n.label) : null;
         return (
           <div key={i} className="absolute overflow-hidden" style={{ ...style, border: n.input ? `1px solid ${C.border}` : n.label ? `1px dashed ${C.border}` : undefined, opacity: n.disabled ? 0.5 : 1 }}>
             {word ? (
               <span className="block truncate leading-none" style={{ fontSize: Math.max(6, Math.min(14, n.h * scale * 0.7)), color: C.ink }}>
                 {word}
               </span>
-            ) : n.text ? (
-              <span className="block rounded-sm" style={{ width: Math.min(n.w * scale, n.text * 6 * scale), height: Math.max(2, Math.min(8, n.h * scale * 0.5)), marginTop: 1, background: C.block }} />
-            ) : label && width > 300 ? (
-              <span className="block truncate leading-none" style={{ fontSize: Math.max(6, 10 * scale * 1.5), color: C.soft }}>
+            ) : label && (plain ? width >= 100 : width > 300) ? (
+              <span className="block truncate leading-none" style={{ fontSize: plain ? Math.max(7, Math.min(12, n.h * scale * 0.7)) : Math.max(6, 10 * scale * 1.5), color: C.soft }}>
                 {label}
               </span>
+            ) : n.text && !plain ? (
+              // Decision 78: no grey bars in the person's view (their page's words are never drawn there)
+              <span className="block rounded-sm" style={{ width: Math.min(n.w * scale, n.text * 6 * scale), height: Math.max(2, Math.min(8, n.h * scale * 0.5)), marginTop: 1, background: C.block }} />
             ) : null}
           </div>
         );
@@ -127,7 +129,8 @@ export function StateView({ state, words, compact, plain }: { state: HelpStateEv
           ?.filter((n) => !HELP_OWN.test(n))
           .map((n) => (
             <p key={n} className="rounded-md px-2 py-1 text-xs" style={{ background: C.note, color: C.noteInk }}>
-              Notice: {labelWords(n)}
+              {/* The person's view in plain words (fix round 4: never "Notice: load error") */}
+              {plain ? (/error|fail/.test(n) ? "Something here didn't load." : `Halley showed: ${labelWords(n)}.`) : `Notice: ${labelWords(n)}`}
             </p>
           ))}
         {!compact && state.controls && state.controls.length > 0 && <ScreenSketch state={state} />}
@@ -267,8 +270,10 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
                     <span className="px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ background: C.accent }}>
                       Halley
                     </span>
-                    <span className="m-1 h-2 rounded-sm" style={{ background: '#EFECE7', width: '80%' }} />
-                    <span className="mx-1 h-2 rounded-sm" style={{ background: '#EFECE7', width: '60%' }} />
+                    {/* Decision 78: no grey bars; the screen's name, from Halley's own words */}
+                    <span className="m-1 truncate text-[10px]" style={{ color: C.soft }}>
+                      {p.line.replace(/^You opened /, '').replace(/\.$/, '')}
+                    </span>
                   </div>
                 )}
               </button>

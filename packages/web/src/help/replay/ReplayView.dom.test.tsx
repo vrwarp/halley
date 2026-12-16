@@ -124,7 +124,7 @@ describe("the person's own replay on their case (decision 36)", () => {
     window.location.hash = '';
   });
 
-  it("the person's masked page never shows Halley's internal names for buttons (found in fix round 3)", () => {
+  it("the person's masked page never shows Help's internal names, and shows Halley's own fixed labels (fix round 3, decision 78)", () => {
     const r = buildHelpReplay({
       code: 'HLP-7K2Q-M4XA',
       events: [
@@ -135,7 +135,9 @@ describe("the person's own replay on their case (decision 36)", () => {
       server: [],
     });
     render(<ReplayView replay={r} person />);
-    expect(screen.getByTestId('replay-frame').textContent ?? '').not.toMatch(/answer what now|new edit/i);
+    expect(screen.getByTestId('replay-frame').textContent ?? '').not.toMatch(/answer what now/i);
+    // Decision 78: Halley's own fixed labels show in the person's boxes
+    expect(screen.getByTestId('replay-frame').textContent ?? '').toMatch(/new edit/i);
     cleanup();
     // The developer's view keeps them
     render(<ReplayView replay={r} />);

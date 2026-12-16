@@ -85,8 +85,9 @@ case in **My help** and find **What happened (replay)**.
 
 On your own case you see up to five small pictures in one column, each with your step in words
 (*You opened the editor.*, *You pressed Publish.*) and a big red arrow at the step that failed:
-*This is where Halley stopped. Not you.* There are no times or codes, Help's own steps are left out,
-and it fits a phone's width. This picture story is always what your case shows first; the full
+*This is where Halley stopped. Not you.* (once, at that step). The pictures show Halley's own
+button and heading names, never your page's words or anything you typed. There are no times or
+codes, Help's own steps are left out, and it fits a phone's width. This picture story is always what your case shows first; the full
 replay is one tap away with **See the full replay** (**Back to the pictures** returns).
 
 The office and admins see a strip of pictures with a red ring where a button was tapped and

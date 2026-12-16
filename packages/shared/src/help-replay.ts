@@ -532,7 +532,8 @@ export function storyboard(r: HelpReplay, max = 8, opts: { person?: boolean } = 
   }
   return panels.map((s) => ({
     step: s.i,
-    line: opts.person ? (s.person ?? s.line) : s.line,
+    // "This is where Halley stopped" once, on the failing step only (fix round 4)
+    line: opts.person ? (s.failed && s.i !== r.failure ? "That didn't go through." : (s.person ?? s.line)) : s.line,
     failure: s.i === r.failure,
     ring: s.kind === 'tap' ? ringFor(s.frame !== null ? r.frames[s.frame]?.ev : null, s.label) : null,
     frame: s.frame,
