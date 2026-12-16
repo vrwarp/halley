@@ -1381,3 +1381,10 @@ with `HALLEY_HELP_PRACTICE_QUICK=1` (the e2e).
 - Decision 31 changes what an issue may carry for time-window cases: other sessions' request ids and
   routes now go to GitHub (labelled). They are Halley's own ids and route templates, never names,
   words or user ids.
+- The tucked Help tab first swapped its "?" for "Help" as the pointer arrived, which removed the
+  node the press began on, so the tap was lost (the full e2e's phone pointing test caught it). Both
+  labels are now the same nodes without pointer events of their own (`5a477d2`).
+- Results at the end of the round: `pnpm build`, `pnpm typecheck` and `pnpm test` pass (shared 64,
+  astro-dev-edit 347 + 5 skipped, web 406, control-plane 430, workspace-runner 209); the full e2e
+  passes (11 files, 93 tests, including the new `help-round2.e2e.test.ts`); the silent-catch and
+  log-code checks and the help-document steps pass.
