@@ -31,6 +31,14 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
   });
 
   it("fix round 4: the office's reason for sending it on is the office's, never the person's typing", () => {
-    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')])).toEqual(['The office added: “Third person this month”.']);
+    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')], { helper: true })).toEqual(['The office added: “Third person this month”.']);
+  });
+
+  it("fix round 5 (decision 73): the office's remark is for the helpers only, never on the person's own case", () => {
+    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')])).toEqual([]);
+  });
+
+  it("fix round 5: the help page's check is noted as what the page said, never as the person's choice", () => {
+    expect(notedSentences([a('help_page.verdict', 'halley_answering', 'Halley is answering.')])).toEqual(['The help page said: “Halley is answering”.']);
   });
 });
