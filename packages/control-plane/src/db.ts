@@ -472,7 +472,7 @@ const BASELINE_SCHEMA_SQL = `
  * Ordered schema migrations. Append only; never edit an applied one. Each must be idempotent
  * against a database that already has its effect (pre-versioning databases replay them).
  */
-const MIGRATIONS: Migration[] = [
+export const MIGRATIONS: Migration[] = [
   {
     version: 1,
     name: 'baseline schema + pre-versioning column additions',

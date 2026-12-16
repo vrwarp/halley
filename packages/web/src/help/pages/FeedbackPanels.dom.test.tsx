@@ -189,7 +189,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     completeness: receipt().completeness,
     trace: [{ at: '2026-12-15T10:00:00.000Z', side: 'device', text: 'POST /api/sessions/:x/publish → 502', requestId: 'b-a-1' }, { at: '2026-12-15T10:00:00.010Z', side: 'server', text: 'control-plane error PUBLISH_FAILED publish failed for Ruth', requestId: 'b-a-1' }],
     trail: ['Opened the editor.', 'In their words: the Easter notice'],
-    issue: { id: 'i1', number: 42, url: 'https://github.com/vrwarp/halley/issues/42', title: '[help][broken][publish] Publish does not finish', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 1, times: 1, firstAt: null, lastAt: null, stage: 'fixed_live', hypothesis: null, stillHappening: true, prNumber: 7, fixCommit: 'abc', fixLiveAt: '2026-12-15T10:00:00Z', fixedMessage: { ...fixed, approvedAt: null, approvedBy: null }, cases: [{ id: 'c1', code: CODE }], ...issue },
+    issue: { id: 'i1', number: 42, url: 'https://github.com/vrwarp/halley/issues/42', title: '[help][broken][publish] Publish does not finish', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, labels: [], people: 1, times: 1, firstAt: null, lastAt: null, stage: 'fixed_live', hypothesis: null, stillHappening: true, prNumber: 7, fixCommit: 'abc', fixLiveAt: '2026-12-15T10:00:00Z', fixedMessage: { ...fixed, approvedAt: null, approvedBy: null }, cases: [{ id: 'c1', code: CODE }], ...issue },
     outward: receipt().outward,
     forCodingAgent: 'Halley Help case HLP-7K2Q-M4XA (issue #42). pnpm repro --case HLP-7K2Q-M4XA',
     attachments: [],
@@ -254,7 +254,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
 
   it('the issue health board: open issues, people, still happening, and why the outbox waits', async () => {
     routes['/api/help/health-board'] = {
-      issues: [{ id: 'i1', number: 42, url: null, title: '[help][broken][publish] Publish does not finish (x3)', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 2, times: 3, firstAt: null, lastAt: '2026-12-15T10:00:00Z', stage: 'sent', hypothesis: { text: 'server error PUBLISH_FAILED', confidence: 'near_certain' }, stillHappening: true, prNumber: null, fixCommit: null, fixLiveAt: null, fixedMessage: null, cases: [] }],
+      issues: [{ id: 'i1', number: 42, url: null, title: '[help][broken][publish] Publish does not finish (x3)', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, labels: [], people: 2, times: 3, firstAt: null, lastAt: '2026-12-15T10:00:00Z', stage: 'sent', hypothesis: { text: 'server error PUBLISH_FAILED', confidence: 'near_certain' }, stillHappening: true, prNumber: null, fixCommit: null, fixLiveAt: null, fixedMessage: null, cases: [] }],
       outbox: [{ id: 'o1', kind: 'open_issue', caseCode: CODE, state: 'waiting', attempts: 3, reason: 'Waiting to reach the developer, tried 3 times — GitHub said 401: token expired or not accepted', nextAt: '2026-12-15T11:00:00Z', createdAt: '2026-12-15T10:00:00Z' }],
       repo: 'vrwarp/halley',
       usage: { bytes: 50 * 1024 * 1024, capBytes: 2048 * 1024 * 1024, cases: 4, logsBytes: 40 * 1024 * 1024, replaysBytes: 0, logs: [{ component: 'control-plane', files: 3, bytes: 30 * 1024 * 1024 }, { component: 'runner', files: 1, bytes: 2048 }] },

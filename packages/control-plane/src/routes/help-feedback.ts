@@ -3,7 +3,7 @@
  *
  * - the person: the receipt ("Here's what I'll send", the meter, what leaves), Send it, attachments
  *   (a screenshot with a scribble), the tracker;
- * - Joy (editors and admins): the board, replies (one for many), forwards, "This is the same as…",
+ * - Joy (editors and admins): the board, replies (one for many), forwards,
  *   Send to the developer, Sorted, New case for…, Check now;
  * - the developer (admins): the case page, the issue health board, approving the "fixed" message,
  *   Check GitHub now, the outbox, retention.
@@ -19,7 +19,6 @@ import {
   HelpForwardRequestSchema,
   HelpReplyRequestSchema,
   HelpRetentionSchema,
-  HelpSameAsRequestSchema,
   HelpSendRequestSchema,
   makeReferenceCode,
   normalizeReferenceCode,
@@ -197,22 +196,6 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     if (!parsed.ok) return parsed.res;
     const label = parsed.data.kind === 'text' ? 'Forwarded text' : parsed.data.kind === 'email' ? 'Forwarded email' : 'Phone call';
     help.store.addMessage(row.id, `user:${user.email.toLowerCase()}`, `${label}: ${parsed.data.body}`);
-    return c.json({ case: help.toDetail(help.store.getCase(row.id)!, user) });
-  });
-
-  /** "This is the same as…": attach this call to an open case (and its issue). */
-  app.post(`${base}/cases/:id/same-as`, async (c) => {
-    const user = staff(c);
-    if (!user) return forbidden(c);
-    const row = caseOf(c, user);
-    if (!row) return notFound(c);
-    const parsed = await body(c, HelpSameAsRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const other = help.store.getCaseByCode(parsed.data.code);
-    if (!other || other.id === row.id) return c.json({ error: 'That case was not found.' }, 404);
-    help.store.updateCase(row.id, { same_as: other.code, ...(other.issue_id ? { issue_id: other.issue_id, stage: other.stage, sent_at: help.store.nowIso(), outcome: null } : {}) });
-    help.store.addMessage(row.id, 'system', `The same problem as ${other.code}. It is followed there.`);
-    help.store.addMessage(other.id, 'system', `${row.code} is the same problem.`);
     return c.json({ case: help.toDetail(help.store.getCase(row.id)!, user) });
   });
 

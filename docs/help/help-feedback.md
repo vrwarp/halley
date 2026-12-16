@@ -211,7 +211,6 @@ can read in ten seconds (who, what they couldn't do, what was tried and what cam
   think it is really a problem in Halley. **Why are you sending this to the developer?** takes a
   short reason of your own (optional); it goes to GitHub without names, and is left out if it names
   someone.
-- **This is the same as… (a code)** with **Join**: attach a phone call to an open case.
 - Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
   **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
 

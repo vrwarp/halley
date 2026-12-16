@@ -54,7 +54,6 @@ export interface HelpCaseRecord {
   still_asked_at: string | null;
   still_answer: string | null;
   heartbeat_at: string | null;
-  same_as: string | null;
   attachments_json: string;
   confirmed_at: string | null;
   news_at: string | null;
@@ -123,7 +122,6 @@ type V19Columns =
   | 'still_asked_at'
   | 'still_answer'
   | 'heartbeat_at'
-  | 'same_as'
   | 'attachments_json'
   | 'confirmed_at'
   | 'news_at'

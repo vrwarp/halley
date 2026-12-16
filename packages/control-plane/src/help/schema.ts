@@ -116,7 +116,6 @@ export const HELP_SCHEMA_V20_SQL = `
     fingerprint TEXT NOT NULL,
     fingerprint_v INTEGER NOT NULL,
     fingerprint_parts_json TEXT NOT NULL DEFAULT '{}',
-    root_key TEXT,
     number INTEGER,
     url TEXT,
     state TEXT NOT NULL DEFAULT 'pending',
@@ -137,7 +136,6 @@ export const HELP_SCHEMA_V20_SQL = `
     fix_commit TEXT,
     fix_live_at TEXT,
     fixed_message_json TEXT,
-    duplicate_of TEXT,
     comment_cursor TEXT,
     seen_evidence_json TEXT NOT NULL DEFAULT '{}',
     summary_written INTEGER NOT NULL DEFAULT 0,
@@ -147,7 +145,6 @@ export const HELP_SCHEMA_V20_SQL = `
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_help_issues_fingerprint ON help_issues(fingerprint);
-  CREATE INDEX IF NOT EXISTS idx_help_issues_root ON help_issues(root_key);
 
   CREATE TABLE IF NOT EXISTS help_outbox (
     id TEXT PRIMARY KEY,
@@ -174,8 +171,7 @@ export const HELP_SCHEMA_V20_SQL = `
 
 /**
  * Migration 20 columns on `help_cases`: the issue it went into, how it ended (`outcome`), when it was
- * sent and when the person was told, "This is
- * the same as…", attachments (screenshots), the idea's answers, the person's confirmation
+ * sent and when the person was told, attachments (screenshots), the idea's answers, the person's confirmation
  * of "Here's what I'll send".
  */
 export const HELP_CASE_COLUMNS_V20: ReadonlyArray<[string, string]> = [
@@ -183,7 +179,6 @@ export const HELP_CASE_COLUMNS_V20: ReadonlyArray<[string, string]> = [
   ['outcome', 'TEXT'],
   ['sent_at', 'TEXT'],
   ['told_at', 'TEXT'],
-  ['same_as', 'TEXT'],
   ['attachments_json', "TEXT NOT NULL DEFAULT '[]'"],
   ['confirmed_at', 'TEXT'],
   ['news_at', 'TEXT'],
@@ -258,6 +253,9 @@ export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [
   ['help_issues', 'confirmed_fixed_json'],
   ['help_issues', 'useful'],
   ['help_issues', 'heartbeat_at'],
+  ['help_issues', 'root_key'],
+  ['help_issues', 'duplicate_of'],
+  ['help_cases', 'same_as'],
 ];
 /** Settings of what was removed (in the `settings` table, under `help.`). */
 export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen'];

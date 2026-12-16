@@ -1048,7 +1048,7 @@ export class HelpService {
     let evicted = 0;
     for (const row of this.store.listAllCasesOldestFirst()) {
       const issue = this.issues.getIssue(row.issue_id);
-      const open = issue && issue.state !== 'closed' && !issue.duplicate_of;
+      const open = issue && issue.state !== 'closed';
       const closedAt = issue && issue.state === 'closed' ? Date.parse(issue.updated_at) : null;
       const old = now - Date.parse(row.created_at) > r.caseDays * DAY;
       const afterClose = closedAt !== null && now - closedAt > r.caseDaysAfterClose * DAY;

@@ -110,7 +110,6 @@ export interface HelpIssueRecord {
   fingerprint: string;
   fingerprint_v: number;
   fingerprint_parts_json: string;
-  root_key: string | null;
   number: number | null;
   url: string | null;
   state: 'pending' | 'open' | 'closed';
@@ -141,7 +140,6 @@ export interface HelpIssueRecord {
   title?: string | null;
   /** The build the issue opened on (migration 24): a pass on it proves no fix. */
   reported_build?: string | null;
-  duplicate_of: string | null;
   comment_cursor: string | null;
   seen_evidence_json: string;
   summary_written: number;
@@ -392,15 +390,9 @@ export class HelpIssues {
    * The issue a case folds into. Fix round 3: a real case never folds into a rehearsal's issue (which
    * closes itself), and a rehearsal's case never into a real issue or a closed rehearsal's issue.
    */
-  private findIssueFor(fp: Fingerprint, practice = false): { issue: HelpIssueRecord; byRoot: boolean } | null {
+  private findIssueFor(fp: Fingerprint, practice = false): HelpIssueRecord | null {
     const kind = practice ? "AND COALESCE(practice, 0) = 1 AND state != 'closed'" : 'AND COALESCE(practice, 0) = 0';
-    const same = this.db.prepared(`SELECT * FROM help_issues WHERE fingerprint = ? AND fingerprint_v = ? AND duplicate_of IS NULL ${kind} ORDER BY created_at DESC LIMIT 1`).get(fp.hash, fp.v) as HelpIssueRecord | undefined;
-    if (same) return { issue: same, byRoot: false };
-    if (fp.rootKey) {
-      const root = this.db.prepared(`SELECT * FROM help_issues WHERE root_key = ? AND state != 'closed' AND duplicate_of IS NULL ${kind} ORDER BY created_at DESC LIMIT 1`).get(fp.rootKey) as HelpIssueRecord | undefined;
-      if (root) return { issue: root, byRoot: true };
-    }
-    return null;
+    return (this.db.prepared(`SELECT * FROM help_issues WHERE fingerprint = ? AND fingerprint_v = ? ${kind} ORDER BY created_at DESC LIMIT 1`).get(fp.hash, fp.v) as HelpIssueRecord | undefined) ?? null;
   }
 
   private peopleOf(issue: HelpIssueRecord): string[] {
@@ -423,7 +415,6 @@ export class HelpIssues {
   private moveCases(issue: HelpIssueRecord, stage: HelpStage, opts: { allowBack?: boolean; note?: string } = {}): void {
     let moved = 0;
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
-      if (row.outcome === 'duplicate') continue;
       if (!opts.allowBack && stageRank(stage) <= stageRank(row.stage)) continue;
       if (row.stage === stage) continue;
       this.help.store.updateCase(row.id, { stage, news_at: this.iso() });
@@ -461,7 +452,7 @@ export class HelpIssues {
     const row = this.help.store.getCaseByCode(code);
     if (!row) return { state: 'already', issueId: null };
     if (row.issue_id) return { state: 'already', issueId: row.issue_id };
-    if (row.outcome === 'duplicate' || (row.outcome === 'stuck_note' && by !== 'contact')) return { state: 'already', issueId: null };
+    if (row.outcome === 'stuck_note' && by !== 'contact') return { state: 'already', issueId: null };
     // Decision 48: a report that waited on the phone because Halley itself was failing always goes to the
     // developer, whatever chip the person picked (it is a broken case, never a quiet note)
     if (row.moment === 'stuck' && row.queued_json) {
@@ -472,13 +463,6 @@ export class HelpIssues {
     if (row.moment === 'stuck' && by !== 'contact') {
       this.stuckNote(row);
       return { state: 'stuck_note', issueId: null };
-    }
-    if (row.same_as) {
-      const other = this.help.store.getCaseByCode(row.same_as);
-      if (other?.issue_id) {
-        this.help.store.updateCase(row.id, { issue_id: other.issue_id, sent_at: this.iso(), stage: other.stage, outcome: null });
-        return { state: 'folded', issueId: other.issue_id };
-      }
     }
     if (!row.server_json) await this.help.collectServerEvidence(code).catch((err) => ignore(err, 'help: evidence before sending', { caseCode: code }));
     const fresh = this.help.store.getCaseByCode(code)!;
@@ -492,14 +476,13 @@ export class HelpIssues {
     const now = this.iso();
     const h = hypothesis(f);
     if (found) {
-      const { issue, byRoot } = found;
+      const issue = found;
       const people = new Set(this.peopleOf(issue));
       people.add(personHash);
       const times = issue.times + 1;
       // A fingerprint that comes back after its fix reached Halley reopens the issue
       const returned = issue.fix_live_at !== null && issue.fingerprint_v === fp.v && issue.fingerprint === fp.hash;
       const cases = [...this.help.store.listCasesByIssue(issue.id), fresh];
-      const sameCause = byRoot || cases.length >= 3 ? cases.length : cases.length;
       let fold: ReturnType<typeof composeFold>;
       const gate = this.gateFor(f);
       try {
@@ -511,8 +494,7 @@ export class HelpIssues {
           lastAt: now,
           seen: { requestIds: [], codes: [], devices: [], crashes: 0, ...parseJson<Partial<SeenEvidence>>(issue.seen_evidence_json, {}) },
           previous: parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null),
-          sameCauseTraces: sameCause,
-          groupedByRootCause: byRoot,
+          sameCauseTraces: cases.length,
           quiet: f.repairs.some((r) => r.outcome === 'fixed'),
         });
       } catch (err) {
@@ -552,7 +534,7 @@ export class HelpIssues {
       }
       const stage = this.stageOfIssue(updated, confidenceRank(next.confidence) >= confidenceRank('likely'));
       this.help.store.updateCase(fresh.id, { stage: stageRank(stage) > stageRank(fresh.stage) ? stage : fresh.stage });
-      logger.info('help: a case folded into an issue', { code: 'HELP_CASE_FOLDED', caseCode: code, issueId: issue.id, byRoot, returned });
+      logger.info('help: a case folded into an issue', { code: 'HELP_CASE_FOLDED', caseCode: code, issueId: issue.id, returned });
       return { state: 'folded', issueId: issue.id };
     }
     // A new issue
@@ -561,10 +543,10 @@ export class HelpIssues {
     const labels = issueLabels(f, flags);
     this.db
       .prepared(
-        `INSERT INTO help_issues (id, fingerprint, fingerprint_v, fingerprint_parts_json, root_key, state, moment, area, severity, title_base, labels_json, times, people_json, first_at, last_at, hypothesis_json, seen_evidence_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO help_issues (id, fingerprint, fingerprint_v, fingerprint_parts_json, state, moment, area, severity, title_base, labels_json, times, people_json, first_at, last_at, hypothesis_json, seen_evidence_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), fp.rootKey, f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), now, now, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
+      .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), now, now, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
     if (f.row.practice_json) this.updateIssue(id, { practice: 1 });
     if (f.buildSha) this.updateIssue(id, { reported_build: f.buildSha });
     this.help.store.updateCase(fresh.id, { issue_id: id, sent_at: now, outcome: null, stage: confidenceRank(h.confidence) >= confidenceRank('likely') ? 'understood' : fresh.stage });
@@ -622,7 +604,6 @@ export class HelpIssues {
         versions: this.versions(f),
         summary,
         sameCauseTraces: 1,
-        groupedByRootCause: false,
         outage,
         appUrl: this.ctx.config.publicUrl,
         policy,
@@ -797,11 +778,11 @@ export class HelpIssues {
     };
   }
 
-  /** Similar past issues: closed ones in the same area or with the same root cause. */
+  /** Similar past issues: ones in the same area. */
   private similar(issue: HelpIssueRecord): Array<{ number: number; state: string; fixCommit: string | null }> {
     const rows = this.db
-      .prepared("SELECT * FROM help_issues WHERE id != ? AND number IS NOT NULL AND (area = ? OR (root_key IS NOT NULL AND root_key = ?)) ORDER BY updated_at DESC LIMIT 5")
-      .all(issue.id, issue.area, issue.root_key ?? '') as unknown as HelpIssueRecord[];
+      .prepared('SELECT * FROM help_issues WHERE id != ? AND number IS NOT NULL AND area = ? ORDER BY updated_at DESC LIMIT 5')
+      .all(issue.id, issue.area) as unknown as HelpIssueRecord[];
     return rows.map((r) => ({ number: r.number!, state: r.state, fixCommit: r.fix_commit }));
   }
 
@@ -925,7 +906,7 @@ export class HelpIssues {
   async syncAll(force = false): Promise<void> {
     // Read back until the "fixed" message is approved: a closed issue can still carry `/fixed-message ok`
     const pollMs = Number(process.env.HALLEY_HELP_POLL_MS) || 5 * 60_000;
-    const due = (this.db.prepared("SELECT * FROM help_issues WHERE number IS NOT NULL AND duplicate_of IS NULL AND (state = 'open' OR fix_live_at IS NULL OR json_extract(fixed_message_json, '$.approvedAt') IS NULL) ORDER BY COALESCE(last_polled_at, '') ASC LIMIT 30").all() as unknown as HelpIssueRecord[]).filter(
+    const due = (this.db.prepared("SELECT * FROM help_issues WHERE number IS NOT NULL AND (state = 'open' OR fix_live_at IS NULL OR json_extract(fixed_message_json, '$.approvedAt') IS NULL) ORDER BY COALESCE(last_polled_at, '') ASC LIMIT 30").all() as unknown as HelpIssueRecord[]).filter(
       (i) => force || !i.last_polled_at || this.now() - Date.parse(i.last_polled_at) >= pollMs,
     );
     for (const issue of due) {
@@ -963,7 +944,7 @@ export class HelpIssues {
       const live = running === issue.fix_commit || (await this.gh.contains(running, issue.fix_commit));
       if (live) issue = this.updateIssue(issue.id, { fix_live_at: this.iso() });
     }
-    // Comments: /fixed-message ok, "Duplicate of #N" (the cursor is "<last id>|<its time>")
+    // Comments: /fixed-message ok (the cursor is "<last id>|<its time>")
     const [lastIdRaw, lastTs] = (issue.comment_cursor ?? '').split('|');
     const lastId = Number(lastIdRaw) || 0;
     const comments = await this.gh.listComments(n, lastTs || null);
@@ -978,13 +959,6 @@ export class HelpIssues {
       issue = this.getIssue(issue.id)!;
     }
     if (maxId !== lastId) issue = this.updateIssue(issue.id, { comment_cursor: `${maxId}|${maxTs}` });
-    // Closed as duplicate (by hand): both cases move to the surviving issue
-    if (gi.state === 'closed' && (gi.state_reason === 'duplicate' || labels.includes('duplicate')) && !issue.duplicate_of) {
-      const target = comments.map((c) => /duplicate of #(\d+)/i.exec(c.body)?.[1]).find(Boolean);
-      const surviving = target ? (this.db.prepared('SELECT * FROM help_issues WHERE number = ?').get(Number(target)) as HelpIssueRecord | undefined) : undefined;
-      if (surviving) this.mergeInto(issue, surviving);
-      return this.getIssue(issue.id)!;
-    }
     // Won't fix: the person is told plainly (decision 57: no workaround or "easier way" is attached)
     if (gi.state === 'closed' && gi.state_reason === 'not_planned') {
       for (const row of this.help.store.listCasesByIssue(issue.id)) {
@@ -1102,7 +1076,6 @@ export class HelpIssues {
     if (!issue) return false;
     const now = this.iso();
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
-      if (row.outcome === 'duplicate') continue;
       this.help.store.updateCase(row.id, { stage: 'told', told_at: now, news_at: now });
       this.help.store.addMessage(row.id, 'system', HELP_ANSWERING_AGAIN_MESSAGE);
     }
@@ -1175,7 +1148,7 @@ export class HelpIssues {
   // ---------------------------------------------------------------------------------------------
 
   private async draftFixedMessage(issue: HelpIssueRecord): Promise<void> {
-    const cases = this.help.store.listCasesByIssue(issue.id).filter((r) => r.outcome !== 'duplicate');
+    const cases = this.help.store.listCasesByIssue(issue.id);
     const first = cases[0];
     if (!first) return;
     const people = new Set(cases.map((r) => r.person_email ?? r.on_behalf_of ?? r.code)).size;
@@ -1248,7 +1221,6 @@ export class HelpIssues {
     }
     const now = this.iso();
     for (const row of this.help.store.listCasesByIssue(issue.id)) {
-      if (row.outcome === 'duplicate') continue;
       this.help.store.updateCase(row.id, { stage: 'told', told_at: now, news_at: now });
       this.help.store.addMessage(row.id, 'system', `${approved.text} ${approved.thanks}`);
       if (row.inbound_email_id && this.ctx.email) {
@@ -1264,17 +1236,6 @@ export class HelpIssues {
     if (this.getIssue(issue.id)?.state === 'open' && issue.number !== null) this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
     logger.info('help: the fixed message went out', { code: 'HELP_FIXED_TOLD', issueId: issue.id, people });
     return approved;
-  }
-
-  /** A duplicate closed by hand: its cases move to the surviving issue. */
-  private mergeInto(dup: HelpIssueRecord, surviving: HelpIssueRecord): void {
-    this.updateIssue(dup.id, { duplicate_of: surviving.id });
-    const people = new Set([...this.peopleOf(surviving), ...this.peopleOf(dup)]);
-    this.updateIssue(surviving.id, { times: surviving.times + dup.times, people_json: JSON.stringify([...people]) });
-    for (const row of this.help.store.listCasesByIssue(dup.id)) {
-      this.help.store.updateCase(row.id, { issue_id: surviving.id, stage: stageRank(row.stage) > stageRank('sent') ? row.stage : 'sent', news_at: this.iso() });
-      this.help.store.addMessage(row.id, 'system', 'This turned out to be the same problem as another report. It is followed there now.');
-    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1337,7 +1298,6 @@ export class HelpIssues {
       closedReason: i.closed_reason,
       fingerprint: i.fingerprint,
       fingerprintV: i.fingerprint_v,
-      rootKey: i.root_key,
       labels: parseJson<string[]>(i.labels_json, []),
       people: this.peopleOf(i).length,
       times: i.times,
@@ -1407,7 +1367,6 @@ export class HelpIssues {
         versions: this.versions(f),
         summary: null,
         sameCauseTraces: 1,
-        groupedByRootCause: false,
         appUrl: this.ctx.config.publicUrl,
       });
       return { line, title: c.title, labels: c.labels, body: c.body, state: 'will_send', held: c.held };
@@ -1586,7 +1545,7 @@ export class HelpIssues {
   }
 
   async healthBoard(): Promise<HelpHealthBoard> {
-    const issues = this.listIssues().filter((i) => !i.duplicate_of);
+    const issues = this.listIssues();
     const usage = await this.help.usage();
     return {
       issues: issues.map((i) => this.issueView(i)),
@@ -1619,7 +1578,6 @@ export function outageFingerprint(outageId: string): Fingerprint {
     key,
     hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12),
     parts: { code: 'HALLEY_UNREACHABLE', frames: [], route: '-', step: 'outage' },
-    rootKey: null,
   };
 }
 
@@ -1627,7 +1585,7 @@ export function ideaFingerprint(f: CaseFile): Fingerprint {
   const goal = f.goalState?.goalId ?? 'none';
   const area = areaOf(f);
   const key = `v${HELP_FINGERPRINT_VERSION}|idea|${area}|${goal}`;
-  return { v: HELP_FINGERPRINT_VERSION, key, hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12), parts: { code: 'idea', frames: [], route: f.row.route ?? '', step: goal }, rootKey: null };
+  return { v: HELP_FINGERPRINT_VERSION, key, hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12), parts: { code: 'idea', frames: [], route: f.row.route ?? '', step: goal } };
 }
 
 

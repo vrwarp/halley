@@ -331,8 +331,6 @@ export const HelpReplyRequestSchema = z.object({ caseIds: z.array(z.string()).mi
 /** `POST /cases/:id/forward`: a text or email someone sent Joy, added to the case (inside only). */
 export const HelpForwardRequestSchema = z.object({ kind: z.enum(['text', 'email', 'call']), body: z.string().trim().min(1).max(20_000) }).strict();
 
-/** `POST /cases/:id/same-as`: "This is the same as…" (attach this call to an open case). */
-export const HelpSameAsRequestSchema = z.object({ code: HelpCaseCodeSchema }).strict();
 
 /** `GET /board/person?email=`: New case for… (their recent cases and the failures Halley saw). */
 export const HelpPersonFailuresSchema = z.object({
@@ -458,7 +456,6 @@ export const HelpIssueSchema = z.object({
   closedReason: z.string().nullable(),
   fingerprint: z.string(),
   fingerprintV: z.number().int(),
-  rootKey: z.string().nullable(),
   labels: z.array(z.string()),
   people: z.number().int(),
   times: z.number().int(),

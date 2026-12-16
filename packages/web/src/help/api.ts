@@ -186,7 +186,6 @@ export const helpApi = {
   reply: (caseIds: string[], body: string): Promise<unknown> => call(`${base}/board/reply`, null, json('POST', { caseIds, body })),
   forward: async (idOrCode: string, kind: 'text' | 'email' | 'call', body: string): Promise<HelpCaseDetail> =>
     (await call(`${base}/cases/${enc(idOrCode)}/forward`, HelpCaseResponseSchema, json('POST', { kind, body }))).case,
-  sameAs: async (idOrCode: string, code: string): Promise<HelpCaseDetail> => (await call(`${base}/cases/${enc(idOrCode)}/same-as`, HelpCaseResponseSchema, json('POST', { code }))).case,
   sendToDeveloper: (idOrCode: string, reason?: string): Promise<unknown> => call(`${base}/cases/${enc(idOrCode)}/send-to-developer`, null, json('POST', reason ? { reason } : {})),
   sorted: (idOrCode: string): Promise<unknown> => call(`${base}/cases/${enc(idOrCode)}/sorted`, null, json('POST', {})),
   people: async (): Promise<Array<{ email: string; name: string }>> => (await call(`${base}/board/people`, HelpPeopleSchema)).people,

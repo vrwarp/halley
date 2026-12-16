@@ -93,9 +93,8 @@ export const HELP_STAGE_LABELS_HELPER: Record<HelpStage, string> = {
  * - `kept_back`: Help did not send it on its own (Joy can **Send to the developer**);
  * - `stuck_note`: a stuck moment: stays in Halley as a "hard to find" note (decision 11);
  * - `wont_fix`: the developer closed it as not planned;
- * - `duplicate`: moved to the surviving issue.
  */
-export const HELP_OUTCOMES = ['sorted', 'kept_back', 'stuck_note', 'wont_fix', 'duplicate'] as const;
+export const HELP_OUTCOMES = ['sorted', 'kept_back', 'stuck_note', 'wont_fix'] as const;
 export const HelpOutcomeSchema = z.enum(HELP_OUTCOMES);
 export type HelpOutcome = z.infer<typeof HelpOutcomeSchema>;
 
@@ -104,7 +103,6 @@ export const HELP_OUTCOME_LABELS: Record<HelpOutcome, string> = {
   kept_back: 'Kept back',
   stuck_note: 'Kept as a "hard to find" note',
   wont_fix: 'Not planned',
-  duplicate: 'Joined another case',
 };
 
 export const HELP_MOMENT_LABELS: Record<HelpMoment, string> = {

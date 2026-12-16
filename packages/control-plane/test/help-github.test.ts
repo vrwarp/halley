@@ -283,10 +283,10 @@ describe('fingerprints and folding', () => {
     expect(a.key).not.toContain('index');
     const other = caseFingerprint({ ...base, trigger: { ...base.trigger, action: 'image.upload' }, events: frames(1, 'Ab12Cd') });
     expect(other.hash).not.toBe(a.hash);
-    // A server error code is the code, and the root cause
+    // A server error code is the code (changed by design, decision 61: no root-cause key)
     const srv = caseFingerprint({ ...base, events: [], serverErrorCodes: ['PUBLISH_FAILED'] });
     expect(srv.parts.code).toBe('PUBLISH_FAILED');
-    expect(srv.rootKey).toBe('root:PUBLISH_FAILED');
+    expect('rootKey' in srv).toBe(false);
   });
 
   it('repeats fold into one issue as +1 comments with new evidence only, a counter in the title, people and times', async () => {
@@ -320,14 +320,15 @@ describe('fingerprints and folding', () => {
     expect(view).toMatchObject({ people: 2, times: 3 });
   });
 
-  it('groups different-looking cases by root cause when they share one server error code', async () => {
+  // Changed by design (decision 61): grouping is the fingerprint plus outages only; no root-cause grouping
+  it('keeps different-looking cases apart even when they share one server error code', async () => {
     const t = await setup();
     await t.serverLine('b-root01-1', 'RUNNER_EXITED_UNEXPECTEDLY');
     await t.fileBroken(t.ruth, { requestId: 'b-root01-1' });
     await t.serverLine('b-root02-1', 'RUNNER_EXITED_UNEXPECTEDLY');
     await t.fileBroken(t.tom, { requestId: 'b-root02-1', route: '/api/sessions/:x/uploads', action: 'image.upload' });
-    expect(t.gh.issues.size).toBe(1);
-    expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('grouped by root cause'))).toBe(true);
+    expect(t.gh.issues.size).toBe(2);
+    expect([...t.gh.issues.values()].flatMap((i) => i.comments).some((c) => c.body.includes('grouped by root cause'))).toBe(false);
   });
 });
 
@@ -441,7 +442,8 @@ describe('the tracker', () => {
     expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('came back after the fix reached Halley'))).toBe(true);
   });
 
-  it('won’t fix: "Not planned", said plainly (decision 57: no "easier way"); a duplicate closed by hand moves both cases to the surviving issue', async () => {
+  // Changed by design (decision 61): a duplicate closed by hand no longer moves cases (no merging)
+  it('won’t fix: "Not planned", said plainly (decision 57: no "easier way"); a duplicate closed by hand moves nothing', async () => {
     const t = await setup();
     await t.serverLine('b-wf01-1', 'PUBLISH_FAILED');
     const a = await t.fileBroken(t.ruth, { requestId: 'b-wf01-1' });
@@ -452,7 +454,8 @@ describe('the tracker', () => {
     t.gh.comment(2, 'Duplicate of #1');
     await t.issues.syncAll(true);
     const first = t.issues.listIssues().find((i) => i.number === 1)!;
-    expect(t.cp.help.store.listCasesByIssue(first.id).map((r) => r.code).sort()).toEqual([a.code, b.code].sort());
+    expect(t.cp.help.store.listCasesByIssue(first.id).map((r) => r.code)).toEqual([a.code]);
+    expect(t.cp.help.store.getCaseByCode(b.code)!.issue_id).not.toBe(first.id);
     t.gh.close(1, 'not_planned');
     await t.issues.syncAll(true);
     const tr = HelpTrackerSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${a.code}/tracker`)).json());

@@ -3,7 +3,7 @@
  * code, or the error's name, or the HTTP status) + the top 3 normalised Halley stack frames (no line
  * numbers, paths hashed) + the route template + the failing step. Version `HELP_FINGERPRINT_VERSION`;
  * the hash is shown on every issue. Cases with the same fingerprint fold into one issue (+1
- * comments); different-looking cases that share one server error code group by **root cause**.
+ * comments). Grouping is the fingerprint plus outages only (decision 61): no root-cause grouping.
  */
 import crypto from 'node:crypto';
 import { HELP_FINGERPRINT_VERSION, isHelpOwnEvent, type FrozenCaseTriggerInfo, type HelpEvent, type HelpStackFrame } from '@halley/shared';
@@ -24,8 +24,6 @@ export interface Fingerprint {
   /** 12 hex characters of SHA-256 over the key: what issues show and fold by. */
   hash: string;
   parts: FingerprintParts;
-  /** `root:<SERVER_CODE>` when a Halley server error code explains it (grouping by root cause). */
-  rootKey: string | null;
 }
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
@@ -86,5 +84,5 @@ export function caseFingerprint(input: FingerprintInput): Fingerprint {
   const step = t?.action ?? intent?.action ?? '';
   const parts: FingerprintParts = { code, frames, route, step };
   const key = `v${HELP_FINGERPRINT_VERSION}|${code}|${frames.join(',')}|${route}|${step}`;
-  return { v: HELP_FINGERPRINT_VERSION, key, hash: sha(key).slice(0, 12), parts, rootKey: serverCode ? `root:${serverCode}` : null };
+  return { v: HELP_FINGERPRINT_VERSION, key, hash: sha(key).slice(0, 12), parts };
 }

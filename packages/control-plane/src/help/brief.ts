@@ -720,7 +720,6 @@ export interface IssueContext {
   versions: Record<string, string | null>;
   summary: string | null;
   sameCauseTraces: number;
-  groupedByRootCause: boolean;
   /** An outage issue: the server snapshot taken after recovery, restart counts and the outbox's history. */
   outage?: OutageSection | null;
   /**
@@ -1201,7 +1200,7 @@ export function composeIssue(
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
         `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
-        `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${gate.maybe('code', fp.parts.code) ?? gate.maybe('label', fp.parts.code) ?? 'held back'}\`` : '-'} · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\`${fp.parts.frames.length ? ` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ')}` : ''}${ctx.groupedByRootCause ? ' · grouped by root cause' : ''}`,
+        `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${gate.maybe('code', fp.parts.code) ?? gate.maybe('label', fp.parts.code) ?? 'held back'}\`` : '-'} · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\`${fp.parts.frames.length ? ` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ')}` : ''}`,
       ],
     },
     // An outage: what the phones saw before and during it, at the top (fix round 1, blackout review)
@@ -1434,7 +1433,7 @@ function hypothesisProof(h: Hypothesis, gate: ExportGate): string {
 export function composeFold(
   f: CaseFile,
   gate: ExportGate,
-  ctx: { reporter: string; people: number; times: number; firstAt: string | null; lastAt: string | null; seen: SeenEvidence; previous: { text: string; confidence: HelpConfidence } | null; sameCauseTraces: number; groupedByRootCause: boolean; quiet: boolean },
+  ctx: { reporter: string; people: number; times: number; firstAt: string | null; lastAt: string | null; seen: SeenEvidence; previous: { text: string; confidence: HelpConfidence } | null; sameCauseTraces: number; quiet: boolean },
 ): { body: string; seen: SeenEvidence; hypothesis: { text: string; confidence: HelpConfidence } } {
   const h = hypothesis(f, { sameCauseTraces: ctx.sameCauseTraces });
   const hText = hypothesisOutward(h, gate);
@@ -1469,7 +1468,7 @@ export function composeFold(
   const changed = ctx.previous && ctx.previous.confidence !== h.confidence;
   const body = [
     `<!-- halley-help case=${f.row.code} fold -->`,
-    `**+1** · ${ctx.reporter} · case \`${f.row.code}\`${ctx.groupedByRootCause ? ' · grouped by root cause' : ''}`,
+    `**+1** · ${ctx.reporter} · case \`${f.row.code}\``,
     `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
     ...(changed ? [`**Confidence ${confidenceRank(h.confidence) > confidenceRank(ctx.previous!.confidence) ? 'raised' : 'changed'}:** ${HELP_CONFIDENCE_WORDS[ctx.previous!.confidence]} → ${HELP_CONFIDENCE_WORDS[h.confidence]}: ${hText} (${ctx.sameCauseTraces} traces share it)`] : []),
     lines.length > 0 ? `New evidence:\n${lines.join('\n')}` : 'No new evidence: the same as before.',

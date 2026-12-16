@@ -523,7 +523,7 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'setup-script sleep staff-editor status submit summary sync takeover test title transcript undo uploads ' +
     'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws ' +
     'agent ask-person goal live repairs steps watch ' +
-    'answer approve board card check developer fixed-message forward health-board issues new-case outbox people person receipt reply retention same-as send send-to-developer sorted still sync tracker ' +
+    'answer approve board card check developer fixed-message forward health-board issues new-case outbox people person receipt reply retention send send-to-developer sorted still sync tracker ' +
     'ping practice now outages office-card printed help-lite config.json offline.html real-stop ' +
     'replay repro'
   ).split(' '),

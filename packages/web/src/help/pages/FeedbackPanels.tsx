@@ -5,7 +5,7 @@
  *   the thank-you trail, what was sent and the "what leaves" note with the exact text;
  * - `JoyPanel` (editors and admins): the 10-second card, steps as plain sentences, what was already
  *   tried, suggested replies in two lengths, one reply for everyone with the same problem, Send to
- *   the developer, Sorted, This is the same as…, forward a text or email;
+ *   the developer, Sorted, forward a text or email;
  * - `DeveloperPanel` (admins): the brief in its fixed shape, the stitched trace, the unmasked trail,
  *   the issue (its GitHub number is shown here only), approving the "fixed" message and Copy
  *   everything for my coding agent.
@@ -153,7 +153,6 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
   const [reply, setReply] = useState('');
   const [sendReason, setSendReason] = useState('');
   const [forward, setForward] = useState('');
-  const [same, setSame] = useState('');
   const load = () => helpApi.card(detail.code).then(setCard).catch((err) => setNotice(plainHelpError(err)));
   useEffect(() => {
     void load();
@@ -248,18 +247,7 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
           </Button>
         )}
       </div>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <div>
-          <label className="block text-xs font-medium" htmlFor="help-joy-same">
-            This is the same as… (a code)
-          </label>
-          <div className="mt-1 flex gap-2">
-            <input id="help-joy-same" value={same} onChange={(e) => setSame(e.target.value)} placeholder="HLP-…" className="min-h-10 flex-1 rounded-xl border px-2 font-mono" style={{ borderColor: C.border }} />
-            <Button quiet disabled={!same.trim()} onClick={() => void act(() => helpApi.sameAs(card.caseId, same.trim().toUpperCase()), 'Joined the other case.')}>
-              Join
-            </Button>
-          </div>
-        </div>
+      <div className="mt-4">
         <div>
           <label className="block text-xs font-medium" htmlFor="help-joy-forward">
             Add a text, an email or a phone call they sent you

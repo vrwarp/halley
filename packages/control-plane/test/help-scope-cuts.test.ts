@@ -102,3 +102,30 @@ describe('decision 66: no /ask and no numbered email questions', () => {
     expect('ask' in tracker).toBe(false);
   });
 });
+
+describe('decision 61: grouping is the fingerprint plus outages only', () => {
+  it('has no "This is the same as…" route, and no root-cause or duplicate columns', async () => {
+    const t = await setup();
+    const a = await t.newCase(t.admin);
+    const b = await t.newCase(t.admin);
+    expect((await t.call(t.admin, 'POST', `/cases/${a}/same-as`, { code: b })).status).toBe(404);
+    expect(t.cp.db.tableColumns('help_issues').has('root_key')).toBe(false);
+    expect(t.cp.db.tableColumns('help_issues').has('duplicate_of')).toBe(false);
+    expect(t.cp.db.tableColumns('help_cases').has('same_as')).toBe(false);
+  });
+});
+
+describe('migration 25', () => {
+  it('drops the cut tables, columns and settings from a database made before the cuts', async () => {
+    const t = await setup();
+    const d = t.cp.db;
+    d.db.exec('CREATE TABLE help_asks (id TEXT PRIMARY KEY); CREATE TABLE help_pseudonyms (hash TEXT PRIMARY KEY, n INTEGER)');
+    d.db.exec('ALTER TABLE help_issues ADD COLUMN root_key TEXT; CREATE INDEX idx_help_issues_root ON help_issues(root_key)');
+    d.db.exec("INSERT INTO settings (key, value) VALUES ('help.listen', '[]')");
+    const { MIGRATIONS } = await import('../src/db.js');
+    MIGRATIONS.find((m) => m.version === 25)!.up(d);
+    expect(d.prepared("SELECT name FROM sqlite_master WHERE name IN ('help_asks', 'help_pseudonyms', 'idx_help_issues_root')").all()).toEqual([]);
+    expect(d.tableColumns('help_issues').has('root_key')).toBe(false);
+    expect(d.prepared("SELECT key FROM settings WHERE key = 'help.listen'").get()).toBeUndefined();
+  });
+});
