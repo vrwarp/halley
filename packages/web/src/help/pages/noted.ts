@@ -35,7 +35,7 @@ function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>, st
   // The help page's own check, never a choice the person made (fix round 5)
   if (a.card === 'help_page.verdict') return `The help page said: “${a.label}”`;
   if (a.answer === 'not_sure') return "Wasn't sure";
-  if (stuck && SENDS.has(a.answer)) return 'Kept it in Halley';
+  if (stuck && SENDS.has(a.answer)) return 'Chose to keep it in Halley';
   if (CONTROLS[a.answer]) return CONTROLS[a.answer]!;
   // A yes to Help's guess says what it agreed to (fix round 6: "Picked: Yes.")
   if (/goal/.test(a.card) && (a.answer === 'yes' || /^yes\b/i.test(a.label))) return 'Said the guess was right';

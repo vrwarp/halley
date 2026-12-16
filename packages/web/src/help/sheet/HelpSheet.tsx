@@ -1331,7 +1331,8 @@ function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; de
           : delivery === 'sending'
             ? 'Sending…'
             : sent === 'stuck_note'
-              ? 'Kept in Halley.'
+              ? // The card above already says it stays in Halley (fix round 8: said once)
+                null
               : sent === 'sent' || sent === 'folded' || sent === 'already'
                 ? `Sent to ${developer}. You'll see it move in My help.`
                 : sent === 'held'

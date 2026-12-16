@@ -34,7 +34,7 @@ import {
   type HelpStuckNote,
 } from '@halley/shared';
 import { ArrowLeft, Check } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Children, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 import { notedSentences } from './noted.js';
 import { useHelp } from '../HelpProvider.js';
@@ -258,65 +258,77 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           </section>
           {/* "For the helper" is for someone helping a person other than themselves (fix round 1) */}
           {staff && !detail.ownProblem && <JoyPanel detail={detail} onChanged={load} />}
+          {/* Not drawn when it has nothing to say (fix round 8: Margaret's case showed the heading alone) */}
+          {(() => {
+            const noted = (
+              <>
+                {/* The goal once: not again when the form's own words already say it (fix round 6) */}
+                {detail.goal?.words && !detail.words?.includes(detail.goal.words) && <li>Wanted to: {detail.goal.words}</li>}
+                {/* Sentences, not button labels (fix round 3) */}
+                {notedSentences(detail.answers, { stuck: detail.moment === 'stuck' }).map((line, i) => (
+                  <li key={`${i}-${line}`} data-testid="help-case-noted">
+                    {line}
+                  </li>
+                ))}
+                {/* The office's words are in What was sent already (fix round 7: said once) */}
+                {detail.words && detail.source !== 'office_log' && <li className="whitespace-pre-wrap">{detail.words}</li>}
+                {detail.lights && <li>The lights said: {detail.lights.sentence}</li>}
+                {detail.repairs.map((r, i) => (
+                  <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
+                    Already tried: {repairLine(r)}
+                    {r.reportQuietly ? ' (it worked; told anyway)' : ''}
+                  </li>
+                ))}
+                {detail.clarify && (
+                  <>
+                    <li>What they think happened: {detail.clarify.personThinks}</li>
+                    <li>What the evidence shows: {detail.clarify.evidenceShows}</li>
+                  </>
+                )}
+                {/* Counts and Help's own workings are for the helpers, not the person's page (fix round 4) */}
+                {helperView && (detail.brain === 'scripted' || detail.brain === 'mixed') && <li>Help ran without its AI for this case.</li>}
+                {/* The office log's time is the office's estimate: it never waited on the person's device (fix round 5) */}
+                {detail.queued && detail.source !== 'office_log' && Date.parse(detail.queued.arrivedAt) - Date.parse(detail.queued.happenedAt) > 60_000 && (
+                  <li data-testid="help-case-queued">
+                    It waited on the device while Halley was away: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
+                  </li>
+                )}
+                {/* Not again under the tracker line that already says the outage's ending (fix round 7) */}
+                {detail.outage && !detail.ending && (
+                  <li data-testid="help-case-outage">
+                    {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
+                  </li>
+                )}
+                {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help itself stopped at step {detail.helpFailedAt} and fell back to its simplest layer.</li>}
+                {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
+                {helperView && (
+                  <li>
+                    What this device noticed: {detail.device.events} {detail.device.events === 1 ? 'note' : 'notes'}
+                    {detail.server ? `; Halley's server added ${detail.server.lines} log ${detail.server.lines === 1 ? 'line' : 'lines'}` : ''}.
+                  </li>
+                )}
+              </>
+            );
+            const items = Children.toArray(noted.props.children).filter(Boolean);
+            if (items.length === 0 && !detail.sessionId) return null;
+            return (
           <section className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">What Help noted</h2>
-            <ul className="mt-2 flex flex-col gap-1">
-              {/* The goal once: not again when the form's own words already say it (fix round 6) */}
-              {detail.goal?.words && !detail.words?.includes(detail.goal.words) && <li>Wanted to: {detail.goal.words}</li>}
-              {/* Sentences, not button labels (fix round 3) */}
-              {notedSentences(detail.answers, { stuck: detail.moment === 'stuck' }).map((line, i) => (
-                <li key={`${i}-${line}`} data-testid="help-case-noted">
-                  {line}
-                </li>
-              ))}
-              {/* The office's words are in What was sent already (fix round 7: said once) */}
-              {detail.words && detail.source !== 'office_log' && <li className="whitespace-pre-wrap">{detail.words}</li>}
-              {detail.lights && <li>The lights said: {detail.lights.sentence}</li>}
-              {detail.repairs.map((r, i) => (
-                <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
-                  Already tried: {repairLine(r)}
-                  {r.reportQuietly ? ' (it worked; told anyway)' : ''}
-                </li>
-              ))}
-              {detail.clarify && (
-                <>
-                  <li>What they think happened: {detail.clarify.personThinks}</li>
-                  <li>What the evidence shows: {detail.clarify.evidenceShows}</li>
-                </>
-              )}
-              {/* Counts and Help's own workings are for the helpers, not the person's page (fix round 4) */}
-              {helperView && (detail.brain === 'scripted' || detail.brain === 'mixed') && <li>Help ran without its AI for this case.</li>}
-              {/* The office log's time is the office's estimate: it never waited on the person's device (fix round 5) */}
-              {detail.queued && detail.source !== 'office_log' && Date.parse(detail.queued.arrivedAt) - Date.parse(detail.queued.happenedAt) > 60_000 && (
-                <li data-testid="help-case-queued">
-                  It waited on the device while Halley was away: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
-                </li>
-              )}
-              {/* Not again under the tracker line that already says the outage's ending (fix round 7) */}
-              {detail.outage && !detail.ending && (
-                <li data-testid="help-case-outage">
-                  {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
-                </li>
-              )}
-              {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help itself stopped at step {detail.helpFailedAt} and fell back to its simplest layer.</li>}
-              {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
-              {helperView && (
-                <li>
-                  What this device noticed: {detail.device.events} {detail.device.events === 1 ? 'note' : 'notes'}
-                  {detail.server ? `; Halley's server added ${detail.server.lines} log ${detail.server.lines === 1 ? 'line' : 'lines'}` : ''}.
-                </li>
-              )}
-            </ul>
+            {items.length > 0 && <ul className="mt-2 flex flex-col gap-1">{items}</ul>}
             {detail.sessionId && (
               <button type="button" className="mt-3 underline underline-offset-4" onClick={() => onOpenSession(detail.sessionId!)}>
                 Open the draft
               </button>
             )}
           </section>
+            );
+          })()}
           {/* The person sees their own replay in their words; helpers and admins the full one */}
           {/* A case the office logged or an email made has no device, so no steps to replay (fix round 7) */}
-          {detail.source !== 'office_log' && detail.source !== 'email' && !detail.onBehalfOf && <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />}
-          <WhatTheySaw detail={detail} />
+          {/* Nor a case whose device sent no steps (fix round 8: Ken's borrowed phone read "Nothing to show yet") */}
+          {detail.source !== 'office_log' && detail.source !== 'email' && !detail.onBehalfOf && detail.device.events > 0 && <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />}
+          {/* What Help showed them, for the helpers: on the person's own case its old buttons read as live (fix round 8) */}
+          {helperView && <WhatTheySaw detail={detail} />}
           {staff && !detail.ownProblem && <HelpingSomeone detail={detail} />}
           {admin && <WatchLive detail={detail} />}
           {admin && (

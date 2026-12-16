@@ -26,7 +26,7 @@ describe('the sheet\'s status line (decision 40)', () => {
     expect(statusLine('sending', 'general', null, { told: false, asked: "On Joy's Help board", ended: true })).toBe('');
     expect(statusLine('gathering', 'assistant_not_answering', null, { told: true, withdrawn: true, developer: 'Sam' })).toBe('Taken back: nothing was sent');
     expect(statusLine('gathering', 'assistant_not_answering', null, { told: false, withdrawn: true })).not.toMatch(/Sent|Told/);
-    // Changed by design (fix round 7): "Kept in Halley" is said once, on the ticket
+    // Changed by design (fix round 8): it stays in Halley is said once, on the card; the line names the topic
     expect(statusLine('sending', 'cant_edit_text', null, { told: true, kept: true, developer: 'Sam' })).toBe('Changing words');
   });
 });

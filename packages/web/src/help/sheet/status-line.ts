@@ -75,7 +75,7 @@ export function statusLine(phase: Phase, situation: string, goal: HelpGoalState 
   // The countdown is said once, in the bar with Undo (fix round 4): the status line waits
   if (s.sendingIn) return '';
   if (s.asking) return 'One question first';
-  // A stuck note: "Kept in Halley" is said once, on the ticket (fix round 7); the line names the topic
+  // A stuck note: it stays in Halley is said once, on the card (fix round 8); the line names the topic
   if (s.told) return s.kept ? (known ? `${topic.charAt(0).toUpperCase()}${topic.slice(1)}` : '') : known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
   if (phase === 'helping') return s.ended ? '' : known ? `Trying: ${topic}` : 'Trying something';
   // Under its ending card ("It's on Joy's Help board.") the line goes quiet: said once (fix round 6)
