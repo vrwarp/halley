@@ -191,7 +191,7 @@ const goal = (over: Partial<HelpGoalStateInput> = {}): HelpGoalStateInput => ({
 });
 
 describe('Halley Help: the goal card', () => {
-  it('keeps the goal on the case; "Not now" resumes it on another device, another day', async () => {
+  it('keeps the goal on the case, and (decision 63) never offers it on another device', async () => {
     const t = await setup();
     const code = await t.file(t.ruth);
     const put = await t.call(t.ruth, 'PUT', `/cases/${code}/goal`, { state: goal({ paused: true }) });
@@ -199,15 +199,11 @@ describe('Halley Help: the goal card', () => {
     const detail = HelpCaseResponseSchema.parse(await put.json()).case;
     expect(detail.goalState).toMatchObject({ goalId: 'publish', confidence: 'confirmed', paused: true, step: 1 });
     expect(detail.goal).toMatchObject({ words: "post Sunday's announcement", confirmed: true });
-    // Ruth's phone (a different sign-in) sees the paused goal
+    // Changed by design (decision 63): a goal lasts one sitting; Ruth's phone is not told about it
     const me = HelpMeSchema.parse(await (await t.call(t.ruthPhone, 'GET', '/me')).json());
-    expect(me.activeGoal).toMatchObject({ code, state: { words: "post Sunday's announcement", paused: true } });
-    // Someone else doesn't, and can't change it
-    expect(HelpMeSchema.parse(await (await t.call(t.tom, 'GET', '/me')).json()).activeGoal).toBeNull();
+    expect('activeGoal' in me).toBe(false);
+    // Someone else can't change it
     expect((await t.call(t.tom, 'PUT', `/cases/${code}/goal`, { state: goal() })).status).toBe(404);
-    // Resumed and ticked: no longer a badge
-    await t.call(t.ruthPhone, 'PUT', `/cases/${code}/goal`, { state: goal({ paused: false, step: 2, achievedAt: new Date().toISOString() }) });
-    expect(HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json()).activeGoal).toBeNull();
   });
 
   it('records the goal’s confidence: guessed or confirmed', async () => {

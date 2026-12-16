@@ -202,7 +202,6 @@ export async function addToTray(item: TrayItemInput, store: TrayStore = trayStor
         sentAt: item.at,
         clockOffsetMs: Math.round(clockOffsetMs()),
         ...(full.body.queued?.verdict ? { verdict: full.body.queued.verdict } : {}),
-        ...(lastIdentity() ? { identity: lastIdentity()! } : {}),
       },
     };
   } else {
@@ -238,7 +237,7 @@ export async function trayItems(store: TrayStore = trayStore()): Promise<TrayIte
 const IDENTITY_KEY = 'halley.help.identity';
 const OFFSET_KEY = 'halley.help.clockOffset';
 
-/** The person signed in last on this device (a case left while the sign-in expired is filed under them). */
+/** The person signed in last on this device: the broken-day page's links for their role only (decision 63: never files a case under them). */
 export function rememberIdentity(me: { email: string; name: string; role?: string | null } | null): void {
   const ls = localStorageOrNull();
   try {
@@ -257,11 +256,6 @@ export function lastIdentityInfo(): { email: string; name: string; role: string 
     console.warn('[halley] help: the kept identity could not be read', err);
     return null;
   }
-}
-
-function lastIdentity(): string | null {
-  const v = lastIdentityInfo()?.email ?? null;
-  return v && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? v : null;
 }
 
 /** Halley's clock minus this device's, from the last answer Halley gave (0 when unknown). */

@@ -225,7 +225,6 @@ export const helpApi = {
   // Replay (slice 6)
   uploadReplay: (code: string, events: HelpEvent[]): Promise<HelpReplayUploadResponse> => call(`${base}/cases/${enc(code)}/replay`, HelpReplayUploadResponseSchema, json('POST', { events })),
   replay: async (idOrCode: string, masked = false): Promise<HelpReplay> => (await call(`${base}/cases/${enc(idOrCode)}/replay${masked ? '?masked=1' : ''}`, HelpReplaySchema)) as HelpReplay,
-  claim: async (code: string): Promise<HelpCaseDetail> => (await call(`${base}/cases/${enc(code)}/claim`, HelpCaseResponseSchema, json('POST', {}))).case,
 };
 
 export type { HelpOfficeCard };

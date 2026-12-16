@@ -107,9 +107,8 @@ Reports Halley couldn't take wait on your phone. The help page and the Help shee
   *I'll send this next time you open Halley.* with **Email … now**.
 
 After Halley has been down, every phone waits its own short random moment before sending, so they
-don't all arrive at once. If your sign-in ran out meanwhile, the report is filed under you anyway,
-and **My help** asks once: **Sent from your phone while you were signed out** with
-**Yes, this was me**.
+don't all arrive at once. If your sign-in ran out meanwhile, the report arrives without your name
+and doesn't show in your **My help**; give its code if you want to follow it up.
 
 Inside Halley, the Help sheet says the same when something waits: *Halley's server didn't answer.
 I'll send this when it's back.*, or, when the server's disk is full,

@@ -174,7 +174,6 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
         </button>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <WasThisYou onClaimed={() => window.location.reload()} />
       {data && data.length === 0 && <p className="text-sm" style={{ color: C.soft }}>Nothing yet. When you use Help, it shows here.</p>}
       {data && data.length > 0 && (
         <ul className="flex flex-col gap-3" data-testid="my-help-list">
@@ -184,43 +183,6 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
         </ul>
       )}
     </Shell>
-  );
-}
-
-/** Cases a phone sent while the person's sign-in had expired: filed under them, confirmed here. */
-function WasThisYou({ onClaimed }: { onClaimed: () => void }) {
-  const [list, setList] = useState<HelpMe['unconfirmed']>([]);
-  useEffect(() => {
-    helpApi
-      .me()
-      .then((m) => setList(m.unconfirmed))
-      .catch((err) => console.warn('[halley] help: cases to confirm could not be read', err));
-  }, []);
-  if (list.length === 0) return null;
-  return (
-    <div data-testid="help-was-this-you" className="mb-4 rounded-2xl border bg-white p-4 text-sm" style={{ borderColor: C.border, color: C.ink }}>
-      <p className="font-semibold">Sent from your phone while you were signed out</p>
-      {list.map((u) => (
-        <div key={u.code} className="mt-2 flex flex-wrap items-center gap-3">
-          <span>
-            {u.title} · <span className="font-mono">{u.code}</span> · {when(u.at)}
-          </span>
-          <button
-            type="button"
-            className="min-h-10 rounded-2xl px-3 font-semibold text-white"
-            style={{ background: C.accent }}
-            onClick={() =>
-              void helpApi
-                .claim(u.code)
-                .then(onClaimed)
-                .catch((err) => console.warn('[halley] help: the case could not be confirmed', err))
-            }
-          >
-            Yes, this was me
-          </button>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -317,7 +279,6 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                   {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
                 </li>
               )}
-              {detail.claimed && <li data-testid="help-case-claimed">Filed under {detail.claimed.name} (their sign-in had expired); not confirmed by them yet.</li>}
               {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help itself stopped at step {detail.helpFailedAt} and fell back to its simplest layer.</li>}
               {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
               <li>

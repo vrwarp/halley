@@ -18,7 +18,6 @@ import { narrate } from './ghost/narrate.js';
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
-let serverGoal: { code: string; state: HelpGoalState } | null = null;
 let agentAnswer: unknown = { ok: false, reason: 'ai_failed' };
 let repairs: unknown[] = [];
 
@@ -34,7 +33,6 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 
 beforeEach(() => {
   calls = [];
-  serverGoal = null;
   agentAnswer = { ok: false, reason: 'ai_failed' };
   repairs = [];
   setRepairTiming(2_000, 5);
@@ -45,7 +43,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, url, body });
     if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam', contactName: 'Joy' });
-    if (url === '/api/help/me') return json({ activeGoal: serverGoal ?? null, watchLater: [], memory: { goals: [], halfFinished: [], situations: [] } });
+    if (url === '/api/help/me') return json({ watchLater: [], memory: { goals: [], halfFinished: [], situations: [] } });
     if (url.startsWith('/api/help/lens/assistant-chat')) return json({ state: 'ok', messages: [] });
     if (url.startsWith('/api/help/lens/')) {
       const lens = url.split('/').pop()!.split('?')[0];
@@ -61,8 +59,6 @@ beforeEach(() => {
     if (m) {
       const code = decodeURIComponent(m[1]!);
       if (m[2] === 'goal') {
-        const state = (body as { state: HelpGoalState | null }).state;
-        serverGoal = state && state.paused && !state.achievedAt ? { code, state } : null;
         return json({ case: caseDetail(code) });
       }
       if (m[2] === 'ask-person') return json({ name: 'Joy', how: 'Church office', named: true });
@@ -94,8 +90,22 @@ function Place({ children, screen: scr = 'editor' }: { children?: React.ReactNod
   return <>{children}</>;
 }
 
+/** Pauses a "publish your changes" goal in this sitting: guess, confirm, Not now (decision 63: goals live in the page). */
+async function pausePublishGoal(): Promise<void> {
+  const { getRecorder } = await import('./instance.js');
+  getRecorder().record({ kind: 'intent', action: 'publish.open' });
+  getRecorder().record({ kind: 'tap', role: 'button', label: 'editor.publish' });
+  fireEvent.click(screen.getByTestId('help-button'));
+  fireEvent.click(await screen.findByTestId('help-answer-goal.publish'));
+  await screen.findByTestId('help-goal-card');
+  fireEvent.click(screen.getByTestId('help-goal-not-now'));
+  await waitFor(() => expect(screen.queryByTestId('help-sheet')).toBeNull());
+  await screen.findByTestId('help-goal-badge');
+}
+
 describe('goal first, and the goal card', () => {
-  it('guess → confirm → goal card → Not now → a badge on the Help button → resumed on another device', async () => {
+  // Changed by design (decision 63): a goal lasts one sitting; another device (or a fresh page) has no badge
+  it('guess → confirm → goal card → Not now → a badge on the Help button → resumed in the same sitting, never on another device', async () => {
     const { getRecorder } = await import('./instance.js');
     getRecorder().record({ kind: 'intent', action: 'publish.open' });
     getRecorder().record({ kind: 'tap', role: 'button', label: 'editor.publish' });
@@ -117,30 +127,32 @@ describe('goal first, and the goal card', () => {
     await waitFor(() => expect(screen.queryByTestId('help-sheet')).toBeNull());
     const badge = await screen.findByTestId('help-goal-badge');
     expect(badge.textContent).toBe('Publish your changes · 2/2');
-    await waitFor(() => expect(serverGoal?.state.paused).toBe(true));
+    // Resumed in the same sitting
+    fireEvent.click(badge);
+    expect(await screen.findByText("Here's how: Check the list, then tap Publish to Live Site.")).toBeTruthy();
+    expect(screen.getByTestId('help-goal-card').textContent).toMatch(/Goal: Publish your changes · Step 2 of 2/);
     first.unmount();
 
-    // Another device (a fresh page): the badge comes from the server
+    // Another device (a fresh page): nothing to carry on with
     setRecorder(new FlightRecorder({ openStore: undefined, local: null }));
     render(
       <HelpProvider>
         <Place />
       </HelpProvider>,
     );
-    fireEvent.click(await screen.findByTestId('help-goal-badge'));
-    expect(await screen.findByText("Here's how: Check the list, then tap Publish to Live Site.")).toBeTruthy();
-    expect(screen.getByTestId('help-goal-card').textContent).toMatch(/Goal: Publish your changes · Step 2 of 2/);
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/me')).toBe(true));
+    expect(screen.queryByTestId('help-goal-badge')).toBeNull();
   });
 
   // Decision 57 (descoped): "Here's an easier way" (a workaround pinned to the goal card) was removed with its test
   it('Help while a goal is paused offers "Carry on with" first and "Something new" as an equal second answer', async () => {
-    serverGoal = { code: 'HLP-7K2Q-M4XA', state: { goalId: 'publish', words: 'publish your changes', confidence: 'confirmed', step: 1, steps: 2, since: Date.now() - 60_000, achievedAt: null, paused: true, sessionId: null } as HelpGoalState };
     render(
       <HelpProvider>
         <Place />
       </HelpProvider>,
     );
-    await screen.findByTestId('help-goal-badge');
+    await pausePublishGoal();
+    const filedBefore = calls.filter((c) => c.method === 'POST' && c.url === '/api/help/cases').length;
     fireEvent.click(screen.getByTestId('help-button'));
     const offer = await screen.findByTestId('help-goal-offer');
     const buttons = [...offer.querySelectorAll('button[data-testid^="help-offer-"]')];
@@ -148,7 +160,7 @@ describe('goal first, and the goal card', () => {
     // Equal weight: the same size and look
     expect(buttons[0]!.className).toBe(buttons[1]!.className);
     // Nothing is filed by the offer itself
-    expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/cases')).toBe(false);
+    expect(calls.filter((c) => c.method === 'POST' && c.url === '/api/help/cases').length).toBe(filedBefore);
     fireEvent.click(screen.getByTestId('help-offer-something_new'));
     await screen.findByTestId('help-sheet');
     await waitFor(() => expect(screen.queryByTestId('help-goal-card')).toBeNull());
@@ -289,20 +301,20 @@ describe('walking alongside on a phone (fix round 1)', () => {
   });
 
   it('one goal at a time: a new goal replaces the paused one (its badge goes, the old goal is put aside)', async () => {
-    serverGoal = { code: 'HLP-7K2Q-M4XA', state: { goalId: 'change_words', words: 'change some words', confidence: 'confirmed', step: 0, steps: 2, since: 1, achievedAt: null, paused: true, sessionId: 's1' } };
     render(
       <HelpProvider>
         <Place />
       </HelpProvider>,
     );
-    expect(await screen.findByTestId('help-goal-badge')).toBeTruthy();
+    await pausePublishGoal();
+    const pausedPut = calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/goal')).at(-1)!;
     fireEvent.click(screen.getByTestId('help-button'));
     fireEvent.click(await screen.findByTestId('help-offer-something_new'));
     fireEvent.click(await screen.findByTestId('help-show-me-how'));
-    fireEvent.click(await screen.findByTestId('help-answer-goal.publish'));
+    fireEvent.click(await screen.findByTestId('help-answer-goal.change_words'));
     await screen.findByTestId('help-together');
     expect(screen.queryByTestId('help-goal-badge')).toBeNull();
-    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/cases/HLP-7K2Q-M4XA/goal' && (c.body as { state: HelpGoalState }).state.paused === false)).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.url === pausedPut.url && (c.body as { state: HelpGoalState }).state.goalId === 'publish' && (c.body as { state: HelpGoalState }).state.paused === false)).toBe(true));
   });
 
   it('a prepared request opens the phone\'s chat (the composer takes the words; the person presses Send)', () => {

@@ -53,13 +53,14 @@ describe('the waiting tray', () => {
     expect(await trayItems(store)).toEqual([]);
   });
 
-  it('marks each step so Halley takes it once, with when it happened, the clock offset and the last known identity', async () => {
+  // Changed by design (decision 63): no identity goes with a step
+  it('marks each step so Halley takes it once, with when it happened and the clock offset, and never the last known identity', async () => {
     const store = memoryTrayStore();
     rememberClockOffset(1234);
     rememberIdentity({ email: 'ruth@example.org', name: 'Ruth', role: 'editor' });
     const filed = await addToTray({ kind: 'file', code: body.code, at: 1000, body: { ...body, queued: { trayId: 'pending', at: 1000, sentAt: 1000, clockOffsetMs: 0, verdict: 'halley_not_answering' } } }, store);
     const more = await addToTray({ kind: 'enrich', code: body.code, at: 2000, body: { words: 'x' } }, store);
-    expect(filed!.kind === 'file' && filed!.body.queued).toEqual({ trayId: filed!.id, at: 1000, sentAt: 1000, clockOffsetMs: 1234, verdict: 'halley_not_answering', identity: 'ruth@example.org' });
+    expect(filed!.kind === 'file' && filed!.body.queued).toEqual({ trayId: filed!.id, at: 1000, sentAt: 1000, clockOffsetMs: 1234, verdict: 'halley_not_answering' });
     expect(more!.kind === 'enrich' && more!.body.trayId).toBe(more!.id);
   });
 

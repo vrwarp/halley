@@ -105,8 +105,9 @@ screens, which buttons) and what you asked the assistant in this draft. If its g
 **Will Help press the button for me?** No. It outlines the button to press, or puts a request in the
 assistant box; you press it yourself.
 
-**Can I stop and carry on tomorrow on my phone?** Yes. Tap **Not now** on the goal card; the goal
-waits as a badge next to **Help** on any device where you sign in.
+**Can I stop and carry on later?** Yes, while the page stays open: tap **Not now** on the goal card
+and the goal waits as a badge next to **Help**. It doesn't move to another device or last after you
+close the page.
 
 **Does restarting the preview lose my work?** No. Your draft and its changes are kept on the server
 while the preview starts again.

@@ -221,7 +221,7 @@ export class HelpOutages {
   private peopleOf(o: HelpOutageRecord): HelpCaseRecord[] {
     const latest = new Map<string, HelpCaseRecord>();
     for (const row of this.help.store.listCasesByOutage(o.id)) {
-      const who = row.person_email ?? row.claimed_email ?? row.filed_by_email ?? `case:${row.code}`;
+      const who = row.person_email ?? row.filed_by_email ?? `case:${row.code}`;
       latest.set(who, row);
     }
     return [...latest.values()];
@@ -264,7 +264,7 @@ export class HelpOutages {
       message: this.messageOf(o),
       toldAt: o.told_at,
       // Who it goes to, by name (office-log callers too), for Joy to tell the ones she speaks to
-      who: people.map((r) => this.help.person(r.person_email)?.name ?? r.on_behalf_of ?? (r.claimed_email ? this.help.person(r.claimed_email)?.name : null) ?? 'Someone not signed in'),
+      who: people.map((r) => this.help.person(r.person_email)?.name ?? r.on_behalf_of ?? 'Someone not signed in'),
       practice: Boolean(o.practice_json),
     };
   }

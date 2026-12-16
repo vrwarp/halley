@@ -210,17 +210,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     }
   });
 
-  // "Was this you?": a case filed under this person while their sign-in had expired
-  app.post(`${base}/cases/:id/claim`, auth.requireAuth, (c) => {
-    const user = c.get('user');
-    const code = normalizeReferenceCode(c.req.param('id') ?? '');
-    const row = code ? help.store.getCaseByCode(code) : null;
-    if (!row || row.claimed_email !== user.email.toLowerCase() || row.person_email) return c.json({ error: 'Not found' }, 404);
-    const next = help.store.updateCase(row.id, { person_email: user.email.toLowerCase(), claimed_email: null });
-    help.store.addMessage(row.id, 'system', 'Confirmed: this was yours.');
-    return c.json({ case: help.toDetail(next, user) });
-  });
-
   app.get(`${base}/cases`, auth.requireAuth, (c) => {
     const user = c.get('user');
     const all = c.req.query('scope') === 'all';

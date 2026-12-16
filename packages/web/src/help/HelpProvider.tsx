@@ -377,13 +377,12 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     }
   }, [together, place.screen]);
 
-  // The person's paused goal (the badge, on any device) and what Help remembers, quietly
+  // What Help remembers, quietly (decision 63: a paused goal lasts one sitting, on this device only)
   const loadMe = useCallback(() => {
     helpApi
       .me()
       .then((m) => {
         setMe(m);
-        setPaused(m.activeGoal);
         // A helper opened a case for this person ("New case for…"): this device adds its recent trail
         for (const code of m.attachTrail) {
           void helpApi
@@ -391,14 +390,11 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             .catch((err) => console.warn('[halley] help: the trail could not be added to the case', err));
         }
       })
-      .catch((err) => console.warn('[halley] help: the paused goal could not be read', err));
+      .catch((err) => console.warn('[halley] help: what Help remembers could not be read', err));
   }, []);
   useEffect(() => {
     if (place.signedIn) loadMe();
-    else {
-      setMe(null);
-      setPaused(null);
-    }
+    else setMe(null);
   }, [place.signedIn, loadMe]);
 
   // Rescue (what the person types, kept on this device)

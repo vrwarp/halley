@@ -310,7 +310,8 @@ may still be working; try **Check again** in a moment.
 button to press, and can put a request in the assistant box for you to send.
 
 **I stopped half way. Can I carry on later?** Yes. Tap **Not now** on the goal card; the goal waits
-as a badge next to Help, on any device where you sign in. Pressing **Help** then offers
+as a badge next to Help while this page stays open (not on another device, and not after you close
+it). Pressing **Help** then offers
 **Carry on with: …** or **Something new**.
 
 **Can I talk to a person?** Yes, **Ask … now** is on every card.

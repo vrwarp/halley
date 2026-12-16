@@ -94,7 +94,7 @@ async function setup() {
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   /** A case that waited on a phone while Halley was away (the waiting tray). */
-  const queued = (code: string, o: { at: number; trayId?: string; verdict?: string; identity?: string; offset?: number } ): CreateHelpCaseRequest => ({
+  const queued = (code: string, o: { at: number; trayId?: string; verdict?: string; offset?: number } ): CreateHelpCaseRequest => ({
     code,
     moment: 'most_broken',
     source: 'help_page',
@@ -102,7 +102,7 @@ async function setup() {
     evidence: {},
     answers: [],
     sentByPerson: true,
-    queued: { trayId: o.trayId ?? `t${code.replace(/-/g, '')}`, at: o.at, sentAt: Date.now(), clockOffsetMs: o.offset ?? 0, verdict: (o.verdict ?? 'halley_not_answering') as 'halley_not_answering', ...(o.identity ? { identity: o.identity } : {}) },
+    queued: { trayId: o.trayId ?? `t${code.replace(/-/g, '')}`, at: o.at, sentAt: Date.now(), clockOffsetMs: o.offset ?? 0, verdict: (o.verdict ?? 'halley_not_answering') as 'halley_not_answering' },
   });
   return { cp, gh, admin, ruth, tom, call, queued, tmp };
 }
@@ -236,17 +236,17 @@ describe('the waiting tray, on the server', () => {
     expect(detail.queued).toMatchObject({ verdict: 'halley_not_answering' });
   });
 
-  it('files under the identity the phone last knew when the sign-in expired meanwhile, and asks them to confirm', async () => {
+  // Changed by design (decision 63): no identity claims; a case sent signed out stays signed out
+  it('a case the phone sent while signed out stays signed out: no identity, no "Was this you?", no claim', async () => {
     const t = await setup();
     const code = newCode();
-    expect((await t.call(null, 'POST', '/cases', t.queued(code, { at: Date.now() - 1000, identity: 'ruth@church.org' }))).status).toBe(201);
-    const me = HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json());
-    expect(me.unconfirmed.map((u) => u.code)).toEqual([code]);
-    expect((await (await t.call(t.admin, 'GET', `/cases/${code}`)).json()).case.claimed).toMatchObject({ email: 'ruth@church.org' });
-    expect((await t.call(t.tom, 'POST', `/cases/${code}/claim`)).status).toBe(404);
-    expect((await t.call(t.ruth, 'POST', `/cases/${code}/claim`)).status).toBe(200);
+    const withIdentity = { ...t.queued(code, { at: Date.now() - 1000 }), queued: { ...t.queued(code, { at: Date.now() - 1000 }).queued!, identity: 'ruth@church.org' } };
+    expect((await t.call(null, 'POST', '/cases', withIdentity)).status).toBe(400);
+    expect((await t.call(null, 'POST', '/cases', t.queued(code, { at: Date.now() - 1000 }))).status).toBe(201);
+    expect('unconfirmed' in ((await (await t.call(t.ruth, 'GET', '/me')).json()) as Record<string, unknown>)).toBe(false);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/claim`)).status).toBe(404);
     const mine = (await (await t.call(t.ruth, 'GET', '/cases')).json()).cases;
-    expect(mine.map((c: { code: string }) => c.code)).toContain(code);
+    expect(mine.map((c: { code: string }) => c.code)).not.toContain(code);
   });
 
   it('logs "help failed at step X" into the case', async () => {

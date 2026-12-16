@@ -969,7 +969,7 @@ export const MIGRATIONS: Migration[] = [
       d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_issue ON help_cases(issue_id)');
     },
   },
-  // ---- Halley Help, broken days: the waiting tray, outages, identities confirmed later ----
+  // ---- Halley Help, broken days: the waiting tray, outages, (identity claims removed, decision 63) ----
   {
     version: 21,
     name: 'Halley Help: outages, the waiting tray, cases filed while signed out',
@@ -979,7 +979,6 @@ export const MIGRATIONS: Migration[] = [
       for (const [column, type] of HELP_CASE_COLUMNS_V21) {
         if (!have.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
       }
-      d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_claimed ON help_cases(claimed_email)');
     },
   },
   // ---- Halley Help, replay: what each case's replay keeps, and the reproduction rerun after a fix ----

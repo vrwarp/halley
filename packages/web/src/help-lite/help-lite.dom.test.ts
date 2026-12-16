@@ -79,7 +79,9 @@ describe('the layer-2 help page', () => {
     await until(() => Boolean(byId('help-lite-left')), 'saved');
     const kept = await trayItems(tray);
     expect(kept).toHaveLength(1);
-    expect(kept[0]).toMatchObject({ kind: 'file', code, body: { source: 'help_page', situation: 'server_unreachable', moment: 'most_broken', queued: { verdict: 'halley_not_answering', identity: 'ruth@church.org' } } });
+    expect(kept[0]).toMatchObject({ kind: 'file', code, body: { source: 'help_page', situation: 'server_unreachable', moment: 'most_broken', queued: { verdict: 'halley_not_answering' } } });
+    // Changed by design (decision 63): the identity the phone knew never goes with the report
+    expect((kept[0] as { body: { queued: Record<string, unknown> } }).body.queued).not.toHaveProperty('identity');
     await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
     expect(byId('help-lite-tray-when')!.textContent).toBe("I'll send this next time you open Halley.");
     expect(byId('help-lite-email-now')!.textContent).toBe('Email Joy now');

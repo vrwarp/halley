@@ -172,8 +172,6 @@ export const HelpQueuedSchema = z
     clockOffsetMs: z.number().int().min(-7 * 86_400_000).max(7 * 86_400_000).default(0),
     /** The verdict the device reached when it was left with Halley. */
     verdict: HelpVerdictSchema.optional(),
-    /** The person the device last knew (sign-in expired meanwhile): filed under them, confirmed later. */
-    identity: z.string().trim().email().max(200).optional(),
   })
   .strict();
 export type HelpQueued = z.infer<typeof HelpQueuedSchema>;

@@ -128,7 +128,6 @@ function queuedColumns(body: CreateBody, line: IntakeLine, events: HelpEvent[]):
   return {
     queued_json: JSON.stringify({ happenedAt: new Date(happened).toISOString(), arrivedAt: line.at, verdict: q.verdict ?? null, deviceAt: q.at, clockOffsetMs: offset }),
     tray_ids_json: JSON.stringify([q.trayId]),
-    claimed_email: !line.by && q.identity ? q.identity.toLowerCase() : null,
   };
 }
 
@@ -261,8 +260,8 @@ export class HelpService {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
       }
       // A code someone emailed in (Copy report / the digest) arrives from its device: the case is theirs
-      if (!existing.person_email && email && (existing.source === 'email' || existing.claimed_email === email) && !existing.filed_by_email) {
-        this.store.updateCase(existing.id, { person_email: email, claimed_email: null });
+      if (!existing.person_email && email && existing.source === 'email' && !existing.filed_by_email) {
+        this.store.updateCase(existing.id, { person_email: email });
         this.store.addMessage(existing.id, 'system', 'The full case arrived from the device that made this code.');
       }
       const { code: _code, source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, queued, ...rest } = body;
@@ -746,7 +745,6 @@ export class HelpService {
         const q = parseJson<{ happenedAt?: string; arrivedAt?: string; verdict?: string | null } | null>(row.queued_json, null);
         return q?.happenedAt && q.arrivedAt ? { happenedAt: q.happenedAt, arrivedAt: q.arrivedAt, verdict: q.verdict ?? null } : null;
       })(),
-      claimed: row.claimed_email && !row.person_email ? this.person(row.claimed_email) : null,
       deviceStorage: deviceStorageLine(parseJson<HelpRecorderStatus | null>(row.recorder_json, null)),
       helpFailedAt: row.help_failed_at,
       outage: (() => {
@@ -810,13 +808,12 @@ export class HelpService {
   }
 
   /**
-   * The person's paused goal (newest, not achieved, from the last 14 days), what they saved for
-   * later, and what Help remembers to guess better. The memory is used quietly (decision 14).
+   * What the person saved for later, and what Help remembers (decision 63: no paused goal here; a
+   * goal lasts one sitting on one device) to guess better. The memory is used quietly (decision 14).
    */
   me(user: UserDto): HelpMe {
     const rows = this.store.listCasesFor(user.email);
     const since = this.ctx.clock.now() - 14 * 24 * 60 * 60_000;
-    let activeGoal: HelpMe['activeGoal'] = null;
     const goals = new Map<string, number>();
     const halfFinished = new Set<string>();
     const situations = new Map<string, number>();
@@ -826,7 +823,6 @@ export class HelpService {
       if (g) {
         goals.set(g.goalId, (goals.get(g.goalId) ?? 0) + 1);
         if (!g.achievedAt) halfFinished.add(g.goalId);
-        if (!activeGoal && g.paused && !g.achievedAt && Date.parse(row.updated_at) >= since) activeGoal = { code: row.code, state: g };
       }
       if (row.situation && row.situation !== 'general') situations.set(row.situation, (situations.get(row.situation) ?? 0) + 1);
       const w = parseJson<{ state?: string } | null>(row.watch_json, null);
@@ -834,12 +830,7 @@ export class HelpService {
     }
     const top = <K extends string>(m: Map<K, number>) => [...m].sort((a, b) => b[1] - a[1]).slice(0, 10);
     return {
-      activeGoal,
       watchLater,
-      unconfirmed: this.store
-        .listClaimedBy(user.email)
-        .slice(0, 10)
-        .map((r) => ({ code: r.code as HelpMe['unconfirmed'][number]['code'], at: r.created_at, title: caseTitle(r) })),
       memory: {
         goals: top(goals).flatMap(([goalId, count]) => (isHelpGoalId(goalId) ? [{ goalId, count }] : [])),
         halfFinished: [...halfFinished].filter(isHelpGoalId).slice(0, 10),

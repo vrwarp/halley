@@ -645,8 +645,6 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
     .default(null),
   /** It waited on the device while Halley was away: when it happened (Halley's clock), and when it arrived. */
   queued: z.object({ happenedAt: z.string(), arrivedAt: z.string(), verdict: z.string().nullable() }).nullable().default(null),
-  /** Filed under the person the device last knew (their sign-in had expired): not confirmed yet. */
-  claimed: z.object({ email: z.string(), name: z.string() }).nullable().default(null),
   /** The device's notes, honestly: "device storage was cleared; the trail is partial" (null when nothing to say). */
   deviceStorage: z.string().nullable().default(null),
   /** "Help failed at step X": Help itself stopped while this case was open. */
@@ -719,7 +717,7 @@ export const HelpStatusSchema = z.object({
   device: z.object({ minutes: z.number(), mb: z.number(), frozenDays: z.number() }).nullable().default(null),
   /** My help has something new (a fixed message, a question, "Still happening?"). */
   news: z.number().int().default(0),
-  /** Who is signed in (kept on the device: a case left while the sign-in expired is filed under them). */
+  /** Who is signed in (kept on the device for the broken-day page; never used to file a case under them, decision 63). */
   me: z.object({ email: z.string(), name: z.string() }).nullable().default(null),
   /** A practice state is on (decision 11): every screen says it is a rehearsal. */
   practice: HelpPracticeSchema.nullable().default(null),
@@ -750,14 +748,11 @@ export type HelpLiteConfig = z.infer<typeof HelpLiteConfigSchema>;
 // ---------------------------------------------------------------------------------------------
 
 /**
- * `GET /api/help/me`: the person's paused goal (the badge on the Help button, on any device),
- * a "try it while I watch" saved for later, and what Help remembers to guess better. The memory is
+ * `GET /api/help/me`: a "try it while I watch" saved for later (decision 63: a paused goal lasts
+ * one sitting on one device, so it is not here), and what Help remembers to guess better. The memory is
  * used quietly (decision 14): never shown or said.
  */
 export const HelpMeSchema = z.object({
-  activeGoal: z.object({ code: HelpCaseCodeSchema, state: HelpGoalStateSchema }).nullable(),
-  /** Cases filed under this person while their sign-in had expired: "Was this you?" */
-  unconfirmed: z.array(z.object({ code: HelpCaseCodeSchema, at: z.string(), title: z.string() })).max(10).default([]),
   watchLater: z.array(z.object({ code: HelpCaseCodeSchema, situation: z.string().nullable() })).max(5),
   memory: z.object({
     /** Goals from past cases, most frequent first. */
