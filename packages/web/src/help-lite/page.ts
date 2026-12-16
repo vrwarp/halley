@@ -229,6 +229,17 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
 
       // Once it has gone and Halley answers, there is nobody left to tell (fix round 3)
       const settled = Boolean(state.left && !waitingNow && state.verdict === 'halley_answering');
+      // Decision 50: an ending card with Back to Halley (never an automatic return)
+      if (settled) {
+        sheet.append(
+          h(
+            'div',
+            { 'data-testid': 'help-lite-ending', style: `margin-top:14px;padding:14px;border-radius:16px;background:#fff;border:1px solid ${C.border};` },
+            h('p', { style: `${S.line};font-size:18px;margin:0 0 10px;` }, 'Halley is back, your report went.'),
+            h('a', { href: why.where === 'preview' ? location.href.replace(/#.*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-back' }, 'Back to Halley'),
+          ),
+        );
+      }
       if (!settled) {
         // Tell someone stays right under the verdict; the optional question comes after it
         sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));

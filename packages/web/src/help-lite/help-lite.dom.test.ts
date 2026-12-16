@@ -97,6 +97,9 @@ describe('the layer-2 help page', () => {
     expect(byId('help-lite-tell')).toBeNull();
     expect(byId('help-lite-text')).toBeNull();
     expect(byId('help-lite-try-again')).toBeNull();
+    // Decision 50: the ending card, with Back to Halley (no automatic return)
+    expect(byId('help-lite-ending')!.textContent).toContain('Halley is back, your report went.');
+    expect(byId('help-lite-back')!.getAttribute('href')).toBe('/');
   });
 
   it("fix round 3 (theme D): the page's checks carry the phone's request ids and are recorded as the failed requests they were; so is the page load it stands in for", async () => {

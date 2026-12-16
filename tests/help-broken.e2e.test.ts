@@ -166,6 +166,9 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       expect(await ruth.page.getByTestId('help-lite-left').textContent()).toBe(`Your code is ${ruthCode}.`);
       expect(await ruth.page.getByTestId('help-lite-tell').count()).toBe(0);
       expect(await ruth.page.getByTestId('help-lite-try-again').count()).toBe(0);
+      // Decision 50: an ending card with Back to Halley
+      expect(await ruth.page.getByTestId('help-lite-ending').textContent()).toContain('Halley is back, your report went.');
+      expect(await ruth.page.getByTestId('help-lite-back').isVisible()).toBe(true);
       await sync();
       const gh = stack.fakeGitHub.help;
       await until(() => [...gh.issues.values()].some((i) => i.body.includes('### Outage')), 'the outage issue');
