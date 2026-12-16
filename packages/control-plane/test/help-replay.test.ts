@@ -496,7 +496,8 @@ describe('pnpm repro', () => {
     const failing = { method: 'GET', route: '/api/auth/me', outcome: 'http_error', status: 502 };
     expect(lib.verdict(failing, [{ method: 'GET', path: '/api/auth/me', status: 502 }]).state).toBe('reproduced');
     const passes = lib.verdict(failing, [{ method: 'GET', path: '/api/auth/me', status: 200 }]);
-    expect(passes.line).toBe('Replay now passes ✓ (GET /api/auth/me answered 200).');
+    // Changed by design (fix round 7): one half's line carries no tick (the pair's verdict does; a flaky pair is not proof)
+    expect(passes.line).toBe('Replay passes (GET /api/auth/me answered 200).');
     expect(lib.verdict(failing, [{ method: 'POST', path: '/api/auth/me', status: 502 }]).state).toBe('not_reached');
     expect(lib.verdict({ method: 'POST', route: '/api/sessions/:x/publish', outcome: 'network_error' }, [{ method: 'POST', path: '/api/sessions/abc/publish', status: 0 }]).state).toBe('reproduced');
     expect(lib.verdict(null, []).state).toBe('no_failure');

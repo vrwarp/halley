@@ -217,7 +217,8 @@ describe('Halley Help replay (E2E)', () => {
       // The issue says what ran, and never the old untrue sentence
       await until(async () => {
         await admin.request.post('/api/help/sync');
-        return issue.comments.some((c) => c.body.includes('**Sent without a replay check.**'));
+        // Changed by design (fix round 7): a check ran but wasn't proof
+        return issue.comments.some((c) => c.body.includes('**Sent without proof from the replay check.**'));
       }, 'the send-anyway note on the issue');
       expect(issue.comments.some((c) => c.body.includes('Before: the recorded failure was replayed (simulated; the reported build was not run).'))).toBe(true);
       expect(issue.comments.some((c) => c.body.includes('failed on the reported build and passes on the fix'))).toBe(false);

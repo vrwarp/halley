@@ -133,7 +133,7 @@ export function routeMatcher(route) {
 
 /**
  * The verdict from what the browser saw: `reproduced` (the failing request failed the same way),
- * `passes` (it answered otherwise: "Replay now passes ✓"), `not_reached` (it was never sent), or
+ * `passes` (it answered otherwise: "Replay passes"), `not_reached` (it was never sent), or
  * `no_failure` (the case had no failing request to compare).
  */
 export function verdict(failing, seen) {
@@ -150,7 +150,7 @@ export function verdict(failing, seen) {
         : r.status >= 500,
   );
   if (failedSame) return { state: 'reproduced', line: `Reproduced: ${what} answered ${failedSame.status || failing.outcome}, as in the case.` };
-  return { state: 'passes', status: same.at(-1).status, line: `Replay now passes ✓ (${what} answered ${same.at(-1).status}).` };
+  return { state: 'passes', status: same.at(-1).status, line: `Replay passes (${what} answered ${same.at(-1).status}).` };
 }
 
 /**

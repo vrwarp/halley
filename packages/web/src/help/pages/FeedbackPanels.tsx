@@ -419,7 +419,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                 {fixed.approvedAt ? (
                   <p className="mt-1 text-xs" style={{ color: C.soft }} data-testid="help-dev-fixed-sent">
                     Approved by {fixed.approvedBy}; it went out.
-                    {fixed.sentAnyway ? ` Sent without a replay check (“${fixed.sentAnyway.reason}”); this is on the issue too.` : ''}
+                    {fixed.sentAnyway ? ` ${dev.issue.replayCheck ? 'Sent without proof from the replay check' : 'Sent without a replay check'} (“${fixed.sentAnyway.reason}”); this is on the issue too.` : ''}
                   </p>
                 ) : (
                   <div className="mt-2 flex flex-col gap-2">

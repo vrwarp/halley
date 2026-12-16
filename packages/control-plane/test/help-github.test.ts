@@ -1058,7 +1058,8 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect((await approve(t)).status).toBe(409);
     expect((await t.call(t.admin, 'POST', `/issues/${t.view.id}/fixed-message/approve`, { anyway: true })).status).toBe(200);
     await t.issues.drainOutbox(true);
-    expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without a replay check.** An admin in Halley chose'))).toBe(true);
+    // Changed by design (fix round 7): a check ran but wasn't proof, so it is not "without a replay check"
+    expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without proof from the replay check.** An admin in Halley chose'))).toBe(true);
   });
 
   it('decision 42: a simulated "failed before" counts only for a failure in Halley\'s own code', async () => {
@@ -1114,7 +1115,8 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     // Sam can still send anyway, and it is recorded on the issue
     expect((await t.call(t.admin, 'POST', `/issues/${t.view.id}/fixed-message/approve`, { anyway: true })).status).toBe(200);
     await t.issues.drainOutbox(true);
-    expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without a replay check.** An admin in Halley chose'))).toBe(true);
+    // Changed by design (fix round 7): a check ran but wasn't proof, so it is not "without a replay check"
+    expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without proof from the replay check.** An admin in Halley chose'))).toBe(true);
   });
 
   it('decision 86: a reported build that fails, then passes, then a pass on the fix: flaky, never "failed before"', async () => {

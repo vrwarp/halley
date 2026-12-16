@@ -1254,7 +1254,8 @@ export class HelpIssues {
     if (sentAnyway) {
       const who = opts.onIssueAs ?? 'an admin in Halley';
       this.enqueue(issue.id, null, 'comment', {
-        body: `${MARK} sent-anyway -->\n**Sent without a replay check.** ${capitalise(who)} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${readableIso(at)}. The replay check read: ${replayCheckLine(check, this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '')}`,
+        // A check that ran but wasn't proof is not "no replay check" (fix round 7)
+        body: `${MARK} sent-anyway -->\n**${check ? 'Sent without proof from the replay check.' : 'Sent without a replay check.'}** ${capitalise(who)} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${readableIso(at)}. The replay check read: ${replayCheckLine(check, this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '')}`,
       });
       // In Halley it is kept on the message itself (the developer's case page shows who and why)
       logger.info('help: the ending message was sent without a replay check', { code: 'HELP_FIXED_SENT_ANYWAY', issueId: issue.id });
