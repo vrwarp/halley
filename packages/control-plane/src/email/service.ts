@@ -1047,7 +1047,7 @@ export class EmailService {
   /**
    * Halley Help: an email on the thread someone emailed in on (the ending message). The sent message is remembered so a reply comes back to the case.
    */
-  async sendHelpReply(inboundEmailId: string, caseCode: string, text: string, kind: 'fixed' = 'fixed'): Promise<string | null> {
+  async sendHelpReply(inboundEmailId: string, caseCode: string, text: string): Promise<string | null> {
     const row = this.store.getInbound(inboundEmailId);
     if (!row?.from_address) return null;
     const subject = `[Halley: Help ${caseCode}] ${cleanSubject(row.subject)}`;
@@ -1057,7 +1057,7 @@ export class EmailService {
       inReplyTo: row.internet_message_id,
       references: row.internet_message_id ? [row.internet_message_id] : [],
     });
-    if (id) this.ctx.db.prepared('INSERT OR REPLACE INTO help_email_messages (message_id, case_code, kind, created_at) VALUES (?, ?, ?, ?)').run(id.toLowerCase(), caseCode, kind, new Date(this.ctx.clock.now()).toISOString());
+    if (id) this.ctx.db.prepared('INSERT OR REPLACE INTO help_email_messages (message_id, case_code, kind, created_at) VALUES (?, ?, ?, ?)').run(id.toLowerCase(), caseCode, 'fixed', new Date(this.ctx.clock.now()).toISOString());
     return id;
   }
 

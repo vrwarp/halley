@@ -8,7 +8,7 @@
  * - **Understood**: the hypothesis is "likely" (or better), or the developer adds `help:triaged`;
  * - **Sent to the developer**: the issue is open on GitHub;
  * - **Being worked on**: a pull request links to the issue;
- * - **Fixed** (waiting for the update): the pull request merged;
+ * - **Changed** (waiting for the update, decision 92): the pull request merged;
  * - **Changed, try again** (decision 92): the running build (`HALLEY_BUILD_SHA`) contains the fix commit;
  * - **You've been told**: the developer approved the ending message and it went out (in Halley only;
  *   by email on the same thread for people whose case came by email).
@@ -1233,7 +1233,7 @@ export class HelpIssues {
     }
     try {
       const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : noneFailed ? 'Nothing failed on the device, so there is no replay check. Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe change is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : noneFailed ? 'Nothing failed on the device, so there is no replay check. Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
@@ -1289,7 +1289,8 @@ export class HelpIssues {
       }
     }
     const people = new Set(this.help.store.listCasesByIssue(issue.id).map((r) => r.person_email ?? r.code)).size;
-    const live = issue.fix_commit ? `Fix live in \`${issue.fix_commit.slice(0, 12)}\`, people told. ` : 'People told. ';
+    // Decision 92's word on GitHub too ("Fix live" on a stuck case read as if something broke)
+    const live = issue.fix_commit ? `Change live in \`${issue.fix_commit.slice(0, 12)}\`, people told. ` : 'People told. ';
     this.enqueue(issue.id, null, 'comment', { body: `${MARK} told -->\n${live}The message went out to ${people} ${people === 1 ? 'person' : 'people'} in Halley.` });
     // The fix is live and people know: an issue still open is closed (fix round 1: it stayed open)
     if (this.getIssue(issue.id)?.state === 'open' && issue.number !== null) this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });

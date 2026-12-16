@@ -107,7 +107,7 @@ export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
  *   got it, the ending message and its approval.
  * - `help_outbox`: every intent to reach GitHub (already through the export gate), with retries and
  *   the reason it is waiting. Never lost.
- * - `help_email_messages`: emails Help sent about a case (the fixed reply), so a
+ * - `help_email_messages`: emails Help sent about a case (the ending message), so a
  *   reply on that thread comes back to the case.
  */
 export const HELP_SCHEMA_V20_SQL = `

@@ -424,8 +424,8 @@ describe('the tracker', () => {
     expect(told.fixed?.tryAgain).toMatchObject({ goalId: 'publish', step: 0 });
     await t.issues.drainOutbox(true);
     expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('went out to 1 person'))).toBe(true);
-    // The fix is live and people were told: Halley says so on the issue and closes it (fix round 1)
-    expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('Fix live in `fixabc000000`, people told.'))).toBe(true);
+    // The fix is live and people were told: Halley says so on the issue and closes it (fix round 1; changed by design in fix round 8: "Change live")
+    expect([...t.gh.issues.values()][0]!.comments.some((c) => c.body.includes('Change live in `fixabc000000`, people told.'))).toBe(true);
     expect([...t.gh.issues.values()][0]!.state).toBe('closed');
   });
 
