@@ -221,8 +221,8 @@ something tried), the steps in plain sentences,
   someone: then the rest still goes, and the case says *Sent to … . Your reason wasn't sent: it had a
   name from the people list in it.* If the export gate holds the whole report instead, it says *Not
   sent yet: the export gate is holding it until an admin looks at it.* Your reason shows as *The
-  office added: …* on the helpers' view of the case only, never on the person's own page. Their case
-  stays quiet about it: it keeps showing **What the office sees** and *Received. Help has it.*, says
+  office added: …* under **What Help noted**, on the person's own case as well as on yours. Their
+  case says nothing else about it: it keeps showing **What the office sees** and *Received. Help has it.*, says
   nothing about GitHub once it went, and gets the same ending message as everyone when the change
   reaches Halley.
 

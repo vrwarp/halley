@@ -31,11 +31,15 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
   });
 
   it("fix round 4: the office's reason for sending it on is the office's, never the person's typing", () => {
-    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')], { helper: true })).toEqual(['The office added: “Third person this month”.']);
+    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')])).toEqual(['The office added: “Third person this month”.']);
   });
 
-  it("fix round 5 (decision 73): the office's remark is for the helpers only, never on the person's own case", () => {
-    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')])).toEqual([]);
+  // Changed by design (decision 84): the office's remark is shown to the person too (fix round 5 had
+  // kept it for the helpers); one list for every view, so nothing else about the pass-on is said
+  it("decision 84: the office's remark is the same sentence on the person's own case as on the helpers' view", () => {
+    const answers = [a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')];
+    expect(notedSentences(answers)).toEqual(['The office added: “Third person this month”.']);
+    expect(notedSentences(answers).join(' ')).not.toMatch(/passed|GitHub|sent it to/i);
   });
 
   it("fix round 5: the help page's check is noted as what the page said, never as the person's choice", () => {

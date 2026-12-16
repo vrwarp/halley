@@ -40,11 +40,9 @@ function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>): s
   return `Chose “${a.label.replace(/\.$/, '')}”`;
 }
 
-export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>>, opts: { helper?: boolean } = {}): string[] {
+export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>>): string[] {
   const out: Array<{ text: string; n: number }> = [];
   for (const a of answers) {
-    // Decision 73: the office's remark when it passed a note on is for the helpers, never the person's own page
-    if (a.card === 'office.reason' && !opts.helper) continue;
     const text = sentence(a);
     const last = out.at(-1);
     if (last && last.text === text) last.n += 1;

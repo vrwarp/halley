@@ -258,7 +258,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             <ul className="mt-2 flex flex-col gap-1">
               {detail.goal?.words && <li>Wanted to: {detail.goal.words}</li>}
               {/* Sentences, not button labels (fix round 3) */}
-              {notedSentences(detail.answers, { helper: helperView }).map((line, i) => (
+              {notedSentences(detail.answers).map((line, i) => (
                 <li key={`${i}-${line}`} data-testid="help-case-noted">
                   {line}
                 </li>
