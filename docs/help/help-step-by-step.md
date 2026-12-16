@@ -1,10 +1,9 @@
 ---
 topic: help-step-by-step
 title: Help step by step: goals, fixes and a person
-summary: How Help guesses your goal and shows the next button, Not now and the goal badge, known problems, workarounds, safe fixes like restarting the preview, watching you try, and asking a person.
-reviewed: ce1e1d8
+summary: How Help guesses your goal and shows the next button, Not now and the goal badge, safe fixes like restarting the preview, watching you try, and asking a person.
+reviewed: 6a319c3
 sources:
-  - packages/shared/src/contact-hours.ts
   - packages/shared/src/help-goals.ts
   - packages/shared/src/help-api.ts
   - packages/web/src/help/Alongside.tsx
@@ -42,15 +41,15 @@ When Help can tell from what you were doing, its first card is a guess at your g
 Halley and two other likely goals. **No, something else** opens pictures of Halley's main parts to
 choose from. Once you choose, Help pins a goal card at the top, for example
 *Goal: Publish your changes · Step 2 of 2*, and ticks the steps off as you do them. When the goal is
-done it says so: *Done: your changes are on their way to the website. Thanks for sticking with it.*
+done it says so at the top of the screen, *Done: your changes are on their way to the website. Thanks
+for sticking with it.*, and the strip goes by itself after a few seconds (it never covers a reply
+arriving below). A *Next: …* strip goes when you move to another screen.
 
 - **Not now** on the goal card closes Help and keeps the goal as a small badge next to the **Help**
   tab. Tap the badge later, on this device or another one where you are signed in, to carry on.
   Pressing **Help** itself while a goal waits asks first: **Carry on with: …** (the goal) or
   **Something new**. Only one goal shows at a time: starting a new one puts the waiting goal aside,
   and the badge hides while Help is showing you steps.
-- When the developer decided not to change Halley for a problem you reported about this goal, the
-  goal card has **Here's an easier way:** under it, with the simpler way round.
 - **Show me where** (or **Show me how to do something** on the first card, for when nothing is
   wrong) puts a soft green outline round the real button to press next and shows a slim strip with
   the step. The outline never covers the button; on a small screen the strip moves to the other end
@@ -66,13 +65,8 @@ done it says so: *Done: your changes are on their way to the website. Thanks for
   **I kept what you typed safe on this device.** with **Put it back in the box** and **Copy it**.
   These words stay on your device.
 
-## Known problems, workarounds and things Help can try
+## Things Help can try
 
-- When other people have the same problem right now, Help says
-  **This is a known problem.** and how many have it, for example *I've added you; you're the 5th.*
-  It never says who.
-- Help offers a way round the problem first where there is one, for example
-  **Post it now, add the photo later**. It still tells the developer.
 - Help can try some safe fixes, each at most once per problem: **Restart my draft's preview**,
   **Restart my draft**, **Try saving again**, **Check Halley's email again** and
   **Clear this phone's copy of Halley**. **Restart my draft** (the whole draft) is offered only
@@ -95,12 +89,10 @@ done it says so: *Done: your changes are on their way to the website. Thanks for
 
 **Ask … now** is in the small row at the bottom of every card that asks you something. It hands
 your problem to the person your church set (for example Joy in the office). Help then says, for
-example, *Joy has it. Joy usually replies within a day.* It goes to them at any hour. When your
-church wrote their hours (for example *Mon to Fri, 9 to 1*) and it is outside them, Help says when
-they'll see it, for example *Joy has it. Joy isn't in just now and will see it tomorrow from 9:00.*
-They see the same goal card and the card you were looking at.
+example, *Joy has it. Joy usually replies within a day.* It goes to them at any hour; Halley keeps
+no office hours. They see the same goal card and the card you were looking at.
 
-When nobody is set up, the button says **Ask a person**, and Help says honestly where it goes:
+When nobody is set up, the button says **Ask a person (on the Help board)**, and Help says honestly where it goes:
 *It's on Halley's Help board. Nobody is set up to answer straight away; the developer or an admin
 will see it there.*
 

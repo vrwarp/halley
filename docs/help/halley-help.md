@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 5a477d2
+reviewed: 6a319c3
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -81,25 +81,32 @@ The card's own answers come first. Under them, only what fits the moment:
   **Send it**.
 - Once your problem has gone to the developer, the card says **Sent to …** (the developer) with a
   tick, and **See what I sent** shows **Here's what I sent.** (**That's right** confirms it).
-- One small row at the bottom: **Ask … now** (for example *Ask Joy now*; **Ask a person** when
-  nobody is set up), **I'll do it myself** (closes Help; the next step stays on the screen) and
+- One small row at the bottom: **Ask … now** (for example *Ask Joy now*;
+  **Ask a person (on the Help board)** when nobody is set up), **I'll do it myself** (closes Help; the next step stays on the screen) and
   **What I know so far** (see below).
 - **Type or say it instead** on question cards: write (or say, where the phone allows it) a few
-  words, then **Use these words**. Help reads them back as a card ("So: … Right?") for you to
-  confirm. It never turns into a chat.
+  words, then **Use these words**. Help reads your own words back as a card ("So: “…”. Right?"),
+  sometimes with a quiet line under them saying how it will look at it. It never turns into a chat.
 - **Show me how to do something** on the first card when nothing has gone wrong.
 
 Cards that end something (*That fixed it.*, *Joy has it.*, the receipt after sending, a greyed-out
 button's answer, *Restart your draft's preview?*) show only their own answers.
 
-The line at the top says what Help is looking at, for example *Looking at: publishing*,
-*Trying: your draft's preview* or *Sent: publishing*.
+The line at the top says what Help is looking at and where your report is, for example *Looking at:
+publishing*, *Trying: your draft's preview*, *Ready to send*, *Sending to the developer in 8 s*,
+*Told the developer about publishing*, *Kept in Halley* (for a "hard to find" note) or *Taken back:
+nothing was sent*. It never says a report went before it has.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
 failed and when), with your code underneath. Tap **Not right** next to anything that is wrong.
 
 When Help knows the problem (for example a publish that stopped, or a picture that didn't upload)
 it takes the short way: **That didn't work. I've told …** (the developer), then
 **Here's what you can do now.** with things to try, or **Walk me through it** for the whole walk.
+If Help can't tell what you were hoping to do, it asks that one question first (*One thing first,
+so the report is complete: what were you hoping to do?*); nothing is sent until you answer (or tap
+**I'm not sure**), and meanwhile the card says *I'll tell … once you've answered*. After
+**Didn't work** beside the assistant, the quick card asks what didn't work (**It changed the wrong
+thing**, **It changed nothing**, **It said it couldn't**).
 On a phone, Help always starts this way after something failed. Otherwise it walks through what you
 were hoping to do, what happened, a quick check, what it found, and something to try.
 
@@ -185,13 +192,17 @@ It is made on your device, so it works even when Halley's server doesn't answer.
 filed, **See the full replay** opens the case in **My help** at its replay.
 
 If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
-it's back.* and keeps it on your device until it can, with **Tell someone now** (**Text …**,
-**Call …**, **Copy report**, which also shows the text it copied) and a note of what is waiting and
-when it goes. Once a report that waited has gone, a note next to the **Help** tab says so once, for
-example *Sent. Your report from 23:59 (HLP-…) reached the developer.* When Help's AI is
+it's back.* and keeps it on your device until it can, with **Tell someone now** (**Email …**,
+**Copy report**, which also shows the text it copied) and a note of what is waiting and
+when it goes. Once a report that waited has gone, a note next to the **Help** tab says where it
+went, for example *Sent. Your report from 23:59 (HLP-…) reached the developer.*, or for a note that
+stays in Halley *Saved. Your note from 23:59 (HLP-…) is in Halley for Joy. It didn't go to the
+developer.* It goes by itself after a few seconds. A report that waited on your phone because
+Halley itself was failing always goes to the developer. When Help's AI is
 really away, the top of the sheet says **Simple mode: the assistant is resting. I can still help and send this.**
 If Help itself stops on a screen, it falls back to a simpler Help with **Copy report** and
-**Text …**. The help topic "When Halley is down" explains the help page you see when Halley won't
+**Email …**. Help is built so that it can't make Halley's own screens fail: if one of its parts goes
+wrong, that part is skipped quietly and the **Help** tab stays. The help topic "When Halley is down" explains the help page you see when Halley won't
 open at all, the waiting tray, the office log and the practice switch.
 
 ## Greyed-out buttons explain themselves
@@ -211,13 +222,17 @@ greyed-out button isn't a problem to report. This works for **Publish to Live Si
 - A small **That didn't work** button sits in the publish window next to **Publish to Live Site**,
   at the bottom of the **Add** menu (for uploads), by the assistant's box (on a phone it is shorter,
   **Didn't work**, and sits on the far side of **Add**, away from the send button), and on Halley's
-  red notices in the editor. It marks the moment and opens Help. For about ten seconds Help shows
-  *Sending in … s. Tapped it by mistake?* with **Undo**; nothing leaves your phone until then.
+  red notices in the editor. It marks the moment and opens Help (with the same code the publish
+  window's card showed, if it showed one). For about ten seconds Help shows *Sending to … in … s.
+  Tapped it by mistake?* with **Undo**, and the card says *I'll tell … in … s*; nothing leaves your
+  phone until then.
   **Undo** shows **Taken back. Nothing was sent.**: Halley keeps only a quiet note that it happened
   (on the Help board under **Where people get stuck**), and **Carry on** closes Help.
 - When something you just did fails (for example publishing), the **Help** tab and the
-  **That didn't work** button beside it pulse gently. Nothing opens by itself; tap one if you
-  want help.
+  **That didn't work** button beside it pulse gently (with reduced motion, a still ring instead).
+  Nothing opens by itself; tap one if you want help. When the tab sits over the page it stays a
+  small **?**, pulsing too, so it never covers a button. Something new in **My help** shows as a
+  small dot on the tab, and the first Help card says *Something new in My help.* with **Open My help**.
 
 ## When things look fiddly
 
@@ -265,8 +280,8 @@ them.
 Admins also find **Halley Help** on the **Admin** screen, with **Open the Help board** and the
 settings: Help's own small daily AI allowance (separate from the editing allowance), the name
 messages use for the developer, where help issues go on GitHub, and the people **Ask … now** hands
-problems to (**Add a person**, with how to reach them, a phone number for **Text** and **Call**, and
-when they can be reached), and *Keep Help's notes on people's devices* (untick it to switch Help's
+problems to (**Add a person**, with who they are and their **Email**; they are shown in the order
+you list them), and *Keep Help's notes on people's devices* (untick it to switch Help's
 notes off; people are then told an admin switched them off. If the server itself has them switched
 off, the box stays unticked). **Save Help settings** keeps them. The same section has the office card
 and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins can

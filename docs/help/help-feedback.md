@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
-reviewed: ce1e1d8
+reviewed: 6a319c3
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -42,10 +42,12 @@ Before anything goes, Help shows it to you in plain words, for example *You were
 your changes. When you pressed Publish, it stopped. You tried twice.* **Is that right?** Tap
 **Send it**, or **Change something** to go back and put it right.
 
-Under it, a short list shows what the developer will get, each with a tick or a cross (for example
-*where it happened ✓ server logs ✗*). When something is missing that you can help with, Help asks
-*one* more question, with buttons (for example *One more thing: what were you hoping to do?*).
-**I'm not sure** is always fine. When something can't be added now, Help says why, for example
+Under it, a short list shows what the developer will get, in your words, each with a tick or a
+circle for "not yet" (for example *which screen it was ✓ what Halley's computer saw ○*). When
+something is missing that you can help with, Help asks *one* more question, with buttons (for
+example *One more thing: when did it stop working?*). **I'm not sure** is always fine. Help never
+asks here what you were hoping to do: it asks that before anything is sent, and only when it can't
+tell. For a "hard to find" note the list says *What stays in Halley for the office:*. When something can't be added now, Help says why, for example
 *Server logs: will be added when Halley is back*.
 
 You can also add:
@@ -56,7 +58,8 @@ You can also add:
 - **Add a screenshot**: pick a picture, draw on it to show where, then **Keep it** (or **Cancel**).
   It stays in Halley.
 
-After sending, Help says **Thank you. That's really helpful.** and shows your code.
+After sending, Help says **Thank you. That's really helpful.** and shows your code: *Sent to the
+developer. You'll see it move in My help.* (with the name an admin chose).
 
 When Help already knows the problem, it says *That didn't work. I've told the developer.* and sends
 it straight away, without asking you to check it first.
@@ -129,9 +132,9 @@ name:
 - **Fixed, try again**: the fix is now in your church's Halley.
 - **You've been told**: the "fixed" message went out to you.
 
-When something new happens on one of your cases, a small **New** badge appears on the corner of the
-**Help** tab (it reads "Something new in My help" to a screen reader; tap it to open My help), and
-the case shows **Something new**.
+When something new happens on one of your cases, a small dot appears on the corner of the **Help**
+tab (screen readers hear "Help (something new in My help)"); the first Help card then says
+*Something new in My help.* with **Open My help**, and the case shows **Something new**.
 
 When the fix has reached Halley and the developer has checked the message, your case shows
 **Fixed, try again** with a short message, for example *The problem you found yesterday is fixed.
@@ -147,8 +150,11 @@ Other things you may see on your case:
 - *Still on the developer's list.* after a quiet spell, so you know it isn't forgotten.
 - A question from the developer, with buttons to answer. **Only your answer goes back, not your
   name.**
-- **Here's an easier way**: when the developer decides not to change Halley, Help shows a simpler
-  way to do it. It is also pinned under your goal card the next time you open Help for that goal.
+- **Not planned**: when the developer decides not to change Halley: *This won't change soon. Thank
+  you for telling us.*
+- *Halley is answering again; please try once more.*: when the problem was in front of Halley (a
+  network box) or Halley was down, there is no fix to make, so this is the message instead of
+  "fixed".
 - *Halley was down from 9:10 to 9:40. It's fixed. Your report helped.*: when your report was one of
   several left while Halley was down, everyone who reported it gets this one message.
 - When the same problem happened to other people, your case joins theirs, and the developer sees it
@@ -195,27 +201,28 @@ email thread.
   cases and what Halley saw go wrong for them in the last day; type the code they read out, what
   happened in their words, and, if it came by email, the email it came in with. **Open the case**
   opens it. Their device adds its notes from the last few minutes the next time they open Halley.
-- **Known problems right now**: open problems in plain words (for example *Publishing didn't
-  finish*), how many people, and the way round, if there is one.
 - **Asked for a person**: anyone who asked for a person comes first, in their own row, with the time
   they asked.
 - The cases in columns by step, oldest first, with short names for the helper: Received,
   Understood, Sent, Being fixed, Fixed, Fix is live, Person told. A case solved without the
   developer shows **Sorted, not sent**. A moment where someone was only stuck, and didn't ask for
   anyone, is counted under **Where people get stuck** instead.
-- A case or outage from a rehearsal (the practice switch was on) is marked **Practice**.
+- A case or outage from a rehearsal (the practice switch was on) is marked **Practice** while the
+  rehearsal runs; when it ends, its cases leave the board and My help.
 
 Opening someone else's case shows **For the helper** (never on your own case): a one-line summary you
 can read in ten seconds (who, what they couldn't do, what was tried and what came of it, for example
-*Tried: restart my draft's preview (it worked)*, where it went, and the way round: given, or offered
-but not taken), the steps in plain sentences,
+*Tried: restart my draft's preview (it worked)*, and where it went), the steps in plain sentences,
 **Suggested reply: text message** and **Suggested reply: email** with **Copy**, and:
 
 - **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who had the same
-  problem.
+  problem. A report from someone who wasn't signed in has nobody to reply to in Halley; it says what
+  code to ask for if they get in touch.
 - **Send to the developer** for a case Help kept back, or **Sorted, no need to send**. This works for
   a moment where someone was only stuck too: Help never sends those by itself, but you can, when you
-  think it is really a problem in Halley.
+  think it is really a problem in Halley. **Why are you sending this to the developer?** takes a
+  short reason of your own (optional); it goes to GitHub without names, and is left out if it names
+  someone.
 - **This is the same as… (a code)** with **Join**: attach a phone call to an open case.
 - Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
   **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
@@ -233,16 +240,19 @@ GitHub and the stitched trace*. There, admins see **The brief** (the problem wri
 first line that sums it up, the steps, the evidence, what was tried, the likely cause and how sure
 Help is, open questions, and how serious it is), the issue's number on GitHub, **The stitched
 trace** (the device's steps and Halley's own notes on one timeline, with the request that failed
-marked in red, a line saying so when Halley's server never saw it, and routine status checks
-counted on one line), everything the person did and
+marked in red, a line saying so when Halley's server never saw it, a request the server finished
+after the browser gave up, routine status checks counted on one line, and Help's own taps folded
+into one *In Help* line), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out). When a fix has reached
 Halley, the drafted "fixed" message waits there, with a line above **Approve and send** saying
-whether the replay was run again on the fix: *failed before ✓ · passes after ✓* (it failed on the
-reported build, or when the recorded failure was replayed, and passes on the fix), *Replay still
-fails*, *Couldn't reproduce: the replay never failed, so passing proves nothing yet.*, or
-*Replay not rerun since the fix.* **Approve and send** waits until that line reads *failed before ✓ ·
-passes after ✓*; until then it is greyed out, with the line *Approve and send waits for the replay
+whether the replay was run again on the fix: *failed before ✓ · passes after ✓* with where each half
+ran (*simulated: the recorded failure was replayed* when the reported build wasn't run), *Replay
+still fails*, *Couldn't reproduce: the replay never failed, so passing proves nothing yet.*, or
+*Replay not rerun since the fix.* A pass only counts when it ran on a build with the fix, when the
+failure was Halley's own (not from in front of Halley), and, for a replayed recording, only when the
+failure was in Halley's own code; otherwise the line ends *Not proof: …* with the reason, in red.
+**Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
 check* above it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
 **Approve and send** sends the message to everyone with that problem (in Halley; by email to people
@@ -307,7 +317,11 @@ can't be recorded, so it shows as a grey box.
   build given with `--before-base`, or replaying the recorded failure) and after (on a local Halley).
   It names each Halley's own build. `--report` comments `/replay fails …` and `/replay passes …` on
   the issue, which Halley shows as *failed before ✓ · passes after ✓*. A run that never saw it fail
-  says *Couldn't reproduce*.
+  says *Couldn't reproduce*; a failure from in front of Halley that answers now is *Not proof* (exit
+  6, reported with `in-front`); a `--commit` that isn't what ran exits 7.
+- The issue's evidence table folds Halley Help's own lines into one *+N Help lines* count; every line
+  is still in the bundle. An issue remembers the build it opened on, so a pass on that build is not
+  proof.
 
 - Each issue starts with Help's ticket stub, as text, carrying the case's reference code.
 - Issues open in Halley's own code repository (by default `vrwarp/halley`), one per problem
