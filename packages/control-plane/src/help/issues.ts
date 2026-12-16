@@ -1378,7 +1378,9 @@ export class HelpIssues {
     // Filed by the office or by email: what stays is theirs, not the person's (fix round 6)
     const stays = row.source === 'email' ? ['your email', 'your name'] : noDeviceOf(row) ? ['what the office wrote', 'their name'] : ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
     const replay = hasMediumReplay(replayKept(row));
-    const line = `Going to GitHub: the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}, with no name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
+    // No device, no steps (fix round 7): what goes is what happened and when
+    const going = noDeviceOf(row) ? 'what happened and when' : `the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}`;
+    const line = `Going to GitHub: ${going}, with no name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
     // Fix round 4: once the office sent a stuck case on, it went: it reads as sent, never "stays in Halley"
     if ((row.moment === 'stuck' || row.outcome === 'stuck_note') && !row.issue_id) return { line: 'Nothing goes to GitHub: this stays in Halley.', title: null, labels: [], body: null, state: 'not_sent', held: [] };
     if (row.outcome === 'kept_back' || row.outcome === 'sorted') return { line: 'Nothing has gone to GitHub.', title: null, labels: [], body: null, state: 'not_sent', held: [] };

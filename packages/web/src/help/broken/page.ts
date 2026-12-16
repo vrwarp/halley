@@ -107,7 +107,8 @@ function codeForThisVisit(): string {
 }
 
 function stepRow(s: CheckStep): HTMLElement {
-  const mark = s.state === 'ok' ? '✓' : s.state === 'down' ? '✗' : s.state === 'slow' ? '…' : s.state === 'skipped' ? '–' : '·';
+  // A check that got no answer in time is finished, and a no (fix round 7: "…" read as still checking)
+  const mark = s.state === 'ok' ? '✓' : s.state === 'down' || s.state === 'slow' ? '✗' : s.state === 'skipped' ? '–' : '·';
   const words = s.state === 'checking' ? 'checking…' : s.state === 'ok' ? 'fine' : s.state === 'down' ? 'no' : s.state === 'slow' ? (s.ms !== null ? `no answer in ${Math.max(1, Math.round(s.ms / 1000))} s` : 'no answer in time') : 'not checked';
   return h('li', { 'data-link': s.link, 'data-state': s.state, style: 'display:flex;gap:8px;margin:2px 0;' }, h('span', { style: `width:1.2em;color:${s.state === 'ok' ? C.accent : C.ink};font-weight:700;` }, mark), `${CHECK_LINK_WORDS[s.link]}: ${words}`);
 }
@@ -294,7 +295,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       } else {
         // "Sent" is said once, in the status line (fix round 3: it said "Sent" twice); the code once (fix round 4)
         // Decision 79: the code as Help's ticket stub
-        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved. ' : ''}Your code: `, ticketStub(state.code, 'help-lite-left-code')));
+        // "Saved" once, in the status line above (fix round 7)
+        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, 'Your code: ', ticketStub(state.code, 'help-lite-left-code')));
       }
 
       // Decision 50: an ending card with Back to Halley (never an automatic return). "Halley is back"

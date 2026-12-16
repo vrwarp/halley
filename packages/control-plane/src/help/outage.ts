@@ -23,6 +23,7 @@ import { readRestartRecord, restartsBetween } from '@halley/shared/log-files';
 import { resolveLogDir } from '../config.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
+import { practiceAt } from './practice.js';
 import { collectEvidence, isPracticeLine, withoutRealStops } from './evidence.js';
 import type { HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
@@ -204,6 +205,10 @@ export class HelpOutages {
     try {
       const rec = readRestartRecord(resolveLogDir(this.ctx.config), 'control-plane');
       const start = rec?.starts.map((s) => Date.parse(s)).find((t) => t > fromMs && t <= firstArrivalMs);
+      // A real stop's process starts at once and waits the stop out before it answers (fix round 7:
+      // "about a minute" for a two-minute stop): Halley was back when the stop ended
+      const stop = start ? practiceAt(start) : null;
+      if (start && stop?.state === 'real_stop') return this.iso(Math.min(Math.max(start, Date.parse(stop.until)), firstArrivalMs));
       if (start) return this.iso(start);
     } catch (err) {
       ignore(err, 'help: the restart record could not be read for the outage window');

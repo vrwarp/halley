@@ -241,7 +241,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             </p>
             {detail.practice && (
               <p data-testid="help-case-practice" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: '#FFF7E6', color: '#6B4A10' }}>
-                Practice: this was a rehearsal. Nothing was really down.
+                Practice: this was a rehearsal.
               </p>
             )}
             <p className="mt-0.5 text-xs" style={{ color: C.soft }}>
@@ -268,7 +268,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                   {line}
                 </li>
               ))}
-              {detail.words && <li className="whitespace-pre-wrap">{detail.words}</li>}
+              {/* The office's words are in What was sent already (fix round 7: said once) */}
+              {detail.words && detail.source !== 'office_log' && <li className="whitespace-pre-wrap">{detail.words}</li>}
               {detail.lights && <li>The lights said: {detail.lights.sentence}</li>}
               {detail.repairs.map((r, i) => (
                 <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
@@ -290,7 +291,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                   It waited on the device while Halley was away: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
                 </li>
               )}
-              {detail.outage && (
+              {/* Not again under the tracker line that already says the outage's ending (fix round 7) */}
+              {detail.outage && !(detail.ending && !(staff && !detail.ownProblem)) && (
                 <li data-testid="help-case-outage">
                   {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
                 </li>
@@ -311,7 +313,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             )}
           </section>
           {/* The person sees their own replay in their words; helpers and admins the full one */}
-          <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />
+          {/* A case the office logged or an email made has no device, so no steps to replay (fix round 7) */}
+          {detail.source !== 'office_log' && detail.source !== 'email' && !detail.onBehalfOf && <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />}
           <WhatTheySaw detail={detail} />
           {staff && !detail.ownProblem && <HelpingSomeone detail={detail} />}
           {admin && <WatchLive detail={detail} />}

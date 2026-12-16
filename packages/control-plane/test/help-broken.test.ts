@@ -398,6 +398,20 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(receipt.sentence).toContain('You tried twice.');
   });
 
+  it('fix round 7: a real stop\'s outage lasts until the stop ended, not until its process started (which then waited the stop out)', async () => {
+    const t = await setup();
+    const now = Date.now();
+    const since = now - 3 * 60_000;
+    const back = now - 60_000;
+    rememberPracticeWindow('real_stop', since, back, 'Pastor Mark');
+    await fs.mkdir(path.join(t.tmp, 'logs', 'restarts'), { recursive: true });
+    await fs.writeFile(path.join(t.tmp, 'logs', 'restarts', 'control-plane.json'), JSON.stringify({ component: 'control-plane', count: 2, since: new Date(now - 86_400_000).toISOString(), starts: [new Date(now - 86_400_000).toISOString(), new Date(since + 10_000).toISOString()] }));
+    const a = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(a, { at: since + 5_000 }))).status).toBe(201);
+    const [o] = t.cp.help.outages.list();
+    expect(o!.to_at).toBe(new Date(back).toISOString());
+  });
+
   it('a most-broken case filed straight away during an open outage joins it: one issue, with "From the phones" at the top (fix round 1)', async () => {
     const t = await setup();
     const a = newCode();
@@ -627,6 +641,8 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(ids).not.toContain('device');
     expect(ids).not.toContain('last_good');
     expect(receipt.outward.line).toContain('Staying in Halley: what the office wrote, their name.');
+    // Fix round 7: no device, so no steps: what goes is what happened and when
+    expect(receipt.outward.line).toContain('Going to GitHub: what happened and when, with no name.');
     expect(receipt.sentence).toContain('Email\nWhat they were trying to do');
     // The rehearsal's lines are never its evidence or cause
     await t.cp.help.collectServerEvidence(office);
