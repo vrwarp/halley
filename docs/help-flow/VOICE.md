@@ -48,8 +48,12 @@ happened.
 - **Error card**: "That didn't work." · "You didn't break anything." · what is safe · **Try again**
   · **Get help** · **Carry on** · the reference code.
 - **A card**: one line (the question or the news) · **More** for detail · two to four big answers ·
-  **No, something else** (with the same weight as the guess) · **I'm not sure** · **Send now** and
-  **Tell me more** · **Skip, just send it**.
+  **No, something else** (with the same weight as the guess) · **I'm not sure** (only when the card
+  asks something). Under it, only what fits the moment (fix round 1): **Send it** while something
+  went wrong and nothing went yet (a first card: **Send it** / **Walk me through it**); once it
+  went, "Sent to Sam ✓ · See what I sent"; never two names for sending. One quiet row: Ask Joy now ·
+  I'll do it myself · What I know so far. Ending cards ("That fixed it", "Joy has it", the receipt)
+  and a greyed-out control's answer show their own answers only.
 - **The lights**: one sentence first ("Your phone and the server are fine; your draft's preview
   stopped."), the chain behind **Show me**.
 - **After sending**: "Sent. Your code is HLP-7K2Q-M4XA. You'll see it in My help."

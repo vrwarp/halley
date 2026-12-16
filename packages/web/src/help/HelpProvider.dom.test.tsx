@@ -103,9 +103,10 @@ describe('Halley Help (DOM)', () => {
     expect(screen.getByRole('dialog', { name: 'Halley Help' })).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByTestId('help-answer-not_sure').textContent).toBe("I'm not sure");
-    expect(screen.getByTestId('help-send-now').textContent).toBe('Send now');
-    expect(screen.getByTestId('help-tell-more').textContent).toBe('Tell me more');
-    expect(screen.getByTestId('help-skip-send').textContent).toBe('Skip, just send it');
+    // Changed by design (fix round 1): nothing went wrong yet, so nothing to send; one quiet footer row
+    expect(screen.queryByTestId('help-send-now')).toBeNull();
+    expect(screen.queryByTestId('help-skip-send')).toBeNull();
+    expect(screen.getByTestId('help-footer').textContent).toContain("I'll do it myself");
     expect(document.body.textContent).not.toMatch(/How can I help you today/i);
     // Stuck: nothing is filed until the first answer
     expect(filed()).toHaveLength(0);
@@ -163,26 +164,33 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get help' }));
     expect(await screen.findByText("That didn't work. I've told Sam.")).toBeTruthy();
     expect(screen.getByTestId('help-reassure').textContent).toBe("You didn't break anything.");
-    expect(screen.getByTestId('help-send-now').textContent).toBe('Send it');
-    expect(screen.getByTestId('help-tell-more').textContent).toBe('Walk me through it');
+    // Changed by design (fix round 1): "I've told Sam" never sits above a Send button
+    expect(screen.queryByTestId('help-send-now')).toBeNull();
+    expect(screen.getByTestId('help-sent-note').textContent).toContain('Sent to Sam');
+    expect(screen.getByTestId('help-tell-dev-more').textContent).toBe('See what I sent');
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect(filed()[0]!.body).toMatchObject({ code, source: 'error_card', situation: 'app_crashed', evidence: { frozenCase: { code, trigger: { kind: 'error_boundary' } } } });
     expect(screen.getByTestId('help-sheet-code').textContent).toBe(code);
     explode = false;
   });
 
-  it('Send now ends on the ticket with the code', async () => {
+  // Changed by design (fix round 1): Send it appears once a problem is named; the receipt shows the code once
+  it('Send it ends on the ticket with the code', async () => {
     render(
       <HelpProvider>
         <Place />
       </HelpProvider>,
     );
     fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-answer-publish'));
+    fireEvent.click(await screen.findByTestId('help-answer-stopped'));
     fireEvent.click(await screen.findByTestId('help-send-now'));
     const ticket = await screen.findByTestId('help-ticket-code');
     await waitFor(() => expect(filed()).toHaveLength(1));
-    expect(filed()[0]!.body).toMatchObject({ code: ticket.textContent, sentByPerson: true });
-    expect(screen.getByTestId('help-card-line').textContent).toBe(`Sent. Your code is ${ticket.textContent}.`);
+    expect(filed()[0]!.body).toMatchObject({ code: ticket.textContent });
+    await waitFor(() => expect(enriched().some((e) => (e.body as { sentByPerson?: boolean }).sentByPerson === true)).toBe(true));
+    expect(screen.getByTestId('help-card-line').textContent).toBe('Sent. Sam has it.');
+    expect(screen.queryByTestId('help-footer')).toBeNull();
   });
 
   it('a disabled control explains itself when tapped', async () => {
@@ -283,12 +291,14 @@ describe('Halley Help (DOM)', () => {
       </HelpProvider>,
     );
     fireEvent.click(screen.getByTestId('help-button'));
+    fireEvent.click(await screen.findByTestId('help-answer-publish'));
+    fireEvent.click(await screen.findByTestId('help-answer-stopped'));
     fireEvent.click(await screen.findByTestId('help-send-now'));
     expect(await screen.findByTestId('help-waiting')).toBeTruthy();
     // The waiting tray (shared with the help bundle and the Service Worker) keeps the case
-    await waitFor(async () => expect(await trayItems(tray)).toHaveLength(1));
+    await waitFor(async () => expect((await trayItems(tray)).map((i) => i.kind)).toEqual(['file', 'enrich', 'enrich']));
     // …and the sheet says what waits, when it goes, and how to tell someone now
-    expect((await screen.findByTestId('help-waiting-tray')).getAttribute('data-waiting')).toBe('1');
+    expect((await screen.findByTestId('help-waiting-tray')).getAttribute('data-waiting')).toBe('3');
     expect(screen.getByTestId('help-waiting-when').textContent).toBe("I'll send this next time you open Halley.");
     expect(screen.getByTestId('help-copy-report')).toBeTruthy();
     setTrayStore(null);

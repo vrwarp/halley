@@ -2,7 +2,7 @@ import { HELP_EVENT_SCHEMA_VERSION, HELP_SITUATION_IDS, type FrozenCase, type He
 import { describe, expect, it } from 'vitest';
 import { allCardIds, scriptedBrain } from '../brain/cards.js';
 import { matchFrozenCase } from '../brain/match.js';
-import { answersOf, currentCard, ELSE_ID, NOT_SURE_ID, startEngine, step, type EngineState } from './engine.js';
+import { answersOf, currentCard, ELSE_ID, footerOf, isEnding, NOT_SURE_ID, startEngine, step, type EngineState } from './engine.js';
 import type { HelpCtx } from './types.js';
 
 function frozen(trigger: FrozenCase['trigger']): FrozenCase {
@@ -66,7 +66,9 @@ function isUsefulAnswer(card: ReturnType<typeof currentCard>, answerId: string, 
 }
 
 describe('the card engine', () => {
-  it('every card has one line, 2–4 big answers, and "I\'m not sure" as a real answer', () => {
+  // Changed by design (fix round 1): "I'm not sure" only where Help asks something; ending and
+  // confirm cards ("That fixed it", "Joy has it", "Restart it?") have their own answers only
+  it('every question card has one line, 2–4 big answers, and "I\'m not sure" as a real answer', () => {
     for (const [name, base] of Object.entries(CONTEXTS)) {
       for (const id of allCardIds()) {
         const c = { ...base, situation: (id.split('.')[0] && HELP_SITUATION_IDS.includes(id.split('.')[0] as HelpSituationId) ? id.split('.')[0] : base.situation) as HelpSituationId };
@@ -80,6 +82,11 @@ describe('the card engine', () => {
         // Waiting cards (the agent thinking, a repair running) move on by themselves
         if (card!.special === 'thinking' || (card!.special === 'repair' && card!.answers(c).length === 0)) continue;
         const answers = answersOf(card!, c);
+        if (isEnding(card!, c) || card!.noNotSure) {
+          expect(answers.length, `${name}: ${id} answers`).toBeGreaterThanOrEqual(1);
+          expect(answers.some((a) => a.id === NOT_SURE_ID), `${id} has no I'm not sure`).toBe(false);
+          continue;
+        }
         expect(answers.length, `${name}: ${id} answers`).toBeGreaterThanOrEqual(2);
         // The picture grid of Halley's main areas is pictures, not big answers: up to six
         expect(card!.answers(c).length, `${name}: ${id} own answers`).toBeLessThanOrEqual(card!.special === 'goals' ? 6 : 4);
@@ -149,7 +156,8 @@ describe('the card engine', () => {
     expect(b.effects[0]).toMatchObject({ type: 'enrich', situation: 'publish_disabled', moment: 'stuck' });
   });
 
-  it('Send now and Skip, just send it work from every card and end on the code', () => {
+  // Changed by design (fix round 1): the receipt shows the code once (on the ticket) and says what happens next
+  it('Send it (and the old skip action) end on the receipt', () => {
     for (const action of ['send_now', 'skip_send'] as const) {
       const c = CONTEXTS.button!;
       const st = startEngine(scriptedBrain, c).state;
@@ -158,7 +166,8 @@ describe('the card engine', () => {
       expect(r.state.sent).toBe(true);
       expect(r.state.usefulAtTap).toBe(1);
       expect(r.effects).toEqual([{ type: 'file', sentByPerson: true }]);
-      expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe('Sent. Your code is HLP-7K2Q-M4XA.');
+      expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe('Sent. The developer has it.');
+      expect(currentCard(scriptedBrain, c, r.state).more?.(c)).toBe("You'll see it move in My help. You don't need to do anything else.");
     }
     // Already filed: sending marks it sent by the person
     const c = CONTEXTS.crash!;
@@ -218,5 +227,74 @@ describe('the card engine', () => {
     const st = startEngine(scriptedBrain, c).state;
     const r = step(scriptedBrain, c, st, { type: 'correct', fact: 'device', label: 'Not right: On an iPad.', at: 9 });
     expect(r.effects).toEqual([{ type: 'enrich', answers: [{ card: 'known', answer: 'correct.device', label: 'Not right: On an iPad.', at: 9 }] }]);
+  });
+});
+
+describe('the bottom of a card fits the moment (fix round 1)', () => {
+  const at = (c: HelpCtx, id: string) => {
+    const st = { ...startEngine(scriptedBrain, c).state, cardId: id };
+    return { card: currentCard(scriptedBrain, c, st), st };
+  };
+
+  it('no Send on a first card when nothing went wrong ("What would you like to do?", a goal guess, show me how)', () => {
+    for (const id of ['hoping', 'goal_guess', 'goal_grid', 'show_me', 'goal_how']) {
+      const { card, st } = at(CONTEXTS.button!, id);
+      expect(footerOf(card, CONTEXTS.button!, st).send, id).toBeNull();
+      expect(footerOf(card, CONTEXTS.button!, st).quiet, id).toBe(true);
+    }
+  });
+
+  it('a greyed-out control\'s answer shows its two answers and nothing else', () => {
+    const c = CONTEXTS.disabled!;
+    const { card, st } = at(c, 'disabled');
+    expect(footerOf(card, c, st)).toEqual({ send: null, sent: false, quiet: false });
+    expect(answersOf(card, c).map((a) => a.id)).toEqual(['thanks', 'still']);
+  });
+
+  it('"I\'ve told the developer" never sits above a Send button; once sent, "Sent to … ✓"', () => {
+    const c = CONTEXTS.publishError!;
+    const { card, st } = at(c, 'short');
+    expect(footerOf(card, c, st)).toEqual({ send: null, sent: true, quiet: true });
+    // After the short path the rest of the cards say it went, too
+    const t = at({ ...c, told: true }, 'short.try');
+    expect(footerOf(t.card, { ...c, told: true }, t.st).send).toBeNull();
+    expect(footerOf(t.card, { ...c, told: true }, t.st).sent).toBe(true);
+  });
+
+  it('a failure not yet sent: the first card offers Send it / Walk me through it, later cards one small Send it', () => {
+    const c = CONTEXTS.unknownError!;
+    const s = startEngine(scriptedBrain, c).state;
+    const first = currentCard(scriptedBrain, c, s);
+    expect(first.tells).toBeFalsy();
+    expect(footerOf({ ...first, first: true }, c, s).send).toBe('pair');
+    const t = at(c, 'general.try');
+    expect(footerOf(t.card, c, t.st).send).toBe('one');
+  });
+
+  it('a card whose own answers send has no second send ("Here\'s what I\'ll send", "Send it after all")', () => {
+    const c = CONTEXTS.crash!;
+    for (const id of ['send', 'sent_later']) {
+      const { card, st } = at(c, id);
+      expect(footerOf(card, c, st).send, id).toBeNull();
+    }
+  });
+
+  it('"That fixed it" and "Joy has it" end the card: one answer, nothing under it', () => {
+    const fixed = { ...CONTEXTS.crash!, repairs: [{ repair: 'restart_preview' as const, at: '', where: 'server' as const, outcome: 'fixed' as const, before: null, after: null, note: null, reportQuietly: true }] };
+    const r = at(fixed, 'repair.result');
+    expect(answersOf(r.card, fixed).map((a) => a.id)).toEqual(['carry_on']);
+    expect(footerOf(r.card, fixed, r.st)).toEqual({ send: null, sent: false, quiet: false });
+    const asked = at({ ...CONTEXTS.crash!, contact: 'Joy' }, 'asked');
+    expect(answersOf(asked.card, { ...CONTEXTS.crash!, contact: 'Joy' }).map((a) => a.id)).toEqual(['done', 'my_help']);
+    expect(footerOf(asked.card, CONTEXTS.crash!, asked.st).quiet).toBe(false);
+    const confirm = at(CONTEXTS.crash!, 'repair.confirm.restart_preview');
+    expect(answersOf(confirm.card, CONTEXTS.crash!).map((a) => a.id)).toEqual(['restart', 'not_now']);
+  });
+
+  it('"Here\'s what I\'ll send" is reachable after the short path, and says what was sent', () => {
+    const c = { ...CONTEXTS.publishError!, told: true };
+    const { card } = at(c, 'send');
+    expect(card.line(c)).toBe("Here's what I sent.");
+    expect(card.answers(c)[0]!.label).toBe("That's right");
   });
 });

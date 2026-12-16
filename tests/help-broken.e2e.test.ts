@@ -274,7 +274,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       expect((await helpCase(code))!.afterRecovery).toBe(true);
       await practice(null);
       const told = ruth.page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.status() === 200);
-      await ruth.page.getByTestId('help-skip-send').click();
+      await ruth.page.getByTestId('help-send-now').click();
       await told;
       await sync();
       await until(async () => [...stack.fakeGitHub.help.issues.values()].some((i) => i.body.includes(code)), 'the issue for the AI-down case');

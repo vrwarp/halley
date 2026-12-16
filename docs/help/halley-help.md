@@ -63,23 +63,31 @@ The account menu (your initials) also has **Get help**, and in a draft it is und
 
 Help asks one thing at a time, on a big card with two to four big answers to tap. It starts from
 what it already knows, so the first card is often a guess, with **No, something else** next to it.
-Every card also has:
+The card's own answers come first. Under them, only what fits the moment:
 
-- **I'm not sure**: a real answer. Help carries on without it.
+- **I'm not sure**: a real answer on every card that asks you something. Help carries on without
+  it. Cards that only tell you something (for example *That fixed it.*) don't have it.
 - **More**: the detail behind a one-line card.
-- **Send now** and **Tell me more**: send what Help has so far, or go on. On the first card these
-  read **Send it** and **Walk me through it**.
-- **Skip, just send it**: stop answering and send.
-- **Ask … now** (for example *Ask Joy now*): hands your problem to a person (see "Asking a person"
-  below).
-- **I'll do it myself**: closes Help; the next step stays on the screen so you can carry on.
+- **Send it**: only when something went wrong and nothing has been sent yet. On the first card it
+  sits beside **Walk me through it**, which goes on with Help instead. When Help is showing you how
+  to do something, or answering about a greyed-out button, there is nothing to send, so there is no
+  **Send it**.
+- Once your problem has gone to the developer, the card says **Sent to …** (the developer) with a
+  tick, and **See what I sent** shows **Here's what I sent.** (**That's right** confirms it).
+- One small row at the bottom: **Ask … now** (for example *Ask Joy now*; **Ask a person** when
+  nobody is set up), **I'll do it myself** (closes Help; the next step stays on the screen) and
+  **What I know so far** (see below).
 - **Type or say it instead** on question cards: write (or say, where the phone allows it) a few
   words, then **Use these words**. Help reads them back as a card ("So: … Right?") for you to
   confirm. It never turns into a chat.
+- **Show me how to do something** on the first card when nothing has gone wrong.
+
+Cards that end something (*That fixed it.*, *Joy has it.*, the receipt after sending, a greyed-out
+button's answer, *Restart your draft's preview?*) show only their own answers.
 
 The line at the top shows where you are: Gathering, Understanding, Helping, Sending.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
-failed and when). Tap **Not right** next to anything that is wrong.
+failed and when), with your code underneath. Tap **Not right** next to anything that is wrong.
 
 When Help knows the problem (for example a publish that stopped, or a picture that didn't upload)
 it takes the short way: **That didn't work. I've told …** (the developer), then
@@ -140,8 +148,9 @@ notices if a character was misheard.
 When Help opened from something that failed, the case is filed straight away; when you are stuck,
 after your first answer. Later answers are added to it. Before sending, Help shows
 **Here's what I'll send** in plain words for you to check (**Send it** or **Change something**).
-**Send now** (or **Skip, just send it**) shows **Thank you. That's really helpful.**,
-**Sent. Your code is …** with the code, and **Open My help**.
+**Send it** shows **Thank you. That's really helpful.**, *Sent. The developer has it.* (or the
+name an admin set), your code once on a ticket, *You'll see it move in My help.*, and
+**Open My help**.
 
 Your case keeps your answers and words, what your device noticed in the last minutes (screens,
 which buttons were tapped, which requests failed, not what you typed into pages), a replay of what

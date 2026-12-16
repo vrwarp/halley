@@ -62,7 +62,7 @@ import { deviceEvidence } from '../case-payload.js';
 import { setReplayState } from '../replay/capture.js';
 import { sendReplay } from '../replay/send.js';
 import { OwnReplay } from '../replay/OwnReplay.js';
-import { answersOf, ASK_PERSON_ID, currentCard, MYSELF_ID, startEngine, step, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
+import { answersOf, ASK_PERSON_ID, currentCard, footerOf, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
 import { PHASES, PHASE_LABELS, RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
@@ -228,6 +228,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   /** What "Send it" did on the server: sent, folded into a known problem, kept as a note, … */
   const [sendResult, setSendResult] = useState<string | null>(null);
   const [showKnown, setShowKnown] = useState(false);
+  /** The case went to the developer (Send it, or the short path): no more Send buttons. */
+  const [told, setTold] = useState(false);
   const [typed, setTyped] = useState('');
   const [listening, setListening] = useState(false);
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -246,9 +248,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const ctx = useMemo<HelpCtx | null>(
     () =>
       prepared
-        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null }
+        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, told }
         : null,
-    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact],
+    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, told],
   );
   const ctxRef = useRef<HelpCtx | null>(null);
   ctxRef.current = ctx;
@@ -614,6 +616,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   useEffect(() => {
     if (!engine?.sent || sentOnce.current || !ctxRef.current) return;
     sentOnce.current = true;
+    setTold(true);
     const code = ctxRef.current.code;
     afterFiling(async () => {
       try {
@@ -631,6 +634,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   useEffect(() => {
     if (toldOnce.current || !ctxRef.current || (engine?.cardId !== 'short' && engine?.cardId !== 'known')) return;
     toldOnce.current = true;
+    setTold(true);
     const code = ctxRef.current.code;
     afterFiling(async () => {
       try {
@@ -702,6 +706,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
   const footerAnswers = allAnswers.filter((a) => a.footer);
   const answers = allAnswers.filter((a) => !a.footer);
+  const footer: CardFooter = card && cardCtx && engine ? footerOf(card, cardCtx, engine) : { send: null, sent: false, quiet: false };
+  const wrong = cardCtx && engine ? somethingWrong(cardCtx, engine) : false;
   const cardLine = card && cardCtx ? card.line(cardCtx) : null;
   cardLineRef.current = cardLine;
 
@@ -850,7 +856,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   <LightsView lights={lights} checking={checking} onCheckAgain={() => void checkLights()} />
                 </div>
               )}
-              {card.rhythm === 'found' && <OwnReplay code={cardCtx.code} frozen={frozen} onOpenFull={filedRef.current && navigator()?.openCase ? () => {
+              {card.rhythm === 'found' && card.special !== 'disabled' && <OwnReplay code={cardCtx.code} frozen={frozen} onOpenFull={filedRef.current && navigator()?.openCase ? () => {
                 navigator()?.openCase?.(cardCtx.code);
                 onClose();
               } : null} />}
@@ -972,50 +978,63 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                 </>
               )}
 
-              {card.special !== 'sent' && card.special !== 'send' && (
-                <div className="mt-5 border-t pt-3" style={{ borderColor: C.border }}>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" data-testid="help-send-now" className="min-h-12 rounded-2xl px-3 text-base font-semibold text-white" style={{ background: C.accent }} onClick={() => dispatch({ type: 'send_now', at: now() })}>
-                      {card.first ? 'Send it' : 'Send now'}
-                    </button>
-                    <button type="button" data-testid="help-tell-more" className="min-h-12 rounded-2xl border bg-white px-3 text-base font-medium" style={{ borderColor: C.border }} onClick={() => dispatch({ type: 'tell_more', at: now() })}>
-                      {card.first ? 'Walk me through it' : 'Tell me more'}
-                    </button>
-                  </div>
-                  <button type="button" data-testid="help-skip-send" className="mt-2 w-full text-center text-sm underline underline-offset-4" style={{ color: C.soft }} onClick={() => dispatch({ type: 'skip_send', at: now() })}>
-                    Skip, just send it
+              {footer.send === 'pair' && (
+                <div className="mt-5 grid grid-cols-2 gap-2 border-t pt-3" style={{ borderColor: C.border }}>
+                  <button type="button" data-testid="help-send-now" className="min-h-12 rounded-2xl px-3 text-base font-semibold text-white" style={{ background: C.accent }} onClick={() => dispatch({ type: 'send_now', at: now() })}>
+                    Send it
+                  </button>
+                  <button type="button" data-testid="help-tell-more" className="min-h-12 rounded-2xl border bg-white px-3 text-base font-medium" style={{ borderColor: C.border }} onClick={() => dispatch({ type: 'tell_more', at: now() })}>
+                    Walk me through it
                   </button>
                 </div>
               )}
-
-              {footerAnswers.length > 0 && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-                  {footerAnswers.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      data-testid={`help-answer-${a.id}`}
-                      className={`min-h-10 font-medium underline underline-offset-4 ${a.id === ASK_PERSON_ID ? 'font-semibold' : ''}`}
-                      style={{ color: a.id === ASK_PERSON_ID ? C.accent : C.soft }}
-                      onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}
-                    >
-                      {a.label}
+              {footer.sent && (
+                <p data-testid="help-sent-note" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" style={{ color: C.soft }}>
+                  <span className="flex items-center gap-1 font-semibold" style={{ color: C.accent }}>
+                    <Check className="h-4 w-4" /> Sent to {cardCtx.developer}
+                  </span>
+                  {engine.cardId !== 'send' && (
+                    <button type="button" data-testid="help-tell-dev-more" className="min-h-10 underline underline-offset-4" onClick={() => dispatch({ type: 'goto', id: 'send' })}>
+                      See what I sent
                     </button>
-                  ))}
+                  )}
+                </p>
+              )}
+              {(footer.quiet || footer.send === 'one') && (
+                <div data-testid="help-footer" className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-sm ${footer.send === 'pair' || footer.sent ? 'mt-2' : 'mt-4 border-t pt-2'}`} style={{ borderColor: C.border }}>
+                  {footer.send === 'one' && (
+                    <button type="button" data-testid="help-send-now" className="min-h-10 font-semibold underline underline-offset-4" style={{ color: C.accent }} onClick={() => dispatch({ type: 'send_now', at: now() })}>
+                      Send it
+                    </button>
+                  )}
+                  {footer.quiet &&
+                    footerAnswers.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        data-testid={`help-answer-${a.id}`}
+                        className="min-h-10 font-medium underline underline-offset-4"
+                        style={{ color: a.id === ASK_PERSON_ID ? C.accent : C.soft }}
+                        onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  {footer.quiet && (
+                    <button type="button" data-testid="help-known-toggle" aria-expanded={showKnown} className="min-h-10 font-medium underline underline-offset-4" style={{ color: C.soft }} onClick={() => setShowKnown((v) => !v)}>
+                      {showKnown ? 'Less' : 'What I know so far'}
+                    </button>
+                  )}
                 </div>
               )}
-              {cardCtx.signedIn && (engine.cardId === 'hoping' || engine.cardId === 'goal_guess' || engine.cardId === 'goal_grid') && (
-                <button type="button" data-testid="help-show-me-how" className="mt-2 text-sm font-medium underline underline-offset-4" style={{ color: C.soft }} onClick={() => dispatch({ type: 'goto', id: 'show_me' })}>
+              {cardCtx.signedIn && !wrong && card.special !== 'disabled' && (engine.history.length === 0 || engine.cardId === 'hoping' || engine.cardId === 'goal_guess' || engine.cardId === 'goal_grid') && engine.cardId !== 'show_me' && (
+                <button type="button" data-testid="help-show-me-how" className="mt-1 min-h-10 text-sm font-medium underline underline-offset-4" style={{ color: C.soft }} onClick={() => dispatch({ type: 'goto', id: 'show_me' })}>
                   Show me how to do something
                 </button>
               )}
-              <div className="mt-4 rounded-2xl border bg-white/70 p-3" style={{ borderColor: C.border }}>
-                <button type="button" data-testid="help-known-toggle" className="flex w-full items-center justify-between text-sm font-semibold" onClick={() => setShowKnown((v) => !v)}>
-                  <span>What I know so far</span>
-                  <span style={{ color: C.soft }}>{showKnown ? 'Hide' : `${known.length}`}</span>
-                </button>
-                {showKnown && (
-                  <ul data-testid="help-known" className="mt-2 flex flex-col gap-1.5">
+              {showKnown && footer.quiet && (
+                <div className="mt-2 rounded-2xl border bg-white/70 p-3" style={{ borderColor: C.border }}>
+                  <ul data-testid="help-known" className="flex flex-col gap-1.5">
                     {known.map((k) => (
                       <li key={k.id} className="flex items-start justify-between gap-3 text-sm">
                         <span>{k.text}</span>
@@ -1025,12 +1044,16 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                       </li>
                     ))}
                   </ul>
-                )}
-              </div>
+                  <p className="mt-2 text-sm" style={{ color: C.soft }}>
+                    Your code: <span className="font-mono font-semibold" style={{ color: C.ink }}>{cardCtx.code}</span>
+                  </p>
+                </div>
+              )}
               {(delivery === 'waiting' || tray.length > 0) && (
                 <TellSomeone code={cardCtx.code} at={prepared?.ctx.frozen?.createdAt ?? openedAt.current} verdict={delivery === 'waiting' && waitWhy === 'away' ? 'halley_not_answering' : 'halley_answering'} situation={engine.situation} doing={engine.goal?.words ?? null} />
               )}
-              <p className="mt-3 text-sm" style={{ color: C.soft }}>
+              {/* The code: on the receipt, in My help and behind "What I know so far"; read by tests and screen readers here */}
+              <p className={delivery === 'waiting' ? 'mt-3 text-sm' : 'sr-only'} style={{ color: C.soft }}>
                 Your code: <span data-testid="help-sheet-code" className="font-mono font-semibold" style={{ color: C.ink }}>{cardCtx.code}</span>
                 {delivery === 'waiting' && <span data-testid="help-waiting"> · {waitingWords(waitWhy)}</span>}
               </p>

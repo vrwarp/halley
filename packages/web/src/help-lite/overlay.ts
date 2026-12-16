@@ -10,7 +10,7 @@ import { scriptedBrain } from '../help/brain/cards.js';
 import { cachedConfig, refreshConfig } from '../help/broken/config.js';
 import { deviceKind, type ReportFacts } from '../help/broken/report.js';
 import { deviceEvidence } from '../help/case-payload.js';
-import { answersOf, currentCard, startEngine, step, type EngineAction, type EngineEffect, type EngineState } from '../help/engine/engine.js';
+import { answersOf, currentCard, footerOf, startEngine, step, type EngineAction, type EngineEffect, type EngineState } from '../help/engine/engine.js';
 import type { HelpCtx } from '../help/engine/types.js';
 import { ERROR_CARD_WORDS } from '../help/error-card/words.js';
 import { getRecorder } from '../help/instance.js';
@@ -193,13 +193,15 @@ export async function openOverlay(opts: LiteOpenOptions): Promise<void> {
       for (const a of answers) {
         wrap.append(h('button', { type: 'button', style: a.id === 'not_sure' ? `${S.button};border-style:dashed;` : S.button, 'data-testid': `help-lite-answer-${a.id}`, onclick: () => dispatch({ type: 'answer', answerId: a.id, at: Date.now() }) }, a.label));
       }
-      if (card.special !== 'sent' && card.special !== 'send') {
+      // The bottom of the card fits the moment, as in the main sheet (one name: Send it)
+      const footer = footerOf(card, { ...cctx, told: delivery === 'sent' && engine.sent }, engine);
+      if (footer.send) {
         wrap.append(
           h(
             'div',
             { style: `${S.grid2};margin-top:12px;` },
-            h('button', { type: 'button', style: S.big, 'data-testid': 'help-lite-send-now', onclick: () => dispatch({ type: 'send_now', at: Date.now() }) }, card.first ? 'Send it' : 'Send now'),
-            h('button', { type: 'button', style: S.button, onclick: () => dispatch({ type: 'tell_more', at: Date.now() }) }, card.first ? 'Walk me through it' : 'Tell me more'),
+            h('button', { type: 'button', style: S.big, 'data-testid': 'help-lite-send-now', onclick: () => dispatch({ type: 'send_now', at: Date.now() }) }, 'Send it'),
+            ...(footer.send === 'pair' ? [h('button', { type: 'button', style: S.button, onclick: () => dispatch({ type: 'tell_more', at: Date.now() }) }, 'Walk me through it')] : []),
           ),
         );
       }

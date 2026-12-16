@@ -169,7 +169,7 @@ const LABEL_WORDS: Record<string, string> = {
   'error-card.get-help': 'Get help',
   'error-card.try-again': 'Try again',
   'help-send-now': 'Send it',
-  'help-tell-more': 'Tell me more',
+  'help-tell-more': 'Walk me through it',
 };
 
 /** Halley's own label in words: `editor.publish` → "Publish", `page.switcher` → "page switcher". */

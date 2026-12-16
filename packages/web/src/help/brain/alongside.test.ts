@@ -102,10 +102,11 @@ describe('the known-problems shelf, workarounds and a person', () => {
     expect(currentCard(scriptedBrain, c, w.state).line(c)).toBe("Good. Publish the words now and add the photo later. I've told Sam anyway.");
   });
 
-  it('"Ask … now" is a normal answer on every card: the configured name, else "the office"', () => {
+  // Changed by design (fix round 1): with nobody set up, Help says honestly who will see it and where
+  it('"Ask … now" is a normal answer on every question card: the configured name, else "Ask a person"', () => {
     for (const [contact, label, line] of [
-      ['Joy', 'Ask Joy now', 'Joy has it. They usually reply within a day.'],
-      [null, 'Ask the office now', 'The office has it. They usually reply within a day.'],
+      ['Joy', 'Ask Joy now', 'Joy has it. Joy usually replies within a day.'],
+      [null, 'Ask a person', "It's on Halley's Help board. Nobody is set up to answer straight away; Sam or an admin will see it there."],
     ] as const) {
       const c = ctx({ contact });
       const st = startEngine(scriptedBrain, c).state;

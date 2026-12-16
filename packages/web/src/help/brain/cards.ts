@@ -172,6 +172,7 @@ const COMMON: Record<string, CardDef> = {
     rhythm: 'found',
     first: true,
     useful: true,
+    tells: true,
     special: 'lights',
     reassure: () => "You didn't break anything.",
     line: (ctx) => `That didn't work. I've told ${ctx.developer}.`,
@@ -192,11 +193,14 @@ const COMMON: Record<string, CardDef> = {
     answers: (ctx) => triesWithHelp(ctx, ctx.situation),
     notSureNext: 'send',
   },
+  // A greyed-out control's answer: nothing went wrong, so nothing to send and no extra controls
   disabled: {
     id: 'disabled',
     rhythm: 'found',
     first: true,
     useful: true,
+    doing: true,
+    noFooter: true,
     special: 'disabled',
     line: (ctx) => ctx.disabled?.line ?? "That button isn't available right now.",
     more: (ctx) => (ctx.disabled?.doc ? `From the help page “${ctx.disabled.doc.title}”.` : null),
@@ -232,9 +236,10 @@ const COMMON: Record<string, CardDef> = {
     id: 'send',
     rhythm: 'send',
     special: 'send',
-    line: () => "Here's what I'll send.",
-    answers: () => [
-      { id: 'send_it', label: 'Send it', icon: 'send', send: true },
+    // Once it went (the short path), this is what was sent; "That's right" confirms it
+    line: (ctx) => (ctx.told ? "Here's what I sent." : "Here's what I'll send."),
+    answers: (ctx) => [
+      { id: 'send_it', label: ctx.told ? "That's right" : 'Send it', icon: ctx.told ? 'check' : 'send', send: true },
       { id: 'change', label: 'Change something', icon: 'pencil', next: 'hoping' },
     ],
     notSureNext: 'sent_later',
@@ -268,6 +273,7 @@ const COMMON: Record<string, CardDef> = {
     id: 'sent_later',
     rhythm: 'send',
     useful: true,
+    noNotSure: true,
     line: (ctx) => `That's fine. I've kept it as code ${ctx.code}, without asking ${ctx.developer} to look.`,
     answers: () => [
       { id: 'send_after_all', label: 'Send it after all', icon: 'send', send: true },
@@ -275,21 +281,27 @@ const COMMON: Record<string, CardDef> = {
     ],
     notSureNext: 'sent_later',
   },
+  // The receipt: the code once (on the ticket), and what happens next
   sent: {
     id: 'sent',
     rhythm: 'sent',
     special: 'sent',
     useful: true,
+    noFooter: true,
     // Thanks matter
     reassure: () => "Thank you. That's really helpful.",
-    line: (ctx) => `Sent. Your code is ${ctx.code}.`,
-    more: (ctx) => (ctx.signedIn ? `I've told ${ctx.developer}. You'll see it move in My help.` : `I've told ${ctx.developer}. Keep the code; Joy or ${ctx.developer} can look it up.`),
+    line: (ctx) => `Sent. ${capital(ctx.developer)} has it.`,
+    more: (ctx) => (ctx.signedIn ? "You'll see it move in My help. You don't need to do anything else." : `Keep your code: ${ctx.contact ?? capital(ctx.developer)} can look it up.`),
     answers: (ctx) => [
       { id: 'done', label: 'Done', icon: 'check', close: true },
       ...(ctx.signedIn ? [{ id: 'my_help', label: 'Open My help', icon: 'home' as const, act: 'open_my_help' as const, close: true }] : []),
     ],
   },
 };
+
+function capital(s: string): string {
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+}
 
 function numberWord(n: number): string {
   return ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] ?? String(n);

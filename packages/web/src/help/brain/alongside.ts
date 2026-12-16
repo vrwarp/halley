@@ -82,6 +82,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
   // ---- goal first ----
   goal_guess: {
     id: 'goal_guess',
+    doing: true,
     rhythm: 'hoping',
     guess: true,
     special: 'thumbs',
@@ -96,6 +97,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
   },
   goal_grid: {
     id: 'goal_grid',
+    doing: true,
     rhythm: 'hoping',
     special: 'goals',
     line: () => 'Which of these is closest?',
@@ -104,6 +106,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
   },
   goal_how: {
     id: 'goal_how',
+    doing: true,
     rhythm: 'try',
     useful: true,
     line: (ctx) => (ctx.goal ? `Here's how: ${HELP_GOALS[ctx.goal.goalId].steps[Math.min(ctx.goal.step, HELP_GOALS[ctx.goal.goalId].steps.length - 1)]!.line}` : "Here's how."),
@@ -117,6 +120,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
   // "Show me how": before anything is wrong. No case unless something goes wrong.
   show_me: {
     id: 'show_me',
+    doing: true,
     rhythm: 'hoping',
     special: 'goals',
     line: () => 'What would you like me to show you?',
@@ -138,6 +142,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     rhythm: 'found',
     first: true,
     useful: true,
+    tells: true,
     special: 'lights',
     reassure: () => "You didn't break anything.",
     line: (ctx) => {
@@ -156,6 +161,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     id: 'workaround_sent',
     rhythm: 'sent',
     useful: true,
+    noFooter: true,
     special: 'sent',
     line: (ctx) => `Good. ${SITUATIONS[ctx.situation].workaround?.line ?? ''} I've told ${ctx.developer} anyway.`.replace(/\s+/g, ' '),
     answers: () => [{ id: 'done', label: 'Done', icon: 'check', close: true }],
@@ -165,6 +171,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
   'repair.running': {
     id: 'repair.running',
     rhythm: 'try',
+    noFooter: true,
     special: 'repair',
     line: (ctx) => {
       const r = lastRepair(ctx);
@@ -178,6 +185,9 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     rhythm: 'try',
     useful: true,
     special: 'repair',
+    // "That fixed it" ends the card: one Carry on, nothing else
+    noFooter: (ctx) => lastRepair(ctx)?.outcome === 'fixed',
+    noNotSure: true,
     line: (ctx) => {
       const r = lastRepair(ctx);
       if (!r) return "That didn't go through.";
@@ -244,8 +254,9 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     rhythm: 'sent',
     useful: true,
     noFooter: true,
-    line: (ctx) => `${ctx.contact ?? 'The office'} has it. They usually reply within a day.`,
-    more: (ctx) => `Your code is ${ctx.code}. They can see what you saw here.`,
+    // Honest about who sees it and when; with nobody set up it waits on the Help board (decision 8)
+    line: (ctx) => (ctx.contact ? `${ctx.contact} has it. ${ctx.contact} usually replies within a day.` : `It's on Halley's Help board. Nobody is set up to answer straight away; ${ctx.developer} or an admin will see it there.`),
+    more: (ctx) => `Your code is ${ctx.code}. ${ctx.contact ?? 'Whoever picks it up'} can see what you saw here.`,
     answers: (ctx) => [
       { id: 'done', label: 'Done', icon: 'check', close: true },
       ...(ctx.signedIn ? [{ id: 'my_help', label: 'Open My help', icon: 'home' as const, act: 'open_my_help' as const, close: true }] : []),
@@ -256,6 +267,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
   rescue: {
     id: 'rescue',
     rhythm: 'found',
+    doing: true,
     first: true,
     useful: true,
     special: 'rescue',
@@ -289,6 +301,8 @@ export function confirmCard(id: string): CardDef | null {
   return {
     id,
     rhythm: 'try',
+    // Restart it / Not now, and nothing else
+    noFooter: true,
     line: () => t.line,
     reassure: () => t.reassure,
     more: () => t.more,

@@ -159,10 +159,22 @@ export interface CardDef {
   useful?: boolean;
   /** How the sheet draws extra parts of the card. */
   special?: 'lights' | 'send' | 'sent' | 'recent' | 'areas' | 'disabled' | 'goals' | 'thumbs' | 'thinking' | 'repair' | 'rescue' | 'narrate';
-  /** No "Ask … now" / "I'll do it myself" on this card (the ending cards). */
-  noFooter?: boolean;
-  /** The first card: its bottom row reads Send it / Walk me through it. */
+  /**
+   * An ending card ("That fixed it", "Joy has it", "Sent"): nothing under its own answers, no
+   * "I'm not sure". A function decides from the context (a repair that fixed it ends the card).
+   */
+  noFooter?: boolean | ((ctx: HelpCtx) => boolean);
+  /** Not a question (a confirm card, a result): no "I'm not sure". */
+  noNotSure?: boolean;
+  /** The first card: when something is still to send, its bottom row reads Send it / Walk me through it. */
   first?: boolean;
+  /** Reaching this card tells the developer by itself (the short path: "I've told Sam"). */
+  tells?: boolean;
+  /**
+   * A "doing" card (show me how, a goal step, a greyed-out control's answer): nothing went wrong, so
+   * there is nothing to send and no send row.
+   */
+  doing?: boolean;
 }
 
 /** What the person tapped about a control (long-press, a disabled control). */
@@ -207,7 +219,7 @@ export interface HelpCtx {
   canRetry: boolean;
   /** Halley's own action in progress when it failed (`publish.start`). */
   action: string | null;
-  /** "Ask … now": the configured person's name, or null ("the office"). */
+  /** "Ask … now": the configured person's name, or null when nobody is set up (decision 8). */
   contact: string | null;
   /** Goal guesses from the trail, best first (the guess and two alternatives). */
   goalGuesses: HelpGoalId[];
@@ -223,6 +235,8 @@ export interface HelpCtx {
   clarify: { asked: string[]; standing: string[]; says: string[] };
   /** Try it while I watch was saved for later on this case (or an earlier one). */
   watchLater: boolean;
+  /** The case already went to the developer (Send it, or the short path's "I've told …"). */
+  told?: boolean;
 }
 
 /** Where cards come from. The scripted brain is one; the AI agent (a later slice) is another. */

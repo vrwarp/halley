@@ -2,9 +2,10 @@
  * Halley Help's card engine: a pure state machine over cards from a `CardSource`. It knows the
  * rules that hold for every card, whatever brain wrote it:
  *
- *  - every card has "I'm not sure" as a real answer, and a guess has "No, something else";
- *  - every card can **Send now** (and **Skip, just send it**); a first card says Send it / Walk
- *    me through it;
+ *  - every question card has "I'm not sure" as a real answer, and a guess has "No, something else";
+ *  - the bottom of a card fits the moment (`footerOf`): **Send it** only while something went wrong
+ *    and nothing was sent yet (a first card says Send it / Walk me through it); once it went,
+ *    "Sent to … ✓"; nothing at all under an ending card ("That fixed it", "Joy has it");
  *  - typing or voice only fills one answer slot, and is reflected back as a card ("So: … Right?");
  *  - the case is filed as soon as Help opens from an error (or with a frozen case), otherwise after
  *    the first answer; later answers enrich it;
@@ -23,9 +24,9 @@ export const ASK_PERSON_ID = 'ask_person';
 export const MYSELF_ID = 'myself';
 export const MYSELF_LABEL = "I'll do it myself";
 
-/** "Ask Joy now", with the configured name, or "the office" when none is set. */
+/** "Ask Joy now", with the configured name; "Ask a person" when nobody is set up (decision 8). */
 export function askPersonLabel(contact: string | null): string {
-  return `Ask ${contact ?? 'the office'} now`;
+  return contact ? `Ask ${contact} now` : 'Ask a person';
 }
 
 export interface EngineState {
@@ -108,11 +109,17 @@ export function notSureTarget(card: CardDef, ctx: HelpCtx): string {
   return typeof n === 'function' ? n(ctx) : (n ?? 'send');
 }
 
+/** An ending card: nothing under its own answers ("That fixed it", "Joy has it", "Sent"). */
+export function isEnding(card: CardDef, ctx: HelpCtx): boolean {
+  return typeof card.noFooter === 'function' ? card.noFooter(ctx) : Boolean(card.noFooter);
+}
+
 /** The card's answers as shown, with "No, something else" and "I'm not sure" added. */
 export function answersOf(card: CardDef, ctx: HelpCtx): AnswerDef[] {
   const own = card.answers(ctx);
   if (card.special === 'thinking') return [];
-  const footer: AnswerDef[] = card.noFooter
+  const ending = isEnding(card, ctx);
+  const footer: AnswerDef[] = ending
     ? []
     : [
         // A person at every layer: a normal answer on any card
@@ -120,11 +127,45 @@ export function answersOf(card: CardDef, ctx: HelpCtx): AnswerDef[] {
         // Closes Help; the next step stays visible
         { id: MYSELF_ID, label: MYSELF_LABEL, act: 'myself', close: true, footer: true },
       ];
-  if (card.special === 'sent' || (card.special === 'repair' && own.length === 0)) return [...own, ...footer];
+  if (ending || card.noNotSure || card.special === 'sent' || (card.special === 'repair' && own.length === 0)) return [...own, ...footer];
   const out = [...own];
   if (card.guess) out.push({ id: ELSE_ID, label: ELSE_LABEL, next: card.elseNext ?? 'areas', icon: 'question' });
   out.push({ id: NOT_SURE_ID, label: NOT_SURE_LABEL, next: notSureTarget(card, ctx), icon: 'question' });
   return [...out, ...footer];
+}
+
+/** What sits under a card's own answers. */
+export interface CardFooter {
+  /** `pair`: Send it + Walk me through it (a first card); `one`: a single small Send it; null: none. */
+  send: 'pair' | 'one' | null;
+  /** "Sent to … ✓" with "Tell … more" (the case already went). */
+  sent: boolean;
+  /** One quiet row: Ask a person · I'll do it myself · More. */
+  quiet: boolean;
+}
+
+/** Something went wrong (so there is something to send): a failure, or a problem the person named. */
+export function somethingWrong(ctx: HelpCtx, state: Pick<EngineState, 'situation' | 'moment' | 'quiet'>): boolean {
+  if (state.quiet) return false;
+  if (ctx.frozen || filesOnOpen(ctx)) return true;
+  return state.situation !== 'general' && state.situation !== 'idea' && state.moment !== 'idea';
+}
+
+/**
+ * The bottom of the card fits the moment: nothing under an ending card; no send row on a "doing"
+ * card (show me how, a goal, a greyed-out control) or while nothing went wrong; once the case went,
+ * "Sent to … ✓" instead of Send. One name for sending: Send it.
+ */
+export function footerOf(card: CardDef, ctx: HelpCtx, state: Pick<EngineState, 'situation' | 'moment' | 'quiet' | 'sent'>): CardFooter {
+  const c = { ...ctx, situation: state.situation };
+  if (card.special === 'thinking' || card.special === 'disabled' || isEnding(card, c)) return { send: null, sent: false, quiet: false };
+  const told = Boolean(ctx.told || state.sent || card.tells);
+  if (card.special === 'send' || card.special === 'sent') return { send: null, sent: false, quiet: true };
+  if (told) return { send: null, sent: true, quiet: true };
+  if (!somethingWrong(c, state) || (card.doing && !ctx.frozen)) return { send: null, sent: false, quiet: true };
+  // The card's own answers already send (Send it, Just send it): one name, once
+  if (card.answers(c).some((a) => a.send)) return { send: null, sent: false, quiet: true };
+  return { send: card.first ? 'pair' : 'one', sent: false, quiet: true };
 }
 
 function mustCard(src: CardSource, id: string, ctx: HelpCtx): CardDef {
@@ -193,7 +234,7 @@ function record(state: EngineState, answer: HelpAnswer, extra: Omit<Extract<Engi
 }
 
 function send(src: CardSource, ctx: HelpCtx, state: EngineState, at: number, how: 'send_now' | 'skip', target = 'sent', answer?: HelpAnswer): EngineResult {
-  const a: HelpAnswer = answer ?? { card: state.cardId, answer: how, label: how === 'skip' ? 'Skip, just send it' : 'Send now', at };
+  const a: HelpAnswer = answer ?? { card: state.cardId, answer: how, label: 'Send it', at };
   const base = { ...state, taps: state.taps + 1 };
   const r = record(base, a, { sentByPerson: true, situation: state.situation, moment: state.moment, ...(state.goal ? { goal: state.goal } : {}) });
   const sent = useful(goTo(src, ctx, { ...r.state, sent: true }, target));

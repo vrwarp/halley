@@ -84,10 +84,14 @@ done it says so: *Done: your changes are on their way to the website. Thanks for
 
 ## Asking a person
 
-**Ask … now** is on every card. It hands your problem to the person your church set (for example
-Joy in the office); with nobody set it says *Ask the office now*. Help then says, for example,
-*Joy has it. They usually reply within a day.* They see the same goal card and the card you were
-looking at.
+**Ask … now** is in the small row at the bottom of every card that asks you something. It hands
+your problem to the person your church set (for example Joy in the office). Help then says, for
+example, *Joy has it. Joy usually replies within a day.* They see the same goal card and the card
+you were looking at.
+
+When nobody is set up, the button says **Ask a person**, and Help says honestly where it goes:
+*It's on Halley's Help board. Nobody is set up to answer straight away; the developer or an admin
+will see it there.*
 
 ## Common questions
 

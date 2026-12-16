@@ -76,6 +76,8 @@ export function agentCardDef(id: string, card: HelpAgentCard): CardDef {
     guess: card.guess,
     useful: card.useful,
     elseNext: 'goal_grid',
+    // Typing is a side door of the card frame, whichever brain wrote the card
+    typing: card.rhythm === 'hoping' || card.rhythm === 'happened',
     line: () => card.line,
     ...(card.more ? { more: () => card.more! } : {}),
     ...(card.reassure ? { reassure: () => card.reassure! } : {}),
