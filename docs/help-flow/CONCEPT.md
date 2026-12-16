@@ -56,6 +56,32 @@ says otherwise; passages they change are marked **(owner: …)**.
 | 21 | (Build follow-up.) The layer-2 help page checks whether the phone is online with **gstatic.com** (`generate_204`); it stays fixed, with no admin setting. |
 | 22 | (Build follow-up.) The GitHub issue carries the **full replay link** with Halley's own address; the gate seals the issue first and the address is added only to that link. |
 
+## Owner decisions (round 2, after the first walkthrough review)
+
+Answered on 2026-12-16. They override anything below, like round 1.
+
+| # | Decision |
+|---|---|
+| 23 | **Approve and send waits** for "failed before ✓ · passes after ✓", with a one-tap "Can't be replayed, send anyway" that is recorded on the issue. |
+| 24 | Rehearsal issues **open on GitHub** (marked [practice], `help:practice`) and **close themselves when practice is switched off**. |
+| 25 | The server **keeps the web app's source maps** for itself (never served to browsers, never sent to GitHub) so frames and fingerprints use real names. |
+| 26 | When the export gate distrusts one field, the issue **opens without it** and says which field was held back and why. |
+| 27 | A failure the person just caused still **only pulses** (decision 2 stands): nothing opens by itself. |
+| 28 | A mis-tapped report gets a **short undo** (about 10 s) before it goes out; a withdrawn report stays in Halley as a quiet note. |
+| 29 | The practice switch gains an admin-only **real stop**: the control plane really stops and restarts itself after a few minutes. |
+| 30 | Practice faults **write server log lines** (with a practice code) so rehearsals exercise the whole evidence chain. |
+| 31 | Time-window fallback evidence may carry **full lines** from other sessions to GitHub, clearly labelled "not matched by request id". |
+| 32 | Joy (editors and admins) may **send a stuck case to the developer by hand**. |
+| 33 | **Everyone on the board** sees the developer and admin sections, as now. |
+| 34 | Volunteers get one sentence first; the lights chain is **behind Show me** for anyone. |
+| 35 | Outside office hours **"Ask Joy now" still goes to Joy**, and the person is told honestly when she'll see it. |
+| 36 | The person's own replay is the **storyboard with the "where Halley stopped" arrow**, the full replay one tap away. |
+| 37 | "Restart my draft" is offered **only after "Restart my draft's preview" was tried** and didn't help. |
+| 38 | On a phone the first card after an error is the **quick card** ("Sent" + "Here's what you can do now"), full walk on request. |
+| 39 | "Try it while I watch" is **offered right away**, with "Next time" as an equal choice. |
+| 40 | The progress meter becomes a **status line** ("Looking at: publishing"). |
+| 41 | Signature look: the **ticket stub with the reference code**, reused on the receipt, My help, the office card and the issue. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap
