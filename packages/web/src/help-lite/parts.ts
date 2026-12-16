@@ -41,6 +41,7 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
   const sms = first ? smsHref(first, facts) : null;
   const tel = first ? telHref(first) : null;
   const copied = h('span', { 'data-testid': 'help-lite-copied', style: `color:${C.accent};font-size:14px;` });
+  const shown = h('pre', { 'data-testid': 'help-lite-copied-text', style: `display:none;white-space:pre-wrap;word-break:break-word;font-size:12px;border:1px solid ${C.border};border-radius:12px;padding:8px;margin:6px 0 0;background:#fff;max-height:160px;overflow:auto;` });
   const row = h('div', { style: S.grid2 });
   if (sms) row.append(h('a', { href: sms, style: S.button, 'data-testid': 'help-lite-text' }, `Text ${contactWord(first)}`));
   if (tel) row.append(h('a', { href: tel, style: S.button, 'data-testid': 'help-lite-call' }, `Call ${contactWord(first)}`));
@@ -52,8 +53,12 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
         style: S.button,
         'data-testid': 'help-lite-copy',
         onclick: async () => {
-          const ok = await copyText(reportText(facts));
+          const text = reportText(facts);
+          const ok = await copyText(text);
           copied.textContent = ok ? 'Copied. Paste it into a text or an email.' : 'Copying did not work here. Read out your code instead.';
+          // What was copied, so the person can see it holds their code (fix round 1)
+          shown.textContent = text;
+          shown.style.display = 'block';
         },
       },
       'Copy report',
@@ -79,7 +84,7 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
       'Show QR code',
     ),
   );
-  box.append(row, copied, qr);
+  box.append(row, copied, shown, qr);
   // Who to contact: the admin's contacts (decision 8), or neutral words
   const people = h('div', { style: S.box, 'data-testid': 'help-lite-contacts' });
   if (cfg.contacts.length === 0) {
@@ -111,7 +116,9 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
 
 /** The waiting tray: what is waiting, when it goes (honestly), and Text … now on phones without Background Sync. */
 export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null): Promise<HTMLElement | null> {
-  const items = await trayItems();
+  const all = await trayItems();
+  // One line per report, not one per step that waits with it
+  const items = all.filter((i, n) => all.findIndex((j) => j.code === i.code) === n);
   if (items.length === 0) return null;
   const bg = hasBackgroundSync();
   const box = h('div', { style: S.box, 'data-testid': 'help-lite-tray', 'data-waiting': String(items.length) });

@@ -27,7 +27,7 @@ import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
 import { deviceEvidence } from './case-payload.js';
 import { helpStep, openLiteHelp } from './lite-loader.js';
-import { flushTrayAfterJitter, notifyTrayChanged, rememberClockOffset, rememberIdentity, trayItems } from './tray.js';
+import { flushTrayAfterJitter, notifyTrayChanged, onTrayChange, rememberClockOffset, rememberIdentity, sentSinceLastLook, trayItems } from './tray.js';
 import { refreshConfig } from './broken/config.js';
 import { practiceLine } from '@halley/shared';
 
@@ -317,6 +317,20 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // A report that waited on this phone went (by the page or the Service Worker): say so once (fix round 1)
+  const [traySent, setTraySent] = useState<{ code: string; at: number }[]>([]);
+  useEffect(() => {
+    const check = () =>
+      void trayItems()
+        .then((items) => {
+          const gone = sentSinceLastLook(items);
+          if (gone.length > 0) setTraySent((prev) => [...prev, ...gone].slice(-3));
+        })
+        .catch((err) => console.warn('[halley] help: the waiting tray could not be read', err));
+    check();
+    return onTrayChange(check);
+  }, []);
+
   // Long-press → "This isn't working"; a tap on a disabled control → its answer
   const [bubble, setBubble] = useState<PressTarget | null>(null);
   useEffect(
@@ -481,6 +495,17 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
           >
             {HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'} · {Math.min(paused.state.step + 1, paused.state.steps)}/{paused.state.steps}
+          </button>
+        )}
+        {traySent.length > 0 && !request && (
+          <button
+            type="button"
+            data-testid="help-tray-sent"
+            onClick={() => setTraySent([])}
+            className="pointer-events-auto max-w-[16rem] rounded-2xl border px-2.5 py-1 text-left text-xs font-semibold shadow-sm"
+            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
+          >
+            Sent. Your report from {new Date(traySent.at(-1)!.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} ({traySent.at(-1)!.code}) reached {status?.developerName ?? 'the developer'}.
           </button>
         )}
         {(status?.news ?? 0) > 0 && !request && (

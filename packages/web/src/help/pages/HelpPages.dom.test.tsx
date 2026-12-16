@@ -51,4 +51,17 @@ describe('My help', () => {
     render(<ParcelTracker stage="working" />);
     expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Being worked on');
   });
+
+  it('on a phone the tracker is one line of words; the dots carry no visible labels; helpers see their own words (fix round 1)', () => {
+    const { unmount } = render(<ParcelTracker stage="sent" developer="Sam" />);
+    expect(screen.getByTestId('help-tracker-words').textContent).toBe("Sent to Sam. You'll see here when it moves.");
+    // The labels are for wider screens only (hidden below the phone breakpoint), and read aloud
+    const label = screen.getByTestId('help-tracker').querySelector('li span:last-child')!;
+    expect(label.className).toContain('hidden');
+    expect(label.className).toContain('sm:block');
+    unmount();
+    render(<ParcelTracker stage="told" developer="Sam" helper />);
+    expect(screen.queryByTestId('help-tracker-words')).toBeNull();
+    expect(screen.getByTestId('help-tracker').querySelector('[aria-current="step"]')!.textContent).toBe('Person told');
+  });
 });

@@ -299,7 +299,8 @@ describe('Halley Help (DOM)', () => {
     // The waiting tray (shared with the help bundle and the Service Worker) keeps the case
     await waitFor(async () => expect((await trayItems(tray)).map((i) => i.kind)).toEqual(['file', 'enrich', 'enrich']));
     // …and the sheet says what waits, when it goes, and how to tell someone now
-    expect((await screen.findByTestId('help-waiting-tray')).getAttribute('data-waiting')).toBe('3');
+    // One line per report (its later steps wait with it)
+    expect((await screen.findByTestId('help-waiting-tray')).getAttribute('data-waiting')).toBe('1');
     expect(screen.getByTestId('help-waiting-when').textContent).toBe("I'll send this next time you open Halley.");
     expect(screen.getByTestId('help-copy-report')).toBeTruthy();
     setTrayStore(null);

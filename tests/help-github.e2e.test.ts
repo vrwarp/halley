@@ -101,6 +101,8 @@ describe('Halley Help and GitHub (E2E)', () => {
       // 4. The running build contains the fix: "Fixed, try again", and the "fixed" message is drafted
       gh.contains.add(FIX);
       await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
+      // The developer's parts are folded under one heading on the board (fix round 1)
+      await admin.getByTestId('help-admin-fold').locator('summary').click();
       await admin.getByTestId('help-sync-github').click();
       await until(async () => (await tracker()).stage === 'fixed_live', 'the fix to reach Halley');
       await until(() => issue.comments.some((c) => c.body.includes('fixed-message ok')), 'the drafted message on the issue');

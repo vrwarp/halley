@@ -67,6 +67,10 @@ export interface HelpCaseRecord {
   outage_id: string | null;
   /** What the case's replay keeps (migration 22): `ReplayKept`. */
   replay_json?: string | null;
+  /** A rehearsal: the practice state when it was filed (`{ state, by, since, until }`). */
+  practice_json?: string | null;
+  /** What the export gate held back from GitHub for this case (`[{ field, reason }]`). */
+  held_json?: string | null;
 }
 
 export interface HelpMessageRecord {
@@ -181,6 +185,7 @@ export class HelpStore {
       queued_json: row.queued_json ?? null,
       tray_ids_json: row.tray_ids_json ?? '[]',
       claimed_email: row.claimed_email?.toLowerCase() ?? null,
+      practice_json: row.practice_json ?? null,
     };
     const keys = Object.keys(cols);
     this.db

@@ -6,7 +6,7 @@
  * **Copy report**, the **QR code**, and the contacts. The office's broken-day kit lives here too
  * (`#office-log`, `#call-sheet`, `#office-card`), so it works on Joy's computer with Halley away.
  */
-import { HELP_SITUATIONS, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpVerdict } from '@halley/shared';
+import { HELP_PRACTICE_STATES, HELP_SITUATIONS, verdictIsOutage, verdictLine, type HelpLiteConfig, type HelpPracticeState, type HelpVerdict } from '@halley/shared';
 import { deviceEvidence } from '../help/case-payload.js';
 import { runChecks, CHECK_LINK_WORDS, type CheckStep } from '../help/broken/checks.js';
 import { cachedConfig, refreshConfig } from '../help/broken/config.js';
@@ -215,6 +215,12 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict) : 'Not checked', at: Date.now() }],
         sentByPerson: true,
         queued: { trayId: 'pending', at: state.at, sentAt: state.at, clockOffsetMs: 0, ...(state.verdict ? { verdict: state.verdict } : {}) },
+        // A rehearsal (the banner showed it): marked as practice everywhere
+        ...(cfg.practice
+          ? { practice: { state: cfg.practice.state, since: cfg.practice.since, until: cfg.practice.until } }
+          : why.practice && (HELP_PRACTICE_STATES as readonly string[]).includes(why.practice)
+            ? { practice: { state: why.practice as HelpPracticeState } }
+            : {}),
       },
     });
     state.left = item;

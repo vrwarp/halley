@@ -152,6 +152,32 @@ describe("Joy's office log", () => {
     await until(async () => (await trayItems(tray)).length === 0, 'sent');
     expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Ruth Ashcombe' });
   });
+
+  it('reads back what was written, can change it before it goes, and times are choices in this browser\'s own writing (fix round 1)', async () => {
+    halley = 'away';
+    const root = document.createElement('div');
+    document.body.append(root);
+    await officeLog(root, CONFIG);
+    const when = byId('office-log-when') as HTMLSelectElement;
+    expect(when.tagName).toBe('SELECT');
+    expect(when.options[0]!.textContent).toMatch(/^Just now \(/);
+    (byId('office-log-who') as HTMLInputElement).value = 'Margaret Ellison';
+    (byId('office-log-notes') as HTMLTextAreaElement).value = 'A grey pgae saying bad gateway';
+    when.value = '30';
+    byId('office-log-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await until(() => byId('office-log-list')?.getAttribute('data-waiting') === '1', 'the list');
+    expect(byId('office-log-entry-words')!.textContent).toBe('A grey pgae saying bad gateway');
+    const [item] = await trayItems(tray);
+    expect(Math.abs(item!.at - (Date.now() - 30 * 60_000))).toBeLessThan(5_000);
+    // What Joy wrote stays with the waiting item; it is not part of what is sent
+    expect((item!.body as Record<string, unknown>).officeLog).toBeUndefined();
+    byId('office-log-change')!.click();
+    await until(() => (byId('office-log-notes') as HTMLTextAreaElement | null)?.value === 'A grey pgae saying bad gateway', 'back in the form');
+    expect(await trayItems(tray)).toHaveLength(0);
+    (byId('office-log-notes') as HTMLTextAreaElement).value = 'A grey page saying bad gateway';
+    byId('office-log-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await until(() => byId('office-log-entry-words')?.textContent === 'A grey page saying bad gateway', 'saved again');
+  });
 });
 
 describe('the help bundle over a broken app', () => {

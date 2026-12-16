@@ -8,17 +8,25 @@
 import { OfficeCard, PracticeSwitch } from './BrokenDays.js';
 import { refreshConfig } from '../broken/config.js';
 import {
+  HELP_GOALS,
+  HELP_GOAL_IDS,
   HELP_MOMENT_LABELS,
   HELP_OUTCOME_LABELS,
   HELP_STAGES,
   HELP_STAGE_LABELS,
+  HELP_STAGE_LABELS_HELPER,
   goalCardLine,
+  helpStageLine,
+  isHelpGoalId,
+  labelWords,
+  outageSpan,
   repairLine,
   type HelpCase,
   type HelpCaseDetail,
   type HelpMe,
   type HelpCaseSteps,
   type HelpContact,
+  type HelpGoalId,
   type HelpListen,
   type HelpLiveLines,
   type HelpSettings,
@@ -74,20 +82,31 @@ function Shell({ title, onBack, children, wide = false }: { title: string; onBac
   );
 }
 
-/** The parcel tracker strip: Received → Understood → Sent to the developer → … → You've been told. */
-export function ParcelTracker({ stage, developer = 'the developer' }: { stage: HelpStage; developer?: string }) {
+/**
+ * The parcel tracker: where it is, in one line of words ("Sent to Sam. Sam has it."), with the seven
+ * dots underneath. On a phone the dots carry no labels (fix round 1: "Receiv… Unders…" helped no
+ * one); on a wider screen each dot has its short name. Helpers see their own words ("Person told").
+ */
+export function ParcelTracker({ stage, developer = 'the developer', helper = false, words = true }: { stage: HelpStage; developer?: string; helper?: boolean; words?: boolean }) {
   const at = HELP_STAGES.indexOf(stage);
   return (
-    <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
-      {HELP_STAGES.map((s, i) => (
-        <li key={s} aria-current={s === stage ? 'step' : undefined} className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="h-1.5 rounded-full" style={{ background: i <= at ? C.accent : C.border }} />
-          <span className="truncate text-[10px] leading-tight sm:text-[11px]" style={{ color: i === at ? C.ink : C.soft, fontWeight: i === at ? 600 : 400 }}>
-            {s === 'sent' ? `Sent to ${developer}` : HELP_STAGE_LABELS[s]}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <div data-testid="help-tracker-wrap">
+      {!helper && words && (
+        <p data-testid="help-tracker-words" className="mb-1.5 text-sm font-semibold" style={{ color: C.ink }}>
+          {helpStageLine(stage, developer)}
+        </p>
+      )}
+      <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
+        {HELP_STAGES.map((s, i) => (
+          <li key={s} aria-current={s === stage ? 'step' : undefined} aria-label={helper ? HELP_STAGE_LABELS_HELPER[s] : s === 'sent' ? `Sent to ${developer}` : HELP_STAGE_LABELS[s]} className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="h-1.5 rounded-full" style={{ background: i <= at ? C.accent : C.border }} />
+            <span className="hidden text-[11px] leading-tight sm:block" style={{ color: i === at ? C.ink : C.soft, fontWeight: i === at ? 600 : 400 }}>
+              {helper ? HELP_STAGE_LABELS_HELPER[s] : s === 'sent' ? `Sent to ${developer}` : HELP_STAGE_LABELS[s]}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -119,6 +138,11 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
             {HELP_OUTCOME_LABELS[c.outcome]}
           </p>
         )}
+        {c.practice && (
+          <p data-testid="help-case-practice" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: '#FFF7E6', color: '#6B4A10' }}>
+            Practice: a rehearsal, nothing was really down
+          </p>
+        )}
         {c.askedPerson && (
           <p data-testid="help-case-asked" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: '#FCEFD6', color: '#7A4B00' }}>
             Asked for a person · {c.askedPerson.name}
@@ -130,7 +154,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
           {c.brain === 'scripted' || c.brain === 'mixed' ? ' · write-up to finish after recovery' : ''}
         </p>
         <div className="mt-3">
-          <ParcelTracker stage={c.stage} developer={developer} />
+          <ParcelTracker stage={c.stage} developer={developer} helper={showPerson} />
         </div>
       </button>
     </li>
@@ -240,18 +264,24 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             <p className="mt-1 text-lg font-semibold" style={{ color: C.ink }}>
               {detail.summary}
             </p>
+            {detail.practice && (
+              <p data-testid="help-case-practice" className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: '#FFF7E6', color: '#6B4A10' }}>
+                Practice: this was a rehearsal. Nothing was really down.
+              </p>
+            )}
             <p className="mt-0.5 text-xs" style={{ color: C.soft }}>
               {HELP_MOMENT_LABELS[detail.moment]} · {when(detail.createdAt)}
               {detail.person ? ` · ${detail.person.name}` : detail.onBehalfOf ? ` · for ${detail.onBehalfOf}` : ''}
             </p>
             <div className="mt-4">
-              <ParcelTracker stage={detail.stage} developer={developer} />
+              <ParcelTracker stage={detail.stage} developer={developer} helper={staff && !detail.ownProblem} words={false} />
             </div>
             <div className="mt-3 flex flex-col gap-3">
               <PersonPanel detail={detail} onOpenSession={onOpenSession} onChanged={load} />
             </div>
           </section>
-          {staff && <JoyPanel detail={detail} onChanged={load} />}
+          {/* "For the helper" is for someone helping a person other than themselves (fix round 1) */}
+          {staff && !detail.ownProblem && <JoyPanel detail={detail} onChanged={load} />}
           {admin && <DeveloperPanel detail={detail} onChanged={load} />}
           <section className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">What Help noted</h2>
@@ -283,8 +313,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               )}
               {detail.outage && (
                 <li data-testid="help-case-outage">
-                  Part of an outage: Halley was down from {when(detail.outage.from)}
-                  {detail.outage.to ? ` to ${when(detail.outage.to)}` : ''}.
+                  {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
                 </li>
               )}
               {detail.claimed && <li data-testid="help-case-claimed">Filed under {detail.claimed.name} (their sign-in had expired); not confirmed by them yet.</li>}
@@ -303,7 +332,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           </section>
           <ReplaySection code={detail.code} />
           <WhatTheySaw detail={detail} />
-          {staff && <HelpingSomeone detail={detail} />}
+          {staff && !detail.ownProblem && <HelpingSomeone detail={detail} />}
           {admin && <WatchLive detail={detail} />}
           {admin && <ListenCloser detail={detail} />}
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
@@ -340,6 +369,16 @@ const STRUGGLE_WORDS: Record<HelpStuckNote['kind'], string> = {
   hard_to_find: 'took a long time to find the next step while Help showed them how',
 };
 
+/** Where someone got stuck, in Joy's words: "while trying to publish your changes", "the Publish button". */
+function placeWords(helpId: string): string {
+  if (helpId.startsWith('goal.')) {
+    const g = helpId.slice(5);
+    return isHelpGoalId(g) ? `while trying to ${HELP_GOALS[g].title.toLowerCase()}` : 'while working towards a goal';
+  }
+  if (helpId.startsWith('doc.')) return 'covered by a help page';
+  return `the ${labelWords(helpId)} button`;
+}
+
 /**
  * Editors and admins: the Help board (Joy's board; for admins also the issue health board), everyone's
  * cases, the quiet notes, and filing for someone who emailed in. One admin area, not two.
@@ -351,10 +390,14 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
   return (
     <Shell title="Help board" onBack={onBack} wide>
       <JoyBoard onOpenCase={onOpenCase} />
+      {/* The developer's and admins' parts, folded so they don't sit between Joy and her cases (fix round 1) */}
       {admin && (
-        <div className="mt-6">
-          <IssueHealthBoard />
-        </div>
+        <details className="mt-6 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }} data-testid="help-admin-fold">
+          <summary className="cursor-pointer text-sm font-semibold">For the developer and admins: GitHub, the outbox, disk and retention</summary>
+          <div className="mt-4">
+            <IssueHealthBoard />
+          </div>
+        </details>
       )}
       <div className="mt-6 grid gap-6 lg:grid-cols-[2fr_1fr]">
         <section>
@@ -366,7 +409,6 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
           </ul>
         </section>
         <aside className="flex flex-col gap-6">
-          <FileForSomeone onFiled={(id) => onOpenCase(id)} />
           <section className="rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">Where people get stuck</h2>
             <p className="mt-1 text-xs" style={{ color: C.soft }}>
@@ -377,7 +419,7 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
               {notes.data?.map((n) => (
                 <li key={`${n.kind}-${n.route}-${n.helpId}`}>
                   {n.people} {n.people === 1 ? 'person' : 'people'} {STRUGGLE_WORDS[n.kind]}
-                  {n.helpId ? ` (${n.helpId})` : ''}
+                  {n.helpId ? ` (${placeWords(n.helpId)})` : ''}
                   {n.route ? ` on ${n.route}` : ''} · {n.count}×
                 </li>
               ))}
@@ -389,66 +431,6 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
   );
 }
 
-function FileForSomeone({ onFiled }: { onFiled: (id: string) => void }) {
-  const [who, setWho] = useState('');
-  const [words, setWords] = useState('');
-  const [emailId, setEmailId] = useState('');
-  const emails = useLoad(() => helpApi.inboundEmails());
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const file = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const c = await helpApi.fileCase({
-        code: getRecorder().newReferenceCode(),
-        moment: 'broken',
-        source: emailId ? 'email' : 'on_behalf',
-        onBehalfOf: who.trim(),
-        words: words.trim() || undefined,
-        ...(emailId ? { inboundEmailId: emailId } : {}),
-        sentByPerson: true,
-      });
-      onFiled(c.id);
-    } catch (err) {
-      setError(plainHelpError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="rounded-2xl border bg-white p-4" style={{ borderColor: C.border }} data-testid="help-file-for-someone">
-      <h2 className="text-sm font-semibold">File help for someone</h2>
-      <p className="mt-1 text-xs" style={{ color: C.soft }}>
-        For someone who phoned or emailed in. It gets its own code.
-      </p>
-      <label className="mt-3 block text-xs font-medium" htmlFor="help-for-who">
-        Who it is for
-      </label>
-      <input id="help-for-who" value={who} onChange={(e) => setWho(e.target.value)} className="mt-1 min-h-10 w-full rounded-xl border px-3 text-sm" style={{ borderColor: C.border }} />
-      <label className="mt-3 block text-xs font-medium" htmlFor="help-for-words">
-        What happened, in their words
-      </label>
-      <textarea id="help-for-words" value={words} onChange={(e) => setWords(e.target.value)} rows={3} className="mt-1 w-full rounded-xl border p-2 text-sm" style={{ borderColor: C.border }} />
-      <label className="mt-3 block text-xs font-medium" htmlFor="help-for-email">
-        The email it came in with (optional)
-      </label>
-      <select id="help-for-email" value={emailId} onChange={(e) => setEmailId(e.target.value)} className="mt-1 min-h-10 w-full rounded-xl border px-2 text-sm" style={{ borderColor: C.border }}>
-        <option value="">No email</option>
-        {emails.data?.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.from}: {m.subject}
-          </option>
-        ))}
-      </select>
-      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
-      <button type="button" disabled={busy || !who.trim()} onClick={() => void file()} className="mt-3 min-h-10 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50" style={{ background: C.accent }}>
-        File it
-      </button>
-    </section>
-  );
-}
-
 /** Admin screen: Help's own daily AI allowance and how messages name the developer (decision 1). */
 export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [settings, setSettings] = useState<HelpSettings | null>(null);
@@ -457,6 +439,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [repo, setRepo] = useState('');
   const [contacts, setContacts] = useState<HelpContact[]>([]);
   const [recorder, setRecorder] = useState(true);
+  const [practiceClose, setPracticeClose] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
   useEffect(() => {
@@ -469,6 +452,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         setRepo(s.repo ?? '');
         setContacts(s.contacts);
         setRecorder(s.recorder);
+        setPracticeClose(s.practiceCloseIssues);
       })
       .catch((err) => setNotice(plainHelpError(err)));
   }, []);
@@ -479,6 +463,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         developerName: name.trim() || null,
         repo: repo.trim() || null,
         recorder,
+        practiceCloseIssues: practiceClose,
         contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: c.email, phone: (c.phone ?? '').trim(), hours: (c.hours ?? '').trim() })),
       });
       setContacts(s.contacts);
@@ -522,6 +507,13 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
               Keep Help's notes on people's devices (the last few minutes of what they did in Halley, so Help knows what happened)
               {settings.recorderServerOff && <span className="block text-stone-500">Switched off on the server, so it stays off here.</span>}
               {!recorder && !settings.recorderServerOff && <span className="block text-stone-500">Off: Help tells people an admin switched its notes off.</span>}
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-xs font-medium text-stone-700 sm:col-span-2" data-testid="admin-help-practice-close">
+            <input type="checkbox" checked={practiceClose} onChange={(e) => setPracticeClose(e.target.checked)} className="mt-0.5 h-4 w-4" />
+            <span>
+              Close rehearsal issues on GitHub when the practice ends
+              <span className="block text-stone-500">Off: they open marked [practice] with the label help:practice, and stay open for the developer to look at.</span>
             </span>
           </label>
         </div>
@@ -593,8 +585,18 @@ function HelpingSomeone({ detail }: { detail: HelpCaseDetail }) {
       clearInterval(t);
     };
   }, [on, detail.code]);
-  if (!detail.goalState) return null;
   const next = steps?.steps.find((s) => !s.done) ?? null;
+  // No goal yet (someone rang because they don't know what to do): start from the same picture
+  // choices Help shows them, then walk the chosen goal line by line (fix round 1)
+  const pick = async (goalId: HelpGoalId) => {
+    const g = HELP_GOALS[goalId];
+    try {
+      await helpApi.setGoal(detail.code, { goalId, words: g.title.toLowerCase(), confidence: 'confirmed', step: 0, steps: g.steps.length, since: Date.now() - 2 * 60_000, achievedAt: null, paused: false, sessionId: detail.sessionId });
+      setSteps(await helpApi.steps(detail.code));
+    } catch (err) {
+      console.warn('[halley] help: the goal could not be set for them', err);
+    }
+  };
   return (
     <section data-testid="help-helping" className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -603,7 +605,21 @@ function HelpingSomeone({ detail }: { detail: HelpCaseDetail }) {
           {on ? 'Stop' : 'Help them now'}
         </button>
       </div>
-      {on && steps && (
+      {on && steps && !steps.goal && (
+        <div data-testid="help-helping-pick">
+          <p className="mt-3 text-lg font-semibold" style={{ color: C.ink }}>
+            Ask them which of these they were trying to do:
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {HELP_GOAL_IDS.map((g) => (
+              <button key={g} type="button" data-testid={`help-helping-goal-${g}`} onClick={() => void pick(g)} className="min-h-11 rounded-xl border px-3 text-left text-sm font-medium" style={{ borderColor: C.border }}>
+                {HELP_GOALS[g].title}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {on && steps && steps.goal && (
         <>
           <p data-testid="help-helping-say" className="mt-3 text-lg font-semibold" style={{ color: C.ink }}>
             {next ? next.say : 'Done. Thank them for sticking with it.'}

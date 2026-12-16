@@ -10,7 +10,7 @@
  *   call sheet, what to do with a Copy report or QR digest someone sends her, and the one outage
  *   message drafted for her.
  */
-import { HELP_PRACTICE_LABELS, HELP_PRACTICE_MINUTES, HELP_PRACTICE_DEFAULT_MINUTES, HELP_PRACTICE_STATES, clockTime, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState } from '@halley/shared';
+import { HELP_PRACTICE_LABELS, HELP_PRACTICE_MINUTES, HELP_PRACTICE_DEFAULT_MINUTES, HELP_PRACTICE_STATES, clockTime, outageSpan, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState } from '@halley/shared';
 import { useEffect, useState } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 import { cachedConfig, refreshConfig } from '../broken/config.js';
@@ -162,7 +162,7 @@ export function BrokenDayKit() {
       <p className="mt-3 font-semibold">Someone sent you a report or a QR code?</p>
       <p data-testid="help-digest-note" className="mt-1" style={{ color: C.soft }}>
         A Copy report (it starts "Halley help report HLP-…" and ends with a line starting HLPD1) or a photo of the QR code holds their code and what Help found, nothing personal.
-        Forward the text or email to Halley's email address, or type the code into New case for…: it joins their case, and the full case arrives by itself when their phone is back
+        Forward the text or email to Halley's email address, or type the code into "Someone rang or emailed you?" on the Help board: it joins their case, and the full case arrives by itself when their phone is back
         online. If Halley is down, write it in the office log.
       </p>
       {outages.length > 0 && (
@@ -170,12 +170,22 @@ export function BrokenDayKit() {
           <p className="font-semibold">Outages people reported</p>
           {outages.slice(0, 3).map((o) => (
             <div key={o.id} className="mt-2 rounded-2xl border p-3" style={{ borderColor: C.border }} data-testid="help-outage">
+              {o.practice && (
+                <p data-testid="help-outage-practice" className="mb-1 font-semibold" style={{ color: '#6B4A10' }}>
+                  Practice: a rehearsal. Nothing was really down.
+                </p>
+              )}
               <p>
-                {o.to ? `Down from ${clockTime(o.from)} to ${clockTime(o.to)}` : `Down since ${clockTime(o.from)}`} · {o.cases} {o.cases === 1 ? 'report' : 'reports'} from {o.people} {o.people === 1 ? 'person' : 'people'}
+                {o.to ? `Down ${outageSpan(o.from, o.to)}` : `Down since ${clockTime(o.from)}`} · {o.cases} {o.cases === 1 ? 'report' : 'reports'} from {o.people} {o.people === 1 ? 'person' : 'people'}
               </p>
               <p className="mt-1" style={{ color: C.soft }}>
-                {o.toldAt ? 'Everyone who reported it was told in Halley. The same words, for anyone you speak to:' : 'Drafted for you, for when it settles:'}
+                {o.toldAt ? 'Everyone who reported it was told in Halley. The same words, for the ones you speak to:' : 'Drafted for you, for when it settles:'}
               </p>
+              {o.who.length > 0 && (
+                <p data-testid="help-outage-who" className="mt-1">
+                  It goes to: {o.who.join(', ')}
+                </p>
+              )}
               <p data-testid="help-outage-message" className="mt-1 rounded-xl bg-[#F3F8F5] px-3 py-2">
                 {o.message}
               </p>

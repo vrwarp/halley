@@ -35,6 +35,32 @@ interface PracticeOn {
 }
 
 let current: PracticeOn | null = null;
+/** Practice windows that ended, newest last (kept in memory for a day): a case that waited on a phone and arrives after the switch went off is still a rehearsal. */
+const past: PracticeOn[] = [];
+const PAST_KEEP_MS = 24 * 60 * 60_000;
+
+function remember(p: PracticeOn, endedAt: number): void {
+  past.push({ ...p, until: Math.min(p.until, endedAt) });
+  while (past.length > 0 && endedAt - past[0]!.until > PAST_KEEP_MS) past.shift();
+  if (past.length > 50) past.shift();
+}
+
+/**
+ * The practice state that was on at `atMs` (now, or a window that ended): a case that happened then is
+ * a rehearsal. A minute's grace either side covers the clocks of phones.
+ */
+export function practiceAt(atMs: number): { state: HelpPracticeState; since: string; until: string; by: string } | null {
+  const grace = 60_000;
+  for (const p of [...(current ? [current] : []), ...[...past].reverse()]) {
+    if (atMs >= p.since - grace && atMs <= p.until + grace) return { state: p.state, since: new Date(p.since).toISOString(), until: new Date(p.until).toISOString(), by: p.by };
+  }
+  return null;
+}
+
+/** Tests: forget the windows that ended. */
+export function forgetPracticeHistory(): void {
+  past.length = 0;
+}
 let now: () => number = () => Date.now();
 const hanging = new Set<() => void>();
 
@@ -52,6 +78,7 @@ function releaseHanging(): void {
 export function practiceNow(): HelpPractice | null {
   if (current && now() >= current.until) {
     logger.info('help: the practice switch turned itself off', { code: 'HELP_PRACTICE_OFF', state: current.state, auto: true });
+    remember(current, current.until);
     current = null;
     releaseHanging();
   }
@@ -69,13 +96,17 @@ export function practiceNow(): HelpPractice | null {
 export function startPractice(state: HelpPracticeState, minutes: number, by: string): HelpPractice {
   releaseHanging();
   const t = now();
+  if (current) remember(current, t);
   current = { state, since: t, until: t + minutes * 60_000, by };
   logger.info('help: the practice switch is on', { code: 'HELP_PRACTICE_ON', state, minutes });
   return practiceNow()!;
 }
 
 export function stopPractice(): void {
-  if (current) logger.info('help: the practice switch is off', { code: 'HELP_PRACTICE_OFF', state: current.state, auto: false });
+  if (current) {
+    logger.info('help: the practice switch is off', { code: 'HELP_PRACTICE_OFF', state: current.state, auto: false });
+    remember(current, now());
+  }
   current = null;
   releaseHanging();
 }

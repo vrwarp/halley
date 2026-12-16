@@ -27,6 +27,8 @@ export interface TrayItemBase {
   at: number;
   /** What it is about, in plain words ("Halley wasn't answering"), for the tray's list. */
   label?: string;
+  /** An office-log entry as Joy wrote it (kept on this computer, never sent as such): to read back and change. */
+  officeLog?: { who: string; how: string; doing: string; what: string; notes: string; code: string };
 }
 export type TrayItemInput = (TrayItemBase & { kind: 'file'; body: CreateHelpCaseRequest }) | (TrayItemBase & { kind: 'enrich'; body: EnrichHelpCaseRequest });
 export type TrayItem = TrayItemInput & { id: string; order: number; tries?: number; lastError?: string | null };
@@ -371,4 +373,22 @@ export function expectedSendLine(opts: { background?: boolean; jitterMs?: number
 /** "1 message waiting to send" / "2 messages waiting to send". */
 export function waitingLine(n: number): string {
   return `${n} ${n === 1 ? 'message' : 'messages'} waiting to send`;
+}
+
+const SEEN_KEY = 'halley.help.trayReports';
+
+/**
+ * The reports (filed cases) that were waiting the last time this phone looked and aren't any more:
+ * they went (by this page, another tab, or the Service Worker). Each is returned once.
+ */
+export function sentSinceLastLook(items: readonly TrayItem[]): Array<{ code: string; at: number }> {
+  const now = items.filter((i) => i.kind === 'file').map((i) => ({ code: i.code, at: i.at }));
+  let before: Array<{ code: string; at: number }> = [];
+  try {
+    before = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as Array<{ code: string; at: number }>;
+    localStorage.setItem(SEEN_KEY, JSON.stringify(now));
+  } catch (err) {
+    console.warn('[halley] help: the waiting reports could not be remembered', err);
+  }
+  return before.filter((b) => !now.some((n) => n.code === b.code));
 }

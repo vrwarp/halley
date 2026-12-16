@@ -24,7 +24,7 @@ import { makeReferenceCode } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
-import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_CASE_COLUMNS_V22, HELP_ISSUE_COLUMNS_V22, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
+import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_CASE_COLUMNS_V22, HELP_CASE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V22, HELP_ISSUE_COLUMNS_V23, HELP_OUTAGE_COLUMNS_V23, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
 import { IMPROVEMENTS_SCHEMA_SQL } from './help/legacy-improvements-schema.js';
 import { ignore } from './log.js';
 import {
@@ -995,6 +995,20 @@ const MIGRATIONS: Migration[] = [
       for (const [column, type] of HELP_ISSUE_COLUMNS_V22) {
         if (!issues.has(column)) d.db.exec(`ALTER TABLE help_issues ADD COLUMN ${column} ${type}`);
       }
+    },
+  },
+  // ---- Halley Help, fix round 1: rehearsals marked as practice, and what the export gate held back ----
+  {
+    version: 23,
+    name: 'Halley Help: practice marks and held-back fields',
+    up: (d) => {
+      const add = (table: string, cols: ReadonlyArray<[string, string]>) => {
+        const have = d.tableColumns(table);
+        for (const [column, type] of cols) if (!have.has(column)) d.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      };
+      add('help_cases', HELP_CASE_COLUMNS_V23);
+      add('help_outages', HELP_OUTAGE_COLUMNS_V23);
+      add('help_issues', HELP_ISSUE_COLUMNS_V23);
     },
   },
 ];

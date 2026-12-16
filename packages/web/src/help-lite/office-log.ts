@@ -9,7 +9,7 @@ import { HELP_SITUATIONS, type HelpLiteConfig, type HelpSituationId } from '@hal
 import { normalizeReferenceCode } from '@halley/shared';
 import { callSheetHtml, printHtml } from '../help/broken/office.js';
 import { getRecorder } from '../help/instance.js';
-import { addToTray, expectedSendLine, flushTray, onTrayChange, trayItems } from '../help/tray.js';
+import { addToTray, expectedSendLine, flushTray, onTrayChange, trayItems, trayStore } from '../help/tray.js';
 import { C, S, clear, h } from './dom.js';
 
 const HOW = ['Phone call', 'Text message', 'Email', 'In person'] as const;
@@ -27,25 +27,49 @@ function field(label: string, input: HTMLElement): HTMLElement {
   return h('label', { style: 'display:block;margin-top:10px;font-size:14px;font-weight:600;' }, label, h('div', { style: 'margin-top:4px;font-weight:400;' }, input));
 }
 
-function localDateTime(ms: number): string {
-  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-  return d.toISOString().slice(0, 16);
+/** Times read the way this browser writes them (fix round 1: never US order on a UK computer). */
+function localClock(ms: number): string {
+  return new Date(ms).toLocaleString(typeof navigator !== 'undefined' ? navigator.language : undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
+
+/** When it happened, as choices (guided, and in this browser's own way of writing times). */
+const WHEN_CHOICES: Array<[string, number]> = [
+  ['Just now', 0],
+  ['About 15 minutes ago', 15],
+  ['About 30 minutes ago', 30],
+  ['About an hour ago', 60],
+  ['About 2 hours ago', 120],
+  ['About 4 hours ago', 240],
+  ['Yesterday', 24 * 60],
+];
 
 export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise<void> {
   let saved: string | null = null;
+  /** An entry taken back out of the waiting list to fix a typo before it goes. */
+  let editing: { who: string; notes: string; doing: string; how: string; what: string; code: string } | null = null;
   const render = async (note?: string) => {
     if (note) saved = note;
     const sheet = h('section', { 'aria-label': 'Office log', 'data-testid': 'help-lite-office-log', style: S.sheet + 'border-radius:24px;margin-top:16px;' });
+    const e = editing;
+    editing = null;
     sheet.append(h('p', { style: S.brand }, 'Halley Help · Office log'));
     sheet.append(h('p', { style: S.status }, 'Write down each call or message here. It stays on this computer and goes into Halley as a case for that person when Halley is back.'));
     const who = h('input', { style: S.input, name: 'who', 'data-testid': 'office-log-who', maxlength: 120, required: true });
     const how = h('select', { style: S.input, name: 'how', 'data-testid': 'office-log-how' }, ...HOW.map((x) => h('option', { value: x }, x)));
-    const when = h('input', { style: S.input, type: 'datetime-local', name: 'when', value: localDateTime(Date.now()), 'data-testid': 'office-log-when' });
+    const now = Date.now();
+    const when = h('select', { style: S.input, name: 'when', 'data-testid': 'office-log-when' }, ...WHEN_CHOICES.map(([label, min]) => h('option', { value: String(min) }, `${label} (${localClock(now - min * 60_000)})`)));
     const doing = h('input', { style: S.input, name: 'doing', maxlength: 200, 'data-testid': 'office-log-doing', placeholder: 'For example: posting the announcement' });
     const what = h('select', { style: S.input, name: 'what', 'data-testid': 'office-log-what' }, ...WHAT.map(([id, l]) => h('option', { value: id }, l)));
     const code = h('input', { style: S.input, name: 'code', maxlength: 20, 'data-testid': 'office-log-code', placeholder: 'HLP-…' });
     const notes = h('textarea', { style: `${S.input};min-height:72px;`, name: 'notes', maxlength: 3000, 'data-testid': 'office-log-notes' });
+    if (e) {
+      (who as HTMLInputElement).value = e.who;
+      (notes as HTMLTextAreaElement).value = e.notes;
+      (doing as HTMLInputElement).value = e.doing;
+      (how as HTMLSelectElement).value = e.how;
+      (what as HTMLSelectElement).value = e.what;
+      (code as HTMLInputElement).value = e.code;
+    }
     const form = h(
       'form',
       {
@@ -71,7 +95,7 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
         return;
       }
       const situation = (WHAT.find(([id]) => id === what.value)?.[0] ?? 'general') as HelpSituationId;
-      const at = Number.isFinite(Date.parse(when.value)) ? Date.parse(when.value) : Date.now();
+      const at = Date.now() - (Number(when.value) || 0) * 60_000;
       const given = normalizeReferenceCode(code.value);
       const caseCode = given ?? getRecorder().newReferenceCode();
       await addToTray({
@@ -79,6 +103,8 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
         code: caseCode,
         at,
         label: `Office log: ${name}`,
+        // Kept with the waiting item (never sent): what Joy wrote, to read back and change before it goes
+        officeLog: { who: name, how: how.value, doing: doing.value.trim(), what: situation, notes: notes.value.trim(), code: given ?? '' },
         body: {
           code: caseCode,
           moment: HELP_SITUATIONS[situation].moment,
@@ -100,7 +126,32 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
     const items = (await trayItems()).filter((i) => i.body && (i.body as { source?: string }).source === 'office_log');
     const list = h('div', { style: S.box, 'data-testid': 'office-log-list', 'data-waiting': String(items.length) });
     list.append(h('p', { style: 'margin:0;font-weight:600;' }, items.length === 0 ? 'Nothing waiting: everything in the log has gone into Halley.' : `${items.length} waiting to go into Halley`));
-    for (const it of items) list.append(h('p', { style: `margin:4px 0 0;color:${C.soft};` }, `${it.label ?? 'Office log'} · ${new Date(it.at).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}${it.lastError === 'signin' ? ' · sign in to Halley to send it' : ''}`));
+    for (const it of items) {
+      // What was written, readable before it goes, with "Change it" to fix a typo (fix round 1)
+      const entry = it.officeLog;
+      const row = h('div', { style: 'margin:6px 0 0;', 'data-testid': 'office-log-entry' });
+      row.append(h('p', { style: `margin:0;color:${C.soft};` }, `${it.label ?? 'Office log'} · ${localClock(it.at)}${it.lastError === 'signin' ? ' · sign in to Halley to send it' : ''}`));
+      if (entry?.notes || entry?.doing) row.append(h('p', { style: 'margin:2px 0 0;white-space:pre-wrap;', 'data-testid': 'office-log-entry-words' }, [entry.doing, entry.notes].filter(Boolean).join('\n')));
+      if (entry)
+        row.append(
+          h(
+            'button',
+            {
+              type: 'button',
+              style: `${S.quiet};font-size:14px;`,
+              'data-testid': 'office-log-change',
+              onclick: async () => {
+                // Taken back out of the waiting list: it goes again when saved
+                await trayStore().remove(it.id);
+                editing = entry;
+                await render('Change it, then save it again.');
+              },
+            },
+            'Change it',
+          ),
+        );
+      list.append(row);
+    }
     if (items.length > 0) list.append(h('p', { style: 'margin:6px 0 0;' }, expectedSendLine()));
     sheet.append(list);
     sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'office-log-print', onclick: () => printHtml(callSheetHtml(cfg)) }, 'Print a call sheet'));

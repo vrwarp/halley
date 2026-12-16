@@ -67,7 +67,7 @@ import { HelpIssues, workaroundWords } from './issues.js';
 import { HelpOutages } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
-import { practiceFault } from './practice.js';
+import { practiceAt, practiceFault } from './practice.js';
 import type { CaseFile } from './brief.js';
 import { activeListens, listeningUntil, setListens, startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
@@ -173,6 +173,18 @@ async function statSafe(p: string): Promise<import('node:fs').Stats | null> {
   }
 }
 
+/** The practice mark for a case being filed: what the device saw, or the switch on when it happened. */
+function practiceMarkFor(body: CreateBody, filedAt: string): string | null {
+  const given = (body as { practice?: { state: string; since?: string; until?: string; by?: string } }).practice;
+  const happened = body.queued?.at ?? Date.parse(filedAt);
+  const server = practiceAt(happened) ?? practiceAt(Date.parse(filedAt));
+  const mark = server ?? (given ? { state: given.state, since: given.since ?? null, until: given.until ?? null, by: given.by ?? null } : null);
+  return mark ? JSON.stringify(mark) : null;
+}
+
+/** Ways into Help that start a conversation (not a failure with its own frozen case): they join the sitting's case. */
+const SITTING_SOURCES = new Set(['button', 'struggle', 'menu', 'nudge', 'long_press']);
+
 export class HelpService {
   readonly store: HelpStore;
   readonly files: CaseFiles;
@@ -219,7 +231,14 @@ export class HelpService {
         this.store.updateCase(existing.id, { person_email: email, claimed_email: null });
         this.store.addMessage(existing.id, 'system', 'The full case arrived from the device that made this code.');
       }
-      const { code: _code, source: _source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, queued, ...rest } = body;
+      const { code: _code, source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, queued, ...rest } = body;
+      // One sitting, one case (fix round 1): Help opened again joins the first case as a new moment,
+      // and never makes what is known vaguer (a fresh "general"/"stuck" doesn't replace a real situation)
+      if (SITTING_SOURCES.has(source) && !queued) {
+        if (rest.situation === 'general' && existing.situation && existing.situation !== 'general') delete (rest as { situation?: string }).situation;
+        if (rest.moment === 'stuck' && (existing.moment === 'broken' || existing.moment === 'most_broken')) delete (rest as { moment?: string }).moment;
+        this.store.addMessage(existing.id, 'system', 'Opened Help again in the same sitting.');
+      }
       // (the card seen and the brain travel on as they are)
       return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, ...(queued ? { trayId: queued.trayId } : {}), events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
     }
@@ -366,6 +385,8 @@ export class HelpService {
         after_recovery: body.brain && body.brain !== 'agent' ? 1 : 0,
         last_card_json: body.card ? JSON.stringify(body.card) : null,
         ...queuedColumns(body, line, newEvents),
+        // A rehearsal: the device's mark, or the switch that was on when it happened (fix round 1)
+        practice_json: practiceMarkFor(body, line.at),
       });
     }
     const body = b as unknown as EnrichBody;
@@ -520,6 +541,7 @@ export class HelpService {
       repoInUse: this.issues.gh.repo,
       recorder: this.store.getSetting('recorder_off') !== '1',
       recorderServerOff: this.ctx.config.helpRecorderEnabled === false,
+      practiceCloseIssues: this.store.getSetting('practice_close_issues') === '1',
     };
   }
 
@@ -542,6 +564,7 @@ export class HelpService {
     }
     if (next.repo !== undefined) this.store.setSetting('repo', next.repo ? next.repo : null);
     if (next.recorder !== undefined) this.store.setSetting('recorder_off', next.recorder ? null : '1');
+    if (next.practiceCloseIssues !== undefined) this.store.setSetting('practice_close_issues', next.practiceCloseIssues ? '1' : null);
     if (next.contacts !== undefined) {
       const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));
       this.store.setSetting('contacts', contacts.length > 0 ? JSON.stringify(contacts) : null);
@@ -644,6 +667,8 @@ export class HelpService {
       sessionId: row.session_id,
       sentByPerson: row.sent_by_person === 1,
       mine: this.isMine(row, viewer),
+      ownProblem: Boolean(viewer && row.person_email === viewer.email.toLowerCase()),
+      practice: Boolean(row.practice_json),
       askedPerson: row.asked_person_at ? { name: row.asked_person_name || 'the office', at: row.asked_person_at } : null,
       brain: row.brain === 'agent' || row.brain === 'scripted' || row.brain === 'mixed' ? row.brain : null,
       outcome: (HELP_OUTCOMES as readonly string[]).includes(row.outcome ?? '') ? (row.outcome as HelpCase['outcome']) : null,
@@ -700,8 +725,12 @@ export class HelpService {
     return this.store.listCases().map((r) => this.toCase(r, viewer));
   }
 
+  /**
+   * "Where people get stuck": the quiet notes, plus the stuck moments still open (fix round 1: they
+   * used to show only once their quiet spell was over, so the list said "None yet" beside them).
+   */
   stuckNotes(): HelpStuckNote[] {
-    return this.store.listStuckNotes().map((n) => ({
+    const notes = this.store.listStuckNotes().map((n) => ({
       kind: n.kind,
       route: n.route || null,
       helpId: n.help_id || null,
@@ -709,6 +738,20 @@ export class HelpService {
       people: parseJson<string[]>(n.people_json, []).length,
       lastAt: n.last_at,
     }));
+    const open = this.ctx.db
+      .prepared("SELECT * FROM help_cases WHERE moment = 'stuck' AND outcome IS NULL AND issue_id IS NULL AND asked_person_at IS NULL AND source != 'migrated' ORDER BY updated_at DESC LIMIT 200")
+      .all() as unknown as HelpCaseRecord[];
+    for (const row of open) {
+      const goal = this.goalState(row);
+      const helpId = goal ? `goal.${goal.goalId}` : null;
+      const route = row.route ?? null;
+      const same = notes.find((n) => n.kind === 'hard_to_find' && n.route === route && n.helpId === helpId);
+      if (same) {
+        same.count++;
+        if (row.updated_at > same.lastAt) same.lastAt = row.updated_at;
+      } else notes.push({ kind: 'hard_to_find', route, helpId, count: 1, people: 1, lastAt: row.updated_at });
+    }
+    return notes.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
   }
 
   // ---------------------------------------------------------------------------------------------

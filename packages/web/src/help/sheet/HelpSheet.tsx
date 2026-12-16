@@ -53,6 +53,7 @@ import { scriptedBrain } from '../brain/cards.js';
 import { clarifySummary } from '../brain/clarify.js';
 import { matchFrozenCase } from '../brain/match.js';
 import { clearAfterSaving } from '../cache.js';
+import { joinsSitting, noteSitting, sittingCode } from '../sitting.js';
 import { inferGoals } from '../goals/infer.js';
 import { prepareRequest } from '../prepare.js';
 import { forgetRescued, rescueToOffer } from '../rescue.js';
@@ -145,7 +146,8 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
   const recorder = getRecorder();
   const all = await recorder.listFrozenCases();
   const frozen = request.frozen ?? (request.code ? (all.find((c) => c.code === request.code) ?? null) : null);
-  const code = frozen?.code ?? request.code ?? recorder.newReferenceCode();
+  // One sitting, one case: Help opened again in the same sitting adds to the first case (fix round 1)
+  const code = frozen?.code ?? request.code ?? (joinsSitting(request.source) ? sittingCode() : null) ?? recorder.newReferenceCode();
   const recent: RecentProblem[] = all
     .filter((c) => c.code !== code && Date.now() - c.createdAt <= HOUR && c.trigger.kind !== 'manual')
     .map((c) => {
@@ -292,9 +294,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       answers: st.answers,
       ...(st.goal ? { goal: st.goal } : {}),
       ...(l ? { lights: { at: l.at, sentence: l.sentence, lights: l.lights, failed: l.failed } } : {}),
+      // A rehearsal: the practice switch was on (fix round 1: marked as practice everywhere)
+      ...(status?.practice ? { practice: { state: status.practice.state, since: status.practice.since, until: status.practice.until } } : {}),
       sentByPerson,
     };
-  }, [seenCard]);
+  }, [seenCard, status?.practice]);
 
   const deliver = useCallback(
     (kind: 'file' | 'enrich', code: string, body: CreateHelpCaseRequest | EnrichHelpCaseRequest) => {
@@ -475,6 +479,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       for (const e of effects) {
         if (e.type === 'file') {
           filedRef.current = true;
+          noteSitting(c.code);
           deliver('file', c.code, caseBody(e.sentByPerson));
           noteBrain();
           const g = goalRef.current;

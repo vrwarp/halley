@@ -18,6 +18,7 @@ import {
   HELP_GOALS,
   HELP_ISSUE_AREAS,
   HELP_ISSUE_TITLES,
+  HELP_PRACTICE_LABELS,
   HELP_REPAIR_LABELS,
   completenessLine,
   deviceStorageLine,
@@ -157,8 +158,14 @@ export function plainSteps(f: CaseFile, max = 10): string[] {
       const w = actionWords(e.action);
       if (w) out.push(`${w[0]!.toUpperCase()}${w.slice(1)}.`);
     } else if (e.kind === 'request' && e.outcome !== 'ok' && e.outcome !== 'aborted') {
-      out.push(e.outcome === 'hanging' || e.outcome === 'timeout' ? "Halley didn't answer." : e.outcome === 'network_error' ? "The phone couldn't reach Halley." : 'It failed.');
-    } else if (e.kind === 'error') out.push('Halley stopped on the screen.');
+      // Help's own calls are not the person's steps
+      if (e.route.startsWith('/api/help')) continue;
+      out.push(e.outcome === 'hanging' || e.outcome === 'timeout' ? "Halley didn't answer." : e.outcome === 'network_error' ? "The phone couldn't reach Halley." : "It didn't go through.");
+    } else if (e.kind === 'error') {
+      // The screen showing the failure just after it is the same moment, not a later one (fix round 1)
+      const prev = out.at(-1);
+      if (prev !== "It didn't go through." && prev !== "Halley didn't answer." && prev !== "The phone couldn't reach Halley.") out.push('Halley stopped on the screen.');
+    }
     else if (e.kind === 'live_connection' && e.state === 'drop') out.push('The connection dropped.');
     else if (e.kind === 'network' && !e.online) out.push('The device went offline.');
   }
@@ -520,7 +527,23 @@ export function areaOf(f: CaseFile): string {
 export function issueTitle(f: CaseFile, gate: ExportGate, times: number): string {
   const base = gate.v('fixed', HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!, 'title');
   const step = gate.maybe('label', failingStep(f) ?? '');
-  return `[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;
+  // A rehearsal says so first, so nobody triages it as real (fix round 1)
+  return `${f.row.practice_json ? '[practice]' : ''}[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;
+}
+
+/** A rehearsal's practice mark (the state and the window), or null. */
+export function practiceOf(f: CaseFile): { state: string; since: string | null; until: string | null } | null {
+  const p = parseJson<{ state?: string; since?: string | null; until?: string | null } | null>(f.row.practice_json ?? null, null);
+  return p?.state ? { state: p.state, since: p.since ?? null, until: p.until ?? null } : null;
+}
+
+/** "> **Practice:** This was a practice run of …": the rehearsal's first line (no names: "an admin"). */
+export function practiceLine(f: CaseFile, gate: ExportGate): string | null {
+  const p = practiceOf(f);
+  if (!p) return null;
+  const label = HELP_PRACTICE_LABELS[p.state as keyof typeof HELP_PRACTICE_LABELS] ?? 'a broken state';
+  const window = p.since ? ` from ${gate.maybe('iso', p.since.replace(/\.\d{3}Z$/, 'Z')) ?? '?'}${p.until ? ` to ${gate.maybe('iso', p.until.replace(/\.\d{3}Z$/, 'Z')) ?? '?'}` : ''}` : '';
+  return `> **Practice:** This was a practice run of "${label}", switched on by an admin${window}. Nothing was really down.`;
 }
 
 export function issueLabels(f: CaseFile, flags: { offlineCaptured: boolean; serverDown: boolean; replayAttached: boolean; writtenAfterRecovery: boolean }): string[] {
@@ -534,6 +557,7 @@ export function issueLabels(f: CaseFile, flags: { offlineCaptured: boolean; serv
     ...(flags.serverDown ? ['help:server-down'] : []),
     ...(flags.replayAttached ? ['help:replay-attached'] : []),
     ...(flags.writtenAfterRecovery ? ['brief:written-after-recovery'] : []),
+    ...(f.row.practice_json ? ['help:practice'] : []),
   ];
 }
 
@@ -733,8 +757,10 @@ export function composeIssue(f: CaseFile, gate: ExportGate, ctx: IssueContext): 
     `What would prove it: ${hypothesisProof(h, gate)}`,
     `Write a failing test first, then fix. Reference "Fixes #<this issue>" in the pull request.`,
   ].join('\n');
+  const practice = practiceLine(f, gate);
   const body = [
     `<!-- halley-help case=${code} fingerprint=${fp.hash} v=${fp.v} -->`,
+    ...(practice ? [practice, ''] : []),
     `**Triage:** Likely cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: \`${h.refs[0] ?? 'stepStrip'}\` · Reproduced: not attempted (Halley Help does not reproduce problems itself yet)`,
     '',
     `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,

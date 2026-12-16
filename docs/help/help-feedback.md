@@ -102,7 +102,9 @@ notes are always kept.
 
 ## The steps, in My help
 
-Each case in **My help** shows where it is:
+Each case in **My help** shows where it is in one line of words (for example *Sent to the developer.
+You'll see here when it moves.*), with seven dots underneath. On a wider screen each dot also has its
+name:
 
 - **Received**: Help has it.
 - **Understood**: Help, or the developer, knows what went wrong.
@@ -173,16 +175,24 @@ email thread.
 - **Check now** (under **Is Halley the problem?**): checks Halley's server, the assistant, email
   and the link to the developer, and says in one sentence whether Halley is the problem, and how
   many people had trouble in the last hour.
-- **New case for…**: **Pick a person…** (or type their name) to see their recent cases and what
-  Halley saw go wrong for them in the last day; or type the code they read out. **Open the
-  case** opens it. Their device adds its notes from the last few minutes the next time they open
-  Halley.
-- **Known problems right now**: open problems, how many people, and the way round, if there is one.
-- The cases in columns by step, oldest first. A case solved without the developer shows
-  **Sorted, not sent**.
+- **Someone rang or emailed you?**: **Pick a person…** (or type their name) to see their recent
+  cases and what Halley saw go wrong for them in the last day; type the code they read out, what
+  happened in their words, and, if it came by email, the email it came in with. **Open the case**
+  opens it. Their device adds its notes from the last few minutes the next time they open Halley.
+- **Known problems right now**: open problems in plain words (for example *Publishing didn't
+  finish*), how many people, and the way round, if there is one.
+- **Asked for a person**: anyone who asked for a person comes first, in their own row, with the time
+  they asked.
+- The cases in columns by step, oldest first, with short names for the helper: Received,
+  Understood, Sent, Being fixed, Fixed, Fix is live, Person told. A case solved without the
+  developer shows **Sorted, not sent**. A moment where someone was only stuck, and didn't ask for
+  anyone, is counted under **Where people get stuck** instead.
+- A case or outage from a rehearsal (the practice switch was on) is marked **Practice**.
 
-Opening a case shows **For the helper**: a one-line summary you can read in ten seconds (who, what
-they couldn't do, what was tried, where it went, the way round), the steps in plain sentences,
+Opening someone else's case shows **For the helper** (never on your own case): a one-line summary you
+can read in ten seconds (who, what they couldn't do, what was tried and what came of it, for example
+*Tried: restart my draft's preview (it worked)*, where it went, and the way round: given, or offered
+but not taken), the steps in plain sentences,
 **Suggested reply: text message** and **Suggested reply: email** with **Copy**, and:
 
 - **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who had the same
@@ -209,7 +219,8 @@ whether the replay was run again on the fix: *Replay now passes ✓*, *Replay st
 *Replay not rerun since the fix.* **Approve and send** sends the message to everyone with that
 problem (in Halley; by email to people who emailed in). It can also be approved from GitHub.
 
-Below the board, admins have **Help issues on GitHub** (every problem with its step, how many
+Below the board, folded under *For the developer and admins: GitHub, the outbox, disk and retention*,
+admins have **Help issues on GitHub** (every problem with its step, how many
 people, when it was last seen and whether it is still happening), **Check GitHub now**,
 **The outbox** (anything waiting to reach GitHub and why, with **Try now**), and
 **Help's disk and retention**: how much space Help uses and how long it keeps things, saved with

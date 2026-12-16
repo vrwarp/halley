@@ -115,6 +115,7 @@ export async function openOverlay(opts: LiteOpenOptions): Promise<void> {
     evidence: evidence(),
     answers: engine?.answers ?? [],
     sentByPerson,
+    ...(cfg.practice ? { practice: { state: cfg.practice.state, since: cfg.practice.since, until: cfg.practice.until } } : {}),
   });
 
   const run = async (effects: EngineEffect[]) => {

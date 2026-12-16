@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { FixedLabelSchema, FrozenCaseSchema, HelpEventSchema, IntentActionSchema, RECORDER_STATES, RouteTemplateSchema } from './help-events.js';
 import { HelpGoalIdSchema, HelpGoalStateSchema } from './help-goals.js';
-import { HelpPracticeSchema, HelpQueuedSchema } from './help-broken.js';
+import { HelpPracticeMarkSchema, HelpPracticeSchema, HelpQueuedSchema } from './help-broken.js';
 
 export const HELP_API_BASE = '/api/help';
 
@@ -71,6 +71,21 @@ export const HELP_STAGE_LABELS: Record<HelpStage, string> = {
   fixed_live: 'Fixed, try again',
   told: "You've been told",
 };
+
+/**
+ * The same stages for the people helping (Joy's board, the issue table): short enough for a column,
+ * and in a helper's words (fix round 1: never "You've been told" on Joy's own board).
+ */
+export const HELP_STAGE_LABELS_HELPER: Record<HelpStage, string> = {
+  received: 'Received',
+  understood: 'Understood',
+  sent: 'Sent',
+  working: 'Being fixed',
+  fixed: 'Fixed',
+  fixed_live: 'Fix is live',
+  told: 'Person told',
+};
+
 
 /**
  * How a case ended when it did not (or not only) go the tracker's way:
@@ -333,6 +348,11 @@ export const HelpSettingsSchema = z.object({
   recorder: z.boolean().default(true),
   /** Read only: the server's own switch (`HALLEY_HELP_RECORDER`); when off, this setting can't turn it on. */
   recorderServerOff: z.boolean().default(false),
+  /**
+   * Close a rehearsal's GitHub issue when the practice ends (owner question; off by default: the
+   * issue opens labelled help:practice and stays open).
+   */
+  practiceCloseIssues: z.boolean().default(false),
 });
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
 /** `PUT /settings`: contacts, model and the retention settings left out are kept as they are. */
@@ -344,6 +364,7 @@ export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
   repoInUse: z.string().optional(),
   recorder: z.boolean().optional(),
   recorderServerOff: z.boolean().optional(),
+  practiceCloseIssues: z.boolean().optional(),
 });
 export type HelpSettingsInput = z.input<typeof PutHelpSettingsRequestSchema>;
 
@@ -508,6 +529,8 @@ export const CreateHelpCaseRequestSchema = z
     brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
     /** It waited on the device while Halley was away (the waiting tray). */
     queued: HelpQueuedSchema.optional(),
+    /** Filed while the practice switch was on: a rehearsal. */
+    practice: HelpPracticeMarkSchema.optional(),
   })
   .strict();
 export type CreateHelpCaseRequest = z.input<typeof CreateHelpCaseRequestSchema>;
@@ -561,6 +584,10 @@ export const HelpCaseSchema = z.object({
   sessionId: z.string().nullable(),
   sentByPerson: z.boolean(),
   mine: z.boolean(),
+  /** The viewer is the person who had the problem (not someone filing for them): no helper panel for them. */
+  ownProblem: z.boolean().default(false),
+  /** Made while the practice switch was on: a rehearsal, marked as practice everywhere. */
+  practice: z.boolean().default(false),
   /** "Ask Joy now": who it was handed to, and when (shown first on the admin list). */
   askedPerson: z.object({ name: z.string(), at: z.string() }).nullable().default(null),
   /** Which brain wrote the cards. `scripted` while the AI was away: the write-up is completed after recovery. */

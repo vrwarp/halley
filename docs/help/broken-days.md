@@ -70,7 +70,8 @@ Then, biggest first:
   already filled in with your code, what you were doing and the time.
 - **Call …**: phones them.
 - **Copy report**: copies a short report (your code, when, what Help found, and one line starting
-  *HLPD1* that holds nothing personal) to paste into a text or an email.
+  *HLPD1* that holds nothing personal) to paste into a text or an email, and shows the text it
+  copied.
 - **Show QR code**: the same short line as a QR code, to show someone who can help.
 - **Who to contact**: the people, numbers and hours your church set up. If none are set, Help
   says *You can also tell the person who looks after Halley at your church.*
@@ -135,7 +136,9 @@ Halley has no watchdog. It learns it was down from the reports people left while
 those arrive they are put together as one outage, from the earliest report (by the phone's clock,
 corrected) to when Halley was back. The developer gets one issue for it, with Halley's own notes
 gathered after it recovered. Everyone who reported it gets one message in Halley, for example
-*Halley was down from 9:10 to 9:40. It's fixed. Your report helped.*
+*Halley was down from 9:10 to 9:40. It's fixed. Your report helped.* (or *for about a minute
+around 23:59*, *for a few minutes around 9:12* when it was short), and their case moves on to
+**You've been told**.
 
 An email to Halley that says Halley is broken (or that contains a pasted report or its short line)
 becomes a help case too, with Halley's notes from that time. When the phone that made the code
@@ -146,16 +149,19 @@ sends its report later, the two join up.
 The **Help board** has **For days when Halley is down**:
 
 - **Open the office log**: a page that works on the office computer even when Halley is down. Write
-  each call or message there (**Who**, **How they reached you**, **When it happened**,
+  each call or message there (**Who**, **How they reached you**, **When it happened** (choices such
+  as *Just now* or *About 30 minutes ago*, with the time written the way your computer writes it),
   **What they were trying to do**, **What happened**, **Their code, if they had one**, **Notes**)
   and press **Save to the log**. Each one goes into Halley as a case for that person when Halley is
-  back and you are signed in. Entries waiting for you to sign in say so.
+  back and you are signed in. Entries waiting to go show what you wrote, with **Change it** to fix a
+  typo first. Entries waiting for you to sign in say so.
 - **Print a call sheet**: the same fields on paper, three to a page.
 - **Someone sent you a report or a QR code?** explains what to do: forward the text or email to
-  Halley's email address, or type the code into **New case for…**; if Halley is down, write it in
+  Halley's email address, or type the code into **Someone rang or emailed you?**; if Halley is down, write it in
   the office log.
-- **Outages people reported**: each outage with the one message already drafted for you, and
-  **Copy the message** for people you speak to.
+- **Outages people reported**: each outage with the one message already drafted for you, who it goes
+  to by name (*It goes to: …*, people from the office log too), and **Copy the message** for the
+  ones you speak to.
 
 ## For admins: contacts, the office card and practice
 
@@ -175,6 +181,13 @@ While it is on, every screen shows a yellow line starting *Practice:* with when 
 off, and admins see **Turn it off** there. **Turn practice off** in Admin ends it at once. It is
 never on unless an admin starts it, and a restart of Halley turns it off.
 
+Everything reported during a rehearsal is marked as practice: in **My help**
+(*Practice: a rehearsal, nothing was really down*), on the Help board (**Practice**), on the outage,
+and on the developer's issue (its title starts with *[practice]* and it has the label
+*help:practice*). People are told *This was a practice run. Nothing was really down. Thank you,
+your report reached the developer.*, never that something was fixed. The issue stays open, unless an
+admin ticks *Close rehearsal issues on GitHub when the practice ends* in the Halley Help settings.
+
 ## Common questions
 
 **Halley says "Your internet is fine. Halley's server isn't answering." What do I do?** Tap
@@ -188,7 +201,8 @@ background, so open Halley again later, or text the contact now.
 
 **Someone texted me a long report ending in a line starting HLPD1. What is it?** Their code and what
 Help found, with nothing personal. Forward it to Halley's email address or type the code into
-**New case for…**; their full report joins it when their phone is back online.
+**Someone rang or emailed you?** on the Help board; their full report joins it when their phone is
+back online.
 
 **Is practice dangerous?** No. It only pretends: nothing is deleted, Halley's health checks keep
 working, and it turns itself off.

@@ -88,3 +88,14 @@ describe('the waiting tray', () => {
     expect(waitingLine(2)).toBe('2 messages waiting to send');
   });
 });
+
+describe('saying once that a waiting report went (fix round 1)', () => {
+  it('a report gone from the tray since the last look is returned once', async () => {
+    const { sentSinceLastLook } = await import('./tray.js');
+    localStorage.clear();
+    const item = (code: string, kind: 'file' | 'enrich' = 'file') => ({ id: code + kind, order: 1, kind, code, at: 1_000, body: {} }) as never;
+    expect(sentSinceLastLook([item('HLP-7K2Q-M4XA'), item('HLP-7K2Q-M4XA', 'enrich')])).toEqual([]);
+    expect(sentSinceLastLook([])).toEqual([{ code: 'HLP-7K2Q-M4XA', at: 1_000 }]);
+    expect(sentSinceLastLook([])).toEqual([]);
+  });
+});

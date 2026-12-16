@@ -15,7 +15,7 @@ import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { helpEmailSignal } from '../src/help/email-intake.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
-import { practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
+import { forgetPracticeHistory, practiceFault, practiceNow, setPracticeClock, startPractice, stopPractice } from '../src/help/practice.js';
 import { registerRepairHook } from '../src/help/repairs.js';
 import { createControlPlane } from '../src/index.js';
 import { createPreviewProxy } from '../src/proxy/preview-proxy.js';
@@ -29,6 +29,7 @@ const planes: Array<ReturnType<typeof createControlPlane>> = [];
 
 afterEach(async () => {
   stopPractice();
+  forgetPracticeHistory();
   setPracticeClock(() => Date.now());
   resetServiceOutcomes();
   registerRepairHook('retry_github', null);
@@ -293,8 +294,73 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(said(a) + said(c)).toBe(1);
     expect(said(b)).toBe(1);
     const board = (await (await t.call(t.admin, 'GET', '/outages')).json()).outages;
-    expect(board[0]).toMatchObject({ cases: 3, people: 2, message });
+    expect(board[0]).toMatchObject({ cases: 3, people: 2, message, practice: false });
     expect(board[0].toldAt).not.toBeNull();
+    // Who it goes to, by name, for Joy (fix round 1), and their trackers moved on: they were told
+    expect([...board[0].who].sort()).toEqual(['Ruth', 'Tom']);
+    expect(t.cp.help.store.getCaseByCode(b)!.stage).toBe('told');
+  });
+
+  it('a short outage is "for about a minute", never "from 23:59 to 23:59" (fix round 1)', () => {
+    expect(outageMessage('2026-12-15T23:59:08Z', '2026-12-15T23:59:28Z', 'UTC')).toBe("Halley was down for about a minute around 23:59. It's fixed. Your report helped.");
+    expect(outageMessage('2026-12-15T09:10:00Z', '2026-12-15T09:14:00Z', 'UTC')).toBe("Halley was down for a few minutes around 9:10. It's fixed. Your report helped.");
+  });
+});
+
+describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
+  it('cases from the practice window (by the server switch or the phone mark), the outage, the issue and the message', async () => {
+    const t = await setup();
+    let clock = Date.now() - 20 * 60_000;
+    setPracticeClock(() => clock);
+    startPractice('server_502', 15, 'Pastor Mark');
+    const during = clock + 60_000;
+    clock += 5 * 60_000;
+    stopPractice();
+    setPracticeClock(() => Date.now());
+    const a = newCode();
+    const b = newCode();
+    // Ruth's case waited on her phone during the rehearsal; Tom's phone says so itself
+    expect((await t.call(t.ruth, 'POST', '/cases', t.queued(a, { at: during }))).status).toBe(201);
+    expect((await t.call(t.tom, 'POST', '/cases', { ...t.queued(b, { at: during + 30_000 }), practice: { state: 'server_502' } })).status).toBe(201);
+    const ruthCase = (await (await t.call(t.ruth, 'GET', `/cases/${a}`)).json()).case;
+    expect(ruthCase.practice).toBe(true);
+    expect(JSON.parse(t.cp.help.store.getCaseByCode(b)!.practice_json!)).toMatchObject({ state: 'server_502' });
+    // Joy's board marks them
+    const board = (await (await t.call(t.admin, 'GET', '/board')).json()).cards;
+    expect(board.find((c: { code: string }) => c.code === a).practice).toBe(true);
+    // The issue: [practice] first, the help:practice label, and the first line says so (no names)
+    await Promise.all([a, b].map((code) => t.cp.help.issues.sendCase(code, 'auto')));
+    await t.cp.help.issues.drainOutbox(true);
+    await t.cp.help.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.title).toMatch(/^\[practice\]\[help\]/);
+    expect(issue.labels).toContain('help:practice');
+    expect(issue.body).toContain('> **Practice:** This was a practice run of "Halley\'s server answers with an error page (502)", switched on by an admin');
+    expect(issue.body).not.toContain('Pastor Mark');
+    // Left open (owner question); the people get the practice message, never "It's fixed"
+    expect(issue.state).toBe('open');
+    expect(t.cp.help.outages.settle(true)).toBe(1);
+    const outage = (await (await t.call(t.admin, 'GET', '/outages')).json()).outages[0];
+    expect(outage).toMatchObject({ practice: true });
+    expect(outage.message).toBe('This was a practice run. Nothing was really down. Thank you, your report reached the developer.');
+    const thread = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(a)!.id).map((m) => m.body);
+    expect(thread.some((m) => /It's fixed/.test(m))).toBe(false);
+    expect(t.cp.help.store.getCaseByCode(a)!.stage).not.toBe('told');
+  });
+
+  it('with the setting on, a rehearsal\'s issue is closed once the practice has ended; off (the default) it stays open', async () => {
+    const t = await setup();
+    const code = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(code, { at: Date.now() - 60_000 }), practice: { state: 'server_502' } })).status).toBe(201);
+    await t.cp.help.issues.sendCase(code, 'auto');
+    await t.cp.help.issues.tick({ force: true });
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.state).toBe('open');
+    expect(t.cp.help.settings().practiceCloseIssues).toBe(false);
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, practiceCloseIssues: true });
+    await t.cp.help.issues.tick({ force: true });
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.state).toBe('closed');
   });
 
   it('a GitHub comment queued before its issue opened no longer blocks the issue (the outbox opens issues first)', async () => {

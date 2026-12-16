@@ -266,3 +266,18 @@ export const HELP_CASE_COLUMNS_V21: ReadonlyArray<[string, string]> = [
  */
 export const HELP_CASE_COLUMNS_V22: ReadonlyArray<[string, string]> = [['replay_json', 'TEXT']];
 export const HELP_ISSUE_COLUMNS_V22: ReadonlyArray<[string, string]> = [['replay_check_json', 'TEXT']];
+
+/**
+ * Migration 23 (fix round 1): a case or outage made while the practice switch was on is marked as a
+ * rehearsal (`practice_json`: the state, who turned it on, and the window), and an issue knows what
+ * the export gate held back from it (`held_json`: field names and reason classes, never the words).
+ */
+export const HELP_CASE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
+  ['practice_json', 'TEXT'],
+  ['held_json', 'TEXT'],
+];
+export const HELP_OUTAGE_COLUMNS_V23: ReadonlyArray<[string, string]> = [['practice_json', 'TEXT']];
+export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
+  ['practice', 'INTEGER NOT NULL DEFAULT 0'],
+  ['held_json', 'TEXT'],
+];

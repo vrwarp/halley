@@ -10,6 +10,7 @@ import path from 'node:path';
 import {
   HELP_EVENT_SCHEMA_VERSION,
   HelpBoardSchema,
+  HelpJoyCardSchema,
   HelpDeveloperCaseSchema,
   HelpHealthBoardSchema,
   HelpReceiptSchema,
@@ -538,5 +539,56 @@ describe('the fixed message says when, the way people do (fix round 1)', () => {
     expect(foundWhen(new Date(2026, 11, 1, 10, 0).getTime(), now)).toBe('on 1 December');
     expect(goalForSituation('publish_failed')).toEqual({ goalId: 'publish', step: 0 });
     expect(goalForSituation('upload_failed')).toBeNull();
+  });
+});
+
+describe("Joy's world (fix round 1)", () => {
+  it('one sitting, one case: Help opened again adds to the first case as a new moment, and never makes it vaguer', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'preview_not_loading', answers: [{ card: 'happened.edit', answer: 'preview', label: "The preview didn't load", at: 1 }] });
+    // The same sitting: a fresh conversation (general, stuck) joins the first case
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [{ card: 'hoping', answer: 'not_sure', label: "I'm not sure", at: 2 }] })).status).toBe(201);
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    expect(row.situation).toBe('preview_not_loading');
+    expect(row.moment).toBe('broken');
+    expect(JSON.parse(row.answers_json)).toHaveLength(2);
+    expect(t.cp.help.store.listMessages(row.id).some((m) => m.body === 'Opened Help again in the same sitting.')).toBe(true);
+    expect(t.cp.help.store.listCases().filter((r) => r.person_email === row.person_email)).toHaveLength(1);
+  });
+
+  it("Joy's card says what was tried and with what result, and the workaround offered; her board uses her words", async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', {
+      code,
+      moment: 'broken',
+      source: 'button',
+      situation: 'preview_not_loading',
+      answers: [{ card: 'preview_not_loading.try', answer: 'reload_preview', label: 'Reload the preview', at: 1 }],
+    });
+    t.cp.help.recordRepair(code, { repair: 'restart_preview', at: new Date().toISOString(), where: 'server', outcome: 'fixed', before: null, after: null, note: null, reportQuietly: true });
+    const card = HelpJoyCardSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json());
+    expect(card.tenSeconds).toContain("Tried: restart my draft's preview (it worked), reload the preview.");
+    expect(card.tenSeconds).toContain('Workaround offered: carry on editing; the preview catches up (not taken).');
+    expect(card.stageLabel).toBe('Received');
+    // A stuck moment that went nowhere counts under "Where people get stuck", not in Received
+    const stuck = newCode();
+    await t.call(t.tom, 'POST', '/cases', { code: stuck, moment: 'stuck', source: 'button', situation: 'general', route: '/?session=:x', answers: [] });
+    const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
+    expect(board.cards.find((c) => c.code === stuck)?.stuckOnly).toBe(true);
+    expect(board.cards.find((c) => c.code === code)?.stuckOnly).toBe(false);
+    expect(t.cp.help.stuckNotes().some((n) => n.route === '/?session=:x' && n.count >= 1)).toBe(true);
+  });
+
+  it('the helper panel is for helping someone else: the person who had the problem never sees it on their own case', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.admin, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'publish_failed', answers: [] });
+    const own = (await (await t.call(t.admin, 'GET', `/cases/${code}`)).json()).case;
+    expect(own.ownProblem).toBe(true);
+    const other = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code: other, moment: 'broken', source: 'button', situation: 'publish_failed', answers: [] });
+    expect((await (await t.call(t.admin, 'GET', `/cases/${other}`)).json()).case.ownProblem).toBe(false);
   });
 });

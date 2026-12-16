@@ -42,6 +42,8 @@ export interface HelpOutageRecord {
   last_case_at: string;
   created_at: string;
   updated_at: string;
+  /** A rehearsal: the practice state it happened under. */
+  practice_json?: string | null;
 }
 
 /** What the outage issue carries (exportable: times, counts and codes only). */
@@ -125,6 +127,8 @@ export class HelpOutages {
       outage = this.get(id)!;
       logger.info('help: an outage is known from the reports people left', { code: 'HELP_OUTAGE_OPENED', outageId: id });
     }
+    // A rehearsal's reports make a rehearsal outage (fix round 1)
+    if (row.practice_json && !outage.practice_json) outage = this.update(outage.id, { practice_json: row.practice_json });
     this.help.store.updateCase(row.id, {
       outage_id: outage.id,
       moment: 'most_broken',
@@ -202,10 +206,11 @@ export class HelpOutages {
     let told = 0;
     for (const o of this.ctx.db.prepared("SELECT * FROM help_outages WHERE state = 'open'").all() as unknown as HelpOutageRecord[]) {
       if (Date.parse(o.last_case_at) > before) continue;
-      const message = outageMessage(o.from_at, o.to_at ?? o.last_case_at);
+      const message = this.messageOf(o);
       for (const row of this.peopleOf(o)) {
         this.help.store.addMessage(row.id, 'system', message);
-        this.help.store.updateCase(row.id, { news_at: this.iso() });
+        // They were told it's fixed: their tracker moves on (never for a rehearsal: nothing was fixed)
+        this.help.store.updateCase(row.id, { news_at: this.iso(), ...(o.practice_json ? {} : { stage: 'told' as const }) });
       }
       this.update(o.id, { state: 'told', message, told_at: this.iso() });
       logger.info('help: everyone affected by an outage was told', { code: 'HELP_OUTAGE_TOLD', outageId: o.id });
@@ -214,17 +219,26 @@ export class HelpOutages {
     return told;
   }
 
+  /** The one message (a rehearsal is never "fixed"). */
+  messageOf(o: HelpOutageRecord): string {
+    return o.message ?? outageMessage(o.from_at, o.to_at ?? o.last_case_at, undefined, { practice: Boolean(o.practice_json), developer: this.help.developerName() });
+  }
+
   view(o: HelpOutageRecord): HelpOutage {
     const codes = parseJson<string[]>(o.case_codes_json, []);
+    const people = this.peopleOf(o);
     return {
       id: o.id,
       from: o.from_at,
       to: o.to_at,
       cases: codes.length,
-      people: this.peopleOf(o).length,
+      people: people.length,
       issueId: o.issue_id,
-      message: o.message ?? outageMessage(o.from_at, o.to_at ?? o.last_case_at),
+      message: this.messageOf(o),
       toldAt: o.told_at,
+      // Who it goes to, by name (office-log callers too), for Joy to tell the ones she speaks to
+      who: people.map((r) => this.help.person(r.person_email)?.name ?? r.on_behalf_of ?? (r.claimed_email ? this.help.person(r.claimed_email)?.name : null) ?? 'Someone not signed in'),
+      practice: Boolean(o.practice_json),
     };
   }
 

@@ -267,9 +267,10 @@ export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer:
     case 'fixed':
       return "Fixed. It reaches Halley with the next update; you'll see here when it has.";
     case 'fixed_live':
-      return 'Fixed. You can try again.';
+      return "It's fixed. You can try again.";
     case 'told':
-      return "Fixed, and you've been told. Thank you.";
+      // "It's fixed" first (fix round 1: not system-speak)
+      return "It's fixed. Thank you for spotting it.";
   }
 }
 
@@ -301,6 +302,12 @@ export const HelpJoyCardSchema = z.object({
   ask: HelpAskSchema.nullable(),
   fixed: HelpFixedMessageSchema.nullable(),
   askedPerson: z.boolean(),
+  /** When they asked for a person (the top row of Joy's board). */
+  askedAt: z.string().nullable().default(null),
+  /** A stuck moment that went nowhere: it belongs in "Where people get stuck", not in Received. */
+  stuckOnly: z.boolean().default(false),
+  /** A rehearsal (the practice switch was on): marked as practice everywhere. */
+  practice: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

@@ -174,7 +174,9 @@ filed, **See the full replay** opens the case in **My help** at its replay.
 
 If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
 it's back.* and keeps it on your device until it can, with **Tell someone now** (**Text …**,
-**Call …**, **Copy report**) and a note of what is waiting and when it goes. When Help's AI is
+**Call …**, **Copy report**, which also shows the text it copied) and a note of what is waiting and
+when it goes. Once a report that waited has gone, a note next to the **Help** tab says so once, for
+example *Sent. Your report from 23:59 (HLP-…) reached the developer.* When Help's AI is
 really away, the top of the sheet says **Simple mode: the assistant is resting. I can still help and send this.**
 If Help itself stops on a screen, it falls back to a simpler Help with **Copy report** and
 **Text …**. The help topic "When Halley is down" explains the help page you see when Halley won't
@@ -211,25 +213,32 @@ Help may ask once: *You were working on "…". Pick up where you left off?* with
 ## My help
 
 **My help** in the account menu lists everything you asked Help about, newest first, each with its
-code and where it is: **Received**, **Understood**, **Sent to the developer**, **Being worked on**,
-**Fixed**, **Fixed, try again**, **You've been told**. A new case shows **Received**; a case with
-news shows **Something new**. Open one to see what was sent, where it is and its conversation;
+code and where it is, in one line of words (for example *Sent to the developer. You'll see here when
+it moves.*) with seven dots under it. The steps are **Received**, **Understood**,
+**Sent to the developer**, **Being worked on**, **Fixed**, **Fixed, try again** and
+**You've been told**. A case with news shows **Something new**. A case from a rehearsal (an admin
+was breaking Halley on purpose) is marked *Practice: a rehearsal, nothing was really down*.
+
+If you open Help again in the same sitting (within half an hour), what you tell it joins the case
+you already have, so it keeps one code. Open one to see what was sent, where it is and its conversation;
 **Send message** adds to it. **What happened (replay)** on the case shows the pictures of your steps;
 **Watch it** steps through the whole replay (the help topic "After you send" explains it).
 
 ## For editors and admins: Help cases
 
 Editors and admins have **Help cases** in the account menu. It opens the **Help board** (see the
-help topic "After you send"), then everyone's cases, **Where people get
-stuck** (the quiet counts, including steps people took a long time to find while Help showed them
-how), and **File help for someone**, for a person who phoned or emailed in (with
-**The email it came in with (optional)** to attach their email). It gets its own code.
+help topic "After you send"), then everyone's cases and **Where people get stuck** (the quiet
+counts, including stuck moments still open and steps people took a long time to find while Help
+showed them how). To file for a person who phoned or emailed in, use **Someone rang or emailed you?**
+on the board. It gets its own code.
 
 Cases where someone asked for a person come first, marked **Asked for a person · …** with the
-person's name. Opening a case shows **What they saw in Help** (the goal card and the last card),
-what Help already tried, and, when it asked, what the person thinks happened beside what the
-evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
-line at a time, ticking off as their device shows them doing it.
+person's name. Opening someone else's case shows **What they saw in Help** (the goal card and the
+last card), what Help already tried, and, when it asked, what the person thinks happened beside what
+the evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
+line at a time, ticking off as their device shows them doing it. When Help didn't know their goal,
+it starts with *Ask them which of these they were trying to do:* and the same choices Help shows
+them.
 
 Admins also find **Halley Help** on the **Admin** screen, with **Open the Help board** and the
 settings: Help's own small daily AI allowance (separate from the editing allowance), the name

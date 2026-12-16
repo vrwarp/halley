@@ -20,7 +20,10 @@ import {
   HELP_GOALS,
   HELP_OUTCOME_LABELS,
   HELP_STAGES,
+  HELP_PRACTICE_TOLD,
+  HELP_REPAIR_LABELS,
   HELP_STAGE_LABELS,
+  HELP_STAGE_LABELS_HELPER,
   HelpAttachmentSchema,
   capitalise,
   helpSituationTitle,
@@ -80,6 +83,7 @@ import {
 } from './brief.js';
 import type { CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
+import { practiceNow } from './practice.js';
 import { ExportGate, GateRefusal, buildNeedles } from './gate.js';
 import { HelpGitHub, githubReason, type GhComment } from './github-help.js';
 import { openHelpConversation } from './model.js';
@@ -117,6 +121,10 @@ export interface HelpIssueRecord {
   fixed_message_json: string | null;
   /** The reproduction rerun after the fix (migration 22). */
   replay_check_json?: string | null;
+  /** Opened while the practice switch was on: a rehearsal, labelled help:practice. */
+  practice?: number;
+  /** Fields the export gate held back from the issue (names and reason classes only). */
+  held_json?: string | null;
   useful: string | null;
   duplicate_of: string | null;
   comment_cursor: string | null;
@@ -260,6 +268,7 @@ export class HelpIssues {
         await this.syncAll(opts.force);
         await this.drainOutbox(opts.force);
         this.stillAndHeartbeat();
+        this.closeEndedRehearsals();
         // Outages that have settled: one message to everyone affected, drafted for Joy too
         this.help.outages.settle(opts.force);
         if (opts.force || this.now() - this.lastRetentionAt > 60 * 60_000) {
@@ -559,6 +568,7 @@ export class HelpIssues {
          VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), fp.rootKey, f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), now, now, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
+    if (f.row.practice_json) this.updateIssue(id, { practice: 1 });
     this.help.store.updateCase(fresh.id, { issue_id: id, sent_at: now, outcome: null, stage: confidenceRank(h.confidence) >= confidenceRank('likely') ? 'understood' : fresh.stage });
     if (outage) this.help.outages.setIssue(outage.id, id);
     const payload = await this.composeOpen(id, f, fp, labels, outage ? await this.outageSection(outage.id) : null);
@@ -762,7 +772,9 @@ export class HelpIssues {
         } else if (item.kind === 'comment') {
           await this.gh.addComment(issue.number!, payload.body!);
         } else if (item.kind === 'update_issue') {
-          await this.gh.updateIssue(issue.number!, { ...(payload.title ? { title: payload.title } : {}), ...(payload.body ? { body: payload.body } : {}), ...(payload.labels ? { labels: payload.labels } : {}) });
+          const st = (payload as { state?: 'open' | 'closed' }).state;
+          await this.gh.updateIssue(issue.number!, { ...(payload.title ? { title: payload.title } : {}), ...(payload.body ? { body: payload.body } : {}), ...(payload.labels ? { labels: payload.labels } : {}), ...(st ? { state: st } : {}) });
+          if (st === 'closed') this.updateIssue(issue.id, { state: 'closed', closed_reason: 'completed' });
         } else if (item.kind === 'reopen') {
           await this.gh.updateIssue(issue.number!, { state: 'open' });
           if (payload.body) await this.gh.addComment(issue.number!, payload.body);
@@ -1015,7 +1027,8 @@ export class HelpIssues {
     const people = new Set(cases.map((r) => r.person_email ?? r.on_behalf_of ?? r.code)).size;
     const what = helpSituationTitle(first.situation);
     const day = foundWhen(Date.parse(first.created_at), this.now());
-    const text = `${what && first.situation !== 'general' ? `The problem you found ${day} (“${what}”)` : `The problem you found ${day}`} is fixed. Thank you for spotting it.`;
+    // A rehearsal is never "fixed": nothing was really down (fix round 1)
+    const text = issue.practice ? `${HELP_PRACTICE_TOLD} Thank you, your report reached ${this.help.developerName()}.` : `${what && first.situation !== 'general' ? `The problem you found ${day} (“${what}”)` : `The problem you found ${day}`} is fixed. Thank you for spotting it.`;
     // Try again points at the step that failed: the goal Help pinned, or the one the failure was in (fix round 1)
     const goal = this.help.goalState(first) ?? goalForSituation(first.situation ?? '');
     const msg: HelpFixedMessage = {
@@ -1121,6 +1134,20 @@ export class HelpIssues {
       const goal = this.help.goalState(row);
       if (goal?.achievedAt) this.help.store.updateCase(row.id, { outcome: 'sorted' });
       else this.stuckNote(row);
+    }
+  }
+
+  /**
+   * A rehearsal's issue is left open by default (owner question: auto-close, or Halley only). With the
+   * admin setting "close rehearsal issues when the practice ends" on, it is closed with a comment.
+   */
+  private closeEndedRehearsals(): void {
+    if (!this.help.settings().practiceCloseIssues || practiceNow()) return;
+    for (const issue of this.db.prepared("SELECT * FROM help_issues WHERE practice = 1 AND state = 'open' AND number IS NOT NULL").all() as unknown as HelpIssueRecord[]) {
+      const queued = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE issue_id = ? AND kind = 'update_issue' AND payload_json LIKE '%\"state\":\"closed\"%'").get(issue.id) as { n: number };
+      if (queued.n > 0) continue;
+      this.enqueue(issue.id, null, 'comment', { body: `${MARK} practice -->\nThe rehearsal ended. Closing this practice issue (the setting "close rehearsal issues when the practice ends" is on).` });
+      this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
     }
   }
 
@@ -1335,12 +1362,18 @@ export class HelpIssues {
     const first = who.split(/\s+/)[0] ?? who;
     const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
     const what = goalWords ? `couldn't ${lowerFirst(goalWords.replace(/\.$/, ''))}` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').toLowerCase()}`;
-    const tried = f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${r.repair.replace(/_/g, ' ')} (${r.outcome === 'fixed' ? 'worked' : r.outcome.replace(/_/g, ' ')})`);
+    // What really ran and what came of it, and what the person tried from Help's cards (fix round 1)
+    const tried = [
+      ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${REPAIR_RESULT_WORDS[r.outcome] ?? 'tried'})`),
+      ...triedFromAnswers(f.answers),
+    ];
     const issue = this.getIssue(row.issue_id);
     const developer = this.help.developerName();
     const sentTo = row.outcome === 'stuck_note' ? 'Kept in Halley as a "hard to find" note' : row.outcome === 'sorted' ? 'Sorted, not sent' : row.outcome === 'kept_back' ? 'Kept back' : row.issue_id ? `Sent to ${developer}` : 'Not sent yet';
     const workaround = row.workaround ? workaroundWords(row.workaround) : null;
-    const tenSeconds = `${first} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}. Workaround given: ${workaround ?? 'none'}.`;
+    // A way round Help showed but the person didn't take is still worth Joy knowing
+    const offered = !workaround && row.situation && WORKAROUND_WORDS[row.situation] && f.answers.some((a) => TRY_CARD.test(a.card)) ? WORKAROUND_WORDS[row.situation]! : null;
+    const tenSeconds = `${first} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}. ${workaround ? `Workaround given: ${workaround}.` : offered ? `Workaround offered: ${offered} (not taken).` : 'No workaround given.'}`;
     const same = issue
       ? this.help.store
           .listCasesByIssue(issue.id)
@@ -1358,7 +1391,7 @@ export class HelpIssues {
       tried,
       workaround,
       stage: row.stage,
-      stageLabel: HELP_STAGE_LABELS[row.stage],
+      stageLabel: HELP_STAGE_LABELS_HELPER[row.stage],
       outcome: (row.outcome as HelpJoyCard['outcome']) ?? null,
       replies: {
         text: `Hi ${first}, thanks for telling me. ${status}.${workaround ? ` For now: ${workaround}.` : ''} Your code is ${row.code}.`,
@@ -1369,6 +1402,9 @@ export class HelpIssues {
       ask: ask ? this.askView(ask) : null,
       fixed: issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null,
       askedPerson: Boolean(row.asked_person_at),
+      askedAt: row.asked_person_at ?? null,
+      practice: Boolean(row.practice_json),
+      stuckOnly: row.moment === 'stuck' && !row.asked_person_at && !row.issue_id && (row.outcome === null || row.outcome === 'stuck_note') && row.source !== 'on_behalf' && !row.filed_by_email,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -1382,7 +1418,8 @@ export class HelpIssues {
     for (const r of sorted.slice(0, 150)) cards.push(await this.joyCard(r));
     const known = (this.db.prepared("SELECT * FROM help_issues WHERE state != 'closed' AND duplicate_of IS NULL ORDER BY last_at DESC LIMIT 20").all() as unknown as HelpIssueRecord[]).map((i) => {
       const firstCase = this.help.store.listCasesByIssue(i.id).find((r) => r.workaround);
-      return { issueId: i.id, title: `${HELP_ISSUE_TITLE_OF(i)}`, people: this.peopleOf(i).length, lastAt: i.last_at, workaround: firstCase?.workaround ? workaroundWords(firstCase.workaround) : null };
+      // Joy reads these out: the plain title, never the issue's label list (fix round 1)
+      return { issueId: i.id, title: plainIssueTitle(i), people: this.peopleOf(i).length, lastAt: i.last_at, workaround: firstCase?.workaround ? workaroundWords(firstCase.workaround) : null };
     });
     return { cards, known };
   }
@@ -1401,6 +1438,12 @@ export class HelpIssues {
       briefExamples: { up: counts.find((c) => c.verdict === 'up')?.n ?? 0, down: counts.find((c) => c.verdict === 'down')?.n ?? 0 },
     };
   }
+}
+
+/** "Publishing didn't finish": an issue as people say it. */
+function plainIssueTitle(i: HelpIssueRecord): string {
+  if (i.title_base.startsWith('outage')) return "Halley wasn't answering";
+  return helpSituationTitle(i.title_base) ?? capitalise(i.title_base.replace(/_/g, ' '));
 }
 
 function HELP_ISSUE_TITLE_OF(i: HelpIssueRecord): string {
@@ -1437,7 +1480,32 @@ const WORKAROUND_WORDS: Record<string, string> = {
 };
 
 export function workaroundWords(id: string): string {
-  return WORKAROUND_WORDS[id] ?? 'the way round Help showed';
+  // The device sends `<situation>.<answer>` (`upload_failed.workaround.post_now`)
+  return WORKAROUND_WORDS[id] ?? WORKAROUND_WORDS[id.split('.')[0] ?? ''] ?? 'the way round Help showed';
+}
+
+/** A repair's result for Joy, in words. */
+const REPAIR_RESULT_WORDS: Record<string, string> = {
+  fixed: 'it worked',
+  not_fixed: "it didn't help",
+  skipped_upstream: 'skipped: the cause is further up',
+  already_tried: 'already tried',
+  not_available: "couldn't run from there",
+};
+
+/** The cards where Help offered things to try. */
+const TRY_CARD = /(^|\.)try$|^known$|^after_try$/;
+
+/** What the person tried from Help's cards ("Reload the preview"), in their words, once each. */
+export function triedFromAnswers(answers: readonly HelpAnswer[]): string[] {
+  const skip = /^(not_sure|something_else|myself|ask_person|send|send_it|what_now)$|^(repair|workaround|recent|goal)\./;
+  const out: string[] = [];
+  for (const a of answers) {
+    if (!TRY_CARD.test(a.card) || skip.test(a.answer)) continue;
+    const w = lowerFirst(a.label.replace(/\.$/, ''));
+    if (!out.includes(w)) out.push(w);
+  }
+  return out;
 }
 
 function easierWay(row: HelpCaseRecord): string {

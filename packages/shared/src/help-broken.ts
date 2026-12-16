@@ -201,6 +201,10 @@ export const HelpOutageSchema = z.object({
   message: z.string(),
   /** When it went out to everyone affected (null: not yet; the outage is still settling). */
   toldAt: z.string().nullable(),
+  /** Who it goes to, by name (office-log callers included), for Joy to tell the ones she speaks to. */
+  who: z.array(z.string()).default([]),
+  /** A rehearsal: the practice switch was on (nothing was really down). */
+  practice: z.boolean().default(false),
 });
 export type HelpOutage = z.infer<typeof HelpOutageSchema>;
 
@@ -210,9 +214,22 @@ export function clockTime(iso: string, timeZone?: string): string {
   return d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: false, ...(timeZone ? { timeZone } : {}) }).replace(/^0(\d)/, '$1');
 }
 
+/**
+ * How long it was down, the way people say it (fix round 1: never "from 23:59 to 23:59"): "for about
+ * a minute around 23:59", "for a few minutes around 9:12", "from 9:10 to 9:40".
+ */
+export function outageSpan(from: string, to: string, timeZone?: string): string {
+  const ms = Math.max(0, Date.parse(to) - Date.parse(from));
+  if (ms < 2 * 60_000) return `for about a minute around ${clockTime(from, timeZone)}`;
+  if (ms < 6 * 60_000) return `for a few minutes around ${clockTime(from, timeZone)}`;
+  return `from ${clockTime(from, timeZone)} to ${clockTime(to, timeZone)}`;
+}
+
 /** The one outage message: "Halley was down from 9:10 to 9:40. It's fixed. Your report helped." */
-export function outageMessage(from: string, to: string, timeZone?: string): string {
-  return `Halley was down from ${clockTime(from, timeZone)} to ${clockTime(to, timeZone)}. It's fixed. Your report helped.`;
+export function outageMessage(from: string, to: string, timeZone?: string, opts: { practice?: boolean; developer?: string } = {}): string {
+  // A rehearsal is never "fixed": nothing was really down (fix round 1)
+  if (opts.practice) return `This was a practice run. Nothing was really down. Thank you, your report reached ${opts.developer ?? 'the developer'}.`;
+  return `Halley was down ${outageSpan(from, to, timeZone)}. It's fixed. Your report helped.`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -249,6 +266,24 @@ export const HelpPracticeSchema = z.object({
   by: z.string(),
 });
 export type HelpPractice = z.infer<typeof HelpPracticeSchema>;
+
+/**
+ * A case made while the practice switch was on (fix round 1): marked as a rehearsal everywhere (the
+ * person's tracker, Joy's board, the issue's title and labels, the messages). The device stamps it
+ * when it knows (the banner, the help page); the server stamps it from its own switch.
+ */
+export const HelpPracticeMarkSchema = z
+  .object({
+    state: HelpPracticeStateSchema,
+    since: z.string().max(40).optional(),
+    until: z.string().max(40).optional(),
+    by: z.string().max(120).optional(),
+  })
+  .strict();
+export type HelpPracticeMark = z.infer<typeof HelpPracticeMarkSchema>;
+
+/** "This was a practice run of …": the first line of a rehearsal's issue, and what people are told. */
+export const HELP_PRACTICE_TOLD = 'This was a practice run. Nothing was really down.';
 
 export const PutHelpPracticeRequestSchema = z
   .object({
