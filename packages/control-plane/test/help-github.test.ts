@@ -210,6 +210,8 @@ describe('the export gate', () => {
     const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
     expect(receipt.outward.state).toBe('sent');
     expect(receipt.outward.line).toContain('Staying in Halley: your words');
+    // Fix round 6: the failed step is what they were doing, so the person's meter has no empty goal circle
+    expect(receipt.completeness.items.find((i) => i.id === 'goal')?.ok).toBe(true);
     expect(outwardHasNoSeeds(`${receipt.outward.title} ${receipt.outward.body}`)).toEqual([]);
     // Inside the church the words are all there (the person's own receipt, the developer's page)
     expect(receipt.sentence).toContain(SEED.pageTitle);

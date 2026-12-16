@@ -188,7 +188,8 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(await screen.findByTestId('help-answer-edit'));
     fireEvent.click(await screen.findByTestId('help-answer-preview'));
     expect(await screen.findByTestId('help-lights-sentence')).toBeTruthy();
-    expect(screen.getByTestId('help-lights-sentence').textContent).toBe("Your phone and the server are fine; your draft's preview stopped.");
+    // Changed by design (fix round 6): this browser is a computer, never "your phone"
+    expect(screen.getByTestId('help-lights-sentence').textContent).toBe("This computer and the server are fine; your draft's preview stopped.");
     expect(screen.queryByTestId('help-lights-chain')).toBeNull();
     fireEvent.click(screen.getByText('Show me'));
     const chain = screen.getByTestId('help-lights-chain');

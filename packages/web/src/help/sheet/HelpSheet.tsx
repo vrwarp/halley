@@ -80,6 +80,7 @@ import { TicketStub } from '../TicketStub.js';
 import { UNDO_PILL_BY_SITUATION, undoMs } from './undo.js';
 import { statusLine } from './status-line.js';
 import { LightsView } from './LightsView.js';
+import { deviceFactsFromUserAgent } from '../instrument.js';
 
 const C = {
   sheet: '#F3F8F5',
@@ -676,7 +677,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     setChecking(true);
     try {
       const recorder = getRecorder();
-      const report = await runLights({ sessionId: place.sessionId, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status(), failed: () => failedFromCase(frozenRef.current ?? request.frozen ?? null) ?? failedFromSituation(request.situation ?? engineRef.current?.situation, recorder.status().state === 'off', Date.now()), fromFailure: () => Boolean(frozenRef.current ?? request.frozen) || request.source === 'error_card' || request.source === 'mini_button', situation: () => engineRef.current?.situation ?? request.situation });
+      const report = await runLights({ sessionId: place.sessionId, deviceClass: () => deviceFactsFromUserAgent(globalThis.navigator.userAgent, globalThis.navigator.maxTouchPoints ?? 0).deviceClass, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status(), failed: () => failedFromCase(frozenRef.current ?? request.frozen ?? null) ?? failedFromSituation(request.situation ?? engineRef.current?.situation, recorder.status().state === 'off', Date.now()), fromFailure: () => Boolean(frozenRef.current ?? request.frozen) || request.source === 'error_card' || request.source === 'mini_button', situation: () => engineRef.current?.situation ?? request.situation });
       setLights(report);
       if (filedRef.current && ctxRef.current) deliver('enrich', ctxRef.current.code, { lights: { at: report.at, sentence: report.sentence, lights: report.lights, failed: report.failed } });
       return report;

@@ -71,6 +71,7 @@ import {
   caseFlags,
   completeness,
   noDeviceOf,
+  failingStep,
   composeFold,
   composeIssue,
   confidenceRank,
@@ -1388,11 +1389,19 @@ export class HelpIssues {
   }
 
   async receipt(row: HelpCaseRecord): Promise<HelpReceipt> {
+    // The person's meter: a failure Help understood names what they were doing (its failed step), so
+    // no empty circle sits under "When you started a new draft, it stopped." (fix round 6); the
+    // developer's brief still says the goal wasn't confirmed
+    const personCompleteness = (f: CaseFile) => {
+      const c = completeness(f);
+      if (f.row.moment !== 'broken' || !failingStep(f)) return c;
+      return { ...c, items: c.items.map((i) => (i.id === 'goal' ? { ...i, ok: true, why: null, fill: null } : i)) };
+    };
     const f = await this.caseFile(row);
     return {
       code: row.code as HelpReceipt['code'],
       sentence: personSentence(f),
-      completeness: completeness(f),
+      completeness: personCompleteness(f),
       outward: await this.outward(row),
       attachments: attachmentsOf(row).map((a) => HelpAttachmentSchema.parse(a)),
       confirmed: Boolean(row.confirmed_at),

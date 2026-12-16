@@ -149,4 +149,11 @@ describe('the lights never state a cause they did not measure (fix round 1)', ()
     expect(recorderLine({ cantKeepNotes: true, recorder: rec({}) })).toBe('I stopped keeping notes to keep this device quick, so I only know about the last few minutes.');
     expect(recorderLine({ cantKeepNotes: true, recorder: rec({ state: 'memory_only', storage: 'memory', offReason: null }) })).toBe("I can't keep notes on this device, so I only know about the last few minutes.");
   });
+
+  it('fix round 6: on a computer the sentence never says "Your phone"', () => {
+    const device = { online: true, lastHeardAt: null, recentFailures: { count: 0, statuses: [] }, connectionDroppedAt: null, storage: null, memoryPressure: null, recorder: null, cantKeepNotes: false, evicted: false, kind: 'desktop' as const };
+    const s = lightsSentence({ byLens: { server: { lens: 'server', state: 'ok' } as never }, device, others: null, lastHeard: null, fromFailure: true });
+    expect(s).toBe("This computer and Halley's server answer now, so I couldn't see why yet.");
+    expect(deviceLines(device)[0]).toBe('This computer is online.');
+  });
 });

@@ -26,7 +26,7 @@ export const HELP_SITUATIONS = {
   page_missing: { title: "A page I expected wasn't there", moment: 'stuck' },
   image_wrong: { title: 'A picture looked wrong', moment: 'stuck' },
   slow: { title: 'Halley was slow', moment: 'broken' },
-  draft_wont_open: { title: "A draft wouldn't open", moment: 'broken' },
+  draft_wont_open: { title: "A draft wouldn't open or start", moment: 'broken' },
   server_unreachable: { title: "Halley wasn't answering", moment: 'most_broken' },
   connection_dropped: { title: 'The connection kept dropping', moment: 'broken' },
   undo_confusion: { title: "Undo didn't do what I expected", moment: 'stuck' },

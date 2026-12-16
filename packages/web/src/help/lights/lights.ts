@@ -60,6 +60,14 @@ export interface DeviceLens {
   cantKeepNotes: boolean;
   /** The browser cleared Help's notes on this device (iPad Safari does after a while): the trail is partial. */
   evicted: boolean;
+  /** What kind of device this is, when known: a computer is never called "your phone" (fix round 6). */
+  kind?: 'phone' | 'tablet' | 'desktop';
+}
+
+/** "Your phone" in a sentence, as the device it is: "This computer", "Your tablet" (fix round 6). */
+function asDevice(sentence: string, kind: DeviceLens['kind']): string {
+  if (!kind || kind === 'phone') return sentence;
+  return sentence.replace(/Your phone/g, kind === 'tablet' ? 'Your tablet' : 'This computer').replace(/This phone/g, kind === 'tablet' ? 'This tablet' : 'This computer');
 }
 
 export interface LightsReport extends HelpLights {
@@ -81,6 +89,8 @@ export interface LightsDeps {
   recorderStatus: () => RecorderStatus | null;
   lens?: (name: HelpServerLens, sessionId: string | null) => Promise<HelpLensResult>;
   online?: () => boolean;
+  /** The device class (phone, tablet, computer), for the sentence's words. */
+  deviceClass?: () => 'phone' | 'tablet' | 'desktop';
   now?: () => number;
   storageEstimate?: () => Promise<{ usage?: number; quota?: number } | null>;
   memory?: () => number | null;
@@ -221,6 +231,7 @@ export async function readDeviceLens(deps: LightsDeps): Promise<DeviceLens> {
     recorder,
     cantKeepNotes: recorder?.storage === 'memory' || recorder?.state === 'off',
     evicted: Boolean(recorder?.evicted),
+    ...(deps.deviceClass ? { kind: deps.deviceClass() } : {}),
   };
 }
 
@@ -320,6 +331,10 @@ function numberWord(n: number): string {
  * when every check looks fine it says "I couldn't see why yet" instead of "everything is fine".
  */
 export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'> & { failed?: HelpFailedLight | null; fromFailure?: boolean; situation?: string | null; headlineNamesIt?: boolean }): string {
+  return asDevice(lightsSentenceFor(r), r.device?.kind);
+}
+
+function lightsSentenceFor(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'> & { failed?: HelpFailedLight | null; fromFailure?: boolean; situation?: string | null; headlineNamesIt?: boolean }): string {
   // Others count only when they had the same kind of trouble as this case (fix round 4)
   const same = r.others && r.situation && r.situation !== 'general' && r.others.situation === r.situation ? r : { ...r, others: null };
   r = same;
@@ -388,7 +403,7 @@ export function deviceLines(d: DeviceLens): string[] {
   if (d.memoryPressure !== null && d.memoryPressure > 0.85) out.push('This device is short of memory.');
   if (d.evicted) out.push('This device cleared my earlier notes, so what I saw before that is missing.');
   out.push(recorderLine(d));
-  return out;
+  return out.map((l) => asDevice(l, d.kind));
 }
 
 /** What the recorder can do here, in words that blame nobody (decision 65: there is no admin switch). */

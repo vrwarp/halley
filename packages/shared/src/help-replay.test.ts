@@ -186,4 +186,18 @@ describe("the person's replay, in their words (fix round 1)", () => {
     expect(panels.at(-1)!.failure).toBe(true);
     expect(panels.map((p) => p.line).join(' ')).not.toMatch(/\d{3}|\d\d:\d\d/);
   });
+
+  it('fix round 6: a tap and the step it started are told once, never as done when it failed', () => {
+    const r = buildHelpReplay({
+      code: 'HLP-7K2Q-M4XA',
+      events: [
+        ev({ t: T, kind: 'screen', screen: 'dashboard', route: '/' }),
+        ev({ t: T + 1000, kind: 'tap', role: 'button', label: 'dashboard.new-edit' }),
+        ev({ t: T + 1010, kind: 'intent', action: 'draft.create', ref: 'b-new001-2' }),
+        ev({ t: T + 1020, kind: 'request', requestId: 'b-new001-2', method: 'POST', route: '/api/sessions', outcome: 'http_error', status: 500, ms: 40 }),
+      ],
+    });
+    const lines = storyboard(r, 8, { person: true }).map((p) => p.line);
+    expect(lines).toEqual(['You opened the list of drafts.', 'You pressed New edit.', 'This is where Halley stopped. Not you.']);
+  });
 });

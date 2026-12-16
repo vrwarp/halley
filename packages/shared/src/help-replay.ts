@@ -171,6 +171,13 @@ const LABEL_WORDS: Record<string, string> = {
   'page.create': 'Create page',
   'dashboard.new-edit': 'New edit',
   'dashboard.title': 'the box for what to change',
+  // The help page's form, by its own visible labels (fix round 6: "case form details" showed)
+  'case-form-details': 'Add details (optional)',
+  'case-form-who': 'Your name',
+  'case-form-doing': 'What were you trying to do?',
+  'case-form-what': 'What happened',
+  'case-form-code': 'A code, if Halley showed you one',
+  'case-form-notes': 'In your own words',
   'preview.edit-mode': 'Edit',
   'page.switcher': 'the page list',
   'chat.open': 'the chat button',
@@ -210,6 +217,11 @@ export function isRoutineRequest(r: { method?: string; route?: string; outcome?:
   if (r.outcome !== undefined && r.outcome !== 'ok') return false;
   if (r.method && r.method !== 'GET') return false;
   return typeof r.route === 'string' && /^\/api\/(help\/|email\/waiting|history|sessions$|auth\/me$|health)/.test(r.route);
+}
+
+/** Halley has its own words for this label (a person's picture shows no other name, decision 78). */
+export function labelKnown(label: string): boolean {
+  return label in LABEL_WORDS || /error-card$/.test(label);
 }
 
 /** Halley's own label in words: `editor.publish` → "Publish", `page.switcher` → "page switcher". */
@@ -382,6 +394,15 @@ export function buildHelpReplay(input: BuildReplayInput): HelpReplay {
       frame: isFailed(ev) ? (firstIndexWithin(frames, at, at + FAILURE_FRAME_MS) ?? lastIndexAtOrBefore(frames, at + 50)) : lastIndexAtOrBefore(frames, at + 50),
       server: [],
     });
+  }
+  // The tap already said what was pressed: the intent it started isn't told again, nor as done when it
+  // failed (fix round 6: "You pressed Publish (confirm)." then "You pressed Publish."; "You started a new
+  // draft." before "That didn't work")
+  for (let i = 1; i < steps.length; i++) {
+    const s = steps[i]!;
+    if (s.kind !== 'intent' || !s.person) continue;
+    const before = steps.slice(0, i).reverse().find((x) => x.person && !x.help);
+    if (before?.kind === 'tap' && s.at - before.at < 5_000) s.person = null;
   }
   const max = input.maxSteps ?? 300;
   if (steps.length > max) steps = steps.slice(-max);

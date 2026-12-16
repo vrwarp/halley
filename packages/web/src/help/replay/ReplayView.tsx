@@ -7,7 +7,7 @@
  * recording still starts with every word as a grey block ("Show words" to see them). Halley's own
  * labels (from its code) show either way.
  */
-import { PREVIEW_NOT_RECORDED_NOTE, labelWords, storyboard, type HelpDomEvent, type HelpReplay, type HelpReplayLayer, type HelpStateEvent } from '@halley/shared';
+import { PREVIEW_NOT_RECORDED_NOTE, labelKnown, labelWords, storyboard, type HelpDomEvent, type HelpReplay, type HelpReplayLayer, type HelpStateEvent } from '@halley/shared';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 
@@ -67,7 +67,7 @@ export function FrameView({ frame, words, ring, width, failure, testId, plain }:
         const word = words && n.ti !== undefined ? texts[n.ti] : undefined;
         // Decision 78: the person's boxes show Halley's own fixed labels (from its code, never page
         // content or anything typed), but never Help's own internal names (fix round 3: "answer what now")
-        const label = n.label && (plain ? !HELP_OWN.test(n.label) : n.role === 'button' || n.tag === 'button') ? labelWords(n.label) : null;
+        const label = n.label && (plain ? !HELP_OWN.test(n.label) && labelKnown(n.label) : n.role === 'button' || n.tag === 'button') ? labelWords(n.label) : null;
         return (
           <div key={i} className="absolute overflow-hidden" style={{ ...style, border: n.input ? `1px solid ${C.border}` : n.label ? `1px dashed ${C.border}` : undefined, opacity: n.disabled ? 0.5 : 1 }}>
             {word ? (
@@ -246,6 +246,12 @@ function ScreenSketch({ state }: { state: HelpStateEvent }) {
 // The storyboard
 // ---------------------------------------------------------------------------------------------
 
+/** The screen a step was on, in Halley's words ("the list of drafts"), from the last screen step before it. */
+function screenOf(replay: HelpReplay, step: number): string | null {
+  const s = replay.steps.slice(0, step + 1).reverse().find((x) => x.kind === 'screen');
+  return s ? s.line.replace(/^Opened /, '').replace(/\.$/, '') : null;
+}
+
 export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, person }: { replay: HelpReplay; max?: number; words: boolean; onPick?: (step: number) => void; current?: number; bigArrow?: boolean; person?: boolean }) {
   const panels = storyboard(replay, person ? Math.min(max, 5) : max, { person });
   if (panels.length === 0) return <p className="text-sm" style={{ color: C.soft }}>Nothing to show yet.</p>;
@@ -270,6 +276,12 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
                     {caption && (
                       <span data-testid="replay-panel-label" className="mt-0.5 block truncate text-[11px] font-semibold" style={{ color: p.failure ? C.fail : C.ink }}>
                         {caption}
+                      </span>
+                    )}
+                    {/* The failing box also names the screen it was on (fix round 6: it carried no label) */}
+                    {p.failure && screenOf(replay, p.step) && (
+                      <span data-testid="replay-panel-screen" className="block truncate text-[11px]" style={{ color: C.soft }}>
+                        {screenOf(replay, p.step)}
                       </span>
                     )}
                   </>

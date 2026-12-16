@@ -569,7 +569,7 @@ export const HELP_ISSUE_TITLES: Record<string, string> = {
   page_missing: 'Expected page missing',
   image_wrong: 'Picture looks wrong',
   slow: 'Halley is slow',
-  draft_wont_open: 'Draft does not open',
+  draft_wont_open: 'Draft does not open or start',
   server_unreachable: 'Halley unreachable',
   connection_dropped: 'Live connection keeps dropping',
   undo_confusion: 'Undo does not do what was expected',

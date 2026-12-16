@@ -254,9 +254,10 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           <section className="rounded-2xl border bg-white p-5 text-sm" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">What Help noted</h2>
             <ul className="mt-2 flex flex-col gap-1">
-              {detail.goal?.words && <li>Wanted to: {detail.goal.words}</li>}
+              {/* The goal once: not again when the form's own words already say it (fix round 6) */}
+              {detail.goal?.words && !detail.words?.includes(detail.goal.words) && <li>Wanted to: {detail.goal.words}</li>}
               {/* Sentences, not button labels (fix round 3) */}
-              {notedSentences(detail.answers).map((line, i) => (
+              {notedSentences(detail.answers, { stuck: detail.moment === 'stuck' }).map((line, i) => (
                 <li key={`${i}-${line}`} data-testid="help-case-noted">
                   {line}
                 </li>

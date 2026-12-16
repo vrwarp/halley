@@ -45,4 +45,10 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
   it("fix round 5: the help page's check is noted as what the page said, never as the person's choice", () => {
     expect(notedSentences([a('help_page.verdict', 'halley_answering', 'Halley is answering.')])).toEqual(['The help page said: “Halley is answering”.']);
   });
+
+  it('fix round 6: a stuck case kept in Halley never reads "Sent it."; a quote that ends a sentence takes no second full stop; a yes to the guess says what it was', () => {
+    expect(notedSentences([a('stuck.ask', 'send_it', 'Send it')], { stuck: true })).toEqual(['Kept it in Halley.']);
+    expect(notedSentences([a('office.reason', 'office_reason', 'Why', 'Bea is the third person this month.')])).toEqual(['The office added: “Bea is the third person this month.”']);
+    expect(notedSentences([a('guess_goal', 'yes', 'Yes')])).toEqual(['Said the guess was right.']);
+  });
 });

@@ -94,7 +94,8 @@ describe.concurrent('Halley Help (E2E)', () => {
       await sentence.waitFor({ timeout: 10_000 });
       // Changed by design (fix round 5): the person said publishing stopped, so the card is about a
       // failure and never says everything is fine
-      expect(await sentence.textContent()).toBe("Your phone and Halley's server answer now, so I couldn't see why yet.");
+      // Changed by design (fix round 6): a computer is never called "your phone"
+      expect(await sentence.textContent()).toBe("This computer and Halley's server answer now, so I couldn't see why yet.");
       expect(await page.getByTestId('help-lights-chain').count()).toBe(0);
       await page.getByText('Show me').click();
       const chain = page.getByTestId('help-lights-chain');
