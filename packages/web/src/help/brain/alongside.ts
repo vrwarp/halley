@@ -48,7 +48,7 @@ function afterGoal(ctx: HelpCtx): string {
 export function repairAnswer(repair: HelpRepairId): AnswerDef {
   const restart = HELP_RESTART_REPAIRS.includes(repair);
   return restart
-    ? { id: `repair.${repair}`, label: HELP_REPAIR_LABELS[repair], icon: 'refresh', next: `repair.confirm.${repair}` }
+    ? { id: `repair.${repair}`, label: repair === 'restart_workspace' ? `${HELP_REPAIR_LABELS[repair]} (keeps your words)` : HELP_REPAIR_LABELS[repair], icon: 'refresh', next: `repair.confirm.${repair}` }
     : { id: `repair.${repair}`, label: HELP_REPAIR_LABELS[repair], icon: 'refresh', repair, next: 'repair.running', useful: true };
 }
 

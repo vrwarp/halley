@@ -145,7 +145,8 @@ const COMMON: Record<string, CardDef> = {
     id: 'guess_goal',
     rhythm: 'hoping',
     guess: true,
-    elseNext: 'hoping',
+    // "No, something else" goes to the pictures of Halley's goals (fix round 1)
+    elseNext: 'goal_grid',
     line: (ctx) => `It looks like you were trying to ${goalWords(ctx.action) ?? 'do something in Halley'}. Right?`,
     reassure: (ctx) => (ctx.frozen ? "You didn't break anything." : null),
     answers: (ctx) => [{ id: 'yes', label: 'Yes', icon: 'check', goal: { ...(ctx.action ? { action: ctx.action } : {}), words: goalWords(ctx.action) ?? 'something in Halley' }, next: to(ctx.situation) }],
@@ -209,6 +210,8 @@ const COMMON: Record<string, CardDef> = {
     more: (ctx) => (ctx.disabled?.doc ? `From the help page “${ctx.disabled.doc.title}”.` : null),
     answers: (ctx) => [
       { id: 'thanks', label: "Thanks, that's it", icon: 'check', useful: true, close: true },
+      // Help closes and outlines the box the answer talks about (it used to sit over it)
+      ...(ctx.disabled ? [{ id: 'show_where', label: 'Show me where', icon: 'hand' as const, act: 'show_control' as const, useful: true, close: true }] : []),
       { id: 'still', label: 'It still seems wrong', icon: 'question', situation: ctx.disabled?.helpId === 'publish-confirm' ? sit('publish_disabled') : sit('control_not_working') },
     ],
     notSureNext: to('control_not_working'),
@@ -315,9 +318,18 @@ function timeAgo(at: number): string {
   return min < 60 ? `${min} min ago` : 'over an hour ago';
 }
 
-/** Workaround first, then the repairs not tried yet, then the situation's own tries (at most four). */
+/**
+ * Workaround first, then the gentle repairs not tried yet, then the situation's own tries (at most
+ * four). Restarting the whole draft waits under "More things I can try" (fix round 1: the frightening
+ * one is not beside "Reload the preview").
+ */
 function triesWithHelp(ctx: HelpCtx, sid: HelpSituationId): AnswerDef[] {
-  return [...workaroundAnswer(ctx, sid), ...repairsFor(ctx, sid), ...SITUATIONS[sid].tries(ctx)].slice(0, 4);
+  const repairs = repairsFor(ctx, sid);
+  const big = repairs.filter((r) => r.id === 'repair.restart_workspace');
+  const gentle = repairs.filter((r) => !big.includes(r));
+  const list = [...workaroundAnswer(ctx, sid), ...gentle, ...SITUATIONS[sid].tries(ctx)];
+  if (big.length === 0) return list.slice(0, 4);
+  return [...list.slice(0, 3), { id: 'more_tries', label: 'More things I can try', icon: 'refresh', next: `${sid}.more` }];
 }
 
 function situationCard(id: string): CardDef | null {
@@ -352,6 +364,17 @@ function situationCard(id: string): CardDef | null {
       reassure: (ctx) => s.reassure?.(ctx) ?? null,
       answers: (ctx) => (triesWithHelp(ctx, sid).length > 0 ? [{ id: 'try', label: "Let's try something", icon: 'hand', next: `${sid}.try` }] : [{ id: 'send_it', label: 'Send it', icon: 'send', send: true }]),
       notSureNext: `${sid}.try`,
+    };
+  }
+  if (kind === 'more' && sid !== 'idea') {
+    return {
+      id,
+      rhythm: 'try',
+      useful: true,
+      line: () => 'More things I can try.',
+      more: () => "Restarting your draft takes a minute or two. Your words and changes are kept on the server.",
+      answers: (ctx) => [...repairsFor(ctx, sid).filter((r) => r.id === 'repair.restart_workspace'), ...SITUATIONS[sid].tries(ctx)].slice(0, 4),
+      notSureNext: 'send',
     };
   }
   if (kind === 'try' && sid !== 'idea') {
@@ -405,6 +428,6 @@ export function allCardIds(): string[] {
     'clarify',
     'repair.confirm.restart_preview',
     'repair.confirm.restart_workspace',
-    ...Object.keys(HELP_SITUATIONS).flatMap((s) => (s === 'idea' ? [`${s}.found`] : [`${s}.found`, `${s}.try`])),
+    ...Object.keys(HELP_SITUATIONS).flatMap((s) => (s === 'idea' ? [`${s}.found`] : [`${s}.found`, `${s}.try`, `${s}.more`])),
   ];
 }

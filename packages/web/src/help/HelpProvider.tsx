@@ -67,7 +67,7 @@ export interface HelpAlongside {
   /** The ghost hand and the do-it-together strip for a goal. */
   point: (goalId: HelpGoalId, words: string, code: string | null, opts?: { showMe?: boolean; step?: number; since?: number }) => void;
   /** "I'll do it myself": Help closes; the next step (the goal's, or these words) stays visible. */
-  myself: (next: { goal: HelpGoalState | null; code: string | null; note: string }) => void;
+  myself: (next: { goal: HelpGoalState | null; code: string | null; note: string; target?: string | null }) => void;
   /** "Not now": the goal card becomes the badge on the Help button. */
   pauseGoal: (code: string, state: HelpGoalState) => void;
   /** The goal is ticked off. */
@@ -409,11 +409,11 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         setPaused(null);
         setTogether({ goalId, words, code, step: opts.step ?? 0, since: opts.since ?? Date.now(), hand: true, showMe: Boolean(opts.showMe), sessionId: placeRef.current.sessionId });
       },
-      myself: ({ goal, code, note }) =>
+      myself: ({ goal, code, note, target }) =>
         setTogether(
           goal
             ? { goalId: goal.goalId, words: goal.words, code, step: goal.step, since: goal.since, hand: false, showMe: false, sessionId: goal.sessionId }
-            : { goalId: null, words: '', code, step: 0, since: Date.now(), hand: false, showMe: false, note, sessionId: placeRef.current.sessionId },
+            : { goalId: null, words: '', code, step: 0, since: Date.now(), hand: Boolean(target), showMe: false, note, sessionId: placeRef.current.sessionId, target: target ?? null },
         ),
       pauseGoal: (code, state) => {
         setTogether(null);

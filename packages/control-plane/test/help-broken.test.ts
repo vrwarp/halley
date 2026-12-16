@@ -415,11 +415,21 @@ describe('a never-seen device can still report', () => {
   it('serves a tiny standalone page at /help (no app, no script) that files a case', async () => {
     const t = await setup();
     await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' }] });
+    // Changed by design (fix round 1): one question per screen, big answers, Help's own "I"
     const page = await (await t.call(null, 'GET', '/help')).text();
-    expect(page).toContain("Tell us what isn't working");
+    expect(page).toContain('<h1>What happened?</h1>');
+    expect(page).toContain("This page works when the Halley app won't load on your phone.");
     expect(page).not.toContain('<script');
+    expect(page).not.toMatch(/\bus\b/);
     expect(page).toContain('href="tel:01234567890"');
     expect(page).toContain('Mon to Fri, 9 to 1');
+    expect(page).toContain('href="/help?happened=wont_open"');
+    const second = await (await t.call(null, 'GET', '/help?happened=wont_open')).text();
+    expect(second).toContain('<h1>What were you trying to do?</h1>');
+    expect(second).toContain('href="/help?happened=wont_open&amp;doing=publishing"');
+    const third = await (await t.call(null, 'GET', '/help?happened=wont_open&doing=publishing')).text();
+    expect(third).toContain('name="happened" value="wont_open"');
+    expect(third).toContain('name="doing" value="publishing"');
     const form = new URLSearchParams({ doing: 'publishing', happened: 'wont_open', name: 'Ruth', words: 'It says bad gateway' });
     const res = await t.cp.app.request('/help', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
     expect(res.status).toBe(201);

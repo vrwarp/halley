@@ -86,6 +86,8 @@ export type HelpActionId =
   | 'not_now'
   /** "I'll do it myself": Help closes, the next step stays visible. */
   | 'myself'
+  /** "Show me where": Help closes and outlines the control a greyed-out button's answer is about. */
+  | 'show_control'
   /** Try it while I watch, now; or saved for later. */
   | 'watch_now'
   | 'watch_later'

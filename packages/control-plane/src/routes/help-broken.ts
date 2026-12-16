@@ -83,6 +83,7 @@ const PAGE_STYLE = `
   .code { font-family: ui-monospace, Menlo, monospace; font-size: 1.6rem; font-weight: 700; letter-spacing: .05em; }
   .contacts { padding-left: 1.1rem; }
   .contacts a { color: #2F5D4A; font-weight: 600; }
+  a.big { display: flex; align-items: center; min-height: 3.5rem; border: 1px solid #CFE0D5; border-radius: 1rem; padding: .6rem 1rem; margin: .5rem 0; background: #fff; color: #1F3A2E; font-size: 1.05rem; font-weight: 500; text-decoration: none; }
 `;
 
 function pageShell(body: string): string {
@@ -102,38 +103,60 @@ ${body}
 </html>`;
 }
 
-/** The standalone page: works on any phone, needs no app and no script. */
-export function standaloneHelpPage(contacts: HelpContact[]): string {
+/**
+ * The standalone page: works on any phone, needs no app and no script. Like the Help sheet, it asks
+ * one thing per screen with big answers, in Help's own "I" (fix round 1): what happened, then what
+ * they were doing, then the optional name, code and words, and Send. Plain links and forms carry the
+ * answers from screen to screen.
+ */
+export function standaloneHelpPage(contacts: HelpContact[], q: { happened?: string | null; doing?: string | null } = {}): string {
+  const happened = PAGE_HAPPENED.find(([v]) => v === q.happened)?.[0] ?? null;
+  const doing = PAGE_DOING.find(([v]) => v === q.doing)?.[0] ?? null;
+  const person = `<div class="card">
+  <p><strong>Need a person?</strong></p>
+  ${contactsHtml(contacts)}
+</div>`;
+  const big = (href: string, label: string) => `<a class="big" href="${esc(href)}">${esc(label)}</a>`;
+  if (!happened) {
+    return pageShell(`
+<p class="soft">This page works when the Halley app won't load on your phone. You didn't break anything. If this page doesn't load either, ring the person below.</p>
+<div class="card" data-testid="help-page-step" data-step="happened">
+  <h1>What happened?</h1>
+  ${PAGE_HAPPENED.map(([v, , l]) => big(`${HELP_PAGE_PATH}?happened=${v}`, l)).join('\n  ')}
+</div>
+${person}`);
+  }
+  if (!doing) {
+    return pageShell(`
+<div class="card" data-testid="help-page-step" data-step="doing">
+  <h1>What were you trying to do?</h1>
+  ${PAGE_DOING.map(([v, l]) => big(`${HELP_PAGE_PATH}?happened=${happened}&doing=${v}`, l)).join('\n  ')}
+  <p><a class="soft" href="${HELP_PAGE_PATH}">Back</a></p>
+</div>
+${person}`);
+  }
   return pageShell(`
-<h1>Tell us what isn't working</h1>
-<p class="soft">This page works even when Halley won't open. You didn't break anything.</p>
 <form class="card" method="post" action="${HELP_PAGE_PATH}" data-testid="help-page-form">
+  <h1>Anything else I should know?</h1>
+  <p class="soft">All of this is optional. Send it as it is if you like.</p>
+  <input type="hidden" name="happened" value="${esc(happened)}" />
+  <input type="hidden" name="doing" value="${esc(doing)}" />
   <fieldset>
-    <legend>What were you trying to do?</legend>
-    ${PAGE_DOING.map(([v, l], i) => `<label class="choice"><input type="radio" name="doing" value="${v}"${i === 0 ? ' checked' : ''} /> ${esc(l)}</label>`).join('\n    ')}
-  </fieldset>
-  <fieldset>
-    <legend>What happened?</legend>
-    ${PAGE_HAPPENED.map(([v, , l], i) => `<label class="choice"><input type="radio" name="happened" value="${v}"${i === 0 ? ' checked' : ''} /> ${esc(l)}</label>`).join('\n    ')}
-  </fieldset>
-  <fieldset>
-    <legend>Your name (so we can tell you when it's fixed)</legend>
+    <legend>Your name (so I can tell you when it's fixed)</legend>
     <input type="text" name="name" maxlength="80" autocomplete="name" />
   </fieldset>
   <fieldset>
-    <legend>A reference code, if Halley showed you one (optional)</legend>
+    <legend>A reference code, if Halley showed you one</legend>
     <input type="text" name="code" maxlength="20" autocapitalize="characters" placeholder="HLP-…" />
   </fieldset>
   <fieldset>
-    <legend>Anything else? (optional)</legend>
+    <legend>In your own words</legend>
     <textarea name="words" rows="3" maxlength="2000"></textarea>
   </fieldset>
   <button type="submit">Send to Halley</button>
+  <p><a class="soft" href="${HELP_PAGE_PATH}?happened=${esc(happened)}">Back</a></p>
 </form>
-<div class="card">
-  <p><strong>Need a person?</strong></p>
-  ${contactsHtml(contacts)}
-</div>`);
+${person}`);
 }
 
 function sentPage(code: string, contacts: HelpContact[]): string {
@@ -195,7 +218,7 @@ export function registerBrokenDays(app: App, ctx: ControlPlaneContext, help: Hel
 
   app.get(HELP_PAGE_PATH, (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.html(standaloneHelpPage(help.contacts()));
+    return c.html(standaloneHelpPage(help.contacts(), { happened: c.req.query('happened') ?? null, doing: c.req.query('doing') ?? null }));
   });
 
   app.post(HELP_PAGE_PATH, async (c: C) => {

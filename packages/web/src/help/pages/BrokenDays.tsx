@@ -112,7 +112,7 @@ export function OfficeCard({ refreshKey }: { refreshKey: number }) {
     <div className="mt-5 rounded-2xl border p-4" style={{ borderColor: C.border }} data-testid="help-office-card">
       <p className="text-sm font-semibold text-stone-900">The office card</p>
       <p className="mt-1 text-xs leading-relaxed text-stone-600">
-        A card for the office wall: who to call, what to try, and a QR code to the help page ({card?.helpPageUrl ?? '/help'}), which works even when Halley won't open.
+        A card for the office wall: who to call, what to try, and a QR code to the help page ({card?.helpPageUrl ?? '/help'}), which works when the Halley app won't load on a phone (if Halley's server itself is down, the card's numbers are the way).
       </p>
       {card?.stale && (
         <p data-testid="help-office-card-stale" className="mt-2 text-sm font-semibold" style={{ color: '#6B4A10' }}>

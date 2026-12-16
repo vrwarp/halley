@@ -125,10 +125,13 @@ at the top.
 
 ## A phone that has never opened Halley
 
-Anyone can open your Halley's address followed by */help* (for example on a borrowed phone). It is a
-plain page, **Tell us what isn't working**, with a few choices, a box for a name, a reference code
-if they have one, and **Send to Halley**. It answers **Thank you. That really helps.** with a code.
-It also lists the contacts under **Need a person?**
+Anyone can open your Halley's address followed by */help* (for example on a borrowed phone). It
+works when the Halley app won't load on a phone; if Halley's server itself is down, it can't open
+either, and the people on the office card are the way. Like the Help sheet it asks one thing at a
+time with big answers: **What happened?**, then **What were you trying to do?**, then, all optional,
+a name, a reference code and their own words, and **Send to Halley**. It answers
+**Thank you. That really helps.** with a code. Every screen lists the contacts under
+**Need a person?**
 
 ## When Halley was down for everyone
 

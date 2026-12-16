@@ -57,6 +57,7 @@ import { joinsSitting, noteSitting, sittingCode } from '../sitting.js';
 import { inferGoals } from '../goals/infer.js';
 import { prepareRequest } from '../prepare.js';
 import { forgetRescued, rescueToOffer } from '../rescue.js';
+import { DISABLED_SHOW } from '../brain/disabled.js';
 import { Thumb } from './Thumb.js';
 import { SITUATIONS } from '../brain/situations.js';
 import { deviceEvidence } from '../case-payload.js';
@@ -314,7 +315,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         } catch (err) {
           console.warn('[halley] help: Halley could not take this now; it waits on this device', err);
           setWaitWhy(err instanceof HelpApiError && err.status === 507 ? 'full' : 'away');
-          const label = kind === 'file' ? HELP_SITUATIONS[(body as CreateHelpCaseRequest).situation as keyof typeof HELP_SITUATIONS]?.title ?? 'A report' : 'More for a report';
+          // The phone itself was offline: say so, not "Halley wasn't answering" (fix round 1)
+          const offline = typeof globalThis.navigator !== 'undefined' && globalThis.navigator.onLine === false;
+          const label = kind === 'file' ? (offline ? 'Your phone was offline' : (HELP_SITUATIONS[(body as CreateHelpCaseRequest).situation as keyof typeof HELP_SITUATIONS]?.title ?? 'A report')) : 'More for a report';
           await addToTray(kind === 'file' ? { kind, code, at: Date.now(), label, body: body as CreateHelpCaseRequest } : { kind, code, at: Date.now(), label, body: body as EnrichHelpCaseRequest });
           setDelivery('waiting');
         }
@@ -561,6 +564,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       }
       case 'myself':
         alongside.myself({ goal: g, code: filedRef.current ? c.code : null, note: cardLineRef.current ?? 'Carry on where you were.' });
+        return;
+      case 'show_control':
+        if (c.disabled) alongside.myself({ goal: null, code: null, note: c.disabled.line, target: DISABLED_SHOW[c.disabled.helpId] ?? c.disabled.helpId });
         return;
       case 'not_now':
         if (g) alongside.pauseGoal(c.code, g);
@@ -922,7 +928,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                           type="button"
                           data-testid={`help-answer-${a.id}`}
                           onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}
-                          className="flex min-h-14 w-full items-center gap-3 rounded-2xl border bg-white p-2.5 text-left text-base font-medium hover:brightness-[0.98] sm:flex-col sm:items-start"
+                          className={`flex min-h-14 w-full gap-3 rounded-2xl border bg-white p-2.5 text-left text-base font-medium hover:brightness-[0.98] ${card.special === 'goals' ? 'flex-col items-start' : 'items-center sm:flex-col sm:items-start'}`}
                           style={{ borderColor: a.label === 'Yes' ? C.accent : C.border, color: C.ink }}
                         >
                           <Thumb area={a.thumb} />
@@ -1132,7 +1138,7 @@ function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; de
             : sent === 'stuck_note'
               ? 'Kept in Halley. It helps us see what is hard to find.'
               : sent === 'sent' || sent === 'folded' || sent === 'already'
-                ? `Sent to ${developer}.`
+                ? `Sent to ${developer}. You'll see it move in My help.`
                 : sent === 'held'
                   ? `Kept safe in Halley for ${developer}.`
                   : 'Received.'}

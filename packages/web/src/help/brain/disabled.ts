@@ -88,6 +88,14 @@ export const DISABLED_CONTROLS: Record<string, DisabledControl> = {
   },
 };
 
+/**
+ * Where to look to make a greyed-out control light up (fix round 1: Help sat over the very box it
+ * talked about): the title box for New edit; otherwise the control itself.
+ */
+export const DISABLED_SHOW: Record<string, string> = {
+  'dashboard.new-edit': 'dashboard.title',
+};
+
 /** The one-line answer for a disabled control, or null when Help has none for it. */
 export function disabledAnswer(helpId: string | null | undefined, reason?: string | null): DisabledAnswer | null {
   if (!helpId) return null;

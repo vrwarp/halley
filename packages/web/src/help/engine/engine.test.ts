@@ -244,11 +244,14 @@ describe('the bottom of a card fits the moment (fix round 1)', () => {
     }
   });
 
-  it('a greyed-out control\'s answer shows its two answers and nothing else', () => {
+  it('a greyed-out control\'s answer shows its own answers and nothing else; Show me where closes Help and outlines the box', () => {
     const c = CONTEXTS.disabled!;
     const { card, st } = at(c, 'disabled');
     expect(footerOf(card, c, st)).toEqual({ send: null, sent: false, quiet: false });
-    expect(answersOf(card, c).map((a) => a.id)).toEqual(['thanks', 'still']);
+    expect(answersOf(card, c).map((a) => a.id)).toEqual(['thanks', 'show_where', 'still']);
+    const r = step(scriptedBrain, c, st, { type: 'answer', answerId: 'show_where', at: 1 });
+    expect(r.state.closed).toBe(true);
+    expect(r.effects).toContainEqual(expect.objectContaining({ type: 'act', act: 'show_control' }));
   });
 
   it('"I\'ve told the developer" never sits above a Send button; once sent, "Sent to … ✓"', () => {

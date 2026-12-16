@@ -892,6 +892,8 @@ export function MobileChatCard({
                             )}
                           </button>
                         )}
+                        {/* Away from Send, so a thumb can't hit it instead (fix round 1) */}
+                        {!isWorking && <ThatDidntWork action="assistant" compact />}
 
                         {isWorking ? (
                           <button
@@ -910,7 +912,6 @@ export function MobileChatCard({
                           </button>
                         ) : (
                           <>
-                          <ThatDidntWork action="assistant" compact />
                           <button
                             type="button"
                             disabled={!hasContent}

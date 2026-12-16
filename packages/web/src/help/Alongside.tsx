@@ -28,6 +28,8 @@ export interface Together {
   showMe: boolean;
   /** The next step in words when there is no goal ("I'll do it myself" on a card). */
   note?: string;
+  /** With no goal: the control to outline (a greyed-out button's answer, "Show me where"). */
+  target?: string | null;
   sessionId: string | null;
 }
 
@@ -117,7 +119,7 @@ export function TogetherStrip({
   const progress = together.goalId ? goalProgress(together.goalId, events, together.since, together.step) : null;
   const next = goal && progress && !progress.achieved ? goal.steps[progress.next]! : null;
   // The step's own control, or where to go for it (a phone's closed chat: the chat button)
-  const { target, box } = useFirstTarget(together.hand && next?.target ? [next.target, ...(next.fallback ?? [])] : []);
+  const { target, box } = useFirstTarget(together.hand && next?.target ? [next.target, ...(next.fallback ?? [])] : together.hand && !goal && together.target ? [together.target] : []);
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
   const place = stripPlacement(box, vh);
   // Never over the chat button (it may be what Help points at next)

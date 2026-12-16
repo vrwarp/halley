@@ -158,7 +158,12 @@ describe('safe repairs', () => {
     st = step(scriptedBrain, tried, st, { type: 'answer', answerId: 'what_now', at: 1 }).state;
     const ids = answersOf(currentCard(scriptedBrain, tried, st), tried).map((a) => a.id);
     expect(ids).not.toContain('repair.restart_preview');
-    expect(ids).toContain('repair.restart_workspace');
+    // Changed by design (fix round 1): restarting the whole draft waits under "More things I can try"
+    expect(ids).not.toContain('repair.restart_workspace');
+    expect(ids).toContain('more_tries');
+    st = step(scriptedBrain, tried, st, { type: 'answer', answerId: 'more_tries', at: 2 }).state;
+    const more = answersOf(currentCard(scriptedBrain, tried, st), tried);
+    expect(more.find((a) => a.id === 'repair.restart_workspace')?.label).toBe('Restart my draft (keeps your words)');
   });
 
   it('the result proves itself; upstream causes are skipped; a repair that worked is still told', () => {
