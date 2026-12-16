@@ -191,6 +191,32 @@ const goal = (over: Partial<HelpGoalStateInput> = {}): HelpGoalStateInput => ({
 });
 
 describe('Halley Help: the goal card', () => {
+  it('fix round 8: a case where nothing failed says no "it stopped", no "couldn\'t <the sitting\'s goal>", and has no replay check', async () => {
+    const t = await setup();
+    const assistantAt = Date.now() - 30_000;
+    // The assistant answered (its request went through); then the preview didn't load, from the menu
+    const events = [
+      { v: HELP_EVENT_SCHEMA_VERSION, t: assistantAt, seq: 1, kind: 'intent', action: 'assistant.send', ref: 'b-nf01-1' },
+      { v: HELP_EVENT_SCHEMA_VERSION, t: assistantAt + 100, seq: 2, kind: 'request', requestId: 'b-nf01-1', method: 'POST', route: '/api/sessions/:x/messages', outcome: 'ok', status: 200, ms: 90 },
+    ];
+    const code = await t.file(t.ruth, { situation: 'preview_not_loading' });
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { events })).status).toBe(200);
+    await t.call(t.ruth, 'PUT', `/cases/${code}/goal`, { state: goal({ goalId: 'ask_assistant', words: 'ask the assistant for a change' }) });
+    const receipt = (await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
+    expect(receipt.sentence).not.toContain('it stopped');
+    expect(receipt.sentence).toContain("The preview didn't load.");
+    const card = (await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json()) as { tenSeconds: string };
+    expect(card.tenSeconds).toMatch(/^Ruth[^.]* had trouble: the preview didn't load\./);
+    expect(card.tenSeconds).not.toContain("couldn't ask the assistant");
+    const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { noReplay: string | null; brief: { triage: string } };
+    expect(dev.noReplay).toBe('no replay check (nothing failed on this device)');
+    expect(dev.brief.triage).not.toContain('pnpm repro');
+    // A goal already done doesn't become the "couldn't" line either
+    const done = await t.file(t.ruth, { situation: 'general' });
+    await t.call(t.ruth, 'PUT', `/cases/${done}/goal`, { state: goal({ achievedAt: new Date().toISOString() }) });
+    expect(((await (await t.call(t.admin, 'GET', `/cases/${done}/card`)).json()) as { tenSeconds: string }).tenSeconds).not.toContain("couldn't post Sunday's announcement");
+  });
+
   it('keeps the goal on the case, and (decision 63) never offers it on another device', async () => {
     const t = await setup();
     const code = await t.file(t.ruth);

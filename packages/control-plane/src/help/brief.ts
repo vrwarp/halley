@@ -233,9 +233,36 @@ export function noCheckWords(f: CaseFile): string | null {
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
   if (inFront) return 'no replay check (in front of Halley)';
   if (f.row.moment === 'stuck') return 'no replay check (nothing broke)';
-  // A report that Halley was down from a device where nothing failed (fix round 7: Ken's borrowed phone)
-  if (f.row.moment === 'most_broken' && !failed && !f.frozen && serverErrorLines(f).length === 0 && !f.events.some((e) => e.kind === 'error')) return NOTHING_FAILED_NO_CHECK;
+  // Nothing failed on this device (fix round 7: Ken's borrowed phone; fix round 8: any case, as Tomás's preview)
+  if ((f.row.moment === 'most_broken' || f.row.moment === 'broken') && nothingFailed(f)) return NOTHING_FAILED_NO_CHECK;
   return null;
+}
+
+/** No failed request, no screen that stopped, no device error and no server error: nothing to replay. */
+export function nothingFailed(f: CaseFile): boolean {
+  return !failedRequest(f) && !f.frozen && serverErrorLines(f).length === 0 && !f.events.some((e) => e.kind === 'error' || (e.kind === 'assistant_run' && e.phase === 'end' && e.outcome === 'error'));
+}
+
+/**
+ * The goal card's goal, when it is what this case is about (fix round 8): not one already done, and not
+ * the sitting's goal on a broken case where nothing failed and the person named the problem (Tomás's
+ * preview case read "couldn't ask the assistant", which had worked).
+ */
+export function caseGoalState(f: CaseFile): HelpGoalState | null {
+  const g = f.goalState;
+  if (!g || g.achievedAt) return null;
+  const named = Boolean(f.row.situation && f.row.situation !== 'general' && helpSituationTitle(f.row.situation));
+  if ((f.row.moment === 'broken' || f.row.moment === 'most_broken') && named && nothingFailed(f)) return null;
+  return g;
+}
+
+/** The goal's words for the case's sentences: the goal card's (when it is this case's), or the words they gave. */
+export function caseGoalWords(f: CaseFile): string | null {
+  const g = caseGoalState(f);
+  if (g) return g.words;
+  // The goal card's words are also kept as the goal: not when the card's goal was set aside above
+  if (f.goalState && f.goal?.words === f.goalState.words) return null;
+  return f.goal?.words ?? null;
 }
 
 export const NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
@@ -376,18 +403,20 @@ function goalTitle(f: CaseFile): string | null {
 /** "Here's what I'll send: …" — the person's own rendering, with their words (inside). */
 export function personSentence(f: CaseFile): string {
   const parts: string[] = [];
-  const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
+  const goal = caseGoalState(f);
+  const goalWords = caseGoalWords(f);
+  const title = f.row.situation !== 'general' ? helpSituationTitle(f.row.situation) : null;
   // A goal they typed is quoted, not made into a verb (fix round 7: "You were trying to opening Halley")
-  if (f.goalState) parts.push(`You were trying to ${lowerFirst(f.goalState.words.replace(/\.$/, ''))}.`);
+  if (goal) parts.push(`You were trying to ${lowerFirst(goal.words.replace(/\.$/, ''))}.`);
   else if (goalWords) parts.push(`What you were trying to do: “${goalWords.replace(/\.$/, '')}”.`);
-  else {
-    const t = helpSituationTitle(f.row.situation);
-    if (t && f.row.situation !== 'general') parts.push(`${t}.`);
-  }
+  else if (title) parts.push(`${title}.`);
   const step = actionWords(failingStep(f));
   const failed = requests(f).filter((r) => r.outcome !== 'ok' && r.outcome !== 'aborted');
   if (f.row.moment === 'broken' || f.row.moment === 'most_broken') {
-    if (step) parts.push(`When you ${step}, it stopped${failed.length > 0 && (failed.at(-1)!.outcome === 'hanging' || failed.at(-1)!.outcome === 'timeout') ? ' (Halley didn\'t answer)' : ''}.`);
+    // "It stopped" only when something did (fix round 8); otherwise the problem they named
+    if (nothingFailed(f)) {
+      if (title && goalWords) parts.push(`${title}.`);
+    } else if (step) parts.push(`When you ${step}, it stopped${failed.length > 0 && (failed.at(-1)!.outcome === 'hanging' || failed.at(-1)!.outcome === 'timeout') ? ' (Halley didn\'t answer)' : ''}.`);
     else if (failed.length > 0 || f.frozen) parts.push('Something stopped working.');
     // Only the person's own tries: a failed request one of their actions started (fix round 7: not
     // Halley's own background requests or Help's checks)
@@ -1280,14 +1309,16 @@ export function composeIssue(
   const noCheck = noCheckWords(f);
   const inFront = noCheck === 'no replay check (in front of Halley)';
   const outageCase = noCheck === OUTAGE_NO_CHECK;
-  const nothingFailed = noCheck === NOTHING_FAILED_NO_CHECK;
+  const noneFailed = noCheck === NOTHING_FAILED_NO_CHECK;
   const stuck = f.row.moment === 'stuck';
   const nothingToFix = f.row.practice_json
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
     : outageCase
       ? "Nothing to replay: Halley wasn't answering for a while (an outage). Its requests got no answer: Halley hung or stopped, or something in front of it didn't pass them on. The Outage section above has Halley's side of the window (restarts, crash notes, the server snapshot)."
-    : nothingFailed
+    : noneFailed && f.row.moment === 'most_broken'
       ? "Nothing to replay: the person reported Halley down, but no request failed on their device and Halley logged no error for it. Check what the help page measured (above) against Halley's lines at that time."
+    : noneFailed
+      ? 'Nothing to replay: the person said something went wrong, but no request failed on their device and Halley logged no error for it. The step strip shows what they did.'
     : inFront
       ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
       : stuck
@@ -1446,8 +1477,10 @@ export function composeIssue(
       ? 'A rehearsal: this issue closes itself when practice is switched off.'
       : outageCase
         ? 'No replay check and no message to approve: when the outage is over, Halley tells the people itself and closes this issue.'
-      : inFront || nothingFailed
+      : inFront || (noneFailed && f.row.moment === 'most_broken')
         ? 'No replay check and no message to approve: an admin tells the people "Halley is answering again" in Halley.'
+        : noneFailed
+          ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing failed on the device).'
         : stuck
           ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
           : 'Comment `/fixed-message ok` to approve the message to the people once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',

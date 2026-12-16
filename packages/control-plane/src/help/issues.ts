@@ -98,6 +98,9 @@ import {
   type SeenEvidence,
   reproducedWords,
   noCheckWords,
+  NOTHING_FAILED_NO_CHECK,
+  caseGoalState,
+  caseGoalWords,
   noServerLineWhy,
   readableIso,
   serverErrorLines,
@@ -1184,6 +1187,13 @@ export class HelpIssues {
   // Closing the loop: the ending message
   // ---------------------------------------------------------------------------------------------
 
+  /** Nothing failed on any of the issue's devices (fix round 8): there is no failure to replay. */
+  private async nothingFailedOn(issue: HelpIssueRecord): Promise<boolean> {
+    const rows = this.help.store.listCasesByIssue(issue.id);
+    for (const row of rows) if (noCheckWords(await this.caseFile(row)) !== NOTHING_FAILED_NO_CHECK) return false;
+    return rows.length > 0;
+  }
+
   private async draftFixedMessage(issue: HelpIssueRecord): Promise<void> {
     const cases = this.help.store.listCasesByIssue(issue.id);
     const first = cases[0];
@@ -1192,6 +1202,7 @@ export class HelpIssues {
     // A rehearsal is never "fixed": nothing was really down (fix round 1)
     // Decision 72: one neutral ending for every case (a stuck case never "broke"); never "fixed"
     const stuck = issue.moment === 'stuck';
+    const noneFailed = !stuck && (await this.nothingFailedOn(issue));
     const text = issue.practice ? `${HELP_PRACTICE_TOLD} Thank you, your report reached ${this.help.developerName()}.` : helpEndingMessage(this.help.developerName());
     // Try again points at the step that failed: the goal Help pinned, or the one the failure was in (fix round 1)
     const goal = this.help.goalState(first) ?? goalForSituation(first.situation ?? '');
@@ -1220,7 +1231,7 @@ export class HelpIssues {
     }
     try {
       const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : noneFailed ? 'Nothing failed on the device, so there is no replay check. Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
@@ -1242,8 +1253,9 @@ export class HelpIssues {
     if (!issue || !msg) return null;
     if (msg.approvedAt) return msg;
     const check = parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null);
-    // Decision 71: a stuck case has nothing to replay, so it skips the check, as decision 43's do
-    const noCheck = issue.moment === 'stuck';
+    // Decision 71: a stuck case has nothing to replay, so it skips the check, as decision 43's do (and,
+    // fix round 8, a case where nothing failed on the device)
+    const noCheck = issue.moment === 'stuck' || (await this.nothingFailedOn(issue));
     const proved = noCheck || replayCheckProvesFix(check);
     if (!proved && !opts.anyway) {
       logger.info('help: the ending message waits for the replay check', { code: 'HELP_FIXED_WAITS', issueId: issue.id, check: check?.state ?? 'none' });
@@ -1553,9 +1565,11 @@ export class HelpIssues {
     const given = /^Name given: (.+)$/m.exec(row.words ?? '')?.[1]?.trim() || null;
     const name = f.person?.name ?? row.on_behalf_of ?? given;
     const first = name ? (name.split(/\s+/)[0] ?? name) : null;
-    const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
+    // The goal card's goal only when it is this case's (fix round 8: not one already done, nor a goal that worked)
+    const goalState = caseGoalState(f);
+    const goalWords = caseGoalWords(f);
     // A goal they typed is quoted, not made into a verb (fix round 7: "couldn't opening Halley")
-    const what = f.goalState ? `couldn't ${lowerFirst(f.goalState.words.replace(/\.$/, ''))}` : goalWords ? `couldn't do this: “${goalWords.replace(/\.$/, '')}”` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
+    const what = goalState ? `couldn't ${lowerFirst(goalState.words.replace(/\.$/, ''))}` : goalWords ? `couldn't do this: “${goalWords.replace(/\.$/, '')}”` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
     // What really ran and what came of it, and what the person tried from Help's cards (fix round 1)
     const tried = [
       ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${REPAIR_RESULT_WORDS[r.outcome] ?? 'tried'})`),
