@@ -804,6 +804,35 @@ describe('the outage window comes from evidence (fix round 4)', () => {
     expect(after.from_at).toBe(new Date(t0).toISOString());
     expect(after.to_at).toBe(to);
   });
+
+  it('decision 89: outage times only when Halley saw the outage; an email or an office-log entry alone (a guessed time) never makes one', async () => {
+    const t = await setup();
+    const t0 = Date.now() - 60_000;
+    // Margaret's email and Joy's log of a call, each "about 15 minutes ago", and no phone saw anything
+    const email = newCode();
+    const office = newCode();
+    const at = new Date().toISOString();
+    t.cp.db.prepared("INSERT INTO inbound_emails (id, folder, received_at, from_address, from_name, subject, status, verdict, attempts, trace, moved, courtesy_sent, authenticated, spoof, created_at, updated_at) VALUES ('em89', 'inbox', ?, 'margaret@example.org', 'Margaret', 'Halley', 'received', 'unknown', 0, '', 0, 0, 0, 0, ?, ?)").run(at, at, at);
+    expect(await t.cp.help.caseFromEmail({ id: 'em89', fromAddress: 'margaret@example.org', fromName: 'Margaret', subject: 'Halley', receivedAt: at, user: null }, `Halley help report ${email}\n\nHalley won't open`, helpEmailSignal('Halley', `Halley help report ${email}`)!)).toBe(email);
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(office, { at: t0 - 15 * 60_000 }), source: 'office_log', onBehalfOf: 'Someone who rang' })).status).toBe(201);
+    // Both are reports that Halley was away, so only the guessed time keeps them from making an outage
+    const { HelpOutages } = await import('../src/help/outage.js');
+    for (const code of [email, office]) expect(HelpOutages.isOutageCase(t.cp.help.store.getCaseByCode(code)!)).toBe(true);
+    expect(t.cp.help.outages.list()).toHaveLength(0);
+    expect(t.cp.help.outages.settle(true)).toBe(0);
+    for (const code of [email, office]) expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).map((m) => m.body).join('\n')).not.toMatch(/Halley was down|Halley is working/);
+    // With a phone's failed request, the outage exists and its times are the phone's; the estimate joins, unchanged
+    const phone = newCode();
+    const failed = { v: HELP_EVENT_SCHEMA_VERSION, t: t0, seq: 1, kind: 'request', requestId: 'b-d89-1', method: 'GET', route: '/', outcome: 'http_error', status: 502, ms: 9 };
+    const frozenCase = { v: HELP_EVENT_SCHEMA_VERSION, code: phone, createdAt: t0 + 4_000, expiresAt: t0 + 86_400_000, deviceId: '7K', trigger: { kind: 'http_5xx', route: '/', method: 'GET', status: 502, requestId: 'b-d89-1' }, events: [failed] };
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(phone, { at: t0 + 4_000 }), evidence: { frozenCase } })).status).toBe(201);
+    const late = newCode();
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(late, { at: t0 - 15 * 60_000 }), source: 'office_log', onBehalfOf: 'Someone else who rang' })).status).toBe(201);
+    expect(t.cp.help.outages.settle(true)).toBe(1);
+    const [o] = t.cp.help.outages.list();
+    expect(o!.from_at).toBe(new Date(t0).toISOString());
+    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(late)!.id).map((m) => m.body)).toContain(outageMessage(new Date(t0).toISOString(), o!.to_at!));
+  });
 });
 
 describe('the outage evidence window (fix round 5)', () => {
