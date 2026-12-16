@@ -305,6 +305,26 @@ describe('Halley Help (DOM)', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));
   });
 
+  it('fix round 3 (theme B): "That didn\'t work" right after a failure files that failure\'s case, with the code the error card showed', async () => {
+    setUndoMs(50);
+    onTestFinished(() => setUndoMs(10_000));
+    const recorder = new FlightRecorder({ openStore: undefined, local: null });
+    setRecorder(recorder);
+    const shown = recorder.freezeCase({ kind: 'http_5xx', status: 502, route: '/api/sessions/:x/publish', method: 'POST', requestId: 'b-one1-1', action: 'publish.start' })!;
+    render(
+      <HelpProvider>
+        <Place>
+          <ThatDidntWork action="publish" />
+        </Place>
+      </HelpProvider>,
+    );
+    fireEvent.click(screen.getByTestId('didnt-work-publish'));
+    expect((await screen.findByTestId('help-sheet-code')).textContent).toBe(shown.code);
+    await waitFor(() => expect(filed()).toHaveLength(1));
+    expect((filed()[0]!.body as { code: string }).code).toBe(shown.code);
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));
+  });
+
   it('decision 28: Undo after a mis-tapped "That didn\'t work": nothing is filed or sent; only a quiet note stays in Halley', async () => {
     setUndoMs(5_000);
     onTestFinished(() => setUndoMs(10_000));

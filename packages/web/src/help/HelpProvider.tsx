@@ -657,7 +657,13 @@ export function HelpProvider({ children }: { children: ReactNode }) {
           onFocus={() => setTabHeld(true)}
           onBlur={() => setTabHeld(false)}
           aria-label={(status?.news ?? 0) > 0 ? 'Help (something new in My help)' : 'Help'}
-          onClick={() => open(paused ? { source: 'button', offerGoal: paused } : { source: pulse ? 'struggle' : 'button' })}
+          onClick={() => {
+            if (paused) return open({ source: 'button', offerGoal: paused });
+            // A failure that just happened (the tab pulses for it): its case and code, never a second code
+            const recent = failed ? getRecorder().latestFrozenCase(PULSE_MS + 5_000) : null;
+            const theFailure = recent && recent.trigger.kind !== 'manual' ? recent : null;
+            open(theFailure ? { source: 'button', frozen: theFailure, code: theFailure.code } : { source: pulse ? 'struggle' : 'button' });
+          }}
           className={`pointer-events-auto relative min-h-11 rounded-r-2xl border border-l-0 text-sm font-semibold shadow-md transition-all ${small ? 'px-1.5' : 'px-3.5'} ${small && !pulse && !failed ? 'opacity-80' : ''} ${pulse || failed ? 'halley-help-pulse' : ''}`}
           style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
         >

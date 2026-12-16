@@ -7,6 +7,9 @@ import type { HelpSituationId } from '@halley/shared';
 import { useHelp } from './HelpProvider.js';
 import { getRecorder } from './instance.js';
 
+/** A failure this recent is the one "That didn't work" is about. */
+export const SAME_FAILURE_MS = 2 * 60_000;
+
 export type MiniButtonAction = 'publish' | 'save' | 'upload' | 'assistant';
 
 const ACTION: Record<MiniButtonAction, { intent: string; situation: HelpSituationId }> = {
@@ -35,7 +38,11 @@ export function ThatDidntWork({ action, className = '', compact = false }: { act
       aria-label="That didn't work"
       onClick={() => {
         const recorder = getRecorder();
-        const frozen = recorder.freezeCase({ kind: 'manual', action: intent }) ?? recorder.latestFrozenCase(5_000);
+        // One problem, one code (decision 16, fix round 3): when this action just failed, its case (the code
+        // the error card already showed) is the one Help files; a new one only when nothing failed
+        const recent = recorder.latestFrozenCase(SAME_FAILURE_MS);
+        const same = recent && recent.trigger.kind !== 'manual' && (recent.trigger.action ?? '').split('.')[0] === intent.split('.')[0] ? recent : null;
+        const frozen = same ?? recorder.freezeCase({ kind: 'manual', action: intent }) ?? recorder.latestFrozenCase(5_000);
         help.open({ source: 'mini_button', frozen, code: frozen?.code ?? null, situation });
       }}
       className={`${pulsing ? 'halley-help-pulse ' : ''}inline-flex shrink-0 items-center rounded-full border border-[#CFE0D5] bg-[#F3F8F5] font-medium text-[#2F5D4A] hover:bg-[#E3EEE7] ${compact ? 'min-h-9 px-2 text-[11px] lg:py-1' : 'px-2 py-1 text-[11px]'} ${className}`}
