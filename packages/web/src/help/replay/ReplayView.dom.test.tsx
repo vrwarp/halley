@@ -148,6 +148,22 @@ describe("the person's own replay on their case (decision 36)", () => {
     expect(screen.getByTestId('replay-frame').textContent ?? '').toMatch(/new edit/i);
   });
 
+  it('decision 56 (fix round 7): on a broken day the failing box is the help page, drawn as Help, never under the last screen of Halley', () => {
+    const r = buildHelpReplay({
+      code: 'HLP-7K2Q-M4XA',
+      events: [
+        ev({ t: T, kind: 'screen', screen: 'dashboard', route: '/' }),
+        ev({ t: T + 1000, kind: 'request', requestId: 'b-ac-1', method: 'GET', route: '/', outcome: 'timeout', ms: 8000 }),
+        ev({ t: T + 1500, kind: 'dom', cause: 'screen', vw: 390, vh: 844, scrollY: 0, nodes: [{ p: -1, tag: 'body', x: 0, y: 0, w: 390, h: 844 }, { p: 0, tag: 'button', x: 10, y: 50, w: 200, h: 40, label: 'help-lite-leave', role: 'button' }, { p: 0, tag: 'button', x: 10, y: 100, w: 200, h: 40, label: 'case-form-details', role: 'button' }] }),
+      ],
+      server: [],
+    });
+    render(<Storyboard replay={r} words={false} person bigArrow />);
+    const failing = screen.getAllByTestId('replay-panel').find((x) => x.getAttribute('data-failure') === 'true')!;
+    expect(failing.querySelector('[data-testid="replay-panel-drawn"]')!.textContent).toBe('Helpthe help page');
+    expect(screen.queryByTestId('replay-panel-screen')).toBeNull();
+  });
+
   it("Help in the person's rebuilt screen is one plain chip, never its internal names; a step with no picture is a small drawing, never a bare number", () => {
     const r = buildHelpReplay({
       code: 'HLP-7K2Q-M4XA',

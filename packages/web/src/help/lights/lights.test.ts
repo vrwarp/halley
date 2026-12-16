@@ -1,7 +1,7 @@
 import { HELP_EVENT_SCHEMA_VERSION, type HelpEvent, type HelpLensResult, type HelpServerLens } from '@halley/shared';
 import { describe, expect, it } from 'vitest';
 import { HelpApiError } from '../api.js';
-import { deviceLines, failedFromCase, failedFromSituation, lightsSentence, recorderLine, runLights, type LightsDeps } from './lights.js';
+import { deviceLines, failedFromCase, failedNoun, failedFromSituation, lightsSentence, recorderLine, runLights, type LightsDeps } from './lights.js';
 
 const ok = (lens: HelpServerLens, over: Partial<HelpLensResult> = {}): HelpLensResult => ({ lens, state: 'ok', code: 'fine', ms: 3, checkedAt: '', facts: {}, ...over });
 
@@ -155,5 +155,10 @@ describe('the lights never state a cause they did not measure (fix round 1)', ()
     const s = lightsSentence({ byLens: { server: { lens: 'server', state: 'ok' } as never }, device, others: null, lastHeard: null, fromFailure: true });
     expect(s).toBe("This computer and Halley's server answer now, so I couldn't see why yet.");
     expect(deviceLines(device)[0]).toBe('This computer is online.');
+  });
+
+  it('fix round 7: New edit failing reads "Starting your draft", as its headline "A draft wouldn\'t open or start" says', () => {
+    expect(failedNoun({ action: 'draft.create', route: '/api/sessions' })).toBe('Starting your draft');
+    expect(failedNoun({ action: 'draft.wake', route: '/api/sessions/:x/wake' })).toBe('Opening your draft');
   });
 });

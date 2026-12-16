@@ -19,7 +19,8 @@ const TOPIC: Record<string, string> = {
   page_missing: 'a page',
   image_wrong: 'a picture',
   slow: 'why Halley is slow',
-  draft_wont_open: 'opening or starting your draft',
+  // Short enough for one line on a phone (fix round 7)
+  draft_wont_open: 'your draft',
   server_unreachable: "Halley's server",
   connection_dropped: 'the connection',
   undo_confusion: 'undo',

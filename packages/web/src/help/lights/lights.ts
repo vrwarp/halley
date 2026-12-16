@@ -150,6 +150,8 @@ export function failedNoun(f: Pick<HelpFailedLight, 'action' | 'route'>): string
   if (a.startsWith('change.')) return 'Undoing the change';
   if (a.startsWith('preview.')) return 'Restarting the preview';
   if (a.startsWith('proposal.')) return 'Sending your proposal';
+  // New edit starts a draft (fix round 7: it read "Opening your draft" under "A draft wouldn't open or start")
+  if (a.startsWith('draft.create')) return 'Starting your draft';
   if (a.startsWith('draft.')) return 'Opening your draft';
   if (r.includes('/auth/')) return 'Checking your sign-in';
   return 'That last step';
