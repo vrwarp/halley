@@ -527,6 +527,12 @@ export class HelpIssues {
     if (!row) return { state: 'already', issueId: null };
     if (row.issue_id) return { state: 'already', issueId: row.issue_id };
     if (row.outcome === 'duplicate' || (row.outcome === 'stuck_note' && by !== 'contact')) return { state: 'already', issueId: null };
+    // Decision 48: a report that waited on the phone because Halley itself was failing always goes to the
+    // developer, whatever chip the person picked (it is a broken case, never a quiet note)
+    if (row.moment === 'stuck' && row.queued_json) {
+      this.help.store.updateCase(row.id, { moment: 'broken' });
+      return this.sendCase(code, by);
+    }
     // A stuck moment stays a quiet note, unless an editor or admin sends it by hand (decision 32)
     if (row.moment === 'stuck' && by !== 'contact') {
       this.stuckNote(row);

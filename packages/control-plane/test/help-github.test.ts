@@ -575,6 +575,18 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(issue.body).not.toContain('code `held back`');
   });
 
+  it('decision 48: a report that waited on the phone while Halley was failing goes to the developer, whatever chip was picked', async () => {
+    const t = await setup();
+    const code = newCode();
+    const at = Date.now() - 60_000;
+    expect((await t.call(t.tom, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', evidence: {}, answers: [{ card: 'areas', answer: 'something_else', label: 'Something else', at }], sentByPerson: true, queued: { trayId: `t${code.replace(/-/g, '')}`, at, sentAt: Date.now(), clockOffsetMs: 0 } })).status).toBe(201);
+    const res = await t.call(t.tom, 'POST', `/cases/${code}/send`, { confirmed: true });
+    expect(((await res.json()) as { result: string }).result).not.toBe('stuck_note');
+    await t.issues.drainOutbox(true);
+    expect(t.cp.help.store.getCaseByCode(code)!.issue_id).not.toBeNull();
+    expect(t.cp.help.store.getCaseByCode(code)!.moment).toBe('broken');
+  });
+
   it('decision 33: everyone on the Help board sees the developer and admin sections; only admins change them', async () => {
     const t = await setup();
     const login = async (email: string) => (await t.cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Joy' }) })).headers.get('set-cookie')!.split(';')[0]!;
