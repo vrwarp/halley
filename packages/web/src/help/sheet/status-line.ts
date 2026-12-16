@@ -57,6 +57,8 @@ export interface StatusState {
   asked?: string | null;
   /** Decision 49's one question is showing: nothing has gone yet (fix round 5: not "Ready to send"). */
   asking?: boolean;
+  /** An ending card ("That fixed it"): nothing is being tried any more (fix round 5). */
+  ended?: boolean;
 }
 
 /**
@@ -73,7 +75,7 @@ export function statusLine(phase: Phase, situation: string, goal: HelpGoalState 
   if (s.sendingIn) return '';
   if (s.asking) return 'One question first';
   if (s.told) return s.kept ? (known ? `Kept in Halley: ${topic}` : 'Kept in Halley') : known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
-  if (phase === 'helping') return known ? `Trying: ${topic}` : 'Trying something';
+  if (phase === 'helping') return s.ended ? '' : known ? `Trying: ${topic}` : 'Trying something';
   if (s.asked) return s.asked;
   if (phase === 'sending') return 'Ready to send';
   return known ? `Looking at: ${topic}` : '';

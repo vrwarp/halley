@@ -59,7 +59,9 @@ export type HelpIcon =
   | 'home'
   | 'check'
   | 'wifi'
-  | 'hand';
+  | 'hand'
+  /** On to the next thing (Skip this): never a tick, which reads as "that worked" (fix round 5). */
+  | 'next';
 
 /** Things an answer can do on the screen (beyond moving to the next card). */
 export type HelpActionId =

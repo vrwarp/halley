@@ -149,7 +149,7 @@ export function answersOf(card: CardDef, ctx: HelpCtx): AnswerDef[] {
   // "I'm not sure" answers a question: only on a card that asks one (fix round 4: not under "Let's try
   // this."). A statement card keeps the same way on, said as what it is: "Skip this"
   if (asksSomething(card, ctx)) out.push({ id: NOT_SURE_ID, label: NOT_SURE_LABEL, next: notSureTarget(card, ctx), icon: 'question' });
-  else out.push({ id: SKIP_ID, label: SKIP_LABEL, next: notSureTarget(card, ctx), icon: 'check' });
+  else out.push({ id: SKIP_ID, label: SKIP_LABEL, next: notSureTarget(card, ctx), icon: 'next' });
   return [...out, ...footer];
 }
 

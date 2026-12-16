@@ -6,6 +6,9 @@ describe('the sheet\'s status line (decision 40)', () => {
     expect(statusLine('gathering', 'publish_failed', null, false)).toBe('Looking at: publishing');
     expect(statusLine('understanding', 'preview_not_loading', null, false)).toBe("Looking at: your draft's preview");
     expect(statusLine('helping', 'save_failed', null, false)).toBe('Trying: saving your changes');
+    // Fix round 5: an ending card ("That fixed it") is not still trying; the one question says nothing went yet
+    expect(statusLine('helping', 'preview_not_loading', null, { told: false, ended: true })).toBe('');
+    expect(statusLine('sending', 'general', null, { told: false, asking: true })).toBe('One question first');
     // Changed by design (fix round 3): short enough for a phone, and "Sent" read as "your publishing was sent"
     expect(statusLine('sending', 'upload_failed', null, false)).toBe('Ready to send');
     expect(statusLine('sending', 'upload_failed', null, true)).toBe('Told the developer about adding a picture');

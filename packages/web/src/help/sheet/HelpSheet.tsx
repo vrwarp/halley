@@ -28,6 +28,7 @@ import {
   type HelpStatus,
 } from '@halley/shared';
 import {
+  ArrowRight,
   Check,
   Clock,
   Hand,
@@ -69,7 +70,7 @@ import { knownSoFar } from '../engine/known.js';
 import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
-import { failedFromCase, failedFromSituation, runLights, type LightsReport } from '../lights/lights.js';
+import { failedFromCase, failedFromSituation, lightsSentence, runLights, type LightsReport } from '../lights/lights.js';
 import { addToTray } from '../tray.js';
 import { setHelpStep } from '../help-fallback.js';
 import { TellSomeone, useTray } from './TellSomeone.js';
@@ -105,6 +106,7 @@ const ICONS: Record<HelpIcon, typeof Check> = {
   check: Check,
   wifi: Wifi,
   hand: Hand,
+  next: ArrowRight,
 };
 
 type SpeechRecognitionLike = { start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; lang: string };
@@ -809,7 +811,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   // While the undo counts down nothing says it went (fix round 3)
   const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation, sendingIn: undo ? Math.max(1, undo.left) : null, askingFirst: Boolean(goalFirst) } : null;
   const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
-  const footerAnswers = allAnswers.filter((a) => a.footer);
+  // One way to a person per card: while the waiting box offers "Email … now", no "Ask … now" link too (fix round 5)
+  const footerAnswers = allAnswers.filter((a) => a.footer && !(a.id === ASK_PERSON_ID && (delivery === 'waiting' || tray.length > 0)));
   const answers = allAnswers.filter((a) => !a.footer);
   const footer: CardFooter = card && cardCtx && engine ? footerOf(card, cardCtx, engine) : { send: null, sent: false, quiet: false };
   const wrong = cardCtx && engine ? somethingWrong(cardCtx, engine) : false;
@@ -844,6 +847,20 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   }, [engine?.cardId === 'send', clarify.asked.length]);
   const now = () => Date.now();
   const phase = card ? RHYTHM_PHASE[card.rhythm] : 'gathering';
+  // Any card about a failure, chosen ("Publish → it stopped") or detected, never says "everything is
+  // fine", and the sentence doesn't repeat a headline that already names the failure (fix round 5)
+  const shownLights =
+    lights && engine
+      ? {
+          ...lights,
+          sentence: lightsSentence({
+            ...lights,
+            fromFailure: Boolean(frozen ?? request.frozen) || request.source === 'error_card' || request.source === 'mini_button' || engine.moment === 'broken' || engine.moment === 'most_broken',
+            situation: engine.situation,
+            headlineNamesIt: engine.situation !== 'general',
+          }),
+        }
+      : lights;
   // One look in every layer, with an honest status line when Help runs without its AI
   const simple = simpleModeLine({ aiAway: Boolean(agentRef.current?.aiAway), assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: sendResult === 'sent' || sendResult === 'folded' || sendResult === 'already', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
   const known = cardCtx && engine ? knownSoFar(cardCtx, frozen?.events ?? getRecorder().snapshot().events, engine.goal) : [];
@@ -912,6 +929,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
               ? statusLine(phase, engine.situation, goal, {
                   told: told && !goalFirst,
                   asking: Boolean(goalFirst),
+                  ended: Boolean(card && cardCtx && isEnding(card, cardCtx)),
                   sendingIn: undo ? Math.max(1, undo.left) : null,
                   withdrawn,
                   developer: ctx?.developer ?? status?.developerName ?? 'the developer',
@@ -976,7 +994,8 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                 </p>
               )}
               {/* The goal strip parks while a failure card or an ending card shows (fix round 4); it comes back after */}
-              {goal && !isEnding(card, cardCtx) && !(filesOnOpen(cardCtx) && engine.history.length === 0) && (
+              {/* Fix round 5: a card about a failure the person chose ("it stopped") parks it too */}
+              {goal && !isEnding(card, cardCtx) && !(filesOnOpen(cardCtx) && engine.history.length === 0) && !(engine.moment !== 'stuck' && engine.moment !== 'idea' && phase === 'understanding') && (
                 <div data-testid="help-goal-card" className="mb-3 flex items-center justify-between gap-3 rounded-2xl border bg-white px-3 py-2" style={{ borderColor: C.border }}>
                   <span className="flex min-w-0 items-center gap-2 text-sm font-semibold" style={{ color: C.accent }}>
                     {goal.achievedAt && <Check className="h-4 w-4 shrink-0" />}
@@ -1015,7 +1034,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
 
               {card.special === 'lights' && (
                 <div className="mt-4">
-                  <LightsView lights={lights} checking={checking} onCheckAgain={() => void checkLights()} />
+                  <LightsView lights={shownLights} checking={checking} onCheckAgain={() => void checkLights()} />
                 </div>
               )}
               {card.rhythm === 'found' && card.special !== 'disabled' && <OwnReplay code={cardCtx.code} frozen={frozen} onOpenFull={filedRef.current && navigator()?.openCase ? () => {

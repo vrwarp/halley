@@ -319,7 +319,7 @@ function numberWord(n: number): string {
  * states a cause it didn't measure: when a request just failed, the sentence names it first, and
  * when every check looks fine it says "I couldn't see why yet" instead of "everything is fine".
  */
-export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'> & { failed?: HelpFailedLight | null; fromFailure?: boolean; situation?: string | null }): string {
+export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'> & { failed?: HelpFailedLight | null; fromFailure?: boolean; situation?: string | null; headlineNamesIt?: boolean }): string {
   // Others count only when they had the same kind of trouble as this case (fix round 4)
   const same = r.others && r.situation && r.situation !== 'general' && r.others.situation === r.situation ? r : { ...r, others: null };
   r = same;
@@ -328,9 +328,11 @@ export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'othe
   if (!r.failed && r.fromFailure && base.startsWith('Your phone and the server are fine, and so is everything else')) return "Your phone and Halley's server answer now, so I couldn't see why yet.";
   if (!r.failed || r.byLens.phone?.state === 'down') return base;
   const fine = base.startsWith('Your phone and the server are fine, and so is everything else');
-  if (fine && r.failed.unseen) return `${failedWords(r.failed)} Your phone and Halley's server answer now.${othersLine(r)}`;
-  if (fine) return `${failedWords(r.failed)} Your phone is fine, and everything I can check answers now, so I couldn't see why yet.${othersLine(r)}`;
-  return `${failedWords(r.failed)} ${base}`;
+  // The card's headline already says what failed: the sentence starts with what it adds (fix round 5)
+  const what = r.headlineNamesIt && !r.failed.unseen ? '' : `${failedWords(r.failed)} `;
+  if (fine && r.failed.unseen) return `${what}Your phone and Halley's server answer now.${othersLine(r)}`;
+  if (fine) return `${what}Your phone is fine, and everything I can check answers now, so I couldn't see why yet.${othersLine(r)}`;
+  return `${what}${base}`;
 }
 
 function othersLine(r: Pick<LightsReport, 'others'>): string {
