@@ -344,13 +344,6 @@ export const HelpSettingsSchema = z.object({
   /** Read only: the repository help issues go to now. */
   repoInUse: z.string().default('vrwarp/halley'),
   /**
-   * Decision 6: the flight recorder on people's devices. Admins can switch it off here (fix round 1:
-   * not only by the server's `HALLEY_HELP_RECORDER=off`); people are then told an admin switched it off.
-   */
-  recorder: z.boolean().default(true),
-  /** Read only: the server's own switch (`HALLEY_HELP_RECORDER`); when off, this setting can't turn it on. */
-  recorderServerOff: z.boolean().default(false),
-  /**
    * Decision 24: a rehearsal's GitHub issue (marked [practice], labelled help:practice) closes itself
    * when the practice is switched off, with a comment saying it was practice. On by default.
    */
@@ -364,8 +357,6 @@ export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
   modelInUse: z.string().optional(),
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().optional(),
   repoInUse: z.string().optional(),
-  recorder: z.boolean().optional(),
-  recorderServerOff: z.boolean().optional(),
   practiceCloseIssues: z.boolean().optional(),
 });
 export type HelpSettingsInput = z.input<typeof PutHelpSettingsRequestSchema>;

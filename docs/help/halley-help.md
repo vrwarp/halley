@@ -140,9 +140,9 @@ failed at the top, with the time. A part that didn't answer within
 Halley's server isn't answering, Help says so and tells you what your device saw: when Halley last
 answered, recent failures, when the connection dropped. It also says if it can't keep notes on your
 device (for example in a private browsing window, or when the device's storage is full), and if the
-device cleared its earlier notes; your case then says the trail is partial. When an admin has
-switched Help's notes off, it says *Halley isn't keeping notes just now (an admin switched them
-off), so I only know what you tell me.*
+device cleared its earlier notes; your case then says the trail is partial. Help's notes can't be switched off; if Help stops
+keeping them to keep your device quick, it says *I stopped keeping notes to keep this device quick,
+so I only know about the last few minutes.*
 
 If the assistant has done its work for today, Help says when it comes back, for example
 *The assistant has done its work for today; it comes back at 7pm.*
@@ -281,9 +281,8 @@ Admins also find **Halley Help** on the **Admin** screen, with **Open the Help b
 settings: Help's own small daily AI allowance (separate from the editing allowance), the name
 messages use for the developer, where help issues go on GitHub, and the people **Ask … now** hands
 problems to (**Add a person**, with who they are and their **Email**; they are shown in the order
-you list them), and *Keep Help's notes on people's devices* (untick it to switch Help's
-notes off; people are then told an admin switched them off. If the server itself has them switched
-off, the box stays unticked). **Save Help settings** keeps them. The same section has the office card
+you list them). Help's notes on people's devices are always on. **Save Help settings** keeps
+them. The same section has the office card
 and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins
 see Halley's notes arrive while someone tries it while Help watches.
 

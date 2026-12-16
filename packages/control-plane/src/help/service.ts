@@ -585,17 +585,11 @@ export class HelpService {
       modelInUse: helpModelLabel(this.helpModel()),
       repo: this.store.getSetting('repo'),
       repoInUse: this.issues.gh.repo,
-      recorder: this.store.getSetting('recorder_off') !== '1',
-      recorderServerOff: this.ctx.config.helpRecorderEnabled === false,
       // Decision 24: on unless an admin turned it off
       practiceCloseIssues: this.store.getSetting('practice_close_issues') !== '0',
     };
   }
 
-  /** The flight recorder runs on devices: the server's switch and the admin's setting both allow it. */
-  recorderEnabled(): boolean {
-    return this.ctx.config.helpRecorderEnabled !== false && this.store.getSetting('recorder_off') !== '1';
-  }
 
   /** The model Help's agent runs on now, or null (no provider key: the scripted brain only). */
   helpModel(): ModelRef | null {
@@ -610,7 +604,6 @@ export class HelpService {
       this.store.setSetting('model', next.model ? next.model : null);
     }
     if (next.repo !== undefined) this.store.setSetting('repo', next.repo ? next.repo : null);
-    if (next.recorder !== undefined) this.store.setSetting('recorder_off', next.recorder ? null : '1');
     if (next.practiceCloseIssues !== undefined) this.store.setSetting('practice_close_issues', next.practiceCloseIssues ? null : '0');
     if (next.contacts !== undefined) {
       const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));

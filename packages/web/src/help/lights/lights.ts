@@ -379,13 +379,11 @@ export function deviceLines(d: DeviceLens): string[] {
   return out;
 }
 
-/** What the recorder can do here, in words that blame nobody (fix round 1: an admin's switch is not the device's fault). */
+/** What the recorder can do here, in words that blame nobody (decision 65: there is no admin switch). */
 export function recorderLine(d: Pick<DeviceLens, 'cantKeepNotes' | 'recorder'>): string {
   const r = d.recorder;
   if (r?.state === 'off') {
-    return r.offReason === 'kill_switch'
-      ? "Halley isn't keeping notes just now (an admin switched them off), so I only know what you tell me."
-      : 'I stopped keeping notes to keep this device quick, so I only know about the last few minutes.';
+    return 'I stopped keeping notes to keep this device quick, so I only know about the last few minutes.';
   }
   if (!d.cantKeepNotes) return 'I keep notes on this device.';
   return r?.storageReason === 'quota_exceeded'

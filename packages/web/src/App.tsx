@@ -95,8 +95,6 @@ export function App() {
     try {
       const me = await api.me();
       if (gen !== refreshGenRef.current) return;
-      // The admin kill switch for Halley Help's flight recorder on this device
-      getRecorder().applyServerSwitch(me.helpRecorder !== false);
       setAuth(me);
       if (me.authenticated) {
         if (me.spend) setSpend(me.spend);

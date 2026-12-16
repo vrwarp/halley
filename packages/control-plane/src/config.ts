@@ -91,11 +91,6 @@ export interface HalleyConfig {
   logDir?: string;
   /** `HALLEY_LOG_FILE_MB`, `HALLEY_LOG_FILES`, `HALLEY_LOG_RETENTION_DAYS`, `HALLEY_LOG_TOTAL_MB`. */
   logRetention?: LogRetention;
-  /**
-   * `HALLEY_HELP_RECORDER` (`on` by default, `off`): the admin kill switch for the flight recorder
-   * on people's devices. Sent to the web app in `/api/auth/me`.
-   */
-  helpRecorderEnabled?: boolean;
 }
 
 /** The log directory of a config (`logDir`, or `<dataDir>/logs`). */
@@ -329,6 +324,5 @@ export function loadConfig(): HalleyConfig {
     webDistDir: path.resolve(process.env.HALLEY_WEB_DIST || '../web/dist'),
     logDir: path.resolve(process.env.HALLEY_LOG_DIR || path.join(dataDir, 'logs')),
     logRetention: logRetentionFromEnv(process.env),
-    helpRecorderEnabled: !['off', '0', 'false', 'no'].includes((process.env.HALLEY_HELP_RECORDER || '').trim().toLowerCase()),
   };
 }

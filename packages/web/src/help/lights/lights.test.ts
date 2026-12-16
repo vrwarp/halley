@@ -128,9 +128,10 @@ describe('the lights never state a cause they did not measure (fix round 1)', ()
     expect(r.sentence).not.toMatch(/fine, and so is everything/);
   });
 
-  it('an admin\'s switch is not the device\'s fault', () => {
-    const rec = (over: object) => ({ state: 'off', storage: 'indexeddb', storageReason: null, offReason: 'kill_switch', persisted: null, evicted: false, events: 0, approxBytes: 0, dropped: 0, overhead: 0, frozenCases: 0, ...over }) as never;
-    expect(recorderLine({ cantKeepNotes: true, recorder: rec({}) })).toBe("Halley isn't keeping notes just now (an admin switched them off), so I only know what you tell me.");
+  // Changed by design (decision 65): no admin switch; "off" is only the recorder protecting the device
+  it('the recorder turning itself off is not the person\'s fault', () => {
+    const rec = (over: object) => ({ state: 'off', storage: 'indexeddb', storageReason: null, offReason: 'own_errors', persisted: null, evicted: false, events: 0, approxBytes: 0, dropped: 0, overhead: 0, frozenCases: 0, ...over }) as never;
+    expect(recorderLine({ cantKeepNotes: true, recorder: rec({}) })).toBe('I stopped keeping notes to keep this device quick, so I only know about the last few minutes.');
     expect(recorderLine({ cantKeepNotes: true, recorder: rec({ state: 'memory_only', storage: 'memory', offReason: null }) })).toBe("I can't keep notes on this device, so I only know about the last few minutes.");
   });
 });

@@ -258,7 +258,7 @@ export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [
   ['help_cases', 'same_as'],
 ];
 /** Settings of what was removed (in the `settings` table, under `help.`). */
-export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen'];
+export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen', 'help.recorder_off'];
 
 export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['practice', 'INTEGER NOT NULL DEFAULT 0'],

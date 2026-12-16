@@ -67,12 +67,11 @@ describe('the browser end of the trace on the server', () => {
     expect(res.headers.get('X-Request-Id')).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('tells the app whether the flight recorder may run (the admin kill switch)', async () => {
+  // Changed by design (decision 65): there is no kill switch to tell the app about
+  it('tells the app nothing about switching the flight recorder off', async () => {
     captureLogs();
     const on = await makeCp();
-    expect(((await (await on.app.request('/api/auth/me')).json()) as { helpRecorder: boolean }).helpRecorder).toBe(true);
-    const off = await makeCp({ helpRecorderEnabled: false });
-    expect(((await (await off.app.request('/api/auth/me')).json()) as { helpRecorder: boolean }).helpRecorder).toBe(false);
+    expect('helpRecorder' in ((await (await on.app.request('/api/auth/me')).json()) as Record<string, unknown>)).toBe(false);
   });
 
   it('logs a live-connection message id and type, never its text', () => {

@@ -174,21 +174,15 @@ describe('FlightRecorder', () => {
     expect(new Set(codes).size).toBe(3);
   });
 
-  it('obeys the admin kill switch, and remembers it on the device', async () => {
+  // Changed by design (decision 65): no kill switch; the recorder is always on
+  it('has no kill switch: an old "off" mark left on the device is ignored', async () => {
     const local = memLocal();
+    local.setItem('halley.help.recorderOff', '1');
     const a = setup({ local });
     await a.r.start();
-    a.r.applyServerSwitch(false);
-    expect(a.r.status()).toMatchObject({ state: 'off', offReason: 'kill_switch' });
-    expect(a.r.record({ kind: 'freeze', ms: 3000 })).toBe(false);
-    expect(a.r.freezeCase({ kind: 'manual' })).toBeNull();
-    expect(a.r.snapshot().events.at(-1)).toMatchObject({ kind: 'recorder', state: 'off', reason: 'kill_switch' });
-
-    const b = setup({ local });
-    expect(b.r.status().state).toBe('off');
-    b.r.applyServerSwitch(true);
-    expect(b.r.status().state).not.toBe('off');
-    expect(b.r.record({ kind: 'freeze', ms: 3000 })).toBe(true);
+    expect(a.r.status().state).not.toBe('off');
+    expect('applyServerSwitch' in a.r).toBe(false);
+    expect(a.r.record({ kind: 'freeze', ms: 3000 })).toBe(true);
   });
 
   it('turns itself off past its overhead budget, and records why', async () => {

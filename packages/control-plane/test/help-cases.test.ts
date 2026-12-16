@@ -299,18 +299,17 @@ describe('Halley Help: quiet notes, status, settings and allowances', () => {
     expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json())).toEqual({ signedIn: true, role: 'contributor', developerName: 'Sam', contactName: null, device: { minutes: 10, mb: 5, frozenDays: 7 }, news: 0, me: { email: expect.stringContaining('@'), name: expect.any(String) }, practice: null, build: null });
   });
 
-  it('admins switch the flight recorder off from the Help panel, and devices are told (fix round 1)', async () => {
+  // Changed by design (decision 65): no recorder off-switch; the recorder is always on
+  it('has no recorder switch in the Help settings or in what devices are told', async () => {
     const t = await setup();
-    const me = async (cookie: string) => (await (await t.app.request('/api/auth/me', { headers: { Cookie: cookie } })).json()) as { helpRecorder: boolean };
-    expect((await me(t.ruth)).helpRecorder).toBe(true);
+    const me = (await (await t.app.request('/api/auth/me', { headers: { Cookie: t.ruth } })).json()) as Record<string, unknown>;
+    expect('helpRecorder' in me).toBe(false);
     const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, recorder: false });
-    expect(await put.json()).toMatchObject({ recorder: false, recorderServerOff: false });
-    expect((await me(t.ruth)).helpRecorder).toBe(false);
-    // Saving other settings without it keeps it as it was
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 2, developerName: null });
-    expect((await me(t.ruth)).helpRecorder).toBe(false);
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 2, developerName: null, recorder: true });
-    expect((await me(t.ruth)).helpRecorder).toBe(true);
+    expect(put.status).toBe(200);
+    expect(t.cp.help.store.getSetting('recorder_off')).toBeNull();
+    const settings = (await (await t.call(t.admin, 'GET', '/settings')).json()) as Record<string, unknown>;
+    expect('recorder' in settings).toBe(false);
+    expect('recorderServerOff' in settings).toBe(false);
   });
 
   it('Help has its own daily AI allowance, separate from editing', async () => {

@@ -72,7 +72,7 @@ describe("Halley Help's settings in one place (fix round 1 leftover)", () => {
   it('the Help panel names the model in use and takes you to the model picker', async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.startsWith('/api/help/settings')) return new Response(JSON.stringify({ helpDailyCapUsd: 0.5, developerName: null, contacts: [], model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', recorder: true, recorderServerOff: false, practiceCloseIssues: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.startsWith('/api/help/settings')) return new Response(JSON.stringify({ helpDailyCapUsd: 0.5, developerName: null, contacts: [], model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', practiceCloseIssues: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify({ available: false, why: 'no', last: null, practice: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
     const picker = document.createElement('select');

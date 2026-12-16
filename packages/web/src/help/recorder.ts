@@ -8,7 +8,7 @@
  *  - it measures its own cost and turns itself off past an overhead budget, under memory
  *    pressure, when the page keeps stalling, or after repeated errors of its own, recording a
  *    `recorder` event that says so;
- *  - an admin kill switch (from the server) turns it off;
+ *  - there is no switch to turn it off (decision 65): it is always on;
  *  - when IndexedDB is not available (private browsing, storage full) it keeps notes in memory
  *    and says so (`status().storage === 'memory'`: "I can't keep notes on this device");
  *  - repeated silent failures are sampled: the first is recorded in full, then a count, and the
@@ -84,8 +84,7 @@ export type RecorderOffReason =
   | 'memory_pressure'
   | 'stalled_frames'
   | 'own_errors'
-  | 'overhead_budget'
-  | 'kill_switch';
+  | 'overhead_budget';
 
 export interface RecorderStatus {
   state: RecorderState;
@@ -125,7 +124,7 @@ export interface FlightRecorderOptions {
   perfNow?: () => number;
   random?: () => number;
   limits?: Partial<RecorderLimits>;
-  /** Small persistent key-value storage (localStorage) for the device id, kill switch and marker. */
+  /** Small persistent key-value storage (localStorage) for the device id and marker. */
   local?: Pick<Storage, 'getItem' | 'setItem'> | null;
   /** Asks the browser to keep the storage; resolves whether it agreed. */
   persistStorage?: () => Promise<boolean | null>;
@@ -137,7 +136,6 @@ export interface FlightRecorderOptions {
 }
 
 const LS_DEVICE = 'halley.help.deviceId';
-const LS_KILL = 'halley.help.recorderOff';
 const LS_LAST_WRITE = 'halley.help.lastWrite';
 
 interface RepeatEntry {
@@ -218,10 +216,6 @@ export class FlightRecorder {
     this.sessionTag = Math.floor(this.random() * 36 ** 6)
       .toString(36)
       .padStart(6, '0');
-    if (this.readLocal(LS_KILL) === '1') {
-      this.state = 'off';
-      this.offReason = 'kill_switch';
-    }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -276,7 +270,7 @@ export class FlightRecorder {
     this.record({
       kind: 'recorder',
       state: this.state === 'off' ? 'off' : store.kind === 'memory' ? 'memory_only' : 'on',
-      reason: this.state === 'off' ? 'kill_switch' : this.evicted ? 'storage_evicted' : store.kind === 'memory' ? (this.storageReason ?? 'indexeddb_unavailable') : 'started',
+      reason: this.state === 'off' ? (this.offReason ?? 'own_errors') : this.evicted ? 'storage_evicted' : store.kind === 'memory' ? (this.storageReason ?? 'indexeddb_unavailable') : 'started',
     }, true);
     // Fell back to memory only: the masked recording (A) is shed at once, and the status says so (fix round 1)
     if (store.kind === 'memory' && this.storageReason) this.shedMedium('a');
@@ -489,7 +483,6 @@ export class FlightRecorder {
    */
   freezeCase(trigger: FrozenCaseTriggerInfo): FrozenCase | null {
     try {
-      if (this.offReason === 'kill_switch') return null;
       const now = this.now();
       const key = `${trigger.kind}:${trigger.route ?? ''}:${trigger.status ?? ''}:${trigger.name ?? ''}`;
       const last = this.lastCaseByKey.get(key);
@@ -577,8 +570,8 @@ export class FlightRecorder {
   }
 
   /**
-   * A reference code for a problem that has no frozen case (the kill switch is on, or the same
-   * failure froze one a moment ago and that one is used): the device can always make a code.
+   * A reference code for a problem that has no frozen case (the recorder turned itself off, or the
+   * same failure froze one a moment ago and that one is used): the device can always make a code.
    */
   newReferenceCode(): string {
     return makeReferenceCode({ atMs: this.now(), deviceId: this.deviceId, random: this.random, taken: new Set(this.cases.keys()) });
@@ -676,28 +669,8 @@ export class FlightRecorder {
   }
 
   // -------------------------------------------------------------------------------------------
-  // Kill switch and self-protection
+  // Self-protection
   // -------------------------------------------------------------------------------------------
-
-  /** The server's switch (an admin setting): false turns the recorder off on this device. */
-  applyServerSwitch(enabled: boolean): void {
-    try {
-      if (!enabled) {
-        this.writeLocal(LS_KILL, '1');
-        this.turnOff('kill_switch');
-      } else {
-        this.writeLocal(LS_KILL, '');
-        if (this.offReason === 'kill_switch') {
-          this.state = 'on';
-          this.offReason = null;
-          this.record({ kind: 'recorder', state: this.storage === 'memory' ? 'memory_only' : 'on', reason: 'resumed' });
-          this.emit();
-        }
-      }
-    } catch (err) {
-      this.ownError(err);
-    }
-  }
 
   /** Turns recording off for this page load, recording why. */
   turnOff(reason: RecorderOffReason): void {
