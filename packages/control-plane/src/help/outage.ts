@@ -14,7 +14,8 @@
  * - Once no new queued case has arrived for a while, everyone affected gets one message in Halley
  *   ("Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us."), and
  *   the same words wait on Joy's board, drafted for her. It is their ending (decision 81), never
- *   decision 72's "changed Halley": nobody did.
+ *   decision 72's "changed Halley": nobody did. A real outage's issue then comments and closes as not
+ *   planned, as "answering again" does (decision 88).
  */
 import crypto from 'node:crypto';
 import { outageMessage, verdictIsOutage, type HelpOutage, type HelpVerdict } from '@halley/shared';
@@ -276,6 +277,8 @@ export class HelpOutages {
         this.help.store.updateCase(row.id, { news_at: this.iso(), ...(o.practice_json ? {} : { stage: 'told' as const }) });
       }
       this.update(o.id, { state: 'told', message, told_at: this.iso() });
+      // Decision 88: a real outage's issue says so and closes by itself (a rehearsal's closes as completed)
+      if (o.issue_id && !o.practice_json) this.help.issues.outageOver(o.issue_id, message);
       logger.info('help: everyone affected by an outage was told', { code: 'HELP_OUTAGE_TOLD', outageId: o.id });
       told++;
     }

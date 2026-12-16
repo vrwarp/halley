@@ -936,7 +936,8 @@ export class HelpIssues {
     if (gi.state === 'closed' && gi.state_reason === 'not_planned') {
       for (const row of this.help.store.listCasesByIssue(issue.id)) {
         // Decision 43: an issue closed after "answering again" is not planned on GitHub, never "won't change"
-        if (row.outcome === 'wont_fix' || row.outcome === 'answering_again') continue;
+        // (decision 88: nor after a real outage's own message)
+        if (row.outcome === 'wont_fix' || row.outcome === 'answering_again' || this.help.outages.endingOf(row)) continue;
         this.help.store.updateCase(row.id, { outcome: 'wont_fix', news_at: this.iso() });
         this.help.store.addMessage(row.id, 'system', "This won't change soon. Thank you for telling us.");
       }
@@ -1050,14 +1051,29 @@ export class HelpIssues {
       this.help.store.updateCase(row.id, { outcome: 'answering_again', told_at: now, news_at: now });
       this.help.store.addMessage(row.id, 'system', HELP_ANSWERING_AGAIN_MESSAGE);
     }
-    this.enqueue(issue.id, null, 'comment', { body: `${MARK} answering-again -->\nHalley answers again. The failure was in front of Halley (no code fix to replay), so the people were told "${HELP_ANSWERING_AGAIN_MESSAGE}" by an admin in Halley. Closing.` });
+    this.toldAndClosed(issue, `The failure was in front of Halley (no code fix to replay), so the people were told "${HELP_ANSWERING_AGAIN_MESSAGE}" by an admin in Halley.`);
+    logger.info('help: people told Halley answers again', { code: 'HELP_ANSWERING_AGAIN', issueId: issue.id, by: by ? 'admin' : 'unknown' });
+    return true;
+  }
+
+  /**
+   * Decision 88: a real outage that ended told its people by itself (the outage's own message), so its
+   * issue says so and closes, the same comment-and-close as "answering again". Rehearsals close as
+   * completed instead (decision 82).
+   */
+  outageOver(issueId: string, message: string): void {
+    const issue = this.getIssue(issueId);
+    if (!issue || issue.practice) return;
+    this.toldAndClosed(issue, `The outage is over (no code fix to replay), so the people were told "${message}" by Halley itself.`);
+  }
+
+  /** The comment that the people were told, and the close as not planned: nothing was fixed in Halley's code. */
+  private toldAndClosed(issue: HelpIssueRecord, said: string): void {
+    this.enqueue(issue.id, null, 'comment', { body: `${MARK} answering-again -->\nHalley answers again. ${said} Closing.` });
     if (issue.state !== 'closed') {
-      // Nothing was fixed in Halley's code: closed as not planned, not completed
       this.enqueue(issue.id, null, 'update_issue', { state: 'closed', reason: 'not_planned' });
       this.updateIssue(issue.id, { state: 'closed', closed_reason: 'not_planned' });
     }
-    logger.info('help: people told Halley answers again', { code: 'HELP_ANSWERING_AGAIN', issueId: issue.id, by: by ? 'admin' : 'unknown' });
-    return true;
   }
 
   /**

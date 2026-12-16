@@ -321,6 +321,16 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(tracker.line).toBe(message);
     const mine = (await (await t.call(t.tom, 'GET', '/cases')).json()) as { cases: Array<{ code: string; ending: string | null }> };
     expect(mine.cases.find((x) => x.code === b)!.ending).toBe(message);
+    // Decision 88: the issue says so and closes by itself, as "answering again" does (not planned)
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.state).toBe('closed');
+    expect(issue.state_reason).toBe('not_planned');
+    expect(issue.comments.filter((x) => x.body.includes(`Halley answers again. The outage is over (no code fix to replay), so the people were told "${message}" by Halley itself. Closing.`))).toHaveLength(1);
+    // Read back, the close tells nobody "This won't change soon": their ending stays the outage's
+    await t.cp.help.issues.syncAll(true);
+    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(b)!.id).map((m) => m.body)).not.toContain("This won't change soon. Thank you for telling us.");
+    expect(t.cp.help.store.getCaseByCode(b)!.outcome).toBeNull();
+    expect(((await (await t.call(t.tom, 'GET', `/cases/${b}/tracker`)).json()) as { line: string }).line).toBe(message);
   });
 
   it('a most-broken case filed straight away during an open outage joins it: one issue, with "From the phones" at the top (fix round 1)', async () => {
@@ -401,6 +411,10 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     const thread = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(a)!.id).map((m) => m.body);
     expect(thread.some((m) => /It's fixed/.test(m))).toBe(false);
     expect(t.cp.help.store.getCaseByCode(a)!.stage).not.toBe('told');
+    // Decision 88 is for real outages only: a rehearsal's issue is left for its own close (completed, decision 82)
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.state).toBe('open');
+    expect(issue.comments.some((c) => c.body.includes('The outage is over'))).toBe(false);
   });
 
   it('decision 46: during a rehearsal its cases show on My help and the board; once it ends they disappear', async () => {
