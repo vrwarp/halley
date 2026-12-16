@@ -1464,20 +1464,12 @@ tables `help_asks`, `help_brief_examples`, `help_pseudonyms`; columns `help_case
 | 63 identity claims; a goal per sitting | `d3c971e` | The identity a phone sent with a waiting report, filing under it, "Was this you?" (**Yes, this was me**), `POST /cases/:id/claim`, `claimed_email`; the paused goal (`activeGoal`) in `/api/help/me`, so the badge lives in the page only. The remembered identity only picks the help page's links for the person's role. |
 | 62 tray from the page only | `491e80c` | The Service Worker's Background Sync and `HELP_TRAY_SENT`, the random wait after an outage (`HALLEY_HELP_TRAY_JITTER_MS`, `jitterMs`), tray ids and the server's take-once check (`tray_ids_json`), the move from the older local-storage tray. The tray says "I'll send this as soon as Halley is back while this page is open, or next time you open Halley." on every device. Decision 48 still applies. |
 | 64 one disk cap | `eaf5553` | Nine of the ten retention settings (device minutes and MB, frozen-case days, log days and MB, case days and days after close, replay days, one replay's MB) and the status's device limits; Help no longer sets the log files' retention (they keep `HALLEY_LOG_*`). Nothing goes by age; over the cap the oldest goes first: masked recordings, rebuilt screens, closed cases' attachments, then whole cases whose issue isn't open (never when the logs alone are over the cap). One replay keeps at most 4 MB, fixed. |
-| 58 one broken-day page | not built: held for the owner | See below. |
+| 58 one broken-day page | `5e40d6f`, `37c494c` (e2e `13cd2e5`, docs `2ad3991`) | Held, then built once the owner answered "One build only": see "Decision 58" below. |
 | Kept | (no change) | Duplicate settings, the full practice switch, replay layer A, the automatic replay-check gate, the six repairs. |
 
-**Decision 58 is held, as the owner asked ("stop and tell me why before deleting").** The single
-page at `/help` cannot survive a broken main bundle without its own build. The help page's script
-imports what the app also imports (`@halley/shared` with zod, the recorder, the tray, the cards). In
-one Vite build with two entries, Rollup puts every module both entries use into shared chunks, so the
-help page would load the app's chunks and break with them (a bad shared chunk, or a deploy that
-leaves the page with chunk names the server no longer has). Today's separate build makes one
-self-contained `help-lite/help.js` that the Service Worker precaches by a fixed name; that is what
-keeps the page working when the app's scripts don't. Nothing of 58 was deleted. The parts that do not
-depend on this (removing `help-lite/overlay.ts` in favour of sending people to the page, serving the
-JS page at `/help` instead of the server-rendered form, merging the office log into the case form)
-can go ahead once the owner says whether the separate build stays.
+**Decision 58 was held, as the owner asked ("stop and tell me why before deleting"):** a single page
+cannot survive a broken main bundle without its own build. The owner answered **"One build only"**:
+`/help` shares the app's build and can break with it. It was built afterwards: see "Decision 58: one page, one build" at the end.
 
 Also fixed while cutting: with the confirmed-fixed column gone, an issue is read back from GitHub
 until its "fixed" message is approved (`json_extract(fixed_message_json, '$.approvedAt') IS NULL`),
@@ -1489,22 +1481,25 @@ Measured the way `pruner.md` does: `git diff --numstat e903458 HEAD`, grouped (t
 `test/`, `tests/` or named `.test.`/`.e2e.`; docs are `.md`; `gen` is `*.generated.ts`), plus counts
 of Help's routes, tables, settings keys and `it(` blocks.
 
-| | Before the cuts (`49f6bc8`) | After (`246aea2`) |
-|---|---|---|
-| Code lines added / removed | +30705 / −3566 | +29597 / −3567 |
-| Docs | +4217 / −172 | +4250 / −172 |
-| Generated | +120 / −16 | +120 / −16 |
-| Tests | +11381 / −1371 | +11454 / −1371 |
-| Help routes | 66 | 59 |
-| Help tables | 11 | 8 |
-| Help settings keys read | 10 | 8 |
-| Retention settings an admin sets | 10 | 1 |
-| Unit `it` blocks | 1217 | 1220 |
-| Help e2e `it` blocks | 31 | 31 |
+| | Before the cuts (`49f6bc8`) | After (`246aea2`) | After decision 58 (`2ad3991`) |
+|---|---|---|---|
+| Code lines added / removed | +30705 / −3566 | +29597 / −3567 | +29182 / −3600 |
+| Docs | +4217 / −172 | +4250 / −172 | +4350 / −172 |
+| Generated | +120 / −16 | +120 / −16 | +120 / −16 |
+| Tests | +11381 / −1371 | +11454 / −1371 | +11621 / −1374 |
+| Help routes | 66 | 59 | 59 |
+| Help page routes outside `/api/help` (`/help`, its settings) | 3 | 3 | 2 |
+| Help tables | 11 | 8 | 8 |
+| Help settings keys read | 10 | 8 | 8 |
+| Retention settings an admin sets | 10 | 1 | 1 |
+| Unit `it` blocks | 1217 | 1220 | 1226 |
+| Help e2e `it` blocks | 31 | 31 | 31 |
 
-The code is about 1100 lines smaller. Tests grew a little because each removed feature's tests were
-rewritten to check it is gone rather than deleted. Decision 58 (the biggest cut, about 1000 lines of
-`help-lite/` and the `/help` form) is not in these numbers.
+The code is about 1100 lines smaller after the other cuts, and about 450 more after decision 58
+(measured from `c29b7f5`, the last commit before it: see "Decision 58: one page, one build").
+Tests grew a little because each removed feature's tests were rewritten to check it is gone rather
+than deleted. The docs column of the last run was measured before this file and CONCEPT.md recorded
+decision 58.
 
 
 ### Checks at the end of fix round 3
@@ -1527,3 +1522,74 @@ rewritten to check it is gone rather than deleted. Decision 58 (the biggest cut,
 - A person's replay drew Halley's internal names on the masked page's buttons ("answer what now");
   the person's view draws the boxes without them.
 - The GitHub e2e still expected "an admin in Halley chose" after the should-fix capitalised it.
+
+## Decision 58: one page, one build
+
+The owner's answer to the hold: **"One build only"**. `/help` is a second entry of the web app's one
+Vite build (`help.html`) and shares its chunks, so if the app's own JavaScript is broken, `/help`
+can break with it. Nothing was added to make up for that: no fallback build, no second bundle.
+
+| Commit | What changed |
+|---|---|
+| `5e40d6f` | `help.html` (was `public/offline.html`) is an entry of `vite.config.ts` with `build.manifest`; `vite.help.config.ts`, the second `vite build` and `src/help-lite/` are gone (the page's files moved to `src/help/broken/`). `help-lite/overlay.ts` (the plain-DOM error card and scripted cards over a broken app) is gone: the boot check in `index.html` goes to `/help`; the error boundary with Help gone goes to `/help?code=…`; Help's own boundary says **Help stopped on this screen.** with the code, **Reload the page** and **Open the help page**, and still notes "help failed at step X" on the case (`help-fallback.ts`, through the waiting tray). The page and Joy's office log are one case form (`case-form.ts`): the person's details fold under **Add details (optional)** (what they were trying to do, what happened, a name, a code Halley showed them, their own words; the one-tap "What were you doing?" after leaving is gone), and the office adds who, how and when. When Halley answers, the button is **Send it to Halley** (a borrowed phone files from the page). The page's settings read and the tray's replay upload now carry the phone's request id, so every request the page makes to Halley does. |
+| `37c494c` | `GET /help` serves the build's `help.html`; the server-rendered three-step form, its `POST /help` and its 20-per-10-minutes limit are gone (a report goes through `/api/help/cases` like the tray's). The Service Worker's stand-in page is `/help`; preview's **Get help** opens `/help#preview`. |
+| `13cd2e5` | e2e: the device waits for `/help` and its built files in Help's cache; "the main bundle fails to load" is a changed-by-design journey through `/help`; the decision 31 journey sends its id-less report the way the page does. |
+| `2ad3991` | Help docs: "When Halley is down", "Halley Help", "Help feedback" (reviewed). |
+
+**Offline `/help`.** Kept, with a few lines that use the build's own manifest: the Service Worker
+route reads `dist/.vite/manifest.json` and lists the `help.html` entry's file, the chunks it imports
+and their styles (`helpPageAssets` in `routes/health.ts`, 14 lines); the Service Worker precaches
+`/help`, those files and the settings in Help's own cache (`HELP_ASSETS`, 3 lines) and serves them
+before any preview rewrite. So on a device that has opened Halley before, `/help` opens with the
+server unreachable, hanging, answering 502 or the phone offline (the e2e journeys for each pass).
+A device that never opened Halley has no copy and needs the server. If an update breaks the app's
+shared chunk, the kept copy is that update's and breaks too; the plain words in `help.html` stay.
+
+**Kept:** the ending card with **Back to Halley** (decision 50, `help-lite-ending`); the request-id
+chain (`X-Request-Id: b-<session>-<counter>` on every request the page makes, `X-Halley-Time` on
+Halley's answers; the Service Worker's stamped page loads, `b-sw…-n`, still recorded by the page).
+
+**Size.** Measured the same way (`git diff --numstat e903458 <rev>`, grouped):
+
+| | Before decision 58 (`c29b7f5`) | After (`2ad3991`) | The change itself (`c29b7f5..2ad3991`) |
+|---|---|---|---|
+| Code lines added / removed | +29601 / −3567 | +29182 / −3600 | +469 / −921 (net −452) |
+| Docs | +4336 / −172 | +4350 / −172 | +58 / −44 |
+| Generated | +120 / −16 | +120 / −16 | +8 / −8 |
+| Tests | +11497 / −1371 | +11621 / −1374 | +319 / −198 |
+| Help page routes outside `/api/help` | 3 | 2 | |
+| Unit `it` blocks | 1222 | 1226 | |
+| Help e2e `it` blocks | 31 | 31 | |
+
+The earlier estimate ("about 1000 lines") counted what went (`overlay.ts` 240, `office-log.ts` 166,
+`main.ts` 31, `lite-loader.ts` 60, `vite.help.config.ts` 25, the server's form about 215); the merged
+case form (`case-form.ts` 201, most of it the office log moved), the fallback (`help-fallback.ts` 39)
+and the manifest reading came back, so the code is 452 lines smaller.
+
+**Changed by design (tests rewritten, none skipped):** `one-build.test.ts` (was the help bundle's
+build test: no second build, `/help` is an entry, no React and no scripted cards in the page, the
+boot check goes to `/help`); `page.dom.test.ts` (doing in the form; the office log is the case form;
+the two overlay tests replaced by the case form for a never-seen phone, `/help?code=…` keeping the
+code, and every request the page makes carrying an id); `help-fallback.dom.test.tsx` (Help's boundary
+offers the page with the same code; "help failed at step X" queued for the case); the Service
+Worker tests (`/help` and the manifest's files instead of `offline.html` and `help.js`);
+`pwa-assets.test.ts`; `help-broken.test.ts` (the built page at `/help`, no form, the Service Worker
+lists exactly the page's files; the id-less report is "[most-broken] Halley unreachable", decision 52;
+the never-seen page's neutral words are covered by the page's own test); `help-scope-cuts.test.ts`
+checks decision 58 (no `POST /help`, no `/help-lite/help.js`, no `offline.html` or tray-sync message
+in the Service Worker, the page's request id echoed with `X-Halley-Time`).
+
+**Found while doing it:** the Service Worker still answered a `HELP_TRAY_SYNC` message by calling a
+`sendTray` that decision 62 had removed; nothing sent the message, and the handler is gone. The help
+page's settings read and the tray's replay upload had no request id; they have one now.
+
+**Not done:** the settings URL keeps its old name (`/help-lite/config.json`, `HelpLiteConfig`) and
+the page's test ids keep `help-lite-*`: renaming them is churn with no change for anyone. No
+screenshot shows the help page, so none was retaken.
+
+**Checks** (on `2ad3991`): `pnpm build` and `pnpm typecheck` pass; `node scripts/check-no-silent-catch.mjs`
+and `node scripts/check-log-codes.mjs` pass; `pnpm help:stale` lists nothing; `pnpm help:labels`,
+`pnpm help:build` and the app-help skill test (7) pass. `pnpm test`: all pass (shared 60,
+astro-dev-edit 347 with 5 skipped, web 437, control-plane 452, workspace-runner 209). Full e2e
+(`pnpm test:e2e`, all 12 files, background-checks and browse-and-ask included): 96 of 96 passed on the
+first run.

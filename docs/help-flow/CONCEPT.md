@@ -105,7 +105,7 @@ Answered on 2026-12-16. They override anything below, like rounds 1 and 2.
 | 55 | **No** real disk-full rehearsal; disk-full stays simulated. |
 | 56 | The rebuilt replay (layer B) and the person's storyboard show **Halley as it was underneath**, with Help folded into one small chip, not Help's own sheet and buttons. |
 | 57 | **Descoped ("descope workarounds and ki's in favor of simplicity and lack of scope creep"):** the known-problem feature and workarounds are removed entirely (the "This is a known problem" cards and messages, workaround fields and text on issues, cases and the board, any developer-entered workaround). Fingerprint de-duplication stays (a new case joins an open issue as +1 and updates "Seen"), and so do Help's own repairs and "try" options; "Already tried" stays truthful. |
-| 58 | **Cut:** one broken-day page at `/help`; no plain-DOM copy of the scripted cards (`help-lite/overlay.ts`), no separate bundle build, no duplicate form; the office log merges into the case form. The ending card with **Back to Halley** (50) and the request-id chain stay. |
+| 58 | **Cut:** one broken-day page at `/help`; no plain-DOM copy of the scripted cards (`help-lite/overlay.ts`), no separate bundle build, no duplicate form; the office log merges into the case form. The ending card with **Back to Halley** (50) and the request-id chain stay. **One build only (owner); `/help` shares the app's build and can break with it.** Offline use: the Service Worker keeps `/help` and the built files it loads (named by the build's own manifest) in Help's cache, so on a device that has opened Halley before, `/help` still opens with Halley's server unreachable or the phone offline; a device that never opened Halley needs the server. |
 | 59 | **Cut:** "Still happening?", the heartbeat, "confirmed fixed" after quiet days, the 👍/👎 brief examples and the "Person #N" pseudonyms. |
 | 60 | **Cut:** "Listen closer" and the helped stream; "Try it while I watch" is the only live view. |
 | 61 | **Cut:** grouping is the fingerprint plus outages only; no root-cause grouping, no "same as" path, no merging duplicates. |
@@ -559,7 +559,7 @@ Help in **layers**, each working without the ones below it:
 5. **help using the AI**: understanding, wording, the brief;
 6. **help using GitHub**: the issue.
 
-Plus: the help code is a **small separate bundle** that opens from the error boundary and
+Plus: the help code is a **small separate bundle** (owner: no; one build, decision 58) that opens from the error boundary and
 `offline.html` even if the main app fails; **email covers the app, the app covers email**; an email
 "Halley is broken" becomes a help incident with the server's snapshot from that time; a
 **watchdog** (owner: no watchdog; decision 18) outside the control plane files "Control plane unreachable since 21:04" when it is
@@ -574,7 +574,8 @@ shows `offline.html` only when a fetch *throws*, so a NAS 502 page passes straig
 `offline.html` blames the person's internet; a dead preview tab is blank; `ErrorBoundary` shows the
 raw error message).
 
-- **Layer 3 exists on the day it's needed** (Blackout, Imani): the help bundle is precached as its own
+- **Layer 3 exists on the day it's needed** (Blackout, Imani; owner: one build, decision 58: the page at
+  `/help` is kept with its built files and can break with the app): the help bundle is precached as its own
   versioned entry, shares no chunks with the main app, is refreshed after every update, and a test
   opens it with the main bundle deleted from the cache.
 - **"Answered, but wrong" counts as down** (Blackout): a 5xx navigation or HTML that isn't Halley's
