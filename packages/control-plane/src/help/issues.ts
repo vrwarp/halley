@@ -222,7 +222,8 @@ export function parseAsk(body: string): { question: string; choices: Array<{ id:
 
 /** `/replay passes [commit]` / `/replay fails [commit]` (the reproduction rerun after a fix). */
 export function parseReplayCheck(body: string): { state: 'passes' | 'fails'; commit: string | null } | null {
-  const m = /^\/replay\s+(passes|fails)\b(?:[^\S\n]+([0-9a-f]{7,40})\b)?/im.exec(body);
+  // `recorded`: the reproduction replayed the recorded failure (no reported build to run against)
+  const m = /^\/replay\s+(passes|fails)\b(?:[^\S\n]+([0-9a-f]{7,40}|recorded)\b)?/im.exec(body);
   if (!m) return null;
   return { state: m[1] === 'passes' ? 'passes' : 'fails', commit: m[2] ?? null };
 }
@@ -1022,17 +1023,21 @@ export class HelpIssues {
    * before the "fixed" message is approved, and is said on the issue.
    */
   recordReplayCheck(issue: HelpIssueRecord, check: { state: 'passes' | 'fails'; commit: string | null }, by: string): HelpReplayCheck {
-    const rec: HelpReplayCheck = { state: check.state, at: this.iso(), commit: check.commit, by };
+    // A pass proves the fix only after a failure on another build: keep the failure it follows
+    const prev = parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null);
+    const failedBefore = check.state === 'fails' ? null : prev?.state === 'fails' ? { commit: prev.commit, at: prev.at } : (prev?.failedBefore ?? null);
+    const rec: HelpReplayCheck = { state: check.state, at: this.iso(), commit: check.commit, by, failedBefore: failedBefore && failedBefore.commit && check.commit && failedBefore.commit === check.commit ? null : failedBefore };
     this.updateIssue(issue.id, { replay_check_json: JSON.stringify(rec) });
     const code = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '';
     try {
-      const body = this.fixedGate().seal({ body: `${MARK} replay-check -->\n**${replayCheckLine(rec, code)}**${check.state === 'passes' ? ' (the replay of the reported steps no longer fails).' : ': the replay of the reported steps still fails.'}` }).body;
+      const body = this.fixedGate().seal({ body: `${MARK} replay-check -->\n**${replayCheckLine(rec, code)}**${check.state === 'passes' ? (rec.failedBefore ? ' (the replay of the reported steps failed on the reported build and passes on the fix).' : '') : ''}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
       this.held(issue.id, null, 'comment', err);
     }
-    for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', check.state === 'passes' ? 'The developer replayed your steps on the fix: they work now.' : 'The developer replayed your steps: they still fail, so the fix goes on.');
+    const said = check.state === 'fails' ? 'The developer replayed your steps: they still fail, so the fix goes on.' : rec.failedBefore ? 'The developer replayed your steps: they failed before the fix and work now.' : null;
+    if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
     logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state });
     return rec;
   }

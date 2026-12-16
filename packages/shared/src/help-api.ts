@@ -735,6 +735,8 @@ export const HelpStatusSchema = z.object({
   me: z.object({ email: z.string(), name: z.string() }).nullable().default(null),
   /** A practice state is on (decision 11): every screen says it is a rehearsal. */
   practice: HelpPracticeSchema.nullable().default(null),
+  /** The commit this Halley runs (`HALLEY_BUILD_SHA`), so `pnpm repro` names the build it ran against. */
+  build: z.string().nullable().default(null),
 });
 export type HelpStatus = z.infer<typeof HelpStatusSchema>;
 

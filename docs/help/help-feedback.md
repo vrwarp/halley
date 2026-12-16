@@ -223,8 +223,10 @@ counted on one line), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out). When a fix has reached
 Halley, the drafted "fixed" message waits there, with a line above **Approve and send** saying
-whether the replay was run again on the fix: *Replay now passes ✓*, *Replay still fails*, or
-*Replay not rerun since the fix.* **Approve and send** sends the message to everyone with that
+whether the replay was run again on the fix: *failed before ✓ · passes after ✓* (it failed on the
+reported build, or when the recorded failure was replayed, and passes on the fix), *Replay still
+fails*, *Couldn't reproduce: the replay never failed, so passing proves nothing yet.*, or
+*Replay not rerun since the fix.* It is advice: **Approve and send** works whatever it says. **Approve and send** sends the message to everyone with that
 problem (in Halley; by email to people who emailed in). It can also be approved from GitHub.
 
 Below the board, folded under *For the developer and admins: GitHub, the outbox, disk and retention*,
@@ -277,8 +279,11 @@ can't be recorded, so it shows as a grey box.
   and replay A (a masked recording of the Halley page). Under pressure A is dropped first, then B.
   Issues with a replay get the label `help:replay-attached`.
 - `pnpm repro --case <code>` (in Halley's code) writes a Playwright script from the issue's JSON
-  bundle and runs it against a local Halley; `--report` comments `/replay passes` on the issue,
-  which Halley shows as *Replay now passes ✓*.
+  bundle (the person's steps; Help's own are left out) and runs it twice: before (on the reported
+  build given with `--before-base`, or replaying the recorded failure) and after (on a local Halley).
+  It names each Halley's own build. `--report` comments `/replay fails …` and `/replay passes …` on
+  the issue, which Halley shows as *failed before ✓ · passes after ✓*. A run that never saw it fail
+  says *Couldn't reproduce*.
 
 - Issues open in Halley's own code repository (by default `vrwarp/halley`), one per problem
   "fingerprint" (the error code, Halley's own code locations, the screen and the step), with

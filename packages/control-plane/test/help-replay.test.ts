@@ -282,25 +282,36 @@ describe('replay on GitHub', () => {
     expect(issue.labels).toContain('help:replay-attached');
   });
 
-  it('"Replay now passes ✓" from `/replay passes` on the issue, said before the fixed message is approved', async () => {
+  it('the replay check from `/replay fails` then `/replay passes` on the issue, said before the fixed message is approved', async () => {
     const t = await setup();
     await t.file([stateEv(Date.now())], { send: true });
     const issue = [...t.gh.issues.values()][0]!;
     expect(parseReplayCheck('/replay passes abc1234')).toEqual({ state: 'passes', commit: 'abc1234' });
     expect(parseReplayCheck('well\n/replay fails')).toEqual({ state: 'fails', commit: null });
     expect(parseReplayCheck('replay passes')).toBeNull();
+    expect(parseReplayCheck('/replay fails recorded')).toEqual({ state: 'fails', commit: 'recorded' });
     t.gh.mergePr(t.gh.openPr(issue.number), 'fix0000000000000000000000000000000000000f');
     t.gh.contains.add('fix0000000000000000000000000000000000000f');
+    // Changed by design (fix round 1): a pass without a failure first is "couldn't reproduce"
     t.gh.comment(issue.number, '/replay passes abcdef012345');
     await t.cp.help.issues.syncAll(true);
     await t.cp.help.issues.drainOutbox(true);
     const row = t.cp.help.store.listCasesByIssue(t.cp.help.store.getCaseByCode([...t.cp.help.store.listAllCasesOldestFirst()][0]!.code)!.issue_id!)[0]!;
-    const view = t.cp.help.issues.issueView(t.cp.help.issues.getIssue(row.issue_id)!);
-    expect(view.replayCheck).toMatchObject({ state: 'passes', commit: 'abcdef012345' });
+    let view = t.cp.help.issues.issueView(t.cp.help.issues.getIssue(row.issue_id)!);
+    expect(view.replayCheck).toMatchObject({ state: 'passes', commit: 'abcdef012345', failedBefore: null });
+    expect(issue.comments.some((c) => c.body.includes("Couldn't reproduce: the replay never failed"))).toBe(true);
+    // Failing on the reported build first, then passing on the fix: "failed before ✓ · passes after ✓"
+    t.gh.comment(issue.number, '/replay fails 0123456789ab');
+    await t.cp.help.issues.syncAll(true);
+    t.gh.comment(issue.number, '/replay passes fedcba987654');
+    await t.cp.help.issues.syncAll(true);
+    await t.cp.help.issues.drainOutbox(true);
+    view = t.cp.help.issues.issueView(t.cp.help.issues.getIssue(row.issue_id)!);
+    expect(view.replayCheck).toMatchObject({ state: 'passes', commit: 'fedcba987654', failedBefore: { commit: '0123456789ab' } });
     expect(view.fixedMessage?.approvedAt ?? null).toBeNull();
-    expect(issue.comments.some((c) => c.body.includes('Replay now passes ✓'))).toBe(true);
+    expect(issue.comments.some((c) => c.body.includes('failed before ✓ (on 0123456789ab) · passes after ✓ (on fedcba987654)'))).toBe(true);
     // The drafted message on the issue carries the check too
-    expect(issue.comments.some((c) => c.body.includes('fixed-message') && c.body.includes('Replay now passes ✓'))).toBe(true);
+    expect(issue.comments.some((c) => c.body.includes('fixed-message') && /failed before ✓|Couldn't reproduce/.test(c.body))).toBe(true);
   });
 });
 
@@ -447,6 +458,18 @@ describe('pnpm repro', () => {
     expect(lib.verdict({ method: 'POST', route: '/api/sessions/:x/publish', outcome: 'network_error' }, [{ method: 'POST', path: '/api/sessions/abc/publish', status: 0 }]).state).toBe('reproduced');
     expect(lib.verdict(null, []).state).toBe('no_failure');
     expect(lib.reportComment(passes, 'abcdef0123456789')).toBe('/replay passes abcdef012345');
+    // Fix round 1: a pass proves the fix only after it failed before; otherwise "couldn't reproduce"
+    const failed = lib.verdict(failing, [{ method: 'GET', path: '/api/auth/me', status: 502 }]);
+    const missed = lib.verdict(failing, []);
+    expect(lib.pairVerdict(failing, failed, passes)).toMatchObject({ state: 'fixed', line: 'failed before ✓ · passes after ✓ (GET /api/auth/me answered 200)' });
+    expect(lib.pairVerdict(failing, passes, passes).state).toBe('not_reproduced');
+    expect(lib.pairVerdict(failing, passes, passes).line).toMatch(/^Couldn't reproduce: it never failed/);
+    expect(lib.pairVerdict(failing, missed, passes).line).toMatch(/^Couldn't reproduce: the steps never reach GET \/api\/auth\/me/);
+    expect(lib.pairVerdict(failing, failed, failed).state).toBe('still_fails');
+    expect(lib.pairVerdict(failing, failed, passes, { transient: true }).line).toMatch(/came from in front of Halley/);
+    expect(lib.EXIT.not_reproduced).not.toBe(0);
+    expect(lib.reportComment(failed, 'recorded')).toBe('/replay fails recorded');
+    expect(lib.reportComment(lib.pairVerdict(failing, passes, passes), 'abcdef0123456789')).toBeNull();
     expect(lib.reportComment({ state: 'not_reached', line: '' }, null)).toBeNull();
     expect(lib.routeToPath('/?session=:x', 'abc')).toBe('/?session=abc');
     expect(lib.routeToPath('/?session=:x', null)).toBeNull();

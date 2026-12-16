@@ -372,16 +372,24 @@ export type HelpOutboxItem = z.infer<typeof HelpOutboxItemSchema>;
 export const HelpReplayCheckSchema = z.object({
   state: z.enum(['passes', 'fails']),
   at: z.string(),
-  /** The commit the reproduction ran on, when it said. */
+  /** The commit of the Halley the reproduction ran against (read from that Halley), when it said. */
   commit: z.string().nullable(),
   by: z.string(),
+  /**
+   * The run that failed before (on the reported build): a pass only proves the fix after a recorded
+   * failure (fix round 1: "failed before ✓ · passes after ✓", else "couldn't reproduce").
+   */
+  failedBefore: z.object({ commit: z.string().nullable(), at: z.string() }).nullable().default(null),
 });
 export type HelpReplayCheck = z.infer<typeof HelpReplayCheckSchema>;
 
 /** The words shown for a replay check, before the "fixed" message is approved. */
 export function replayCheckLine(check: HelpReplayCheck | null, code: string): string {
-  if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\`.`;
-  return check.state === 'passes' ? `Replay now passes ✓${check.commit ? ` (on ${check.commit.slice(0, 12)})` : ''}` : `Replay still fails${check.commit ? ` (on ${check.commit.slice(0, 12)})` : ''}`;
+  const on = (c: string | null | undefined) => (c === 'recorded' ? ' (the recorded failure, replayed)' : c ? ` (on ${c.slice(0, 12)})` : '');
+  if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\` on the reported build, then on the fix.`;
+  if (check.state === 'fails') return `Replay still fails${on(check.commit)}.`;
+  if (check.failedBefore) return `failed before ✓${on(check.failedBefore.commit)} · passes after ✓${on(check.commit)}`;
+  return `Couldn't reproduce: the replay never failed, so passing${on(check.commit)} proves nothing yet. Run it on the reported build first.`;
 }
 
 export const HelpIssueSchema = z.object({

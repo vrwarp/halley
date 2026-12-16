@@ -11,18 +11,21 @@
  *    http://localhost:5173), signing in with dev login when `--email` is given; `--session <draft id>`
  *    fills in draft screens. Chromium: `HALLEY_REPRO_CHROMIUM` or `HALLEY_E2E_CHROMIUM_PATH`, else
  *    Playwright's own.
- * 4. Says "Reproduced" (exit 1), "Replay now passes ✓" (exit 0) or "not reached" (exit 2). With
- *    `--report` it comments `/replay passes <commit>` or `/replay fails <commit>` on the issue, and
- *    Halley shows it before the "fixed" message is approved.
+ * 4. Runs it twice. **Before**: against the reported build (`--before-base`), or, without one, against
+ *    `--base` with the failing request answering as recorded in the case; it must fail there. **After**:
+ *    against `--base`. Says "failed before ✓ · passes after ✓" (exit 0), "Reproduced: … still fails"
+ *    (exit 1), "not reached" (exit 2) or "Couldn't reproduce" (exit 4): a run that never saw it fail
+ *    never says it passes. The commit named is each Halley's own (read from it), never what was typed.
+ *    With `--report` it comments `/replay fails <commit>` and `/replay passes <commit>` on the issue,
+ *    and Halley shows the pair before the "fixed" message is approved.
  *
  * Halley Help never reproduces problems itself (owner decision 4): the developer runs this.
  */
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { EXIT, extractBundle, generateScript, issueIsCase, parseArgs, readBundle, reportComment, verdict } from './lib.mjs';
+import { EXIT, extractBundle, generateScript, issueIsCase, pairVerdict, parseArgs, readBundle, reportComment, verdict } from './lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -83,32 +86,45 @@ async function main() {
   const { chromium } = require('playwright');
   const script = await import(`${pathToFileURL(file).href}?t=${Date.now()}`);
   const base = opts.base || process.env.HALLEY_REPRO_BASE || 'http://localhost:5173';
-  const run = await script.reproduce({
-    chromium,
-    base,
-    email: opts.email,
-    session: opts.session,
-    executablePath: process.env.HALLEY_REPRO_CHROMIUM || process.env.HALLEY_E2E_CHROMIUM_PATH || undefined,
-    log: (l) => console.log(`  ${l}`),
-  });
-  for (const n of run.notes) console.log(`Note: ${n}`);
-  const v = verdict(read.failing, run.seen);
+  const executablePath = process.env.HALLEY_REPRO_CHROMIUM || process.env.HALLEY_E2E_CHROMIUM_PATH || undefined;
+  const runOn = async (target, replayFailure) => {
+    const run = await script.reproduce({ chromium, base: target, email: opts.email, session: opts.session, executablePath, replayFailure, log: (l) => console.log(`  ${l}`) });
+    for (const n of run.notes) console.log(`Note: ${n}`);
+    return verdict(read.failing, run.seen);
+  };
+  // The commit each Halley runs, read from it (never what was typed, unless it doesn't say)
+  const buildOf = async (target) => {
+    try {
+      const res = await fetch(`${target.replace(/\/$/, '')}/api/help/status`);
+      const body = res.ok ? await res.json() : null;
+      if (body && typeof body.build === 'string' && body.build) return body.build;
+    } catch (err) {
+      console.log(`Note: ${target} didn't say its build (${err instanceof Error ? err.message.split('\n')[0] : String(err)}).`);
+    }
+    if (opts.commit) console.log(`Note: ${target} didn't say its build; using --commit ${opts.commit}.`);
+    return opts.commit || null;
+  };
+
+  console.log(opts.beforeBase ? `Before: the reported build at ${opts.beforeBase}` : 'Before: replaying the recorded failure (pass --before-base <address> to run the reported build itself)');
+  const before = await runOn(opts.beforeBase || base, !opts.beforeBase);
+  console.log(`  ${before.line}`);
+  console.log(`After: ${base}`);
+  const after = await runOn(base, false);
+  console.log(`  ${after.line}`);
+  const beforeCommit = opts.beforeBase ? await buildOf(opts.beforeBase) : 'recorded';
+  const afterCommit = await buildOf(base);
+  const v = pairVerdict(read.failing, before, after, { transient: read.transient, beforeName: opts.beforeBase ? 'on the reported build' : 'when the recorded failure was replayed', afterName: base });
   console.log(v.line);
+  if (afterCommit) console.log(`The Halley at ${base} runs ${afterCommit.slice(0, 12)}.`);
   if (opts.report) {
-    const commit = opts.commit || (() => {
-      try {
-        return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-      } catch (err) {
-        console.log(`Note: no commit to report (${err instanceof Error ? err.message.split('\n')[0] : String(err)}).`);
-        return null;
-      }
-    })();
-    const comment = reportComment(v, commit);
-    if (!comment) console.log('Nothing to report on the issue for this result.');
+    const comments = [before.state === 'reproduced' ? reportComment(before, beforeCommit) : null, reportComment(v.state === 'not_reproduced' ? after : v, afterCommit)].filter(Boolean);
+    if (comments.length === 0) console.log('Nothing to report on the issue for this result.');
     else if (!issueNumber) console.log('Not reported: pass --issue <number> (the bundle came from a file).');
     else {
-      await github(api, token, 'POST', `/repos/${repo}/issues/${issueNumber}/comments`, { body: comment });
-      console.log(`Reported on #${issueNumber}: ${comment}`);
+      for (const comment of comments) {
+        await github(api, token, 'POST', `/repos/${repo}/issues/${issueNumber}/comments`, { body: comment });
+        console.log(`Reported on #${issueNumber}: ${comment}`);
+      }
     }
   }
   return EXIT[v.state] ?? 2;

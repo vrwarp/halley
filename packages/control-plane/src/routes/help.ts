@@ -111,6 +111,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       news: user ? help.newsFor(user) : 0,
       me: user ? { email: user.email.toLowerCase(), name: user.name || user.email } : null,
       practice: practiceNow(),
+      build: (process.env.HALLEY_BUILD_SHA || '').trim() || null,
     };
     return c.json(status);
   });

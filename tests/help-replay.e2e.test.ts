@@ -57,7 +57,7 @@ describe('Halley Help replay (E2E)', () => {
     if (tmp) await fs.rm(tmp, { recursive: true, force: true });
   });
 
-  it('broken case → replay for the admin and the person, masked strip on the issue, repro passes and is shown before approval', async ({ expect }) => {
+  it('broken case → replay for the admin and the person, masked strip on the issue, repro fails before and passes after, shown before approval', async ({ expect }) => {
     const gh = stack.fakeGitHub.help;
     const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     const tomCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
@@ -106,7 +106,7 @@ describe('Halley Help replay (E2E)', () => {
         expect((await admin.request.post('/api/help/sync')).status()).toBe(200);
         return issue.labels.includes('help:replay-attached');
       }, 'help:replay-attached on the issue');
-      expect(issue.body).toContain('### Steps (masked step strip)');
+      expect(issue.body).toContain("### Steps (masked step strip; Help's own steps folded into one line)");
       expect(issue.body).toMatch(/^\d+\. (screen|tap|GET|POST|intent|error|network)/m);
       expect(issue.body).toContain(`/?view=help&case=${code}#replay`);
       expect(issue.body).toContain(`pnpm repro --case ${code}`);
@@ -157,36 +157,49 @@ describe('Halley Help replay (E2E)', () => {
       }, 'the drafted fixed message');
       expect(issue.comments.find((c) => c.body.includes('fixed-message ok'))!.body).toContain(`pnpm repro --case ${code} --report`);
 
-      // 7. The developer runs the reproduction from the issue's bundle against Halley: it passes, and says so
+      // 7. The developer runs the reproduction from the issue's bundle against Halley. Changed by design
+      // (fix round 1): it must fail before (here, the recorded failure replayed) and pass after
       const out = path.join(tmp, 'out');
-      const repro = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-        execFile(
-          process.execPath,
-          ['repro/repro.mjs', '--case', code, '--base', stack.baseUrl, '--github-api', stack.fakeGitHub.url, '--repo', 'vrwarp/halley', '--out', out, '--email', 'developer@thecrossing.website', '--report', '--commit', 'abcdef0123456789'],
-          { env: { ...process.env, GITHUB_TOKEN: 'e2e-token' }, timeout: 90_000 },
-          (err, stdout, stderr) => resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }),
-        );
-      });
+      const runRepro = (args: string[]) =>
+        new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+          execFile(process.execPath, ['repro/repro.mjs', '--case', code, '--base', stack.baseUrl, '--out', out, '--email', 'developer@thecrossing.website', ...args], { env: { ...process.env, GITHUB_TOKEN: 'e2e-token' }, timeout: 120_000 }, (err, stdout, stderr) =>
+            resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }),
+          );
+        });
+      const repro = await runRepro(['--github-api', stack.fakeGitHub.url, '--repo', 'vrwarp/halley', '--report', '--commit', 'abcdef0123456789']);
       expect(planted(repro.stderr)).toEqual([]);
-      expect(repro.stdout).toContain('Replay now passes ✓');
+      expect(repro.stdout).toContain('failed before ✓ · passes after ✓');
       expect(repro.code).toBe(0);
       const script = await fs.readFile(path.join(out, `case-${code}.mjs`), 'utf8');
       expect(script).toContain('export const STEPS');
+      // The reproduction replays the person's steps, not their steps inside Help
+      expect(script).not.toMatch(/"label": "help-/);
       // Nothing the gate would block: no planted name, address or typed words in the script or its output
       expect(planted(script)).toEqual([]);
       expect(planted(repro.stdout)).toEqual([]);
-      expect(issue.comments.some((c) => c.body.startsWith('/replay passes abcdef012345'))).toBe(true);
+      expect(issue.comments.some((c) => c.body.startsWith('/replay fails recorded'))).toBe(true);
+      expect(issue.comments.some((c) => c.body.startsWith('/replay passes'))).toBe(true);
 
-      // 8. "Replay now passes ✓" shows before the developer approves the fixed message
+      // A run that never sees it fail says "couldn't reproduce", never "passes"
+      const tamperedBundle = path.join(tmp, `case-${code}-tampered.json`);
+      const bundle = JSON.parse(/```json\n([\s\S]+?)\n```/.exec(issue.body)![1]!) as { reproduction: { failing: { route: string } } };
+      bundle.reproduction.failing.route = '/api/never/called';
+      await fs.writeFile(tamperedBundle, JSON.stringify(bundle));
+      const never = await runRepro(['--bundle', tamperedBundle]);
+      expect(never.stdout).toMatch(/Couldn't reproduce/);
+      expect(never.stdout).not.toContain('passes after ✓');
+      expect(never.code).toBe(4);
+
+      // 8. "failed before ✓ · passes after ✓" shows before the developer approves the fixed message
       await until(async () => {
         await admin.request.post('/api/help/sync');
-        return issue.comments.some((c) => c.body.includes('**Replay now passes ✓'));
+        return issue.comments.some((c) => c.body.includes('**failed before ✓'));
       }, 'Halley to read the replay check');
       await admin.goto(`${stack.baseUrl}/?view=help&case=${code}`, { waitUntil: 'networkidle' });
       await admin.getByTestId('help-dev-fold').locator('summary').click();
       const check = admin.getByTestId('help-dev-replay-check');
       await check.waitFor();
-      expect(await check.textContent()).toContain('Replay now passes ✓');
+      expect(await check.textContent()).toContain('failed before ✓ (the recorded failure, replayed) · passes after ✓');
       expect(await admin.getByTestId('help-approve-fixed').isVisible()).toBe(true);
       await admin.getByTestId('help-approve-fixed').click();
       await admin.getByText('it went out').waitFor();

@@ -19,9 +19,13 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIO
 const OUTCOMES = new Set(['ok', 'http_error', 'network_error', 'timeout', 'aborted', 'hanging']);
 export const CODE_RE = /^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/;
 
-/** Command-line options: `--case HLP-…`, `--bundle file`, `--base url`, `--email`, `--session`, `--out dir`, `--report`, `--no-run`. */
+/**
+ * Command-line options: `--case HLP-…`, `--bundle file`, `--base url`, `--before-base url` (the
+ * reported build; without it the recorded failure is replayed), `--email`, `--session`, `--out dir`,
+ * `--report`, `--no-run`.
+ */
 export function parseArgs(argv) {
-  const opts = { case: null, bundle: null, base: null, email: null, session: null, out: null, report: false, run: true, repo: null, githubApi: null, commit: null, issue: null };
+  const opts = { case: null, bundle: null, base: null, beforeBase: null, email: null, session: null, out: null, report: false, run: true, repo: null, githubApi: null, commit: null, issue: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -33,6 +37,7 @@ export function parseArgs(argv) {
     else if (a === '--case') opts.case = next().toUpperCase();
     else if (a === '--bundle') opts.bundle = next();
     else if (a === '--base') opts.base = next();
+    else if (a === '--before-base') opts.beforeBase = next();
     else if (a === '--email') opts.email = next();
     else if (a === '--session') opts.session = next();
     else if (a === '--out') opts.out = next();
@@ -87,7 +92,9 @@ export function readBundle(bundle, code) {
   if (f && METHODS.has(f.method) && ROUTE_RE.test(f.route) && OUTCOMES.has(f.outcome)) {
     failing = { method: f.method, route: f.route, outcome: f.outcome, ...(Number.isInteger(f.status) ? { status: f.status } : {}) };
   }
-  return { steps, failing, notes, schemaVersion: bundle.schemaVersion };
+  // A failure that came from in front of Halley (no server line) can't be fixed in Halley's code
+  const transient = rep.transient === true;
+  return { steps, failing, notes, schemaVersion: bundle.schemaVersion, transient };
 }
 
 function cleanStep(s) {
@@ -140,16 +147,32 @@ export function verdict(failing, seen) {
         : r.status >= 500,
   );
   if (failedSame) return { state: 'reproduced', line: `Reproduced: ${what} answered ${failedSame.status || failing.outcome}, as in the case.` };
-  return { state: 'passes', line: `Replay now passes ✓ (${what} answered ${same.at(-1).status}).` };
+  return { state: 'passes', status: same.at(-1).status, line: `Replay now passes ✓ (${what} answered ${same.at(-1).status}).` };
 }
 
-export const EXIT = { passes: 0, no_failure: 0, reproduced: 1, not_reached: 2 };
+/**
+ * The pair that proves a fix (fix round 1): the replay must fail before (on the reported build, or by
+ * replaying the recorded failure) and pass after. A pass that never saw it fail is "couldn't
+ * reproduce", never "passes".
+ */
+export function pairVerdict(failing, before, after, opts = {}) {
+  if (!failing) return { state: 'no_failure', line: 'The replay ran. The case had no failing request to compare.' };
+  const what = `${failing.method} ${failing.route}`;
+  if (before.state === 'not_reached') return { state: 'not_reproduced', line: `Couldn't reproduce: the steps never reach ${what}, so this replay can't show the failure.` };
+  if (after.state === 'not_reached') return { state: 'not_reached', line: `The failing step wasn't reached on ${opts.afterName ?? 'this Halley'}: ${what} was never sent.` };
+  if (after.state === 'reproduced') return { state: 'still_fails', line: `Reproduced: ${what} still fails on ${opts.afterName ?? 'this Halley'} (${after.line.replace(/^Reproduced: /, '')})` };
+  if (before.state !== 'reproduced') return { state: 'not_reproduced', line: `Couldn't reproduce: it never failed ${opts.beforeName ?? 'before'}, so passing proves nothing.` };
+  if (opts.transient) return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answers now; it came from in front of Halley, so this doesn't show a code fix)` };
+  return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answered ${after.status ?? 'fine'})` };
+}
 
-/** The comment `--report` leaves on the issue (Halley reads it: "Replay now passes ✓"). */
+export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4 };
+
+/** The comment `--report` leaves on the issue (Halley pairs them: "failed before ✓ · passes after ✓"). */
 export function reportComment(v, commit) {
-  const sha = commit && /^[0-9a-f]{7,40}$/.test(commit) ? ` ${commit.slice(0, 12)}` : '';
-  if (v.state === 'passes') return `/replay passes${sha}`;
-  if (v.state === 'reproduced') return `/replay fails${sha}`;
+  const sha = commit === 'recorded' ? ' recorded' : commit && /^[0-9a-f]{7,40}$/.test(commit) ? ` ${commit.slice(0, 12)}` : '';
+  if (v.state === 'passes' || v.state === 'fixed') return `/replay passes${sha}`;
+  if (v.state === 'reproduced' || v.state === 'still_fails') return `/replay fails${sha}`;
   return null;
 }
 
@@ -185,13 +208,22 @@ function routeToPath(route, session) {
 }
 
 /** Runs the steps in a fresh browser; returns what the browser saw and notes on skipped steps. */
-export async function reproduce({ chromium, base, email = null, session = null, executablePath, log = console.log }) {
+export async function reproduce({ chromium, base, email = null, session = null, executablePath, log = console.log, replayFailure = false }) {
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
   const seen = [];
   const notes = [];
   try {
     const context = await browser.newContext({ baseURL: base });
     const page = await context.newPage();
+    // "Before" without the reported build: the failing request answers as it did in the case
+    if (replayFailure && FAILING) {
+      const re = new RegExp('^' + FAILING.route.split('?')[0].split('/').map((s) => (s === ':x' ? '[^/]+' : s === '*' ? '.*' : s.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&'))).join('/') + '/?$');
+      await page.route((url) => re.test(new URL(url).pathname), (route) => {
+        if (route.request().method() !== FAILING.method) return route.continue();
+        if (FAILING.outcome === 'network_error' || FAILING.outcome === 'hanging' || FAILING.outcome === 'timeout') return route.abort('failed');
+        return route.fulfill({ status: FAILING.status ?? 502, contentType: 'text/html', body: '<h1>Recorded failure (pnpm repro)</h1>' });
+      });
+    }
     page.on('response', (r) => seen.push({ method: r.request().method(), path: new URL(r.url()).pathname, status: r.status() }));
     page.on('requestfailed', (r) => seen.push({ method: r.method(), path: new URL(r.url()).pathname, status: 0 }));
     if (email) {

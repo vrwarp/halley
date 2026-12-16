@@ -866,7 +866,9 @@ export function reproductionOf(f: CaseFile, gate: ExportGate, events: Exportable
   // The steps that led to the failure (what came after it doesn't reproduce it)
   const failAt = expect ? steps.findIndex((s) => s.do === 'request' && s.method === expect.method && s.route === expect.route && s.outcome === expect.outcome) : -1;
   const leading = failAt >= 0 ? steps.slice(0, failAt + 1) : steps;
-  const out = { command: `pnpm repro --case ${f.row.code}`, steps: leading.slice(-80), failing: expect };
+  // Came from in front of Halley (no server line for a 5xx, or no answer): passing later shows no code fix
+  const transient = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId));
+  const out = { command: `pnpm repro --case ${f.row.code}`, steps: leading.slice(-80), failing: expect, transient };
   try {
     gate.seal({ body: JSON.stringify(out) });
     return out;
