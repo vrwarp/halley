@@ -75,7 +75,6 @@ import {
   confidenceRank,
   deviceWords,
   exportTokensOf,
-  failingStep,
   fingerprintOf,
   hypothesis,
   insideTextsOf,
@@ -102,7 +101,6 @@ import type { Fingerprint } from './fingerprint.js';
 import { practiceNow } from './practice.js';
 import { exportableFrame, ExportGate, GateRefusal, buildNeedles } from './gate.js';
 import { HelpGitHub, githubReason, type GhComment } from './github-help.js';
-import { openHelpConversation } from './model.js';
 import { registerRepairHook } from './repairs.js';
 import { helpRoleOf, practiceEnded, type HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
@@ -148,7 +146,6 @@ export interface HelpIssueRecord {
   reported_build?: string | null;
   comment_cursor: string | null;
   seen_evidence_json: string;
-  summary_written: number;
   last_moved_at: string | null;
   last_polled_at: string | null;
   created_at: string;
@@ -555,7 +552,7 @@ export class HelpIssues {
     }
     // A new issue
     const id = this.ctx.randomUUID();
-    const flags = caseFlags(f, false);
+    const flags = caseFlags(f);
     const labels = issueLabels(f, flags);
     this.db
       .prepared(
@@ -578,7 +575,6 @@ export class HelpIssues {
     return { state: 'sent', issueId: id };
   }
 
-  /** Composes the opening issue through the gate (with the agent's technical summary when the AI is there). */
   /** The outage issue's section: the server snapshot taken after recovery, restarts and the outbox's history. */
   private async outageSection(outageId: string): Promise<OutageSection | null> {
     const o = this.help.outages.get(outageId);
@@ -602,11 +598,6 @@ export class HelpIssues {
   private async composeOpen(issueId: string, f: CaseFile, fp: Fingerprint, labels: string[], outage: OutageSection | null = null, policy = this.gateHeldPolicy): Promise<{ title: string; body: string; labels: string[] } | null> {
     const issue = this.getIssue(issueId)!;
     const gate = this.gateFor(f);
-    const summary = await this.writeSummary(f, gate).catch((err) => {
-      ignore(err, 'help: the technical summary was not written', { caseCode: f.row.code });
-      return null;
-    });
-    if (summary) this.updateIssue(issueId, { summary_written: 1 });
     try {
       const c = composeIssue(f, gate, {
         reporter: this.reporter(f),
@@ -618,7 +609,6 @@ export class HelpIssues {
         labels,
         similar: this.similar(issue),
         versions: this.versions(f),
-        summary,
         sameCauseTraces: 1,
         outage,
         appUrl: this.ctx.config.publicUrl,
@@ -710,55 +700,6 @@ export class HelpIssues {
     }
     this.db.prepared("UPDATE help_outbox SET state = 'sent', sent_at = ? WHERE id = ?").run(this.iso(), item.id);
     await this.drainOutbox(true);
-  }
-
-  /**
-   * The agent's technical summary, written from exportable evidence only. The caller gates it
-   * (composeIssue names a held summary; the write-up after recovery is held whole).
-   */
-  async writeSummary(f: CaseFile, gate: ExportGate): Promise<string | null> {
-    const ref = this.help.helpModel();
-    if (!ref || !this.help.canSpendHelpAllowance(0.01)) return null;
-    const brief = buildBrief(f);
-    const facts = {
-      situation: f.row.situation,
-      moment: f.row.moment,
-      step: failingStep(f),
-      hypothesis: hypothesis(f),
-      serverCodes: (f.server?.lines ?? []).filter((l) => l.code).map((l) => ({ component: l.component, level: l.level, code: l.code })).slice(0, 20),
-      // What the browser saw beside what the server did for the same request id (fix round 3: a request
-      // the browser gave up on that the server finished is "aborted; the server answered later", never "no answer")
-      requests: f.events
-        .filter((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.outcome !== 'ok')
-        .map((e) => {
-          const line = (f.server?.lines ?? []).find((l) => l.requestId === e.requestId && typeof l.raw.status === 'number');
-          return { method: e.method, route: e.route, browser: e.outcome, status: e.status ?? null, ms: e.ms ?? null, serverLine: (f.server?.lines ?? []).some((l) => l.requestId === e.requestId), serverStatus: line ? (line.raw.status as number) : null, serverMs: line && typeof line.raw.durationMs === 'number' ? Math.round(line.raw.durationMs) : null };
-        }),
-      crashNotes: (f.server?.crashNotes ?? []).map((n) => ({ component: n.component, exitCode: n.exitCode, oom: n.oom })),
-      triage: brief.triage,
-    };
-    const convo = await openHelpConversation(this.ctx, ref, {
-      system: [
-        'You write a short technical summary of one bug for a developer: 2 to 4 plain sentences, using only the codes, components, routes and steps in the JSON. Never invent names, never quote people, no markdown.',
-        'Say what was different about this moment. A request whose browser outcome is "aborted" but has a serverStatus was given up by the browser and finished by the server later: say exactly that, never "no answer". A request with serverLine false got its answer from in front of Halley. Never call a step "unknown" when the JSON names it, and never say no request failed when requests are listed.',
-      ].join('\n'),
-      user: JSON.stringify(facts),
-      tools: [],
-      maxTokens: 250,
-      requireTool: false,
-    });
-    if (!this.help.canSpendHelpAllowance(convo.estimateUsd(convo.size(), 250))) return null;
-    const turn = await convo.turn(this.ctx.clock.timeoutSignal(15_000));
-    this.help.recordHelpSpend(turn.costUsd);
-    try {
-      gate.summary(turn.text);
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      // Fix round 1: the text still goes to composeIssue, whose gate leaves the field out and names it
-      // ("Held back by the export gate: technical summary (why)") instead of it vanishing unsaid
-      logger.warn('help: the export gate held back the technical summary', { code: 'HELP_GATE_HELD_SUMMARY', caseCode: f.row.code, why: err.why });
-    }
-    return turn.text;
   }
 
   private astro: { at: number; version: string | null } | null = null;
@@ -998,31 +939,7 @@ export class HelpIssues {
     const stage = this.stageOfIssue(issue, Boolean(h && confidenceRank(h.confidence) >= confidenceRank('likely')));
     this.moveCases(issue, stage);
     if (stage === 'fixed_live' && !issue.fixed_message_json) await this.draftFixedMessage(issue);
-    // The agent's write-up after recovery, once the AI is back
-    if (!issue.summary_written && this.help.helpModel()) await this.writeAfterRecovery(issue);
     return this.getIssue(issue.id)!;
-  }
-
-  private async writeAfterRecovery(issue: HelpIssueRecord): Promise<void> {
-    const first = this.help.store.listCasesByIssue(issue.id)[0];
-    if (!first || first.after_recovery !== 1) return;
-    const f = await this.caseFile(first);
-    const gate = this.gateFor(f);
-    const summary = await this.writeSummary(f, gate).catch((err) => {
-      ignore(err, 'help: the write-up after recovery was not written', { issueId: issue.id });
-      return null;
-    });
-    if (!summary) return;
-    const labels = [...new Set([...parseJson<string[]>(issue.labels_json, []), 'brief:written-after-recovery'])];
-    this.updateIssue(issue.id, { summary_written: 1, labels_json: JSON.stringify(labels) });
-    try {
-      const body = gate.seal({ body: `${MARK} write-up -->\n**Written after recovery** (Help ran without its AI when this was filed):\n\n${gate.summary(summary)}` }).body;
-      this.enqueue(issue.id, null, 'comment', { body });
-      this.enqueue(issue.id, null, 'update_issue', { labels });
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      this.held(issue.id, null, 'comment', err);
-    }
   }
 
   private async onComment(issue: HelpIssueRecord, c: GhComment): Promise<void> {
@@ -1442,10 +1359,9 @@ export class HelpIssues {
         firstAt: row.created_at,
         lastAt: row.created_at,
         fingerprint: fp,
-        labels: issueLabels(f, caseFlags(f, false)),
+        labels: issueLabels(f, caseFlags(f)),
         similar: [],
         versions: this.versions(f),
-        summary: null,
         sameCauseTraces: 1,
         appUrl: this.ctx.config.publicUrl,
       });
@@ -1473,7 +1389,7 @@ export class HelpIssues {
     const f = await this.caseFile(row);
     const issue = this.getIssue(row.issue_id);
     const h = issue ? parseJson<{ confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
-    const brief = buildBrief(f, { sameCauseTraces: issue ? this.help.store.listCasesByIssue(issue.id).length : 1, writtenAfterRecovery: row.after_recovery === 1 });
+    const brief = buildBrief(f, { sameCauseTraces: issue ? this.help.store.listCasesByIssue(issue.id).length : 1 });
     // One cause everywhere (fix round 3): when the issue knows more (a +1 raised it), its cause text and
     // confidence replace the case's own, together, so "not enough evidence (near certain)" can't happen
     const issueCause = issue ? parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;

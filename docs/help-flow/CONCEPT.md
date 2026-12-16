@@ -272,8 +272,9 @@ a progress line (Gathering → Understanding → Helping → Sending).
 - **A hard boundary**: Halley Help never edits the website. "I'm the help desk, not the editor.
   Here's where to do it." Its only actions are support actions.
 - **When the AI is down**: the same cards run on a **scripted brain**: hand-written decision trees
-  for the twenty commonest situations, known-fix rules and fingerprints. The agent's write-up is
-  added when the AI returns ("brief written after recovery"). The guide gets less fluent; it never
+  for the twenty commonest situations, known-fix rules and fingerprints. ~~The agent's write-up is
+  added when the AI returns ("brief written after recovery").~~ **(owner: decision 83: no write-up
+  is added; the brief is complete without the AI.)** The guide gets less fluent; it never
   disappears. It has its own small daily allowance, so it never fails because the day's editing
   used the allowance.
 
@@ -667,8 +668,9 @@ answer can arrive before a report is even needed; Joy hears before Ruth does; an
   text and church setup values, plus a control case that must fail.
 - **Pseudonyms**: "Reporter: Person #7 (volunteer, iPad)"; the issue says "Full story in Halley:
   case H-142", which the developer opens inside Halley.
-- **Free text is summarised, never exported**: the agent writes a non-personal technical summary,
-  and the gate checks it against known names and emails.
+- **Free text is ~~summarised,~~ never exported**: ~~the agent writes a non-personal technical summary,
+  and the gate checks it against known names and emails~~ **(owner: decision 83: no technical summary;
+  the gate checks Help's short sentences and the office's reason against known names and emails)**.
 - **"What leaves" preview**: one line on the receipt ("Going to GitHub: steps, errors, a replay with
   the words greyed out. Staying in Halley: your words, your voice note."), tap for the exact text;
   for the developer, a preview of exactly what an issue will contain before automation is switched

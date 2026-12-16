@@ -38,19 +38,10 @@ async function until(check: () => boolean | Promise<boolean>, what: string, ms =
 describe('Halley Help and GitHub (E2E)', () => {
   let browser: Browser;
   let stack: HalleyStack;
-  /** When set, the technical summary the model writes carries a person's address (the gate must hold it). */
-  let leakySummary: string | null = null;
 
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
-    stack = await startStack('help-github', {
-      env: { HALLEY_BUILD_SHA: RUNNING },
-      anthropic: (req) => {
-        if (!leakySummary || req.purpose !== 'help' || !req.lastUserPrompt.includes('"serverCodes"')) return false;
-        req.reply([{ type: 'text', text: leakySummary }]);
-        return true;
-      },
-    });
+    stack = await startStack('help-github', { env: { HALLEY_BUILD_SHA: RUNNING } });
   });
 
   afterAll(async () => {
@@ -161,13 +152,14 @@ describe('Halley Help and GitHub (E2E)', () => {
     }
   });
 
-  it('a field the gate holds back is left out and the issue still opens; the trace matches the failing request by its exact id (fix round 1)', async ({ expect }) => {
+  // Changed by design (decision 83): there is no technical summary to hold back; the held field is
+  // now the office's reason, in the decisions 32 and 33 journey below
+  it('the issue opens with nothing personal; the trace matches the failing request by its exact id (fix round 1)', async ({ expect }) => {
     const gh = stack.fakeGitHub.help;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     try {
       const page = await ctx.newPage();
       await signIn(page, stack.baseUrl, 'ruthgate@thecrossing.website');
-      leakySummary = 'ruthgate@thecrossing.website pressed reload and the drafts list failed';
       const before = new Set(gh.issues.keys());
       // The drafts list really reaches Halley, which logs it under the request id the phone sent
       // (a 404 on a route that isn't there); the phone is then answered 500 with Halley's own headers
@@ -191,9 +183,6 @@ describe('Halley Help and GitHub (E2E)', () => {
       await until(() => [...gh.issues.values()].some((i) => !before.has(i.number) && i.body.includes(code)), 'the issue for the gate case');
       const issue = [...gh.issues.values()].find((i) => !before.has(i.number) && i.body.includes(code))!;
 
-      // The gate left one field out, said which and why, and opened the issue anyway
-      expect(issue.body).toContain('> **Held back by the export gate:** technical summary (an email address');
-      expect(issue.body).toContain('Those parts stay in Halley; the rest is below.');
       expect(issue.body.toLowerCase()).not.toContain('ruthgate');
       expect(issue.body.toLowerCase()).not.toContain('thecrossing');
       expect(issue.body).toContain('### Stitched trace');
@@ -212,16 +201,11 @@ describe('Halley Help and GitHub (E2E)', () => {
       // The server's own line for it is in the evidence table, marked, with the status Halley logged
       expect(marked.some((l) => l.startsWith('|') && l.includes('`HTTP_REQUEST`') && l.includes('404'))).toBe(true);
       expect(issue.body).not.toContain('the server has no line for this request');
-
-      // The person's receipt says what was held back, by field and reason, never the words
-      const receipt = (await (await page.request.get(`/api/help/cases/${code}/receipt`)).json()) as { outward: { held?: Array<{ field: string; reason: string }> } };
-      expect(receipt.outward.held?.map((h) => h.field)).toContain('technical summary');
     } finally {
-      leakySummary = null;
       await ctx.close();
     }
   });
-  it('decisions 32 and 33: Joy (an editor) sees the developer and admin sections, read only, and sends a stuck case to the developer by hand', async ({ expect }) => {
+  it('decisions 32 and 33: Joy (an editor) sees the developer and admin sections, read only, and sends a stuck case to the developer by hand; a reason with an address is held back and the issue still opens (decisions 26 and 45)', async ({ expect }) => {
     const gh = stack.fakeGitHub.help;
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
     const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
@@ -252,10 +236,20 @@ describe('Halley Help and GitHub (E2E)', () => {
       expect(await joy.getByTestId('help-sync-github').count()).toBe(0);
       // 32: on Ruth's stuck case, Send to the developer
       await joy.goto(`${stack.baseUrl}/?view=help&case=${c.id}`, { waitUntil: 'networkidle' });
+      // Decision 45: her reason goes through the export gate; one with an address is left out (decision 26)
+      await joy.getByTestId('help-joy-send-reason').fill('ruthstuck@thecrossing.website could not find Publish');
       await joy.getByTestId('help-joy-send').click();
       await until(() => [...gh.issues.keys()].some((n) => !before.has(n)), 'the issue for the stuck case');
       const issue = [...gh.issues.entries()].find(([n]) => !before.has(n))![1];
       expect(issue.body).toContain(code);
+      // The gate left one field out, said which and why, and opened the issue anyway
+      expect(issue.body).toContain('> **Held back by the export gate:** office reason (an email address');
+      expect(issue.body).toContain('Those parts stay in Halley; the rest is below.');
+      expect(issue.body.toLowerCase()).not.toContain('ruthstuck');
+      expect(issue.body.toLowerCase()).not.toContain('thecrossing');
+      // Halley's own record of what went says what was held back, by field and reason, never the words
+      const receipt = (await (await admin.request.get(`/api/help/cases/${code}/receipt`)).json()) as { outward: { held?: Array<{ field: string; reason: string }> } };
+      expect(receipt.outward.held?.map((h) => h.field)).toContain('office reason');
     } finally {
       await adminCtx.close();
       await ruthCtx.close();

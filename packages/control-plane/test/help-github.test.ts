@@ -233,23 +233,24 @@ describe('the export gate', () => {
     expect(gate.summary('The publish request will fail with PUBLISH_FAILED; a TypeError in publishNow follows.')).toContain('PUBLISH_FAILED');
     expect(findLeak('nothing personal here', gate.needles)).toBeNull();
 
-    // End to end: an agent summary carrying a seeded name is held back. Changed by design (fix round
-    // 1): the gate leaves that field out and opens the issue without it, saying so by name and reason
+    // End to end: a seeded name in a gated field is held back. Changed by design (fix round 1): the
+    // gate leaves that field out and opens the issue without it, saying so by name and reason.
+    // Changed by design (decision 83): there is no technical summary any more, so the field is the
+    // office's reason for sending a stuck case on (decision 45), the other short sentence that leaves
     const t = await setup();
-    const ref = { provider: 'anthropic' as const, modelId: 'x' };
-    t.cp.help.helpModel = () => ref;
-    // A summary writer that let a name through: the gate on the whole issue still holds it back
-    t.issues.writeSummary = async () => `${SEED.member} pressed publish`;
-    const { code } = await t.fileBroken(t.ruth);
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [] });
+    expect((await t.call(t.admin, 'POST', `/cases/${code}/send-to-developer`, { reason: `${SEED.member} pressed publish` })).status).toBe(200);
+    await t.issues.drainOutbox(true);
     expect(t.gh.issues.size).toBe(1);
     const issue = [...t.gh.issues.values()][0]!;
-    expect(issue.body).toContain('> **Held back by the export gate:** technical summary (a name from the people list).');
+    expect(issue.body).toContain('> **Held back by the export gate:** office reason (a name from the people list).');
     for (const seed of SEEDS) expect(`${issue.title}\n${issue.body}`.toLowerCase()).not.toContain(seed);
     // Halley says what was held back and why (the field and the reason, never the words)
     const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
-    expect(board.outbox.some((o) => o.state === 'held' && o.caseCode === code && /technical summary \(a name from the people list\)/.test(o.reason ?? ''))).toBe(true);
+    expect(board.outbox.some((o) => o.state === 'held' && o.caseCode === code && /office reason \(a name from the people list\)/.test(o.reason ?? ''))).toBe(true);
     const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
-    expect(receipt.outward.held).toEqual([{ field: 'technical summary', reason: 'a name from the people list' }]);
+    expect(receipt.outward.held).toEqual([{ field: 'office reason', reason: 'a name from the people list' }]);
   });
 
   it('fix round 5: Halley\'s own title words are never held, even when an error message repeats them', () => {
@@ -261,13 +262,15 @@ describe('the export gate', () => {
   it('with the owner\'s "wait for an admin" policy, a distrusted field holds the issue until an admin sends it without it (fix round 1)', async () => {
     const t = await setup();
     t.issues.gateHeldPolicy = 'wait_for_admin';
-    t.cp.help.helpModel = () => ({ provider: 'anthropic' as const, modelId: 'x' });
-    t.issues.writeSummary = async () => `${SEED.member} pressed publish`;
-    await t.fileBroken(t.ruth);
+    // Changed by design (decision 83): the distrusted field is the office's reason, not a technical summary
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [] });
+    await t.call(t.admin, 'POST', `/cases/${code}/send-to-developer`, { reason: `${SEED.member} pressed publish` });
+    await t.issues.drainOutbox(true);
     expect(t.gh.issues.size).toBe(0);
     const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
     const heldItem = board.outbox.find((o) => o.state === 'held')!;
-    expect(heldItem.reason).toMatch(/technical summary/);
+    expect(heldItem.reason).toMatch(/office reason/);
     // Try now: an admin sends it without the field
     await t.call(t.admin, 'POST', `/outbox/${heldItem.id}/retry`, {});
     expect(t.gh.issues.size).toBe(1);

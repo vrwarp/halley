@@ -262,7 +262,7 @@ describe('a person, repairs, and the agent', () => {
     expect(await screen.findByText('What were you hoping to do?')).toBeTruthy();
     fireEvent.click(screen.getByTestId('help-answer-publish'));
     await waitFor(() => expect(calls.some((c) => c.url === '/api/help/cases')).toBe(true));
-    // The case knows the scripted brain wrote it: the write-up is finished after recovery
+    // The case knows the scripted brain wrote it
     expect(calls.find((c) => c.url === '/api/help/cases')!.body).toMatchObject({ brain: 'scripted' });
   });
 });

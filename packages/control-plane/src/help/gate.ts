@@ -5,9 +5,9 @@
  * - Halley's own fixed wording (templates in code, situation and goal titles, repair names);
  * - **allowlisted values**, each checked by kind: ids, codes, enums, numbers, route templates,
  *   Halley's own stack frames, versions, durations, hashes, fixed labels;
- * - the agent's **technical summary**, checked against every known name and email (the people
- *   list, the contacts, people filed for, email senders), the church's own setup values and the
- *   case's inside words.
+ * - **short sentences** (Help's hypothesis, what would prove it, the office's reason for sending a
+ *   stuck case), checked against every known name and email (the people list, the contacts, people
+ *   filed for, email senders), the church's own setup values and the case's inside words.
  *
  * Free text (what people typed or said, page titles, file names, error messages, Joy's notes,
  * forwarded emails) never becomes a value: it has no kind that accepts it. As a second line, the
@@ -218,7 +218,7 @@ export function exportableFrame(f: HelpStackFrame): HelpStackFrame | null {
 
 /**
  * One gate per outward payload. `v(kind, value)` admits one value (or throws); `summary(text)`
- * admits the agent's technical summary; `seal` checks the whole and returns what may leave.
+ * admits one short sentence; `seal` checks the whole and returns what may leave.
  */
 export class ExportGate {
   constructor(readonly needles: GateNeedles) {}
@@ -244,7 +244,7 @@ export class ExportGate {
     }
   }
 
-  /** The agent's technical summary: plain technical words only, no names, emails or inside words. */
+  /** One short sentence: plain words only, no markup, names, emails or inside words. */
   summary(text: string, field = 'summary'): string {
     const t = text.replace(/\s+/g, ' ').trim();
     if (t.length === 0 || t.length > 700) throw new GateRefusal(field, 'empty or too long');

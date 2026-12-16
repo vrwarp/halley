@@ -1,5 +1,5 @@
 /**
- * The owner's scope cuts (decisions 58 to 70): what was removed stays removed, and what was kept
+ * The owner's scope cuts (decisions 58 to 70, and 83): what was removed stays removed, and what was kept
  * still works. Each test names its decision.
  */
 import fs from 'node:fs/promises';
@@ -154,6 +154,28 @@ describe('decision 70: no HLPD1 digest', () => {
     const { helpEmailSignal } = await import('../src/help/email-intake.js');
     const code = newCode();
     expect(helpEmailSignal('fwd', `HLPD1 ${code} 20261215T0914Z server_unreachable halley_not_answering - phone`)).toEqual({ code });
+  });
+});
+
+describe('decision 83: no automatically written technical summary', () => {
+  it('an issue opens with no technical summary and no AI call, even with Help\'s model there; nothing marks one written', async () => {
+    const t = await setup();
+    t.cp.help.helpModel = () => ({ provider: 'anthropic' as const, modelId: 'x' });
+    const spent = t.cp.help.recordHelpSpend.bind(t.cp.help);
+    let calls = 0;
+    t.cp.help.recordHelpSpend = (usd: number) => {
+      calls++;
+      spent(usd);
+    };
+    const code = await t.newCase();
+    await t.cp.help.issues.sendCase(code, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()].find((i) => i.body.includes(code))!;
+    expect(issue.body).not.toMatch(/technical summary|written after recovery/i);
+    expect(issue.labels).not.toContain('brief:written-after-recovery');
+    expect(calls).toBe(0);
+    expect('writeSummary' in t.cp.help.issues).toBe(false);
+    expect(t.cp.db.tableColumns('help_issues').has('summary_written')).toBe(false);
   });
 });
 

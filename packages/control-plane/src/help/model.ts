@@ -1,5 +1,5 @@
 /**
- * Halley Help's model: which AI the help agent (and the brief's technical summary) runs on, and one
+ * Halley Help's model: which AI the help agent runs on, and one
  * way to talk to it whatever the provider.
  *
  * Help runs on whichever provider the install is configured for: the admin picks Help's model in

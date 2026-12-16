@@ -393,7 +393,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const dispatchRef = useRef<(a: EngineAction) => void>(() => {});
   const brainNoted = brainNotedRef;
 
-  /** Tells the case which brain wrote the cards (scripted: the write-up is completed after recovery). */
+  /** Tells the case which brain wrote the cards (scripted: Help ran without its AI). */
   const noteBrain = useCallback(() => {
     const agent = agentRef.current;
     if (!agent || !filedRef.current || !ctxRef.current) return;

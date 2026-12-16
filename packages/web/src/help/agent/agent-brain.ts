@@ -121,7 +121,7 @@ export class AgentBrain implements CardSource {
   private cards = new Map<string, CardDef>();
   private n = 0;
   private startId: string | null = null;
-  /** `scripted` once the agent couldn't answer (the case is marked to finish its write-up after recovery). */
+  /** `scripted` once the agent couldn't answer (the case is marked as run without the AI). */
   mode: BrainMode = 'agent';
   /** Whether any card came from the agent. */
   used = false;

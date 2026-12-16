@@ -157,9 +157,6 @@ export const HelpBriefSchema = z.object({
   wouldProve: z.string(),
   severity: z.object({ level: z.enum(['low', 'medium', 'high', 'critical']), words: z.string() }),
   sinceLastGood: z.string().nullable(),
-  /** The agent's technical summary (passes the gate before it leaves), or null. */
-  summary: z.string().nullable(),
-  writtenAfterRecovery: z.boolean(),
   fingerprint: z.object({ v: z.number().int(), hash: z.string() }).nullable(),
 });
 export type HelpBrief = z.infer<typeof HelpBriefSchema>;

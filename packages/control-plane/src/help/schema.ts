@@ -78,8 +78,8 @@ export const HELP_SCHEMA_SQL = `
  * - `repairs_json`: every repair with its probes ("Already tried").
  * - `asked_person_at`, `asked_person_name`: "Ask Joy now".
  * - `last_card_json`: the card the person last saw (Joy opens the same goal card).
- * - `brain`: `agent`, `scripted` or `mixed`; `after_recovery` = 1 when the agent's write-up is to
- *   be completed after the AI is back.
+ * - `brain`: `agent`, `scripted` or `mixed`; `after_recovery` = 1 when Help's cards ran without its
+ *   AI (decision 83: nothing is written up afterwards).
  * - `clarify_json`: what the person thinks happened beside what the evidence shows.
  * - `workaround`: the workaround Help gave.
  * - `watch_json`: "Try it while I watch" (`later`, `running`, `done`, the request-id prefix).
@@ -260,6 +260,8 @@ export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [
 export const HELP_CUT_SETTINGS_V25: ReadonlyArray<string> = ['help.listen', 'help.recorder_off'];
 /** Migration 26 (decision 69): the office card's "printed" mark. */
 export const HELP_CUT_SETTINGS_V26: ReadonlyArray<string> = ['help.office_card_hash'];
+/** Migration 27 (decision 83): no technical summary is written, so nothing marks one written. */
+export const HELP_CUT_COLUMNS_V27: ReadonlyArray<[string, string]> = [['help_issues', 'summary_written']];
 
 export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['practice', 'INTEGER NOT NULL DEFAULT 0'],

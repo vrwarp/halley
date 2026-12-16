@@ -157,7 +157,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
         <p className="mt-0.5 text-xs" style={{ color: C.soft }}>
           {HELP_MOMENT_LABELS[c.moment]} · {when(c.createdAt)}
           {showPerson ? ` · ${c.person?.name ?? c.onBehalfOf ?? 'Not signed in'}` : ''}
-          {showPerson && (c.brain === 'scripted' || c.brain === 'mixed') ? ' · write-up to finish after recovery' : ''}
+          {showPerson && (c.brain === 'scripted' || c.brain === 'mixed') ? ' · Help ran without its AI' : ''}
         </p>
         <div className="mt-3">
           <ParcelTracker stage={showPerson ? c.stage : personStage(c.moment, c.stage)} outcome={c.outcome} ending={showPerson ? null : c.ending} developer={developer} helper={showPerson} />
@@ -278,7 +278,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 </>
               )}
               {/* Counts and Help's own workings are for the helpers, not the person's page (fix round 4) */}
-              {helperView && detail.afterRecovery && <li>Help ran without its AI for this case; the write-up is finished after recovery.</li>}
+              {helperView && detail.afterRecovery && <li>Help ran without its AI for this case.</li>}
               {/* The office log's time is the office's estimate: it never waited on the person's device (fix round 5) */}
               {detail.queued && detail.source !== 'office_log' && Date.parse(detail.queued.arrivedAt) - Date.parse(detail.queued.happenedAt) > 60_000 && (
                 <li data-testid="help-case-queued">

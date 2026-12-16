@@ -442,8 +442,7 @@ export class HelpService {
       ...(body.brain
         ? {
             brain: existing.brain && existing.brain !== body.brain ? 'mixed' : body.brain,
-            // Cards ran on the scripted brain (the AI away or the allowance used): the agent's
-            // write-up is completed after recovery
+            // Cards ran on the scripted brain (the AI away or the allowance used)
             after_recovery: body.brain === 'agent' ? existing.after_recovery : 1,
           }
         : {}),

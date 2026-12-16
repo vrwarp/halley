@@ -658,7 +658,7 @@ function lastGoodBasis(f: CaseFile, route: (r: string) => string | null): string
   return failed && r ? `${failed.method} \`${r}\`` : 'This step';
 }
 
-export function buildBrief(f: CaseFile, opts: { summary?: string | null; sameCauseTraces?: number; writtenAfterRecovery?: boolean } = {}): HelpBrief {
+export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {}): HelpBrief {
   const h = hypothesis(f, opts);
   const fp = f.row.moment === 'broken' || f.row.moment === 'most_broken' ? fingerprintOf(f) : null;
   const step = failingStep(f);
@@ -711,8 +711,6 @@ export function buildBrief(f: CaseFile, opts: { summary?: string | null; sameCau
     wouldProve: h.wouldProve,
     severity: severityOf(f),
     sinceLastGood: sinceLastGoodLine(f) ?? (deviceLastGood(f) ? `The phone last got an answer from Halley at ${deviceLastGood(f)}.` : null),
-    summary: opts.summary ?? null,
-    writtenAfterRecovery: opts.writtenAfterRecovery ?? false,
     fingerprint: fp ? { v: fp.v, hash: fp.hash } : null,
   };
 }
@@ -732,7 +730,6 @@ export interface IssueContext {
   labels: string[];
   similar: Array<{ number: number; state: string; fixCommit: string | null }>;
   versions: Record<string, string | null>;
-  summary: string | null;
   sameCauseTraces: number;
   /** An outage issue: the server snapshot taken after recovery, restart counts and the outbox's history. */
   outage?: OutageSection | null;
@@ -829,7 +826,7 @@ export function practiceLine(f: CaseFile, gate: ExportGate): string | null {
   return `> **Practice:** This was a practice run of "${label}", switched on by an admin${window}. Nothing was really down.`;
 }
 
-export function issueLabels(f: CaseFile, flags: { offlineCaptured: boolean; serverDown: boolean; replayAttached: boolean; writtenAfterRecovery: boolean }): string[] {
+export function issueLabels(f: CaseFile, flags: { offlineCaptured: boolean; serverDown: boolean; replayAttached: boolean }): string[] {
   const sev = severityOf(f).level;
   return [
     'help',
@@ -839,12 +836,11 @@ export function issueLabels(f: CaseFile, flags: { offlineCaptured: boolean; serv
     ...(flags.offlineCaptured ? ['help:offline-captured'] : []),
     ...(flags.serverDown ? ['help:server-down'] : []),
     ...(flags.replayAttached ? ['help:replay-attached'] : []),
-    ...(flags.writtenAfterRecovery ? ['brief:written-after-recovery'] : []),
     ...(f.row.practice_json ? ['help:practice'] : []),
   ];
 }
 
-export function caseFlags(f: CaseFile, writtenAfterRecovery: boolean) {
+export function caseFlags(f: CaseFile) {
   const frozenAt = f.frozen?.createdAt ?? null;
   const filedAt = Date.parse(f.row.created_at);
   return {
@@ -852,7 +848,6 @@ export function caseFlags(f: CaseFile, writtenAfterRecovery: boolean) {
     offlineCaptured: Boolean(frozenAt && filedAt - frozenAt > 2 * 60_000) || f.events.some((e) => e.kind === 'network' && !e.online),
     serverDown: serverDownOnEvidence(f),
     replayAttached: Boolean(f.replay && (f.replay.a > 0 || f.replay.b > 0)),
-    writtenAfterRecovery,
   };
 }
 
@@ -1155,7 +1150,7 @@ export function composeIssue(
   ctx: IssueContext & { policy?: 'open_without' | 'wait_for_admin' },
 ): { title: string; body: string; labels: string[]; bundle: Record<string, unknown>; held: HeldField[] } {
   const held: HeldField[] = [];
-  const brief = buildBrief(f, { summary: null, sameCauseTraces: ctx.sameCauseTraces });
+  const brief = buildBrief(f, { sameCauseTraces: ctx.sameCauseTraces });
   const h = hypothesis(f, { sameCauseTraces: ctx.sameCauseTraces });
   const bundle = composeBundle(f, gate, ctx);
   const ev = bundle.evidence as { requests: Array<Record<string, unknown>>; serverLines: Array<Record<string, unknown>>; crashNotes: Array<Record<string, unknown>>; linesFromOtherSessions?: number };
@@ -1197,15 +1192,6 @@ export function composeIssue(
     .map(([k, v]) => `- ${k}: ${v ? `\`${gate.maybe('version', v) ?? 'held back'}\`` : 'unknown'}`)
     .join('\n');
   const similar = ctx.similar.map((s) => `- #${s.number} (${s.state}${s.fixCommit ? `, fixed in \`${gate.maybe('version', s.fixCommit.slice(0, 12))}\`` : ''})`).join('\n') || '_none found_';
-  let summary: string | null = null;
-  if (ctx.summary) {
-    try {
-      summary = gate.summary(ctx.summary);
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      held.push({ field: 'technical summary', reason: err.why });
-    }
-  }
   const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => gate.maybe('route', r))} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
   const bundleJson = JSON.stringify(bundle);
   // Fix round 4 (decisions 24, 43): a rehearsal, or a failure from in front of Halley, has nothing to fix
@@ -1314,13 +1300,12 @@ export function composeIssue(
       field: 'what the person thinks',
       lines: () => ['### What the person thinks happened', f.clarify ? `Summarised as Help's hypotheses: ${f.clarify.standing.map((s) => `\`${gate.maybe('label', s) ?? '?'}\``).join(', ') || '-'} (their words stay in Halley)` : '_not asked_'],
     },
-    { field: 'brief', lines: () => ['### Brief', `${briefConfirmedWords(brief.confirmedBy, g.confidence)}${ctx.labels.includes('brief:written-after-recovery') ? ' · written after recovery' : ''}`] },
+    { field: 'brief', lines: () => ['### Brief', briefConfirmedWords(brief.confirmedBy, g.confidence)] },
     { field: 'would prove', lines: () => ['### What would prove it', f.row.practice_json ? 'Nothing to prove: this was a rehearsal.' : hypothesisProof(h, gate)] },
     { field: 'severity', lines: () => ['### Severity', brief.severity.words.replace(/Blocks: .*?\./, goal ? `Blocks: ${goal}.` : 'Blocks: the step above.')] },
     { field: 'versions', lines: () => ['### Versions', versions] },
     { field: 'similar', lines: () => ['### Similar past issues', similar] },
     { field: 'code area', lines: () => ['### Suggested code area', codeArea ? `\`${codeArea}\`` : '_not known yet_'] },
-    ...(summary ? [{ field: 'technical summary', lines: () => ['### Agent’s technical summary', summary!] }] : []),
     { field: 'paste', lines: () => ['### Paste this to your coding agent', '```text', paste, '```'] },
     // Nothing broke on a stuck case: there is nothing to reproduce (decision 71, fix round 5)
     ...(stuck ? [] : [{
