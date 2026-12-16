@@ -1,7 +1,7 @@
 ---
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
-summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, questions from the developer, ideas, and the Help board for editors and admins.
+summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, ideas, and the Help board for editors and admins.
 reviewed: 6a319c3
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
@@ -142,8 +142,6 @@ Other things you may see on your case:
 - **Still happening?** a week after sending, if it isn't fixed yet: tap **Yes, still happening** or
   **No, it's fine now**.
 - *Still on the developer's list.* after a quiet spell, so you know it isn't forgotten.
-- A question from the developer, with buttons to answer. **Only your answer goes back, not your
-  name.**
 - **Not planned**: when the developer decides not to change Halley: *This won't change soon. Thank
   you for telling us.*
 - *Halley is answering again; please try once more.*: when the problem was in front of Halley (a
@@ -179,9 +177,8 @@ If you paused a goal with **Not now** and press **Help** again, Help first asks
 ## By email
 
 When someone emails Halley that something is broken and an editor files it as a help case, Halley
-replies on the same email with the questions as numbered choices (*Reply 1: Publish my changes*).
-Their reply's numbers go into the case. When it is fixed, they get the "fixed" message on the same
-email thread.
+asks them nothing by email. When it is fixed, they get the "fixed" message on the same email thread,
+and anything they write back goes into the case in their own words.
 
 ## For editors and admins: the Help board
 
@@ -220,7 +217,6 @@ can read in ten seconds (who, what they couldn't do, what was tried and what cam
 - **This is the same as… (a code)** with **Join**: attach a phone call to an open case.
 - Add a text, an email or phone call notes they sent you (**Add text**, **Add email**,
   **Add call notes**). These stay in Halley; nothing added here goes to GitHub.
-- When the developer asked for a question to go through you, it shows here with its answers.
 
 **Help them now** (with the person on the phone) is explained in the help topic on Help step by
 step.

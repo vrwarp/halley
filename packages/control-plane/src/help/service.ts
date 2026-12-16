@@ -61,7 +61,7 @@ import { resolveLogDir } from '../config.js';
 import { isContributorUser } from '../db.js';
 import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines, setLogRetention } from '../log.js';
 import { listLogFiles } from '@halley/shared/log-files';
-import { DEFAULT_HELP_RETENTION, HELP_EMAIL_QUESTIONS, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
+import { DEFAULT_HELP_RETENTION, HelpRetentionSchema, routeTemplate, type HelpRetention } from '@halley/shared';
 import { HelpIssues } from './issues.js';
 import { HelpOutages } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
@@ -289,12 +289,6 @@ export class HelpService {
     if (row.queued_json) this.outages.noteQueued(row);
     // Filed straight away while an outage is open (the error card, the /help form): it joins it
     else this.outages.noteLive(row);
-    // Someone who emailed "Halley is broken": the same questions, as numbered choices, on their thread
-    if (row.inbound_email_id && this.ctx.email) {
-      void this.ctx.email
-        .sendHelpReply(row.inbound_email_id, row.code, emailQuestionsText(row.code, this.contactName()), 'questions')
-        .catch((err) => ignore(err, 'help: the numbered questions could not be emailed', { caseCode: row.code }));
-    }
     return row;
   }
 
@@ -1141,42 +1135,11 @@ export class HelpService {
   // Clarifying by email
   // ---------------------------------------------------------------------------------------------
 
-  /** A reply to the numbered questions ("1 2", "1, then 3"): each number answers the next question. */
-  async emailAnswer(code: string, text: string, from: string | null): Promise<void> {
+  /** A reply on a thread Help started (the "fixed" message): the person's words go into the case. */
+  emailReply(code: string, text: string, from: string | null): void {
     const row = this.store.getCaseByCode(code);
     if (!row) return;
-    const picks = parseNumberedAnswers(text, HELP_EMAIL_QUESTIONS.map((q) => q.choices.length));
-    const at = this.ctx.clock.now();
-    const answers: HelpAnswer[] = [];
-    picks.forEach((n, i) => {
-      const q = HELP_EMAIL_QUESTIONS[i];
-      const choice = q && n !== null ? q.choices[n - 1] : undefined;
-      if (q && choice) answers.push({ card: `email.${q.id}`, answer: choice.id, label: choice.label, at });
-    });
-    const goalChoice = answers.find((a) => a.card === 'email.what');
-    await this.enrichCase(row, { answers, ...(goalChoice ? { goal: { words: goalChoice.label.toLowerCase(), confirmed: true } } : {}) } as EnrichBody, null);
     this.store.addMessage(row.id, `user:${(from ?? 'email').toLowerCase()}`, `By email: ${text.trim().slice(0, 4000)}`);
-    logger.info('help: an emailed answer arrived', { code: 'HELP_EMAIL_ANSWER', caseCode: code, answered: answers.length });
+    logger.info('help: an emailed reply arrived', { code: 'HELP_EMAIL_ANSWER', caseCode: code });
   }
-}
-
-/** The numbered questions for someone who emailed in. */
-export function emailQuestionsText(code: string, contact: string | null): string {
-  const qs = HELP_EMAIL_QUESTIONS.map((q, i) => `${i + 1}. ${q.question}\n${q.choices.map((c, j) => `   Reply ${j + 1}: ${c.label}`).join('\n')}`).join('\n\n');
-  return [
-    "Thank you for telling us. You didn't break anything.",
-    `To help us understand, please reply with one number for each question (for example "1 2"):`,
-    qs,
-    `Your reference is ${code}. ${contact ? `${contact} can also` : 'The office can also'} help if you'd rather talk.`,
-  ].join('\n\n');
-}
-
-/** "1 2" → [1, 2]; "2" → [2]; numbers outside a question's choices are ignored. */
-export function parseNumberedAnswers(text: string, sizes: number[]): Array<number | null> {
-  const firstLines = text.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('>')).slice(0, 3).join(' ');
-  const nums = (firstLines.match(/\b\d\b/g) ?? []).map(Number);
-  return sizes.map((size, i) => {
-    const n = nums[i];
-    return n !== undefined && n >= 1 && n <= size ? n : null;
-  });
 }

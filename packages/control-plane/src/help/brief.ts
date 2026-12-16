@@ -1317,7 +1317,7 @@ export function composeIssue(
   parts.push(
     '',
     '---',
-    'Was this brief useful? Add the label `brief:useful` 👍 or `brief:not-useful` 👎. Comment `/ask <question>` to ask the reporter one question (`/ask via contact …` to go through the office); `/fixed-message ok` approves the "fixed" message once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
+    'Was this brief useful? Add the label `brief:useful` 👍 or `brief:not-useful` 👎. Comment `/fixed-message ok` approves the "fixed" message once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
   if (held.length > 0 && ctx.policy === 'wait_for_admin') throw new GateRefusal(held[0]!.field, held[0]!.reason);

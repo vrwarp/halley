@@ -2,7 +2,7 @@
  * Halley Help, feedback and GitHub (slice 4), under `/api/help`:
  *
  * - the person: the receipt ("Here's what I'll send", the meter, what leaves), Send it, attachments
- *   (a voice note, a screenshot with a scribble), the tracker, "Still happening?", answering `/ask`;
+ *   (a screenshot with a scribble), the tracker, "Still happening?";
  * - Joy (editors and admins): the board, replies (one for many), forwards, "This is the same as…",
  *   Send to the developer, Sorted, New case for…, Check now;
  * - the developer (admins): the case page, the issue health board, approving the "fixed" message,
@@ -14,7 +14,6 @@ import path from 'node:path';
 import {
   HELP_API_BASE,
   HELP_APPROVE_WAITS_LINE,
-  HelpAskAnswerRequestSchema,
   HelpFixedApproveRequestSchema,
   HelpAttachmentRequestSchema,
   HelpForwardRequestSchema,
@@ -164,19 +163,6 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     await issues.still(row, parsed.data.still);
     drainSoon();
     return c.json(issues.tracker(help.store.getCase(row.id)!));
-  });
-
-  /** Answering `/ask`: the person on their device, or the contact (when it was routed through them). */
-  app.post(`${base}/asks/:askId/answer`, auth.requireAuth, async (c) => {
-    const user = c.get('user');
-    const ask = ctx.db.prepared('SELECT case_code, via_contact FROM help_asks WHERE id = ?').get(c.req.param('askId') ?? '') as { case_code: string; via_contact: number } | undefined;
-    const row = ask ? help.store.getCaseByCode(ask.case_code) : null;
-    if (!ask || !row || !(help.isMine(row, user) || isHelpEditorOrAdmin(user))) return notFound(c);
-    const parsed = await body(c, HelpAskAnswerRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const answered = issues.answerAsk(c.req.param('askId') ?? '', parsed.data.choice, user);
-    if (!answered) return c.json({ error: 'That question was already answered.' }, 409);
-    return c.json({ ask: answered });
   });
 
   // ---------------------------------------------------------------------------------------------

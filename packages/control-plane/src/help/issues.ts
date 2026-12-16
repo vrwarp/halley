@@ -1,7 +1,7 @@
 /**
  * Halley Help and GitHub (concept §6, §8): issues opened automatically through the export gate,
  * folded by fingerprint (+1 comments with new evidence only, a counter in the title, grouped by root
- * cause), tracked both ways (a poll: Halley receives no GitHub webhooks), `/ask`, the "fixed" message
+ * cause), tracked both ways (a poll: Halley receives no GitHub webhooks), the "fixed" message
  * the developer approves, "Still happening?", the heartbeat, confirmed fixed and reopening when a
  * fingerprint returns, and the outbox that never loses an intent.
  *
@@ -40,7 +40,6 @@ import {
   HELP_SEND_ANYWAY_REASON,
   type FrozenCase,
   type HelpAnswer,
-  type HelpAsk,
   type HelpBoard,
   type HelpClarify,
   type HelpConfidence,
@@ -170,21 +169,6 @@ interface OutboxRecord {
   sent_at: string | null;
 }
 
-interface AskRecord {
-  id: string;
-  issue_id: string;
-  case_code: string;
-  person_email: string | null;
-  question: string;
-  choices_json: string;
-  via_contact: number;
-  state: 'open' | 'answered' | 'closed';
-  answer: string | null;
-  answered_at: string | null;
-  github_comment_id: string | null;
-  created_at: string;
-}
-
 /** Waits between outbox attempts: 1 min, 5 min, 15 min, 1 h, then every 3 h. */
 export const OUTBOX_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000, 3 * 60 * 60_000];
 /** A broken case nobody pressed Send on goes to the developer after this long without new steps. */
@@ -209,28 +193,6 @@ export function stageFor(o: { likely: boolean; triaged: boolean; issueOpen: bool
 }
 
 const stageRank = (s: HelpStage) => HELP_STAGES.indexOf(s);
-
-/** `/ask Did it happen on another draft too? [Yes | No | Not sure]`, `/ask via contact …`. */
-export function parseAsk(body: string): { question: string; choices: Array<{ id: string; label: string }>; viaContact: boolean } | null {
-  const m = /^\s*\/ask\s+(.+)$/ims.exec(body);
-  if (!m) return null;
-  let text = m[1]!.split('\n')[0]!.trim();
-  const viaContact = /^via (contact|joy|the office)\b/i.test(text);
-  if (viaContact) text = text.replace(/^via (contact|joy|the office)\s*[:,-]?\s*/i, '');
-  let choices = [
-    { id: 'yes', label: 'Yes' },
-    { id: 'no', label: 'No' },
-    { id: 'not_sure', label: "I'm not sure" },
-  ];
-  const opts = /\[([^\]]+)\]\s*$/.exec(text);
-  if (opts) {
-    text = text.slice(0, opts.index).trim();
-    const list = opts[1]!.split('|').map((s) => s.trim()).filter(Boolean).slice(0, 4);
-    if (list.length >= 2) choices = list.map((label, i) => ({ id: `c${i + 1}`, label: label.slice(0, 60) }));
-  }
-  if (!text) return null;
-  return { question: text.slice(0, 300), choices, viaContact };
-}
 
 /** `/fixed-message ok` (waits for the replay check) or `/fixed-message ok anyway` (decision 23). */
 export function parseFixedMessageOk(body: string): { anyway: boolean } | null {
@@ -1024,7 +986,7 @@ export class HelpIssues {
       const live = running === issue.fix_commit || (await this.gh.contains(running, issue.fix_commit));
       if (live) issue = this.updateIssue(issue.id, { fix_live_at: this.iso() });
     }
-    // Comments: /ask, /fixed-message ok, "Duplicate of #N" (the cursor is "<last id>|<its time>")
+    // Comments: /fixed-message ok, "Duplicate of #N" (the cursor is "<last id>|<its time>")
     const [lastIdRaw, lastTs] = (issue.comment_cursor ?? '').split('|');
     const lastId = Number(lastIdRaw) || 0;
     const comments = await this.gh.listComments(n, lastTs || null);
@@ -1120,8 +1082,6 @@ export class HelpIssues {
       await this.recordReplayCheck(issue, replay, `GitHub (${c.user?.login ?? 'the developer'})`);
       return;
     }
-    const ask = parseAsk(body);
-    if (ask) this.createAsk(issue, ask, String(c.id));
   }
 
   /**
@@ -1244,73 +1204,6 @@ export class HelpIssues {
       ignore(err, 'help: GitHub could not say whether the replayed build contains the fix', { issueId: issue.id });
       return null;
     }
-  }
-
-  /** `/ask`: one tap-question on a reporter's device (at most one open per person; or through the contact). */
-  private createAsk(issue: HelpIssueRecord, ask: NonNullable<ReturnType<typeof parseAsk>>, commentId: string): void {
-    if (this.db.prepared('SELECT id FROM help_asks WHERE github_comment_id = ?').get(commentId)) return;
-    const cases = this.help.store.listCasesByIssue(issue.id).filter((r) => r.outcome !== 'duplicate');
-    // The newest reporter without an open question gets it; everyone else already has one
-    const target = [...cases].reverse().find((r) => {
-      const who = r.person_email;
-      if (!who) return true;
-      return !this.db.prepared("SELECT id FROM help_asks WHERE person_email = ? AND state = 'open'").get(who);
-    });
-    const row = target ?? cases.at(-1);
-    if (!row) return;
-    const viaContact = ask.viaContact || !target || !row.person_email;
-    this.db
-      .prepared('INSERT INTO help_asks (id, issue_id, case_code, person_email, question, choices_json, via_contact, state, github_comment_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(this.ctx.randomUUID(), issue.id, row.code, row.person_email, ask.question, JSON.stringify(ask.choices), viaContact ? 1 : 0, 'open', commentId, this.iso());
-    this.help.store.updateCase(row.id, { news_at: this.iso() });
-    this.help.store.addMessage(row.id, 'system', `${capitalise(this.help.developerName())} asked: ${ask.question}${viaContact ? ` (${this.help.contactName() ?? 'the office'} will ask)` : ''}`);
-  }
-
-  asksFor(code: string): HelpAsk[] {
-    return (this.db.prepared('SELECT * FROM help_asks WHERE case_code = ? ORDER BY created_at DESC').all(code) as unknown as AskRecord[]).map((a) => this.askView(a));
-  }
-
-  askView(a: AskRecord): HelpAsk {
-    return {
-      id: a.id,
-      code: a.case_code as HelpAsk['code'],
-      question: a.question,
-      choices: parseJson<HelpAsk['choices']>(a.choices_json, []),
-      viaContact: a.via_contact === 1,
-      state: a.state,
-      answer: a.answer,
-      createdAt: a.created_at,
-    };
-  }
-
-  /** The answer goes back to the issue through the gate: the choice's label (from the developer) and nothing typed. */
-  answerAsk(askId: string, choice: string, by: UserDto | null): HelpAsk | null {
-    const a = this.db.prepared('SELECT * FROM help_asks WHERE id = ?').get(askId) as AskRecord | undefined;
-    if (!a || a.state !== 'open') return null;
-    const choices = parseJson<HelpAsk['choices']>(a.choices_json, []);
-    const picked = choices.find((c) => c.id === choice);
-    if (!picked) return null;
-    this.db.prepared("UPDATE help_asks SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?").run(picked.label, this.iso(), a.id);
-    const row = this.help.store.getCaseByCode(a.case_code);
-    const issue = this.getIssue(a.issue_id);
-    if (row && issue) {
-      this.help.store.addMessage(row.id, 'system', `Answered: ${picked.label}`);
-      void (async () => {
-        const f = await this.caseFile(row);
-        const gate = this.gateFor(f);
-        try {
-          // The developer's own choice words go back; through the gate like everything else
-          const label = gate.summary(picked.label, 'answer');
-          const body = gate.seal({ body: `${MARK} ask-answer -->\n**Answer to /ask** from ${this.pseudonym(f)}${by && a.via_contact ? ' (through the office)' : ''}: ${label}` }).body;
-          this.enqueue(issue.id, row.code, 'comment', { body });
-        } catch (err) {
-          if (!(err instanceof GateRefusal)) throw err;
-          this.held(issue.id, row.code, 'comment', err);
-        }
-        await this.drainOutbox();
-      })().catch((err) => ignore(err, 'help: an /ask answer could not be sent', { askId }));
-    }
-    return this.askView(this.db.prepared('SELECT * FROM help_asks WHERE id = ?').get(askId) as unknown as AskRecord);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1548,7 +1441,6 @@ export class HelpIssues {
   tracker(row: HelpCaseRecord): HelpTracker {
     const issue = this.getIssue(row.issue_id);
     const fixed = issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null;
-    const open = (this.db.prepared("SELECT * FROM help_asks WHERE case_code = ? AND state = 'open' AND via_contact = 0 ORDER BY created_at DESC LIMIT 1").get(row.code) as AskRecord | undefined) ?? null;
     const waiting = issue && issue.number === null ? (this.db.prepared("SELECT * FROM help_outbox WHERE issue_id = ? AND state != 'sent' ORDER BY created_at ASC LIMIT 1").get(issue.id) as OutboxRecord | undefined) : undefined;
     const developer = this.help.developerName();
     let line = helpStageLine(row.stage, developer);
@@ -1565,7 +1457,6 @@ export class HelpIssues {
       outcomeLabel: row.outcome ? (HELP_OUTCOME_LABELS[row.outcome as keyof typeof HELP_OUTCOME_LABELS] ?? null) : null,
       fixed: fixed?.approvedAt ? fixed : null,
       stillHappening: Boolean(row.still_asked_at && !row.still_answer && issue?.state === 'open'),
-      ask: open ? this.askView(open) : null,
       people: issue ? this.peopleOf(issue).length : 1,
     };
   }
@@ -1703,7 +1594,6 @@ export class HelpIssues {
       trail,
       issue: issue ? this.issueView(issue) : null,
       outward,
-      asks: this.asksFor(row.code),
       forCodingAgent: [
         `Halley Help case ${row.code}${issue?.number ? ` (issue #${issue.number}${issue.url ? `, ${issue.url}` : ''})` : ''}.`,
         brief.triage,
@@ -1741,7 +1631,6 @@ export class HelpIssues {
           .map((r) => ({ caseId: r.id, code: r.code as HelpJoyCard['code'], who: this.help.person(r.person_email)?.name ?? r.on_behalf_of ?? 'Someone' }))
       : [];
     const status = issue?.fixed_message_json && parseJson<HelpFixedMessage>(issue.fixed_message_json, null as never)?.approvedAt ? "It's fixed now" : row.issue_id ? `${capitalise(developer)} has it` : "I'm looking into it";
-    const ask = (this.db.prepared("SELECT * FROM help_asks WHERE case_code = ? AND state = 'open' ORDER BY created_at DESC LIMIT 1").get(row.code) as AskRecord | undefined) ?? null;
     return {
       caseId: row.id,
       code: row.code as HelpJoyCard['code'],
@@ -1758,7 +1647,6 @@ export class HelpIssues {
       },
       same,
       issue: issue ? { id: issue.id, people: this.peopleOf(issue).length, times: issue.times } : null,
-      ask: ask ? this.askView(ask) : null,
       fixed: issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null,
       askedPerson: Boolean(row.asked_person_at),
       askedAt: row.asked_person_at ?? null,

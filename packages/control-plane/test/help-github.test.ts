@@ -1,7 +1,7 @@
 /**
  * Halley Help, feedback and GitHub (slice 4), on the server: the export gate with seeded fixtures
  * (and a control case that must fail), fingerprints and folding, the tracker's triggers (including
- * "the running build contains the fix"), the outbox's retries, `/ask`, the "fixed" message, stuck
+ * "the running build contains the fix"), the outbox's retries, the "fixed" message, stuck
  * moments that stay in Halley, ideas, clarifying by email and retention.
  */
 import fs from 'node:fs/promises';
@@ -25,11 +25,10 @@ import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { caseFingerprint } from '../src/help/fingerprint.js';
 import { encodeVlq } from '../src/help/sourcemaps.js';
 import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
-import { foundWhen, goalForSituation, parseAsk, parseFixedMessageOk, stageFor } from '../src/help/issues.js';
+import { foundWhen, goalForSituation, parseFixedMessageOk, stageFor } from '../src/help/issues.js';
 import { inFrontOfHalley, replayCheckLine, replayCheckNotProof, replayCheckProvesFix } from '@halley/shared';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { registerRepairHook } from '../src/help/repairs.js';
-import { emailQuestionsText, parseNumberedAnswers } from '../src/help/service.js';
 import { createControlPlane } from '../src/index.js';
 import { FakeHelpRepo } from './helpers/fake-help-github.js';
 
@@ -180,16 +179,10 @@ describe('the export gate', () => {
     const t = await setup();
     await t.serverLine('b-seed01-1');
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-seed01-1', error: true, words: `It broke on ${SEED.pageTitle} after ${SEED.typedName} sent me ${SEED.upload}`, typed: `${SEED.typedName} told me to` });
-    // A second report folds in as a +1, a /ask is answered, the fix goes live and the message is approved
+    // A second report folds in as a +1, the fix goes live and the message is approved (changed by design, decision 66: no /ask)
     await t.serverLine('b-seed02-1');
     await t.fileBroken(t.quince, { requestId: 'b-seed02-1', error: true, os: 'windows', words: `${SEED.member} said the same` });
     const issue = [...t.gh.issues.values()][0]!;
-    t.gh.comment(issue.number, '/ask Did it happen on another draft too?');
-    await t.issues.syncAll(true);
-    const tracker = HelpTrackerSchema.parse(await (await t.call(t.quince, 'GET', `/cases/${(await t.cp.help.store.listCasesByIssue(t.issues.listIssues()[0]!.id)).at(-1)!.code}/tracker`)).json());
-    expect(tracker.ask?.question).toBe('Did it happen on another draft too?');
-    expect((await t.call(t.quince, 'POST', `/asks/${tracker.ask!.id}/answer`, { choice: 'yes' })).status).toBe(200);
-    await new Promise((r) => setTimeout(r, 50));
     await t.issues.drainOutbox(true);
     const pr = t.gh.openPr(issue.number);
     t.gh.mergePr(pr, 'fix0000000000000000000000000000000000000a');
@@ -199,7 +192,7 @@ describe('the export gate', () => {
     await t.issues.syncAll(true);
     await t.issues.drainOutbox(true);
     // Everything that left for GitHub: titles, bodies, labels, +1 comments, the bundle, the strip,
-    // the reproduction steps, the /ask answer and the fixed-message comments
+    // the reproduction steps and the fixed-message comments
     const out = t.gh.outwardText();
     expect(out.length).toBeGreaterThan(2000);
     expect(outwardHasNoSeeds(out)).toEqual([]);
@@ -208,7 +201,6 @@ describe('the export gate', () => {
     expect(out).toMatch(/Person #\d \(volunteer, iPad\)/);
     expect(out).toContain('PUBLISH_FAILED');
     expect(out).toContain('TypeError');
-    expect(out).toContain('Answer to /ask');
     expect(out).toContain('Stitched trace');
     expect(out).toMatch(/control-plane error `PUBLISH_FAILED` \[`b-seed01-1`\]/);
     expect(out).toContain('<typed text');
@@ -348,8 +340,6 @@ describe('the tracker', () => {
     expect(stageFor({ ...o, issueOpen: true, prLinked: true, prMerged: true })).toBe('fixed');
     expect(stageFor({ ...o, issueOpen: true, prMerged: true, buildContainsFix: true })).toBe('fixed_live');
     expect(stageFor({ ...o, told: true })).toBe('told');
-    expect(parseAsk('/ask via Joy: Was it on the iPad? [Yes | No | Both]')).toEqual({ question: 'Was it on the iPad?', viaContact: true, choices: [{ id: 'c1', label: 'Yes' }, { id: 'c2', label: 'No' }, { id: 'c3', label: 'Both' }] });
-    expect(parseAsk('just a comment')).toBeNull();
     // Decision 23: `/fixed-message ok` waits for the replay check; `ok anyway` is the one-tap override
     expect(parseFixedMessageOk('/fixed-message ok')).toEqual({ anyway: false });
     expect(parseFixedMessageOk('/fixed-message ok anyway')).toEqual({ anyway: true });
@@ -654,16 +644,15 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(outwardHasNoSeeds(t.gh.outwardText())).toEqual([]);
   });
 
-  it('clarifying by email: numbered choices, and a reply\'s numbers go into the case', async () => {
-    expect(emailQuestionsText('HLP-7K2Q-M4XA', 'Joy')).toMatch(/1\. What were you trying to do\?\n {3}Reply 1: Publish my changes/);
-    expect(parseNumberedAnswers('1 3\n\n> On Monday Halley wrote:\n> 2', [4, 3])).toEqual([1, 3]);
-    expect(parseNumberedAnswers('9', [4, 3])).toEqual([null, null]);
+  // Changed by design (decision 66): no numbered questions by email; a reply's words go into the case as they are
+  it('a reply by email goes into the case in the person\'s words, with no numbered answers', async () => {
     const t = await setup();
     const code = newCode();
     await t.call(t.admin, 'POST', '/cases', { code, moment: 'broken', source: 'on_behalf', onBehalfOf: 'Mrs Example', answers: [] });
-    await t.cp.help.emailAnswer(code, '2\n1', 'someone@example.org');
+    t.cp.help.emailReply(code, '2\n1', 'someone@example.org');
     const row = t.cp.help.store.getCaseByCode(code)!;
-    expect(JSON.parse(row.answers_json)).toEqual([expect.objectContaining({ card: 'email.what', answer: 'change_words' }), expect.objectContaining({ card: 'email.what_happened', answer: 'nothing' })]);
+    expect(JSON.parse(row.answers_json)).toEqual([]);
+    expect(t.cp.help.store.listMessages(row.id).map((m) => m.body)).toContain('By email: 2\n1');
   });
 
   it('retention follows the admin settings: old cases go unless their issue is open; the log retention follows too', async () => {

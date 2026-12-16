@@ -99,7 +99,7 @@ export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
 ];
 
 /**
- * Migration 20 (feedback and GitHub): issues, the outbox, `/ask` questions, email threads, brief
+ * Migration 20 (feedback and GitHub): issues, the outbox, email threads, brief
  * examples, pseudonyms; and columns on `help_cases`.
  *
  * - `help_issues`: one per fingerprint (decision 7), with its GitHub number (shown to the developer
@@ -107,8 +107,7 @@ export const HELP_CASE_COLUMNS_V19: ReadonlyArray<[string, string]> = [
  *   got it, the "fixed" message and its approval.
  * - `help_outbox`: every intent to reach GitHub (already through the export gate), with retries and
  *   the reason it is waiting. Never lost.
- * - `help_asks`: a developer's `/ask`, as one tap-question for a reporter (at most one open per person).
- * - `help_email_messages`: emails Help sent about a case (numbered questions, the fixed reply), so a
+ * - `help_email_messages`: emails Help sent about a case (the fixed reply), so a
  *   reply on that thread comes back to the case.
  * - `help_brief_examples`: briefs the developer marked useful (👍) or not (👎).
  * - `help_pseudonyms`: "Person #7": a stable number per person (by a hash of their address).
@@ -169,22 +168,6 @@ export const HELP_SCHEMA_V20_SQL = `
     sent_at TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_help_outbox_state ON help_outbox(state, next_at);
-
-  CREATE TABLE IF NOT EXISTS help_asks (
-    id TEXT PRIMARY KEY,
-    issue_id TEXT NOT NULL,
-    case_code TEXT NOT NULL,
-    person_email TEXT,
-    question TEXT NOT NULL,
-    choices_json TEXT NOT NULL,
-    via_contact INTEGER NOT NULL DEFAULT 0,
-    state TEXT NOT NULL DEFAULT 'open',
-    answer TEXT,
-    answered_at TEXT,
-    github_comment_id TEXT,
-    created_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_help_asks_case ON help_asks(case_code);
 
   CREATE TABLE IF NOT EXISTS help_email_messages (
     message_id TEXT PRIMARY KEY,
@@ -282,6 +265,13 @@ export const HELP_OUTAGE_COLUMNS_V23: ReadonlyArray<[string, string]> = [['pract
  * "passes after" on that same build is never taken as proof of a fix.
  */
 export const HELP_ISSUE_COLUMNS_V24: ReadonlyArray<[string, string]> = [['reported_build', 'TEXT']];
+
+/**
+ * Migration 25 (the owner's scope cuts, decisions 58 to 67): the tables and columns of what was
+ * removed. No backward compatibility is needed; whatever they held goes.
+ */
+export const HELP_CUT_TABLES_V25: ReadonlyArray<string> = ['help_asks'];
+export const HELP_CUT_COLUMNS_V25: ReadonlyArray<[string, string]> = [];
 
 export const HELP_ISSUE_COLUMNS_V23: ReadonlyArray<[string, string]> = [
   ['practice', 'INTEGER NOT NULL DEFAULT 0'],

@@ -19,7 +19,6 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 
 const CODE = 'HLP-7K2Q-M4XA';
 const fixed = { text: 'The problem you found on Tuesday (“Publishing didn’t finish”) is fixed. Thank you for spotting it.', thanks: 'Your report helped fix this for 6 people.', draftedBy: 'template', draftedAt: '2026-12-15T10:00:00Z', approvedAt: '2026-12-15T11:00:00Z', approvedBy: 'Sam', tryAgain: { sessionId: 's1', route: '/?session=:x', goalId: 'publish', step: 1 } };
-const ask = { id: 'a1', code: CODE, question: 'Did it happen on another draft too?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], viaContact: false, state: 'open', answer: null, createdAt: '2026-12-15T10:00:00Z' };
 const receipt = (over: Record<string, unknown> = {}) => ({
   code: CODE,
   sentence: 'You were trying to post the Easter notice. When you pressed Publish, it stopped. You tried twice.',
@@ -102,11 +101,10 @@ describe('for the person', () => {
   });
 
   // Changed by design (decision 49): the goal is asked before sending (or known), so the receipt never asks it; the one-tap test went with it
-  it('the tracker: the "fixed" message with Try again and the thank-you trail; the developer\'s question as one tap', async () => {
-    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "Fixed, and you've been told. Thank you.", outcome: null, outcomeLabel: null, fixed, stillHappening: true, ask: calls.some((c) => c.url.includes('/answer')) ? null : ask, easierWay: null, people: 6 });
+  it('the tracker: the "fixed" message with Try again and the thank-you trail; no developer\'s question (changed by design, decision 66)', async () => {
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "Fixed, and you've been told. Thank you.", outcome: null, outcomeLabel: null, fixed, stillHappening: true, easierWay: null, people: 6 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, state: 'sent' } });
-    routes['POST /api/help/asks/a1/answer'] = { ask: { ...ask, state: 'answered', answer: 'Yes' } };
-    routes[`POST /api/help/cases/${CODE}/still`] = { stage: 'told', stageLabel: '', line: '', outcome: null, outcomeLabel: null, fixed, stillHappening: false, ask: null, easierWay: null, people: 6 };
+    routes[`POST /api/help/cases/${CODE}/still`] = { stage: 'told', stageLabel: '', line: '', outcome: null, outcomeLabel: null, fixed, stillHappening: false,  easierWay: null, people: 6 };
     const opened: string[] = [];
     render(<PersonPanel detail={detail} onOpenSession={(id) => opened.push(id)} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-tracker-line')).textContent).toBe("Fixed, and you've been told. Thank you.");
@@ -114,9 +112,7 @@ describe('for the person', () => {
     expect(screen.getByTestId('help-thanks').textContent).toBe('Your report helped fix this for 6 people.');
     fireEvent.click(screen.getByTestId('help-try-again'));
     expect(opened).toEqual(['s1']);
-    expect(screen.getByTestId('help-ask').textContent).toContain('Did it happen on another draft too?');
-    fireEvent.click(screen.getByTestId('help-ask-yes'));
-    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/asks/a1/answer')).toBe(true));
+    expect(screen.queryByTestId('help-ask')).toBeNull();
     fireEvent.click(screen.getByTestId('help-still-yes'));
     await waitFor(() => expect(calls.find((c) => c.url.endsWith('/still'))?.body).toEqual({ still: true }));
     expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('You were trying to post the Easter notice.');
@@ -139,7 +135,7 @@ describe('for Joy', () => {
       replies: { text: 'Hi Ruth, thanks for telling me. Sam has it.', email: 'Hi Ruth,\n\nThank you for letting us know about this.' },
       same: [{ caseId: 'c2', code: 'HLP-7K2Q-M4XB', who: 'Tom' }],
       issue: { id: 'i1', people: 2, times: 2 },
-      ask: null,
+      
       fixed: null,
       askedPerson: true,
       createdAt: '2026-12-15T10:00:00Z',
@@ -162,7 +158,7 @@ describe('for Joy', () => {
   it('fix round 3: a /help report from someone not signed in offers no "Reply to Someone"; it says what to ask for if they ring', async () => {
     routes[`/api/help/cases/${CODE}/card`] = {
       caseId: 'c1', code: CODE, tenSeconds: 'Someone had trouble.', who: 'Someone (not signed in)', steps: [], tried: [], workaround: null, stage: 'received', stageLabel: 'Received', outcome: null,
-      replies: { text: '', email: '' }, same: [], issue: null, ask: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z',
+      replies: { text: '', email: '' }, same: [], issue: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z',
     };
     render(<JoyPanel detail={detail} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-joy-no-reply')).textContent).toBe(`No one to reply to in Halley: they weren't signed in. If they ring, ask for code ${CODE}.`);
@@ -170,7 +166,7 @@ describe('for Joy', () => {
   });
 
   it('the board: stages oldest first, Check now in one sentence', async () => {
-    const card = (code: string, stage: string, ten: string) => ({ caseId: code, code, tenSeconds: ten, who: 'X', steps: [], tried: [], workaround: null, stage, stageLabel: stage, outcome: stage === 'received' ? 'sorted' : null, replies: { text: '', email: '' }, same: [], issue: null, ask: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z' });
+    const card = (code: string, stage: string, ten: string) => ({ caseId: code, code, tenSeconds: ten, who: 'X', steps: [], tried: [], workaround: null, stage, stageLabel: stage, outcome: stage === 'received' ? 'sorted' : null, replies: { text: '', email: '' }, same: [], issue: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z' });
     routes['/api/help/board'] = { cards: [card('HLP-7K2Q-M4XA', 'sent', 'First sent'), card('HLP-7K2Q-M4XB', 'sent', 'Second sent'), card('HLP-7K2Q-M4XC', 'received', 'A stuck one')]};
     routes['POST /api/help/board/check'] = { sentence: 'Halley is fine right now: the server, the assistant, email and the link to the developer all answered.', others: '2 people had trouble in the last hour.', lenses: [] };
     routes['/api/help/board/people'] = { people: [{ email: 'ruth@church.org', name: 'Ruth' }] };
@@ -196,7 +192,6 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     trail: ['Opened the editor.', 'In their words: the Easter notice'],
     issue: { id: 'i1', number: 42, url: 'https://github.com/vrwarp/halley/issues/42', title: '[help][broken][publish] Publish does not finish', state: 'open', closedReason: null, fingerprint: 'abcdef123456', fingerprintV: 1, rootKey: null, labels: [], people: 1, times: 1, firstAt: null, lastAt: null, stage: 'fixed_live', hypothesis: null, stillHappening: true, prNumber: 7, fixCommit: 'abc', fixLiveAt: '2026-12-15T10:00:00Z', confirmedFixed: null, fixedMessage: { ...fixed, approvedAt: null, approvedBy: null }, useful: null, cases: [{ id: 'c1', code: CODE }], ...issue },
     outward: receipt().outward,
-    asks: [ask],
     forCodingAgent: 'Halley Help case HLP-7K2Q-M4XA (issue #42). pnpm repro --case HLP-7K2Q-M4XA',
     attachments: [],
   });

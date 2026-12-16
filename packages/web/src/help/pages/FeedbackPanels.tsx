@@ -2,13 +2,12 @@
  * A case's three renderings in the app:
  *
  * - `PersonPanel`: the tracker line, the "fixed" message with **Try again**, "Still happening?",
- *   the developer's question (`/ask`) as one tap, "Here's an easier way", the thank-you trail, what
- *   was sent and the "what leaves" note with the exact text;
+ *   the thank-you trail, what was sent and the "what leaves" note with the exact text;
  * - `JoyPanel` (editors and admins): the 10-second card, steps as plain sentences, what was already
  *   tried, suggested replies in two lengths, one reply for everyone with the same problem, Send to
  *   the developer, Sorted, This is the same as…, forward a text or email;
  * - `DeveloperPanel` (admins): the brief in its fixed shape, the stitched trace, the unmasked trail,
- *   the issue (its GitHub number is shown here only), `/ask`, approving the "fixed" message and Copy
+ *   the issue (its GitHub number is shown here only), approving the "fixed" message and Copy
  *   everything for my coding agent.
  */
 import {
@@ -113,32 +112,6 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
           </div>
         </Section>
       )}
-      {tracker.ask && (
-        <Section title={`${help.status?.developerName ? help.status.developerName[0]!.toUpperCase() + help.status.developerName.slice(1) : 'The developer'} has a question`} testId="help-ask">
-          <p className="text-base">{tracker.ask.question}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {tracker.ask.choices.map((ch) => (
-              <Button
-                key={ch.id}
-                quiet
-                testId={`help-ask-${ch.id}`}
-                onClick={() =>
-                  void helpApi
-                    .answerAsk(tracker.ask!.id, ch.id)
-                    .then(() => helpApi.tracker(detail.code).then(setTracker))
-                    .then(onChanged)
-                    .catch((err) => setError(plainHelpError(err)))
-                }
-              >
-                {ch.label}
-              </Button>
-            ))}
-          </div>
-          <p className="mt-2 text-xs" style={{ color: C.soft }}>
-            Only your answer goes back, not your name.
-          </p>
-        </Section>
-      )}
       {tracker.stillHappening && (
         <Section title="Still happening?" testId="help-still">
           <div className="flex flex-wrap gap-2">
@@ -222,18 +195,6 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
             <li key={`${s}-${i}`}>{s}</li>
           ))}
         </ol>
-      )}
-      {card.ask?.viaContact && (
-        <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-joy-ask">
-          <p className="font-medium">Please ask {card.who.split(' ')[0]}: {card.ask.question}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {card.ask.choices.map((ch) => (
-              <Button key={ch.id} quiet onClick={() => void act(() => helpApi.answerAsk(card.ask!.id, ch.id), 'Answer sent.')}>
-                {ch.label}
-              </Button>
-            ))}
-          </div>
-        </div>
       )}
       {card.fixed && (
         <p className="mt-3 rounded-xl p-3" style={{ background: C.accentSoft }} data-testid="help-joy-fixed">
@@ -490,15 +451,6 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
           </>
         ) : (
           <p style={{ color: C.soft }}>Not on GitHub{dev.outward.state === 'not_sent' ? ': it stays in Halley.' : ' yet.'}</p>
-        )}
-        {dev.asks.length > 0 && (
-          <ul className="mt-2" data-testid="help-dev-asks">
-            {dev.asks.map((a) => (
-              <li key={a.id}>
-                /ask “{a.question}” → {a.answer ?? (a.viaContact ? 'waiting (through the office)' : 'waiting')}
-              </li>
-            ))}
-          </ul>
         )}
         <details className="mt-2">
           <summary className="cursor-pointer text-xs" style={{ color: C.soft }}>

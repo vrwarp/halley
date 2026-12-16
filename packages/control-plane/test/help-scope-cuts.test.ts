@@ -91,3 +91,14 @@ describe('decision 67: voice notes are gone, screenshots stay', () => {
     expect('transcript' in attachment).toBe(false);
   });
 });
+
+describe('decision 66: no /ask and no numbered email questions', () => {
+  it('has no route to answer a question, no table for them, and nothing about them in the tracker', async () => {
+    const t = await setup();
+    const code = await t.newCase();
+    expect((await t.call(t.ruth, 'POST', '/asks/a1/answer', { choice: 'yes' })).status).toBe(404);
+    expect(t.cp.db.prepared("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'help_asks'").get()).toBeUndefined();
+    const tracker = (await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json()) as Record<string, unknown>;
+    expect('ask' in tracker).toBe(false);
+  });
+});

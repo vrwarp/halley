@@ -19,7 +19,7 @@ export type OutboundKind =
   | 'alias'
   | 'selftest'
   | 'alert'
-  /** Halley Help: numbered questions, the fixed message, on the thread the person emailed in on. */
+  /** Halley Help: the fixed message, on the thread the person emailed in on. */
   | 'help';
 
 export interface Recipient {

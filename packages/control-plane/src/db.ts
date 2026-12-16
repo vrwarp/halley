@@ -24,7 +24,7 @@ import { makeReferenceCode } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
-import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_CASE_COLUMNS_V22, HELP_CASE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V22, HELP_ISSUE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V24, HELP_OUTAGE_COLUMNS_V23, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
+import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_CASE_COLUMNS_V22, HELP_CASE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V22, HELP_ISSUE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V24, HELP_CUT_COLUMNS_V25, HELP_CUT_TABLES_V25, HELP_OUTAGE_COLUMNS_V23, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
 import { IMPROVEMENTS_SCHEMA_SQL } from './help/legacy-improvements-schema.js';
 import { ignore } from './log.js';
 import {
@@ -956,7 +956,7 @@ const MIGRATIONS: Migration[] = [
       d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_fingerprint ON help_cases(fingerprint)');
     },
   },
-  // ---- Halley Help, feedback and GitHub: issues, the outbox, /ask, email threads, retention ----
+  // ---- Halley Help, feedback and GitHub: issues, the outbox, email threads, retention ----
   {
     version: 20,
     name: 'Halley Help: issues, the outbox, questions from the developer, email threads',
@@ -1018,6 +1018,20 @@ const MIGRATIONS: Migration[] = [
     up: (d) => {
       const have = d.tableColumns('help_issues');
       for (const [column, type] of HELP_ISSUE_COLUMNS_V24) if (!have.has(column)) d.db.exec(`ALTER TABLE help_issues ADD COLUMN ${column} ${type}`);
+    },
+  },
+  // ---- Halley Help, the owner's scope cuts (decisions 58 to 67): what was removed leaves the database ----
+  {
+    version: 25,
+    name: 'Halley Help: scope cuts',
+    up: (d) => {
+      for (const table of HELP_CUT_TABLES_V25) d.db.exec(`DROP TABLE IF EXISTS ${table}`);
+      for (const [table, column] of HELP_CUT_COLUMNS_V25) {
+        if (!d.tableColumns(table).has(column)) continue;
+        const indexes = d.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql LIKE ?`).all(table, `%${column}%`) as Array<{ name: string }>;
+        for (const i of indexes) d.db.exec(`DROP INDEX IF EXISTS ${i.name}`);
+        d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+      }
     },
   },
 ];

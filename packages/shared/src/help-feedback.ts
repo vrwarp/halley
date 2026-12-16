@@ -1,7 +1,7 @@
 /**
  * Halley Help, feedback and GitHub (slice 4): one case file with three renderings (for the person,
  * for the contact who helps people, for the developer), completeness checked by code, the export
- * gate's "what leaves" note, the tracker both ways, `/ask`, the "fixed" message, Joy's board, the
+ * gate's "what leaves" note, the tracker both ways, the "fixed" message, Joy's board, the
  * developer's issue health board and Help's retention settings.
  *
  * Everything that leaves the church is composed on the server and passes the export gate there;
@@ -224,23 +224,8 @@ export type HelpReceipt = z.infer<typeof HelpReceiptSchema>;
 export const HelpSendRequestSchema = z.object({ confirmed: z.boolean(), change: z.string().max(2000).optional() }).strict();
 
 // ---------------------------------------------------------------------------------------------
-// The tracker as the person sees it: the fixed message, Try again, Still happening?, /ask
+// The tracker as the person sees it: the fixed message, Try again, Still happening?
 // ---------------------------------------------------------------------------------------------
-
-export const HelpAskSchema = z.object({
-  id: z.string(),
-  code: HelpCaseCodeSchema,
-  /** The developer's question (written for the person). */
-  question: z.string(),
-  choices: z.array(z.object({ id: z.string(), label: z.string() })).min(2).max(4),
-  /** Routed through the contact (Joy asks it) rather than shown on the person's device. */
-  viaContact: z.boolean(),
-  state: z.enum(['open', 'answered', 'closed']),
-  answer: z.string().nullable(),
-  createdAt: z.string(),
-});
-export type HelpAsk = z.infer<typeof HelpAskSchema>;
-export const HelpAskAnswerRequestSchema = z.object({ choice: z.string().regex(/^[a-z0-9_]{1,24}$/) }).strict();
 
 export const HelpFixedMessageSchema = z.object({
   /** "The photo problem you found on Thursday is fixed. Thank you for spotting it." */
@@ -272,8 +257,6 @@ export const HelpTrackerSchema = z.object({
   fixed: HelpFixedMessageSchema.nullable(),
   /** "Still happening?" one tap, a week after sending while the issue is open. */
   stillHappening: z.boolean(),
-  /** The developer's question for this person, when one is open. */
-  ask: HelpAskSchema.nullable(),
   /** People on the same problem (no names): "You're the 5th." */
   people: z.number().int(),
 });
@@ -326,7 +309,6 @@ export const HelpJoyCardSchema = z.object({
   /** Others hit by the same problem (names listed for Joy), for one reply for everyone. */
   same: z.array(z.object({ caseId: z.string(), code: HelpCaseCodeSchema, who: z.string() })),
   issue: z.object({ id: z.string(), people: z.number().int(), times: z.number().int() }).nullable(),
-  ask: HelpAskSchema.nullable(),
   fixed: HelpFixedMessageSchema.nullable(),
   askedPerson: z.boolean(),
   /** When they asked for a person (the top row of Joy's board). */
@@ -553,35 +535,11 @@ export const HelpDeveloperCaseSchema = z.object({
   trail: z.array(z.string()),
   issue: HelpIssueSchema.nullable(),
   outward: HelpOutwardSchema,
-  asks: z.array(HelpAskSchema),
   /** "Copy everything for my coding agent": the brief, the bundle and how to reproduce, as one text. */
   forCodingAgent: z.string(),
   attachments: z.array(HelpAttachmentSchema),
 });
 export type HelpDeveloperCase = z.infer<typeof HelpDeveloperCaseSchema>;
-
-/** Clarifying by email: the questions as numbered choices ("Reply 1, 2 or 3"). */
-export const HELP_EMAIL_QUESTIONS: ReadonlyArray<{ id: string; question: string; choices: ReadonlyArray<{ id: string; label: string }> }> = [
-  {
-    id: 'what',
-    question: 'What were you trying to do?',
-    choices: [
-      { id: 'publish', label: 'Publish my changes' },
-      { id: 'change_words', label: 'Change some words or a picture' },
-      { id: 'ask_assistant', label: 'Ask the assistant to change something' },
-      { id: 'sign_in', label: 'Sign in' },
-    ],
-  },
-  {
-    id: 'what_happened',
-    question: 'What happened?',
-    choices: [
-      { id: 'nothing', label: 'Nothing happened, it just waited' },
-      { id: 'message', label: 'A message said something went wrong' },
-      { id: 'wrong', label: 'It finished, but the result looked wrong' },
-    ],
-  },
-];
 
 /** Issue titles in the developer's words, per situation (Halley's own fixed wording: they may leave). */
 /** The title for one failed request while Halley answered (fix round 3: not "Halley unreachable"). */
@@ -645,7 +603,6 @@ export const HELP_ISSUE_AREAS: Record<string, string> = {
 // Responses of the slice-4 routes (the app checks every answer against these)
 export const HelpSendResponseSchema = z.object({ result: z.string(), receipt: HelpReceiptSchema, tracker: HelpTrackerSchema });
 export const HelpAttachmentResponseSchema = z.object({ attachment: HelpAttachmentSchema });
-export const HelpAskResponseSchema = z.object({ ask: HelpAskSchema });
 export const HelpPeopleSchema = z.object({ people: z.array(z.object({ email: z.string(), name: z.string() })) });
 export const HelpFixedApproveResponseSchema = z.object({ fixedMessage: HelpFixedMessageSchema });
 /** `POST /issues/:id/fixed-message/approve`: `anyway` is the one-tap "Can't be replayed, send anyway". */
