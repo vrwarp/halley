@@ -2010,3 +2010,32 @@ On `3621b59`:
 - `pnpm test`: all pass (shared 61, astro-dev-edit 347 with 5 skipped, web 456, control-plane 477, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed (96 before, plus the real outage). The first full run had one failure, the server 502 journey's "the practice issue is still open" check, which the same-pass close changes by design (`3621b59`); after that commit the two files passed alone and the full run passed.
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Owner decisions 92 and 93
+
+The owner answered fix round 7's questions (recorded in CONCEPT.md in `3a5396c`) and asked for the
+two small wording leftovers to be fixed. Wording and tests only; nothing was added.
+
+| # | Commit | What changed |
+|---|---|---|
+| 92 | `91c12a8` | The person's tracker says **Changed** and **Changed, try again**; the board's columns say **Being changed**, **Changed** and **Change is live**. Code comments, log messages and test names that called it the "fixed" message now say the ending message (the export gate's field name too). `/fixed-message ok` is still the one approve command. |
+| 93 | (CONCEPT.md and docs) | A lone report (no outage), like Margaret's, keeps waiting for the admin's "Halley is answering again" (decision 43); no automatic ending, and decision 89's no-times sentence is not built. `broken-days` says so. |
+| Not asked | | The code on `/help` before anyone reported anything (Joy SF7) stays. |
+| Leftovers | `4d71d8e` | A send-anyway whose replay check ran but wasn't proof says "Sent without proof from the replay check" (issue and case page); "Sent without a replay check" only when none ran (four tests changed by design). `pnpm repro` prints "Replay passes (…)" for one half: ticks belong to the pair's verdict alone, so a flaky pair never shows one. |
+| Docs | `c169a20` | `halley-help`, `help-feedback` and `broken-days` updated; the `help-board` screenshot retaken (its columns); every listed document re-stamped; generated files rebuilt. |
+
+### Size
+
+`git diff --numstat e903458 c169a20`, grouped as before: code +29646 / −3602 (223 files, +2 since
+fix round 7), tests +12712 / −1375 (+4), docs +5007 (before this section), generated unchanged.
+Routes, tables, settings keys, jobs and builds unchanged.
+
+### Checks
+
+On `c169a20`:
+
+- `pnpm build` and `pnpm typecheck` pass; `check-no-silent-catch` and `check-log-codes` pass.
+- `pnpm help:stale` lists nothing; `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 61, astro-dev-edit 347 with 5 skipped, web 456, control-plane 477, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, Chromium): 97 of 97 passed on the first run.
+- WebKit (`pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
