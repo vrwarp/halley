@@ -206,6 +206,12 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       expect(await page.getByTestId('help-replay-toggle').textContent()).toBe('See the full replay');
       await page.getByTestId('help-replay-toggle').click();
       await page.getByTestId('replay-scrubber').waitFor();
+      // Owner's answer (fix round 3): the person's version (no clock times, codes or Help's internal
+      // names), and it fits the phone's width
+      expect(await page.getByTestId('replay').getAttribute('data-person')).toBe('true');
+      const shown = (await page.getByTestId('replay').textContent()) ?? '';
+      expect(shown).not.toMatch(/\d\d:\d\d:\d\d|502|Step \d+ of|answer what now|help known toggle/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     } finally {
       await ctx.close();
     }

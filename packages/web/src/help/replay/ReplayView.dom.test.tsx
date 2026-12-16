@@ -114,6 +114,32 @@ describe("the person's own replay on their case (decision 36)", () => {
     expect(screen.getByTestId('replay-scrubber')).toBeTruthy();
     expect(screen.getByTestId('replay-sketch')).toBeTruthy();
     expect(toggle.textContent).toBe('Back to the pictures');
+    // Owner's answer (fix round 3): the person's full replay is the person's version: the same scrubber
+    // and rebuilt screen, without times, status codes, the server's lines or internal names
+    expect(screen.getByTestId('replay').getAttribute('data-person')).toBe('true');
+    const all = screen.getByTestId('replay').textContent ?? '';
+    expect(all).not.toMatch(/\d\d:\d\d:\d\d|502|ms\b|Step \d+ of|\/\?session/);
+    expect(screen.queryByTestId('replay-server')).toBeNull();
+    expect(screen.queryByTestId('replay-layers')).toBeNull();
     window.location.hash = '';
+  });
+
+  it("Help in the person's rebuilt screen is one plain chip, never its internal names; a step with no picture is a small drawing, never a bare number", () => {
+    const r = buildHelpReplay({
+      code: 'HLP-7K2Q-M4XA',
+      events: [
+        ev({ t: T, kind: 'screen', screen: 'dashboard', route: '/' }),
+        ev({ t: T + 50, kind: 'state', screen: 'dashboard', route: '/', panel: 'help-sheet', notices: ['help-status'], help: { card: 'short' }, controls: [{ label: 'help-answer-what_now' }, { label: 'help-known-toggle' }, { label: 'dashboard.new-edit' }] }),
+        ev({ t: T + 1000, kind: 'tap', role: 'button', label: 'dashboard.new-edit' }),
+        ev({ t: T + 1010, kind: 'request', requestId: 'b-ab-1', method: 'GET', route: '/api/auth/me', outcome: 'http_error', status: 502, ms: 13 }),
+      ],
+      server: [],
+    });
+    render(<ReplayView replay={r} person />);
+    const shown = screen.getByTestId('replay').textContent ?? '';
+    expect(shown).toContain('Help was open');
+    expect(shown).not.toMatch(/answer what now|help known toggle|help sheet|help status|short/);
+    const drawn = screen.queryAllByTestId('replay-panel-drawn');
+    for (const d of drawn) expect(d.textContent).not.toMatch(/^\d+$/);
   });
 });
