@@ -149,6 +149,19 @@ rounds 1 to 3. The owner prefers the simplest choice.
 | 86 | A reported build that **both fails and passes the replay (flaky) is not proof**: no "failed before" from it. Sam can still send anyway (recorded). |
 | 87 | **One WebKit (Safari engine) run** of the offline `/help` journeys, outside the default e2e run, with its own CI job. |
 
+## Owner decisions (round 5, after the fifth walkthrough review)
+
+Answered on 2026-12-16, on the questions fix round 6 left open. They override anything below, like
+rounds 1 to 4. The owner prefers the simplest choice.
+
+| # | Decision |
+|---|---|
+| 88 | When a **real outage ends** and its people automatically get its ending message (decision 81), **its GitHub issue also comments and closes by itself**, with the same comment-and-close step as "answering again" (closed as not planned). Rehearsal issues keep closing as completed (decision 82); a single failure in front of Halley keeps waiting for the admin's "answering again" (decision 43). |
+| 89 | **Outage times are given only when Halley itself saw the outage** (the phones' failed requests). With only someone's report and a guessed time, the ending says "Halley is working now. Thank you for telling us." with no times. Fix round 6 already guarantees it: an office-log entry or an email never starts an outage and never moves its times, so every outage starts from the phones. |
+| 90 | The card's **bottom-row links stay as they are**; no "More" menu. |
+| 91 | **An optional one-line "what changed"** for the person: when Sam approves the ending message for a case fixed by a change, he may add **one short plain sentence** (for example "The New edit button now works when a draft title is long."). It is shown to the person under the one ending message (decision 72) on the tracker, My help and the case page. Empty by default; nothing is shown when it is empty. If it reaches GitHub it goes through the export gate like other text. One field on the existing approve step, no new route. |
+| Declined | The failing request in Sam's replay; "Show me how" after the stuck question; a masked "typed into" recorder step and file names on fingerprint frames; folding the card footer into "More". |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap
