@@ -635,6 +635,10 @@ export class HelpIssues {
     const payload = await this.composeOpen(id, f, fp, labels, outage ? await this.outageSection(outage.id) : null);
     if (!payload) return { state: 'held', issueId: id };
     this.enqueue(id, code, 'open_issue', payload);
+    // A replay that arrived while the issue was being written (after the case was read, before the
+    // issue was linked) still labels it (found in fix round 3: a race the faster broken path exposed)
+    const latest = this.help.store.getCaseByCode(code);
+    if (latest) this.replayAttached(latest);
     logger.info('help: an issue will open', { code: 'HELP_ISSUE_QUEUED', caseCode: code, issueId: id, by });
     return { state: 'sent', issueId: id };
   }
@@ -1639,7 +1643,8 @@ export class HelpIssues {
     for (const e of f.events) {
       if (e.kind !== 'request' && e.kind !== 'intent' && e.kind !== 'tap' && e.kind !== 'error' && e.kind !== 'screen') continue;
       const at = e.kind === 'request' && e.serverTime ? e.serverTime : e.t + ((e.kind === 'request' ? e.clockOffsetMs : undefined) ?? 0);
-      if (e.kind !== 'error' && isHelpOwnEvent(e) && !(e.kind === 'request' && e.requestId === failedId)) {
+      // (a Help request that failed stays listed: it may be the evidence, as the agent's 529 is)
+      if (e.kind !== 'error' && isHelpOwnEvent(e) && !(e.kind === 'request' && (e.requestId === failedId || (e.outcome !== 'ok' && e.outcome !== 'aborted')))) {
         if (inHelp.n === 0) inHelp.at = at;
         inHelp.n += 1;
         continue;

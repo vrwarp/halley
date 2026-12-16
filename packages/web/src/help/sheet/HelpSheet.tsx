@@ -744,7 +744,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           queue.current = queue.current.then(() => held);
           setUndo({ until: Date.now() + wait, left: Math.ceil(wait / 1000) });
         };
-        if (filesOnOpen(ctxRef.current) && !goalKnownAtOpen(request, p.frozen, goalRef.current)) {
+        if (filesOnOpen(ctxRef.current) && !goalKnownAtOpen({ goal: request.goal ?? null, situation: ctxRef.current.situation }, p.frozen, goalRef.current)) {
           let answered: () => void = () => {};
           const asked = new Promise<void>((resolve) => (answered = resolve));
           goalFirstRef.current = () => {
@@ -1257,9 +1257,12 @@ const GOAL_OF_ACTION: Array<[RegExp, HelpGoalId]> = [
 ];
 const GOAL_OF_SITUATION: Record<string, HelpGoalId> = { publish_failed: 'publish', upload_failed: 'change_words', save_failed: 'change_words', assistant_not_answering: 'ask_assistant', new_page_failed: 'add_page', draft_wont_open: 'start_draft', allowance_used: 'ask_assistant' };
 
+/** Halley itself didn't answer or let them in: the goal is to reach Halley, and nothing more is asked. */
+const REACHING_HALLEY = new Set(['server_unreachable', 'signed_out', 'cannot_sign_in', 'connection_dropped', 'slow']);
+
 export function goalKnownAtOpen(request: Pick<HelpOpenRequest, 'goal' | 'situation'>, frozen: FrozenCase | null, pinned: HelpGoalState | null): boolean {
   if (request.goal || pinned) return true;
-  if (request.situation && GOAL_OF_SITUATION[request.situation]) return true;
+  if (request.situation && (GOAL_OF_SITUATION[request.situation] || REACHING_HALLEY.has(request.situation))) return true;
   const action = frozen?.trigger.action ?? '';
   return GOAL_OF_ACTION.some(([re]) => re.test(action));
 }

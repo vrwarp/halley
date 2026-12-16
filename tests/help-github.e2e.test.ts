@@ -69,12 +69,12 @@ describe('Halley Help and GitHub (E2E)', () => {
       const ruthCode = await failAndGetHelp(ruth);
       await until(() => gh.issues.size === 1, 'the issue to open');
       const issue = [...gh.issues.values()][0]!;
-      // Halley's own sign-in call answered 502: "Halley wasn't answering" (most things broken)
-      expect(issue.title).toBe('[help][most-broken][server] Halley unreachable');
+      // Changed by design (fix round 3, theme E): one 502 while Halley answered the filing is not an outage
+      expect(issue.title).toBe('[help][broken][auth] One request failed while Halley answered');
       // Changed by design (fix round 1, theme H): the 502 came from in front of Halley (the server has
       // no line for it and answered everything else), so the issue no longer claims the server was
       // down: severity comes from the evidence, not from the situation's name
-      expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:most-broken', 'area:server', 'severity:high']));
+      expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:broken', 'area:auth', 'severity:medium']));
       expect(issue.labels).not.toContain('help:server-down');
       expect(issue.body).toContain(`case \`${ruthCode}\``);
       expect(issue.body).toMatch(/\*\*Reporter:\*\* Person #\d+ \(/);
@@ -172,6 +172,9 @@ describe('Halley Help and GitHub (E2E)', () => {
       await page.locator('[data-help-id="load-error-bar.get-help"]').click();
       await page.unroute('**/api/sessions');
       await page.getByTestId('help-sheet-code').waitFor();
+      // Decision 49: when Help can't tell the goal, its one question comes before anything is sent
+      await page.getByTestId('help-card').waitFor();
+      if (await page.getByTestId('help-goal-first').isVisible().catch(() => false)) await page.getByTestId('help-goal-first-skip').click();
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
       const send = page.getByTestId('help-send-now');
       const sentRes = page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.request().method() === 'POST');

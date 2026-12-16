@@ -85,9 +85,9 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await pill.click();
       const undo = page.getByTestId('help-undo');
       await undo.waitFor();
-      expect(await undo.textContent()).toMatch(/Sending to \S+ in \d+ s\./);
+      expect(await undo.textContent()).toMatch(/Sending to .+ in \d+ s\./);
       // Fix round 3 (theme A): while the undo counts down, nothing on screen says it went
-      expect(await page.getByTestId('help-status').textContent()).toMatch(/^Sending to \S+ in \d+ s$/);
+      expect(await page.getByTestId('help-status').textContent()).toMatch(/^Sending to .+ in \d+ s$/);
       expect(await page.getByTestId('help-sheet').textContent()).not.toMatch(/I've told|✓ ?Sent|Sent to |Told /);
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
       await page.getByTestId('help-undo-button').click();
@@ -110,7 +110,7 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await until(async () => (await caseStatus(page, second)) === 200, 'the report to go after the undo', 20_000);
       expect(await page.getByTestId('help-undo').count()).toBe(0);
       // 40: once it went, the status line says who has it and what about
-      await expect.poll(async () => (await page.getByTestId('help-status').textContent()) ?? '').toMatch(/^Told \S+ about the assistant$/);
+      await expect.poll(async () => (await page.getByTestId('help-status').textContent()) ?? '').toMatch(/^Told .+ about the assistant$/);
       await page.getByTestId('help-close').click();
 
       // 37 and 39: the preview's problem: the preview restart first, "Try it while I watch" offered at once

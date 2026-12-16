@@ -510,7 +510,7 @@ export function toExportableEvent(ev: HelpEvent): ExportableHelpEvent | null {
  */
 export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
   (
-    'activate admin ai-estimate ai-review aliases allowance allowlist anthropic api apply-advanced archive ' +
+    'activate admin ai-estimate answering-again ai-review aliases allowance allowlist anthropic api apply-advanced archive ' +
     'assistant assistant-chat attachments audit auth callback cap cases catalog cert cert.cer changes choose claim ' +
     'close comments confirm create-draft debug-trace delete dev-login diagnostics dismiss diverged doctor draft ' +
     'duplicate earlier-edit earlier-edits email email-aliases emails enrich escalate estimate-escalation events ' +

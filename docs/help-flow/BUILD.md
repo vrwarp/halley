@@ -1388,3 +1388,56 @@ with `HALLEY_HELP_PRACTICE_QUICK=1` (the e2e).
   astro-dev-edit 347 + 5 skipped, web 406, control-plane 430, workspace-runner 209); the full e2e
   passes (11 files, 93 tests, including the new `help-round2.e2e.test.ts`); the silent-catch and
   log-code checks and the help-document steps pass.
+
+## Fix round 3 (walkthrough review round 2, owner decisions 42 to 57)
+
+The second walkthrough review (`wt-review-2/FIX-2.md`, eight personas) mapped to commits, then the
+owner's answers (decisions 42 to 57, recorded in CONCEPT.md in `a92da57` and `05956d2`), then what was
+not done and why. Two items were decided by the coordinator with the owner's knowledge: the undo is
+for the "That didn't work" pill only, and a person's full replay is a person's version.
+
+### Blocking themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| C Help never breaks the app | `92f69c8` | `useHelpPlace` cleans odd data (`safe.ts`: a drafts list that isn't a list, odd entries, a place that can't become JSON) and never throws; the tucking check and nudge are guarded; the tab, badges and practice banner sit in a quiet boundary with a plain Help tab as fallback; a failure is noted once as `HELP_INSTRUMENT_FAILED` (source `caught`). An issue whose top frame is Help's own says "Halley Help itself caused this" and is `area:help`. |
+| A Undo honesty | `3b058cb` | During the undo the card says "I'll tell Sam in 8 s", the bar and status line "Sending to Sam in 8 s", no tick; after Undo the status line reads "Taken back: nothing was sent". The status line wraps, says "Told Sam about publishing" / "Kept in Halley" / nothing when there is nothing to say. |
+| D Request-id chain on broken days | `d4eb4fc`, `ec3b0f2` | The help page's ping, preview check and practice question go through `tracedFetch` (the phone's id, recorded, no case of their own); the tray's sends carry an id; the Service Worker stamps Halley's own page loads (`b-sw…-n`) and tells the help page (`halley-nav`), which records the failed load. Outage cases add the server's lifecycle lines (stop, start, rehearsed faults) in a window anchored on the first failed request; the triage names a stop or restart; "From the phones" says when it went dark; the snapshot keeps to the outage's window. |
+| G Replay check truthful | `e338edf`, `3b3384b` (decision 42) | An issue remembers its reported build (migration 24). A pass counts only after a failure, on a build with the fix (fix commit, or one GitHub says contains it), not "in front of Halley", and (42) a simulated "before" only for failures in Halley's own code. `pnpm repro` reports "Not proof" (exit 6, `in-front`) and a wrong `--commit` (exit 7). Halley shows "Not proof: …" in red; the GitHub comment says where each half ran. |
+| H One consistent brief | `0df93a3`, `561ba31` | One tried record (repairs, tries from cards) for Joy, the brief, the case page and the issue; "Confirmed by the reporter" only with a confirmed goal; the case page takes the issue's cause and confidence together; "Reproduced" follows the replay check (case page and issue body); the same open questions in both; the person's case page in their words ("What Help noted" as sentences, no "goal ×"); the stitched trace folds Help's taps and says when the server finished a request the browser gave up on. The one-tap "Right?" on the receipt was superseded by decision 49. |
+| F Rehearsals end cleanly | `4aa3b77`, `0c4c014` (46), `5e62809` (47) | The banner goes when Halley says the rehearsal is over (help page and app); a live case is practice only by the server's exact clock or a failure inside the window; real and practice cases never share an issue; rehearsal reports are not "others had trouble". (46) practice cases leave My help and the board when the rehearsal ends. (47) the real stop is announced 10 s first; open phones remember it and keep the banner until Halley is back. |
+| E One 502 is not an outage | `94801af` | A live case from a 5xx the device saw answered, with the lights' server check fine and no open outage, is "[help][broken][auth] One request failed while Halley answered", severity medium. The help page, tray, office log, email and an open outage still make outage cases; (52) a `/help` "Halley won't open" report stays most-broken. "Still happening?" means the last hour. |
+| I Hand-sent stuck case | `7bbbc8e`, `49685a1` (45) | The confirmed goal (picked or in Help's own words) is the issue's goal and title ("[help][stuck][app] Start a new draft"); the fingerprint names the situation when there is no code. (45) Joy's optional reason goes to GitHub through the gate under "Why the office sent it", held back by name when distrusted, and never used as a needle against the rest. |
+| J Stuck-note honesty | `2354348`, `da54f1c` (48) | The tray pill asks where the report went: "reached Sam" only when it did; a stuck note "is in Halley for Joy. It didn't go to Sam."; it goes after 20 s. A stuck note's receipt says "What stays in Halley for the office:". (48) a report that waited on the phone because Halley was failing always goes to the developer. |
+| K Help never covers | `572e804` | The tab stays its small "?" over content while pulsing; the tuck check samples the whole tab; news is a dot on the tab and a line in the sheet; reduced motion gets a still ring; the "Done" strip docks at the top and goes after a few seconds; a "Next: …" strip goes with its screen; "Didn't work" beside the assistant asks what didn't work; no "I'm not sure" on the quick card. |
+| L Recorder off | `bd3504f` | With Help's notes off, a failure Help opened from is named as unseen ("I can't see why: Help's notes are switched off on this device"), never "everything is fine"; "Want to see what happened?" is hidden when nothing was kept. |
+| M Typed words | `aa1ef5a` | "So: “…”. Right?" reads back the person's own words; a matched answer is said quietly under them. |
+| B One code | `e3f70e3` (decision 44) | "That didn't work" right after its action failed, and the pulsing tab, open Help on that failure's case: the error card's code is the case's code. |
+
+### Owner decisions 42 to 57
+
+- 42 `3b3384b`; 43 `5481c89` (a button for the developer: "Halley is answering again; please try once more.", the issue says there was no code fix to replay and closes; never the "fixed" message); 44 `e3f70e3`; 45 `49685a1`; 46 `0c4c014`; 47 `5e62809`; 48 `da54f1c`; 49 `561ba31` (the goal is asked before anything is sent when Help can't tell it; the case waits behind it and takes the answer; the undo starts after; the receipt no longer asks the goal).
+- 50 `13a3fb3` (ending card "Halley is back, your report went." with **Back to Halley**; with `de87758`: "Sent" once, no Tell someone now or Check again once settled; the banner clears in `4aa3b77`).
+- 51 `eead1b8`, `6a319c3` (descoped). Removed: `phone` and `hours` from contacts, `contactHours` from the status, `hours` from "Ask … now"'s answer, `shared/contact-hours.ts` and its tests, Text and Call (`sms:`/`tel:`) in the tell panels, the help page, its tray and `/help`, the help page's "Show QR code" digest, the out-of-hours wording and the receipt's "usually looks at these" line. Added in their place: **Email …** (`mailto:` with the code and the report) and the contacts' emails in the admin's order. The office card keeps its QR to `/help` (`uqr` stays for that).
+- 52 kept as is (no change); 53 `6a22ba4`; 54 and 55: nothing built (as decided); 56 `6a22ba4` (layer B and every storyboard show Halley underneath with one "Help was open" chip).
+- 57 `d66a70a` (descoped). Removed: the "This is a known problem" card and the known-problems shelf (`GET /api/help/known`, `HelpKnown`, the agent's `known_problems` tool and its prompt line), workaround answers in the scripted situations and the card after one, the agent's `workaround` action, the `workaround` field on cases and enrich requests, workaround words on Joy's card and replies and in the issue's severity and "Already tried", "Known problems right now" on the board, "Here's an easier way" (a won't-fix is now "Not planned": "This won't change soon. Thank you for telling us."), `workarounds.ts`, and the tests for those parts. The `workaround` column stays in the database, unused. Kept: fingerprint folding (+1, Seen), repairs and try options.
+
+### Should-fix items done
+
+`de87758` (receipt wording, "Ask a person (on the Help board)", no "Reply to Someone" for a /help report, "Your phone was offline" on the help page, readable Seen, no "frames -"), `f1f04a5` (the person's full replay: no times, codes or internal names, fits 390 px, drawn panels), `b4f464c` (plain read-only retention, "HLP-XXXX-XXXX" example, outbox drains behind a new issue and says why rows wait), and in theme commits: "Sent without a replay check." with a capital, no stale replay instruction after a send, the help page's `/help` line no longer says "ring the person below".
+
+### Not done, and why
+
+- Held by the coordinator pending the Pruner's audit (adds scope): per-person ticks in the outage kit, Listen closer's on/off state, extra replay frames (Help-closed and typing frames), per-goal "Try again" labels, runner log codes, ticket stubs on broken-day pages, the agent re-reading the issue on each +1, a real disk-full drill (also decision 55), an iPhone (WebKit) run, Joy's "Help them now" and "Try it while I watch" capture frames, "Ask Joy at night: show me the next step", two message boxes on Joy's case, frames by hash in the fingerprint line, "Likely cause (likely)" wording, the stack list in the issue body, the clock-offset sample count.
+- "mark callers Joy must ring": dropped by decision 51b.
+- The audit's item 4 (one record of what Help knows read by every screen) is built only where it was cheap: one tried record (H), one cause and confidence (H), one status sentence (A/J). A single shared case-knowledge object across web and server was not built this round.
+- "Change Help's model" not moving to the picker was not reproduced in tests (the link already scrolls and focuses the element when it is on the page); left as is.
+- No e2e for theme L (switching the recorder off is a global setting and would disturb the concurrent tests in the same stack); unit and DOM tests cover it.
+- Screenshots in `docs/help/images` that show old wording (the Help sheet's "Looking at: what you were doing", the board's "Known problems right now", Text/Call on the help page) were not retaken; the text around them is up to date.
+- Proxy logs (54): not collected, as decided.
+
+### Found while fixing
+
+- `recordReplayCheck` used the issue record passed to it, which went stale when several comments arrived in one sync (the second saw no "failed before"); it reads the issue afresh now.
+- The gate's needles included every typed answer, so a reason Joy typed would have held back unrelated sections as "words from inside the church"; the office reason is checked on its own and excluded from the needles.
+- Help's own `/api/help/status` polling counted as "routine requests" in the evidence table; with decision 53 it is in the "+N Help lines" count.
