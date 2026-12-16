@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Fixed, try again, ideas, and the Help board for editors and admins.
-reviewed: ce438d3
+reviewed: 9c7c082
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -47,7 +47,8 @@ circle for "not yet" (for example *which screen it was ✓ what Halley's compute
 something is missing that you can help with, Help asks *one* more question, with buttons (for
 example *One more thing: when did it stop working?*). **I'm not sure** is always fine. Help never
 asks here what you were hoping to do: it asks that before anything is sent, and only when it can't
-tell. For a "hard to find" note the list says *What stays in Halley for the office:*. When something can't be added now, Help says why, for example
+tell. When the step that failed says what you were doing, that counts as known. A case the office
+logged for you, or an email, asks nothing about a device. For a "hard to find" note the list says *What stays in Halley for the office:*. When something can't be added now, Help says why, for example
 *Server logs: will be added when Halley is back*.
 
 You can also tap **Add a screenshot**: pick a picture, draw on it to show where, then **Keep it**
@@ -87,7 +88,8 @@ On your own case you see up to five small pictures in one column, each with your
 (*You opened the editor.*, *You pressed Publish.*) and a big red arrow at the step that failed:
 *This is where Halley stopped. Not you.* (once, at that step, on the full replay too). Each picture
 is labelled with Halley's own name for what that step touched (for example *New edit*), and the one
-where it went wrong says *That didn't work*. The pictures show Halley's own
+where it went wrong says *That didn't work* with the screen it was on. A button you pressed is told
+once: what it started is not told again, and never as done when it failed. The pictures show Halley's own
 button and heading names, never your page's words or anything you typed. There are no times or
 codes, Help's own steps are left out, and it fits a phone's width. This picture story is always what your case shows first; the full
 replay is one tap away with **See the full replay** (**Back to the pictures** returns).
@@ -149,6 +151,9 @@ Other things you may see on your case:
   network box) or Halley was down, there is no fix to make, so this is the message instead of
   "fixed". The case and My help then say *Halley is answering again. Please try once more.* in
   place of the progress steps; they never say it was fixed.
+- *This was a practice run. Nothing was really down. Thank you, your report reached the developer.*:
+  a report from a rehearsal that is over ends on this, on its own page too.
+- My help and your case always show the same one line about where it is.
 - *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.*: when your
   report was one of several left while Halley was down, everyone who reported it gets this one
   message, and your case and My help end on it (never "fixed": nobody changed Halley).
@@ -243,7 +248,9 @@ after the browser gave up, routine status checks counted on one line, and Help's
 into one *In Help* line, except a Help request that failed or that Halley's server noted a problem
 for), everything the person did and
 said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
-problem on the developer's own copy of Halley (the typed words are left out). When a fix has reached
+problem on the developer's own copy of Halley (the typed words are left out), except when there is
+nothing to replay: a rehearsal, a failure from in front of Halley, or a stuck case, whose brief says
+why instead (*Reproduced: no replay check (in front of Halley)*). When a fix has reached
 Halley, the drafted message waits there under **The message to send:**, with a line above **Approve and send** saying
 whether the replay was run again on the fix: *failed before ✓ · passes after ✓* with where each half
 ran (*simulated: the recorded failure was replayed* when the reported build wasn't run), *Failed on
@@ -257,7 +264,8 @@ proof: …* with the reason, in red. A replay that passes on the reported build 
 failure: the line says *Couldn't reproduce on the reported build*, and a replayed recording never
 counts after that, until a run fails on a real build. When the reported build has both failed and
 passed the replay (flaky), its failure is never the "before": the line ends *Not proof: the replay
-both failed and passed on the reported build (flaky), so it doesn't show a fix.* and
+both failed and passed on the reported build (flaky), so it doesn't show a fix.*, the issue's first
+line says *Reproduced: flaky on the reported build*, and
 **Can't be replayed, send anyway** is still there.
 **Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
 check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its message

@@ -2,7 +2,7 @@
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
 summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the office card, practice.
-reviewed: ce438d3
+reviewed: 9c7c082
 sources:
   - packages/web/help.html
   - packages/web/index.html
@@ -156,8 +156,10 @@ and the people on the office card are the way.
 Halley has no watchdog. It learns it was down from the reports people left while it was away. When
 those arrive they are put together as one outage, from the first request a phone saw fail (by the
 phone's clock, corrected) to when Halley was back. A time written in the office log or an email is
-someone's estimate: it is kept with the report but never moves the outage's times (unless no phone
-saw anything fail). The developer gets one issue for it, with Halley's own notes
+someone's estimate: it is kept with the report but never moves the outage's times. Such a report
+joins an outage the phones reported, but never starts one by itself: when only the office log or an
+email says Halley was down, it is an ordinary report to the developer, and nobody is told times
+Halley never saw. The developer gets one issue for it, with Halley's own notes
 gathered after it recovered. Everyone who reported it gets one message in Halley, for example
 *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.* (or *for
 about a minute around 23:59*, *for a few minutes around 9:12* when it was short). Their case and
@@ -182,8 +184,10 @@ The **Help board** has **For days when Halley is down**:
   straight away, or, when Halley is down, waits on that computer in the same waiting tray as the
   help page and goes when Halley is back and you are signed in. Afterwards the form is empty again
   and **When it happened** is back to *Just now* for the next person. A report filed for someone
-  else carries none of the office computer's own notes, and its case shows your notes as *The office
-  wrote: …*.
+  else carries none of the office computer's own notes, nor any later notes from that person's own
+  device, and its case shows your notes as *The office wrote: …*, line by line. Its case asks
+  nothing about a device (no *your device's details* or *when it last worked*), and says *Staying in
+  Halley: what the office wrote, their name.*
 - **Someone sent you a report?** explains what to do: forward the email to Halley's email address,
   or put the code they read out in the office log.
 - **Outages people reported**: each outage with the one message already drafted for you, who it goes
@@ -219,7 +223,8 @@ itself after the minutes you choose (2, 5 or 10). **Really stop Halley…** asks
 **Stop Halley now**. Halley announces the practice stop about 10 seconds before it goes, so phones
 that are open show the yellow *Practice:* line and keep it, on the help page too, until Halley is
 back; once the moment has passed it reads *Practice: Halley is stopped on purpose and is back by
-about …*. Meanwhile phones show the help page (*Your internet is fine. Halley's server
+about …*. The admin's panel says the same (*Halley stops in a few seconds…*, then *Halley is stopped
+on purpose…*). Meanwhile phones show the help page (*Your internet is fine. Halley's server
 can't be reached.*), and reports left with Halley wait on the phones and go
 when it is back. Nothing is lost: work already saved, drafts and reports already sent stay as they
 were. Afterwards the panel shows *Last real stop:* with the times. It is only offered where
@@ -236,7 +241,8 @@ Everything reported during a rehearsal is marked as practice while it runs: in *
 and on the developer's issue (its title starts with *[practice]* and it has the label
 *help:practice*). People are told *This was a practice run. Nothing was really down. Thank you,
 your report reached the developer.*, never that something was fixed. When the practice is switched
-off (or runs out), its reports leave **My help** and the Help board, and its issues on GitHub close
+off (or runs out), its reports leave **My help** and the Help board (a case opened by its address
+then ends on the practice sentence, never *You'll see here when it moves*), its issues on GitHub close
 themselves, each with a note that it was a practice run. A report counts as practice only if what it
 reports happened while the practice was on (by the phone's clock, give or take a few seconds),
 whenever it is sent: a report made just after the switch went off, or an office-log entry for a call

@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: ce438d3
+reviewed: 9c7c082
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -100,8 +100,9 @@ button's answer, *Restart your draft's preview?*) show only their own answers.
 The line at the top says what Help is looking at and where your report is, for example *Looking at:
 publishing*, *Trying: your draft's preview*, *One question first*, *Ready to send*, *Sending to the
 developer in 8 s*, *Told the developer about publishing*, *Kept in Halley* (for a "hard to find"
-note) or *Taken back: nothing was sent*. It never says a report went before it has, and once
-something worked (*That fixed it.*) it no longer says *Trying*.
+note) or *Taken back: nothing was sent*. It never says a report went before it has, once
+something worked (*That fixed it.*) it no longer says *Trying*, and under *It's on Joy's Help
+board.* it says nothing more.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
 failed and when), with your code underneath. Tap **Not right** next to anything that is wrong.
 
@@ -145,7 +146,8 @@ that first, for example *Publishing didn't go through.* (unless the card's own f
 says what failed). If everything Help can check answers now, it says
 so honestly: *Your phone is fine, and everything I can check answers now, so I couldn't see why
 yet.* When something stopped without a request failing (a screen that crashed), it says *Your phone
-and Halley's server answer now, so I couldn't see why yet.*, never that everything is fine. It
+and Halley's server answer now, so I couldn't see why yet.*, never that everything is fine. On a
+computer it says *This computer* (on a tablet *Your tablet*) instead of *Your phone*. It
 mentions other people's trouble in the last hour only when they had the same kind of problem. It
 never shows only green next to something that failed: **Show me** lists the step that
 failed at the top, with the time. A part that didn't answer within
