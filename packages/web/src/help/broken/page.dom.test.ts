@@ -258,13 +258,13 @@ describe('the broken-day page at /help', () => {
     expect(byId('help-lite-copy')).not.toBeNull();
   });
 
-  it('for admins, a pre-filled GitHub issue with only the digest; for the office, the office log and call sheet', async () => {
+  it('for admins, the office log (decision 70: no GitHub digest link)', async () => {
     localStorage.setItem('halley.help.identity', JSON.stringify({ email: 'admin@church.org', name: 'Mark', role: 'admin' }));
     const root = document.createElement('div');
     document.body.append(root);
     await startHelpPage(root);
-    await until(() => Boolean(byId('help-lite-github')), 'the GitHub link');
-    expect(decodeURIComponent(byId('help-lite-github')!.getAttribute('href')!)).toMatch(/github\.com\/vrwarp\/halley\/issues\/new\?title=.*HLPD1 HLP-/s);
+    await until(() => Boolean(byId('help-lite-office')), 'the office links');
+    expect(byId('help-lite-github')).toBeNull();
     expect(byId('help-lite-office')!.textContent).toContain('office log');
   });
 

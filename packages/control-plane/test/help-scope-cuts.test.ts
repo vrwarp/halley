@@ -1,10 +1,11 @@
 /**
- * The owner's scope cuts (decisions 58 to 67): what was removed stays removed, and what was kept
+ * The owner's scope cuts (decisions 58 to 70): what was removed stays removed, and what was kept
  * still works. Each test names its decision.
  */
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import * as shared from '@halley/shared';
 import { makeReferenceCode } from '@halley/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
@@ -129,6 +130,17 @@ describe('decision 61: grouping is the fingerprint plus outages only', () => {
     expect(t.cp.db.tableColumns('help_issues').has('root_key')).toBe(false);
     expect(t.cp.db.tableColumns('help_issues').has('duplicate_of')).toBe(false);
     expect(t.cp.db.tableColumns('help_cases').has('same_as')).toBe(false);
+  });
+});
+
+describe('decision 70: no HLPD1 digest', () => {
+  it('Halley has no digest to write or read; an email carries only the code', async () => {
+    expect(Object.keys(shared)).not.toEqual(expect.arrayContaining(['encodeHelpDigest']));
+    expect('parseHelpDigest' in shared).toBe(false);
+    expect('HELP_DIGEST_PREFIX' in shared).toBe(false);
+    const { helpEmailSignal } = await import('../src/help/email-intake.js');
+    const code = newCode();
+    expect(helpEmailSignal('fwd', `HLPD1 ${code} 20261215T0914Z server_unreachable halley_not_answering - phone`)).toEqual({ code });
   });
 });
 

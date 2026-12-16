@@ -51,7 +51,7 @@ describe('broken days for admins and Joy', () => {
     // Changed by design (decision 58): the office log is the case form on the one page at /help
     expect(screen.getByTestId('help-office-log-link').getAttribute('href')).toBe('/help#office-log');
     expect(screen.getByTestId('help-call-sheet-print')).toBeTruthy();
-    expect(screen.getByTestId('help-digest-note').textContent).toContain('HLPD1');
+    expect(screen.getByTestId('help-digest-note').textContent).not.toContain('HLPD1');
     expect((await screen.findByTestId('help-outage-message')).textContent).toBe("Halley was down from 9:10 to 9:40. It's fixed. Your report helped.");
     expect(screen.getByTestId('help-outage').textContent).toContain('3 reports from 2 people');
   });

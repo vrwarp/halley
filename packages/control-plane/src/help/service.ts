@@ -265,7 +265,7 @@ export class HelpService {
       if (existing.person_email && existing.person_email !== email && existing.filed_by_email !== email) {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
       }
-      // A code someone emailed in (Copy report / the digest) arrives from its device: the case is theirs
+      // A code someone emailed in (Copy report) arrives from its device: the case is theirs
       if (!existing.person_email && email && existing.source === 'email' && !existing.filed_by_email) {
         this.store.updateCase(existing.id, { person_email: email });
         this.store.addMessage(existing.id, 'system', 'The full case arrived from the device that made this code.');
@@ -297,7 +297,7 @@ export class HelpService {
 
   /**
    * Email covers the app: an email saying Halley is broken becomes a help case (source `email`), with
-   * the server's snapshot from when it came in (or from the digest's time). One carrying a code that
+   * the server's snapshot from when it came in. One carrying a code that
    * Halley already has joins that case; a code Halley doesn't have yet (the device's waiting tray
    * hasn't been sent) starts the case under that code, and the device's case links up later.
    */
@@ -320,7 +320,7 @@ export class HelpService {
       const made = makeReferenceCode({ atMs: now, deviceId: 'EM' });
       if (!this.store.getCaseByCode(made)) code = made;
     }
-    const situation = signal.digest && isHelpSituationId(signal.digest.situation) ? signal.digest.situation : 'server_unreachable';
+    const situation = 'server_unreachable';
     const received = Number.isFinite(Date.parse(email.receivedAt)) ? Date.parse(email.receivedAt) : now;
     const row = await this.createCase(
       {
@@ -334,12 +334,12 @@ export class HelpService {
         inboundEmailId: email.id,
         ...(email.user ? { forPerson: email.user.email } : { onBehalfOf: who.slice(0, 200) }),
         sentByPerson: true,
-        // When it happened: the digest's time, or when the email came in (the snapshot is from then)
-        queued: { at: signal.digest?.at ?? received, sentAt: received, clockOffsetMs: 0, ...(signal.digest ? { verdict: signal.digest.verdict } : {}) },
+        // When it happened: when the email came in (the snapshot is from then)
+        queued: { at: received, sentAt: received, clockOffsetMs: 0 },
       },
       null,
     );
-    logger.info('help: an email became a help case', { code: 'HELP_EMAIL_CASE', caseCode: row.code, digest: Boolean(signal.digest) });
+    logger.info('help: an email became a help case', { code: 'HELP_EMAIL_CASE', caseCode: row.code });
     return row.code;
   }
 

@@ -5,7 +5,7 @@
  */
 import { practiceLine, type HelpLiteConfig, type HelpPractice } from '@halley/shared';
 import { contactWord } from './config.js';
-import { githubIssueHref, mailtoHref, reportText, whenLine, type ReportFacts } from './report.js';
+import { mailtoHref, reportText, whenLine, type ReportFacts } from './report.js';
 import { expectedSendLine, lastIdentityInfo, trayItems, waitingLine } from '../tray.js';
 import { C, S, copyText, h } from './dom.js';
 
@@ -73,12 +73,6 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
     }
   }
   if (!opts.compact) box.append(people);
-  // Admins and the developer: a pre-filled GitHub issue carrying only the digest
-  const me = lastIdentityInfo();
-  if (me?.role === 'admin' && cfg.repo) {
-    const href = githubIssueHref(cfg.repo, facts);
-    if (href) box.append(h('a', { href, target: '_blank', rel: 'noopener', style: `${S.quiet};display:inline-block;`, 'data-testid': 'help-lite-github' }, 'Open a GitHub issue with the digest (admins)'));
-  }
   return box;
 }
 

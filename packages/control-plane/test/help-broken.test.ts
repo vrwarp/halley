@@ -9,7 +9,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { HELP_EVENT_SCHEMA_VERSION, HelpLiteConfigSchema, HelpMeSchema, encodeHelpDigest, makeReferenceCode, outageMessage, parseHelpDigest, type CreateHelpCaseRequest } from '@halley/shared';
+import { HELP_EVENT_SCHEMA_VERSION, HelpLiteConfigSchema, HelpMeSchema, makeReferenceCode, outageMessage, type CreateHelpCaseRequest } from '@halley/shared';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
@@ -525,13 +525,13 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
 });
 
 describe('email covers the app', () => {
-  it('knows an email about Halley being broken (and a Copy report or digest) from an editing request', () => {
-    expect(helpEmailSignal('Halley is broken', 'It just shows an error page')).toEqual({ code: null, digest: null });
+  it('knows an email about Halley being broken (and a Copy report) from an editing request', () => {
+    expect(helpEmailSignal('Halley is broken', 'It just shows an error page')).toEqual({ code: null });
     expect(helpEmailSignal('Service times', 'Please change Sunday to 10am')).toBeNull();
-    const digest = encodeHelpDigest({ code: 'HLP-7K2Q-M4XA', at: Date.UTC(2026, 11, 15, 9, 14), situation: 'server_unreachable', verdict: 'halley_not_answering', route: null, device: 'phone' });
-    const s = helpEmailSignal('fwd', `Halley help report HLP-7K2Q-M4XA\n\n${digest}`)!;
-    expect(s.code).toBe('HLP-7K2Q-M4XA');
-    expect(s.digest).toEqual(parseHelpDigest(digest));
+    // Decision 70: Copy report carries the code (no digest line)
+    const reported = newCode();
+    const s = helpEmailSignal('fwd', `Halley help report ${reported}\n\nWhen: Mon 15 Dec, 09:14`)!;
+    expect(s.code).toBe(reported);
     const read = newCode();
     expect(helpEmailSignal('', `my code was ${read.toLowerCase().replace(/-/g, ' ')}`)!.code).toBe(read);
   });
@@ -539,15 +539,15 @@ describe('email covers the app', () => {
   it('an email becomes a help case with the server snapshot from that time; the device’s case links up with it later', async () => {
     const t = await setup();
     const code = newCode();
-    const digest = encodeHelpDigest({ code, at: Date.now() - 5 * 60_000, situation: 'server_unreachable', verdict: 'halley_not_answering', route: null, device: 'phone' });
     t.cp.db.prepared("INSERT INTO inbound_emails (id, folder, received_at, from_address, from_name, subject, status, verdict, attempts, trace, moved, courtesy_sent, authenticated, spoof, created_at, updated_at) VALUES ('em1', 'inbox', ?, 'ruth@church.org', 'Ruth', 'Halley', 'received', 'unknown', 0, '', 0, 0, 0, 0, ?, ?)").run(new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
-    const made = await t.cp.help.caseFromEmail({ id: 'em1', fromAddress: 'ruth@church.org', fromName: 'Ruth', subject: 'Halley', receivedAt: new Date().toISOString(), user: null }, `Halley help report ${code}\n${digest}`, helpEmailSignal('Halley', digest)!);
+    const made = await t.cp.help.caseFromEmail({ id: 'em1', fromAddress: 'ruth@church.org', fromName: 'Ruth', subject: 'Halley', receivedAt: new Date().toISOString(), user: null }, `Halley help report ${code}`, helpEmailSignal('Halley', `Halley help report ${code}`)!);
     expect(made).toBe(code);
     await t.cp.help.flushEvidence();
     const row = t.cp.help.store.getCaseByCode(code)!;
     expect(row).toMatchObject({ source: 'email', inbound_email_id: 'em1', person_email: null, situation: 'server_unreachable' });
     expect(row.server_json).not.toBeNull();
-    expect(JSON.parse(row.queued_json!).happenedAt).toBe(new Date(parseHelpDigest(digest)!.at).toISOString());
+    // Decision 70: when the email came in (there is no digest time any more)
+    expect(Number.isFinite(Date.parse(JSON.parse(row.queued_json!).happenedAt))).toBe(true);
     // The phone's waiting tray arrives: the same code, now Ruth's, with the device's evidence
     expect((await t.call(t.ruth, 'POST', '/cases', t.queued(code, { at: Date.now() - 5 * 60_000 }))).status).toBe(201);
     const linked = t.cp.help.store.getCaseByCode(code)!;

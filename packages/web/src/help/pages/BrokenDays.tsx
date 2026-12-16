@@ -240,7 +240,7 @@ export function BrokenDayKit() {
       </p>
       <p className="mt-3 font-semibold">Someone sent you a report?</p>
       <p data-testid="help-digest-note" className="mt-1" style={{ color: C.soft }}>
-        A Copy report (it starts "Halley help report HLP-…" and ends with a line starting HLPD1) holds their code and what Help found, nothing personal.
+        A Copy report (it starts "Halley help report HLP-…") holds their code and what Help found, nothing personal.
         Forward the email to Halley's email address, or type the code into "Someone rang or emailed you?" on the Help board: it joins their case, and the full case arrives by itself when their phone is back
         online. If Halley is down, write it in the office log.
       </p>

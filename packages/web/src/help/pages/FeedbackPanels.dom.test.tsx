@@ -103,7 +103,7 @@ describe('for the person', () => {
   it('decision 73: a stuck note the office passed on stays quiet for the person: no GitHub line, no "What Sam got"', async () => {
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'received', stageLabel: 'Received', line: 'Received. Help has it.', outcome: null, outcomeLabel: null, fixed: null, people: 1 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, state: 'sent' } });
-    render(<PersonPanel detail={{ ...detail, moment: 'stuck' }} onOpenSession={() => {}} onChanged={() => {}} />);
+    render(<PersonPanel detail={{ ...(detail as object), moment: 'stuck' } as never} onOpenSession={() => {}} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('What the office sees');
     expect(screen.queryByTestId('help-case-what-leaves')).toBeNull();
     expect(screen.queryByTestId('help-case-meter')).toBeNull();

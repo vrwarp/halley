@@ -1,8 +1,7 @@
-import { parseHelpDigest } from '@halley/shared';
 import { describe, expect, it } from 'vitest';
 import { runChecks, type CheckStep } from './checks.js';
 import { callSheetHtml, CALL_SHEET_FIELDS, officeCardHtml } from './office.js';
-import { deviceKind, emailBody, githubIssueHref, mailtoHref, reportText, type ReportFacts } from './report.js';
+import { deviceKind, emailBody, mailtoHref, reportText, type ReportFacts } from './report.js';
 
 const res = (status: number, mark: boolean) => new Response('{}', { status, headers: mark ? { 'X-Halley': '1' } : {} });
 
@@ -63,12 +62,12 @@ const facts: ReportFacts = { code: 'HLP-7K2Q-M4XA', at: Date.UTC(2026, 11, 15, 9
 const joy = { name: 'Joy', how: 'Church office', email: 'office@church.org' };
 
 describe('telling someone', () => {
-  it('Copy report: plain words for the church, and the digest that links back to the full case', () => {
+  it('Copy report: plain words for the church, with the code that links back to the full case (decision 70: no digest line)', () => {
     const text = reportText(facts);
     expect(text).toContain('Halley help report HLP-7K2Q-M4XA');
     expect(text).toContain('What I was doing: Posting the announcement');
     expect(text).toContain("What Help found: Your internet is fine. Halley's server isn't answering.");
-    expect(parseHelpDigest(text)?.code).toBe('HLP-7K2Q-M4XA');
+    expect(text).not.toContain('HLPD1');
   });
 
   // Changed by design (decision 51): contacts are email only; Text and Call are gone
@@ -76,14 +75,6 @@ describe('telling someone', () => {
     expect(emailBody(facts)).toMatch(/^Halley isn't working for me\. Code HLP-7K2Q-M4XA\. I was posting the announcement\. /);
     expect(mailtoHref(joy, facts)).toMatch(/^mailto:office%40church\.org\?subject=Halley%20help%20HLP-7K2Q-M4XA&body=/);
     expect(mailtoHref({ ...joy, email: null }, facts)).toBeNull();
-  });
-
-  it('the admin’s GitHub link carries only the digest (nothing typed, no names)', () => {
-    const href = decodeURIComponent(githubIssueHref('vrwarp/halley', facts)!);
-    expect(href).toContain('HLPD1 HLP-7K2Q-M4XA');
-    expect(href).not.toContain('announcement');
-    expect(href).not.toContain('Joy');
-    expect(githubIssueHref('not a repo', facts)).toBeNull();
   });
 
   it('knows the kind of device from the user agent', () => {

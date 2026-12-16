@@ -8,8 +8,6 @@
  *   Service Worker keeps it and its built files (from the build's manifest) and serves it when
  *   Halley is down. Its settings (`/help-lite/config.json`: the admin-configured contacts, the
  *   developer's name) are cached with it.
- * - **The digest**: a one-line, non-personal summary of a problem (`HLPD1 …`) that Copy report and
- *   the QR carry; email intake links it back to the full case later.
  * - **The practice switch** (decision 11): an admin breaks Halley on purpose, for a while.
  */
 import { z } from 'zod';
@@ -90,59 +88,10 @@ export function verdictIsOutage(v: HelpVerdict | null | undefined): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The digest: Copy report and the QR
+// The kind of device a report came from (Copy report says it; decision 70 cut the HLPD1 digest)
 // ---------------------------------------------------------------------------------------------
 
-export const HELP_DIGEST_PREFIX = 'HLPD1';
-const DIGEST_DEVICES = ['phone', 'tablet', 'desktop', 'unknown'] as const;
-export type HelpDigestDevice = (typeof DIGEST_DEVICES)[number];
-
-/** A problem in one line, with nothing personal in it: the code, when, what, the verdict, where, which device. */
-export interface HelpDigest {
-  code: string;
-  /** Device time, epoch ms (written to the minute, UTC). */
-  at: number;
-  situation: string;
-  verdict: HelpVerdict;
-  /** A route template (`/p/:x/*`) or null. */
-  route: string | null;
-  device: HelpDigestDevice;
-}
-
-function minuteStamp(ms: number): string {
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}T${p(d.getUTCHours())}${p(d.getUTCMinutes())}Z`;
-}
-
-/** `HLPD1 HLP-7K2Q-M4XA 20261215T0914Z server_unreachable halley_not_answering / phone` */
-export function encodeHelpDigest(d: HelpDigest): string {
-  const situation = isHelpSituationId(d.situation) ? d.situation : 'general';
-  const route = d.route && /^\/[A-Za-z0-9/:*_.-]{0,120}$/.test(d.route) ? d.route : '-';
-  return [HELP_DIGEST_PREFIX, d.code, minuteStamp(d.at), situation, d.verdict, route, d.device].join(' ');
-}
-
-/** Finds and reads a digest anywhere in a text (an email, a pasted report). Null when there is none. */
-export function parseHelpDigest(text: string): HelpDigest | null {
-  const m = /HLPD1\s+(HLP-[2-9A-Y]{4}-[2-9A-Y]{4})\s+(\d{8}T\d{4}Z)\s+([a-z_]{1,40})\s+([a-z_]{1,40})\s+(\S{1,121})\s+(phone|tablet|desktop|unknown)\b/.exec(text);
-  if (!m) return null;
-  const [, code, stamp, situation, verdict, route, device] = m;
-  if (!HelpCaseCodeSchema.safeParse(code).success || !HelpVerdictSchema.safeParse(verdict).success) return null;
-  const at = Date.UTC(Number(stamp!.slice(0, 4)), Number(stamp!.slice(4, 6)) - 1, Number(stamp!.slice(6, 8)), Number(stamp!.slice(9, 11)), Number(stamp!.slice(11, 13)));
-  return {
-    code: code!,
-    at,
-    situation: isHelpSituationId(situation!) ? situation! : 'general',
-    verdict: verdict as HelpVerdict,
-    route: route === '-' || !/^\/[A-Za-z0-9/:*_.-]{0,120}$/.test(route!) ? null : route!,
-    device: device as HelpDigestDevice,
-  };
-}
-
-/** The plain title of a digest's situation. */
-export function digestTitle(d: HelpDigest): string {
-  return isHelpSituationId(d.situation) ? HELP_SITUATIONS[d.situation].title : 'Something else';
-}
+export type HelpDeviceKind = 'phone' | 'tablet' | 'desktop' | 'unknown';
 
 // ---------------------------------------------------------------------------------------------
 // The waiting tray: what a queued case carries

@@ -1,17 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { deviceStorageLine } from './help-api.js';
-import { clockTime, encodeHelpDigest, outageMessage, parseHelpDigest, practiceLine, verdictIsOutage, verdictLine, HELP_VERDICTS } from './help-broken.js';
+import { clockTime, outageMessage, practiceLine, verdictIsOutage, verdictLine, HELP_VERDICTS } from './help-broken.js';
 
 describe('Halley Help on broken days (shared)', () => {
-  it('the digest says the code, when, what, the verdict, where and which device, and nothing personal', () => {
-    const d = { code: 'HLP-7K2Q-M4XA', at: Date.UTC(2026, 11, 15, 9, 14, 33), situation: 'server_unreachable', verdict: 'halley_not_answering' as const, route: '/p/:x/*', device: 'phone' as const };
-    const line = encodeHelpDigest(d);
-    expect(line).toBe('HLPD1 HLP-7K2Q-M4XA 20261215T0914Z server_unreachable halley_not_answering /p/:x/* phone');
-    expect(parseHelpDigest(`Halley help report\n\n${line}\n-- sent from my phone`)).toEqual({ ...d, at: Date.UTC(2026, 11, 15, 9, 14) });
-    // Anything that isn't Halley's own shape is dropped, never carried
-    expect(encodeHelpDigest({ ...d, situation: 'Ruth Ashcombe', route: '/pages/ruth ashcombe' })).toBe('HLPD1 HLP-7K2Q-M4XA 20261215T0914Z general halley_not_answering - phone');
-    expect(parseHelpDigest('HLPD1 not-a-code')).toBeNull();
-  });
+  // Decision 70 (cut): the HLPD1 digest and its tests went; help-scope-cuts.test.ts keeps it gone
 
   it('every verdict has plain words that never blame', () => {
     for (const v of HELP_VERDICTS) {

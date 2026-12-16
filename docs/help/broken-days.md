@@ -83,8 +83,8 @@ Then, biggest first:
   the button is **Send it to Halley**: *Halley is answering, so it goes straight away.*
 - **Email …** (for example *Email Joy*): opens an email to the first person your church set up,
   already filled in with your code, what you were doing, the time and the report.
-- **Copy report**: copies a short report (your code, when, what Help found, and one line starting
-  *HLPD1* that holds nothing personal) to paste into an email, and shows the text it copied.
+- **Copy report**: copies a short report (your code, when, what Help found and your kind of device)
+  to paste into an email, and shows the text it copied.
 - **Who to contact**: the people your church set up, with their email, in the order an admin
   listed them. Halley keeps no phone numbers or hours. If none are set, Help
   says *You can also tell the person who looks after Halley at your church.*
@@ -94,8 +94,7 @@ Then, biggest first:
 
 Your code is at the bottom until you leave your report; then it is in *Your code is …*. Read it out to whoever helps you.
 
-Admins also see **Open a GitHub issue with the digest (admins)**, a new issue already filled in
-with the short line only. Admins and the people set up as contacts see **For the office:** with links to the
+Admins and the people set up as contacts see **For the office:** with links to the
 **office log** and the **call sheet**.
 
 ## When Halley doesn't open on your phone
@@ -246,7 +245,7 @@ it's urgent, use **Email …**.
 **Why does my iPhone say it will send next time I open Halley?** iPhones can't send in the
 background, so open Halley again later, or email the contact now.
 
-**Someone emailed me a long report ending in a line starting HLPD1. What is it?** Their code and what
+**Someone emailed me a report starting "Halley help report HLP-…". What is it?** Their code and what
 Help found, with nothing personal. Forward it to Halley's email address or type the code into
 **Someone rang or emailed you?** on the Help board; their full report joins it when their phone is
 back online.
