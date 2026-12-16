@@ -186,9 +186,12 @@ export function stageFor(o: { likely: boolean; triaged: boolean; issueOpen: bool
 
 const stageRank = (s: HelpStage) => HELP_STAGES.indexOf(s);
 
-/** `/fixed-message ok` (waits for the replay check) or `/fixed-message ok anyway` (decision 23). */
+/**
+ * `/fixed-message ok` (waits for the replay check) or `/fixed-message ok anyway` (decision 23);
+ * `/message ok` works the same (fix round 6: the message never says "fixed", decision 72).
+ */
 export function parseFixedMessageOk(body: string): { anyway: boolean } | null {
-  const m = /^\/fixed-message\s+(?:ok\b[^\S\n]*(anyway\b)?|(anyway)\b)/im.exec(body);
+  const m = /^\/(?:fixed-)?message\s+(?:ok\b[^\S\n]*(anyway\b)?|(anyway)\b)/im.exec(body);
   if (!m) return null;
   return { anyway: Boolean(m[1] || m[2]) };
 }
@@ -953,7 +956,7 @@ export class HelpIssues {
       const result = await this.approveFixedMessage(issue.id, by, { anyway: fixedOk.anyway, onIssueAs: `@${c.user?.login ?? 'the developer'}`.replace(/^@the developer$/, 'the developer') });
       if (result === 'waits') {
         this.enqueue(issue.id, null, 'comment', {
-          body: `${MARK} fixed-waits -->\nNot sent yet: the "fixed" message waits for the replay check to read "failed before ✓ · passes after ✓". Run \`pnpm repro --case ${this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '<code>'} --report\` on the reported build, then on the fix. If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
+          body: `${MARK} fixed-waits -->\nNot sent yet: the message to the people waits for the replay check to read "failed before ✓ · passes after ✓". Run \`pnpm repro --case ${this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '<code>'} --report\` on the reported build, then on the fix. If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
         });
       }
       return;
@@ -1180,7 +1183,7 @@ export class HelpIssues {
     }
     try {
       const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the "fixed" message for ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe fix is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
@@ -1233,7 +1236,7 @@ export class HelpIssues {
     }
     const people = new Set(this.help.store.listCasesByIssue(issue.id).map((r) => r.person_email ?? r.code)).size;
     const live = issue.fix_commit ? `Fix live in \`${issue.fix_commit.slice(0, 12)}\`, people told. ` : 'People told. ';
-    this.enqueue(issue.id, null, 'comment', { body: `${MARK} told -->\n${live}The "fixed" message went out to ${people} ${people === 1 ? 'person' : 'people'} in Halley.` });
+    this.enqueue(issue.id, null, 'comment', { body: `${MARK} told -->\n${live}The message went out to ${people} ${people === 1 ? 'person' : 'people'} in Halley.` });
     // The fix is live and people know: an issue still open is closed (fix round 1: it stayed open)
     if (this.getIssue(issue.id)?.state === 'open' && issue.number !== null) this.enqueue(issue.id, null, 'update_issue', { state: 'closed' });
     logger.info('help: the fixed message went out', { code: 'HELP_FIXED_TOLD', issueId: issue.id, people });

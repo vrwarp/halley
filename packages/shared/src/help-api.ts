@@ -56,7 +56,7 @@ export type HelpSource = z.infer<typeof HelpSourceSchema>;
  * The parcel tracker, each stage with its trigger (concept §6, `help-feedback.ts`): received →
  * understood (a "likely" hypothesis, or `help:triaged`) → sent (the issue is open) → working (a
  * linked pull request) → fixed (merged: waiting for the update) → fixed_live (the running build
- * contains the fix: "Fixed, try again") → told (the "fixed" message went out).
+ * contains the fix: "Fixed, try again") → told (the message went out).
  */
 export const HELP_STAGES = ['received', 'understood', 'sent', 'working', 'fixed', 'fixed_live', 'told'] as const;
 export const HelpStageSchema = z.enum(HELP_STAGES);

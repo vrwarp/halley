@@ -1357,10 +1357,10 @@ export function composeIssue(
     f.row.practice_json
       ? 'A rehearsal: this issue closes itself when practice is switched off.'
       : inFront
-        ? 'No replay check and no "fixed" message: an admin tells the people "Halley is answering again" in Halley.'
+        ? 'No replay check and no message to approve: an admin tells the people "Halley is answering again" in Halley.'
         : stuck
           ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
-          : 'Comment `/fixed-message ok` to approve the "fixed" message once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
+          : 'Comment `/fixed-message ok` to approve the message to the people once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
   if (held.length > 0 && ctx.policy === 'wait_for_admin') throw new GateRefusal(held[0]!.field, held[0]!.reason);

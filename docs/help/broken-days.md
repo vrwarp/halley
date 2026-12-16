@@ -74,7 +74,7 @@ Then, biggest first:
   have it.* (with the names your church set) and *Your code:* with the stub. Above it,
   **Add details (optional)** opens the rest of the form, all optional: **What were you trying to do?**,
   **What happened** (choices such as *Halley wouldn't open* or *Couldn't sign in*),
-  **Your name, so I can tell you when it is fixed**, **A code, if Halley showed you one** (your
+  **Your name, so I can tell you what happened**, **A code, if Halley showed you one** (your
   report then keeps that code) and **In your own words**. You can send it without any of them.
 - When it has gone and Halley answers again after the page saw it away, the page ends with
   *Halley is back, your report went.* and a **Back to Halley** button; when it was your phone that

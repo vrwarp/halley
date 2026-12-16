@@ -119,7 +119,7 @@ export function caseForm(o: { office: boolean; what: HelpSituationId; people?: R
     },
     ...(o.office
       ? [field(people.length > 0 ? 'Who (pick a person or type a name)' : 'Who', who), peopleList, field('How they reached you', how), field('When it happened', when), ...shared]
-      : [h('details', { 'data-testid': 'case-form-details', style: 'margin-top:12px;font-size:15px;' }, h('summary', { style: `cursor:pointer;color:${C.ink};font-weight:600;` }, 'Add details (optional)'), field('Your name, so I can tell you when it is fixed', who), ...shared)]),
+      : [h('details', { 'data-testid': 'case-form-details', style: 'margin-top:12px;font-size:15px;' }, h('summary', { style: `cursor:pointer;color:${C.ink};font-weight:600;` }, 'Add details (optional)'), field('Your name, so I can tell you what happened', who), ...shared)]),
     submit,
   );
   return { form, submit, fill };

@@ -286,7 +286,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     if (!user) return c.json({ error: 'Only admins can approve this.' }, 403);
     const body = HelpFixedApproveRequestSchema.safeParse(await readJsonObject(c));
     const msg = await issues.approveFixedMessage(c.req.param('issueId'), user.name || user.email, { anyway: body.success ? body.data.anyway === true : false });
-    if (!msg) return c.json({ error: 'There is no "fixed" message to approve yet.' }, 409);
+    if (!msg) return c.json({ error: 'There is no message to approve yet.' }, 409);
     // Decision 23: it waits for "failed before ✓ · passes after ✓" (or the one-tap send anyway)
     if (msg === 'waits') return c.json({ error: HELP_APPROVE_WAITS_LINE, waits: true }, 409);
     drainSoon();

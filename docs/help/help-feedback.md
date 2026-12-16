@@ -33,7 +33,7 @@ sources:
 ![The Help board: For days when Halley is down at the top (Open the office log, what to do with a report someone sends), then Check now with its one-sentence answer, and the cases in columns from Received to Person told, oldest first](images/help-board.jpg)
 
 When Help sends a problem on, it goes to the developer who looks after Halley, and you can follow
-it in **My help** until it is fixed. This page explains what is sent, what stays in your church's
+it in **My help** until you are told what happened. This page explains what is sent, what stays in your church's
 Halley, the steps a problem goes through, and the Help board that editors and admins use.
 
 ## "Here's what I'll send"
@@ -127,7 +127,7 @@ name:
 - **Being worked on**: the developer is making the fix.
 - **Fixed**: the fix is made; it reaches Halley with the next update.
 - **Fixed, try again**: the fix is now in your church's Halley.
-- **You've been told**: the "fixed" message went out to you.
+- **You've been told**: the message about it went out to you.
 
 When something new happens on one of your cases, a small dot appears on the corner of the **Help**
 tab (screen readers hear "Help (something new in My help)"); the first Help card then says
@@ -180,7 +180,7 @@ If you paused a goal with **Not now** and press **Help** again, Help first asks
 ## By email
 
 When someone emails Halley that something is broken and an editor files it as a help case, Halley
-asks them nothing by email. When it is fixed, they get the "fixed" message on the same email thread,
+asks them nothing by email. When Halley has changed, they get the same message on the same email thread,
 and anything they write back goes into the case in their own words.
 
 ## For editors and admins: the Help board
@@ -266,7 +266,7 @@ for it). The same goes for a failure in front of Halley, which gets *Halley is a
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*).
 **Approve and send** sends the message to everyone with that problem (in Halley; by email to people
 who emailed in). It can also be approved from GitHub, by the same rule: a reply of `/fixed-message ok`
-waits for the replay check, and `/fixed-message ok anyway` sends it without one.
+(or `/message ok`) waits for the replay check, and `/fixed-message ok anyway` sends it without one.
 
 Below the board, under *For the developer and admins: GitHub, the outbox and Help's disk*,
 everyone who uses the Help board (editors and admins) sees **Help issues on GitHub** (every problem with its step, how many
@@ -304,7 +304,7 @@ note about what is hard to find.
 
 **Can I see what was sent?** Yes. Open the case in **My help** and tap the line about GitHub.
 
-**I emailed instead. Will I hear back?** Yes, on the same email thread, when it is fixed.
+**I emailed instead. Will I hear back?** Yes, on the same email thread, once Halley has changed.
 
 **Who can watch my replay?** You, the office (editors) and admins, inside Halley. GitHub never gets
 the replay, only the list of steps with no words.

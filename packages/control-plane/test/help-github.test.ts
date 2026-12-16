@@ -357,6 +357,9 @@ describe('the tracker', () => {
     expect(parseFixedMessageOk('/fixed-message ok anyway')).toEqual({ anyway: true });
     expect(parseFixedMessageOk('/fixed-message anyway')).toEqual({ anyway: true });
     expect(parseFixedMessageOk('please run /fixed-message ok')).toBeNull();
+    // Fix round 6: `/message ok` works the same (the message never says "fixed")
+    expect(parseFixedMessageOk('/message ok')).toEqual({ anyway: false });
+    expect(parseFixedMessageOk('/message ok anyway')).toEqual({ anyway: true });
   });
 
   it('sent → working → fixed (waiting) → fixed, try again only once the running build contains the fix → told after approval', async () => {
@@ -437,7 +440,7 @@ describe('the tracker', () => {
     await t.issues.syncAll(true);
     await t.issues.drainOutbox(true);
     expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.approvedAt).toBeNull();
-    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('Not sent yet: the "fixed" message waits for the replay check'))).toBe(true);
+    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('Not sent yet: the message to the people waits for the replay check'))).toBe(true);
     // "Can't be replayed, send anyway" from GitHub: sent, with who and why on the issue and in Halley
     t.gh.comment(n, '/fixed-message ok anyway');
     await t.issues.syncAll(true);
