@@ -939,6 +939,34 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without a replay check.** An admin in Halley chose'))).toBe(true);
   });
 
+  it('decision 42: a simulated "failed before" counts only for a failure in Halley\'s own code', async () => {
+    // Halley's own code failed (a server error line): the recorded failure replayed, then a pass on the fix, proves it
+    const own = await setUpFixed('b-trg04-1');
+    own.gh.comment(own.n, '/replay fails recorded');
+    own.gh.comment(own.n, '/replay passes fee1dead0000');
+    await own.issues.syncAll(true);
+    const ok = own.issues.issueView(own.issues.listIssues()[0]!).replayCheck!;
+    expect(ok).toMatchObject({ ownCode: true, onFix: true });
+    expect(replayCheckProvesFix(ok)).toBe(true);
+  });
+
+  it('decision 42: with no server line and no stack frame, a simulated "failed before" never counts', async () => {
+    process.env.HALLEY_BUILD_SHA = 'abcd123400000000000000000000000000000001';
+    const t = await setup();
+    await t.fileBroken(t.ruth, { requestId: 'b-trg05-1' });
+    const n = [...t.gh.issues.keys()][0]!;
+    t.gh.mergePr(t.gh.openPr(n), 'fee1dead00000000000000000000000000000002');
+    t.gh.contains.add('fee1dead00000000000000000000000000000002');
+    await t.issues.syncAll(true);
+    t.gh.comment(n, '/replay fails recorded');
+    t.gh.comment(n, '/replay passes fee1dead0000');
+    await t.issues.syncAll(true);
+    const check = t.issues.issueView(t.issues.listIssues()[0]!).replayCheck!;
+    expect(check).toMatchObject({ ownCode: false, onFix: true });
+    expect(replayCheckProvesFix(check)).toBe(false);
+    expect(replayCheckNotProof(check)).toContain("wasn't in Halley's own code");
+  });
+
   it('failed before and passes on the fix: proof, and Approve and send goes', async () => {
     const t = await setUpFixed('b-trg03-1');
     t.gh.comment(t.n, '/replay fails abcd12340000');

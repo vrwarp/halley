@@ -93,6 +93,7 @@ import {
   type SeenEvidence,
   likelyGoalOf,
   reproducedWords,
+  serverErrorLines,
   triedFromAnswers,
   triedRecord,
   workaroundWords,
@@ -100,7 +101,7 @@ import {
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
 import { practiceNow } from './practice.js';
-import { ExportGate, GateRefusal, buildNeedles } from './gate.js';
+import { exportableFrame, ExportGate, GateRefusal, buildNeedles } from './gate.js';
 import { HelpGitHub, githubReason, type GhComment } from './github-help.js';
 import { openHelpConversation } from './model.js';
 import { registerRepairHook } from './repairs.js';
@@ -1136,6 +1137,7 @@ export class HelpIssues {
       inFront: Boolean(check.inFront || prev?.inFront),
       onFix: check.state === 'passes' ? await this.ranOnFix(issue, check.commit) : null,
       reported,
+      ownCode: await this.failedInOwnCode(issue),
     };
     this.updateIssue(issue.id, { replay_check_json: JSON.stringify(rec) });
     const code = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '';
@@ -1179,6 +1181,19 @@ export class HelpIssues {
     if (!issue || !body) return;
     const next = this.withTriage(body, parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null), parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null), code);
     if (next !== body) this.enqueue(issueId, null, 'update_issue', { body: next });
+  }
+
+  /** Decision 42: the issue's failure was in Halley's own code (a stack frame, or a server error line). */
+  private async failedInOwnCode(issue: HelpIssueRecord): Promise<boolean | null> {
+    const row = this.help.store.listCasesByIssue(issue.id)[0];
+    if (!row) return null;
+    try {
+      const f = await this.caseFile(row);
+      return serverErrorLines(f).some((l) => l.code && !/^PRACTICE_/.test(l.code)) || f.events.some((e) => e.kind === 'error' && e.source !== 'caught' && e.frames.some((fr) => exportableFrame(fr) !== null));
+    } catch (err) {
+      ignore(err, 'help: the case file could not be read for the replay check', { issueId: issue.id });
+      return null;
+    }
   }
 
   /**

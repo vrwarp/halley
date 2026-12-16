@@ -423,6 +423,11 @@ export const HelpReplayCheckSchema = z.object({
   onFix: z.boolean().nullable().default(null),
   /** The reported build (the one the issue opened on), when Halley knows it. */
   reported: z.string().nullable().default(null),
+  /**
+   * Decision 42: the failure was in Halley's own code (a stack frame or a server error line). Only then
+   * may a simulated "failed before" (the recorded failure replayed) count. `null`: not known.
+   */
+  ownCode: z.boolean().nullable().default(null),
 });
 export type HelpReplayCheck = z.infer<typeof HelpReplayCheckSchema>;
 
@@ -432,6 +437,8 @@ const shortSha = (c: string) => c.slice(0, 12);
 export function replayCheckNotProof(check: HelpReplayCheck | null | undefined): string | null {
   if (!check || check.state !== 'passes' || !check.failedBefore) return null;
   if (check.inFront) return "it came from in front of Halley, so this can't show a code fix";
+  // Decision 42: a simulated "before" counts only for a failure in Halley's own code
+  if (check.failedBefore.commit === 'recorded' && check.ownCode !== true) return "the failure was simulated and wasn't in Halley's own code (no stack frame or server error line), so only a run on the reported build can show it";
   if (check.onFix === false) return check.commit && check.reported && check.commit.startsWith(check.reported.slice(0, 7)) ? `it passed on the reported build ${shortSha(check.commit)}, not on the fix` : `it passed on ${check.commit ? shortSha(check.commit) : 'a build that did not say'}, which doesn't contain the fix`;
   if (check.onFix === null) return check.commit ? `Halley couldn't tell whether ${shortSha(check.commit)} contains the fix` : "the Halley it passed on didn't say its build";
   return null;
