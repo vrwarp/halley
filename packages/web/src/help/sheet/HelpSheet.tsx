@@ -67,7 +67,7 @@ import { knownSoFar } from '../engine/known.js';
 import { PHASES, PHASE_LABELS, RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
-import { runLights, type LightsReport } from '../lights/lights.js';
+import { failedFromCase, runLights, type LightsReport } from '../lights/lights.js';
 import { addToTray } from '../tray.js';
 import { setHelpStep } from '../lite-loader.js';
 import { TellSomeone, useTray } from './TellSomeone.js';
@@ -197,11 +197,13 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
 }
 
 /**
- * "Simple mode: the assistant is resting. I can still help and send this." — said when Help runs on
- * its scripted brain (the AI away, overloaded or its allowance used), with who knows once it is sent.
+ * "Simple mode: the assistant is resting. I can still help and send this." — said only when the AI
+ * really is away (not set up, overloaded, failed, too slow, its allowance used, or the assistant
+ * light down), with who knows once it is sent. A card Help refused is not the AI resting: then
+ * Help just carries on with its own questions, with no banner (fix round 1).
  */
-export function simpleModeLine(o: { agentScripted: boolean; assistantDown: boolean; helpCapped: boolean; practiceAi: boolean; sent: boolean; contact: string | null; developer: string }): string | null {
-  if (!(o.agentScripted || o.assistantDown || o.helpCapped || o.practiceAi)) return null;
+export function simpleModeLine(o: { aiAway: boolean; assistantDown: boolean; helpCapped: boolean; practiceAi: boolean; sent: boolean; contact: string | null; developer: string }): string | null {
+  if (!(o.aiAway || o.assistantDown || o.helpCapped || o.practiceAi)) return null;
   const who = o.contact ? `${o.contact} and ${o.developer} know.` : `${o.developer.charAt(0).toUpperCase()}${o.developer.slice(1)} knows.`;
   return `Simple mode: the assistant is resting. I can still help and send this.${o.sent ? ` ${who} Try again after a while.` : ''}`;
 }
@@ -289,7 +291,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       evidence: deviceEvidence(getRecorder(), frozenRef.current),
       answers: st.answers,
       ...(st.goal ? { goal: st.goal } : {}),
-      ...(l ? { lights: { at: l.at, sentence: l.sentence, lights: l.lights } } : {}),
+      ...(l ? { lights: { at: l.at, sentence: l.sentence, lights: l.lights, failed: l.failed } } : {}),
       sentByPerson,
     };
   }, [seenCard]);
@@ -602,9 +604,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     setChecking(true);
     try {
       const recorder = getRecorder();
-      const report = await runLights({ sessionId: place.sessionId, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status() });
+      const report = await runLights({ sessionId: place.sessionId, events: () => recorder.snapshot().events, recorderStatus: () => recorder.status(), failed: () => failedFromCase(frozenRef.current ?? request.frozen ?? null) });
       setLights(report);
-      if (filedRef.current && ctxRef.current) deliver('enrich', ctxRef.current.code, { lights: { at: report.at, sentence: report.sentence, lights: report.lights } });
+      if (filedRef.current && ctxRef.current) deliver('enrich', ctxRef.current.code, { lights: { at: report.at, sentence: report.sentence, lights: report.lights, failed: report.failed } });
       return report;
     } finally {
       setChecking(false);
@@ -735,7 +737,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const now = () => Date.now();
   const phase = card ? RHYTHM_PHASE[card.rhythm] : 'gathering';
   // One look in every layer, with an honest status line when Help runs without its AI
-  const simple = simpleModeLine({ agentScripted: agentRef.current?.mode === 'scripted', assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: sendResult === 'sent' || sendResult === 'folded' || sendResult === 'already', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
+  const simple = simpleModeLine({ aiAway: Boolean(agentRef.current?.aiAway), assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: sendResult === 'sent' || sendResult === 'folded' || sendResult === 'already', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
   // Won't fix: "Here's an easier way", pinned to the goal card
   const easierWay = (alongside.me?.easierWays ?? []).find((e) => e.code === cardCtx?.code || (goal && e.goalId === goal.goalId))?.text ?? (alongside.me?.activeGoal && goal && alongside.me.activeGoal.state.goalId === goal.goalId ? alongside.me.activeGoal.easierWay : null);
   const known = cardCtx && engine ? knownSoFar(cardCtx, frozen?.events ?? getRecorder().snapshot().events, engine.goal) : [];

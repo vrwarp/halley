@@ -14,10 +14,10 @@ import { callSheetHtml, officeCardHtml, printHtml } from '../help/broken/office.
 import { deviceKind, type ReportFacts } from '../help/broken/report.js';
 import { getRecorder } from '../help/instance.js';
 import { installHelpRecorder } from '../help/instrument.js';
-import { addToTray, flushTray, flushTrayAfterJitter, lastIdentityInfo, onTrayChange, type TrayItem } from '../help/tray.js';
+import { addToTray, flushTray, flushTrayAfterJitter, lastIdentityInfo, onTrayChange, trayItems, type TrayItem } from '../help/tray.js';
 import { C, S, clear, h } from './dom.js';
 import { officeLog } from './office-log.js';
-import { codeLine, practiceLabel, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
+import { codeLine, practiceLabel, sentLine, statusLine, tellPanel, trayPanel, whoKnowsLine } from './parts.js';
 
 /** What the Service Worker said when it served this page instead of Halley's. */
 export function pageReason(doc: Document = document): { reason: string; where: 'app' | 'preview'; practice: string | null; session: string | null } {
@@ -59,9 +59,14 @@ function codeForThisVisit(): string {
   }
 }
 
+/** "under 0.1 s", "0.4 s": a real check never reads "0.0 s". */
+export function seconds(ms: number): string {
+  return ms < 100 ? 'under 0.1 s' : `${(ms / 1000).toFixed(1)} s`;
+}
+
 function stepRow(s: CheckStep): HTMLElement {
   const mark = s.state === 'ok' ? '✓' : s.state === 'down' ? '✗' : s.state === 'slow' ? '…' : s.state === 'skipped' ? '–' : '·';
-  const words = s.state === 'checking' ? 'checking…' : s.state === 'ok' ? `fine${s.ms !== null ? ` (${(s.ms / 1000).toFixed(1)} s)` : ''}` : s.state === 'down' ? 'no' : s.state === 'slow' ? 'no answer in time' : 'not checked';
+  const words = s.state === 'checking' ? 'checking…' : s.state === 'ok' ? `fine${s.ms !== null ? ` (${seconds(s.ms)})` : ''}` : s.state === 'down' ? 'no' : s.state === 'slow' ? (s.ms !== null ? `no answer in ${Math.max(1, Math.round(s.ms / 1000))} s` : 'no answer in time') : 'not checked';
   return h('li', { 'data-link': s.link, 'data-state': s.state, style: 'display:flex;gap:8px;margin:2px 0;' }, h('span', { style: `width:1.2em;color:${s.state === 'ok' ? C.accent : C.ink};font-weight:700;` }, mark), `${CHECK_LINK_WORDS[s.link]}: ${words}`);
 }
 
@@ -126,10 +131,14 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       const practice = practiceLabel(cfg.practice ?? (why.practice ? 'Practice: an admin is breaking Halley on purpose.' : null));
       if (practice) sheet.append(practice);
       const outage = state.verdict ? verdictIsOutage(state.verdict) || state.verdict === 'preview_stopped' : true;
+      // Once what was left has gone, say so (fix round 1: "Sent", not "Saved … as soon as this is sent")
+      const waitingNow = state.left ? (await trayItems()).some((i) => i.code === state.code) : false;
       sheet.append(
         statusLine(
           state.left
-            ? `Saved on this phone. ${whoKnowsLine(cfg, false)}`
+            ? waitingNow
+              ? `Saved on this phone. ${whoKnowsLine(cfg, false)}`
+              : sentLine(cfg)
             : state.verdict === 'halley_answering'
               ? 'Halley is answering again.'
               : state.verdict === 'preview_stopped'
@@ -139,19 +148,27 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
                 : "Simple mode: Halley's server is away. I can still help and send this.",
         ),
       );
-      if (outage && state.verdict) sheet.append(h('p', { style: S.reassure, 'data-testid': 'help-lite-reassure' }, "You didn't break anything."));
+      if (outage && state.verdict) sheet.append(h('p', { style: S.reassure, 'data-testid': 'help-lite-reassure' }, "You didn't break anything. Anything Halley had already saved is safe."));
       sheet.append(
         h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
       );
       sheet.append(h('ul', { style: `list-style:none;padding:0;margin:10px 0 0;font-size:15px;`, 'data-testid': 'help-lite-checks' }, ...state.steps.map(stepRow)));
 
+      // Halley itself answers (only the preview stopped): what is left goes now, and the words say so
+      const answering = state.verdict === 'preview_stopped';
       if (state.verdict === 'halley_answering' && !state.left) {
         sheet.append(h('a', { href: why.where === 'preview' ? location.href.replace(/#.*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-open-halley' }, why.where === 'preview' ? 'Open the preview again' : 'Open Halley'));
       } else if (!state.left) {
-        sheet.append(h('button', { type: 'button', style: `${S.big};min-height:64px;font-size:19px;`, 'data-testid': 'help-lite-leave', onclick: () => void leave() }, 'Leave it with Halley'));
-        sheet.append(h('p', { style: S.soft }, "I'll keep it on this phone and send it the moment Halley is back."));
+        sheet.append(h('button', { type: 'button', style: `${S.big};min-height:64px;font-size:19px;`, 'data-testid': 'help-lite-leave', onclick: () => void leave() }, answering ? 'Send it to Halley' : 'Leave it with Halley'));
+        sheet.append(h('p', { style: S.soft }, answering ? 'Halley is answering, so it goes straight away.' : "I'll keep it on this phone and send it the moment Halley is back."));
       } else {
-        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `Saved. Your code is ${state.code}.`));
+        sheet.append(h('p', { style: `${S.line};font-size:18px;margin-top:14px;`, 'data-testid': 'help-lite-left' }, `${waitingNow ? 'Saved' : 'Sent'}. Your code is ${state.code}.`));
+      }
+
+      // Tell someone stays right under the verdict; the optional question comes after it
+      sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));
+      sheet.append(tellPanel(facts(), cfg));
+      if (state.left) {
         if (!state.doing) {
           sheet.append(h('p', { style: `${S.soft};margin-top:10px;` }, 'What were you doing? (optional)'));
           const picks = h('div', { style: S.grid2, 'data-testid': 'help-lite-doing' });
@@ -159,9 +176,6 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
           sheet.append(picks);
         } else sheet.append(h('p', { style: S.soft }, `What you were doing: ${state.doing}. Thank you.`));
       }
-
-      sheet.append(h('p', { style: `${S.soft};margin-top:16px;font-weight:600;color:${C.ink};` }, 'Tell someone now'));
-      sheet.append(tellPanel(facts(), cfg));
       const tray = await trayPanel(cfg, facts());
       if (tray) sheet.append(tray);
       sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));

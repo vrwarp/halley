@@ -8,6 +8,7 @@
 import { HELP_SITUATIONS, isHelpSituationId, type HelpSituationId } from '@halley/shared';
 import type { AnswerDef, CardDef, CardSource, HelpCtx } from '../engine/types.js';
 import { getRecorder } from '../instance.js';
+import { failedFromCase } from '../lights/lights.js';
 import { ALONGSIDE_CARDS, confirmCard, repairsFor, workaroundAnswer } from './alongside.js';
 import { clarifyCard } from './clarify.js';
 import { SITUATIONS } from './situations.js';
@@ -175,7 +176,9 @@ const COMMON: Record<string, CardDef> = {
     tells: true,
     special: 'lights',
     reassure: () => "You didn't break anything.",
-    line: (ctx) => `That didn't work. I've told ${ctx.developer}.`,
+    // "That didn't work" only when Halley saw it fail; when the person told us (and nothing failed
+    // that Halley could see), thank them instead of stating a failure (fix round 1)
+    line: (ctx) => (ctx.frozen?.trigger.kind === 'manual' && !failedFromCase(ctx.frozen) ? `Thanks for telling me. I've told ${ctx.developer}.` : `That didn't work. I've told ${ctx.developer}.`),
     more: (ctx) => foundLine(ctx),
     // With Send it / Walk me through it underneath (a first card)
     answers: (ctx) =>

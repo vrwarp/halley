@@ -46,7 +46,16 @@ describe('the layer-2 check, one link at a time', () => {
     const r = await runChecks(deps({ probe: 'fail', ping: async () => res(502, false) }));
     expect(r.verdict).toBe('halley_not_answering');
     expect(r.steps[0]!.state).toBe('ok');
-    expect((await runChecks(deps({ probe: 'fail', ping: async () => Promise.reject(new TypeError('x')) }))).verdict).toBe('phone_offline');
+    // Changed by design (fix round 1): the phone says it is online but nothing answered; a Wi-Fi
+    // filter looks like this, so Help says it can't tell instead of blaming the phone
+    expect((await runChecks(deps({ probe: 'fail', ping: async () => Promise.reject(new TypeError('x')) }))).verdict).toBe('cant_tell');
+  });
+
+  it('a timeout at Halley\'s address is "no answer", never "reachable: fine" (fix round 1)', async () => {
+    const r = await runChecks(deps({ ping: () => new Promise(() => {}) }, ), () => {});
+    expect(r.verdict).toBe('halley_not_answering');
+    expect(r.steps[1]!.state).toBe('slow');
+    expect(r.steps[2]!.state).toBe('slow');
   });
 });
 

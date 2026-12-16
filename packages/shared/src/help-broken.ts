@@ -62,6 +62,11 @@ export const HELP_VERDICTS = [
   'halley_answering',
   /** Halley answers, but this draft's preview stopped. */
   'preview_stopped',
+  /**
+   * The phone says it is online, but neither the outside check nor Halley answered: a church Wi-Fi
+   * filter or a sign-in page can look like that, so Help doesn't guess which (fix round 1).
+   */
+  'cant_tell',
   'app_failed',
   'help_failed',
 ] as const;
@@ -87,12 +92,14 @@ export function verdictLine(v: HelpVerdict): string {
       return "Halley didn't open on this phone. You didn't break anything.";
     case 'help_failed':
       return "Help stopped on this screen. You didn't break anything.";
+    case 'cant_tell':
+      return "I can't tell whether it's your internet or Halley's server. That isn't your fault.";
   }
 }
 
 /** True when the verdict means Halley's server is the problem (an outage, not the phone). */
 export function verdictIsOutage(v: HelpVerdict | null | undefined): boolean {
-  return v === 'halley_unreachable' || v === 'halley_not_answering' || v === 'halley_slow';
+  return v === 'halley_unreachable' || v === 'halley_not_answering' || v === 'halley_slow' || v === 'cant_tell';
 }
 
 // ---------------------------------------------------------------------------------------------

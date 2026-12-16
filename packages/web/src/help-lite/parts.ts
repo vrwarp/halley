@@ -28,6 +28,12 @@ export function whoKnowsLine(cfg: HelpLiteConfig, sent: boolean): string {
   return sent ? `${who} know. Try again in a little while.` : `${who} will know as soon as this is sent.`;
 }
 
+/** "Sent. Joy and the developer have it." — once what was left really went. */
+export function sentLine(cfg: HelpLiteConfig): string {
+  const first = cfg.contacts[0]?.name;
+  return first ? `Sent. ${first} and ${cfg.developerName} have it.` : `Sent. ${cfg.developerName.charAt(0).toUpperCase()}${cfg.developerName.slice(1)} has it.`;
+}
+
 /** The ways to tell someone, with the contacts (names, numbers, hours) or neutral words if none are set. */
 export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compact?: boolean } = {}): HTMLElement {
   const box = h('div', { 'data-testid': 'help-lite-tell' });

@@ -1,7 +1,7 @@
 import { HELP_EVENT_SCHEMA_VERSION, type HelpEvent, type HelpLensResult, type HelpServerLens } from '@halley/shared';
 import { describe, expect, it } from 'vitest';
 import { HelpApiError } from '../api.js';
-import { deviceLines, lightsSentence, runLights, type LightsDeps } from './lights.js';
+import { deviceLines, failedFromCase, lightsSentence, recorderLine, runLights, type LightsDeps } from './lights.js';
 
 const ok = (lens: HelpServerLens, over: Partial<HelpLensResult> = {}): HelpLensResult => ({ lens, state: 'ok', code: 'fine', ms: 3, checkedAt: '', facts: {}, ...over });
 
@@ -92,5 +92,35 @@ describe('the lights', () => {
       lastHeard: null,
     });
     expect(s).toBe("Your phone is fine; Halley's server didn't answer in time. That isn't your fault.");
+  });
+});
+
+describe('the lights never state a cause they did not measure (fix round 1)', () => {
+  const failed = { action: 'publish.start', route: '/api/sessions/:x/publish', status: 502, at: 5_000 };
+
+  it('a request that just failed is named first; all green beside it says "I couldn\'t see why yet"', async () => {
+    const r = await runLights(deps({}, { failed: () => failed }));
+    expect(r.failed).toEqual(failed);
+    expect(r.sentence).toBe("Publishing didn't go through on Halley's side. Your phone is fine, and everything I can check answers now, so I couldn't see why yet.");
+    expect(r.sentence).not.toMatch(/everything else I can check/);
+  });
+
+  it('with another light down, the failure comes first and the light second', async () => {
+    const r = await runLights(deps({ preview: ok('preview', { state: 'down' }) }, { failed: () => ({ ...failed, status: 0 }) }));
+    expect(r.sentence).toBe("Publishing didn't get an answer from Halley's server. Your phone and the server are fine; your draft's preview stopped.");
+  });
+
+  it('the failure comes from the frozen case: its trigger, or the failed request before "That didn\'t work"', () => {
+    const base = { v: HELP_EVENT_SCHEMA_VERSION, code: 'HLP-7K2Q-M4XA', createdAt: 10_000, expiresAt: 0, deviceId: '7K' } as const;
+    expect(failedFromCase({ ...base, trigger: { kind: 'http_5xx', status: 502, route: '/api/x', action: 'publish.start' }, events: [] })).toEqual({ action: 'publish.start', route: '/api/x', status: 502, at: 10_000 });
+    const events = [ev(9_000, { kind: 'request', requestId: 'b-a-1', method: 'POST', route: '/api/sessions/:x/publish', outcome: 'http_error', status: 502 })];
+    expect(failedFromCase({ ...base, trigger: { kind: 'manual', action: 'publish.start' }, events })).toEqual({ action: 'publish.start', route: '/api/sessions/:x/publish', status: 502, at: 9_000 });
+    expect(failedFromCase({ ...base, trigger: { kind: 'manual', action: 'assistant.send' }, events: [] })).toBeNull();
+  });
+
+  it('an admin\'s switch is not the device\'s fault', () => {
+    const rec = (over: object) => ({ state: 'off', storage: 'indexeddb', storageReason: null, offReason: 'kill_switch', persisted: null, evicted: false, events: 0, approxBytes: 0, dropped: 0, overhead: 0, frozenCases: 0, ...over }) as never;
+    expect(recorderLine({ cantKeepNotes: true, recorder: rec({}) })).toBe("Halley isn't keeping notes just now (an admin switched them off), so I only know what you tell me.");
+    expect(recorderLine({ cantKeepNotes: true, recorder: rec({ state: 'memory_only', storage: 'memory', offReason: null }) })).toBe("I can't keep notes on this device, so I only know about the last few minutes.");
   });
 });

@@ -12,6 +12,7 @@
  */
 import {
   HELP_COMPLETENESS_ITEMS,
+  HELP_RECEIPT_NOTHING_TO_REFLECT,
   HELP_CONFIDENCE_WORDS,
   HELP_EVENT_SCHEMA_VERSION,
   HELP_GOALS,
@@ -213,7 +214,7 @@ export function personSentence(f: CaseFile): string {
   if (f.row.words?.trim()) parts.push(`In your words: “${f.row.words.trim().slice(0, 300)}”`);
   const voice = f.attachments.find((a) => a.kind === 'voice' && a.transcript);
   if (voice?.transcript) parts.push(`Your voice note: “${voice.transcript.slice(0, 300)}”`);
-  return parts.length > 0 ? parts.join(' ') : 'Help has your device’s notes from the last few minutes.';
+  return parts.length > 0 ? parts.join(' ') : HELP_RECEIPT_NOTHING_TO_REFLECT;
 }
 
 // ---------------------------------------------------------------------------------------------

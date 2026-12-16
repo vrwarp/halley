@@ -160,7 +160,8 @@ export async function openOverlay(opts: LiteOpenOptions): Promise<void> {
     );
     const practice = practiceLabel(cfg.practice);
     if (practice) sheet.append(practice);
-    sheet.append(statusLine(delivery === 'waiting' ? `Saved on this phone. ${whoKnowsLine(cfg, false)}` : delivery === 'sent' ? `Simple mode: I can still help and send this. ${whoKnowsLine(cfg, true)}` : 'Simple mode: I can still help and send this.'));
+    // Who knows only once it was really sent (the person pressed Send it), never before (fix round 1)
+    sheet.append(statusLine(delivery === 'waiting' ? `Saved on this phone. ${whoKnowsLine(cfg, false)}` : delivery === 'sent' && engine?.sent ? `Simple mode: I can still help and send this. ${whoKnowsLine(cfg, true)}` : 'Simple mode: I can still help and send this.'));
 
     if (opts.mode === 'help_failed') {
       sheet.append(h('p', { style: S.reassure }, ERROR_CARD_WORDS.notYou));

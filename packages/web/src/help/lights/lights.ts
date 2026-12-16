@@ -11,8 +11,10 @@
 import {
   HELP_CHAIN_LENSES,
   isHelpSituationId,
+  type FrozenCase,
   type HelpChainLens,
   type HelpEvent,
+  type HelpFailedLight,
   type HelpLight,
   type HelpLights,
   type HelpLensResult,
@@ -69,6 +71,8 @@ export interface LightsReport extends HelpLights {
   lastHeard: string | null;
   /** The slowest part when one was slow (plain words). */
   slowest: string | null;
+  /** The request that just failed, when Help opened from one: named first, never all green beside it. */
+  failed: HelpFailedLight | null;
 }
 
 export interface LightsDeps {
@@ -80,6 +84,50 @@ export interface LightsDeps {
   now?: () => number;
   storageEstimate?: () => Promise<{ usage?: number; quota?: number } | null>;
   memory?: () => number | null;
+  /** The failure Help opened from (the frozen case), if any. */
+  failed?: () => HelpFailedLight | null;
+}
+
+/**
+ * The request that failed, from a frozen case: its trigger when that was a request, else the last
+ * failed request in the minutes before it (the person tapped "That didn't work" after it failed).
+ */
+export function failedFromCase(frozen: FrozenCase | null): HelpFailedLight | null {
+  if (!frozen) return null;
+  const t = frozen.trigger;
+  if (t.kind === 'http_5xx' || t.kind === 'network_error' || t.kind === 'request_hanging') {
+    return { action: t.action ?? null, route: t.route ?? null, status: t.status ?? 0, at: frozen.createdAt };
+  }
+  if (t.kind !== 'manual') return null;
+  const since = frozen.createdAt - 5 * 60_000;
+  const last = [...frozen.events].reverse().find((e) => e.kind === 'request' && e.t >= since && e.t <= frozen.createdAt + 1000 && e.outcome !== 'ok' && e.outcome !== 'aborted');
+  if (!last || last.kind !== 'request') return null;
+  return { action: t.action ?? null, route: last.route, status: last.status ?? 0, at: last.t };
+}
+
+/** "Publishing", "The picture upload": what failed, from Halley's action name. */
+export function failedNoun(f: Pick<HelpFailedLight, 'action' | 'route'>): string {
+  const a = f.action ?? '';
+  const r = f.route ?? '';
+  if (a.startsWith('publish.') || r.endsWith('/publish')) return 'Publishing';
+  if (a.startsWith('image.') || r.includes('/upload')) return 'The picture upload';
+  if (a.startsWith('assistant.')) return "The assistant's answer";
+  if (a.startsWith('draft.sync')) return 'Bringing in the latest website';
+  if (a.startsWith('page.create')) return 'Making the new page';
+  if (a.startsWith('change.')) return 'Undoing the change';
+  if (a.startsWith('preview.')) return 'Restarting the preview';
+  if (a.startsWith('proposal.')) return 'Sending your proposal';
+  if (a.startsWith('draft.')) return 'Opening your draft';
+  if (r.includes('/auth/')) return 'Checking your sign-in';
+  return 'That last step';
+}
+
+/** "Publishing didn't go through on Halley's side." — the failure in plain words (no codes). */
+export function failedWords(f: HelpFailedLight): string {
+  const noun = failedNoun(f);
+  if (f.status === 0) return `${noun} didn't get an answer from Halley's server.`;
+  if (f.status >= 500) return `${noun} didn't go through on Halley's side.`;
+  return `${noun} didn't go through.`;
 }
 
 const SLOW_NAME: Record<HelpChainLens, string> = {
@@ -223,6 +271,7 @@ export async function runLights(deps: LightsDeps): Promise<LightsReport> {
     others,
     lastHeard: device.lastHeardAt ? clock(device.lastHeardAt) : null,
     slowest: slow ? SLOW_NAME[slow.lens] : null,
+    failed: deps.failed?.() ?? null,
   };
   report.sentence = lightsSentence(report);
   return report;
@@ -240,8 +289,26 @@ function numberWord(n: number): string {
   return ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] ?? String(n);
 }
 
-/** The one sentence shown first (VOICE.md: plain, no blame, what is fine and what isn't). */
-export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'>): string {
+/**
+ * The one sentence shown first (VOICE.md: plain, no blame, what is fine and what isn't). Help never
+ * states a cause it didn't measure: when a request just failed, the sentence names it first, and
+ * when every check looks fine it says "I couldn't see why yet" instead of "everything is fine".
+ */
+export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'> & { failed?: HelpFailedLight | null }): string {
+  const base = lightsSentenceBase(r);
+  if (!r.failed || r.byLens.phone?.state === 'down') return base;
+  const fine = base.startsWith('Your phone and the server are fine, and so is everything else');
+  if (fine) return `${failedWords(r.failed)} Your phone is fine, and everything I can check answers now, so I couldn't see why yet.${othersLine(r)}`;
+  return `${failedWords(r.failed)} ${base}`;
+}
+
+function othersLine(r: Pick<LightsReport, 'others'>): string {
+  if (!r.others || r.others.people <= 0) return '';
+  const noun = r.others.situation ? TROUBLE_NOUN[r.others.situation] : undefined;
+  return ` ${r.others.people === 1 ? 'One other person' : `${numberWord(r.others.people)} others`} had ${noun ? `${noun} trouble` : 'trouble'} in the last hour.`;
+}
+
+function lightsSentenceBase(r: Pick<LightsReport, 'byLens' | 'device' | 'others' | 'lastHeard'>): string {
   const phone = r.byLens.phone;
   const server = r.byLens.server;
   if (phone?.state === 'down') return "Your phone isn't online right now. That's the first thing to fix; Halley keeps your notes here until then.";
@@ -271,11 +338,7 @@ export function lightsSentence(r: Pick<LightsReport, 'byLens' | 'device' | 'othe
     const first = problems.slice(0, 2).join(', and ');
     sentence = `Your phone and the server are fine; ${first}.`;
   }
-  if (r.others && r.others.people > 0) {
-    const noun = r.others.situation ? TROUBLE_NOUN[r.others.situation] : undefined;
-    sentence += ` ${r.others.people === 1 ? 'One other person' : `${numberWord(r.others.people)} others`} had ${noun ? `${noun} trouble` : 'trouble'} in the last hour.`;
-  }
-  return sentence;
+  return sentence + othersLine(r);
 }
 
 /** The device lenses in plain words, for Show me when the server is away (or always, below the chain). */
@@ -291,12 +354,20 @@ export function deviceLines(d: DeviceLens): string[] {
   if (d.storage && d.storage.quotaBytes > 0 && d.storage.usageBytes / d.storage.quotaBytes > 0.9) out.push('This device is almost out of storage.');
   if (d.memoryPressure !== null && d.memoryPressure > 0.85) out.push('This device is short of memory.');
   if (d.evicted) out.push('This device cleared my earlier notes, so what I saw before that is missing.');
-  out.push(
-    d.cantKeepNotes
-      ? d.recorder?.storageReason === 'quota_exceeded'
-        ? "This device's storage is full, so I keep notes in memory only and know about the last few minutes."
-        : "I can't keep notes on this device, so I only know about the last few minutes."
-      : 'I keep notes on this device.',
-  );
+  out.push(recorderLine(d));
   return out;
+}
+
+/** What the recorder can do here, in words that blame nobody (fix round 1: an admin's switch is not the device's fault). */
+export function recorderLine(d: Pick<DeviceLens, 'cantKeepNotes' | 'recorder'>): string {
+  const r = d.recorder;
+  if (r?.state === 'off') {
+    return r.offReason === 'kill_switch'
+      ? "Halley isn't keeping notes just now (an admin switched them off), so I only know what you tell me."
+      : 'I stopped keeping notes to keep this device quick, so I only know about the last few minutes.';
+  }
+  if (!d.cantKeepNotes) return 'I keep notes on this device.';
+  return r?.storageReason === 'quota_exceeded'
+    ? "This device's storage is full, so I keep notes in memory only and know about the last few minutes."
+    : "I can't keep notes on this device, so I only know about the last few minutes.";
 }

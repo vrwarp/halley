@@ -83,15 +83,18 @@ export async function runChecks(deps: CheckDeps, onStep: (steps: CheckStep[]) =>
   const ping = await timed(deps.fetch(`${deps.pingUrl ?? PING_URL}?t=${now()}`, { cache: 'no-store', credentials: 'same-origin' }), limit);
   const ms = now() - t0;
   if ('timeout' in ping) {
-    set(1, internetOk ? 'ok' : 'down', ms);
+    // Nothing answered at Halley's address in time: that is "no answer", never "reachable" (fix round 1)
+    set(1, 'slow', ms);
     set(2, 'slow', ms);
     // No answer in time is "not answering" (the phone reached the network; Halley said nothing)
-    return { verdict: internetOk ? 'halley_not_answering' : 'phone_offline', steps };
+    return { verdict: internetOk ? 'halley_not_answering' : 'cant_tell', steps };
   }
   if ('error' in ping) {
     set(1, 'down', ms);
     set(2, 'skipped', null);
-    return { verdict: internetOk ? 'halley_unreachable' : 'phone_offline', steps };
+    // The phone says it is online but nothing outside answered either: a Wi-Fi filter or a sign-in
+    // page looks like this, so Help says it can't tell rather than blaming the phone (fix round 1)
+    return { verdict: internetOk ? 'halley_unreachable' : 'cant_tell', steps };
   }
   // Something answered: the address is reachable, even if it was a router's error page
   set(1, 'ok', ms);

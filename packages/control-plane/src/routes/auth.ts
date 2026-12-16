@@ -15,7 +15,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         googleEnabled: Boolean(config.googleClientId && config.googleClientSecret),
         repo: config.repo,
         // Halley Help's flight recorder on the device; an admin can turn it off (HALLEY_HELP_RECORDER=off)
-        helpRecorder: config.helpRecorderEnabled !== false,
+        helpRecorder: ctx.help ? ctx.help.recorderEnabled() : config.helpRecorderEnabled !== false,
       });
     }
     return c.json({
@@ -26,7 +26,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       baseBranch: config.baseBranch,
       // shown in the dashboard and editor so their wording follows the configured retention
       retention: { browseDays: config.browseRetentionDays, archiveDays: config.archiveRetentionDays },
-      helpRecorder: config.helpRecorderEnabled !== false,
+      helpRecorder: ctx.help ? ctx.help.recorderEnabled() : config.helpRecorderEnabled !== false,
     });
   });
 

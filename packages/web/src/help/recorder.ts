@@ -277,6 +277,8 @@ export class FlightRecorder {
       state: this.state === 'off' ? 'off' : store.kind === 'memory' ? 'memory_only' : 'on',
       reason: this.state === 'off' ? 'kill_switch' : this.evicted ? 'storage_evicted' : store.kind === 'memory' ? (this.storageReason ?? 'indexeddb_unavailable') : 'started',
     }, true);
+    // Fell back to memory only: the masked recording (A) is shed at once, and the status says so (fix round 1)
+    if (store.kind === 'memory' && this.storageReason) this.shedMedium('a');
     this.emit();
   }
 
@@ -639,7 +641,7 @@ export class FlightRecorder {
       dropped: this.dropped,
       overhead: this.lastOverhead,
       frozenCases: this.cases.size,
-      medium: this.medium,
+      medium: this.storage === 'memory' && this.storageReason ? { ...this.medium, a: 'shed' } : this.medium,
     };
   }
 

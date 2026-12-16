@@ -45,6 +45,28 @@ export const HELP_COMPLETENESS_ITEMS = {
 } as const satisfies Record<string, { label: string; required: readonly HelpCaseKind[] }>;
 export type HelpCompletenessItemId = keyof typeof HELP_COMPLETENESS_ITEMS;
 
+/**
+ * The same items in the person's words, for "What Sam will get" on their receipt (fix round 1: no
+ * "the trace" or "server logs" in front of a volunteer; the developer's labels stay on the brief).
+ */
+export const HELP_COMPLETENESS_PERSON_LABELS: Record<HelpCompletenessItemId, string> = {
+  route: 'which screen it was',
+  request_ids: 'what your device did',
+  server_lines: "what Halley's computer saw",
+  build: 'which version of Halley',
+  failing_step: 'the step that stopped',
+  goal: 'what you were hoping to do',
+  steps: 'your last few steps',
+  screen: 'which screen it was',
+  device: "your device's details",
+  went_dark: 'when it stopped working',
+  last_good: 'when it last worked',
+  how_often: "how often you'd use it",
+};
+
+/** The receipt's sentence when there is nothing of the person's to read back (no "Is that right?" then). */
+export const HELP_RECEIPT_NOTHING_TO_REFLECT = "I've got what your device noticed in the last few minutes.";
+
 export const HelpCompletenessItemSchema = z.object({
   id: z.string(),
   label: z.string(),

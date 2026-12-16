@@ -239,7 +239,8 @@ describe('Halley Help (DOM)', () => {
       </HelpProvider>,
     );
     fireEvent.click(screen.getByTestId('didnt-work-upload'));
-    expect(await screen.findByText("That didn't work. I've told Sam.")).toBeTruthy();
+    // Changed by design (fix round 1): Halley saw no failed request, so Help thanks rather than asserting a failure
+    expect(await screen.findByText("Thanks for telling me. I've told Sam.")).toBeTruthy();
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect(filed()[0]!.body).toMatchObject({ source: 'mini_button', situation: 'upload_failed', evidence: { frozenCase: { trigger: { kind: 'manual', action: 'image.upload' } } } });
     fireEvent.click(screen.getByTestId('help-answer-what_now'));

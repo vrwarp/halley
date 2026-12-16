@@ -456,6 +456,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [name, setName] = useState('');
   const [repo, setRepo] = useState('');
   const [contacts, setContacts] = useState<HelpContact[]>([]);
+  const [recorder, setRecorder] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
   useEffect(() => {
@@ -467,6 +468,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         setName(s.developerName ?? '');
         setRepo(s.repo ?? '');
         setContacts(s.contacts);
+        setRecorder(s.recorder);
       })
       .catch((err) => setNotice(plainHelpError(err)));
   }, []);
@@ -476,6 +478,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         helpDailyCapUsd: Math.max(0, Number(cap) || 0),
         developerName: name.trim() || null,
         repo: repo.trim() || null,
+        recorder,
         contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: c.email, phone: (c.phone ?? '').trim(), hours: (c.hours ?? '').trim() })),
       });
       setContacts(s.contacts);
@@ -512,6 +515,14 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
           <label className="text-xs font-medium text-stone-700">
             Help issues go to (GitHub repository; empty for {settings.repoInUse})
             <input value={repo} placeholder={settings.repoInUse} onChange={(e) => setRepo(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
+          </label>
+          <label className="flex items-start gap-2 text-xs font-medium text-stone-700 sm:col-span-2" data-testid="admin-help-recorder">
+            <input type="checkbox" checked={recorder && !settings.recorderServerOff} disabled={settings.recorderServerOff} onChange={(e) => setRecorder(e.target.checked)} className="mt-0.5 h-4 w-4" />
+            <span>
+              Keep Help's notes on people's devices (the last few minutes of what they did in Halley, so Help knows what happened)
+              {settings.recorderServerOff && <span className="block text-stone-500">Switched off on the server, so it stays off here.</span>}
+              {!recorder && !settings.recorderServerOff && <span className="block text-stone-500">Off: Help tells people an admin switched its notes off.</span>}
+            </span>
           </label>
         </div>
       )}

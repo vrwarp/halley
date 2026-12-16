@@ -5,7 +5,7 @@
  * screenshot with a scribble (both stay inside the church), and the one-line "what leaves" note with
  * the exact text behind it.
  */
-import { HELP_GOALS, HELP_GOAL_IDS, type HelpAttachment, type HelpReceipt } from '@halley/shared';
+import { HELP_COMPLETENESS_PERSON_LABELS, HELP_GOALS, HELP_GOAL_IDS, HELP_RECEIPT_NOTHING_TO_REFLECT, type HelpAttachment, type HelpCompletenessItemId, type HelpReceipt } from '@halley/shared';
 import { Camera, Check, Mic, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { helpApi } from '../api.js';
@@ -73,7 +73,8 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const gap = receipt?.completeness.items.find((i) => i.required && !i.ok && i.fill && FILLS[i.fill]) ?? null;
+  // At most one more question: a required gap first; else, on a broken case, the goal when it isn't known (fix round 1)
+  const gap = receipt?.completeness.items.find((i) => i.required && !i.ok && i.fill && FILLS[i.fill]) ?? receipt?.completeness.items.find((i) => i.id === 'goal' && !i.ok && i.fill && FILLS[i.fill]) ?? null;
   const fill = gap?.fill ? FILLS[gap.fill]! : null;
   const answerFill = async (choice: { id: string; label: string }) => {
     setAsked(true);
@@ -102,7 +103,9 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
     <div data-testid="help-receipt" className="mt-3 rounded-2xl border bg-white p-3 text-base" style={{ borderColor: C.border }}>
       {receipt ? (
         <p data-testid="help-receipt-sentence" className="leading-relaxed">
-          {receipt.sentence} <span className="font-medium">Is that right?</span>
+          {receipt.sentence}
+          {/* Only read back something of theirs; never ask them to confirm what only Help can know */}
+          {receipt.sentence !== HELP_RECEIPT_NOTHING_TO_REFLECT && <span className="font-medium"> Is that right?</span>}
         </p>
       ) : (
         <ul className="flex flex-col gap-1" data-testid="help-send-summary">
@@ -120,8 +123,9 @@ export function Receipt({ code, load, fallback, developer }: ReceiptProps) {
           </p>
           <ul className="mt-1 flex flex-wrap gap-1.5 text-sm">
             {receipt.completeness.items.map((i) => (
+              // In the person's words; a hollow circle means "not yet", never a cross (fix round 1)
               <li key={i.id} data-ok={i.ok ? 'true' : 'false'} className="rounded-full border px-2 py-0.5" style={{ borderColor: C.border, background: i.ok ? C.accentSoft : '#FFF', color: i.ok ? C.accent : C.soft }}>
-                {i.label} {i.ok ? '✓' : '✗'}
+                {HELP_COMPLETENESS_PERSON_LABELS[i.id as HelpCompletenessItemId] ?? i.label} {i.ok ? '✓' : '○'}
               </li>
             ))}
           </ul>

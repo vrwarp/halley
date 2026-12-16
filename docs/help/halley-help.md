@@ -113,12 +113,20 @@ and hand you to a person. See the help topic on Help step by step.
 Help checks your phone, Halley's server, your draft, its preview, the assistant, email and GitHub,
 each for at most 2 seconds. It says what it found in one sentence first, for example *Your phone
 and the server are fine; your draft's preview stopped.* **Show me** opens the whole chain with each
-part's state and how long it took; **Check again** runs it again. A part that didn't answer within
+part's state and how long it took; **Check again** runs it again.
+
+When Help opened because something just failed, the sentence names that first, for example
+*Publishing didn't go through on Halley's side.* If everything Help can check answers now, it says
+so honestly: *Your phone is fine, and everything I can check answers now, so I couldn't see why
+yet.* It never shows only green next to something that failed: **Show me** lists the step that
+failed at the top, with the time. A part that didn't answer within
 2 seconds is shown as **no answer in 2 seconds**, which is not the same as not working. When
 Halley's server isn't answering, Help says so and tells you what your device saw: when Halley last
 answered, recent failures, when the connection dropped. It also says if it can't keep notes on your
 device (for example in a private browsing window, or when the device's storage is full), and if the
-device cleared its earlier notes; your case then says the trail is partial.
+device cleared its earlier notes; your case then says the trail is partial. When an admin has
+switched Help's notes off, it says *Halley isn't keeping notes just now (an admin switched them
+off), so I only know what you tell me.*
 
 If the assistant has done its work for today, Help says when it comes back, for example
 *The assistant has done its work for today; it comes back at 7pm.*
@@ -166,8 +174,8 @@ filed, **See the full replay** opens the case in **My help** at its replay.
 
 If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
 it's back.* and keeps it on your device until it can, with **Tell someone now** (**Text …**,
-**Call …**, **Copy report**) and a note of what is waiting and when it goes. When Help runs without
-its AI, the top of the sheet says **Simple mode: the assistant is resting. I can still help and send this.**
+**Call …**, **Copy report**) and a note of what is waiting and when it goes. When Help's AI is
+really away, the top of the sheet says **Simple mode: the assistant is resting. I can still help and send this.**
 If Help itself stops on a screen, it falls back to a simpler Help with **Copy report** and
 **Text …**. The help topic "When Halley is down" explains the help page you see when Halley won't
 open at all, the waiting tray, the office log and the practice switch.
@@ -227,7 +235,9 @@ Admins also find **Halley Help** on the **Admin** screen, with **Open the Help b
 settings: Help's own small daily AI allowance (separate from the editing allowance), the name
 messages use for the developer, where help issues go on GitHub, and the people **Ask … now** hands
 problems to (**Add a person**, with how to reach them, a phone number for **Text** and **Call**, and
-when they can be reached). **Save Help settings** keeps them. The same section has the office card
+when they can be reached), and *Keep Help's notes on people's devices* (untick it to switch Help's
+notes off; people are then told an admin switched them off. If the server itself has them switched
+off, the box stays unticked). **Save Help settings** keeps them. The same section has the office card
 and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins can
 **Listen closer to … for a day** (for that person or that draft: Halley keeps more detailed notes,
 without them doing anything), and see Halley's notes arrive while someone tries it while Help

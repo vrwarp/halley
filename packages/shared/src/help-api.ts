@@ -238,12 +238,29 @@ export const HelpLightSchema = z
   .strict();
 export type HelpLight = z.infer<typeof HelpLightSchema>;
 
+/**
+ * The request that just failed, as the lights saw it (fix round 1: the lights name the failure
+ * instead of showing all green beside it). Codes only: the action, route template and status.
+ */
+export const HelpFailedLightSchema = z
+  .object({
+    action: z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/).nullable(),
+    route: z.string().max(200).nullable(),
+    /** HTTP status, or 0 when no answer came back. */
+    status: z.number().int().min(0).max(999),
+    /** Device time it failed. */
+    at: z.number().int().min(0),
+  })
+  .strict();
+export type HelpFailedLight = z.infer<typeof HelpFailedLightSchema>;
+
 /** The lights as they were when Help ran them, attached to the case. */
 export const HelpLightsSchema = z
   .object({
     at: z.number().int().min(0),
     sentence: z.string().max(300),
     lights: z.array(HelpLightSchema).max(20),
+    failed: HelpFailedLightSchema.nullable().optional(),
   })
   .strict();
 export type HelpLights = z.infer<typeof HelpLightsSchema>;
@@ -309,6 +326,13 @@ export const HelpSettingsSchema = z.object({
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().default(null),
   /** Read only: the repository help issues go to now. */
   repoInUse: z.string().default('vrwarp/halley'),
+  /**
+   * Decision 6: the flight recorder on people's devices. Admins can switch it off here (fix round 1:
+   * not only by the server's `HALLEY_HELP_RECORDER=off`); people are then told an admin switched it off.
+   */
+  recorder: z.boolean().default(true),
+  /** Read only: the server's own switch (`HALLEY_HELP_RECORDER`); when off, this setting can't turn it on. */
+  recorderServerOff: z.boolean().default(false),
 });
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
 /** `PUT /settings`: contacts, model and the retention settings left out are kept as they are. */
@@ -318,6 +342,8 @@ export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
   modelInUse: z.string().optional(),
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().optional(),
   repoInUse: z.string().optional(),
+  recorder: z.boolean().optional(),
+  recorderServerOff: z.boolean().optional(),
 });
 export type HelpSettingsInput = z.input<typeof PutHelpSettingsRequestSchema>;
 

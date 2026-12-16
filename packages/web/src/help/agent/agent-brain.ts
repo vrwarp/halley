@@ -27,6 +27,9 @@ import { goalWords } from '../goals/infer.js';
 
 export type BrainMode = 'agent' | 'scripted';
 
+/** Reasons that mean the AI itself is away (the rest: Help refused the card, or it was signed out). */
+export const AI_AWAY_REASONS: readonly string[] = ['no_ai', 'allowance_used', 'ai_failed', 'ai_timeout'];
+
 /** The scripted card that helps when the agent can't answer from `from`. */
 export function scriptedFallback(ctx: HelpCtx, state: Pick<EngineState, 'situation' | 'usefulAtTap'>): string {
   if (state.situation !== 'general') return `${state.situation}.found`;
@@ -124,6 +127,11 @@ export class AgentBrain implements CardSource {
   mode: BrainMode = 'agent';
   /** Whether any card came from the agent. */
   used = false;
+  /**
+   * The AI itself is away (not set up, out of Help's allowance, failed or too slow): only then does
+   * Help say "the assistant is resting". A card Help refused, or Halley's server not answering, is not that.
+   */
+  aiAway = false;
 
   constructor(
     private readonly fallback: CardSource = scriptedBrain,
@@ -152,6 +160,7 @@ export class AgentBrain implements CardSource {
       const r = await this.ask({ code, context: agentContext(ctx, state, events), from }, timeoutMs);
       if (!r.ok || !agentCardSpeaksWell(r.card) || (state && !acceptAgentCard(state, r.card))) {
         this.mode = 'scripted';
+        if (!r.ok && AI_AWAY_REASONS.includes(r.reason)) this.aiAway = true;
         return null;
       }
       const id = `ai.${++this.n}`;

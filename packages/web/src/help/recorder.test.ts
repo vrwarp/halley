@@ -119,6 +119,9 @@ describe('FlightRecorder', () => {
     await r.start();
     expect(r.status()).toMatchObject({ state: 'memory_only', storage: 'memory', storageReason: 'indexeddb_unavailable' });
     expect(r.snapshot().events[0]).toMatchObject({ kind: 'recorder', state: 'memory_only', reason: 'indexeddb_unavailable' });
+    // Fix round 1: the masked recording (A) is shed at once in memory only, and the status says so
+    expect(r.status().medium).toEqual({ a: 'shed', b: 'on' });
+    expect(r.snapshot().events.some((e) => e.kind === 'recorder' && e.reason === 'medium_shed_a')).toBe(true);
     expect(r.record({ kind: 'freeze', ms: 2500 })).toBe(true);
     expect(r.freezeCase({ kind: 'manual' })).not.toBeNull();
   });

@@ -65,7 +65,8 @@ describe('for the person', () => {
     render(<Receipt code={CODE} developer="Sam" fallback={['Help has your notes.']} load={async () => r as never} />);
     expect((await screen.findByTestId('help-receipt-sentence')).textContent).toBe('You were trying to post the Easter notice. When you pressed Publish, it stopped. You tried twice. Is that right?');
     const meter = screen.getByTestId('help-meter');
-    expect([...meter.querySelectorAll('li[data-ok]')].map((li) => li.textContent)).toEqual(['where it happened ✓', 'server logs ✗', 'the step that failed ✗']);
+    // Changed by design (fix round 1): the person's words, and a hollow circle for "not yet" (never a cross)
+    expect([...meter.querySelectorAll('li[data-ok]')].map((li) => li.textContent)).toEqual(['which screen it was ✓', "what Halley's computer saw ○", 'the step that stopped ○']);
     expect(meter.textContent).toContain('What Sam will get:');
     expect(meter.textContent).toContain('Server logs: will be added when Halley is back');
     // At most one more question: the gap that can be filled
@@ -80,6 +81,18 @@ describe('for the person', () => {
     fireEvent.click(screen.getByTestId('help-what-leaves'));
     expect(screen.getByTestId('help-what-leaves-exact').textContent).toContain('[help][broken][publish] Publish does not finish');
     expect(screen.getByTestId('help-screenshot')).toBeTruthy();
+  });
+
+  it('nothing of the person\'s to read back: no "Is that right?"; a broken case asks the goal when it isn\'t known (fix round 1)', async () => {
+    const base = receipt();
+    const r = {
+      ...base,
+      sentence: "I've got what your device noticed in the last few minutes.",
+      completeness: { ...base.completeness, items: [...base.completeness.items.filter((i) => i.id !== 'failing_step'), { id: 'goal', label: 'goal', ok: false, required: false, why: 'The goal is not known', fill: 'goal_grid' }] },
+    };
+    render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
+    expect((await screen.findByTestId('help-receipt-sentence')).textContent).toBe("I've got what your device noticed in the last few minutes.");
+    expect(screen.getByTestId('help-fill').textContent).toContain('One more thing: what were you hoping to do?');
   });
 
   it('the tracker: the "fixed" message with Try again and the thank-you trail; the developer\'s question as one tap', async () => {

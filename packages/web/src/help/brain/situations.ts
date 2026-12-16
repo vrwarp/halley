@@ -46,8 +46,14 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
     id: 'preview_not_loading',
     workaround: { id: 'keep_going', label: "I'll keep going without the preview", line: 'Your changes still save while the preview is away.' },
     repairs: ['restart_preview', 'restart_workspace'],
-    found: (ctx) =>
-      ctx.lights?.byLens.preview?.state === 'degraded' ? "Your draft's preview is still starting." : "Your draft's preview stopped. That happens sometimes; it isn't you.",
+    // Only what the preview light measured: "stopped" when it says so, otherwise what the person saw
+    found: (ctx) => {
+      const p = ctx.lights?.byLens.preview?.state;
+      if (p === 'degraded') return "Your draft's preview is still starting.";
+      if (p === 'down' || p === 'no_answer') return "Your draft's preview stopped. That happens sometimes; it isn't you.";
+      if (!ctx.lights) return "The preview didn't show for you. Let me check it.";
+      return "The preview didn't show for you, but it answers when I check. A restart often helps.";
+    },
     more: () => 'The preview is the live picture of your draft. It can stop on its own and start again. Your words and changes are kept on the server while it does.',
     reassure: notYou,
     tries: (ctx) => [{ id: 'reload_preview', label: 'Reload the preview', icon: 'refresh', act: 'reload', useful: true, next: 'after_try' }, waitAMinute, ...(ctx.screen === 'editor' ? [toDrafts] : [])],
@@ -190,7 +196,8 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   app_crashed: {
     id: 'app_crashed',
     repairs: ['clear_cache'],
-    found: () => 'Halley stopped on this screen. It is Halley, not you.',
+    // When Halley never opened (the help bundle), say that: not "stopped on this screen" (fix round 1)
+    found: (ctx) => (ctx.screen ? 'Halley stopped on this screen. It is Halley, not you.' : "Halley didn't open on this phone. It is Halley, not you."),
     more: () => 'Reloading starts this screen again. Halley keeps your drafts on the server, so they are where you left them.',
     reassure: notYou,
     tries: (ctx) => [retryOrReload(ctx), toDrafts],

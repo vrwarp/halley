@@ -42,12 +42,18 @@ instead. It is kept on the phone, so it works without Halley. Draft previews ope
 tab get the same page.
 
 It checks one thing at a time and shows each one: **Your phone online**, **Halley's address
-reachable**, **Halley answering**. Then it says what it found in one sentence, for example:
+reachable**, **Halley answering**, each with how long it took (*under 0.1 s* when it was quick).
+When nothing answered in time it says *no answer in 5 s*, not *fine*. Then it says what it found in
+one sentence, for example:
 
 - *Your internet is fine. Halley's server isn't answering. That isn't your fault.*
 - *Your internet is fine. Halley's server can't be reached. That isn't your fault.*
 - *Your phone isn't connected to the internet. Halley is probably fine.*
+- *I can't tell whether it's your internet or Halley's server. That isn't your fault.* (when the
+  phone says it is online but nothing answered, as can happen on a church Wi-Fi with a filter)
 - *Halley is fine. Your draft's preview stopped. That isn't your fault.*
+
+Under it: *You didn't break anything. Anything Halley had already saved is safe.*
 
 A line at the top says what Help can still do, for example
 *Simple mode: Halley's server is away. I can still help and send this.*
@@ -55,8 +61,11 @@ A line at the top says what Help can still do, for example
 Then, biggest first:
 
 - **Leave it with Halley**: keeps your report on this phone and sends it the moment Halley is back.
-  It shows *Saved. Your code is …* and asks, if you like, **What were you doing? (optional)** with
-  a few one-tap answers.
+  It shows *Saved. Your code is …*; once it has gone, the page says *Sent. Your code is …* and
+  *Sent. Joy and the developer have it.* (with the names your church set). Under
+  **Tell someone now** it asks, if you like, **What were you doing? (optional)** with a few one-tap answers.
+- When only the preview stopped (Halley itself answers), the button is **Send it to Halley**:
+  *Halley is answering, so it goes straight away.*
 - **Text …** (for example *Text Joy*): opens a text message to the person your church set up,
   already filled in with your code, what you were doing and the time.
 - **Call …**: phones them.
@@ -106,10 +115,12 @@ I'll send this when it's back.*, or, when the server's disk is full,
 
 ## When the assistant is resting
 
-When Halley's AI is away or busy, Help carries on with its own set questions and says so at the top
-of the sheet: **Simple mode: the assistant is resting. I can still help and send this.** Once your
-report is sent it also says who knows, for example *Joy and the developer know. Try again after a
-while.*
+When Halley's AI is really away (not set up, overloaded, too slow, or out of Help's daily
+allowance), Help carries on with its own set questions and says so at the top of the sheet:
+**Simple mode: the assistant is resting. I can still help and send this.** Once your report is sent
+it also says who knows, for example *Joy and the developer know. Try again after a while.* When the
+AI answered but Help didn't use its card, Help just carries on with its own questions, with no line
+at the top.
 
 ## A phone that has never opened Halley
 

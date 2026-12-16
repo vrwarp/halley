@@ -87,6 +87,8 @@ describe('the help agent as a card source', () => {
       const c = ctx();
       expect(await agent.next(c.code, c, null, [], 'start')).toBeNull();
       expect(agent.mode).toBe('scripted');
+      // "The assistant is resting" only when the AI itself is away, not when Halley didn't answer
+      expect(agent.aiAway).toBe(!(failure instanceof Error));
       expect(startEngine(agent, c).state.cardId).toBe('hoping');
       // One failure is enough: it doesn't wait on the AI again in this Help
       expect(await agent.next(c.code, c, null, [], 'start')).toBeNull();
@@ -98,6 +100,8 @@ describe('the help agent as a card source', () => {
     const { agent } = agentWith([{ ok: true, card: { ...guessCard, line: 'Last time this was the photos. Again?' }, tools: [] }]);
     expect(await agent.next('HLP-7K2Q-M4XA', ctx(), null, [], 'start')).toBeNull();
     expect(agent.mode).toBe('scripted');
+    // A refused card is not the AI resting: no "Simple mode" banner for it
+    expect(agent.aiAway).toBe(false);
   });
 
   it('the ≤ 3 taps rule still holds with the agent writing cards', async () => {
