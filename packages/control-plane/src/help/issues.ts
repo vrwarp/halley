@@ -1139,7 +1139,12 @@ export class HelpIssues {
       out = out.replace(/^(\*\*Triage:\*\* Cause \()[^)]*(\): ).*?( · Evidence: )/m, (_m, a: string, b: string, c: string) => `${a}${words}${b}${cause.text}${c}`);
       out = out.replace(/^### Cause \([^)]*\)\n.*?( · log lines: )/m, (_m, a: string) => `### Cause (${words})\n${cause.text}${a}`);
     }
-    return out.replace(/^(\*\*Triage:\*\* .*? · Reproduced: ).*$/m, (_m, a: string) => `${a}${reproducedWords(check, code)}`);
+    // Only a real check changes "Reproduced" (fix round 5: a rehearsal's or a stuck issue's own words stay)
+    if (!check) return out;
+    // The paste block's triage line follows too (fix round 5: it kept "Reproduced: not attempted")
+    return out
+      .replace(/^(\*\*Triage:\*\* .*? · Reproduced: ).*$/m, (_m, a: string) => `${a}${reproducedWords(check, code)}`)
+      .replace(/^(Case \S+ · fingerprint .*? · Reproduced: ).*$/m, (_m, a: string) => `${a}${reproducedWords(check, code).replace(/`/g, '')}`);
   }
 
   /**

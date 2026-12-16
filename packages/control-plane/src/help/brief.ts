@@ -1210,13 +1210,18 @@ export function composeIssue(
   // Fix round 4 (decisions 24, 43): a rehearsal, or a failure from in front of Halley, has nothing to fix
   // in Halley's code; the coding agent is told so instead of being sent to "fix" it
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
+  const stuck = f.row.moment === 'stuck';
   const nothingToFix = f.row.practice_json
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
     : inFront
       ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
-      : null;
+      : stuck
+        ? 'Nothing broke: someone could not find how to do something. Make the next step easier to find; the step strip shows where they stopped. There is no replay check for it (decision 71).'
+        : null;
+  // Fix round 5: the triage, "What would prove it" and the footer say the same as the paste block
+  const noCheck = f.row.practice_json ? 'none (a rehearsal: nothing to prove)' : inFront ? 'no replay check (in front of Halley)' : stuck ? 'no replay check (nothing broke)' : null;
   const paste = nothingToFix
-    ? [nothingToFix, `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage}`, `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}).`].join('\n')
+    ? [nothingToFix, `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage.replace(/Reproduced: not attempted$/, `Reproduced: ${noCheck ?? 'not attempted'}`)}`, `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}).`].join('\n')
     : [
     `You are fixing a bug in Halley (this repository), reported by a person through Halley Help.`,
     `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage}`,
@@ -1235,7 +1240,7 @@ export function composeIssue(
       field: 'summary',
       lines: () => [
         ...(practice ? [practice, ''] : []),
-        `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: \`${h.refs[0] ?? 'stepStrip'}\` · Reproduced: not attempted (run \`pnpm repro --case ${code}\`)`,
+        `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: \`${h.refs[0] ?? 'stepStrip'}\` · Reproduced: ${noCheck ?? `not attempted (run \`pnpm repro --case ${code}\`)`}`,
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
         `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
@@ -1309,21 +1314,22 @@ export function composeIssue(
       lines: () => ['### What the person thinks happened', f.clarify ? `Summarised as Help's hypotheses: ${f.clarify.standing.map((s) => `\`${gate.maybe('label', s) ?? '?'}\``).join(', ') || '-'} (their words stay in Halley)` : '_not asked_'],
     },
     { field: 'brief', lines: () => ['### Brief', `${briefConfirmedWords(brief.confirmedBy, g.confidence)}${ctx.labels.includes('brief:written-after-recovery') ? ' · written after recovery' : ''}`] },
-    { field: 'would prove', lines: () => ['### What would prove it', hypothesisProof(h, gate)] },
+    { field: 'would prove', lines: () => ['### What would prove it', f.row.practice_json ? 'Nothing to prove: this was a rehearsal.' : hypothesisProof(h, gate)] },
     { field: 'severity', lines: () => ['### Severity', brief.severity.words.replace(/Blocks: .*?\./, goal ? `Blocks: ${goal}.` : 'Blocks: the step above.')] },
     { field: 'versions', lines: () => ['### Versions', versions] },
     { field: 'similar', lines: () => ['### Similar past issues', similar] },
     { field: 'code area', lines: () => ['### Suggested code area', codeArea ? `\`${codeArea}\`` : '_not known yet_'] },
     ...(summary ? [{ field: 'technical summary', lines: () => ['### Agent’s technical summary', summary!] }] : []),
     { field: 'paste', lines: () => ['### Paste this to your coding agent', '```text', paste, '```'] },
-    {
+    // Nothing broke on a stuck case: there is nothing to reproduce (decision 71, fix round 5)
+    ...(stuck ? [] : [{
       field: 'reproduce',
       lines: () => [
         '### Reproduce',
         `\`pnpm repro --case ${code}\` finds this issue's JSON bundle (with \`GITHUB_TOKEN\`, or \`--bundle case-${code}.json\`), writes \`repro/out/case-${code}.mjs\` (a Playwright script built from the person's steps, Help's own left out; typed text is replaced by placeholders) and runs it against your own Halley (\`--base <address>\` or \`HALLEY_REPRO_BASE\`; \`--email\` signs in with dev login; \`--session <draft id>\` for draft screens). It names the commit of the Halley it ran against, read from that Halley.`,
         nothingToFix ?? `Run it on the reported build first (it must fail there), then after the fix: \`pnpm repro --case ${code} --report\` comments the pair here, and Halley shows "failed before ✓ · passes after ✓". A run that never saw it fail says "couldn't reproduce".`,
       ],
-    },
+    }]),
     {
       field: 'bundle',
       lines: () => [
@@ -1355,7 +1361,13 @@ export function composeIssue(
   parts.push(
     '',
     '---',
-    'Comment `/fixed-message ok` to approve the "fixed" message once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
+    f.row.practice_json
+      ? 'A rehearsal: this issue closes itself when practice is switched off.'
+      : inFront
+        ? 'No replay check and no "fixed" message: an admin tells the people "Halley is answering again" in Halley.'
+        : stuck
+          ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
+          : 'Comment `/fixed-message ok` to approve the "fixed" message once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
   if (held.length > 0 && ctx.policy === 'wait_for_admin') throw new GateRefusal(held[0]!.field, held[0]!.reason);

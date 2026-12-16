@@ -579,6 +579,12 @@ describe('stuck moments, ideas, email and retention', () => {
     // No error code: the situation names it (a hole that reads "held back" made the gate look guilty)
     expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[0-9a-f]+` \(v\d\) · code `situation:general` ·/);
     expect(issue.body).not.toContain('code `held back`');
+    // Fix round 5 (decision 71): the triage, the paste block and the footer agree: nothing to replay
+    expect(issue.body).toContain('Reproduced: no replay check (nothing broke)');
+    expect(issue.body).toContain('Nothing broke: someone could not find how to do something.');
+    // (the JSON bundle still carries its reproduction data; no line tells anyone to run it)
+    expect(issue.body.split('\n').filter((l) => l.includes('pnpm repro') && !l.startsWith('{'))).toEqual([]);
+    expect(issue.body).not.toContain('failed before ✓');
   });
 
   it('decision 45: Joy\'s short reason goes to GitHub through the export gate, and is held back when it names someone', async () => {
