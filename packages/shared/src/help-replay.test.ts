@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HELP_EVENT_SCHEMA_VERSION, isMediumEvent, parseHelpEvent, toExportableEvent, type HelpEvent } from './help-events.js';
-import { HelpReplaySchema, PREVIEW_NOT_RECORDED_NOTE, buildHelpReplay, clockOffset, maskReplay, ringFor, stepStripLine, storyboard } from './help-replay.js';
+import { HelpReplaySchema, PREVIEW_NOT_RECORDED_NOTE, buildHelpReplay, clockOffset, isHelpOwnEvent, maskReplay, ringFor, stepStripLine, storyboard } from './help-replay.js';
 
 let seq = 0;
 const ev = (e: Record<string, unknown>): HelpEvent => {
@@ -199,5 +199,13 @@ describe("the person's replay, in their words (fix round 1)", () => {
     });
     const lines = storyboard(r, 8, { person: true }).map((p) => p.line);
     expect(lines).toEqual(['You opened the list of drafts.', 'You pressed New edit.', 'This is where Halley stopped. Not you.']);
+  });
+});
+
+describe("Help's own steps (fix round 7)", () => {
+  it("the help page's form is Help's own: folded into \"used Help\", never a test id in the step strip", () => {
+    expect(isHelpOwnEvent({ kind: 'tap', label: 'case-form-details' })).toBe(true);
+    expect(isHelpOwnEvent({ kind: 'tap', label: 'help-lite-leave' })).toBe(true);
+    expect(isHelpOwnEvent({ kind: 'tap', label: 'editor.publish' })).toBe(false);
   });
 });

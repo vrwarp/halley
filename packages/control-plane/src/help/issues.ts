@@ -1537,9 +1537,13 @@ export class HelpIssues {
   async joyCard(row: HelpCaseRecord): Promise<HelpJoyCard> {
     const f = await this.caseFile(row);
     const who = f.person?.name ?? row.on_behalf_of ?? 'Someone (not signed in)';
-    const first = who.split(/\s+/)[0] ?? who;
+    // The name typed on the help page's form, when they weren't signed in (fix round 7: "Hi Someone,")
+    const given = /^Name given: (.+)$/m.exec(row.words ?? '')?.[1]?.trim() || null;
+    const name = f.person?.name ?? row.on_behalf_of ?? given;
+    const first = name ? (name.split(/\s+/)[0] ?? name) : null;
     const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
-    const what = goalWords ? `couldn't ${lowerFirst(goalWords.replace(/\.$/, ''))}` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
+    // A goal they typed is quoted, not made into a verb (fix round 7: "couldn't opening Halley")
+    const what = f.goalState ? `couldn't ${lowerFirst(f.goalState.words.replace(/\.$/, ''))}` : goalWords ? `couldn't do this: “${goalWords.replace(/\.$/, '')}”` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
     // What really ran and what came of it, and what the person tried from Help's cards (fix round 1)
     const tried = [
       ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${REPAIR_RESULT_WORDS[r.outcome] ?? 'tried'})`),
@@ -1551,7 +1555,7 @@ export class HelpIssues {
     const unsent = row.moment === 'broken' || row.moment === 'most_broken' ? `Goes to ${developer} by itself` : 'Not sent yet';
     const sentTo = row.outcome === 'stuck_note' ? 'Kept in Halley as a "hard to find" note' : row.outcome === 'sorted' ? 'Sorted, not sent' : row.outcome === 'kept_back' ? 'Kept back' : row.issue_id ? `Sent to ${developer}` : unsent;
     // One record of what was tried and offered, the same one the brief and the issue read (fix round 3)
-    const tenSeconds = `${first} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}.`;
+    const tenSeconds = `${first ?? 'Someone'} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}.`;
     const same = issue
       ? this.help.store
           .listCasesByIssue(issue.id)
@@ -1570,7 +1574,7 @@ export class HelpIssues {
       stageLabel: HELP_STAGE_LABELS_HELPER[row.stage],
       outcome: (row.outcome as HelpJoyCard['outcome']) ?? null,
       replies: {
-        email: `Hi ${first},\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
+        email: `${first ? `Hi ${first},` : 'Hello,'}\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
       },
       same,
       issue: issue ? { id: issue.id, people: this.peopleOf(issue).length, times: issue.times } : null,

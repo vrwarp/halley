@@ -207,7 +207,8 @@ const LABEL_WORDS: Record<string, string> = {
  */
 export function isHelpOwnEvent(ev: { kind: string; action?: string; label?: string; route?: string }): boolean {
   if (ev.kind === 'intent') return typeof ev.action === 'string' && ev.action.startsWith('help.');
-  if (ev.kind === 'tap') return typeof ev.label === 'string' && /^(help[-.]|didnt-work[-.]|error-card\.)/.test(ev.label);
+  // The help page's own form (`case-form-*`) is Help's too (fix round 7: a test id in the step strip)
+  if (ev.kind === 'tap') return typeof ev.label === 'string' && /^(help[-.]|didnt-work[-.]|error-card\.|case-form-)/.test(ev.label);
   if (ev.kind === 'request') return typeof ev.route === 'string' && ev.route.startsWith('/api/help');
   return false;
 }

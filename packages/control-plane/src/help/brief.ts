@@ -231,8 +231,12 @@ export function noCheckWords(f: CaseFile): string | null {
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
   if (inFront) return 'no replay check (in front of Halley)';
   if (f.row.moment === 'stuck') return 'no replay check (nothing broke)';
+  // A report that Halley was down from a device where nothing failed (fix round 7: Ken's borrowed phone)
+  if (f.row.moment === 'most_broken' && !failed && !f.frozen && serverErrorLines(f).length === 0 && !f.events.some((e) => e.kind === 'error')) return NOTHING_FAILED_NO_CHECK;
   return null;
 }
+
+export const NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
 
 export const OUTAGE_NO_CHECK = "no replay check (an outage: Halley wasn't answering)";
 
@@ -371,7 +375,9 @@ function goalTitle(f: CaseFile): string | null {
 export function personSentence(f: CaseFile): string {
   const parts: string[] = [];
   const goalWords = f.goalState?.words ?? f.goal?.words ?? null;
-  if (goalWords) parts.push(`You were trying to ${lowerFirst(goalWords.replace(/\.$/, ''))}.`);
+  // A goal they typed is quoted, not made into a verb (fix round 7: "You were trying to opening Halley")
+  if (f.goalState) parts.push(`You were trying to ${lowerFirst(f.goalState.words.replace(/\.$/, ''))}.`);
+  else if (goalWords) parts.push(`What you were trying to do: “${goalWords.replace(/\.$/, '')}”.`);
   else {
     const t = helpSituationTitle(f.row.situation);
     if (t && f.row.situation !== 'general') parts.push(`${t}.`);
@@ -1251,11 +1257,14 @@ export function composeIssue(
   const noCheck = noCheckWords(f);
   const inFront = noCheck === 'no replay check (in front of Halley)';
   const outageCase = noCheck === OUTAGE_NO_CHECK;
+  const nothingFailed = noCheck === NOTHING_FAILED_NO_CHECK;
   const stuck = f.row.moment === 'stuck';
   const nothingToFix = f.row.practice_json
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
     : outageCase
       ? "Nothing to replay: Halley wasn't answering for a while (an outage). Its requests got no answer: Halley hung or stopped, or something in front of it didn't pass them on. The Outage section above has Halley's side of the window (restarts, crash notes, the server snapshot)."
+    : nothingFailed
+      ? "Nothing to replay: the person reported Halley down, but no request failed on their device and Halley logged no error for it. Check what the help page measured (above) against Halley's lines at that time."
     : inFront
       ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
       : stuck
@@ -1413,7 +1422,7 @@ export function composeIssue(
       ? 'A rehearsal: this issue closes itself when practice is switched off.'
       : outageCase
         ? 'No replay check and no message to approve: when the outage is over, Halley tells the people itself and closes this issue.'
-      : inFront
+      : inFront || nothingFailed
         ? 'No replay check and no message to approve: an admin tells the people "Halley is answering again" in Halley.'
         : stuck
           ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'

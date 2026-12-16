@@ -783,7 +783,7 @@ describe('a never-seen device can still report', () => {
   it("fix round 6: the borrowed phone's issue says what the page measured, and that the typed goal is known but stays in Halley", async () => {
     const t = await setup();
     const code = makeReferenceCode({ atMs: Date.now(), deviceId: 'WR' });
-    const res = await t.call(null, 'POST', '/cases', { code, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [{ card: 'help_page.verdict', answer: 'halley_answering', label: 'Halley is answering.', at: Date.now() }], goal: { words: 'Opening Halley on the hall laptop', confirmed: true }, sentByPerson: true });
+    const res = await t.call(null, 'POST', '/cases', { code, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [{ card: 'help_page.verdict', answer: 'halley_answering', label: 'Halley is answering.', at: Date.now() }], goal: { words: 'Opening Halley on the hall laptop', confirmed: true }, words: 'Name given: Ken Mbatha\nWhat they were trying to do: Opening Halley on the hall laptop', sentByPerson: true });
     expect(res.status).toBe(201);
     await t.cp.help.issues.sendCase(code, 'auto');
     await t.cp.help.issues.drainOutbox(true);
@@ -792,6 +792,18 @@ describe('a never-seen device can still report', () => {
     expect(issue.body).toContain("The help page's check: `halley_answering` (Halley answered the page when this was sent).");
     expect(issue.body).toContain('Typed by the person (their words stay in Halley)');
     expect(issue.body).not.toContain('hall laptop');
+    expect(issue.body).not.toContain('Ken');
+    // Fix round 7: nothing failed on his device, so nothing to replay: no "run pnpm repro", no Reproduce section
+    expect(issue.body).toContain('Reproduced: no replay check (nothing failed on this device)');
+    expect(issue.body).not.toContain('not attempted');
+    expect(issue.body).not.toContain('### Reproduce');
+    expect(issue.body).not.toContain('You are fixing a bug');
+    // ...and the helper's card uses the name he gave, and quotes the goal he typed
+    const card = await t.cp.help.issues.joyCard(t.cp.help.store.getCaseByCode(code)!);
+    expect(card.tenSeconds).toMatch(/^Ken couldn't do this: “Opening Halley on the hall laptop”\./);
+    expect(card.replies.email.startsWith('Hi Ken,')).toBe(true);
+    const receipt = (await (await t.call(t.admin, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
+    expect(receipt.sentence).toContain('What you were trying to do: “Opening Halley on the hall laptop”.');
   });
 
   it('the office card says where its QR points; it keeps no "printed" mark (decision 69)', async () => {
