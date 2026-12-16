@@ -277,7 +277,9 @@ describe('Halley Help: a person at every layer', () => {
     await t.call(t.ruth, 'POST', `/cases/${second}/enrich`, { card: { id: 'goal_guess', line: 'It looks like you want to publish your changes. Right?', answers: ['Yes'], at: Date.now() } });
     const d = HelpCaseResponseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${second}`)).json()).case;
     expect(d.lastCard?.line).toMatch(/publish your changes/);
-    expect(d.thread.at(-1)?.body).toMatch(/Joy has it/);
+    // Changed by design (decision 75, fix round 5): the card's words, never "Joy has it"
+    expect(d.thread.at(-1)?.body).toMatch(/asked for a person\. It's on Joy's Help board\./);
+    expect(d.thread.at(-1)?.body).not.toMatch(/has it/);
   });
 });
 

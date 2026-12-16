@@ -870,7 +870,8 @@ export class HelpService {
     const name = contact?.name ?? 'the office';
     this.store.updateCase(row.id, { asked_person_at: this.store.nowIso(), asked_person_name: name, sent_by_person: 1 });
     const who = user?.name || user?.email || 'Someone';
-    this.store.addMessage(row.id, 'system', `${who} asked for a person. ${contact ? `${contact.name} has it.` : 'It is with the office.'}`);
+    // Decision 75: the card's own words; nothing says the person has been told (fix round 5)
+    this.store.addMessage(row.id, 'system', `${who} asked for a person. ${contact ? `It's on ${contact.name}'s Help board.` : "It's on Halley's Help board."}`);
     logger.info('help: a person was asked', { code: 'HELP_PERSON_ASKED', caseCode: row.code, named: Boolean(contact) });
     // Decision 35: it goes to them whatever the time (decision 51: no hours are kept or shown)
     return { name, how: contact?.how ?? '', named: Boolean(contact) };
