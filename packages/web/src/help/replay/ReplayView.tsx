@@ -280,7 +280,8 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
                   <>
                     {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain /> : <StateView state={state!} words={words} compact plain />}
                     {caption && (
-                      <span data-testid="replay-panel-label" className="mt-0.5 block truncate text-[11px] font-semibold" style={{ color: p.failure ? C.fail : C.ink }}>
+                      // Wraps rather than cut ("the box for what to …", fix round 8)
+                      <span data-testid="replay-panel-label" className="mt-0.5 block break-words text-[11px] font-semibold leading-tight" style={{ color: p.failure ? C.fail : C.ink }}>
                         {caption}
                       </span>
                     )}

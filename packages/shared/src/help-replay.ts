@@ -549,16 +549,19 @@ export function storyboard(r: HelpReplay, max = 8, opts: { person?: boolean } = 
   // Help's own steps never make a panel; the person's storyboard keeps only steps with their words
   const picked = r.steps.filter((s) => !s.help && (s.kind === 'screen' || s.kind === 'tap' || s.kind === 'intent' || s.failed) && (!opts.person || s.person));
   let panels = picked;
+  // One rule on every day (fix round 8): where Halley stopped is the first failed step the storyboard
+  // shows (the failure itself may be one of Help's own steps, which are never drawn)
+  const failure = r.failure !== null && !picked.some((s) => s.i === r.failure) ? (picked.find((s) => s.failed)?.i ?? r.failure) : r.failure;
   if (panels.length > max) {
-    const failAt = r.failure === null ? panels.length - 1 : Math.max(0, panels.findIndex((p) => p.i === r.failure));
+    const failAt = failure === null ? panels.length - 1 : Math.max(0, panels.findIndex((p) => p.i === failure));
     const end = Math.min(panels.length, failAt + 2);
     panels = panels.slice(Math.max(0, end - max), end);
   }
   return panels.map((s) => ({
     step: s.i,
     // "This is where Halley stopped" once, on the failing step only (fix round 4)
-    line: opts.person ? (s.failed && s.i !== r.failure ? "That didn't go through." : (s.person ?? s.line)) : s.line,
-    failure: s.i === r.failure,
+    line: opts.person ? (s.failed && s.i !== failure ? "That didn't go through." : s.i === failure ? 'This is where Halley stopped. Not you.' : (s.person ?? s.line)) : s.line,
+    failure: s.i === failure,
     ring: s.kind === 'tap' ? ringFor(s.frame !== null ? r.frames[s.frame]?.ev : null, s.label) : null,
     frame: s.frame,
     state: s.state,

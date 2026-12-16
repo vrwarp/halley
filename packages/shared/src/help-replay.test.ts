@@ -200,6 +200,21 @@ describe("the person's replay, in their words (fix round 1)", () => {
     const lines = storyboard(r, 8, { person: true }).map((p) => p.line);
     expect(lines).toEqual(['You opened the list of drafts.', 'You pressed New edit.', 'This is where Halley stopped. Not you.']);
   });
+
+  it('fix round 8: one rule on broken days: where Halley stopped is the first failed step drawn, even after a Help check failed first', () => {
+    const r = buildHelpReplay({
+      code: 'HLP-7K2Q-M4XA',
+      events: [
+        ev({ t: T, kind: 'screen', screen: 'dashboard', route: '/' }),
+        ev({ t: T + 1000, kind: 'request', requestId: 'b-out001-1', method: 'GET', route: '/api/help/ping', outcome: 'timeout', ms: 5000 }),
+        ev({ t: T + 7000, kind: 'request', requestId: 'b-out001-2', method: 'GET', route: '/', outcome: 'timeout', ms: 5000 }),
+      ],
+    });
+    const panels = storyboard(r, 8, { person: true });
+    expect(panels.map((p) => p.line)).not.toContain("That didn't go through.");
+    expect(panels.filter((p) => p.failure)).toHaveLength(1);
+    expect(panels.find((p) => p.failure)!.line).toBe('This is where Halley stopped. Not you.');
+  });
 });
 
 describe("Help's own steps (fix round 7)", () => {
