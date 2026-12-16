@@ -17,6 +17,7 @@ import {
   HELP_CONFIDENCE_WORDS,
   HELP_EVENT_SCHEMA_VERSION,
   HELP_GOALS,
+  HELP_GOAL_IDS,
   HELP_ISSUE_AREAS,
   HELP_ISSUE_TITLES,
   HELP_ISSUE_TITLE_ONE_REQUEST,
@@ -127,7 +128,14 @@ export function briefGoal(f: CaseFile): { title: string | null; confidence: 'con
   const step = failingStep(f);
   const fromStep = step ? STEP_GOALS.find(([re]) => re.test(step))?.[1] : undefined;
   if (f.goal?.words) {
-    return { title: fromStep ? HELP_GOALS[fromStep].title : null, confidence: f.goal.confirmed ? 'confirmed' : 'guessed' };
+    // The goal the person picked or confirmed, by its id or its own title (fix round 3: a hand-sent
+    // stuck case kept "start a new draft" in Halley but sent "Not known")
+    const picked = [...f.answers].reverse().find((a) => /^goal\./.test(a.answer) && isHelpGoalId(a.answer.slice(5)))?.answer.slice(5);
+    const said = f.goal.words.trim().replace(/\.$/, '').toLowerCase();
+    const byWords = HELP_GOAL_IDS.find((id) => HELP_GOALS[id].title.toLowerCase() === said);
+    const id = picked && isHelpGoalId(picked) ? picked : (byWords ?? fromStep);
+    // Never "confirmed" beside a goal that isn't known
+    return id ? { title: HELP_GOALS[id].title, confidence: f.goal.confirmed ? 'confirmed' : 'guessed' } : { title: null, confidence: 'unknown' };
   }
   if (fromStep) return { title: HELP_GOALS[fromStep].title, confidence: 'from_step' };
   return { title: null, confidence: 'unknown' };
@@ -322,7 +330,9 @@ export function stepStrip(f: CaseFile, gate: ExportGate, max = 20): string[] {
 
 function goalTitle(f: CaseFile): string | null {
   if (f.goalState && isHelpGoalId(f.goalState.goalId)) return HELP_GOALS[f.goalState.goalId].title;
-  return null;
+  // A goal the person confirmed by words or a pick (fix round 3)
+  const g = f.goal?.words ? briefGoal(f) : null;
+  return g?.title ?? null;
 }
 
 /** "Here's what I'll send: …" — the person's own rendering, with their words (inside). */
@@ -800,7 +810,9 @@ export function oneRequestFailed(f: Pick<CaseFile, 'row'>): boolean {
 }
 
 export function issueTitle(f: CaseFile, gate: ExportGate, times: number): string {
-  const base = gate.v('fixed', oneRequestFailed(f) ? HELP_ISSUE_TITLE_ONE_REQUEST : (HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!), 'title');
+  // A case with no situation of its own is named by the goal the person confirmed (fix round 3: never "Problem")
+  const goal = (f.row.situation ?? 'general') === 'general' ? briefGoal(f) : null;
+  const base = gate.v('fixed', oneRequestFailed(f) ? HELP_ISSUE_TITLE_ONE_REQUEST : goal?.title && goal.confidence === 'confirmed' ? goal.title : (HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!), 'title');
   const step = gate.maybe('label', failingStep(f) ?? '');
   // A rehearsal says so first, so nobody triages it as real (fix round 1)
   return `${f.row.practice_json ? '[practice]' : ''}[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;
@@ -1202,7 +1214,7 @@ export function composeIssue(
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
         `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
-        `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code \`${gate.maybe('code', fp.parts.code) ?? 'held back'}\` · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ') || '-'}${ctx.groupedByRootCause ? ' · grouped by root cause' : ''}`,
+        `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${gate.maybe('code', fp.parts.code) ?? gate.maybe('label', fp.parts.code) ?? 'held back'}\`` : '-'} · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ') || '-'}${ctx.groupedByRootCause ? ' · grouped by root cause' : ''}`,
       ],
     },
     // An outage: what the phones saw before and during it, at the top (fix round 1, blackout review)
@@ -1219,7 +1231,9 @@ export function composeIssue(
           ? `${failed.method} \`${gate.maybe('route', failed.route)}\` answered ${failed.status ?? failed.outcome}${failed.ms !== undefined ? ` after ${readableMs(failed.ms)}` : ''}${step ? ` during \`${step}\`` : ''}${hasServerLine(f, failed.requestId) ? '.' : '; the server has no line for this request.'}`
           : f.frozen
             ? `Trigger \`${f.frozen.trigger.kind}\`${step ? ` during \`${step}\`` : ''}.`
-            : `${gate.v('fixed', HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? 'Problem')}.`,
+            : goal && f.row.moment === 'stuck'
+              ? `Stuck while trying to: ${goal}. Nothing failed that Halley could see.`
+              : `${gate.v('fixed', HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? 'Problem')}.`,
         '### Expected',
         step ? `\`${step}\` completes.` : f.row.moment === 'idea' ? 'See the idea below.' : 'The step completes without trouble.',
       ],

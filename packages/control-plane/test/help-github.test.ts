@@ -541,6 +541,24 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(t.cp.help.store.getCaseByCode(code)!.issue_id).not.toBeNull();
   });
 
+  it('fix round 3 (theme I): a stuck case Joy sends by hand carries the goal Bea confirmed, in its title and its text; no "code held back" when there is no code', async () => {
+    const t = await setup();
+    const code = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [{ card: 'goal_grid', answer: 'goal.start_draft', label: 'Start a new draft', at: Date.now() }], goal: { words: 'start a new draft', confirmed: true } });
+    expect((await t.call(t.admin, 'POST', `/cases/${code}/send-to-developer`)).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.title).toBe('[help][stuck][app] Start a new draft');
+    expect(issue.title).not.toContain('Problem');
+    expect(issue.body).toContain('Start a new draft · goal confidence: confirmed by the reporter');
+    expect(issue.body).not.toContain('Not known · goal confidence: confirmed');
+    expect(issue.body).toContain('Stuck while trying to: Start a new draft. Nothing failed that Halley could see.');
+    expect(issue.body).toContain('Slows down: Start a new draft.');
+    // No error code: the situation names it (a hole that reads "held back" made the gate look guilty)
+    expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[0-9a-f]+` \(v\d\) · code `situation:general` ·/);
+    expect(issue.body).not.toContain('code `held back`');
+  });
+
   it('decision 33: everyone on the Help board sees the developer and admin sections; only admins change them', async () => {
     const t = await setup();
     const login = async (email: string) => (await t.cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Joy' }) })).headers.get('set-cookie')!.split(';')[0]!;
