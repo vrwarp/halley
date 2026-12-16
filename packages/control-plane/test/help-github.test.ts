@@ -385,6 +385,7 @@ describe('the tracker', () => {
     const view = t.issues.issueView(t.issues.listIssues()[0]!);
     // Decision 72: one neutral ending for every case, never "fixed"
     expect(view.fixedMessage?.text).toBe('The developer changed Halley because of what you told us. Please try it again.');
+    // Decision 85: the reporter counts, so one person's report "helped 1 person"
     expect(view.fixedMessage?.thanks).toBe('Your report helped 1 person.');
     expect(view.fixedMessage?.tryAgain).not.toBeNull();
     expect(view.fixedMessage?.approvedAt).toBeNull();

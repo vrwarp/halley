@@ -1150,6 +1150,7 @@ export class HelpIssues {
     const goal = this.help.goalState(first) ?? goalForSituation(first.situation ?? '');
     const msg: HelpFixedMessage = {
       text,
+      // Decision 85: the reporter counts too ("Your report helped 1 person." when it was only them)
       thanks: `Your report helped ${people} ${people === 1 ? 'person' : 'people'}.`,
       draftedBy: 'template',
       draftedAt: this.iso(),

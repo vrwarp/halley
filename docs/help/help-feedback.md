@@ -135,8 +135,8 @@ tab (screen readers hear "Help (something new in My help)"); the first Help card
 
 When the change has reached Halley and the developer has checked the message, your case's line says
 the same short message for everyone, for example *Sam changed Halley because of what you told us.
-Please try it again.*, and **What changed** under it says how many people your report helped (*Your
-report helped 6 people.*), with **Try again**, which takes you back to the draft and shows the step where it went
+Please try it again.*, and **What changed** under it says how many people your report helped, you
+included (*Your report helped 6 people.*, or *1 person* when it was only you), with **Try again**, which takes you back to the draft and shows the step where it went
 wrong, with the outline on its button (for a publish that failed: *Tap Publish at the top right.*).
 A case where you were stuck (nothing broke) gets the same message, without **Try again**, and the
 developer approves it without a replay check: there is nothing to replay.
