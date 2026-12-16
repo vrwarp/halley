@@ -3,7 +3,7 @@
  * waiting tray, and the ways to tell someone (Email, Copy report, the contacts' emails,
  * and for admins and the developer a pre-filled GitHub issue).
  */
-import { practiceLine, spokenCode, type HelpLiteConfig, type HelpPractice } from '@halley/shared';
+import { practiceLine, spokenCode, type HelpLiteConfig, type HelpPractice, type HelpVerdict } from '@halley/shared';
 import { contactWord } from './config.js';
 import { mailtoHref, reportText, whenLine, type ReportFacts } from './report.js';
 import { expectedSendLine, lastIdentityInfo, trayItems, waitingLine } from '../tray.js';
@@ -52,7 +52,7 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
         onclick: async () => {
           const text = reportText(facts);
           const ok = await copyText(text);
-          copied.textContent = ok ? 'Copied. Paste it into a text or an email.' : 'Copying did not work here. Read out your code instead.';
+          copied.textContent = ok ? 'Copied. Paste it into an email.' : 'Copying did not work here. Read out your code instead.';
           // What was copied, so the person can see it holds their code (fix round 1)
           shown.textContent = text;
           shown.style.display = 'block';
@@ -77,7 +77,7 @@ export function tellPanel(facts: ReportFacts, cfg: HelpLiteConfig, opts: { compa
 }
 
 /** The waiting tray: what is waiting, when it goes (honestly), and Email … now. */
-export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null): Promise<HTMLElement | null> {
+export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null, verdict: HelpVerdict | null = null): Promise<HTMLElement | null> {
   const all = await trayItems();
   // One line per report, not one per step that waits with it
   const items = all.filter((i, n) => all.findIndex((j) => j.code === i.code) === n);
@@ -87,7 +87,7 @@ export async function trayPanel(cfg: HelpLiteConfig, facts: ReportFacts | null):
   for (const it of items.slice(0, 5)) {
     box.append(h('p', { style: `margin:4px 0 0;color:${C.soft};` }, `${it.label ?? (it.kind === 'file' ? 'A report' : 'More for a report')} · ${it.code} · ${whenLine(it.at)}`));
   }
-  box.append(h('p', { style: 'margin:6px 0 0;', 'data-testid': 'help-lite-tray-when' }, expectedSendLine()));
+  box.append(h('p', { style: 'margin:6px 0 0;', 'data-testid': 'help-lite-tray-when' }, expectedSendLine(verdict)));
   const first = cfg.contacts[0];
   if (first && facts) {
     const mail = mailtoHref(first, facts);

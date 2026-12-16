@@ -198,6 +198,8 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   let heardBack = false;
   /** This page itself saw Halley not answering: only then is it "again", and "Halley is back" (fix round 4). */
   let sawDown = false;
+  /** This page saw the phone offline: it was the phone that came back, not Halley (fix round 5). */
+  let sawOffline = false;
   const appFailed = why.where === 'app' && arrivedFromFailedApp();
   const state: PageState = { verdict: null, steps: [], left: null, doing: null, code: codeForThisVisit(), at: Date.now() };
   // The case form: made once, so what was typed stays while the page checks again
@@ -258,12 +260,12 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
             ? "Simple mode: your draft's preview is away. I can still help and send this."
             : state.verdict === 'phone_offline'
               ? "Simple mode: this phone is offline. I can still help, and send this when it's back."
-              : "Simple mode: Halley's server is away. I can still help and send this.";
+              : "Simple mode: Halley's server is away. I can still help, and I'll send this when Halley is back.";
       if (status) sheet.append(statusLine(status));
       if (outage && state.verdict) sheet.append(h('p', { style: S.reassure, 'data-testid': 'help-lite-reassure' }, "You didn't break anything. Anything Halley had already saved is safe."));
       if (!settled) {
         sheet.append(
-          h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
+          h('p', { style: S.line, 'data-testid': 'help-lite-verdict' }, state.verdict ? verdictLine(state.verdict, { again: sawDown }) : why.where === 'preview' ? "Your draft's preview didn't open. Let me check why…" : 'Halley didn\'t open. Let me check why…'),
         );
         sheet.append(h('ul', { style: `list-style:none;padding:0;margin:10px 0 0;font-size:15px;`, 'data-testid': 'help-lite-checks' }, ...state.steps.map(stepRow)));
       }
@@ -297,13 +299,13 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
       }
 
       // Decision 50: an ending card with Back to Halley (never an automatic return). "Halley is back"
-      // only when this page saw it away; otherwise it was never away (fix round 4)
+      // only when this page saw it away; the phone's own coming back says so (fix round 5)
       if (settled) {
         sheet.append(
           h(
             'div',
             { 'data-testid': 'help-lite-ending', style: `margin-top:14px;padding:14px;border-radius:16px;background:#fff;border:1px solid ${C.border};` },
-            h('p', { style: `${S.line};font-size:18px;margin:0 0 10px;` }, sawDown ? 'Halley is back, your report went.' : sentLine(cfg)),
+            h('p', { style: `${S.line};font-size:18px;margin:0 0 10px;` }, sawDown ? 'Halley is back, your report went.' : sawOffline ? 'Your phone is back online. Your report went.' : sentLine(cfg)),
             h('a', { href: why.where === 'preview' ? location.href.replace(/[?#].*$/, '') : '/', style: S.big, 'data-testid': 'help-lite-back' }, 'Back to Halley'),
           ),
         );
@@ -315,7 +317,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         sheet.append(tellPanel(facts(), cfg));
       }
       // One Email … on the page: the tell panel's, when it shows (fix round 4)
-      const tray = await trayPanel(cfg, sent ? facts() : null);
+      const tray = await trayPanel(cfg, sent ? facts() : null, state.verdict);
       if (tray) sheet.append(tray);
       if (!sent) sheet.append(h('button', { type: 'button', style: S.button, 'data-testid': 'help-lite-try-again', onclick: () => void check() }, 'Check again'));
       if (!state.left) sheet.append(codeLine(state.code));
@@ -359,8 +361,10 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
         source: 'help_page',
         situation: what,
         evidence,
-        answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict) : 'Not checked', at: Date.now() }],
+        answers: [{ card: 'help_page.verdict', answer: state.verdict ?? 'unknown', label: state.verdict ? verdictLine(state.verdict, { again: sawDown }) : 'Not checked', at: Date.now() }],
         ...(words ? { words } : {}),
+        // What they typed they were trying to do is the goal, in their words (fix round 5: "Goal: Not known")
+        ...(state.doing ? { goal: { words: state.doing.slice(0, 500), confirmed: true } } : {}),
         sentByPerson: true,
         queued: { at: state.at, sentAt: state.at, clockOffsetMs: 0, ...(state.verdict ? { verdict: state.verdict } : {}) },
         // A rehearsal (the banner showed it): marked as practice everywhere
@@ -387,7 +391,9 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
     });
     state.verdict = r.verdict;
     state.steps = r.steps;
-    if (r.verdict !== 'halley_answering') sawDown = true;
+    // Halley away (not the phone, not Halley answering): only then "again" and "Halley is back" (fix round 5)
+    if (verdictIsOutage(r.verdict)) sawDown = true;
+    if (r.verdict === 'phone_offline') sawOffline = true;
     // Sent here by Halley's own page failing, and this page never saw Halley away: the app didn't start here
     else if (appFailed && !sawDown) state.verdict = 'app_failed';
     // Halley answers, but this page stands in for a draft's preview: is the preview answering?

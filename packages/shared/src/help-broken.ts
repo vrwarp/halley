@@ -58,8 +58,11 @@ export const HELP_VERDICTS = [
 export const HelpVerdictSchema = z.enum(HELP_VERDICTS);
 export type HelpVerdict = z.infer<typeof HelpVerdictSchema>;
 
-/** The plain verdict, in Help's voice. `contact` is the first contact's name, or null. */
-export function verdictLine(v: HelpVerdict): string {
+/**
+ * The plain verdict, in Help's voice. `again`: this page itself saw Halley away first (fix round 5:
+ * "again" only then, never on a phone that never saw it away).
+ */
+export function verdictLine(v: HelpVerdict, opts: { again?: boolean } = {}): string {
   switch (v) {
     case 'phone_offline':
       return "Your phone isn't connected to the internet. Halley is probably fine.";
@@ -70,7 +73,7 @@ export function verdictLine(v: HelpVerdict): string {
     case 'halley_slow':
       return "Your internet is fine. Halley's server is answering very slowly. That isn't your fault.";
     case 'halley_answering':
-      return 'Halley is answering again.';
+      return opts.again ? 'Halley is answering again.' : 'Halley is answering.';
     case 'preview_stopped':
       return "Halley is fine. Your draft's preview stopped. That isn't your fault.";
     case 'app_failed':
@@ -270,10 +273,14 @@ export const PutHelpPracticeRequestSchema = z
 export type PutHelpPracticeRequest = z.input<typeof PutHelpPracticeRequestSchema>;
 
 /** "Practice: Halley's server answers with an error page (502). The practice ends at 10:42." */
-export function practiceLine(p: HelpPractice, timeZone?: string): string {
+export function practiceLine(p: HelpPractice, timeZone?: string, nowMs = Date.now()): string {
   // The real stop: Halley stops in a few seconds and is back later; "turns itself off at …" read as
   // Halley switching off then (fix round 4)
-  if (p.state === 'real_stop') return `Practice: Halley stops in a few seconds and is back by about ${clockTime(p.until, timeZone)}.`;
+  // Fix round 5: once the announced moment has passed, it has stopped
+  if (p.state === 'real_stop')
+    return nowMs - Date.parse(p.since) > 10_000
+      ? `Practice: Halley is stopped on purpose and is back by about ${clockTime(p.until, timeZone)}.`
+      : `Practice: Halley stops in a few seconds and is back by about ${clockTime(p.until, timeZone)}.`;
   return `Practice: ${p.label}. The practice ends at ${clockTime(p.until, timeZone)}.`;
 }
 

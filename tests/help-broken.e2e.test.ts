@@ -255,12 +255,15 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       const code = await helpPageSays(ruth.page, "Your phone isn't connected to the internet. Halley is probably fine.");
       expect(await ruth.page.locator('[data-link="phone"]').getAttribute('data-state')).toBe('down');
       await leaveIt(ruth.page);
-      // Changed by design (decision 62): the page sends it, and says so
-      expect(await ruth.page.getByTestId('help-lite-tray-when').textContent()).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
+      // Changed by design (decision 62): the page sends it, and says so. Changed by design (fix round 5):
+      // it waits for the phone, never "as soon as Halley is back", and the phone's return ends it
+      expect(await ruth.page.getByTestId('help-lite-tray-when').textContent()).toBe("I'll send this when your phone is back online while this page is open, or next time you open Halley.");
       const sent = filedFrom(ruth.ctx);
       await ruth.ctx.setOffline(false);
       await sent;
       await until(async () => (await ruth.page.getByTestId('help-lite-tray').count()) === 0, 'the tray to empty');
+      await until(async () => (await ruth.page.getByTestId('help-lite-ending').count()) === 1, 'the ending');
+      expect(await ruth.page.getByTestId('help-lite-ending').textContent()).toContain('Your phone is back online. Your report went.');
       const c = await helpCase(code);
       expect(c).toMatchObject({ source: 'help_page', queued: expect.objectContaining({ verdict: 'phone_offline' }) });
       // A phone that was offline is not an outage

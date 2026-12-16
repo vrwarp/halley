@@ -29,6 +29,8 @@ function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>): s
   // Joy's reason when she sent it on (decision 45) is the office's, never the person's own typing (fix round 4)
   if (a.card === 'office.reason' && a.typed) return `The office added: “${a.typed}”`;
   if (a.typed) return `Typed: “${a.typed}”`;
+  // The help page's own check, never a choice the person made (fix round 5)
+  if (a.card === 'help_page.verdict') return `The help page said: “${a.label.replace(/\.$/, '')}”`;
   if (a.answer === 'not_sure') return "Wasn't sure";
   if (CONTROLS[a.answer]) return CONTROLS[a.answer]!;
   if (/^goal\./.test(a.answer) || a.card === 'goal_grid') return `Picked: ${a.label.replace(/\.$/, '')}`;

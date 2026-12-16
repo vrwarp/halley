@@ -50,7 +50,7 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
             </p>
           ))}
           <p className="mt-1" data-testid="help-waiting-when">
-            {expectedSendLine()}
+            {expectedSendLine(verdict)}
           </p>
         </div>
       )}
@@ -72,7 +72,7 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
             setCopiedText(text);
             try {
               await navigator.clipboard.writeText(text);
-              setCopied('Copied. Paste it into a text or an email.');
+              setCopied('Copied. Paste it into an email.');
             } catch (err) {
               console.warn('[halley] help: the report could not be copied', err);
               setCopied('Copying did not work here. Read out your code instead.');

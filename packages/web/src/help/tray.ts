@@ -6,7 +6,7 @@
  * Decision 62: the page sends it, and only the page: no Background Sync, no random wait after an
  * outage, no server-side check for a step sent twice, no move from an older tray.
  */
-import { HALLEY_MARK_HEADER, type CreateHelpCaseRequest, type EnrichHelpCaseRequest, type HelpEvent } from '@halley/shared';
+import { HALLEY_MARK_HEADER, type CreateHelpCaseRequest, type EnrichHelpCaseRequest, type HelpEvent, type HelpVerdict } from '@halley/shared';
 import { mediumEvidence } from './case-payload.js';
 import { getRecorder } from './instance.js';
 
@@ -346,8 +346,14 @@ export function flushTray(opts: { store?: TrayStore; send?: TraySender; replay?:
 // Honest about sending
 // ---------------------------------------------------------------------------------------------
 
-/** What the tray says about when it goes: the page sends it (decision 62), so the same on every device. */
-export function expectedSendLine(): string {
+/**
+ * What the tray says about when it goes: the page sends it (decision 62). Fix round 5: "Halley is
+ * back" only when Halley was away; a phone that is offline waits for itself, and a Halley that answers
+ * but couldn't take it (a full disk) waits until it can.
+ */
+export function expectedSendLine(verdict?: HelpVerdict | null): string {
+  if (verdict === 'phone_offline' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return "I'll send this when your phone is back online while this page is open, or next time you open Halley.";
+  if (verdict === 'halley_answering') return "I'll send this as soon as Halley can take it while this page is open, or next time you open Halley.";
   return "I'll send this as soon as Halley is back while this page is open, or next time you open Halley.";
 }
 

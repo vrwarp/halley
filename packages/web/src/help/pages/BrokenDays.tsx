@@ -119,8 +119,8 @@ export function RealStop() {
     <div className="mt-4 border-t pt-3" style={{ borderColor: C.border }} data-testid="help-real-stop">
       <p className="text-sm font-semibold text-stone-900">Really stop Halley</p>
       <p className="mt-1 text-xs leading-relaxed text-stone-600">
-        For a real rehearsal: Halley's server stops, so nothing answers, as on a real broken day. It starts again by itself after the minutes you choose. Phones keep what people
-        leave with Halley and send it when it is back; nothing is lost.
+        For a real rehearsal: Halley's server stops, so nothing answers, as on a real broken day. It starts again by itself after the minutes you choose. What people leave with
+        Halley waits on their phone and goes when Halley is back while that page is open, or next time they open Halley.
       </p>
       {status.last && (
         <p className="mt-1 text-xs text-stone-600" data-testid="help-real-stop-last">

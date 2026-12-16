@@ -75,7 +75,8 @@ describe('the broken-day page at /help', () => {
     await startHelpPage(root);
     await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering. That isn't your fault.", 'the verdict');
     expect([...document.querySelectorAll('[data-testid="help-lite-checks"] [data-link]')].map((e) => `${e.getAttribute('data-link')}:${e.getAttribute('data-state')}`)).toEqual(['phone:ok', 'address:ok', 'halley:down']);
-    expect(byId('help-lite-status')!.textContent).toBe("Simple mode: Halley's server is away. I can still help and send this.");
+    // Changed by design (fix round 5): it says it waits, as the line under the button does
+    expect(byId('help-lite-status')!.textContent).toBe("Simple mode: Halley's server is away. I can still help, and I'll send this when Halley is back.");
     // The ways to tell someone, with the admin's contacts (names and emails; decision 51: no phone or hours)
     const code = byId('help-lite-code')!.textContent!;
     expect(decodeURIComponent(byId('help-lite-email')!.getAttribute('href')!)).toContain(code);
@@ -229,6 +230,15 @@ describe('the broken-day page at /help', () => {
       byId('help-lite-leave')!.click();
       await until(async () => (await trayItems(tray)).length === 1, 'saved');
       expect((await trayItems(tray))[0]!.label).toBe('Your phone was offline');
+      // Fix round 5: the tray waits for the phone, and the phone coming back is what ends it, not "Halley is back"
+      await until(() => byId('help-lite-tray-when') !== null, 'the tray');
+      expect(byId('help-lite-tray-when')!.textContent).toContain('when your phone is back online');
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+      halley = 'up';
+      byId('help-lite-try-again')!.click();
+      await until(() => byId('help-lite-ending') !== null, 'the ending');
+      expect(byId('help-lite-ending')!.textContent).toContain('Your phone is back online. Your report went.');
+      expect(byId('help-lite-ending')!.textContent).not.toContain('Halley is back');
     } finally {
       Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
     }
@@ -338,7 +348,8 @@ describe('the one case form, for a phone that never opened Halley (decision 58)'
     const root = document.createElement('div');
     document.body.append(root);
     await startHelpPage(root);
-    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'the verdict');
+    // Changed by design (fix round 5): a phone that never saw Halley away hears no "again"
+    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering.', 'the verdict');
     expect(byId('help-lite-leave')!.textContent).toBe('Send it to Halley');
     expect(byId('help-lite-open-halley')!.getAttribute('href')).toBe('/');
     typeInto('case-form-what', 'cannot_sign_in');
@@ -372,7 +383,8 @@ describe('the one case form, for a phone that never opened Halley (decision 58)'
     const root = document.createElement('div');
     document.body.append(root);
     await startHelpPage(root);
-    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering again.', 'the verdict');
+    // Changed by design (fix round 5): a phone that never saw Halley away hears no "again"
+    await until(() => byId('help-lite-verdict')?.textContent === 'Halley is answering.', 'the verdict');
     byId('help-lite-leave')!.click();
     await until(() => posts.length >= 1, 'sent');
     await until(() => seen.some((x) => x.url.startsWith('/help-lite/config.json')), 'the settings read');
