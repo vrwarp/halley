@@ -258,19 +258,24 @@ export function BrokenDayKit() {
                 {o.to ? `Down ${outageSpan(o.from, o.to)}` : `Down since ${clockTime(o.from)}`} · {o.cases} {o.cases === 1 ? 'report' : 'reports'} from {o.people} {o.people === 1 ? 'person' : 'people'}
               </p>
               <p className="mt-1" style={{ color: C.soft }}>
-                {o.toldAt ? 'Everyone who reported it was told in Halley. The same words, for the ones you speak to:' : 'Drafted for you, for when it settles:'}
+                {/* Fix round 4: a rehearsal's cases left with it (decision 46): nobody needs telling */}
+                {o.practice ? 'Practice cases were cleared; nobody needs telling.' : o.toldAt ? 'Everyone who reported it was told in Halley. The same words, for the ones you speak to:' : 'Drafted for you, for when it settles:'}
               </p>
-              {o.who.length > 0 && (
+              {!o.practice && o.who.length > 0 && (
                 <p data-testid="help-outage-who" className="mt-1">
                   It goes to: {o.who.join(', ')}
                 </p>
               )}
-              <p data-testid="help-outage-message" className="mt-1 rounded-xl bg-[#F3F8F5] px-3 py-2">
-                {o.message}
-              </p>
-              <button type="button" onClick={() => void copy(o)} className="mt-1 text-xs font-semibold underline" style={{ color: C.accent }}>
-                {copied === o.id ? 'Copied' : 'Copy the message'}
-              </button>
+              {!o.practice && (
+                <>
+                  <p data-testid="help-outage-message" className="mt-1 rounded-xl bg-[#F3F8F5] px-3 py-2">
+                    {o.message}
+                  </p>
+                  <button type="button" onClick={() => void copy(o)} className="mt-1 text-xs font-semibold underline" style={{ color: C.accent }}>
+                    {copied === o.id ? 'Copied' : 'Copy the message'}
+                  </button>
+                </>
+              )}
             </div>
           ))}
         </div>

@@ -453,6 +453,29 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(realIssue).not.toBe(insideIssue);
   });
 
+  it('fix round 4: a report is practice only if it happened inside the rehearsal; when it was sent never counts', async () => {
+    const t = await setup();
+    let clock = Date.now() - 20 * 60_000;
+    setPracticeClock(() => clock);
+    const before = clock - 15 * 60_000;
+    startPractice('server_502', 15, 'an admin');
+    clock += 20_000;
+    stopPractice();
+    const after = clock + 30_000;
+    setPracticeClock(() => Date.now());
+    // An office-log entry for a call that came in 15 minutes before the switch went on, sent after it
+    const office = newCode();
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(office, { at: before }), source: 'office_log', onBehalfOf: 'Someone who rang' })).status).toBe(201);
+    // A tray report that happened 30 s after the switch went off, even though the phone still showed the banner
+    const tray = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(tray, { at: after }), practice: { state: 'server_502' } })).status).toBe(201);
+    expect(t.cp.help.store.getCaseByCode(office)!.practice_json).toBeNull();
+    expect(t.cp.help.store.getCaseByCode(tray)!.practice_json).toBeNull();
+    // Still on the board: real cases don't leave with the rehearsal
+    const board = (await (await t.call(t.admin, 'GET', '/board')).json()).cards as Array<{ code: string }>;
+    expect(board.some((c) => c.code === office)).toBe(true);
+  });
+
   it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {
     const t = await setup();
     expect(t.cp.help.settings().practiceCloseIssues).toBe(true);
@@ -473,8 +496,9 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     // With the setting off, the next rehearsal's issue stays open
     await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, practiceCloseIssues: false });
     expect(t.cp.help.settings().practiceCloseIssues).toBe(false);
+    expect((await t.call(t.admin, 'PUT', '/practice', { state: 'preview_down', minutes: 5 })).status).toBe(200);
     const other = newCode();
-    expect((await t.call(t.tom, 'POST', '/cases', { ...t.queued(other, { at: Date.now() - 60_000 }), situation: 'server_unreachable', practice: { state: 'server_502' } })).status).toBe(201);
+    expect((await t.call(t.tom, 'POST', '/cases', { ...t.queued(other, { at: Date.now() }), situation: 'server_unreachable', practice: { state: 'preview_down' } })).status).toBe(201);
     await t.cp.help.issues.sendCase(other, 'auto');
     await t.cp.help.issues.tick({ force: true });
     const second = [...t.gh.issues.values()].find((i) => i !== issue);

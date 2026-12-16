@@ -209,10 +209,11 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
         const thread = (((await helpCase(c.code as string))!.thread as Array<{ body: string }>) ?? []).map((m) => m.body);
         expect(thread).toContain(outages[0]!.message);
       }
-      // Joy's board has the same words, drafted for her
+      // Joy's board: a rehearsal's cases left with it, so nobody needs telling (fix round 4)
       await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
-      expect(await admin.getByTestId('help-outage-message').first().textContent()).toBe(outages[0]!.message);
       expect(await admin.getByTestId('help-outage-practice').first().isVisible()).toBe(true);
+      expect(await admin.getByTestId('help-outage').first().textContent()).toContain('Practice cases were cleared; nobody needs telling.');
+      expect(await admin.getByTestId('help-outage').first().getByTestId('help-outage-message').count()).toBe(0);
       // Decision 24: the practice is off, so the rehearsal's issue closes itself, saying it was practice
       await sync();
       await until(() => outageIssues[0]!.state === 'closed', 'the practice outage issue to close itself');

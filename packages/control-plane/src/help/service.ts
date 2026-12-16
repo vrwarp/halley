@@ -159,14 +159,20 @@ async function statSafe(p: string): Promise<import('node:fs').Stats | null> {
   }
 }
 
+/** A phone's clock may be a little out: this much either side of a rehearsal still counts as inside it. */
+export const QUEUED_CLOCK_GRACE_MS = 10_000;
+
 /** The practice mark for a case being filed: what the device saw, or the switch on when it happened. */
 export function practiceMarkFor(body: CreateBody, filedAt: string): string | null {
   const given = (body as { practice?: { state: string; since?: string; until?: string; by?: string } }).practice;
   const asGiven = given ? { state: given.state, since: given.since ?? null, until: given.until ?? null, by: given.by ?? null } : null;
   let server: ReturnType<typeof practiceAt>;
   if (body.queued) {
-    // It waited on a phone: when it happened is on the phone's clock, so a minute's grace either side
-    server = practiceAt(body.queued.at) ?? practiceAt(Date.parse(filedAt));
+    // It waited on a phone (or in the office log): when it *happened*, on the phone's clock corrected by
+    // its offset, with a few seconds' grace for that clock only. When it was sent never counts (fix
+    // round 4: a real report Joy logged for 08:26 and sent just after a rehearsal stays real)
+    server = practiceAt(body.queued.at + (body.queued.clockOffsetMs ?? 0), { graceMs: QUEUED_CLOCK_GRACE_MS });
+    if (!server && practiceKnown()) return null;
   } else {
     // Filed live (fix round 3): the server's own clock is exact, so no grace after the switch went off.
     // A case filed a second after a rehearsal ended is real, unless its failure happened inside it.

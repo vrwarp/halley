@@ -180,7 +180,7 @@ The **Help board** has **For days when Halley is down**:
   the office log.
 - **Outages people reported**: each outage with the one message already drafted for you, who it goes
   to by name (*It goes to: …*, people from the office log too), and **Copy the message** for the
-  ones you speak to.
+  ones you speak to. For a practice run it says *Practice cases were cleared; nobody needs telling.*
 
 ## For admins: contacts, the office card and practice
 
@@ -226,8 +226,10 @@ and on the developer's issue (its title starts with *[practice]* and it has the 
 *help:practice*). People are told *This was a practice run. Nothing was really down. Thank you,
 your report reached the developer.*, never that something was fixed. When the practice is switched
 off (or runs out), its reports leave **My help** and the Help board, and its issues on GitHub close
-themselves, each with a note that it was a practice run. A report made just after the switch went
-off is a real one. An admin who wants them left open for the developer can untick *Close rehearsal issues on
+themselves, each with a note that it was a practice run. A report counts as practice only if what it
+reports happened while the practice was on (by the phone's clock, give or take a few seconds),
+whenever it is sent: a report made just after the switch went off, or an office-log entry for a call
+that came in before it went on, is a real one. An admin who wants them left open for the developer can untick *Close rehearsal issues on
 GitHub when the practice ends* in the Halley Help settings (it is ticked to begin with).
 
 ## Common questions
