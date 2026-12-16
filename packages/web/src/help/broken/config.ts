@@ -61,7 +61,7 @@ export async function refreshConfig(fetchImpl: typeof fetch = fetch): Promise<He
   return cachedConfig();
 }
 
-/** "Text Joy" / "Text the office". */
+/** "Email Joy" / "Email the office". */
 export function contactWord(c: HelpContact | null | undefined): string {
   return c?.name ?? 'the office';
 }

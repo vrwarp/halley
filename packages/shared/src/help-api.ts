@@ -316,14 +316,13 @@ export const HelpContactSchema = z
   .object({
     /** As on the card: "Ask Joy now". */
     name: z.string().trim().min(1).max(40),
-    /** How to reach them, as people would say it: "Church office, 01234 567890". */
+    /** Who they are to people: "Church office". */
     how: z.string().trim().max(200).default(''),
-    /** The Halley account that gets the case on their list (optional). */
+    /**
+     * Their email (decision 51: contacts are email only, in the order the admin lists them; no phone
+     * numbers or hours). Also the Halley account that gets the case on their list.
+     */
     email: z.string().trim().max(200).nullable().default(null),
-    /** A number for **Text …** and **Call …** when Halley is down (digits, spaces, +). */
-    phone: z.string().trim().max(30).regex(/^[0-9+()\s.-]*$/).default(''),
-    /** When they can be reached, as people say it: "Mon to Fri, 9 to 1". */
-    hours: z.string().trim().max(80).default(''),
   })
   .strict();
 export type HelpContact = z.infer<typeof HelpContactSchema>;
@@ -727,8 +726,6 @@ export const HelpStatusSchema = z.object({
   developerName: z.string(),
   /** The first contact's name for "Ask … now", or null ("the office"). */
   contactName: z.string().nullable().default(null),
-  /** That contact's hours as an admin wrote them ("Mon to Fri, 9 to 1"), for "when they'll see it" (decision 35). */
-  contactHours: z.string().nullable().default(null),
   /** An admin asked for high-detail capture for this person or this draft (until then). */
   highDetailUntil: z.string().nullable().default(null),
   /** Decision 10: how much the device keeps (minutes, MB) and how long frozen cases live (days). */
@@ -793,7 +790,7 @@ export const PutHelpGoalRequestSchema = z.object({ state: HelpGoalStateSchema.nu
 
 
 /** `POST /api/help/cases/:code/ask-person`: hand the case to a person. */
-export const HelpAskPersonResponseSchema = z.object({ name: z.string(), how: z.string(), named: z.boolean(), hours: z.string().nullable().default(null) });
+export const HelpAskPersonResponseSchema = z.object({ name: z.string(), how: z.string(), named: z.boolean() });
 export type HelpAskPersonResponse = z.infer<typeof HelpAskPersonResponseSchema>;
 
 /** `POST /api/help/cases/:code/watch`: "Try it while I watch" (or save it for later). */

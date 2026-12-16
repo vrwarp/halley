@@ -11,7 +11,6 @@ export * from './help-situations.js';
 export * from './help-goals.js';
 export * from './help-agent.js';
 export * from './help-feedback.js';
-export * from './contact-hours.js';
 export * from './ticket-stub.js';
 export * from './help-broken.js';
 export * from './help-replay.js';

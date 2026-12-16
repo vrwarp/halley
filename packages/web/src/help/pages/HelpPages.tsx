@@ -475,7 +475,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         repo: repo.trim() || null,
         recorder,
         practiceCloseIssues: practiceClose,
-        contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: c.email, phone: (c.phone ?? '').trim(), hours: (c.hours ?? '').trim() })),
+        contacts: contacts.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), how: c.how.trim(), email: (c.email ?? '').trim() || null })),
       });
       setContacts(s.contacts);
       setSettings(s);
@@ -758,20 +758,19 @@ function ContactsEditor({ contacts, onChange }: { contacts: HelpContact[]; onCha
   return (
     <div className="mt-4" data-testid="help-contacts">
       <p className="text-xs font-medium text-stone-700">People to ask (the first is shown as “Ask … now”; with none, Help says “Ask a person” and the case waits on the Help board)</p>
-      <p className="mt-1 text-xs text-stone-500">When Halley is down, the help page and the office card show these people, with Text and Call for the first one.</p>
+      <p className="mt-1 text-xs text-stone-500">When Halley is down, the help page and the office card show these people and their email, in this order, with Email for the first one.</p>
       {contacts.map((c, i) => (
         <div key={i} className="mt-2 grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
           <input aria-label="Name" placeholder="Name" value={c.name} maxLength={40} onChange={(e) => set(i, { name: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
-          <input aria-label="How to reach them" placeholder="How to reach them" value={c.how} maxLength={200} onChange={(e) => set(i, { how: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
+          <input aria-label="Who they are" placeholder="Who they are (Church office)" value={c.how} maxLength={200} onChange={(e) => set(i, { how: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
           <button type="button" onClick={() => onChange(contacts.filter((_, j) => j !== i))} className="min-h-10 rounded-xl px-3 text-xs text-stone-600 underline">
             Remove
           </button>
-          <input aria-label="Phone number (for Text and Call)" placeholder="Phone number (for Text and Call)" value={c.phone ?? ''} maxLength={30} inputMode="tel" onChange={(e) => set(i, { phone: e.target.value.replace(/[^0-9+()\s.-]/g, '') })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />
-          <input aria-label="When they can be reached" placeholder="When they can be reached (Mon to Fri, 9 to 1)" value={c.hours ?? ''} maxLength={80} onChange={(e) => set(i, { hours: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm sm:col-span-2" />
+          <input aria-label="Email" placeholder="Email" type="email" value={c.email ?? ''} maxLength={200} onChange={(e) => set(i, { email: e.target.value || null })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm sm:col-span-2" />
         </div>
       ))}
       {contacts.length < 5 && (
-        <button type="button" onClick={() => onChange([...contacts, { name: '', how: '', email: null, phone: '', hours: '' }])} className="mt-2 text-xs font-semibold text-stone-700 underline">
+        <button type="button" onClick={() => onChange([...contacts, { name: '', how: '', email: null }])} className="mt-2 text-xs font-semibold text-stone-700 underline">
           Add a person
         </button>
       )}

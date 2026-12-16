@@ -2,7 +2,7 @@ import { parseHelpDigest } from '@halley/shared';
 import { describe, expect, it } from 'vitest';
 import { runChecks, type CheckStep } from './checks.js';
 import { callSheetHtml, CALL_SHEET_FIELDS, officeCardHtml } from './office.js';
-import { deviceKind, githubIssueHref, reportText, smsBody, smsHref, telHref, type ReportFacts } from './report.js';
+import { deviceKind, emailBody, githubIssueHref, mailtoHref, reportText, type ReportFacts } from './report.js';
 
 const res = (status: number, mark: boolean) => new Response('{}', { status, headers: mark ? { 'X-Halley': '1' } : {} });
 
@@ -60,7 +60,7 @@ describe('the layer-2 check, one link at a time', () => {
 });
 
 const facts: ReportFacts = { code: 'HLP-7K2Q-M4XA', at: Date.UTC(2026, 11, 15, 9, 14), verdict: 'halley_not_answering', situation: 'server_unreachable', doing: 'Posting the announcement', route: null, device: 'phone' };
-const joy = { name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' };
+const joy = { name: 'Joy', how: 'Church office', email: 'office@church.org' };
 
 describe('telling someone', () => {
   it('Copy report: plain words for the church, and the digest that links back to the full case', () => {
@@ -71,11 +71,11 @@ describe('telling someone', () => {
     expect(parseHelpDigest(text)?.code).toBe('HLP-7K2Q-M4XA');
   });
 
-  it('Text and Call: pre-filled with the code, what they were doing and the time', () => {
-    expect(smsBody(facts)).toMatch(/^Halley isn't working for me\. Code HLP-7K2Q-M4XA\. I was posting the announcement\. .+\.$/);
-    expect(smsHref(joy, facts)).toMatch(/^sms:01234567890\?&body=/);
-    expect(telHref(joy)).toBe('tel:01234567890');
-    expect(smsHref({ ...joy, phone: '', how: 'Ask at the desk' }, facts)).toBeNull();
+  // Changed by design (decision 51): contacts are email only; Text and Call are gone
+  it('Email: pre-filled with the code, what they were doing and the time', () => {
+    expect(emailBody(facts)).toMatch(/^Halley isn't working for me\. Code HLP-7K2Q-M4XA\. I was posting the announcement\. /);
+    expect(mailtoHref(joy, facts)).toMatch(/^mailto:office%40church\.org\?subject=Halley%20help%20HLP-7K2Q-M4XA&body=/);
+    expect(mailtoHref({ ...joy, email: null }, facts)).toBeNull();
   });
 
   it('the admin’s GitHub link carries only the digest (nothing typed, no names)', () => {
@@ -94,14 +94,14 @@ describe('telling someone', () => {
 });
 
 describe("Joy's printed kit", () => {
-  it('the office card: who to call (with hours), what to try, the QR to the help page', () => {
+  it('the office card: who to email (decision 51), what to try, the QR to the help page', () => {
     const html = officeCardHtml({ contacts: [joy], publicUrl: 'https://halley.church.org' });
     expect(html).toContain("Halley isn't working?");
     // Decision 41: Help's ticket stub, so the code is easy to recognise and read out
     expect(html).toContain('data-testid="office-card-stub"');
-    expect(html).toContain('Read it out when you call.');
-    expect(html).toContain('<strong>Joy</strong> · 01234 567890');
-    expect(html).toContain('Mon to Fri, 9 to 1');
+    expect(html).toContain('Give it when you write.');
+    expect(html).toContain('<strong>Joy</strong> · Church office · office@church.org');
+    expect(html).not.toMatch(/tel:|sms:|Call or text|Mon to Fri/);
     expect(html).toContain('https://halley.church.org/help');
     expect(html).toContain('<svg');
     expect(officeCardHtml({ contacts: [], publicUrl: 'https://h.example' })).toContain('The person who looks after Halley at your church.');

@@ -7,7 +7,7 @@
 import type { HelpVerdict } from '@halley/shared';
 import { useEffect, useState } from 'react';
 import { cachedConfig, contactWord } from '../broken/config.js';
-import { deviceKind, reportText, smsHref, telHref, whenLine } from '../broken/report.js';
+import { deviceKind, mailtoHref, reportText, whenLine } from '../broken/report.js';
 import { expectedSendLine, hasBackgroundSync, onTrayChange, trayItems, waitingLine, type TrayItem } from '../tray.js';
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A' };
@@ -36,8 +36,8 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
   const reports = items.filter((i, n) => items.findIndex((j) => j.code === i.code) === n);
   const first = cfg.contacts[0] ?? null;
   const facts = { code, at, verdict, situation, doing, route: null, device: deviceKind() };
-  const sms = first ? smsHref(first, facts) : null;
-  const tel = first ? telHref(first) : null;
+  // Decision 51: email only
+  const mail = first ? mailtoHref(first, facts) : null;
   const bg = hasBackgroundSync();
   const button = 'flex min-h-12 items-center justify-center rounded-2xl border bg-white px-3 text-base font-medium';
   return (
@@ -57,14 +57,9 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
       )}
       <p className="mt-2 font-semibold">Tell someone now</p>
       <div className="mt-1 grid grid-cols-2 gap-2">
-        {sms && (
-          <a href={sms} data-testid="help-text-contact" className={button} style={{ borderColor: C.border }}>
-            {bg ? `Text ${contactWord(first)}` : `Text ${contactWord(first)} now`}
-          </a>
-        )}
-        {tel && (
-          <a href={tel} data-testid="help-call-contact" className={button} style={{ borderColor: C.border }}>
-            Call {contactWord(first)}
+        {mail && (
+          <a href={mail} data-testid="help-email-contact" className={button} style={{ borderColor: C.border }}>
+            {bg ? `Email ${contactWord(first)}` : `Email ${contactWord(first)} now`}
           </a>
         )}
         <button
@@ -104,7 +99,7 @@ export function TellSomeone({ code, at, verdict, situation, doing }: { code: str
         </p>
       ) : (
         <p className="mt-2" style={{ color: C.soft }} data-testid="help-contacts-line">
-          {cfg.contacts.map((c) => `${c.name}${c.phone ? ` · ${c.phone}` : c.how ? ` · ${c.how}` : ''}${c.hours ? ` (${c.hours})` : ''}`).join('; ')}
+          {cfg.contacts.map((c) => `${c.name}${c.how ? ` · ${c.how}` : ''}${c.email ? ` · ${c.email}` : ''}`).join('; ')}
         </p>
       )}
     </div>

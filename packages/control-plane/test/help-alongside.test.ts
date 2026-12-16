@@ -255,14 +255,15 @@ describe('Halley Help: a person at every layer', () => {
     const t = await setup();
     const first = await t.file(t.ruth);
     // Changed by design (decision 35): the answer carries the contact's hours (none here)
-    expect(await (await t.call(t.ruth, 'POST', `/cases/${first}/ask-person`)).json()).toEqual({ name: 'the office', how: '', named: false, hours: null });
+    expect(await (await t.call(t.ruth, 'POST', `/cases/${first}/ask-person`)).json()).toEqual({ name: 'the office', how: '', named: false });
     expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).contactName).toBeNull();
 
-    const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office, 01234 567890', email: 'joy@church.org', hours: 'Mon to Fri, 9 to 1' }] });
+    const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: 'joy@church.org' }] });
     expect(put.status).toBe(200);
     expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).contactName).toBe('Joy');
     // Decision 35: her hours go with her name, so the phone can say when she'll see it
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).contactHours).toBe('Mon to Fri, 9 to 1');
+    // Decision 51: no hours are kept or sent
+    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json())).not.toHaveProperty('contactHours');
     // Saving without contacts keeps them (older screens)
     await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.6, developerName: null });
     expect(((await (await t.call(t.admin, 'GET', '/settings')).json()) as { contacts: unknown[] }).contacts).toHaveLength(1);
@@ -270,7 +271,7 @@ describe('Halley Help: a person at every layer', () => {
     const older = await t.file(t.tom);
     const second = await t.file(t.ruth);
     // Out of hours too, it goes to Joy (decision 35)
-    expect(await (await t.call(t.ruth, 'POST', `/cases/${second}/ask-person`)).json()).toMatchObject({ name: 'Joy', named: true, hours: 'Mon to Fri, 9 to 1' });
+    expect(await (await t.call(t.ruth, 'POST', `/cases/${second}/ask-person`)).json()).toMatchObject({ name: 'Joy', named: true });
     // Asked-for cases come first on the admin list, newest ask first
     const list = HelpCaseListSchema.parse(await (await t.call(t.admin, 'GET', '/cases?scope=all')).json()).cases;
     expect(list.slice(0, 2).map((c) => c.code)).toEqual([second, first]);

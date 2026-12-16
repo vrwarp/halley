@@ -105,7 +105,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       role: user ? helpRoleOf(user) : null,
       developerName: help.developerName(),
       contactName: help.contactName(),
-      contactHours: help.contacts()[0]?.hours || null,
       highDetailUntil: user ? help.highDetailUntil(user, c.req.query('session') || null) : null,
       device: (() => {
         const r = help.retentionSettings();

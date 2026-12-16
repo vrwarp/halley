@@ -1,7 +1,7 @@
 /**
  * Halley Help, the owner's round-2 decisions in the person's own screens, end to end in a real
  * browser against a real stack: a failure only pulses (27); the short undo after "Didn't work" (28);
- * "Ask Joy now" out of hours says when she'll see it (35); the person's replay is the storyboard with
+ * "Ask Joy now" at any hour goes to Joy (35; no hours, 51); the person's replay is the storyboard with
  * the full replay one tap away (36); "Restart my draft" waits for the preview restart (37); on a
  * phone the quick card comes first (38); "Try it while I watch" right away (39); the status line (40);
  * the ticket stub (41); and the Help tab tucking away over content (a fix round 1 leftover).
@@ -141,13 +141,13 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
     }
   });
 
-  it('35 and 41: "Ask Joy now" at night still goes to Joy and says when she will see it; the ticket stub in My help', async ({ expect }) => {
+  it('35 and 41: "Ask Joy now" at night still goes to Joy (decision 51: no hours said); the ticket stub in My help', async ({ expect }) => {
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     try {
       const admin = await adminCtx.newPage();
       await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
-      const put = await admin.request.put('/api/help/settings', { data: { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null, phone: '', hours: 'Mon to Fri, 9 to 1' }] } });
+      const put = await admin.request.put('/api/help/settings', { data: { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null }] } });
       expect(put.status()).toBe(200);
       const ruth = await ruthCtx.newPage();
       // A Wednesday, just before midnight, on Ruth's own clock
@@ -157,7 +157,9 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await ruth.getByTestId('help-button').click();
       await ruth.getByTestId('help-answer-goal.start_draft').click();
       await ruth.getByTestId('help-answer-ask_person').click();
-      await ruth.getByText("Joy has it. Joy isn't in just now and will see it tomorrow from 9:00.").waitFor();
+      // Changed by design (decision 51): no hours are kept or said; it still goes to Joy
+      await ruth.getByText('Joy has it. Joy usually replies within a day.').waitFor();
+      expect(await ruth.getByText(/isn't in just now|from 9:00/).count()).toBe(0);
       const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
       // It went to Joy all the same
       const asked = async () => ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case?: { askedPerson?: { name: string } | null } }).case?.askedPerson?.name;

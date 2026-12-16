@@ -14,7 +14,8 @@ import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page
 
 type BrowserContext = import('playwright').BrowserContext;
 
-const JOY = { name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' };
+// Decision 51: contacts are email only, in the admin's order
+const JOY = { name: 'Joy', how: 'Church office', email: 'office@thecrossing.website' };
 
 async function until(check: () => boolean | Promise<boolean>, what: string, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
@@ -82,11 +83,11 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       throw new Error(`${err.message} (the page said: "${last}" at ${page.url()})`);
     });
     const code = (await page.getByTestId('help-lite-code').textContent())!;
-    const text = await page.getByTestId('help-lite-text').getAttribute('href');
-    if (!text?.startsWith('sms:01234567890?&body=') || !decodeURIComponent(text).includes(code)) throw new Error(`no Text Joy with the code: ${text}`);
-    if ((await page.getByTestId('help-lite-call').getAttribute('href')) !== 'tel:01234567890') throw new Error('no Call Joy');
+    const mail = await page.getByTestId('help-lite-email').getAttribute('href');
+    if (!mail?.startsWith('mailto:office%40thecrossing.website?') || !decodeURIComponent(mail).includes(code)) throw new Error(`no Email Joy with the code: ${mail}`);
+    if ((await page.locator('a[href^="tel:"], a[href^="sms:"]').count()) !== 0) throw new Error('a phone link is still there');
     if (!(await page.getByTestId('help-lite-copy').isVisible())) throw new Error('no Copy report');
-    if (!(await page.getByTestId('help-lite-contacts').textContent())?.includes('Mon to Fri, 9 to 1')) throw new Error('no contact hours');
+    if (!(await page.getByTestId('help-lite-contacts').textContent())?.includes('office@thecrossing.website')) throw new Error('no contact email');
     return code;
   }
 
@@ -278,7 +279,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       expect(await page.getByTestId('help-lite-verdict').textContent()).toBe("That didn't work.");
       expect(await card.textContent()).toContain("Halley didn't open on this phone.");
       const code = (await page.getByTestId('help-lite-code').textContent())!;
-      expect(decodeURIComponent((await page.getByTestId('help-lite-text').getAttribute('href'))!)).toContain(code);
+      expect(decodeURIComponent((await page.getByTestId('help-lite-email').getAttribute('href'))!)).toContain(code);
       const filed = page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 201);
       await page.getByTestId('help-lite-get-help').click();
       await page.getByTestId('help-lite-card').waitFor();
@@ -407,7 +408,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       const tell = ruth.page.getByTestId('help-tell-someone');
       await tell.waitFor();
       const code = (await ruth.page.getByTestId('help-sheet-code').textContent())!;
-      expect(decodeURIComponent((await tell.getByTestId('help-text-contact').getAttribute('href'))!)).toContain(code);
+      expect(decodeURIComponent((await tell.getByTestId('help-email-contact').getAttribute('href'))!)).toContain(code);
       expect(await tell.getByTestId('help-waiting-tray').getAttribute('data-waiting')).toBe('1');
       expect(await helpCase(code)).toBeNull();
       await practice(null);

@@ -753,7 +753,7 @@ describe("Joy's world (fix round 1)", () => {
 describe('the export gate on a broken day (fix round 1)', () => {
   it("Joy's ordinary office-log words never hold back a whole issue", async () => {
     const t = await setup();
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam', contacts: [{ name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Thu, 9 to 1' }, { name: 'Sam', how: 'Looks after Halley', email: null, phone: '', hours: 'Evenings' }] });
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam', contacts: [{ name: 'Joy', how: 'Church office', email: null }, { name: 'Sam', how: 'Looks after Halley', email: null }] });
     // An earlier outage, already told, then Joy's log of a call arrives
     const first = newCode();
     await t.call(t.ruth, 'POST', '/cases', { code: first, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], sentByPerson: true, queued: { trayId: 'q1', at: Date.now() - 3 * 3600_000, sentAt: Date.now() - 3 * 3600_000 + 60_000, clockOffsetMs: 0, verdict: 'halley_not_answering' } });

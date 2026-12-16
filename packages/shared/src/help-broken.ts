@@ -38,12 +38,6 @@ export const HELP_TRAY_JITTER_MS = 60_000;
 // Contacts (the help bundle's settings, `HelpLiteConfigSchema`, are in help-api.ts)
 // ---------------------------------------------------------------------------------------------
 
-/** A phone number as people write it: digits, spaces, +, dashes, brackets. */
-export function phoneOf(contact: { phone?: string | null; how?: string | null }): string | null {
-  const raw = (contact.phone ?? '').trim() || (/(\+?\d[\d\s().-]{6,}\d)/.exec(contact.how ?? '')?.[1] ?? '');
-  const digits = raw.replace(/[^\d+]/g, '');
-  return digits.replace(/\+/g, '').length >= 6 ? digits : null;
-}
 
 
 // ---------------------------------------------------------------------------------------------

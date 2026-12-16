@@ -13,7 +13,6 @@ import {
   HELP_TRAY_JITTER_MS,
   makeReferenceCode,
   normalizeReferenceCode,
-  phoneOf,
   type HelpContact,
   type HelpLiteConfig,
   type HelpSituationId,
@@ -33,7 +32,7 @@ function esc(s: string): string {
 
 /** The office card's contents, as a hash: when it changes, admins are offered a reprint. */
 export function officeCardHash(contacts: HelpContact[], publicUrl: string): string {
-  const shape = { contacts: contacts.map((c) => [c.name, c.how, c.phone, c.hours]), url: publicUrl };
+  const shape = { contacts: contacts.map((c) => [c.name, c.how, c.email]), url: publicUrl };
   return crypto.createHash('sha256').update(JSON.stringify(shape)).digest('hex').slice(0, 16);
 }
 
@@ -59,9 +58,9 @@ function contactsHtml(contacts: HelpContact[]): string {
   }
   return `<ul class="contacts">${contacts
     .map((c) => {
-      const phone = phoneOf(c);
-      const links = phone ? ` <a href="tel:${esc(phone)}">Call</a> · <a href="sms:${esc(phone)}">Text</a>` : '';
-      return `<li><strong>${esc(c.name)}</strong>${c.how ? `: ${esc(c.how)}` : ''}${c.hours ? ` <span class="soft">(${esc(c.hours)})</span>` : ''}${links}</li>`;
+      // Decision 51: email only, in the order the admin lists them
+      const mail = c.email ? ` <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '';
+      return `<li><strong>${esc(c.name)}</strong>${c.how ? `: ${esc(c.how)}` : ''}${mail}</li>`;
     })
     .join('')}</ul>`;
 }
@@ -119,7 +118,7 @@ export function standaloneHelpPage(contacts: HelpContact[], q: { happened?: stri
   const big = (href: string, label: string) => `<a class="big" href="${esc(href)}">${esc(label)}</a>`;
   if (!happened) {
     return pageShell(`
-<p class="soft">This page works when the Halley app won't load on your phone. You didn't break anything. If this page doesn't load either, ring the person below.</p>
+<p class="soft">This page works when the Halley app won't load on your phone. You didn't break anything. If this page doesn't load either, use the church office card: it says who to email.</p>
 <div class="card" data-testid="help-page-step" data-step="happened">
   <h1>What happened?</h1>
   ${PAGE_HAPPENED.map(([v, , l]) => big(`${HELP_PAGE_PATH}?happened=${v}`, l)).join('\n  ')}

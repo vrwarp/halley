@@ -1,9 +1,9 @@
 /**
- * Joy's broken-day kit, printed: the **office card** (who to call, what to try, the QR to the help
+ * Joy's broken-day kit, printed: the **office card** (who to email, what to try, the QR to the help
  * page), generated from Halley and printed in one tap from admin; and the **printable call sheet**
  * with the same fields as a case. Both are plain HTML documents (no app needed to print them).
  */
-import { HELP_PAGE_PATH, phoneOf, type HelpContact, type HelpLiteConfig } from '@halley/shared';
+import { HELP_PAGE_PATH, type HelpContact, type HelpLiteConfig } from '@halley/shared';
 import { renderSVG } from 'uqr';
 
 function esc(s: string): string {
@@ -25,8 +25,8 @@ function contactLines(contacts: HelpContact[]): string {
   if (contacts.length === 0) return '<li>The person who looks after Halley at your church.</li>';
   return contacts
     .map((c) => {
-      const phone = phoneOf(c);
-      return `<li><strong>${esc(c.name)}</strong>${phone ? ` · ${esc(c.phone || phone)}` : ''}${c.how && !c.phone ? ` · ${esc(c.how)}` : ''}${c.hours ? ` <span class="soft">(${esc(c.hours)})</span>` : ''}</li>`;
+      // Decision 51: email only, in the order the admin lists them
+      return `<li><strong>${esc(c.name)}</strong>${c.how ? ` · ${esc(c.how)}` : ''}${c.email ? ` · ${esc(c.email)}` : ''}</li>`;
     })
     .join('');
 }
@@ -55,14 +55,14 @@ const PRINT_STYLE = `
   @media print { .noprint { display: none; } }
 `;
 
-/** The office card: who to call, what to try, the QR to the help page. */
+/** The office card: who to email, what to try, the QR to the help page. */
 /**
  * Decision 41: Help's ticket stub on the printed card, as people will see it on their phone, so the
  * code is easy to recognise and read out.
  */
 const OFFICE_CARD_STUB = `<div class="stub" data-testid="office-card-stub" role="group" aria-label="Help's ticket with your code">
       <div class="stub-label">Halley<br>Help</div>
-      <div class="stub-code"><span class="soft">Your code looks like</span><br><strong>HLP-XXXX-XXXX</strong><br><span class="soft">Read it out when you call.</span></div>
+      <div class="stub-code"><span class="soft">Your code looks like</span><br><strong>HLP-XXXX-XXXX</strong><br><span class="soft">Give it when you write.</span></div>
     </div>`;
 
 export function officeCardHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl'>, origin?: string): string {
@@ -74,8 +74,8 @@ export function officeCardHtml(cfg: Pick<HelpLiteConfig, 'contacts' | 'publicUrl
     <ol>
       <li>You didn't break anything. Wait a minute and try again.</li>
       <li>Open <strong>${esc(url)}</strong> on your phone (or scan the code) and tell us what happened. It works when the Halley app won't load on your phone.</li>
-      <li>If that page doesn't load either, Halley's server is down: call or text a person.</li>
-      <li>Need a person? Call or text:
+      <li>If that page doesn't load either, Halley's server is down: email a person.</li>
+      <li>Need a person? Email:
         <ul>${contactLines(cfg.contacts)}</ul>
       </li>
     </ol>

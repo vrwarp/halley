@@ -8,7 +8,8 @@ import { officeLog } from './office-log.js';
 import { closeOverlay, openOverlay } from './overlay.js';
 import { startHelpPage } from './page.js';
 
-const JOY = { name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' };
+// Decision 51: contacts are email only
+const JOY = { name: 'Joy', how: 'Church office', email: 'office@church.org' };
 const CONFIG = { v: 1 as const, at: '', contacts: [JOY], developerName: 'the developer', repo: 'vrwarp/halley', publicUrl: 'https://halley.church.org', jitterMs: 0, practice: null };
 
 let tray: TrayStore;
@@ -67,12 +68,12 @@ describe('the layer-2 help page', () => {
     await until(() => byId('help-lite-verdict')?.textContent === "Your internet is fine. Halley's server isn't answering. That isn't your fault.", 'the verdict');
     expect([...document.querySelectorAll('[data-testid="help-lite-checks"] [data-link]')].map((e) => `${e.getAttribute('data-link')}:${e.getAttribute('data-state')}`)).toEqual(['phone:ok', 'address:ok', 'halley:down']);
     expect(byId('help-lite-status')!.textContent).toBe("Simple mode: Halley's server is away. I can still help and send this.");
-    // The ways to tell someone, with the admin's contacts (names, numbers, hours)
+    // The ways to tell someone, with the admin's contacts (names and emails; decision 51: no phone or hours)
     const code = byId('help-lite-code')!.textContent!;
-    expect(decodeURIComponent(byId('help-lite-text')!.getAttribute('href')!)).toContain(code);
-    expect(byId('help-lite-text')!.textContent).toBe('Text Joy');
-    expect(byId('help-lite-call')!.getAttribute('href')).toBe('tel:01234567890');
-    expect(byId('help-lite-contacts')!.textContent).toContain('Mon to Fri, 9 to 1');
+    expect(decodeURIComponent(byId('help-lite-email')!.getAttribute('href')!)).toContain(code);
+    expect(byId('help-lite-email')!.textContent).toBe('Email Joy');
+    expect(document.querySelector('a[href^="tel:"], a[href^="sms:"]')).toBeNull();
+    expect(byId('help-lite-contacts')!.textContent).toContain('office@church.org');
     // Leave it with Halley: the biggest button, saved on the phone
     byId('help-lite-leave')!.click();
     await until(() => Boolean(byId('help-lite-left')), 'saved');
@@ -81,7 +82,7 @@ describe('the layer-2 help page', () => {
     expect(kept[0]).toMatchObject({ kind: 'file', code, body: { source: 'help_page', situation: 'server_unreachable', moment: 'most_broken', queued: { verdict: 'halley_not_answering', identity: 'ruth@church.org' } } });
     await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
     expect(byId('help-lite-tray-when')!.textContent).toBe("I'll send this next time you open Halley.");
-    expect(byId('help-lite-text-now')!.textContent).toBe('Text Joy now');
+    expect(byId('help-lite-email-now')!.textContent).toBe('Email Joy now');
     // What they were doing (optional, one tap)
     [...byId('help-lite-doing')!.querySelectorAll('button')].find((b) => b.textContent === 'Publishing')!.click();
     await until(async () => (await trayItems(tray)).length === 2, 'the doing answer');
@@ -95,7 +96,7 @@ describe('the layer-2 help page', () => {
     // Fix round 3: it went and Halley answers: "Sent" once, and nothing left to tell or check
     await until(() => byId('help-lite-left')?.textContent === `Your code is ${code}.`, 'the code line');
     expect(byId('help-lite-tell')).toBeNull();
-    expect(byId('help-lite-text')).toBeNull();
+    expect(byId('help-lite-email')).toBeNull();
     expect(byId('help-lite-try-again')).toBeNull();
     // Decision 50: the ending card, with Back to Halley (no automatic return)
     expect(byId('help-lite-ending')!.textContent).toContain('Halley is back, your report went.');
@@ -194,7 +195,7 @@ describe('the layer-2 help page', () => {
     await startHelpPage(root);
     await until(() => Boolean(byId('help-lite-contacts')), 'the contacts box');
     expect(byId('help-lite-contacts')!.textContent).toBe('You can also tell the person who looks after Halley at your church.');
-    expect(byId('help-lite-text')).toBeNull();
+    expect(byId('help-lite-email')).toBeNull();
     expect(byId('help-lite-copy')).not.toBeNull();
   });
 
@@ -273,7 +274,7 @@ describe('the help bundle over a broken app', () => {
     await openOverlay({ mode: 'app_failed', what: "Halley didn't open on this phone." });
     expect(byId('help-lite-verdict')!.textContent).toBe("That didn't work.");
     expect(byId('help-lite-error-card')!.textContent).toContain("You didn't break anything.");
-    expect(byId('help-lite-text')).not.toBeNull();
+    expect(byId('help-lite-email')).not.toBeNull();
     byId('help-lite-get-help')!.click();
     await until(() => Boolean(byId('help-lite-card')), 'a card');
     byId('help-lite-send-now')!.click();
@@ -283,12 +284,12 @@ describe('the help bundle over a broken app', () => {
     expect(sent).toMatchObject({ kind: 'enrich', body: { sentByPerson: true } });
   });
 
-  it('Help failed itself: drops to Copy report / Text …, and logs "help failed at step X" into the case', async () => {
+  it('Help failed itself: drops to Copy report / Email …, and logs "help failed at step X" into the case', async () => {
     halley = 'up';
     await openOverlay({ mode: 'help_failed', code: 'HLP-7K2Q-M4XA', filed: true, helpFailedAt: 'repair.running' });
     expect(byId('help-lite-verdict')!.textContent).toBe('Help stopped on this screen.');
     expect(byId('help-lite-copy')).not.toBeNull();
-    expect(byId('help-lite-text')).not.toBeNull();
+    expect(byId('help-lite-email')).not.toBeNull();
     await until(() => posts.length === 1, 'the failure logged');
     expect(posts[0]).toMatchObject({ url: '/api/help/cases/HLP-7K2Q-M4XA/enrich', body: { helpFailedAt: 'repair.running' } });
   });

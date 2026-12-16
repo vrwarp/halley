@@ -241,8 +241,6 @@ export interface HelpCtx {
   sendingIn?: number | null;
   /** On a phone (a narrow screen): the first card after an error is the quick card (decision 38). */
   phone?: boolean;
-  /** The first contact's hours ("Mon to Fri, 9 to 1"), for saying honestly when they'll see it (decision 35). */
-  contactHours?: string | null;
 }
 
 /** Where cards come from. The scripted brain is one; the AI agent (a later slice) is another. */

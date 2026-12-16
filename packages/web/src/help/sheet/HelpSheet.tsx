@@ -63,7 +63,6 @@ import { deviceEvidence } from '../case-payload.js';
 import { captureReplayFrame, setReplayState } from '../replay/capture.js';
 import { sendReplay } from '../replay/send.js';
 import { OwnReplay } from '../replay/OwnReplay.js';
-import { cachedConfig } from '../broken/config.js';
 import { answersOf, ASK_PERSON_ID, currentCard, footerOf, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
 import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
@@ -201,7 +200,6 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
       clarify: { asked: [], standing: [], says: [] },
       watchLater: Boolean(alongside.me?.watchLater.length) && request.source === 'button' && !request.code,
       phone: isPhone(),
-      contactHours: status?.contactHours ?? null,
     },
   };
 }
@@ -234,7 +232,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [repairs, setRepairs] = useState<HelpRepairRecord[]>([]);
   const [clarify, setClarify] = useState<{ asked: string[]; standing: string[]; says: string[] }>({ asked: [], standing: [], says: [] });
   const [contact, setContact] = useState<string | null>(status?.contactName ?? null);
-  const [contactHours, setContactHours] = useState<string | null>(status?.contactHours ?? null);
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [lights, setLights] = useState<LightsReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -271,9 +268,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const ctx = useMemo<HelpCtx | null>(
     () =>
       prepared
-        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, contactHours: contactHours ?? status?.contactHours ?? null, told }
+        ? { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, told }
         : null,
-    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, contactHours, told],
+    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, told],
   );
   const ctxRef = useRef<HelpCtx | null>(null);
   ctxRef.current = ctx;
@@ -562,7 +559,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         afterFiling(async () => {
           const r = await helpApi.askPerson(c.code);
           setContact(r.named ? r.name : null);
-          setContactHours(r.named ? r.hours : null);
           alongside.helped(c.code);
         });
         return;
@@ -1207,20 +1203,6 @@ function sendLines(ctx: HelpCtx, engine: EngineState, known: string[]): string[]
   return lines.slice(0, 12);
 }
 
-/**
- * When the developer usually looks, from the hours an admin gave their contact ("Evenings"), so the
- * receipt says when, not only who (fix round 3). Empty when Halley doesn't know.
- */
-export function whenTheyLook(developer: string, contacts = cachedConfig().contacts): string {
-  const c = contacts.find((x) => x.name.trim().toLowerCase() === developer.trim().toLowerCase());
-  const hours = c?.hours?.trim();
-  return hours ? `${capitalFirst(developer)} usually looks at these: ${hours.replace(/\.$/, '')}. ` : '';
-}
-
-function capitalFirst(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
 /** Why a step waits on the device, in plain words. */
 export function waitingWords(why: 'away' | 'full'): string {
   return why === 'full' ? "Halley's server is out of room just now. This waits on your phone and goes when it can." : "Halley's server didn't answer. I'll send this when it's back.";
@@ -1241,7 +1223,7 @@ function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; de
             : sent === 'stuck_note'
               ? 'Kept in Halley. It helps us see what is hard to find.'
               : sent === 'sent' || sent === 'folded' || sent === 'already'
-                ? `Sent to ${developer}. ${whenTheyLook(developer)}You'll see it move in My help.`
+                ? `Sent to ${developer}. You'll see it move in My help.`
                 : sent === 'held'
                   ? `Kept safe in Halley for ${developer}.`
                   : 'Received.'

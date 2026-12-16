@@ -528,15 +528,17 @@ describe('email covers the app', () => {
 describe('a never-seen device can still report', () => {
   it('serves a tiny standalone page at /help (no app, no script) that files a case', async () => {
     const t = await setup();
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null, phone: '01234 567890', hours: 'Mon to Fri, 9 to 1' }] });
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: 'office@church.org' }] });
     // Changed by design (fix round 1): one question per screen, big answers, Help's own "I"
     const page = await (await t.call(null, 'GET', '/help')).text();
     expect(page).toContain('<h1>What happened?</h1>');
     expect(page).toContain("This page works when the Halley app won't load on your phone.");
     expect(page).not.toContain('<script');
     expect(page).not.toMatch(/\bus\b/);
-    expect(page).toContain('href="tel:01234567890"');
-    expect(page).toContain('Mon to Fri, 9 to 1');
+    // Changed by design (decision 51): email only, no phone links
+    expect(page).toContain('href="mailto:office@church.org"');
+    expect(page).not.toMatch(/tel:|sms:/);
+    expect(page).not.toContain('Mon to Fri');
     expect(page).toContain('href="/help?happened=wont_open"');
     const second = await (await t.call(null, 'GET', '/help?happened=wont_open')).text();
     expect(second).toContain('<h1>What were you trying to do?</h1>');
@@ -551,7 +553,9 @@ describe('a never-seen device can still report', () => {
     expect(t.cp.help.store.getCaseByCode(code)).toMatchObject({ source: 'help_page', situation: 'server_unreachable', moment: 'most_broken' });
     // The help bundle's settings carry the same contacts (decision 8)
     const cfg = HelpLiteConfigSchema.parse(await (await t.call(null, 'GET', '/help-lite/config.json')).json());
-    expect(cfg.contacts[0]).toMatchObject({ name: 'Joy', phone: '01234 567890' });
+    expect(cfg.contacts[0]).toMatchObject({ name: 'Joy', email: 'office@church.org' });
+    expect(cfg.contacts[0]).not.toHaveProperty('phone');
+    expect(cfg.contacts[0]).not.toHaveProperty('hours');
     expect(cfg.publicUrl).toBe('https://halley.church.org');
   });
 
@@ -567,7 +571,7 @@ describe('a never-seen device can still report', () => {
     expect((await (await t.call(t.admin, 'GET', '/office-card')).json()).stale).toBe(true);
     await t.call(t.admin, 'POST', '/office-card/printed');
     expect((await (await t.call(t.admin, 'GET', '/office-card')).json()).stale).toBe(false);
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: '', email: null, phone: '0700 000000', hours: '' }] });
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: '', email: 'joy@church.org' }] });
     const after = await (await t.call(t.admin, 'GET', '/office-card')).json();
     expect(after).toMatchObject({ stale: true, helpPageUrl: 'https://halley.church.org/help' });
   });

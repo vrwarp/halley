@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deviceStorageLine } from './help-api.js';
-import { clockTime, encodeHelpDigest, outageMessage, parseHelpDigest, phoneOf, practiceLine, verdictIsOutage, verdictLine, HELP_VERDICTS } from './help-broken.js';
+import { clockTime, encodeHelpDigest, outageMessage, parseHelpDigest, practiceLine, verdictIsOutage, verdictLine, HELP_VERDICTS } from './help-broken.js';
 
 describe('Halley Help on broken days (shared)', () => {
   it('the digest says the code, when, what, the verdict, where and which device, and nothing personal', () => {
@@ -30,11 +30,7 @@ describe('Halley Help on broken days (shared)', () => {
     expect(practiceLine({ state: 'server_502', label: "Halley's server answers with an error page (502)", since: '', until: '2026-12-15T10:42:00Z', by: 'Mark' }, 'UTC')).toBe("Practice: Halley's server answers with an error page (502). It turns itself off at 10:42.");
   });
 
-  it('finds a phone number for Text and Call (from the number, or from how to reach them)', () => {
-    expect(phoneOf({ phone: '01234 567890' })).toBe('01234567890');
-    expect(phoneOf({ phone: '', how: 'Church office, +44 1234 567890, mornings' })).toBe('+441234567890');
-    expect(phoneOf({ phone: '', how: 'Ask at the welcome desk' })).toBeNull();
-  });
+  // Decision 51 (descoped): contacts are email only; the phone-number finder was removed with its test
 
   it('says honestly what the device kept', () => {
     const base = { state: 'on' as const, storage: 'indexeddb' as const, storageReason: null, offReason: null, persisted: true, evicted: false, events: 1, approxBytes: 1, dropped: 0, overhead: 0, frozenCases: 0 };

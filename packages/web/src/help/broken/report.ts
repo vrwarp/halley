@@ -1,11 +1,11 @@
 /**
  * Telling someone when Halley can't: **Copy report** (plain words plus the digest), a pre-filled
- * **Text …** (`sms:`) with the reference code, what they were doing and the time, **Call …**
- * (`tel:`), the **QR digest** (non-personal), and for admins and the developer a pre-filled GitHub
+ * **Email …** (`mailto:`) with the reference code, what they were doing and the time (decision 51:
+ * contacts are email only), and for admins and the developer a pre-filled GitHub
  * new-issue link carrying only the digest (it passes the same rule as the export gate: codes,
  * times, situations, verdicts, a route template and the kind of device; nothing typed, no names).
  */
-import { encodeHelpDigest, phoneOf, verdictLine, type HelpContact, type HelpDigest, type HelpDigestDevice, type HelpVerdict } from '@halley/shared';
+import { encodeHelpDigest, verdictLine, type HelpContact, type HelpDigest, type HelpDigestDevice, type HelpVerdict } from '@halley/shared';
 
 export interface ReportFacts {
   code: string;
@@ -42,20 +42,16 @@ export function reportText(f: ReportFacts): string {
   ].join('\n');
 }
 
-/** The short text message: the code, what they were doing and the time. */
-export function smsBody(f: ReportFacts): string {
-  return `Halley isn't working for me. Code ${f.code}. ${f.doing ? `I was ${f.doing.charAt(0).toLowerCase()}${f.doing.slice(1)}. ` : ''}${whenLine(f.at)}.`;
+/** The email to a contact: the code, what they were doing and the time (decision 51: email only). */
+export function emailBody(f: ReportFacts): string {
+  return `Halley isn't working for me. Code ${f.code}. ${f.doing ? `I was ${f.doing.charAt(0).toLowerCase()}${f.doing.slice(1)}. ` : ''}${whenLine(f.at)}.\n\n${reportText(f)}`;
 }
 
-/** `sms:` link (iPhone wants `&body=`, others `?body=`; both read `?&body=`). */
-export function smsHref(contact: HelpContact, f: ReportFacts): string | null {
-  const phone = phoneOf(contact);
-  return phone ? `sms:${phone}?&body=${encodeURIComponent(smsBody(f))}` : null;
-}
-
-export function telHref(contact: HelpContact): string | null {
-  const phone = phoneOf(contact);
-  return phone ? `tel:${phone}` : null;
+/** `mailto:` link to a contact with the report (null when they have no email). */
+export function mailtoHref(contact: HelpContact, f: ReportFacts): string | null {
+  const to = (contact.email ?? '').trim();
+  if (!/^[^\s@]+@[^\s@]+$/.test(to)) return null;
+  return `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(`Halley help ${f.code}`)}&body=${encodeURIComponent(emailBody(f))}`;
 }
 
 /** For admins and the developer: a new GitHub issue carrying only the digest. */
