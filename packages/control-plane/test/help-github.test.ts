@@ -788,7 +788,9 @@ describe("Joy's world (fix round 1)", () => {
     expect(row.situation).toBe('preview_not_loading');
     expect(row.moment).toBe('broken');
     expect(JSON.parse(row.answers_json)).toHaveLength(2);
-    expect(t.cp.help.store.listMessages(row.id).some((m) => m.body === 'Opened Help again in the same sitting.')).toBe(true);
+    // Fix round 10: opened again once more, the line isn't said twice in a row
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [] })).status).toBe(201);
+    expect(t.cp.help.store.listMessages(row.id).filter((m) => m.body === 'Opened Help again in the same sitting.')).toHaveLength(1);
     expect(t.cp.help.store.listCases().filter((r) => r.person_email === row.person_email)).toHaveLength(1);
   });
 

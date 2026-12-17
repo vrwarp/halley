@@ -94,6 +94,8 @@ export function isHelpEditorOrAdmin(user: Pick<UserDto, 'isAdmin' | 'isStaffEdit
   return helpRoleOf(user) !== 'contributor';
 }
 
+const SAME_SITTING = 'Opened Help again in the same sitting.';
+
 export class HelpCaseConflictError extends Error {}
 
 /** The case file could not be written: the server's disk is full. The device keeps the step. */
@@ -276,7 +278,8 @@ export class HelpService {
       if (SITTING_SOURCES.has(source) && !queued) {
         if (rest.situation === 'general' && existing.situation && existing.situation !== 'general') delete (rest as { situation?: string }).situation;
         if (rest.moment === 'stuck' && (existing.moment === 'broken' || existing.moment === 'most_broken')) delete (rest as { moment?: string }).moment;
-        this.store.addMessage(existing.id, 'system', 'Opened Help again in the same sitting.');
+        // Said once in a row (fix round 10: two opens in a minute read as two lines)
+        if (this.store.listMessages(existing.id).at(-1)?.body !== SAME_SITTING) this.store.addMessage(existing.id, 'system', SAME_SITTING);
       }
       // (the card seen and the brain travel on as they are)
       return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
