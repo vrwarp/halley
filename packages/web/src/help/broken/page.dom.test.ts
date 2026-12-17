@@ -334,7 +334,7 @@ describe("Joy's office log: the page's case form, its office version (decisions 
     await until(async () => (await trayItems(tray)).length === 0, 'sent');
     expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Ruth Ashcombe' });
     // Fix round 9: the office log says it went, as a phone's next visit does
-    await until(() => byId('office-log-saved')?.textContent === `Sent. For Ruth Ashcombe (${item!.code}) is in Halley.`, 'the sent line');
+    await until(() => byId('office-log-saved')?.textContent === `Sent: Ruth Ashcombe's report (${item!.code}) is in Halley.`, 'the sent line');
   });
 
   it('fix round 10: left open on a computer that stays online, it sends on its own 30 s retry and says so', async () => {
@@ -354,7 +354,7 @@ describe("Joy's office log: the page's case form, its office version (decisions 
       vi.advanceTimersByTime(30_000);
       await until(async () => (await trayItems(tray)).length === 0, 'sent by the retry');
       expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Bea Lindqvist' });
-      await until(() => byId('office-log-saved')?.textContent === `Sent. For Bea Lindqvist (${item!.code}) is in Halley.`, 'the sent line');
+      await until(() => byId('office-log-saved')?.textContent === `Sent: Bea Lindqvist's report (${item!.code}) is in Halley.`, 'the sent line');
     } finally {
       vi.useRealTimers();
     }
@@ -375,7 +375,7 @@ describe("Joy's office log: the page's case form, its office version (decisions 
     const again = document.createElement('div');
     document.body.append(again);
     await officeLog(again, CONFIG);
-    await until(() => again.querySelector('[data-testid="office-log-saved"]')?.textContent === `Sent. For Bea Lindqvist (${item!.code}) is in Halley.`, 'the sent line at load');
+    await until(() => again.querySelector('[data-testid="office-log-saved"]')?.textContent === `Sent: Bea Lindqvist's report (${item!.code}) is in Halley.`, 'the sent line at load');
   });
 
   it("decision 68: when Halley answers, pick a person from Halley's list; the case is theirs. Times are choices in this browser's own writing", async () => {

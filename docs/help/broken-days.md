@@ -194,7 +194,7 @@ The **Help board** has **For days when Halley is down**:
   **Notes**, then press **Leave it with Halley**. It goes into Halley as a case for that person
   straight away, or, when Halley is down, waits on that computer in the same waiting tray as the
   help page and goes when Halley is back and you are signed in: the open log tries again every 30
-  seconds while anything waits, and also when you open it again. The log then says *Sent. For …
+  seconds while anything waits, and also when you open it again. The log then says *Sent: …'s report
   (HLP-…) is in Halley.* Afterwards the form is empty again
   and **When it happened** is back to *Just now* for the next person. A report filed for someone
   else carries none of the office computer's own notes, nor any later notes from that person's own
