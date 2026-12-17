@@ -92,7 +92,7 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       expect(await page.getByTestId('help-sheet').textContent()).not.toMatch(/I've told|✓ ?Sent|Sent to |Told /);
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
       await page.getByTestId('help-undo-button').click();
-      expect(await page.getByTestId('help-withdrawn').textContent()).toContain('Taken back. Nothing was sent.');
+      expect(await page.getByTestId('help-withdrawn').textContent()).toContain('Canceled. Nothing was sent.');
       // After Undo the status line never says "Sent" (fix round 3)
       expect(await page.getByTestId('help-status').textContent()).toBe('Taken back: nothing was sent');
       await page.waitForTimeout(1_500);

@@ -88,8 +88,7 @@ async function main(): Promise<void> {
     await shot(page, 'new-page');
     await page.selectOption('select[aria-label="Page visibility"]', 'unlisted');
     await page.click('button:has-text("Create page")');
-    await page.waitForSelector('text=Page ready', { timeout: 60_000 });
-    await frame.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 30_000 });
+    await frame.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 60_000 });
 
     // Page visibility choices in the preview toolbar
     await page.click('button[aria-label="Page visibility: Unlisted"]');

@@ -123,7 +123,7 @@ describe('Halley Help replay (E2E)', () => {
       await admin.goto(`${stack.baseUrl}/?view=help&case=${code}#replay`, { waitUntil: 'networkidle' });
       const view = admin.getByTestId('replay');
       await view.waitFor();
-      expect(await admin.getByTestId('replay-layers').textContent()).toContain('Rebuilt screens ✓');
+      expect(await admin.getByTestId('replay-layers').textContent()).toContain('Rebuilt screens:');
       expect(await admin.getByTestId('replay-state').count()).toBe(1);
       expect(planted((await view.textContent()) ?? '').filter((p) => p === 'cornelius')).toEqual([]);
       await admin.getByTestId('replay-show-words').click();

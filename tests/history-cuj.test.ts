@@ -311,12 +311,12 @@ describe.each([
     try {
       await page.goto(`${APP}/`);
       await button(page, /Published History/).click();
-      await page.getByRole('heading', { name: 'Published History' }).waitFor();
+      await page.getByText('Live updates made in Halley and outside Halley').waitFor();
       expect(new URL(page.url()).searchParams.get('tab')).toBe('history');
       await page.reload();
-      await page.getByRole('heading', { name: 'Published History' }).waitFor();
+      await page.getByText('Live updates made in Halley and outside Halley').waitFor();
       await page.goBack();
-      await page.getByText('Your Active Drafts').waitFor();
+      await page.getByText('Your active drafts').waitFor();
       expect(await back(page)).toBe('outside');
     } finally {
       await close();
