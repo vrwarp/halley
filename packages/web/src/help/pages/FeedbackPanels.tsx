@@ -345,9 +345,8 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
   const fixed = dev.issue?.fixedMessage ?? null;
   // Decision 71: a stuck case skips the replay check, as decision 43's failures in front of Halley do
   const stuckIssue = Boolean(dev.issue?.labels.includes('help:stuck'));
-  // Fix round 8: nor does a case where nothing failed on the device (there is no failure to replay)
-  const nothingFailed = dev.noReplay === 'no replay check (nothing failed on this device)';
-  const approvable = stuckIssue || nothingFailed || replayCheckProvesFix(dev.issue?.replayCheck);
+  // Decision 96: only those (a case where nothing failed uses "Can't be replayed, send anyway")
+  const approvable = stuckIssue || replayCheckProvesFix(dev.issue?.replayCheck);
   return (
     <div className="flex flex-col gap-4" data-testid="help-developer">
       <Section title="The brief" testId="help-brief">
@@ -410,11 +409,10 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
             {fixed && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-fixed">
                 {stuckIssue && <p className="text-xs" style={{ color: C.soft }} data-testid="help-dev-no-replay">A stuck case: nothing broke, so there is nothing to replay.</p>}
-                {nothingFailed && !stuckIssue && <p className="text-xs" style={{ color: C.soft }} data-testid="help-dev-no-replay">Nothing failed on their device, so there is nothing to replay.</p>}
                 <p className="font-medium">The message to send:</p>
                 <p className="mt-1">{[fixed.text, fixed.changed, fixed.thanks].filter(Boolean).join(' ')}</p>
                 {/* Once it went, the instruction to run the replay is history: show the outcome only (fix round 3) */}
-                {!(fixed.approvedAt && !dev.issue.replayCheck) && !stuckIssue && !nothingFailed && (
+                {!(fixed.approvedAt && !dev.issue.replayCheck) && !stuckIssue && (
                   <p data-testid="help-dev-replay-check" className="mt-2 font-medium" style={{ color: dev.issue.replayCheck?.state === 'fails' || replayCheckNotProof(dev.issue.replayCheck) ? '#B42318' : C.ink }}>
                     {replayCheckLine(dev.issue.replayCheck ?? null, detail.code)}
                   </p>

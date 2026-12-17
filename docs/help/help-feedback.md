@@ -278,9 +278,10 @@ both failed and passed on the reported build (flaky), so it doesn't show a fix.*
 line says *Reproduced: flaky on the reported build*, and
 **Can't be replayed, send anyway** is still there.
 **Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
-check* above it. A case where someone was stuck (nothing broke), or where nothing failed on their
-device, has nothing to replay, so its message sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
-for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
+check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its
+message sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
+for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead.
+A case where nothing failed on the device waits like any other: **Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*,
 or *Sent without proof from the replay check* when a check ran but didn't prove the fix).
 Above the buttons, **What changed, in one plain sentence (optional)** lets the developer add one

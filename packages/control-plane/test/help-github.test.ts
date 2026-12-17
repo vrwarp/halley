@@ -1062,6 +1062,29 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(t.gh.issues.get(t.n)!.comments.some((c) => c.body.includes('**Sent without proof from the replay check.** An admin in Halley chose'))).toBe(true);
   });
 
+  it('decision 96: a broken case where nothing failed keeps its reason but uses the normal gate ("Can\'t be replayed, send anyway")', async () => {
+    process.env.HALLEY_BUILD_SHA = REPORTED;
+    const t = await setup();
+    const code = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'preview_not_loading', evidence: {}, answers: [] })).status).toBe(201);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true })).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const n = [...t.gh.issues.keys()][0]!;
+    const body = t.gh.issues.get(n)!.body;
+    expect(body).toContain('Reproduced: no replay check (nothing failed on this device)');
+    expect(body).not.toContain('### Reproduce');
+    expect(body).toContain("`/fixed-message ok anyway` if it can't be replayed");
+    t.gh.mergePr(t.gh.openPr(n), FIX);
+    t.gh.contains.add(FIX);
+    await t.issues.syncAll(true);
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('Nothing failed on the device, so there is no replay check'))).toBe(false);
+    const view = t.issues.issueView(t.issues.listIssues()[0]!);
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(409);
+    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`, { anyway: true })).status).toBe(200);
+  });
+
   it('decision 42: a simulated "failed before" counts only for a failure in Halley\'s own code', async () => {
     // Halley's own code failed (a server error line): the recorded failure replayed, then a pass on the fix, proves it
     const own = await setUpFixed('b-trg04-1');

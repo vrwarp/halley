@@ -1316,10 +1316,8 @@ export function composeIssue(
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
     : outageCase
       ? "Nothing to replay: Halley wasn't answering for a while (an outage). Its requests got no answer: Halley hung or stopped, or something in front of it didn't pass them on. The Outage section above has Halley's side of the window (restarts, crash notes, the server snapshot)."
-    : noneFailed && f.row.moment === 'most_broken'
-      ? "Nothing to replay: the person reported Halley down, but no request failed on their device and Halley logged no error for it. Check what the help page measured (above) against Halley's lines at that time."
     : noneFailed
-      ? 'Nothing to replay: the person said something went wrong, but no request failed on their device and Halley logged no error for it. The step strip shows what they did.'
+      ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's lines at that time; the step strip shows what they did."
     : inFront
       ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
       : stuck
@@ -1480,8 +1478,6 @@ export function composeIssue(
         ? 'No replay check and no message to approve: when the outage is over, Halley tells the people itself and closes this issue.'
       : inFront || (noneFailed && f.row.moment === 'most_broken')
         ? 'No replay check and no message to approve: an admin tells the people "Halley is answering again" in Halley.'
-        : noneFailed
-          ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing failed on the device).'
         : stuck
           ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
           : 'Comment `/fixed-message ok` to approve the message to the people once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
