@@ -984,8 +984,11 @@ export class HelpIssues {
       const by = `GitHub (${c.user?.login ?? 'the developer'})`;
       const result = await this.approveFixedMessage(issue.id, by, { anyway: fixedOk.anyway, onIssueAs: `@${c.user?.login ?? 'the developer'}`.replace(/^@the developer$/, 'the developer') });
       if (result === 'waits') {
+        const first = this.help.store.listCasesByIssue(issue.id)[0];
+        // Decision 96: a case where nothing failed has no replay to run; its reason instead
+        const noCheck = first ? noCheckWords(await this.caseFile(first)) : null;
         this.enqueue(issue.id, null, 'comment', {
-          body: `${MARK} fixed-waits -->\nNot sent yet: the message to the people waits for the replay check to read "failed before ✓ · passes after ✓". Run \`pnpm repro --case ${this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '<code>'} --report\` on the reported build, then on the fix. If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
+          body: `${MARK} fixed-waits -->\nNot sent yet: the message to the people waits for the replay check to read "failed before ✓ · passes after ✓". ${noCheck ? replayCheckLine(null, first?.code ?? '', noCheck) : `Run \`pnpm repro --case ${first?.code ?? '<code>'} --report\` on the reported build, then on the fix.`} If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
         });
       }
       return;
@@ -1241,7 +1244,9 @@ export class HelpIssues {
     }
     try {
       const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe change is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
+      // Decision 96: nothing failed on the device, so there is no replay to ask for; the reason instead
+      const noCheck = check ? null : noCheckWords(f);
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe change is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : noCheck ? `${replayCheckLine(check, first.code, noCheck)}\n\nReply \`/fixed-message ok anyway\` if it can't be replayed.` : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;
@@ -1279,9 +1284,10 @@ export class HelpIssues {
     this.updateIssue(issue.id, { fixed_message_json: JSON.stringify(approved) });
     if (sentAnyway) {
       const who = opts.onIssueAs ?? 'an admin in Halley';
+      const first = this.help.store.listCasesByIssue(issue.id)[0];
       this.enqueue(issue.id, null, 'comment', {
         // A check that ran but wasn't proof is not "no replay check" (fix round 7)
-        body: `${MARK} sent-anyway -->\n**${check ? 'Sent without proof from the replay check.' : 'Sent without a replay check.'}** ${capitalise(who)} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${readableIso(at)}. The replay check read: ${replayCheckLine(check, this.help.store.listCasesByIssue(issue.id)[0]?.code ?? '')}`,
+        body: `${MARK} sent-anyway -->\n**${check ? 'Sent without proof from the replay check.' : 'Sent without a replay check.'}** ${capitalise(who)} chose "${HELP_SEND_ANYWAY_REASON}, send anyway" at ${readableIso(at)}. The replay check read: ${replayCheckLine(check, first?.code ?? '', check || !first ? null : noCheckWords(await this.caseFile(first)))}`,
       });
       // In Halley it is kept on the message itself (the developer's case page shows who and why)
       logger.info('help: the ending message was sent without a replay check', { code: 'HELP_FIXED_SENT_ANYWAY', issueId: issue.id });

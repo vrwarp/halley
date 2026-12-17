@@ -1487,6 +1487,8 @@ export function composeIssue(
         ? 'No replay check and no message to approve: an admin tells the people "Halley is answering again" in Halley.'
         : stuck
           ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
+        : noneFailed
+          ? "Once the change is in Halley, comment `/fixed-message ok anyway` if it can't be replayed (no replay check: nothing failed on this device)."
           : 'Comment `/fixed-message ok` to approve the message to the people once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);

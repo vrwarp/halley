@@ -416,7 +416,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                 {/* Once it went, the instruction to run the replay is history: show the outcome only (fix round 3) */}
                 {!(fixed.approvedAt && !dev.issue.replayCheck) && !stuckIssue && (
                   <p data-testid="help-dev-replay-check" className="mt-2 font-medium" style={{ color: dev.issue.replayCheck?.state === 'fails' || replayCheckNotProof(dev.issue.replayCheck) ? '#B42318' : C.ink }}>
-                    {replayCheckLine(dev.issue.replayCheck ?? null, detail.code)}
+                    {replayCheckLine(dev.issue.replayCheck ?? null, detail.code, dev.noReplay)}
                   </p>
                 )}
                 {fixed.approvedAt ? (

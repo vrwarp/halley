@@ -427,9 +427,14 @@ export function replayCheckNotProof(check: HelpReplayCheck | null | undefined): 
   return null;
 }
 
-/** The words shown for a replay check, before the ending message is approved: exactly what was run. */
-export function replayCheckLine(check: HelpReplayCheck | null, code: string): string {
+/**
+ * The words shown for a replay check, before the ending message is approved: exactly what was run.
+ * `noCheck` is the case's reason there is nothing to replay (decision 96: "nothing failed on this
+ * device"): with no check, that reason is shown in place of the instruction to run one.
+ */
+export function replayCheckLine(check: HelpReplayCheck | null, code: string, noCheck?: string | null): string {
   const on = (c: string | null | undefined) => (c === 'recorded' ? " (simulated: the recorded failure was replayed; the reported build wasn't run)" : c ? ` (on ${shortSha(c)})` : '');
+  if (!check && noCheck) return `${noCheck.charAt(0).toUpperCase()}${noCheck.slice(1)}.`;
   if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\` on the reported build, then on the fix.`;
   // Fix round 3: replaying the recorded failure only shows the replay reaches the failing step
   const flaky = `the replay both failed and passed on the reported build (flaky), so it doesn't show a fix`;

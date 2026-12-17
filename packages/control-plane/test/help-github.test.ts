@@ -1080,9 +1080,17 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     await t.issues.syncAll(true);
     await t.issues.drainOutbox(true);
     expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('Nothing failed on the device, so there is no replay check'))).toBe(false);
+    // Fix round 10: the gate gives the case's reason, never an instruction to run a replay there isn't
+    expect(body).not.toContain('once the replay check reads');
+    const drafted = t.gh.issues.get(n)!.comments.find((c) => c.body.includes('fixed-message -->'))!.body;
+    expect(drafted).toContain('No replay check (nothing failed on this device).');
+    expect(drafted).not.toContain('pnpm repro');
     const view = t.issues.issueView(t.issues.listIssues()[0]!);
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(409);
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`, { anyway: true })).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const anyway = t.gh.issues.get(n)!.comments.find((c) => c.body.includes('sent-anyway -->'))!.body;
+    expect(anyway).toContain('The replay check read: No replay check (nothing failed on this device).');
   });
 
   it('decision 42: a simulated "failed before" counts only for a failure in Halley\'s own code', async () => {
