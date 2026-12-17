@@ -189,6 +189,15 @@ Answered on 2026-12-17. They override anything below.
 | 95 | **"I've told Sam anyway" becomes "I'll let Sam know anyway."**, after a repair that worked and after a watched try that went through. The case goes to Sam on its usual schedule (nothing is sent earlier). Wording only: everywhere it is said, and the tests that check it. |
 | 96 | **Only decision 43 (in front of Halley, answering again, outages) and decision 71 (stuck) skip the replay check.** Fix round 8's extra skip for any broken case where nothing failed on the device is undone: such a case uses the normal gate, where Sam can tap "Can't be replayed, send anyway". The extra no-replay wording and check that came with it go. "Nothing failed on this device" stays as the case's and the issue's reason where it is true (no invented failure, no `pnpm repro` line), but it is not a gate skip. |
 
+## Owner decisions (round 9, after the tenth walkthrough review)
+
+Answered on 2026-12-17. They override anything below. Recorded only: both describe what is built.
+
+| # | Decision |
+|---|---|
+| 97 | **A case where nothing failed on the device and a repair already made it work keeps its Try again button** with its one ending message (decision 72). Only stuck cases have no button (decision 72). |
+| 98 | **An office-log or email report that arrives after its outage has ended stays a lone report**, waiting for the admin's manual "Halley is answering again" (decision 43), as built and as decision 93 says for lone reports. It does not join the ended outage or get its ending message. The help documents say so. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap

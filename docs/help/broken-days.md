@@ -157,8 +157,9 @@ Halley has no watchdog. It learns it was down from the reports people left while
 those arrive they are put together as one outage, from the first request a phone saw fail (by the
 phone's clock, corrected) to when Halley was back. A time written in the office log or an email is
 someone's estimate: it is kept with the report but never moves the outage's times. Such a report
-joins an outage the phones reported, but never starts one by itself: when only the office log or an
-email says Halley was down, it is an ordinary report to the developer, and nobody is told times
+joins an outage the phones reported while that outage is still going, but never starts one by
+itself: when only the office log or an email says Halley was down, or the report arrives after the
+outage has already ended, it is an ordinary report to the developer, and nobody is told times
 Halley never saw. Such a report doesn't end by itself: it waits until an admin tells the person
 *Halley is answering again*. Its issue for the developer says it came from the office log (for example
 *the office log (they emailed)*), marks its time as an estimate, and asks nothing about a device. The developer gets one issue for it, with Halley's own notes
