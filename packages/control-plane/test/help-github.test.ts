@@ -516,6 +516,8 @@ describe('the outbox', () => {
     const behind = board.outbox.filter((o) => o.kind !== 'open_issue' && o.state === 'waiting');
     expect(behind.length).toBeGreaterThan(0);
     for (const o of behind) expect(o.reason).toBe('Waiting for its issue to open on GitHub first');
+    // Fix round 10: every row names its case
+    for (const o of board.outbox) expect(o.caseCode, o.kind).not.toBeNull();
     // One drain: the issue opens, and what waited behind it goes too
     await t.issues.drainOutbox(true);
     const after = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());

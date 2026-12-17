@@ -826,7 +826,8 @@ export class HelpIssues {
               : // Which issue it is for (fix round 7: the rows named none)
                 `Waiting to go${this.getIssue(r.issue_id)?.number ? ` to #${this.getIssue(r.issue_id)!.number}` : ''} (not tried yet)`
             : null;
-    return { id: r.id, kind: r.kind, caseCode: r.case_code, state: r.state, attempts: r.attempts, reason, nextAt: r.state === 'waiting' ? r.next_at : null, createdAt: r.created_at };
+    // Every row names its case (fix round 10: an issue's own update named none)
+    return { id: r.id, kind: r.kind, caseCode: r.case_code ?? this.help.store.listCasesByIssue(r.issue_id)[0]?.code ?? null, state: r.state, attempts: r.attempts, reason, nextAt: r.state === 'waiting' ? r.next_at : null, createdAt: r.created_at };
   }
 
   /** "Send it to the developer again": the case's waiting outbox items go now. */
