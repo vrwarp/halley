@@ -202,6 +202,19 @@ export function TogetherStrip({
   );
 }
 
+/**
+ * Where the watch strip sits when the chat card is open at the bottom of a phone: just above it, so its
+ * message box (where a try may happen) stays in view (fix round 10). Measured on the strip's own
+ * one-second tick; null when there is no such card.
+ */
+function aboveChat(): number | null {
+  const chat = typeof document === 'undefined' ? null : document.querySelector<HTMLElement>('[aria-label="Halley chat"]:not([inert])');
+  if (!chat) return null;
+  const r = chat.getBoundingClientRect();
+  const h = window.innerHeight;
+  return r.height > 0 && r.bottom > h - 120 && r.top > h / 3 ? Math.round(h - r.top + 8) : null;
+}
+
 /** Try it while I watch: high-detail capture for 2 minutes, with live narration. */
 export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (finished: boolean, result: 'went_through' | 'failed' | null) => void }) {
   const [events, setEvents] = useState<HelpEvent[]>([]);
@@ -223,8 +236,9 @@ export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (
     if (left === 0) onDone(true, result);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left === 0]);
+  const above = aboveChat();
   return (
-    <div data-help-ui data-testid="help-watch" role="status" className="fixed inset-x-2 bottom-2 z-[395] mx-auto max-w-xl rounded-2xl border px-4 py-3 shadow-lg" style={{ background: C.sheet, borderColor: C.border, color: C.ink }}>
+    <div data-help-ui data-testid="help-watch" role="status" className="fixed inset-x-2 bottom-2 z-[395] mx-auto max-w-xl rounded-2xl border px-4 py-3 shadow-lg" style={{ background: C.sheet, borderColor: C.border, color: C.ink, ...(above !== null ? { bottom: `${above}px` } : {}) }}>
       <p className="text-xs font-semibold" style={{ color: C.accent }}>
         I'm watching · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
       </p>

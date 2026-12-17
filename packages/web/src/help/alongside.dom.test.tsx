@@ -7,7 +7,7 @@
 import { HELP_EVENT_SCHEMA_VERSION, type HelpGoalState } from '@halley/shared';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { setDoneStripMs } from './Alongside.js';
+import { WatchStrip, setDoneStripMs } from './Alongside.js';
 import { HelpProvider, useHelpPlace } from './HelpProvider.js';
 import { setRecorder } from './instance.js';
 import { FlightRecorder } from './recorder.js';
@@ -368,6 +368,24 @@ describe('the ghost hand and narration', () => {
     expect(watchVerdict(['That went through.', 'You tapped Publish…', "It's working on publishing…"])).toBe('went_through');
     expect(watchVerdict(['That went through.', "Halley didn't finish that. That's the stuck step."])).toBe('failed');
     expect(watchVerdict(['You tapped Publish…'])).toBeNull();
+  });
+
+  it('fix round 10: the watch strip sits above the phone\'s open chat card, not over its message box', () => {
+    const chat = document.createElement('div');
+    chat.setAttribute('role', 'dialog');
+    chat.setAttribute('aria-label', 'Halley chat');
+    chat.getBoundingClientRect = () => ({ top: 560, bottom: 830, height: 270, left: 0, right: 390, width: 390, x: 0, y: 560, toJSON: () => ({}) });
+    document.body.append(chat);
+    onTestFinished(() => chat.remove());
+    window.innerHeight = 844;
+    const now = Date.now();
+    render(<WatchStrip watching={{ code: 'HLP-7K2Q-M4XA', since: now, until: now + 120_000 }} onDone={() => {}} />);
+    expect(screen.getByTestId('help-watch').style.bottom).toBe('292px');
+    cleanup();
+    // A closed card (inert) is not in the way
+    chat.setAttribute('inert', '');
+    render(<WatchStrip watching={{ code: 'HLP-7K2Q-M4XA', since: now, until: now + 120_000 }} onDone={() => {}} />);
+    expect(screen.getByTestId('help-watch').style.bottom).toBe('');
   });
 });
 
