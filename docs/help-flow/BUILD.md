@@ -2243,3 +2243,72 @@ On `abdc5e7`, with this section added after:
 - `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 464, control-plane 482, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed. The first full run (before `35bbd23`) failed three: two because the JSON's `pnpm repro` command had been dropped for a failure in front of Halley (fixed by `35bbd23`), and the real stop, whose reload never reached `/help` (it passed on the rerun of its file and in the final full run).
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Fix round 11 (walkthrough review round 10) and owner decisions 97 and 98
+
+Ruth, Tomás, Imani, Blackout, Developer, Expander and Pat were satisfied; Joy and Ken were each held
+back by one blocker: decision 95's words were not used everywhere ("told anyway"), and a repair was
+called "fixed it" when the part was already working before it ran. Their Blocking and Should-fix
+items were merged in `wt-review-10/FIX-10.md` (A and B blocking, C to K should-fix; [SCOPE?] not
+built). Every fix is a condition, a reuse, a deletion or a string; no route, table, setting, job,
+outcome value or build was added. Owner decisions 97 (a nothing-failed case a repair made work keeps
+its Try again button) and 98 (a late office or email report stays a lone report) are recorded in
+CONCEPT.md; both describe what was already built, and `broken-days` now says 98.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| 97, 98 | `da1e4bb` | Recorded; `broken-days` says a report arriving after its outage ended stays an ordinary report waiting for *Halley is answering again*. |
+| A Decision 95 everywhere (Joy B1, Pat SF2, Developer SF5) | `af01c04` | What Help noted says *(it worked; I'll let Sam know anyway)* and the conversation *It worked; I'll let Sam know anyway.* No "told … anyway" is left in code, tests or help documents. |
+| B "Fixed it" only when it was broken (Ken B1) | `aa3d129` | A server repair whose before-check was already ok is `not_fixed` (retrying GitHub keeps its own answer); a device repair reported `fixed` with an ok before-check likewise. The line says *it was already working, so that changed nothing Halley can see.*, the card *That part was already working. I'll send what I saw.*, Joy's card *(it was already working)*. So no *a repair fixed it*, no `severity:low`, and the bundle's outcome agrees with its checks. The repair e2e (a running preview) now expects the honest line; the "fixed it" path stays covered by the unit tests. |
+| C The conversation after an ending (Ruth SF1-3, Tomás SF2, Imani SF1-2, Joy SF2-3, Developer SF4, Expander SF1-2, Pat SF1) | `f5129f7` | Halley no longer posts *The change is in Halley now. Sam is checking the message to send you.* (the tracker's stage says it). The filter leaves out only the case's ending (its own, or decision 72's once told), so Sam's stuck view hides nothing else; *No messages yet.* only when there were none. Decision 43's sentence is one constant, *Halley is answering again. Please try once more.* |
+| D Decision 96's gate (Ken SF3, Tomás SF3, Imani SF3, Developer SF1, Pat SF3) | `79da84b` | Under the no-check reason the panel says *Nothing to replay, so send it with "Can't be replayed, send anyway".* in place of the waiting line; the fixed-waits comment *Not sent yet. No replay check (…). Reply `/fixed-message ok anyway` to send it.*; the issue's footer gives the reason, not *see Reproduced above*. |
+| E Triage evidence and the bundle's replay (Ken SF1-2, Developer SF2, Imani SF3, Pat SF4) | `70cc017` | The issue's Triage line uses `evidenceFallback` (*the office's account* / *the step strip*), never a bare `stepStrip`; the bundle's `replay.strip` and link follow `replayDraws`. |
+| G The office's words on the person's page (Joy SF1, Imani SF5, Pat SF5 in part) | `3e36ad3` | The person's receipt says *You emailed the office. What you were trying to do: "…".* and quotes only the notes as *The office wrote:*. Display only. |
+| J Nothing-failed and unsent pages (Tomás SF1, Imani SF4-5, Joy SF1, Ken SF5) | `9a2215e` | No *the step that stopped* item where nothing failed; the receipt box says *What will be sent* until the case went; an office-log or email case shows no list of what came from a device (Expander SF4). |
+| H Office log sent line (Joy SF4, Blackout SF3, Expander SF3) | `546a8f1` | *Sent: Bea Lindqvist's report (HLP-…) is in Halley.* |
+| I One rhythm (Pat SF7) | `6c7576d` | `HELP_PAGE_RHYTHM_MS` for the page's check and the office log's retry. |
+| K The office's time (Joy SF5, Developer SF3) | `1154a43` | What Help noted on an office-log case: *The office gave the time as about 02:40 (an estimate).* |
+| Docs | `57c78e5` | `broken-days`, `help-feedback`, `help-step-by-step` updated with the themes; `halley-help` re-stamped (its examples still hold); generated files rebuilt. No screenshot shows a changed screen. |
+
+Each theme has a test that fails on the code before it (run against the old source for B and E;
+the others assert a changed string or condition the old code did not produce).
+
+### Not done, and why
+
+- **F, a code beside "why no replay" (Pat SF6):** not a small refactor. The reason travels to the web as the developer API's `noReplay` string and is compared there, in the shared `noReplayLine` and in the shared `inFrontOfHalley()` classifier, which reads the issue's hypothesis (no code exists there); about 32 sites across the schema, server, panel and tests. Left as [SCOPE?].
+- **G, labels out of the stored words (Pat SF5):** not simple. The server reads how the person reached the office back from the stored words (the issue's Reporter line); keeping it elsewhere needs a new case field. Only the person's display changed, so the gate's office words stay as fix round 10 left them.
+- **"Phone call" after clearing (Expander SF3):** the form is reset; *Phone call* is the select's first choice and default (Joy: "just the form's default, not a leftover"). A blank choice would add a state.
+- **The Replay section and `help:replay-attached` on a nothing-failed case (Imani SF3):** kept where the person's replay draws something (the case's storyboard is evidence even with no replay check); where it draws nothing they were already gone (fix round 10). Only the footer changed.
+- **[SCOPE?]:** the office's estimate on an outage's fold line and the ±30 minute join (Ken SF4); the watch verdict's two wordings (Pat SF8); retiring absence tests (Pat SF9); the ticket stub drawn four ways (Pat SF10).
+- **Not this round:** Sam's copy of the card's watch buttons (Expander SF5); "(likely)" on board cells, `evidence.requests` without an index, step names in titles, the stitched trace's Help lines (Developer SF5); "/replay fails recorded".
+- **For the next walkthrough (no code):** an office entry after an outage settled and a hard-refused outage (Blackout SF1-2).
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`5444c32`) | After (`57c78e5`) |
+|---|---|---|
+| Code | +29945 / −3602 (223 files) | +30006 / −3602 (223 files) |
+| Docs | +5279 / −173 | +5298 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +13078 / −1375 (82 files) | +13170 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged |
+
+Code grew by 61 lines: the repair's before-check condition and its wording (B), the ending-only
+filter (C), the no-replay send line (D), the person's office sentences (G), the receipt's title and
+no-device condition (J), the office estimate line (K) and two small helpers (`repairNoted`,
+`officeTimeNoted`) so the case page's lines are unit-tested. Tests grew by 92.
+
+### Checks
+
+On `57c78e5`, with this section added after:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 468, control-plane 483, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed, first run.
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
