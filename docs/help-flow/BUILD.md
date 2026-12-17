@@ -2175,3 +2175,71 @@ On `afa3ca0` (code), with this section added after:
 - `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 458, control-plane 481, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed on the first run.
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Fix round 10 (walkthrough review round 9)
+
+Ruth, Tomás and Pat were satisfied; Imani, Joy, Ken, Blackout, Developer and Expander were each held
+back by one of two bugs: the open office log never sent its waiting entry, and the export gate held
+back Margaret's office-log issue header and bundle. Their Blocking and Should-fix items were merged
+in `wt-review-9/FIX-9.md` (A and B blocking, C to L should-fix; [SCOPE?] not built). Every fix is a
+condition, a reuse, a deletion, a string or a test; no route, table, setting, job or build was added.
+The office log gained one 30-second retry on the help page's rhythm (blocker A); there was no
+existing loop on that page to reuse, since the office log returns before the help page's check
+starts.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| A The open office log sends (Imani B1, Joy B1, Blackout B1, Expander B1, Pat SF5) | `9c9d1af` | While its tray holds an entry, the open office log retries every 30 seconds, so a computer that stays online through a server outage sends it with the page open. *Sent. For … (HLP-…) is in Halley.* takes its label from the tray item, so an entry that goes when the log is opened again is told too. Two dom tests (no reload, no `online` event; and sent at load), both failing on the old code. No e2e (one would wait 30 s). |
+| B The gate and Halley's office wording (Ken B1, Developer B1, Imani SF2, Joy SF2, Blackout SF1, Pat SF2) | `49c1b77` | The office form's labels and reporter words (*office*, *reached*, *trying*, *name*, *email(ed)*, *rang*, *texted*, *came*, *call*, *text*, *message*, *account*, *estimate*) join the gate's common words, so Joy's *Emailed at 9:20* no longer makes *the office log (they emailed)* a phrase from inside the church. The office-log unit test uses the walkthrough's real words and asserts Triage, Reporter, Seen and the bundle (and that her words don't leave). |
+| C Decision 96 leftover (Pat SF1) | `00ea190`, `35bbd23` | For decision 96's reasons only (nothing failed on the device, or no device: `noReplayLine`), Sam's panel and the drafted-message, waits and sent-anyway comments say *No replay check (nothing failed on this device).*, never *Run pnpm repro …*; the issue's footer keeps only the `/fixed-message ok anyway` clause. `35bbd23` narrowed the first version, which also covered failures in front of Halley: the full e2e showed those are still replayed by the developer. |
+| D *The rest went.* before anything went (six reviewers) | `df730fa` | The person's kept-in-Halley line shows only once the case went. One dom test. |
+| E/F One answer to step, device and replay (Imani SF3, Ken SF1 SF3 SF4, Developer SF1, Pat SF3) | `c263f42` | The brief has no *Expected* without a step (the issue's rule); the triage's fallback evidence is *the office's account* with no device. A case with no device gives *no replay check (no device came with it)*, never *nothing failed on this device*. A replay with nothing to draw (the case page's rule, now `replayDraws`) is not offered by the issue's Replay section, its `help:replay-attached` label or the receipt's line (Ken). A no-device case with nothing in Halley's logs has no empty Evidence or trace section; the Cause line drops *evidence: -*. An outage or a decision-96 case has no `pnpm repro` command in its JSON (a failure in front of Halley keeps it, `35bbd23`). With B fixed, *around the time the office gave* and *the developer gets the time window* are true again (Seen is on the issue). |
+| G The office's words on Sam's view (Developer SF2, Expander SF3, Joy SF3) | `d7bfee0` | *The office wrote:* in "What they did and said", line breaks kept. |
+| H Outbox row (Ken SF2, Developer SF4) | `7651ba8` | Every row names its case (an issue's own update takes its first case's code). |
+| I The ending said once (Ruth SF1, Tomás SF2, Imani SF4) | `56b4c7f` | Halley's own conversation message that repeats the case's headline is left out (with it the second *What changed* and *Your report helped*). |
+| J The same sitting (Tomás SF3, Imani SF5, Developer SF6, Expander SF4) | `239b9e9` | *Opened Help again in the same sitting.* is not added twice in a row. |
+| K Bea's storyboard (Ruth SF3, Imani SF6, Expander SF1) | `f48785f` | A step with only Halley's state is the small drawn box (screen name, its label), not a heading block; the failing box's second line names what was pressed (*New edit*), else the screen. |
+| L The watch strip and the chat (Tomás SF1, Imani SF5) | `05218e3` | On a phone with the chat card open at the bottom, the strip sits just above it (measured on its own one-second tick). |
+| Docs | `78296c3`, `abdc5e7` | `broken-days`, `help-feedback`, `help-step-by-step` updated, `halley-help` re-stamped; generated files rebuilt. No screenshot showed a changed screen. |
+
+Each theme has a test that fails on the code before it (checked by running the new test against the
+old source for A, B, C, D, E/F, H, J, K; G, I and L are a label, a filter and a placement, each with
+its own assertion).
+
+### Not done, and why
+
+- **[SCOPE?]:** replacing the shared `inFrontOfHalley()` classifier with a code from the server (Pat SF6); the watch verdict's two wordings and inline type (Pat SF7); retiring absence tests (Pat SF8); the ticket stub drawn four ways (Pat SF9).
+- **Not this round:** Sam's copy of the person's card showing the offer's buttons during a watch; "(likely)" on board cells; `evidence.requests` without an index; step names in titles; "the step that stopped ✓" on a nothing-failed case; "/replay fails recorded" on the flaky issue.
+- **The late `help:replay-attached` label** now also needs a replay that draws; the label added at open uses the same rule.
+- **For the next walkthrough (no code):** a frame of decision 96's gate on a nothing-failed case (Developer SF5, Pat SF1); the office log left open through an outage, sending by itself; an entry arriving after the outage settled (Blackout B1); a hard-refused outage (Blackout SF3).
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`048d97b`) | After (`abdc5e7`) |
+|---|---|---|
+| Code | +29842 / −3602 (223 files) | +29945 / −3602 (223 files) |
+| Docs | +5205 / −173 | +5211 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +12917 / −1375 (82 files) | +13078 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged |
+
+Code grew by 103 lines: the office log's retry and sent line from the tray (A), the gate's word list
+(B), `noReplayLine` and its callers (C), `replayDraws` and the no-device conditions (E/F), the
+conversation filter (I), the storyboard's drawn box and caption (K), the watch strip's placement
+(L). Tests grew by 161 (two dom tests for the office log, one each for D, I, K and L, a new office-log
+unit test, and extensions of seven existing tests).
+
+### Checks
+
+On `abdc5e7`, with this section added after:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 464, control-plane 482, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed. The first full run (before `35bbd23`) failed three: two because the JSON's `pnpm repro` command had been dropped for a failure in front of Halley (fixed by `35bbd23`), and the real stop, whose reload never reached `/help` (it passed on the rerun of its file and in the final full run).
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
