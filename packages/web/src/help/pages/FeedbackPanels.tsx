@@ -21,7 +21,6 @@ import {
   inFrontOfHalley,
   HELP_ANSWERING_AGAIN_MESSAGE,
   HELP_APPROVE_WAITS_LINE,
-  HELP_NO_REPLAY_SEND_LINE,
   noReplayLine,
   HELP_CHANGED_MAX,
   type HelpCaseDetail,
@@ -434,9 +433,10 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                 ) : (
                   <div className="mt-2 flex flex-col gap-2">
                     {/* Decision 23: Approve and send waits for "failed before ✓ · passes after ✓" */}
-                    {!approvable && (
+                    {/* Nothing to replay: the reason line above and the button say it, one line as on the stuck panel (fix round 12) */}
+                    {!approvable && !(noReplayLine(dev.noReplay) && !dev.issue.replayCheck) && (
                       <p className="text-xs" style={{ color: C.soft }} data-testid="help-approve-waits">
-                        {noReplayLine(dev.noReplay) && !dev.issue.replayCheck ? HELP_NO_REPLAY_SEND_LINE : HELP_APPROVE_WAITS_LINE}
+                        {HELP_APPROVE_WAITS_LINE}
                       </p>
                     )}
                     {/* Decision 91: optional; nothing is shown to the person when it is empty */}

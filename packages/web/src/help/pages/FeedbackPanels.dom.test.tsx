@@ -296,7 +296,8 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-dev-replay-check')).textContent).toBe('No replay check (nothing failed on this device).');
     expect((screen.getByTestId('help-approve-fixed') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId('help-approve-waits').textContent).toBe('Nothing to replay, so send it with “Can\'t be replayed, send anyway”.');
+    // Fix round 12: one line for one fact, as on the stuck panel; no waiting line under it
+    expect(screen.queryByTestId('help-approve-waits')).toBeNull();
     expect(screen.getByTestId('help-send-anyway')).toBeTruthy();
   });
 
