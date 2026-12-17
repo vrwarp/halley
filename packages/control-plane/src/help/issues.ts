@@ -62,7 +62,6 @@ import {
   type HelpStage,
   type HelpTracker,
   type UserDto,
-  HELP_WATCH_TRIED,
 } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
@@ -92,6 +91,9 @@ import {
   readableMs,
   seenLine,
   personSentence,
+  caseFormOf,
+  firstNameOf,
+  triedInOrder,
   NO_REPLAY_SEND,
   plainSteps,
   seenOf,
@@ -109,7 +111,6 @@ import {
   readableIso,
   serverErrorLines,
   triedFromAnswers,
-  watchedResult,
 } from './brief.js';
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
@@ -234,8 +235,6 @@ export function parseReplayChecks(body: string): Array<{ state: 'passes' | 'fail
  */
 export const GATE_HELD_POLICY: 'open_without' | 'wait_for_admin' = 'open_without';
 
-/** How someone reached the office (the office log's fixed choices), in the issue's words. */
-const OFFICE_HOW_WORDS: Record<string, string> = { 'Phone call': 'they rang', 'Text message': 'they texted', Email: 'they emailed', 'In person': 'they came in' };
 
 export class HelpIssues {
   readonly gh: HelpGitHub;
@@ -671,8 +670,8 @@ export class HelpIssues {
   reporter(f: CaseFile): string {
     // The office logged it on its own computer: say so, not the office's role and computer (fix round 9)
     if (f.row.source === 'office_log') {
-      const how = OFFICE_HOW_WORDS[/^How they reached the office: (.+)$/m.exec(f.row.words ?? '')?.[1]?.trim() ?? ''];
-      return `the office log${how ? ` (${how})` : ''}`;
+      const how = caseFormOf(f.row.words).how;
+      return `the office log${how ? ` (they ${how})` : ''}`;
     }
     const role = f.role ? ROLE_WORDS[f.role] : f.row.source === 'email' ? 'emailed in' : f.row.on_behalf_of ? 'filed for them' : 'not signed in';
     return `${role}, ${deviceWords(f)}`;
@@ -1401,12 +1400,12 @@ export class HelpIssues {
     };
   }
 
-  tracker(row: HelpCaseRecord): HelpTracker {
+  tracker(row: HelpCaseRecord, forHelper = false): HelpTracker {
     const issue = this.getIssue(row.issue_id);
     const fixed = issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null;
     const waiting = issue && issue.number === null ? (this.db.prepared("SELECT * FROM help_outbox WHERE issue_id = ? AND state != 'sent' ORDER BY created_at ASC LIMIT 1").get(issue.id) as OutboxRecord | undefined) : undefined;
     const developer = this.help.developerName();
-    let line = helpStageLine(personStage(row.moment, row.stage), developer);
+    let line = helpStageLine(personStage(row.moment, row.stage), developer, forHelper);
     if (waiting?.state === 'waiting' && waiting.attempts > 0) line = `Waiting to reach ${developer}. Halley keeps trying; nothing is lost.`;
     if (row.outcome === 'stuck_note') line = "This stays in Halley: it helps us see where things are hard to find. Nothing was broken.";
     if (row.outcome === 'sorted') line = 'Sorted. Nothing needed sending.';
@@ -1466,7 +1465,8 @@ export class HelpIssues {
     }
   }
 
-  async receipt(row: HelpCaseRecord): Promise<HelpReceipt> {
+  /** `forHelper`: Joy's or Sam's view of someone else's case, which names the person (fix round 12). */
+  async receipt(row: HelpCaseRecord, forHelper = false): Promise<HelpReceipt> {
     // The person's meter: a failure Help understood names what they were doing (its failed step), so
     // no empty circle sits under "When you started a new draft, it stopped." (fix round 6); the
     // developer's brief still says the goal wasn't confirmed
@@ -1478,7 +1478,7 @@ export class HelpIssues {
     const f = await this.caseFile(row);
     return {
       code: row.code as HelpReceipt['code'],
-      sentence: personSentence(f),
+      sentence: personSentence(f, forHelper ? (firstNameOf(f) ?? 'They') : undefined),
       completeness: personCompleteness(f),
       outward: await this.outward(row),
       attachments: attachmentsOf(row).map((a) => HelpAttachmentSchema.parse(a)),
@@ -1591,9 +1591,7 @@ export class HelpIssues {
     const f = await this.caseFile(row);
     const who = f.person?.name ?? row.on_behalf_of ?? 'Someone (not signed in)';
     // The name typed on the help page's form, when they weren't signed in (fix round 7: "Hi Someone,")
-    const given = /^Name given: (.+)$/m.exec(row.words ?? '')?.[1]?.trim() || null;
-    const name = f.person?.name ?? row.on_behalf_of ?? given;
-    const first = name ? (name.split(/\s+/)[0] ?? name) : null;
+    const first = firstNameOf(f);
     // The goal card's goal only when it is this case's (fix round 8: not one already done, nor a goal that worked)
     const goalState = caseGoalState(f);
     const goalWords = caseGoalWords(f);
@@ -1602,10 +1600,9 @@ export class HelpIssues {
     const what = goalState ? `couldn't ${lowerFirst(goalState.words.replace(/\.$/, '')).replace(/\bmy\b/g, 'their')}` : goalWords ? `couldn't do this: “${goalWords.replace(/\.$/, '')}”` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
     // What really ran and what came of it, and what the person tried from Help's cards (fix round 1)
     const tried = [
-      ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${repairFoundItWorking(r) ? 'it was already working' : (REPAIR_RESULT_WORDS[r.outcome] ?? 'tried')})`),
       ...triedFromAnswers(f.answers),
-      // Decision 94: the watched try and what the strip saw
-      ...(watchedResult(row) ? [HELP_WATCH_TRIED[watchedResult(row)!]] : []),
+      // Decision 94: the watched try and what the strip saw, in the order they happened (fix round 12)
+      ...triedInOrder(f, (r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${repairFoundItWorking(r) ? 'it was already working' : (REPAIR_RESULT_WORDS[r.outcome] ?? 'tried')})`),
     ];
     const issue = this.getIssue(row.issue_id);
     const developer = this.help.developerName();

@@ -68,6 +68,8 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     const u = viewer(c);
     return u?.isAdmin ? u : null;
   };
+  // Joy's or Sam's view of someone else's case: the page's "helper view" (fix round 12: not "You rang the office")
+  const forHelper = (u: ReturnType<typeof viewer>, row: HelpCaseRecord) => Boolean(u && isHelpEditorOrAdmin(u) && row.person_email !== u.email.toLowerCase());
   const notFound = (c: C) => c.json({ error: 'Not found' }, 404);
   const forbidden = (c: C) => c.json({ error: 'Only editors and admins can do this.' }, 403);
   const drainSoon = () => void issues.drainOutbox().catch((err) => ignore(err, 'help: the outbox could not be drained now'));
@@ -77,9 +79,10 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
   // ---------------------------------------------------------------------------------------------
 
   app.get(`${base}/cases/:id/receipt`, async (c) => {
-    const row = caseOf(c, viewer(c));
+    const user = viewer(c);
+    const row = caseOf(c, user);
     if (!row) return notFound(c);
-    return c.json(await issues.receipt(row));
+    return c.json(await issues.receipt(row, forHelper(user, row)));
   });
 
   /** "Send it": the person confirmed what will be sent (optionally after "Change something"). */
@@ -144,7 +147,7 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     const row = caseOf(c, user);
     if (!row) return notFound(c);
     if (user && help.isMine(row, user)) help.store.updateCase(row.id, { seen_at: help.store.nowIso() });
-    return c.json(issues.tracker(help.store.getCase(row.id)!));
+    return c.json(issues.tracker(help.store.getCase(row.id)!, forHelper(user, row)));
   });
 
   // ---------------------------------------------------------------------------------------------

@@ -794,6 +794,13 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     const body = [...t.gh.issues.values()][0]!.body;
     expect(body).toContain('**Reporter:** the office log (they rang)');
     for (const gone of ['### Evidence', '### Stitched trace', 'evidence: -']) expect(body, gone).not.toContain(gone);
+    // Fix round 12: the helper's view says who rang, and promises the helper nothing ("You'll see here")
+    const receipt = (await (await t.call(t.admin, 'GET', `/cases/${lone}/receipt`)).json()) as { sentence: string };
+    expect(receipt.sentence).toContain('Someone rang the office.');
+    expect(receipt.sentence).not.toContain('You rang');
+    const tracker = (await (await t.call(t.admin, 'GET', `/cases/${lone}/tracker`)).json()) as { stage: string; line: string };
+    expect(tracker.stage).toBe('sent');
+    expect(tracker.line).toBe('Sent to the developer.');
   });
 
   it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {
@@ -956,8 +963,17 @@ describe('a never-seen device can still report', () => {
     expect(card.replies.email).not.toContain('press Help');
     expect(card.replies.email).toContain(`Your reference is ${code}; give it if you ring or email us.`);
     const receipt = (await (await t.call(t.admin, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string; outward: { line: string } };
-    expect(receipt.sentence).toContain('What you were trying to do: “Opening Halley on the hall laptop”.');
+    // Fix round 12: the helper's view names him; the form's own lines are never quoted as his words
+    expect(receipt.sentence).toContain('What Ken was trying to do: “Opening Halley on the hall laptop”.');
+    expect(receipt.sentence).not.toContain('Name given');
+    expect(receipt.sentence).not.toContain('In your words');
     expect(receipt.outward.line).not.toContain('replay');
+    // His own view (signed out, by the code): "you", and only what he typed in the box is quoted
+    await t.cp.help.enrichCase(t.cp.help.store.getCaseByCode(code)!, { words: 'Name given: Ken Mbatha\nWhat they were trying to do: Opening Halley on the hall laptop\nIt will not open on the hall laptop' } as never, null);
+    const own = (await (await t.call(null, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
+    expect(own.sentence).toContain('What you were trying to do: “Opening Halley on the hall laptop”.');
+    expect(own.sentence).toContain('In your words: “It will not open on the hall laptop”');
+    expect(own.sentence).not.toMatch(/Name given|What they were trying to do/);
   });
 
   it('the office card says where its QR points; it keeps no "printed" mark (decision 69)', async () => {

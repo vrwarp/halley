@@ -810,7 +810,7 @@ describe("Joy's world (fix round 1)", () => {
     });
     t.cp.help.recordRepair(code, { repair: 'restart_preview', at: new Date().toISOString(), where: 'server', outcome: 'fixed', before: null, after: null, note: null, reportQuietly: true });
     const card = HelpJoyCardSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json());
-    expect(card.tenSeconds).toContain("Tried: restart my draft's preview (it worked), reload the preview.");
+    expect(card.tenSeconds).toContain("Tried: reload the preview, restart my draft's preview (it worked).");
     // Decision 57 (descoped): no workaround line on Joy's card
     expect(card.tenSeconds).not.toMatch(/[Ww]orkaround/);
     expect(card.stageLabel).toBe('Received');

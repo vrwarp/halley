@@ -63,6 +63,8 @@ import {
   HELP_WATCH_TRIED,
   type HelpWatchResult,
   repairFoundItWorking,
+  HELP_FORM_LINES,
+  HELP_OFFICE_HOW,
 } from '@halley/shared';
 import { LIFECYCLE_CODES, toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
 import { caseFingerprint, isMinifiedFile, stableFile, type Fingerprint } from './fingerprint.js';
@@ -421,15 +423,19 @@ function goalTitle(f: CaseFile): string | null {
   return g?.title ?? null;
 }
 
-/** "Here's what I'll send: …" — the person's own rendering, with their words (inside). */
-export function personSentence(f: CaseFile): string {
+/**
+ * "Here's what I'll send: …" — the person's own rendering, with their words (inside). On a helper's
+ * view, `they` names the person (fix round 12: Joy read "You rang the office" about Bea).
+ */
+export function personSentence(f: CaseFile, they?: string): string {
+  const v = !they ? { Subj: 'You', subj: 'you', were: 'were', obj: 'you', poss: 'your' } : they === 'They' ? { Subj: 'They', subj: 'they', were: 'were', obj: 'them', poss: 'their' } : { Subj: they, subj: they, were: 'was', obj: they, poss: `${they}'s` };
   const parts: string[] = [];
   const goal = caseGoalState(f);
   const goalWords = caseGoalWords(f);
   const title = f.row.situation !== 'general' ? helpSituationTitle(f.row.situation) : null;
   // A goal they typed is quoted, not made into a verb (fix round 7: "You were trying to opening Halley")
-  if (goal) parts.push(`You were trying to ${lowerFirst(goal.words.replace(/\.$/, ''))}.`);
-  else if (goalWords) parts.push(`What you were trying to do: “${goalWords.replace(/\.$/, '')}”.`);
+  if (goal) parts.push(`${v.Subj} ${v.were} trying to ${lowerFirst(goal.words.replace(/\.$/, '')).replace(/\bmy\b/g, they ? 'their' : 'my')}.`);
+  else if (goalWords) parts.push(`What ${v.subj} ${v.were} trying to do: “${goalWords.replace(/\.$/, '')}”.`);
   else if (title) parts.push(`${title}.`);
   const step = actionWords(failingStep(f));
   const failed = requests(f).filter((r) => r.outcome !== 'ok' && r.outcome !== 'aborted');
@@ -437,41 +443,55 @@ export function personSentence(f: CaseFile): string {
     // "It stopped" only when something did (fix round 8); otherwise the problem they named
     if (nothingFailed(f)) {
       if (title && goalWords) parts.push(`${title}.`);
-    } else if (step) parts.push(`When you ${step}, it stopped${failed.length > 0 && (failed.at(-1)!.outcome === 'hanging' || failed.at(-1)!.outcome === 'timeout') ? ' (Halley didn\'t answer)' : ''}.`);
+    } else if (step) parts.push(`When ${v.subj} ${step}, it stopped${failed.length > 0 && (failed.at(-1)!.outcome === 'hanging' || failed.at(-1)!.outcome === 'timeout') ? ' (Halley didn\'t answer)' : ''}.`);
     else if (failed.length > 0 || f.frozen) parts.push('Something stopped working.');
     // Only the person's own tries: a failed request one of their actions started (fix round 7: not
     // Halley's own background requests or Help's checks)
     const failedIds = new Set(failed.map((r) => r.requestId));
     const tries = f.events.filter((e) => e.kind === 'intent' && !e.action.startsWith('help.') && Boolean(e.ref && failedIds.has(e.ref))).length;
-    if (tries >= 2) parts.push(`You tried ${tries === 2 ? 'twice' : `${tries} times`}.`);
+    if (tries >= 2) parts.push(`${v.Subj} tried ${tries === 2 ? 'twice' : `${tries} times`}.`);
   }
   if (f.row.moment === 'idea') {
     const what = f.answers.find((a) => a.card === 'idea.what');
     const often = f.answers.find((a) => a.card === 'idea.often');
-    if (what) parts.push(`It would let you: ${what.typed ?? what.label.toLowerCase()}.`);
+    if (what) parts.push(`It would let ${v.obj}: ${what.typed ?? what.label.toLowerCase()}.`);
     if (often) parts.push(`How often: ${often.label.toLowerCase()}.`);
   }
-  const tried = f.repairs.filter((r) => r.outcome !== 'running').map((r) => HELP_REPAIR_LABELS[r.repair].toLowerCase());
+  // The watched try too, in the order it all happened (fix round 12: the receipt left it out)
+  const tried = triedInOrder(f, (r) => HELP_REPAIR_LABELS[r.repair].toLowerCase());
   if (tried.length > 0) parts.push(`Help tried: ${tried.join(', ')}.`);
-  // The office log's notes are the office's, not the person's (fix round 5)
-  if (f.row.words?.trim()) parts.push(f.row.source === 'office_log' ? officeWordsForPerson(f.row.words) : `In your words: “${f.row.words.trim().slice(0, 300)}”`);
+  // Only what was typed in the box is quoted, never the form's own lines (fix round 12: "In your
+  // words: “Name given: …”"); the office log's notes are the office's, not the person's (fix round 5)
+  const form = caseFormOf(f.row.words);
+  if (f.row.source === 'office_log') {
+    parts.push(
+      ...[
+        form.how ? `${v.Subj} ${form.how === 'came in' ? 'came into' : form.how} the office.` : '',
+        form.doing ? `What ${v.subj} ${v.were} trying to do: “${form.doing.replace(/\.$/, '')}”.` : '',
+        form.notes ? `The office wrote: “${form.notes.slice(0, 300)}”` : '',
+      ].filter(Boolean),
+    );
+  } else if (form.notes) parts.push(`In ${v.poss} words: “${form.notes.slice(0, 300)}”`);
   return parts.length > 0 ? parts.join(' ') : HELP_RECEIPT_NOTHING_TO_REFLECT;
 }
 
-const OFFICE_HOW_FOR_PERSON: Record<string, string> = { 'Phone call': 'You rang the office.', 'Text message': 'You texted the office.', Email: 'You emailed the office.', 'In person': 'You came into the office.' };
-const OFFICE_FORM_LINE = /^(How they reached the office|What they were trying to do): (.*)$/;
-
 /**
- * The office log's words read back to the person (fix round 11): the form's own two lines said as
- * sentences, and only what the office typed quoted as "The office wrote:".
+ * The case form's lines read back out of a case's words: the one parser (fix round 12). Who (the name
+ * typed on /help), how they reached the office (as Halley's verb), what they were doing, and what was
+ * typed in the box.
  */
-export function officeWordsForPerson(words: string): string {
-  const lines = words.trim().split('\n');
-  const form = (label: string) => lines.map((l) => OFFICE_FORM_LINE.exec(l)).find((m) => m?.[1] === label)?.[2]?.trim() ?? '';
-  const how = OFFICE_HOW_FOR_PERSON[form('How they reached the office')];
-  const doing = form('What they were trying to do');
-  const notes = lines.filter((l) => !OFFICE_FORM_LINE.test(l)).join('\n').trim();
-  return [how, doing ? `What you were trying to do: “${doing.replace(/\.$/, '')}”.` : '', notes ? `The office wrote: “${notes.slice(0, 300)}”` : ''].filter(Boolean).join(' ');
+export function caseFormOf(words: string | null | undefined): { name: string | null; how: string | null; doing: string | null; notes: string } {
+  const lines = (words ?? '').trim().split('\n');
+  const isForm = (l: string) => Object.values(HELP_FORM_LINES).some((label) => l.startsWith(`${label}: `));
+  const field = (label: string) => lines.find((l) => l.startsWith(`${label}: `))?.slice(label.length + 2).trim() || null;
+  const how = field(HELP_FORM_LINES.how);
+  return { name: field(HELP_FORM_LINES.name), how: how ? (HELP_OFFICE_HOW[how] ?? null) : null, doing: field(HELP_FORM_LINES.doing), notes: lines.filter((l) => !isForm(l)).join('\n').trim() };
+}
+
+/** The person's first name, as Joy's card and the helper's view say it: signed in, filed for, or typed on /help. */
+export function firstNameOf(f: Pick<CaseFile, 'person' | 'row'>): string | null {
+  const name = f.person?.name ?? f.row.on_behalf_of ?? caseFormOf(f.row.words).name;
+  return name ? (name.split(/\s+/)[0] ?? name) : null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -606,6 +626,15 @@ export interface TriedRecord {
 /** What the strip saw when "Try it while I watch" ended (decision 94), or null. */
 export function watchedResult(row: Pick<HelpCaseRecord, 'watch_json'>): HelpWatchResult | null {
   return parseJson<{ state?: string; result?: HelpWatchResult | null } | null>(row.watch_json, null)?.result ?? null;
+}
+
+/** Repairs and the watched try in the order they happened (fix round 12: Joy read Tomás's tries backwards). */
+export function triedInOrder(f: Pick<CaseFile, 'repairs' | 'row'>, repairWords: (r: HelpRepairRecord) => string): string[] {
+  const watch = parseJson<{ startedAt?: string | null; result?: HelpWatchResult | null } | null>(f.row.watch_json, null);
+  const at = (iso: string | null | undefined) => Date.parse(iso ?? '') || Number.MAX_SAFE_INTEGER;
+  const items: Array<[number, string]> = f.repairs.filter((r) => r.outcome !== 'running').map((r) => [at(r.at), repairWords(r)]);
+  if (watch?.result) items.push([at(watch.startedAt), HELP_WATCH_TRIED[watch.result]]);
+  return items.sort((a, b) => a[0] - b[0]).map(([, w]) => w);
 }
 
 export function triedRecord(f: Pick<CaseFile, 'repairs' | 'answers' | 'row'>): TriedRecord {

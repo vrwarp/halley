@@ -8,14 +8,14 @@
  * typed), how they reached her and when, and the same **Leave it with Halley** and waiting tray as
  * the page.
  */
-import { HELP_SITUATIONS, normalizeReferenceCode, type HelpLiteConfig, type HelpSituationId } from '@halley/shared';
+import { HELP_FORM_LINES, HELP_OFFICE_HOW, HELP_SITUATIONS, normalizeReferenceCode, type HelpLiteConfig, type HelpSituationId } from '@halley/shared';
 import { getRecorder } from '../instance.js';
 import { addToTray, flushTray, onTrayChange, trayItems } from '../tray.js';
 import { tracedFetch } from '../traced-fetch.js';
 import { trayPanel } from './parts.js';
 import { C, S, clear, h } from './dom.js';
 
-const HOW = ['Phone call', 'Text message', 'Email', 'In person'] as const;
+const HOW = Object.keys(HELP_OFFICE_HOW);
 const WHAT: Array<[HelpSituationId, string]> = [
   ['server_unreachable', "Halley wouldn't open"],
   ['cannot_sign_in', "Couldn't sign in"],
@@ -60,8 +60,8 @@ const WHEN_CHOICES: Array<[string, number]> = [
 export function caseWords(v: CaseFormValues, office: boolean): string {
   const doing = v.doing.trim();
   return [
-    office ? `How they reached the office: ${v.how}` : v.who.trim() ? `Name given: ${v.who.trim()}` : '',
-    doing ? `What they were trying to do: ${doing}` : '',
+    office ? `${HELP_FORM_LINES.how}: ${v.how}` : v.who.trim() ? `${HELP_FORM_LINES.name}: ${v.who.trim()}` : '',
+    doing ? `${HELP_FORM_LINES.doing}: ${doing}` : '',
     v.notes.trim(),
   ]
     .filter(Boolean)
@@ -88,7 +88,7 @@ export function caseForm(o: { office: boolean; what: HelpSituationId; people?: R
   const submit = h('button', { type: 'submit', style: `${S.big};min-height:64px;font-size:19px;` });
   const fill = (v: Partial<CaseFormValues>) => {
     who.value = v.who ?? '';
-    how.value = v.how ?? HOW[0];
+    how.value = v.how ?? HOW[0]!;
     doing.value = v.doing ?? '';
     what.value = v.what ?? o.what;
     code.value = v.code ?? '';
@@ -98,7 +98,7 @@ export function caseForm(o: { office: boolean; what: HelpSituationId; people?: R
   };
   fill({});
   const shared = [
-    field(o.office ? 'What they were trying to do' : 'What were you trying to do?', doing),
+    field(o.office ? HELP_FORM_LINES.doing : 'What were you trying to do?', doing),
     field('What happened', what),
     field(o.office ? 'Their code, if they had one' : 'A code, if Halley showed you one', code),
     field(o.office ? 'Notes' : 'In your own words', notes),

@@ -429,6 +429,13 @@ describe('Halley Help: try it while I watch', () => {
     expect(card.tenSeconds).toContain('Tried: try it while I watch — it went through.');
     const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { alreadyTried: string[] } };
     expect(dev.brief.alreadyTried).toContain('Tried: try it while I watch — it went through');
+    // Fix round 12: a repair after the watch comes after it (Joy read Tomás's tries backwards), and the
+    // person's receipt says the watched try too
+    t.cp.help.recordRepair(code, { repair: 'restart_preview', at: new Date(Date.now() + 60_000).toISOString(), where: 'server', outcome: 'not_fixed', before: { state: 'ok', code: 'preview_ready', ms: 1 }, after: { state: 'ok', code: 'preview_ready', ms: 1100 }, note: null, reportQuietly: false });
+    const after = (await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json()) as { tenSeconds: string };
+    expect(after.tenSeconds).toContain("Tried: try it while I watch — it went through, restart my draft's preview (it was already working).");
+    const receipt = (await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
+    expect(receipt.sentence).toContain("Help tried: try it while I watch — it went through, restart my draft's preview.");
     // A try that failed again says so
     const other = await t.file(t.ruth);
     await t.call(t.ruth, 'POST', `/cases/${other}/watch`, { state: 'done', result: 'failed' });

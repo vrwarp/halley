@@ -269,19 +269,22 @@ export function personStage(moment: string, stage: z.infer<typeof HelpStageSchem
   return moment === 'stuck' && (stage === 'understood' || stage === 'sent' || stage === 'working' || stage === 'fixed') ? 'received' : stage;
 }
 
-/** The person-facing line for each stage (decision 1: `developer` is "the developer" or a first name). */
-export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer: string): string {
+/**
+ * The person-facing line for each stage (decision 1: `developer` is "the developer" or a first name).
+ * On a helper's view, nothing is promised to "you" (fix round 12).
+ */
+export function helpStageLine(stage: z.infer<typeof HelpStageSchema>, developer: string, helper = false): string {
   switch (stage) {
     case 'received':
       return 'Received. Help has it.';
     case 'understood':
       return 'Understood. Help knows what went wrong.';
     case 'sent':
-      return `Sent to ${developer}. You'll see here when it moves.`;
+      return `Sent to ${developer}.${helper ? '' : " You'll see here when it moves."}`;
     case 'working':
       return `${capitalise(developer)} is working on it.`;
     case 'fixed':
-      return "Fixed. It reaches Halley with the next update; you'll see here when it has.";
+      return `Fixed. It reaches Halley with the next update${helper ? '.' : "; you'll see here when it has."}`;
     case 'fixed_live':
       return 'The change is in Halley now.';
     case 'told':

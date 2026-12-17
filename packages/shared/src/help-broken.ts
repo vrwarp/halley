@@ -296,3 +296,11 @@ export const HelpOutageListSchema = z.object({ outages: z.array(HelpOutageSchema
 /** The office card: where its QR code points (decision 69: no "printed" mark). */
 export const HelpOfficeCardSchema = z.object({ helpPageUrl: z.string() });
 export type HelpOfficeCard = z.infer<typeof HelpOfficeCardSchema>;
+
+/**
+ * The case form's own lines in a case's words (the /help form and the office log write them; Halley
+ * reads them back): one copy of the labels (fix round 12).
+ */
+export const HELP_FORM_LINES = { name: 'Name given', how: 'How they reached the office', doing: 'What they were trying to do' } as const;
+/** How someone reached the office: the office log's choices (the first is the default), and the verb Halley says each with. */
+export const HELP_OFFICE_HOW: Readonly<Record<string, string>> = { 'Phone call': 'rang', 'Text message': 'texted', Email: 'emailed', 'In person': 'came in' };
