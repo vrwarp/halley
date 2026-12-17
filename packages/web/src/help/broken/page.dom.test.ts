@@ -337,6 +337,47 @@ describe("Joy's office log: the page's case form, its office version (decisions 
     await until(() => byId('office-log-saved')?.textContent === `Sent. For Ruth Ashcombe (${item!.code}) is in Halley.`, 'the sent line');
   });
 
+  it('fix round 10: left open on a computer that stays online, it sends on its own 30 s retry and says so', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] });
+    try {
+      halley = 'nas';
+      const root = document.createElement('div');
+      document.body.append(root);
+      await officeLog(root, CONFIG);
+      (byId('case-form-who') as HTMLInputElement).value = 'Bea Lindqvist';
+      (byId('case-form-how') as HTMLSelectElement).value = 'Phone call';
+      byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
+      const [item] = await trayItems(tray);
+      // Halley answers again; no reload, no 'online' event
+      halley = 'up';
+      vi.advanceTimersByTime(30_000);
+      await until(async () => (await trayItems(tray)).length === 0, 'sent by the retry');
+      expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Bea Lindqvist' });
+      await until(() => byId('office-log-saved')?.textContent === `Sent. For Bea Lindqvist (${item!.code}) is in Halley.`, 'the sent line');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fix round 10: an entry left waiting from before goes when the log opens, and the log says so', async () => {
+    halley = 'nas';
+    const first = document.createElement('div');
+    document.body.append(first);
+    await officeLog(first, CONFIG);
+    (byId('case-form-who') as HTMLInputElement).value = 'Bea Lindqvist';
+    byId('case-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await until(() => byId('help-lite-tray')?.getAttribute('data-waiting') === '1', 'the tray');
+    const [item] = await trayItems(tray);
+    // The page is opened again (a new log on the same computer's tray) once Halley answers
+    document.body.innerHTML = '';
+    halley = 'up';
+    const again = document.createElement('div');
+    document.body.append(again);
+    await officeLog(again, CONFIG);
+    await until(() => again.querySelector('[data-testid="office-log-saved"]')?.textContent === `Sent. For Bea Lindqvist (${item!.code}) is in Halley.`, 'the sent line at load');
+  });
+
   it("decision 68: when Halley answers, pick a person from Halley's list; the case is theirs. Times are choices in this browser's own writing", async () => {
     halley = 'up';
     const inner = globalThis.fetch;

@@ -138,16 +138,21 @@ async function peopleList(): Promise<Array<{ name: string; email: string }>> {
   }
 }
 
+/** How often the open office log tries again what waits (the help page's own 30 s rhythm). */
+export const OFFICE_RETRY_MS = 30_000;
+
 /** Joy's office log: the case form for someone who rang, emailed or came in (decision 68: the only way). */
 export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise<void> {
   let saved: string | null = null;
-  // What this log left waiting, so it can say when each went (fix round 9: the tray just vanished)
+  // What waits for someone, by code, as the tray holds it, so the log can say when each went (fix round
+  // 10: the label comes from the tray item, so an entry that goes at load is told too)
   const waiting = new Map<string, string>();
   const people = await peopleList();
   const { form, submit, fill } = caseForm({ office: true, what: 'server_unreachable', people, onSubmit: (v, at) => void save(v, at) });
   // The same button as the page's (decision 68: no "Save to the log")
   submit.textContent = 'Leave it with Halley';
   submit.setAttribute('data-testid', 'office-log-save');
+  const send = () => void flushTray().catch((err) => console.warn('[halley] help: the office log waits for Halley', err));
   const save = async (v: CaseFormValues, at: number) => {
     const caseCode = v.code || getRecorder().newReferenceCode();
     const picked = people.find((p) => p.name === v.who || p.email.toLowerCase() === v.who.toLowerCase());
@@ -170,20 +175,18 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
         queued: { at, sentAt: at, clockOffsetMs: 0 },
       },
     });
-    waiting.set(caseCode, `For ${v.who}`);
     fill({});
     await render(`Left with Halley. Their code is ${caseCode}.`);
-    void flushTray().catch((err) => console.warn('[halley] help: the office log waits for Halley', err));
+    send();
   };
   const render = async (note?: string) => {
     if (note) saved = note;
-    // The next-visit line, for the office: "Sent. For Bea Lindqvist (HLP-…) is in Halley."
-    const items = await trayItems();
-    for (const [code, label] of waiting) {
-      if (items.some((i) => i.code === code)) continue;
-      waiting.delete(code);
-      saved = `Sent. ${label} (${code}) is in Halley.`;
-    }
+    // The office's "Sent. For Bea Lindqvist (HLP-…) is in Halley." for each entry that left the tray
+    const items = (await trayItems()).flatMap((i) => (i.kind === 'file' && i.body.onBehalfOf ? [{ code: i.code, label: i.label ?? `For ${i.body.onBehalfOf}` }] : []));
+    const went = [...waiting].filter(([code]) => !items.some((i) => i.code === code));
+    if (went.length > 0) saved = went.map(([code, label]) => `Sent. ${label} (${code}) is in Halley.`).join(' ');
+    waiting.clear();
+    for (const i of items) waiting.set(i.code, i.label);
     const sheet = h('section', { 'aria-label': 'Office log', 'data-testid': 'help-lite-office-log', style: S.sheet + 'border-radius:24px;margin-top:16px;' });
     sheet.append(h('p', { style: S.brand }, 'Halley Help · Office log'));
     sheet.append(h('p', { style: S.status }, 'For someone who rang, emailed or came in. It goes into Halley as a case for them; when Halley is down it waits on this computer.'));
@@ -197,7 +200,12 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
     root.append(sheet);
   };
   onTrayChange(() => void render());
-  window.addEventListener('online', () => void flushTray().catch((err) => console.warn('[halley] help: the office log waits for Halley', err)));
+  window.addEventListener('online', send);
+  // An office computer stays online while Halley's server is away: while anything waits, try again on
+  // the help page's rhythm, so "while this page is open" is true (fix round 10)
+  setInterval(() => {
+    if (waiting.size > 0) send();
+  }, OFFICE_RETRY_MS);
   await render();
-  void flushTray().catch((err) => console.warn('[halley] help: the office log waits for Halley', err));
+  send();
 }
