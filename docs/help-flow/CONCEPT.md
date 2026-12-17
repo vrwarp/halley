@@ -178,7 +178,16 @@ Answered on 2026-12-16. They override anything below.
 
 | # | Decision |
 |---|---|
-| 94 | **After "Try it while I watch", when the watched try went through and the person taps "That's it", Help finishes like a working repair**: "That went through while I watched. I've told Sam anyway." with **Carry on** (the repair-worked card's shape). The watched try is recorded in the existing **"Tried:"** line (for example "Tried: try it while I watch — it went through"), shown to the helper and on Sam's view (not just "Watched."). When the watched try failed, Help keeps today's path to sending. |
+| 94 | **After "Try it while I watch", when the watched try went through and the person taps "That's it", Help finishes like a working repair**: "That went through while I watched. I've told Sam anyway." with **Carry on** (the repair-worked card's shape). The watched try is recorded in the existing **"Tried:"** line (for example "Tried: try it while I watch — it went through"), shown to the helper and on Sam's view (not just "Watched."). When the watched try failed, Help keeps today's path to sending. **(owner: the words change in decision 95.)** |
+
+## Owner decisions (round 8, after the eighth walkthrough review)
+
+Answered on 2026-12-17. They override anything below.
+
+| # | Decision |
+|---|---|
+| 95 | **"I've told Sam anyway" becomes "I'll let Sam know anyway."**, after a repair that worked and after a watched try that went through. The case goes to Sam on its usual schedule (nothing is sent earlier). Wording only: everywhere it is said, and the tests that check it. |
+| 96 | **Only decision 43 (in front of Halley, answering again, outages) and decision 71 (stuck) skip the replay check.** Fix round 8's extra skip for any broken case where nothing failed on the device is undone: such a case uses the normal gate, where Sam can tap "Can't be replayed, send anyway". The extra no-replay wording and check that came with it go. "Nothing failed on this device" stays as the case's and the issue's reason where it is true (no invented failure, no `pnpm repro` line), but it is not a gate skip. |
 
 ## The idea in one paragraph
 

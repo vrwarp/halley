@@ -86,7 +86,7 @@ arriving below). A *Next: …* strip goes when you move to another screen.
   **Yes, I'll try it now** and **Next time** are equal choices: **Next time** offers it again on your
   next visit; **Skip** goes straight on. While it
   watches, **That's it** finishes and **Stop watching** stops. If your try went through while Help
-  watched, Help finishes with *That went through while I watched. I've told … anyway.* (the developer)
+  watched, Help finishes with *That went through while I watched. I'll let … know anyway.* (the developer)
   and **Carry on**; if it failed again, Help goes on to **Here's what I'll send**. Either way the try
   is noted with your case (for example *try it while I watch — it went through*), where the office
   and the developer see it.

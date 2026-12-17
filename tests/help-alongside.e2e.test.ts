@@ -177,7 +177,7 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       const line = page.getByTestId('help-repair-line');
       await line.waitFor({ timeout: 60_000 });
       expect(await line.textContent()).toMatch(/^Restart my draft's preview: fixed it, ready in [\d.]+ s/);
-      expect(await page.getByTestId('help-card-line').textContent()).toBe("That fixed it. I've told the developer anyway.");
+      expect(await page.getByTestId('help-card-line').textContent()).toBe("That fixed it. I'll let the developer know anyway.");
 
       const c = await helpCase(page, code);
       const repairs = c.repairs as Array<{ repair: string; outcome: string; before: { state: string; ms: number }; after: { state: string; ms: number }; reportQuietly: boolean }>;

@@ -176,7 +176,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
       if (!r) return "That didn't go through.";
       switch (r.outcome) {
         case 'fixed':
-          return r.repair === 'retry_save' || r.repair === 'retry_github' ? `It worked the second time. ${toldWords(ctx)} anyway.` : `That fixed it. ${toldWords(ctx)} anyway.`;
+          return r.repair === 'retry_save' || r.repair === 'retry_github' ? `It worked the second time. I'll let ${ctx.developer} know anyway.` : `That fixed it. I'll let ${ctx.developer} know anyway.`;
         case 'skipped_upstream':
           return r.repair === 'restart_preview' || r.repair === 'restart_workspace'
             ? "The part that runs previews is down; restarting won't help."
@@ -215,7 +215,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     useful: true,
     noFooter: true,
     noNotSure: true,
-    line: (ctx) => `That went through while I watched. ${toldWords(ctx)} anyway.`,
+    line: (ctx) => `That went through while I watched. I'll let ${ctx.developer} know anyway.`,
     answers: () => [{ id: 'carry_on', label: 'Carry on', icon: 'check', useful: true, close: true }],
   },
   watch_offer: {

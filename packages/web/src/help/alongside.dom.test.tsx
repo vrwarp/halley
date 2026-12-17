@@ -236,7 +236,7 @@ describe('a person, repairs, and the agent', () => {
     expect(screen.getByTestId('help-reassure').textContent).toBe("This won't lose your words.");
     expect(calls.some((c) => c.url.includes('/repairs/'))).toBe(false);
     fireEvent.click(screen.getByTestId('help-answer-restart'));
-    expect(await screen.findByText("That fixed it. I've told Sam anyway.")).toBeTruthy();
+    expect(await screen.findByText("That fixed it. I'll let Sam know anyway.")).toBeTruthy();
     expect(screen.getByTestId('help-repair-line').textContent).toBe("Restart my draft's preview: fixed it, ready in 1.2 s (it was not ready).");
     expect(calls.find((c) => c.url.includes('/repairs/restart_preview'))!.body).toMatchObject({ confirmed: true, sessionId: 's1' });
   });

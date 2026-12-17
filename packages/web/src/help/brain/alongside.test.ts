@@ -164,10 +164,10 @@ describe('safe repairs', () => {
   it('the result proves itself; upstream causes are skipped; a repair that worked is still told', () => {
     const card = scriptedBrain.card('repair.result', ctx())!;
     const fixed = ctx({ repairs: [rec({ before: { state: 'degraded', code: 'preview_not_ready', ms: 3 }, after: { state: 'ok', code: 'preview_ready', ms: 1200 } })] });
-    expect(card.line(fixed)).toBe("That fixed it. I've told Sam anyway.");
+    expect(card.line(fixed)).toBe("That fixed it. I'll let Sam know anyway.");
     expect(card.more?.(fixed)).toBe("Restart my draft's preview: fixed it, ready in 1.2 s (it was not ready).");
     const second = ctx({ repairs: [rec({ repair: 'retry_save' })] });
-    expect(card.line(second)).toBe("It worked the second time. I've told Sam anyway.");
+    expect(card.line(second)).toBe("It worked the second time. I'll let Sam know anyway.");
     const upstream = ctx({ repairs: [rec({ outcome: 'skipped_upstream', reportQuietly: false })] });
     expect(card.line(upstream)).toBe("The part that runs previews is down; restarting won't help.");
     expect(card.answers(upstream).map((a) => a.next)).toEqual(['clarify', 'send']);

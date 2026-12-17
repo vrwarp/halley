@@ -170,7 +170,7 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await page.getByTestId('help-sheet').waitFor();
       expect(await page.getByTestId('help-sheet-code').textContent()).toBe(watchCode);
       expect(await page.getByTestId('help-card').getAttribute('data-card')).toBe('watch_worked');
-      expect(await page.getByTestId('help-card-line').textContent()).toBe("That went through while I watched. I've told the developer anyway.");
+      expect(await page.getByTestId('help-card-line').textContent()).toBe("That went through while I watched. I'll let the developer know anyway.");
       expect(await page.getByTestId('help-answer-carry_on').textContent()).toBe('Carry on');
       expect(await page.getByTestId('help-answer-send').count()).toBe(0);
       // The watched try is in the one "Tried:" line the helper reads, and Sam's view says what it saw
