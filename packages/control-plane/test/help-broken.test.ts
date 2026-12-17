@@ -764,6 +764,10 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     // "nothing failed on this device" (there was no device)
     for (const gone of ['nothing to stitch', 'evidence: -', 'the step strip', 'on this device', '"command":"pnpm repro']) expect(body, gone).not.toContain(gone);
     expect(body).toContain("Evidence: the office's account");
+    // Fix round 11: the Triage line itself says so, never `stepStrip`; the bundle draws no replay strip
+    expect(body).toMatch(/\*\*Triage:\*\*[^\n]*Evidence: the office's account/);
+    expect(body).not.toContain('stepStrip`');
+    expect(body).toContain('"replay":{"strip":false,"inHalley":null}');
     expect(body).toContain('Reproduced: no replay check (no device came with it)');
     for (const inside of ['flower rota', 'laptop', 'grey page', 'bad gateway']) expect(body, inside).not.toContain(inside);
     for (const gone of ['### Replay', '### Steps', 'Device notes', 'This phone', 'will be added when Halley is back', 'the step above', 'help page measured', 'The step completes', 'editor, computer']) expect(body, gone).not.toContain(gone);

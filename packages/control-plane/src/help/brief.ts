@@ -1102,7 +1102,8 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     hypothesis: { component: h.component, confidence: h.confidence, codeArea: h.codeArea, refs: h.refs },
     completeness: completeness(f).items.map((i) => ({ id: i.id, ok: i.ok, required: i.required })),
     versions: ctx.versions,
-    replay: { strip: true, inHalley: replayLink(f.row.code) },
+    // Only when there is a replay to draw (the issue's Replay section's rule, fix round 11)
+    replay: replayDraws(f) ? { strip: true, inHalley: replayLink(f.row.code) } : { strip: false, inHalley: null },
     // Nothing a replay could show (an outage, decision 96's reasons): no command for a coding agent to
     // run (fix round 10). A failure in front of Halley keeps it: the replay check says why it proves nothing
     reproduction: [OUTAGE_NO_CHECK, NOTHING_FAILED_NO_CHECK, NO_DEVICE_NO_CHECK].includes(noCheckWords(f) ?? '') ? Object.fromEntries(Object.entries(reproduction).filter(([k]) => k !== 'command')) : reproduction,
@@ -1370,7 +1371,7 @@ export function composeIssue(
       field: 'summary',
       lines: () => [
         ...(practice ? [practice, ''] : []),
-        `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: \`${h.refs[0] ?? 'stepStrip'}\` · Reproduced: ${noCheck ?? `not attempted (run \`pnpm repro --case ${code}\`)`}`,
+        `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: ${h.refs[0] ? `\`${h.refs[0]}\`` : evidenceFallback(f.row)} · Reproduced: ${noCheck ?? `not attempted (run \`pnpm repro --case ${code}\`)`}`,
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
         `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}${ctx.times === 1 && ESTIMATED_SOURCES.has(f.row.source) ? ' (an estimate)' : ''}`,
@@ -1557,7 +1558,7 @@ export function composeIssue(
     title: sealed.title,
     body: withFullReplayLink(sealed.body, code, ctx.appUrl),
     labels: sealed.labels,
-    bundle: replay ? { ...bundle, replay: { ...replay, inHalley: replayUrl(code, ctx.appUrl) } } : bundle,
+    bundle: replay?.strip ? { ...bundle, replay: { ...replay, inHalley: replayUrl(code, ctx.appUrl) } } : bundle,
     held,
   };
 }
