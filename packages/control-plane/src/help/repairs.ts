@@ -97,7 +97,9 @@ export async function startRepair(
   // ---- the device's own repairs: recorded ----
   if (HELP_DEVICE_REPAIRS.includes(repair)) {
     if (!req.device) throw new RepairRefusedError('That repair runs on the device; send what it saw.', 400);
-    const rec: HelpRepairRecord = { ...base, where: 'device', outcome: req.device.outcome, before: req.device.before, after: req.device.after, note: req.device.note, reportQuietly: req.device.outcome === 'fixed' };
+    // Fixed only when the part wasn't working before (fix round 11)
+    const outcome = req.device.outcome === 'fixed' && req.device.before?.state === 'ok' ? 'not_fixed' : req.device.outcome;
+    const rec: HelpRepairRecord = { ...base, where: 'device', outcome, before: req.device.before, after: req.device.after, note: req.device.note, reportQuietly: outcome === 'fixed' };
     help.recordRepair(row.code, rec);
     noteOnCase(d, row, rec);
     return rec;
@@ -189,7 +191,9 @@ async function runRepair(d: RepairDeps, row: HelpCaseRecord, user: UserDto | nul
     await sleep(d.pollMs ?? POLL_MS);
     after = toProbe(await help.lens(lens, { user, sessionId }));
   }
-  const fixed = !note && after.state === 'ok';
+  // Fix round 11: a part that answered before the repair wasn't fixed by it. Retrying GitHub has its
+  // own answer (whether the issue went), so its before-check doesn't decide.
+  const fixed = !note && after.state === 'ok' && (before.state !== 'ok' || repair === 'retry_github');
   const rec: HelpRepairRecord = {
     repair,
     at: new Date(started).toISOString(),

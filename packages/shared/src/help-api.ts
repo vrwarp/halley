@@ -472,6 +472,14 @@ export const HelpRepairResponseSchema = z.object({ repair: HelpRepairRecordSchem
 export const HelpRepairListSchema = z.object({ repairs: z.array(HelpRepairRecordSchema) });
 
 /** "Already tried", in plain words: "Restart preview: fixed it, ready in 1.2 s (was not ready)". */
+/**
+ * The part answered before the repair and after it: the repair changed nothing Halley can see, so it
+ * is never "fixed it" (fix round 11).
+ */
+export function repairFoundItWorking(r: Pick<HelpRepairRecord, 'outcome' | 'before' | 'after'>): boolean {
+  return r.outcome === 'not_fixed' && r.before?.state === 'ok' && r.after?.state === 'ok';
+}
+
 export function repairLine(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'before' | 'after'>): string {
   const name = HELP_REPAIR_LABELS[r.repair];
   const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
@@ -480,7 +488,7 @@ export function repairLine(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'bef
     case 'fixed':
       return `${name}: fixed it${r.after ? `, ready in ${secs(r.after.ms)}` : ''}${was}.`;
     case 'not_fixed':
-      return `${name}: tried; it didn't help${was}.`;
+      return repairFoundItWorking(r) ? `${name}: it was already working, so that changed nothing Halley can see.` : `${name}: tried; it didn't help${was}.`;
     case 'skipped_upstream':
       return `${name}: skipped, because the cause is further up.`;
     case 'running':

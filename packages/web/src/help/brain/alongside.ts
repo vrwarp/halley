@@ -12,6 +12,7 @@ import {
   HELP_GOAL_IDS,
   HELP_REPAIR_LABELS,
   HELP_RESTART_REPAIRS,
+  repairFoundItWorking,
   repairLine,
   type HelpGoalId,
   type HelpRepairId,
@@ -186,7 +187,7 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
         case 'not_available':
           return "I can't do that from here.";
         default:
-          return "That didn't fix it. I'll send what I saw.";
+          return repairFoundItWorking(r) ? "That part was already working. I'll send what I saw." : "That didn't fix it. I'll send what I saw.";
       }
     },
     more: (ctx) => {

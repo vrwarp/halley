@@ -75,7 +75,9 @@ arriving below). A *Next: …* strip goes when you move to another screen.
   after **Restart my draft's preview** was tried and didn't help. A restart asks first (**Restart it** or **Not now**) and says
   **This won't lose your words.** Help checks before and after, and tells you what happened, for
   example *Restart my draft's preview: fixed it, ready in 1.2 s.* It tells the developer even when it
-  worked (the case goes to them by itself after a quiet spell). If the part that runs previews is down, Help says restarting won't help instead of
+  worked (the case goes to them by itself after a quiet spell). If the part was already working
+  before the fix, Help doesn't say it fixed anything: *That part was already working. I'll send
+  what I saw.* If the part that runs previews is down, Help says restarting won't help instead of
   trying. Clearing this phone's copy of Halley keeps Help's own notes and your kept words, and only
   happens after Help has saved what it needs.
 - Before sending, Help may ask up to three quick questions, such as

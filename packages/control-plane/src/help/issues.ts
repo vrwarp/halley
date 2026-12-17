@@ -37,6 +37,7 @@ import {
   HELP_ANSWERING_AGAIN_MESSAGE,
   HELP_CONFIDENCE_WORDS,
   replayCheckLine,
+  repairFoundItWorking,
   noReplayLine,
   replayCheckProvesFix,
   HELP_SEND_ANYWAY_REASON,
@@ -1597,7 +1598,7 @@ export class HelpIssues {
     const what = goalState ? `couldn't ${lowerFirst(goalState.words.replace(/\.$/, '')).replace(/\bmy\b/g, 'their')}` : goalWords ? `couldn't do this: “${goalWords.replace(/\.$/, '')}”` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
     // What really ran and what came of it, and what the person tried from Help's cards (fix round 1)
     const tried = [
-      ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${REPAIR_RESULT_WORDS[r.outcome] ?? 'tried'})`),
+      ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${repairFoundItWorking(r) ? 'it was already working' : (REPAIR_RESULT_WORDS[r.outcome] ?? 'tried')})`),
       ...triedFromAnswers(f.answers),
       // Decision 94: the watched try and what the strip saw
       ...(watchedResult(row) ? [HELP_WATCH_TRIED[watchedResult(row)!]] : []),

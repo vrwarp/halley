@@ -343,6 +343,26 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     expect(d.thread.at(-1)?.body).toMatch(/^Already tried: Restart my draft's preview: fixed it, ready in [\d.]+ s \(it was not ready\)\. It worked; I'll let the developer know anyway\.$/);
   });
 
+  it('a part that was already working before the restart is never "fixed it" (fix round 11, Ken)', async () => {
+    const t = await setup({ isSessionAstroReady: () => true });
+    const sessionId = await t.draft(t.ruth);
+    const code = await t.file(t.ruth, { sessionId });
+    const started = await t.call(t.ruth, 'POST', `/cases/${code}/repairs/restart_preview`, { confirmed: true });
+    expect(((await started.json()) as { repair: { before: { state: string } } }).repair.before.state).toBe('ok');
+    let rec: { outcome: string; before: { state: string }; after: { state: string } | null; reportQuietly: boolean } | undefined;
+    for (let i = 0; i < 50 && (!rec || rec.outcome === 'running'); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      rec = ((await (await t.call(t.ruth, 'GET', `/cases/${code}/repairs`)).json()) as { repairs: Array<NonNullable<typeof rec>> }).repairs.at(-1);
+    }
+    // The bundle's outcome agrees with its checks: before ok, after ok, not fixed, not reported quietly
+    expect(rec).toMatchObject({ outcome: 'not_fixed', before: { state: 'ok' }, after: { state: 'ok' }, reportQuietly: false });
+    const d = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
+    expect(d.thread.at(-1)?.body).toBe("Already tried: Restart my draft's preview: it was already working, so that changed nothing Halley can see.");
+    // A device repair that says "fixed" when its before-check was fine is not fixed either
+    const dev = await t.call(t.ruth, 'POST', `/cases/${code}/repairs/clear_cache`, { device: { outcome: 'fixed', before: { state: 'ok', code: 'app_loaded', ms: 0 }, after: { state: 'ok', code: 'app_loaded', ms: 900 } } });
+    expect(((await dev.json()) as { repair: { outcome: string; reportQuietly: boolean } }).repair).toMatchObject({ outcome: 'not_fixed', reportQuietly: false });
+  });
+
   it('is skipped when the cause is upstream: the part that runs drafts is not ready', async () => {
     const t = await setup({ getSupervisorReadiness: async () => ({ ok: false }) } as Partial<WorkspaceDriver>);
     const sessionId = await t.draft(t.ruth);

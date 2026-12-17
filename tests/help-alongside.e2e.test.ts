@@ -176,17 +176,18 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       await page.getByTestId('help-answer-restart').click();
       const line = page.getByTestId('help-repair-line');
       await line.waitFor({ timeout: 60_000 });
-      expect(await line.textContent()).toMatch(/^Restart my draft's preview: fixed it, ready in [\d.]+ s/);
-      expect(await page.getByTestId('help-card-line').textContent()).toBe("That fixed it. I'll let the developer know anyway.");
+      // Fix round 11 (Ken): this preview was showing before the restart, so the restart fixed nothing
+      // Halley can see and Help says so plainly (the "fixed it" path is the unit tests')
+      expect(await line.textContent()).toBe("Restart my draft's preview: it was already working, so that changed nothing Halley can see.");
+      expect(await page.getByTestId('help-card-line').textContent()).toBe("That part was already working. I'll send what I saw.");
 
       const c = await helpCase(page, code);
       const repairs = c.repairs as Array<{ repair: string; outcome: string; before: { state: string; ms: number }; after: { state: string; ms: number }; reportQuietly: boolean }>;
       expect(repairs).toHaveLength(1);
-      expect(repairs[0]).toMatchObject({ repair: 'restart_preview', outcome: 'fixed', after: { state: 'ok' }, reportQuietly: true });
-      expect(repairs[0]!.before.state).toBeTruthy();
+      expect(repairs[0]).toMatchObject({ repair: 'restart_preview', outcome: 'not_fixed', before: { state: 'ok' }, after: { state: 'ok' }, reportQuietly: false });
       expect(repairs[0]!.after.ms).toBeGreaterThan(0);
-      // "Already tried" is on the case, and it worked, reported quietly
-      expect((c.thread as Array<{ body: string }>).some((m) => /^Already tried: Restart my draft's preview: fixed it/.test(m.body))).toBe(true);
+      // "Already tried" is on the case, with the checks before and after
+      expect((c.thread as Array<{ body: string }>).some((m) => /^Already tried: Restart my draft's preview: it was already working/.test(m.body))).toBe(true);
     } finally {
       await context.close();
     }

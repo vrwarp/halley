@@ -171,6 +171,10 @@ describe('safe repairs', () => {
     const upstream = ctx({ repairs: [rec({ outcome: 'skipped_upstream', reportQuietly: false })] });
     expect(card.line(upstream)).toBe("The part that runs previews is down; restarting won't help.");
     expect(card.answers(upstream).map((a) => a.next)).toEqual(['clarify', 'send']);
+    // Fix round 11 (Ken): the part already answered before the restart, so it wasn't "That fixed it."
+    const working = ctx({ repairs: [rec({ outcome: 'not_fixed', reportQuietly: false, before: { state: 'ok', code: 'preview_ready', ms: 0 }, after: { state: 'ok', code: 'preview_ready', ms: 969 } })] });
+    expect(card.line(working)).toBe("That part was already working. I'll send what I saw.");
+    expect(card.more?.(working)).toBe("Restart my draft's preview: it was already working, so that changed nothing Halley can see.");
   });
 });
 
