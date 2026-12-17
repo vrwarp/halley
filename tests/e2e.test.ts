@@ -102,7 +102,8 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await page.click('button:has-text("Create page")');
 
       // Preview auto-navigates immediately to /womens-gathering and Pi fills real content
-      await frameLocator.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 45_000 });
+      await page.waitForSelector('[data-page-status="done"]', { timeout: 30_000 });
+      await frameLocator.locator('h1:has-text("Women\'s Gathering")').waitFor({ timeout: 15_000 });
 
       // Verify Page Switcher lists the new unlisted page with Unlisted badge
       await page.click('button[aria-label="Switch page"]');

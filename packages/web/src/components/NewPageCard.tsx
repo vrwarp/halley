@@ -75,7 +75,10 @@ export function NewPageCard({
   }
 
   return (
-    <div className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3 text-xs text-stone-700 shadow-xs space-y-2">
+    <div
+      data-page-status={pageRequest.status}
+      className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3 text-xs text-stone-700 shadow-xs space-y-2"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <FilePlus className="h-3.5 w-3.5 shrink-0 text-amber-700" />
