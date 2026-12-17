@@ -278,6 +278,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<HelpMe | null>(null);
   const [together, setTogether] = useState<Together | null>(null);
   const [watching, setWatching] = useState<Watching | null>(null);
+  /** The goal strip whose goal is done: it closes when a watch starts (fix round 9: one thing on screen). */
+  const doneTogether = useRef<Together | null>(null);
   const [paused, setPaused] = useState<{ code: string; state: HelpGoalState } | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
@@ -575,6 +577,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       watch: async (code) => {
         try {
           setWatching(await beginWatch(code));
+          setTogether((t) => (t && t === doneTogether.current ? null : t));
         } catch (err) {
           console.warn('[halley] help: watching could not start; Help carries on without it', err);
           getRecorder().setHighDetail(0);
@@ -765,6 +768,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
               else setTogether(null);
             }}
             onAchieved={(state) => {
+              doneTogether.current = together;
               setPaused(null);
               if (together.code) void helpApi.setGoal(together.code, state).catch((err) => console.warn('[halley] help: the goal could not be ticked on the case', err));
             }}

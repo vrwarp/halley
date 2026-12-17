@@ -666,6 +666,9 @@ function HelpingSomeone({ detail }: { detail: HelpCaseDetail }) {
   );
 }
 
+/** One of Halley Help's own lines (its requests and notes), not the person's. */
+const helpOwnLine = (l: { code: string | null; msg: string }) => /\/api\/help\//.test(l.msg) || /^HELP_/.test(l.code ?? '');
+
 /** Admins: the case's request ids arriving live while "Try it while I watch" runs. */
 function WatchLive({ detail }: { detail: HelpCaseDetail }) {
   const [live, setLive] = useState<HelpLiveLines | null>(null);
@@ -693,11 +696,13 @@ function WatchLive({ detail }: { detail: HelpCaseDetail }) {
       </p>
       {live && live.lines.length > 0 && (
         <ul className="mt-2 max-h-72 overflow-y-auto font-mono text-xs">
-          {live.lines.map((l, i) => (
+          {live.lines.filter((l) => !helpOwnLine(l)).map((l, i) => (
             <li key={`${l.ts}-${i}`}>
               {l.ts.slice(11, 23)} {l.level} {l.code ?? ''} {l.requestId} {l.msg}
             </li>
           ))}
+          {/* Help's own requests folded into one count, as on the issue (decision 53; fix round 9) */}
+          {live.lines.some(helpOwnLine) && <li style={{ color: C.soft }}>+{live.lines.filter(helpOwnLine).length} Help lines</li>}
         </ul>
       )}
     </section>
