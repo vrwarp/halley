@@ -13,3 +13,10 @@ coverage/
 
 # local before/after benchmark build copies
 .dist-base/
+
+# pnpm repro: generated scripts and local case bundles
+/repro/out/
+/repro/cases/
+
+# Halley Help: the web app's source maps, kept on the server only (decision 25)
+/packages/web/sourcemaps/

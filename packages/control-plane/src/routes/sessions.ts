@@ -241,7 +241,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         // setSessionStatus refuses to move a merged/published session to 'error'
         db.setSessionStatus(s.id, 'error', { publish_error: String(err) });
       } catch (dbErr) {
-        logger.error('recording workspace restart failure failed', { sessionId: s.id, err: dbErr });
+        logger.error('recording workspace restart failure failed', { code: 'WORKSPACE_RESTART_FAILURE_RECORD_FAILED', sessionId: s.id, err: dbErr });
       }
     });
     return c.json({ session: enrichSessionDto(updated, user) });
@@ -378,7 +378,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       pending = JSON.parse(s.revert_pending_json) as PendingRevert;
     } catch (err) {
       if (!(err instanceof SyntaxError)) throw err;
-      logger.error('revert: corrupt pending revert marker; dropping it', { sessionId, err });
+      logger.error('revert: corrupt pending revert marker; dropping it', { code: 'REVERT_MARKER_CORRUPT', sessionId, err });
       db.updateSession(sessionId, { revert_pending_json: null });
       return null;
     }
@@ -559,7 +559,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         broadcastToSession(revertSession.id, { type: 'session_meta_updated' });
         if (message) broadcastToSession(revertSession.id, { type: 'error', message });
       })
-      .catch((err) => logger.error('revert: background revert start failed', { sessionId: revertSession.id, err }));
+      .catch((err) => logger.error('revert: background revert start failed', { code: 'REVERT_START_FAILED', sessionId: revertSession.id, err }));
 
     return c.json(
       {
@@ -668,7 +668,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     }
     void publishService
       .retryDeployCheck(s)
-      .catch((err) => logger.error('retry deploy check failed', { sessionId: s.id, err }));
+      .catch((err) => logger.error('retry deploy check failed', { code: 'DEPLOY_CHECK_RETRY_FAILED', sessionId: s.id, err }));
     return c.json({ ok: true });
   });
 
@@ -928,7 +928,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       await driver.destroy(s);
     } catch (err) {
       // Keep the row: deleting it would orphan a workspace volume nobody can find again.
-      logger.error('deleting session: workspace destroy failed', { sessionId: s.id, err });
+      logger.error('deleting session: workspace destroy failed', { code: 'SESSION_DELETE_DESTROY_FAILED', sessionId: s.id, err });
       return c.json(
         {
           error: `Could not delete the workspace: ${err instanceof Error ? err.message : String(err)}. Please try again.`,

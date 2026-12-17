@@ -11,14 +11,18 @@ import { Hono } from 'hono';
 import { scanBareGitRepo } from './astro-optimizer.js';
 import { FifoBuildQueue } from './build-queue.js';
 import {
+  flushLogsSync,
   ignore,
   ignoreExpected,
   logger,
+  startLogFiles,
+  writeOwnCrashNote,
   MISSING_PATH_CODES,
   orDefault,
   readJsonBodyOrEmpty,
   requestContextMiddleware,
 } from './log.js';
+import { RollingLogFile, logRetentionFromEnv, writeCrashNote } from '@halley/shared/log-files';
 import { AsyncMutex, KeyedMutex } from './mutex.js';
 import { NodeModulesCacheManager } from './nm-cache.js';
 import { envInt, execFileGroup, setProcessRunner, onParentDeath } from './proc.js';
@@ -47,9 +51,6 @@ import { createWarmPool } from './supervisor/warm-pool.js';
 import { createMaintenance } from './supervisor/maintenance.js';
 import { registerSessionRoutes } from './supervisor/session-routes.js';
 import { registerBuildLockRoutes } from './supervisor/build-lock-routes.js';
-import { registerVerifyCommitRoute, VERIFY_COMMIT_DIR } from './supervisor/verify-commit.js';
-import { registerSnapshotRoutes } from './supervisor/snapshots.js';
-import { MOVE_IMPORT_DIR, registerMoveRoutes } from './supervisor/move-routes.js';
 import type { SupervisorContext } from './supervisor/context.js';
 export { WARM_SLOT_MARKER, DiskPressureError } from './supervisor/shared.js';
 export type { CrashedSessionInfo, DiskUsageInfo, StartPhaseTimings, SupervisorOptions } from './supervisor/shared.js';
@@ -153,6 +154,7 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
     if (now - lastDiskPressureLogAt > 10_000) {
       lastDiskPressureLogAt = now;
       logger.error('supervisor: refusing operation under disk pressure', {
+        code: 'DISK_PRESSURE_REFUSED',
         operation,
         freeBytes: usage.freeBytes,
         thresholdBytes: threshold,
@@ -211,6 +213,68 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
     return path.join(sessionsRoot, sessionId);
   }
 
+  /** Every runner's output, durable (one rolling file set for all runners; lines carry sessionId). */
+  const runnerLogFile = opts.logDir
+    ? new RollingLogFile({ dir: opts.logDir, component: 'runner', retention: opts.logRetention })
+    : null;
+
+  /** A runner line as a JSONL record: JSON lines as they are, anything else wrapped. */
+  function runnerFileLine(sessionId: string, rawLine: string, isErr: boolean): string {
+    if (rawLine.startsWith('{') && rawLine.endsWith('}') && rawLine.includes('"sessionId"')) return rawLine;
+    return JSON.stringify({
+      ts: new Date().toISOString(),
+      level: isErr ? 'warn' : 'info',
+      msg: rawLine.slice(0, 4000),
+      sessionId,
+      stream: isErr ? 'stderr' : 'stdout',
+    });
+  }
+
+  /**
+   * Request ids a runner was most likely serving when it died: the ones it named in a fatal line,
+   * else those in its lines from the last minute.
+   */
+  function runnerInFlightIds(lines: string[], atMs: number): string[] {
+    const ids = new Set<string>();
+    for (const l of lines.slice(-300)) {
+      if (!l.startsWith('{')) continue;
+      try {
+        const rec = JSON.parse(l) as { ts?: string; requestId?: unknown; inFlightRequestIds?: unknown };
+        if (Array.isArray(rec.inFlightRequestIds)) {
+          return rec.inFlightRequestIds.filter((x): x is string => typeof x === 'string').slice(0, 50);
+        }
+        if (typeof rec.requestId === 'string' && rec.ts && atMs - Date.parse(rec.ts) <= 60_000) ids.add(rec.requestId);
+      } catch (err) {
+        ignoreExpected(err, 'supervisor: runner line is not JSON');
+      }
+    }
+    return [...ids].slice(-50);
+  }
+
+  function writeRunnerCrashNote(info: {
+    sessionId: string;
+    code: number | null;
+    signal: string | null;
+    oom: boolean;
+    at: string;
+    spawnedAt?: number;
+  }): void {
+    if (!opts.logDir) return;
+    runnerLogFile?.flushSync();
+    const lines = logsBySession.get(info.sessionId) ?? [];
+    writeCrashNote(opts.logDir, {
+      at: info.at,
+      component: 'runner',
+      id: info.sessionId,
+      exitCode: info.code,
+      signal: info.signal,
+      oom: info.oom,
+      uptimeMs: info.spawnedAt ? Date.parse(info.at) - info.spawnedAt : null,
+      inFlightRequestIds: runnerInFlightIds(lines, Date.parse(info.at)),
+      lastLines: lines.slice(-50),
+    });
+  }
+
   function appendLog(sessionId: string, chunk: Buffer | string, isErr: boolean): void {
     const text = chunk.toString();
     const prefix = `[ws:${sessionId.slice(0, 6)}] `;
@@ -227,6 +291,7 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
       else process.stdout.write(out);
 
       buf.push(rawLine);
+      runnerLogFile?.append(runnerFileLine(sessionId, rawLine, isErr));
       if (buf.length > MAX_LOG_LINES_PER_SESSION) {
         buf.splice(0, buf.length - MAX_LOG_LINES_PER_SESSION);
       }
@@ -308,6 +373,7 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
     bootingSessions,
     deletedSessionIds,
     logsBySession,
+    writeRunnerCrashNote,
     bootProgressBySession,
     startPhasesBySession,
     admissionMutex,
@@ -512,14 +578,6 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
         await fs.rm(path.join(nmCacheDir, name), { recursive: true, force: true }).catch((err) => ignore(err, 'sweep: nm-cache tmp'));
       }
     }
-    // Throwaway workspaces of /api/verify-commit never outlive the request that made them
-    await fs
-      .rm(path.join(workspacesDir, VERIFY_COMMIT_DIR), { recursive: true, force: true })
-      .catch((err) => ignore(err, 'sweep: verify-commit workspaces'));
-    // Neither does a draft import that was cut off before it became a session directory
-    await fs
-      .rm(path.join(workspacesDir, MOVE_IMPORT_DIR), { recursive: true, force: true })
-      .catch((err) => ignore(err, 'sweep: partial draft imports'));
     if (removedSlots > 0) {
       logger.info('supervisor: swept leftover warm-slot dirs from a previous run', { removedSlots });
     }
@@ -666,11 +724,6 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
 
   registerBuildLockRoutes(app, ctx);
 
-  registerVerifyCommitRoute(app, ctx);
-
-  registerSnapshotRoutes(app, ctx);
-  registerMoveRoutes(app, ctx);
-
   app.post('/api/optimize/scan', async (c) => {
     const body = (await readJsonBodyOrEmpty(c)) as {
       baseBranch?: string;
@@ -696,6 +749,8 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
   return {
     app,
     instanceId,
+    /** Writes runners' queued log lines now (the last gasp before the process exits). */
+    flushRunnerLogs: () => runnerLogFile?.flushSync(),
     buildQueue,
     startWarmPool,
     stopAll,
@@ -716,8 +771,11 @@ if (isMain) {
   // exit non-zero; Docker restarts us and the control plane reconciles sessions from disk.
   let fatalShutdownStarted = false;
   let fatalShutdown: (() => void) | null = null;
+  const startedAt = Date.now();
   process.on('uncaughtException', (err) => {
-    logger.error('supervisor: uncaughtException; shutting down', { err });
+    logger.error('supervisor: uncaughtException; shutting down', { code: 'SUPERVISOR_UNCAUGHT_EXCEPTION', err });
+    // Last gasp: log files and a crash note are written synchronously first
+    writeOwnCrashNote({ exitCode: 1, uptimeMs: Date.now() - startedAt });
     if (fatalShutdownStarted) return;
     fatalShutdownStarted = true;
     const hardExit = setTimeout(() => process.exit(1), 10_000);
@@ -726,11 +784,16 @@ if (isMain) {
     else process.exit(1);
   });
   process.on('unhandledRejection', (reason) => {
-    logger.error('supervisor: unhandledRejection', { err: reason });
+    logger.error('supervisor: unhandledRejection', { code: 'SUPERVISOR_UNHANDLED_REJECTION', err: reason });
   });
   const port = Number(process.env.SUPERVISOR_PORT || 4000);
   const bindHost = process.env.SUPERVISOR_BIND_HOST || '0.0.0.0';
   const workspacesDir = process.env.WORKSPACES_DIR || '/workspaces';
+  // Durable evidence for Halley Help; in Docker a volume the control plane mounts too
+  const logDir = path.resolve(process.env.HALLEY_LOG_DIR || path.join(workspacesDir, 'logs'));
+  const logRetention = logRetentionFromEnv(process.env);
+  const restarts = startLogFiles(logDir, 'supervisor', logRetention);
+  logger.info('supervisor starting', { code: 'SUPERVISOR_START', logDir, starts: restarts?.count ?? null, startsSince: restarts?.since ?? null });
   const controlPlaneInternalUrl =
     process.env.CONTROL_PLANE_INTERNAL_URL || 'http://control-plane:3000';
   const warmPoolRaw = process.env.HALLEY_WARM_POOL_SIZE;
@@ -764,9 +827,16 @@ if (isMain) {
     devLocalRepo: process.env.HALLEY_DEV_LOCAL_REPO || undefined,
     bindHost,
     port,
+    logDir,
+    logRetention,
   });
 
   supervisor.setSupervisorSelfUrl(`http://127.0.0.1:${port}`);
+  // Whatever ends the process, queued log lines (its own and its runners') reach the files first
+  process.on('exit', () => {
+    supervisor.flushRunnerLogs();
+    flushLogsSync();
+  });
 
   const server = serve({
     fetch: supervisor.app.fetch,
@@ -804,6 +874,7 @@ if (isMain) {
     shuttingDown = true;
     void supervisor.stopAll().finally(() => {
       server.close();
+      flushLogsSync();
       process.exit(code);
     });
   };

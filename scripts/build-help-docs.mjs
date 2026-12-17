@@ -21,6 +21,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const docsDir = path.join(root, 'docs', 'help');
 const outPath = path.join(root, 'packages', 'workspace-runner', 'src', 'help-docs.generated.ts');
 const imagesOutPath = path.join(root, 'packages', 'workspace-runner', 'src', 'help-images.generated.ts');
+// The same documents (text only) for Halley Help's agent in the control plane (`@halley/shared/help-docs`).
+const sharedOutPath = path.join(root, 'packages', 'shared', 'src', 'help-docs.generated.ts');
 const SUMMARY_MAX = 200;
 const IMAGE_MAX_BYTES = 150_000;
 const IMAGE_REF = /!\[([^\]]*)\]\(images\/([a-z0-9-]+\.jpg)\)/g;
@@ -173,6 +175,8 @@ function main() {
     const problems = [...missing, ...imageProblems];
     if (currentImages !== renderedImages) problems.push('help-images.generated.ts is out of date: run `pnpm help:build` and commit the result');
     if (current !== rendered) problems.push('help-docs.generated.ts is out of date: run `pnpm help:build` and commit the result');
+    const currentShared = fs.existsSync(sharedOutPath) ? fs.readFileSync(sharedOutPath, 'utf8') : '';
+    if (currentShared !== rendered) problems.push('packages/shared/src/help-docs.generated.ts is out of date: run `pnpm help:build` and commit the result');
     if (problems.length > 0) {
       for (const p of problems) console.error(p);
       process.exit(1);
@@ -181,6 +185,7 @@ function main() {
     return;
   }
   fs.writeFileSync(outPath, rendered);
+  fs.writeFileSync(sharedOutPath, rendered);
   fs.writeFileSync(imagesOutPath, renderedImages);
   for (const line of missing) console.warn(`warning: ${line}`);
   console.log(`Wrote ${path.relative(root, outPath)} (${docs.length} topics) and ${path.relative(root, imagesOutPath)} (${used.size} screenshots).`);

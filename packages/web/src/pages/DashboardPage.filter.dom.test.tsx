@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const api = {
   listHistory: vi.fn(),
   searchSessions: vi.fn(),
+  createSession: vi.fn(),
 };
 vi.mock('../api.js', () => ({ api }));
 vi.mock('../components/EmailDashboardCard.js', () => ({ EmailDashboardCard: () => null }));
@@ -83,5 +84,34 @@ describe('dashboard filter', () => {
     await flush();
     expect(screen.getByText('Active Drafts (2)')).toBeTruthy();
     expect(screen.getByText('Easter')).toBeTruthy();
+  });
+
+  it('fix round 5: New edit failing shows the same error card as Publish, never nothing', async () => {
+    api.listHistory.mockResolvedValue({ entries: [] });
+    api.createSession.mockRejectedValue(new Error('500'));
+    render(
+      <DashboardPage
+        user={{ id: 'u1', name: 'Linda', email: 'l@x.org', isAdmin: false } as UserDto}
+        repo="church/site"
+        sessions={[]}
+        spend={{ spentTodayUsd: 0, dailyCapUsd: 5, extraGrantedUsd: 0, capped: false } as SpendStatusDto}
+        tab="drafts"
+        onTabChange={() => {}}
+        onOpenSession={() => {}}
+        onOpenAdmin={() => {}}
+        onOpenOptimize={() => {}}
+        onRefresh={async () => {}}
+        onLogout={async () => {}}
+      />,
+    );
+    await flush();
+    fireEvent.change(screen.getByPlaceholderText(/Update Easter service times/), { target: { value: 'Lent course sign-up' } });
+    fireEvent.click(screen.getByText('New edit'));
+    await flush();
+    const card = screen.getByTestId('new-edit-error-card');
+    expect(card.textContent).toContain("That didn't work.");
+    expect(card.textContent).toContain("You didn't break anything.");
+    fireEvent.click(screen.getByText('Carry on'));
+    expect(screen.queryByTestId('new-edit-error-card')).toBeNull();
   });
 });

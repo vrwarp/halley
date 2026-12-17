@@ -2543,7 +2543,7 @@ export class HalleyPiRuntime {
               opts.repoRoot,
               opts.stateDir,
               process.env.HALLEY_PKG_CACHE_DIR,
-            ).catch((err) => logger.error('bash: node_modules detach failed', { err, cmd }));
+            ).catch((err) => logger.error('bash: node_modules detach failed', { code: 'BASH_NM_DETACH_FAILED', err, cmd }));
           }
           try {
             return await runWithTimeoutHint();

@@ -1,20 +1,19 @@
+import { noteServiceOutcome } from '../help/outcomes.js';
+import { practiceFails } from '../help/practice.js';
 import {
   OPENCODE_GO_QUOTA_EXCEEDED_TEXT,
   RUN_CEILING_REACHED_MARKER,
-  DEVELOPER_REPORT_ID_HEADER,
-  DEVELOPER_SPEND_PURPOSE,
   parseModelRef,
   type LlmProvider,
   type RuntimeModelConfigDto,
   type SpendPurpose,
 } from '@halley/shared';
-import { safeEqualToken } from '@halley/shared/auth';
 import type { Context } from 'hono';
 import { realClock, timeoutSignal, type Clock, type FetchFn } from '../clock.js';
 import type { HalleyConfig } from '../config.js';
 import type { ControlPlaneDb } from '../db.js';
 import { ignore, logger } from '../log.js';
-import { ModelCatalogService, RuntimeModelConfigStore, isBlockedFreeGoModel } from './model-catalog.js';
+import { ModelCatalogService, RuntimeModelConfigStore } from './model-catalog.js';
 import {
   applyUsagePayload,
   createUsageAccumulator,
@@ -195,38 +194,7 @@ function pruneStaleRuns(nowMs: number) {
 const DEFAULT_LLM_HEADERS_TIMEOUT_MS = Number(process.env.HALLEY_LLM_HEADERS_TIMEOUT_MS || 90_000);
 const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = Number(process.env.HALLEY_LLM_STREAM_IDLE_TIMEOUT_MS || 60_000);
 
-/**
- * The AI developer of the self-improvement feature as a caller of the proxy. It has no draft and
- * no user: it signs in with the developer token and `x-halley-purpose: developer`, may only ask
- * for its own models, and is billed to its own daily cap (never to a person's).
- */
-export interface DeveloperProxyAccess {
-  token: string;
-  /** Model references the developer may use (`claude-...` or `opencode-go/...`). */
-  allowedModels: () => string[];
-  /** Whether today's cap leaves room for a call to `provider`. */
-  allowance: (provider: LlmProvider) => { allowed: boolean; message: string };
-  /** Called when a call was refused because the cap is reached. */
-  onCapReached: () => void;
-  recordSpend: (input: {
-    reportId: string | null;
-    provider: LlmProvider;
-    model: string;
-    costUsd: number;
-    inputTokens: number;
-    outputTokens: number;
-  }) => void;
-}
-
-/** Whether the developer may ask `target` for `requestedModel`: its configured models only, never a free (training) model. */
-export function isModelAllowedForDeveloper(requestedModel: string, target: LlmProvider, allowedRefs: string[]): boolean {
-  if (target === 'opencode-go' && isBlockedFreeGoModel(requestedModel)) return false;
-  return allowedRefs.some((ref) => matchesRefForProvider(target, requestedModel, ref, 'anthropic'));
-}
-
 export interface LlmProxyDeps {
-  /** Present when `HALLEY_IMPROVEMENTS=full`. */
-  developer?: DeveloperProxyAccess;
   clock?: Clock;
   fetch?: FetchFn;
   target?: LlmProvider;
@@ -270,20 +238,10 @@ export function createLlmProxyHandler(
       return c.json({ error: { message: 'Missing workspace token' } }, 401);
     }
 
-    const developer =
-      deps.developer &&
-      c.req.header('x-halley-purpose') === DEVELOPER_SPEND_PURPOSE &&
-      safeEqualToken(rawToken, deps.developer.token)
-        ? deps.developer
-        : null;
-    // The developer has no draft: a stand-in carries the fields the rest of the handler reads
-    const session: { id: string; owner_user_id: string; optimize_escalation_allowed?: number | null } | null = developer
-      ? { id: 'halley-developer', owner_user_id: 'halley-developer', optimize_escalation_allowed: 0 }
-      : db.resolveSessionByWorkspaceToken(rawToken);
+    const session = db.resolveSessionByWorkspaceToken(rawToken);
     if (!session) {
       return c.json({ error: { message: 'Invalid workspace token' } }, 401);
     }
-    const developerReportId = developer ? c.req.header(DEVELOPER_REPORT_ID_HEADER)?.trim() || null : null;
 
     if (target === 'anthropic' && !config.anthropicApiKey) {
       return c.json({ error: { message: 'Server ANTHROPIC_API_KEY is not configured' } }, 500);
@@ -295,7 +253,7 @@ export function createLlmProxyHandler(
     // An agent turn calling the model is session activity even when no browser tab is open:
     // keep the idle reaper from stopping a workspace mid-turn (throttled in memory, <=1 write/15s).
     try {
-      if (!developer) db.touchSessionActivity(session.id);
+      db.touchSessionActivity(session.id);
     } catch (err) {
       ignore(err, 'llm-proxy: recording session activity failed', { sessionId: session.id });
     }
@@ -319,7 +277,7 @@ export function createLlmProxyHandler(
     }
 
     const rawPurpose = (c.req.header('x-halley-purpose') || 'chat') as SpendPurpose;
-    const purpose: SpendPurpose = developer ? 'developer' : VALID_PURPOSES.has(rawPurpose) ? rawPurpose : 'chat';
+    const purpose: SpendPurpose = VALID_PURPOSES.has(rawPurpose) ? rawPurpose : 'chat';
 
     const bodyBytes = new Uint8Array(await c.req.arrayBuffer());
     const bodyText = bodyBytes.byteLength > 0 ? utf8.decode(bodyBytes) : '';
@@ -407,11 +365,8 @@ export function createLlmProxyHandler(
       sessionEscalationAllowed: Boolean(session.optimize_escalation_allowed),
       targetProvider: target,
     };
-    const allowedByActive = developer
-      ? isModelAllowedForDeveloper(requestedModel, target, developer.allowedModels())
-      : isModelAllowedForPurpose(requestedModel, allowCheckPurpose, activeCfg, allowOpts);
+    const allowedByActive = isModelAllowedForPurpose(requestedModel, allowCheckPurpose, activeCfg, allowOpts);
     const allowedByGrace =
-      !developer &&
       !allowedByActive &&
       getGraceSnapshots().some((snap) => isModelAllowedForPurpose(requestedModel, allowCheckPurpose, snap, allowOpts));
 
@@ -428,8 +383,8 @@ export function createLlmProxyHandler(
       );
     }
 
-    // Vision-only enforcement everywhere (the developer reads code, not pictures: exempt)
-    if (!developer && !modelCatalog.isVisionModel({ provider: target, modelId: requestedModel })) {
+    // Vision-only enforcement everywhere
+    if (!modelCatalog.isVisionModel({ provider: target, modelId: requestedModel })) {
       return c.json(
         {
           type: 'error',
@@ -476,31 +431,7 @@ export function createLlmProxyHandler(
       });
     }
 
-    if (developer) {
-      // One daily cap for the developer across everyone, at list price; no person's allowance is touched
-      const allowance = developer.allowance(target);
-      if (!allowance.allowed) {
-        developer.onCapReached();
-        return c.json(
-          { type: 'error', error: { type: 'rate_limit_error', code: 'developer_cap_reached', message: allowance.message } },
-          429,
-          { 'x-should-retry': 'false' },
-        );
-      }
-    }
-    /** Books the cost of this request: to the developer's cap, or to the draft owner's day. */
-    const bookSpend = (cost: number, inputTokens: number, outputTokens: number, model: string) => {
-      if (developer) {
-        developer.recordSpend({ reportId: developerReportId, provider: target, model, costUsd: cost, inputTokens, outputTokens });
-        return;
-      }
-      db.recordSpend(session.owner_user_id, cost, inputTokens, outputTokens, undefined, { sessionId: session.id, purpose, model });
-      onSpendUpdated?.(session.owner_user_id, session.id);
-    };
-
-    const spend = developer
-      ? { dailyCapUsd: Number.MAX_SAFE_INTEGER, extraGrantedUsd: 0, spentTodayUsd: 0, capped: false }
-      : db.getSpendStatus(session.owner_user_id);
+    const spend = db.getSpendStatus(session.owner_user_id);
     const totalAllowanceUsd = spend.dailyCapUsd + spend.extraGrantedUsd;
     const inFlightReservedUsd = inFlightUserReservationsUsd.get(session.owner_user_id) ?? 0;
     // Halley's own fix of failed site checks runs past the cap: leaving the site broken because the
@@ -570,6 +501,14 @@ export function createLlmProxyHandler(
     const onHeadersTimeout = () => abortController.abort(headersSignal?.reason);
     headersSignal?.addEventListener('abort', onHeadersTimeout, { once: true });
 
+    // The practice switch: the AI is overloaded (529), as the provider says it
+    if (practiceFails('ai_529', { for: 'assistant' })) {
+      headersSignal?.removeEventListener('abort', onHeadersTimeout);
+      releaseReservation();
+      c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      noteServiceOutcome('ai', 529, clock.now());
+      return c.json({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded (practice)' } }, 529 as 500);
+    }
     let upstream: Response;
     try {
       upstream = await fetchImpl(route.upstreamUrl, {
@@ -582,6 +521,7 @@ export function createLlmProxyHandler(
       headersSignal?.removeEventListener('abort', onHeadersTimeout);
       releaseReservation();
       c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+      if (!c.req.raw.signal?.aborted) noteServiceOutcome('ai', 0, clock.now());
       if (headersSignal?.aborted && !c.req.raw.signal?.aborted) {
         logger.warn('llm-proxy: upstream response headers timed out', {
           sessionId: session.id,
@@ -602,6 +542,8 @@ export function createLlmProxyHandler(
       throw err;
     }
     headersSignal?.removeEventListener('abort', onHeadersTimeout);
+    // Halley Help's assistant light: the provider's last answer
+    noteServiceOutcome('ai', upstream.status, clock.now());
 
     const recordRunCost = (cost: number) => {
       if (!effectiveRunKey || cost <= 0) return priorRunSpent;
@@ -681,11 +623,16 @@ export function createLlmProxyHandler(
         if (totalIn > 0 || acc.outputTokens > 0 || acc.reportedCostUsd !== null || acc.reportedListCostUsd !== null) {
           const cost = computeEffectiveCost(acc);
           recordRunCost(cost);
-          bookSpend(cost, totalIn, acc.outputTokens, acc.billedModel);
+          db.recordSpend(session.owner_user_id, cost, totalIn, acc.outputTokens, undefined, {
+            sessionId: session.id,
+            purpose,
+            model: acc.billedModel,
+          });
+          onSpendUpdated?.(session.owner_user_id, session.id);
         }
       } catch (err) {
         // Losing a spend record weakens the daily cap: make it loud.
-        logger.error('llm-proxy: failed to record spend', { sessionId: session.id, purpose, err });
+        logger.error('llm-proxy: failed to record spend', { code: 'LLM_SPEND_RECORD_FAILED', sessionId: session.id, purpose, err });
       } finally {
         releaseReservation();
       }
@@ -732,10 +679,15 @@ export function createLlmProxyHandler(
         const totalIn = acc.inputTokens + acc.cacheWriteTokens + acc.cacheReadTokens;
         if (cost > 0 || totalIn > 0 || acc.outputTokens > 0) {
           recordRunCost(cost);
-          bookSpend(cost, totalIn, acc.outputTokens, acc.billedModel);
+          db.recordSpend(session.owner_user_id, cost, totalIn, acc.outputTokens, undefined, {
+            sessionId: session.id,
+            purpose,
+            model: acc.billedModel,
+          });
+          onSpendUpdated?.(session.owner_user_id, session.id);
         }
       } catch (err) {
-        logger.error('llm-proxy: failed to record streamed spend', { sessionId: session.id, purpose, err });
+        logger.error('llm-proxy: failed to record streamed spend', { code: 'LLM_STREAM_SPEND_RECORD_FAILED', sessionId: session.id, purpose, err });
       } finally {
         releaseReservation();
       }

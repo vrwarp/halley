@@ -19,12 +19,13 @@ import type {
   SpendStatusDto,
   UserDto,
   UserRole,
-  WorkspaceSide,
 } from '@halley/shared';
+import { makeReferenceCode } from '@halley/shared';
 import { deriveWorkspaceToken, hashWorkspaceToken, safeEqualToken } from '@halley/shared/auth';
 import { realClock, type Clock } from './clock.js';
 import type { HalleyConfig } from './config.js';
-import { IMPROVEMENTS_SCHEMA_SQL } from './improvements/schema.js';
+import { HELP_CASE_COLUMNS_V19, HELP_CASE_COLUMNS_V20, HELP_CASE_COLUMNS_V21, HELP_CASE_COLUMNS_V22, HELP_CASE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V22, HELP_ISSUE_COLUMNS_V23, HELP_ISSUE_COLUMNS_V24, HELP_CUT_COLUMNS_V25, HELP_CUT_SETTINGS_V25, HELP_CUT_SETTINGS_V26, HELP_CUT_COLUMNS_V27, HELP_CUT_COLUMNS_V28, HELP_CUT_TABLES_V25, HELP_OUTAGE_COLUMNS_V23, HELP_SCHEMA_SQL, HELP_SCHEMA_V20_SQL, HELP_SCHEMA_V21_SQL } from './help/schema.js';
+import { IMPROVEMENTS_SCHEMA_SQL } from './help/legacy-improvements-schema.js';
 import { ignore } from './log.js';
 import {
   ALLOWED_STATUS_SOURCES,
@@ -107,47 +108,6 @@ export interface SessionRecord {
   node_modules_pruned_at: string | null;
   volume_expired_at: string | null;
   created_at: string;
-  /** Workspaces host the draft lives on (`normal` unless self-improvement moved or started it elsewhere). */
-  side?: WorkspaceSide;
-}
-
-/** A draft's transcript as saved at the end of an agent turn (the last few are kept per draft). */
-export interface TranscriptCaptureRecord {
-  id: number;
-  sessionId: string;
-  /** The runner's `/internal/transcript` response body, verbatim. */
-  transcriptJson: string;
-  capturedAt: string;
-}
-
-/**
- * The note a draft's conversation on the normal version starts from after the draft left the
- * improved version (the conversation store never travels that way), with where its text came from.
- */
-export interface DraftHandoffRecord {
-  id: number;
-  /** The draft that starts from the note. */
-  sessionId: string;
-  /** The draft whose conversation the note stands in for (the same id after a move back). */
-  fromSessionId: string;
-  fromTitle: string;
-  /** `move` (moved back on request), `canary_down` (continued while improved was down), `drill`. */
-  reason: string;
-  /** `capture`, `export`, `salvage` or `git`: which source the note's text came from. */
-  source: string;
-  note: string;
-  /** The earlier conversation, when a transcript was available (shown as the earlier thread). */
-  transcriptJson: string | null;
-  headSha: string | null;
-  createdAt: string;
-}
-
-/** Transcript captures kept per draft. */
-export const TRANSCRIPT_CAPTURES_KEPT = 5;
-
-/** `improved` only for that exact stored value; anything else (including absent) is `normal`. */
-export function normalizeSide(raw: unknown): WorkspaceSide {
-  return raw === 'improved' ? 'improved' : 'normal';
 }
 
 export interface PublishRunRecord {
@@ -512,7 +472,7 @@ const BASELINE_SCHEMA_SQL = `
  * Ordered schema migrations. Append only; never edit an applied one. Each must be idempotent
  * against a database that already has its effect (pre-versioning databases replay them).
  */
-const MIGRATIONS: Migration[] = [
+export const MIGRATIONS: Migration[] = [
   {
     version: 1,
     name: 'baseline schema + pre-versioning column additions',
@@ -848,7 +808,7 @@ const MIGRATIONS: Migration[] = [
       d.db.exec(IMPROVEMENTS_SCHEMA_SQL);
     },
   },
-  // ---- draft moves (docs/self-improvement.md, "Draft moves"): its own step, nothing else ----
+  // ---- draft moves (removed; migration 17 drops the table): its own step, nothing else ----
   {
     version: 15,
     name: 'draft handoff notes',
@@ -878,6 +838,224 @@ const MIGRATIONS: Migration[] = [
       if (!d.tableColumns('improvement_changes').has('verified_sha')) {
         d.db.exec('ALTER TABLE improvement_changes ADD COLUMN verified_sha TEXT');
       }
+    },
+  },
+  // ---- the AI developer, the improved version and draft moves were removed: only reports stay ----
+  {
+    version: 17,
+    name: 'remove the AI developer, the improved version and draft moves (reports stay)',
+    up: (d) => {
+      // Tables only those features used. The report tables, their messages, followers, uploads
+      // and the activity log (improvement_audit) stay.
+      d.db.exec(`
+        DROP TABLE IF EXISTS improvement_changes;
+        DROP TABLE IF EXISTS improvement_builds;
+        DROP TABLE IF EXISTS improvement_jobs;
+        DROP TABLE IF EXISTS improvement_spend;
+        DROP TABLE IF EXISTS improvement_invitations;
+        DROP TABLE IF EXISTS improvement_user_state;
+        DROP TABLE IF EXISTS improvement_answer_tokens;
+        DROP TABLE IF EXISTS transcript_captures;
+        DROP TABLE IF EXISTS draft_handoffs;
+      `);
+      const dropColumns = (table: string, columns: string[]) => {
+        const have = d.tableColumns(table);
+        for (const column of columns) {
+          if (have.has(column)) d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+        }
+      };
+      dropColumns('editor_sessions', ['side']);
+      dropColumns('users', ['side']);
+      if (d.tableColumns('improvement_reports').size > 0) {
+        // A report is open (`filed`) or `closed`. What the developer had finished is closed; the
+        // rest, including what waited for the maintainer, stays open for the editors to read.
+        d.db.exec(`
+          UPDATE improvement_reports SET status = 'closed' WHERE status IN ('released', 'withdrawn');
+          UPDATE improvement_reports SET status = 'filed' WHERE status NOT IN ('filed', 'closed');
+        `);
+        dropColumns('improvement_reports', [
+          'triage_outcome',
+          'duplicate_of',
+          'spend_usd',
+          'question_stage',
+          'question_audience',
+          'question_asked_at',
+          'best_guess',
+          'progress_text',
+          'feedback',
+          'hold_note_day',
+        ]);
+      }
+      if (d.tableColumns('improvement_messages').size > 0) {
+        // Questions put to the editors only (a choice between two requests) were the developer's;
+        // every other message stays, and questions and answers become ordinary messages.
+        if (d.tableColumns('improvement_messages').has('audience')) {
+          d.db.exec("DELETE FROM improvement_messages WHERE audience = 'editors'");
+        }
+        d.db.exec("UPDATE improvement_messages SET kind = 'message' WHERE kind IN ('question', 'answer')");
+        dropColumns('improvement_messages', ['audience']);
+      }
+      // The developer's settings (pause, daily cap, working hours, models, the admin's switch) and
+      // the module's markers; the clean-up marker is written again at its next run.
+      d.db.exec("DELETE FROM settings WHERE key LIKE 'improvements.%'");
+    },
+  },
+  // ---- Halley Help replaces the reports: reports become help cases, the old tables go ----
+  {
+    version: 18,
+    name: 'Halley Help: help cases replace reports',
+    up: (d) => {
+      d.db.exec(HELP_SCHEMA_SQL);
+      if (d.tableColumns('improvement_reports').size > 0) {
+        // Every report becomes a case with a code of its own (made here, from its date), so
+        // nothing anyone filed is lost. Pictures attached to reports are not kept.
+        const reports = d.db
+          .prepare('SELECT id, kind, title, body, reporter_email, filed_by_email, on_behalf_of, inbound_email_id, session_id, status, created_at, updated_at FROM improvement_reports ORDER BY number')
+          .all() as Array<Record<string, string | null>>;
+        const taken = new Set<string>();
+        const insert = d.db.prepare(
+          `INSERT INTO help_cases (id, code, moment, source, stage, person_email, filed_by_email, on_behalf_of, inbound_email_id, session_id, words, created_at, updated_at)
+           VALUES (?, ?, ?, 'migrated', 'received', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        let n = 0;
+        for (const r of reports) {
+          const at = Date.parse(r.created_at ?? '') || 0;
+          const code = makeReferenceCode({ atMs: at, deviceId: 'MM', random: () => (n++ % 576) / 576, taken });
+          taken.add(code);
+          const words = `${r.title ?? ''}\n\n${r.body ?? ''}${r.status === 'closed' ? '\n\n(This report was closed.)' : ''}`.trim();
+          const v = (k: string) => r[k] ?? null;
+          insert.run(v('id'), code, r.kind === 'feature' ? 'idea' : 'broken', v('reporter_email'), v('filed_by_email'), v('on_behalf_of'), v('inbound_email_id'), v('session_id'), words, v('created_at'), v('updated_at'));
+        }
+        if (d.tableColumns('improvement_messages').size > 0) {
+          d.db.exec(`
+            INSERT INTO help_case_messages (id, seq, case_id, author, body, created_at)
+              SELECT m.id, m.seq, m.report_id, m.author, m.body, m.created_at FROM improvement_messages m
+              WHERE m.report_id IN (SELECT id FROM help_cases);
+          `);
+        }
+      }
+      d.db.exec(`
+        DROP TABLE IF EXISTS improvement_reports;
+        DROP TABLE IF EXISTS improvement_messages;
+        DROP TABLE IF EXISTS improvement_followers;
+        DROP TABLE IF EXISTS improvement_uploads;
+        DROP TABLE IF EXISTS improvement_audit;
+      `);
+      d.db.exec("DELETE FROM settings WHERE key LIKE 'improvements.%'");
+    },
+  },
+  // ---- Halley Help, walking alongside: goals, repairs, a person, watching, the agent ----
+  {
+    version: 19,
+    name: 'Halley Help: goals, repairs, asking a person, watching, the agent',
+    up: (d) => {
+      const have = d.tableColumns('help_cases');
+      for (const [column, type] of HELP_CASE_COLUMNS_V19) {
+        if (!have.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
+      }
+      d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_fingerprint ON help_cases(fingerprint)');
+    },
+  },
+  // ---- Halley Help, feedback and GitHub: issues, the outbox, email threads, retention ----
+  {
+    version: 20,
+    name: 'Halley Help: issues, the outbox, questions from the developer, email threads',
+    up: (d) => {
+      d.db.exec(HELP_SCHEMA_V20_SQL);
+      const have = d.tableColumns('help_cases');
+      for (const [column, type] of HELP_CASE_COLUMNS_V20) {
+        if (!have.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
+      }
+      d.db.exec('CREATE INDEX IF NOT EXISTS idx_help_cases_issue ON help_cases(issue_id)');
+    },
+  },
+  // ---- Halley Help, broken days: the waiting tray, outages, (identity claims removed, decision 63) ----
+  {
+    version: 21,
+    name: 'Halley Help: outages, the waiting tray, cases filed while signed out',
+    up: (d) => {
+      d.db.exec(HELP_SCHEMA_V21_SQL);
+      const have = d.tableColumns('help_cases');
+      for (const [column, type] of HELP_CASE_COLUMNS_V21) {
+        if (!have.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
+      }
+    },
+  },
+  // ---- Halley Help, replay: what each case's replay keeps, and the reproduction rerun after a fix ----
+  {
+    version: 22,
+    name: 'Halley Help: replays and "Replay now passes"',
+    up: (d) => {
+      const cases = d.tableColumns('help_cases');
+      for (const [column, type] of HELP_CASE_COLUMNS_V22) {
+        if (!cases.has(column)) d.db.exec(`ALTER TABLE help_cases ADD COLUMN ${column} ${type}`);
+      }
+      const issues = d.tableColumns('help_issues');
+      for (const [column, type] of HELP_ISSUE_COLUMNS_V22) {
+        if (!issues.has(column)) d.db.exec(`ALTER TABLE help_issues ADD COLUMN ${column} ${type}`);
+      }
+    },
+  },
+  // ---- Halley Help, fix round 1: rehearsals marked as practice, and what the export gate held back ----
+  {
+    version: 23,
+    name: 'Halley Help: practice marks and held-back fields',
+    up: (d) => {
+      const add = (table: string, cols: ReadonlyArray<[string, string]>) => {
+        const have = d.tableColumns(table);
+        for (const [column, type] of cols) if (!have.has(column)) d.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      };
+      add('help_cases', HELP_CASE_COLUMNS_V23);
+      add('help_outages', HELP_OUTAGE_COLUMNS_V23);
+      add('help_issues', HELP_ISSUE_COLUMNS_V23);
+    },
+  },
+  // ---- Halley Help, fix round 3: the build an issue opened on (the replay check's "reported build") ----
+  {
+    version: 24,
+    name: 'Halley Help: the reported build on an issue',
+    up: (d) => {
+      const have = d.tableColumns('help_issues');
+      for (const [column, type] of HELP_ISSUE_COLUMNS_V24) if (!have.has(column)) d.db.exec(`ALTER TABLE help_issues ADD COLUMN ${column} ${type}`);
+    },
+  },
+  // ---- Halley Help, the owner's scope cuts (decisions 58 to 67): what was removed leaves the database ----
+  {
+    version: 25,
+    name: 'Halley Help: scope cuts',
+    up: (d) => {
+      for (const table of HELP_CUT_TABLES_V25) d.db.exec(`DROP TABLE IF EXISTS ${table}`);
+      for (const key of HELP_CUT_SETTINGS_V25) d.db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+      for (const [table, column] of HELP_CUT_COLUMNS_V25) {
+        if (!d.tableColumns(table).has(column)) continue;
+        const indexes = d.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql LIKE ?`).all(table, `%${column}%`) as Array<{ name: string }>;
+        for (const i of indexes) d.db.exec(`DROP INDEX IF EXISTS ${i.name}`);
+        d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+      }
+    },
+  },
+  // ---- Halley Help, fix round 4 (decision 69): the office card's "printed" mark goes ----
+  {
+    version: 26,
+    name: 'Halley Help: no office card printed mark',
+    up: (d) => {
+      for (const key of HELP_CUT_SETTINGS_V26) d.db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+    },
+  },
+  // ---- Halley Help, decision 83: no automatically written technical summary ----
+  {
+    version: 27,
+    name: 'Halley Help: no technical summary',
+    up: (d) => {
+      for (const [table, column] of HELP_CUT_COLUMNS_V27) if (d.tableColumns(table).has(column)) d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    },
+  },
+  // ---- Halley Help, decision 83's leftover: `after_recovery` repeated `brain` ----
+  {
+    version: 28,
+    name: 'Halley Help: no after-recovery flag',
+    up: (d) => {
+      for (const [table, column] of HELP_CUT_COLUMNS_V28) if (d.tableColumns(table).has(column)) d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
     },
   },
 ];
@@ -1134,7 +1312,6 @@ export class ControlPlaneDb {
     is_staff_editor?: number;
     role?: string;
     persona?: string;
-    side?: string;
   }): UserDto {
     const isAdmin = row.is_admin === 1;
     const isStaffEditor = isAdmin || row.is_staff_editor === 1;
@@ -1148,8 +1325,6 @@ export class ControlPlaneDb {
       isStaffEditor,
       role,
       persona: row.persona === 'developer' ? 'developer' : 'non-technical',
-      // Only present once someone has switched, so DTOs are unchanged while self-improvement is off
-      ...(row.side === 'improved' ? { side: 'improved' as const } : {}),
     };
   }
 
@@ -1225,21 +1400,6 @@ export class ControlPlaneDb {
 
   setUserPersona(userId: string, persona: 'non-technical' | 'developer'): void {
     this.prepared('UPDATE users SET persona = ? WHERE id = ?').run(persona, userId);
-  }
-
-  /** Where this person's new drafts start (`normal` for unknown users). */
-  getUserSide(userId: string): WorkspaceSide {
-    const row = this.prepared('SELECT side FROM users WHERE id = ?').get(userId) as { side?: string } | undefined;
-    return normalizeSide(row?.side);
-  }
-
-  setUserSide(userId: string, side: WorkspaceSide): void {
-    this.prepared('UPDATE users SET side = ? WHERE id = ?').run(normalizeSide(side), userId);
-  }
-
-  /** Moves everyone back to the normal version (their existing improved drafts stay where they are). */
-  resetAllUserSides(): number {
-    return Number(this.prepared("UPDATE users SET side = 'normal' WHERE side != 'normal'").run().changes);
   }
 
   setUserStaffEditor(userId: string, isStaffEditor: boolean): void {
@@ -1474,8 +1634,6 @@ export class ControlPlaneDb {
     baseSha?: string;
     volumeName: string;
     workspaceTokenHash: string;
-    /** Workspaces host the draft starts on (default `normal`). */
-    side?: WorkspaceSide;
   }): SessionRecord {
     const now = this.nowIso();
     this.tokenMisses.clear();
@@ -1485,8 +1643,8 @@ export class ControlPlaneDb {
         `INSERT INTO editor_sessions (
            id, title, slug, kind, parent_session_id, reverts_sha, revert_reason,
            owner_user_id, repo, base_branch, working_branch, base_sha,
-           status, publish_state, volume_name, workspace_token_hash, has_messages, last_active_at, created_at, side
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?, ?, ?)`,
+           status, publish_state, volume_name, workspace_token_hash, has_messages, last_active_at, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'idle', ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -1506,7 +1664,6 @@ export class ControlPlaneDb {
         hasMessages,
         now,
         now,
-        normalizeSide(input.side),
       );
     return this.getSession(input.id)!;
   }
@@ -1922,122 +2079,6 @@ export class ControlPlaneDb {
     };
   }
 
-  // ---- transcript captures (the conversation as of the end of each agent turn) ----
-
-  /**
-   * Saves a capture and keeps the newest `keep` of that draft. A transcript identical to the
-   * latest capture is not stored again. Returns the stored (or already present) capture.
-   */
-  saveTranscriptCapture(
-    sessionId: string,
-    transcriptJson: string,
-    keep = TRANSCRIPT_CAPTURES_KEPT,
-  ): TranscriptCaptureRecord {
-    return this.transaction(() => {
-      const latest = this.getLatestTranscriptCapture(sessionId);
-      if (latest && latest.transcriptJson === transcriptJson) return latest;
-      this.prepared('INSERT INTO transcript_captures (session_id, transcript_json, captured_at) VALUES (?, ?, ?)').run(
-        sessionId,
-        transcriptJson,
-        this.nowIso(),
-      );
-      this.prepared(
-        `DELETE FROM transcript_captures WHERE session_id = ? AND id NOT IN (
-           SELECT id FROM transcript_captures WHERE session_id = ? ORDER BY id DESC LIMIT ?
-         )`,
-      ).run(sessionId, sessionId, Math.max(1, Math.floor(keep)));
-      return this.getLatestTranscriptCapture(sessionId)!;
-    });
-  }
-
-  getLatestTranscriptCapture(sessionId: string): TranscriptCaptureRecord | null {
-    return this.listTranscriptCaptures(sessionId, 1)[0] ?? null;
-  }
-
-  /** Captures of a draft, newest first. */
-  listTranscriptCaptures(sessionId: string, limit = TRANSCRIPT_CAPTURES_KEPT): TranscriptCaptureRecord[] {
-    const rows = this.prepared(
-      'SELECT id, session_id, transcript_json, captured_at FROM transcript_captures WHERE session_id = ? ORDER BY id DESC LIMIT ?',
-    ).all(sessionId, Math.max(1, Math.floor(limit))) as Array<{
-      id: number;
-      session_id: string;
-      transcript_json: string;
-      captured_at: string;
-    }>;
-    return rows.map((r) => ({
-      id: Number(r.id),
-      sessionId: r.session_id,
-      transcriptJson: r.transcript_json,
-      capturedAt: r.captured_at,
-    }));
-  }
-
-  // ---- draft handoff notes (a draft that came back from the improved version) ----
-
-  saveDraftHandoff(input: {
-    sessionId: string;
-    fromSessionId: string;
-    fromTitle: string;
-    reason: string;
-    source: string;
-    note: string;
-    transcriptJson?: string | null;
-    headSha?: string | null;
-  }): DraftHandoffRecord {
-    const res = this.prepared(
-      `INSERT INTO draft_handoffs (
-         session_id, from_session_id, from_title, reason, source, note, transcript_json, head_sha, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      input.sessionId,
-      input.fromSessionId,
-      input.fromTitle,
-      input.reason,
-      input.source,
-      input.note,
-      input.transcriptJson ?? null,
-      input.headSha ?? null,
-      this.nowIso(),
-    );
-    return this.getDraftHandoffById(Number(res.lastInsertRowid))!;
-  }
-
-  private draftHandoffFromRow(r: Record<string, unknown>): DraftHandoffRecord {
-    return {
-      id: Number(r.id),
-      sessionId: String(r.session_id),
-      fromSessionId: String(r.from_session_id),
-      fromTitle: String(r.from_title ?? ''),
-      reason: String(r.reason),
-      source: String(r.source),
-      note: String(r.note),
-      transcriptJson: typeof r.transcript_json === 'string' ? r.transcript_json : null,
-      headSha: typeof r.head_sha === 'string' ? r.head_sha : null,
-      createdAt: String(r.created_at),
-    };
-  }
-
-  private getDraftHandoffById(id: number): DraftHandoffRecord | null {
-    const row = this.prepared('SELECT * FROM draft_handoffs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-    return row ? this.draftHandoffFromRow(row) : null;
-  }
-
-  /** The newest handoff note the draft starts from, if it ever came back from the improved version. */
-  getLatestDraftHandoff(sessionId: string): DraftHandoffRecord | null {
-    const row = this.prepared('SELECT * FROM draft_handoffs WHERE session_id = ? ORDER BY id DESC LIMIT 1').get(
-      sessionId,
-    ) as Record<string, unknown> | undefined;
-    return row ? this.draftHandoffFromRow(row) : null;
-  }
-
-  /** Drafts on the normal version that continue `fromSessionId` (newest first), excluding itself. */
-  listDraftHandoffsFrom(fromSessionId: string): DraftHandoffRecord[] {
-    const rows = this.prepared(
-      'SELECT * FROM draft_handoffs WHERE from_session_id = ? AND session_id != ? ORDER BY id DESC',
-    ).all(fromSessionId, fromSessionId) as Array<Record<string, unknown>>;
-    return rows.map((r) => this.draftHandoffFromRow(r));
-  }
-
   setArchiveHandoffSummary(sessionId: string, handoffSummary: string): void {
     this.prepared('UPDATE session_archives SET handoff_summary = ?, updated_at = ? WHERE session_id = ?')
       .run(handoffSummary, this.nowIso(), sessionId);
@@ -2123,8 +2164,6 @@ export class ControlPlaneDb {
     }
     return {
       id: row.id,
-      // Only present for drafts on the improved version, so DTOs are unchanged while self-improvement is off
-      ...(row.side === 'improved' ? { side: 'improved' as const } : {}),
       title: row.title,
       slug: row.slug,
       kind: row.kind ?? 'edit',

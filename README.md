@@ -22,6 +22,15 @@ pnpm test
 pnpm test:e2e   # Self-contained Playwright + Astro E2E suite using local fakes (no API keys needed)
 ```
 
+The E2E suite runs on Chromium (`HALLEY_E2E_CHROMIUM_PATH` points it at a Chromium you already have).
+The offline `/help` journeys (Halley's server not answering, the phone offline) also run once on
+WebKit, Safari's engine, outside the main run and in their own CI job:
+
+```bash
+pnpm --filter @halley/control-plane exec playwright install webkit --with-deps   # once
+pnpm test:e2e:webkit
+```
+
 ## Starter Template
 
 Starting a new site for Halley? Copy [`example/`](example) into a new GitHub repository. It ships as a minimal, neutral monochrome Astro 5 + Tailwind CSS v4 starter with curated `.halley.json` presets, `<slot />`-based inline editing, a typed Content Collection, Pagefind search, zero-JS YouTube/iframe embeds, auto-generated `robots.txt` + sitemap, SEO/link verification scripts, and GitHub Pages workflows. See [`example/README.md`](example/README.md).
@@ -50,7 +59,7 @@ GitHub sometimes starts checks or deploys late, loses the event that should star
 
 ## Docker Setup & Deployment
 
-Halley runs as a static **two-container** Compose stack with **no `/var/run/docker.sock` mount** (two more optional containers belong to [Self-improvement](#self-improvement-optional)):
+Halley runs as a static **two-container** Compose stack with **no `/var/run/docker.sock` mount**:
 - **`control-plane`** (`vrwarp/halley-control-plane`, `docker/control-plane.Dockerfile`): Always-on gateway holding all external secrets (`ANTHROPIC_API_KEY`, GitHub credentials, Google OAuth), SQLite state (`/data`), bare git mirror served over internal HTTP, spend-capped LLM proxy, shared warm Playwright Chromium screenshot service (with 1-hour idle auto-close), and preview/HMR proxy.
 - **`workspaces`** (`vrwarp/halley-workspace`, `docker/workspace.Dockerfile`): Always-on unprivileged `node` host with **zero external API or GitHub secrets**, running a thin supervisor that manages all editing sessions as isolated subdirectories and child processes under `/workspaces` (pooled `6g` RAM ceiling, hardlinked lockfile-hashed `node_modules` cache with copy-on-change isolation, optional warm standby subprocess, soft 5-session LRU cap, and a container-wide FIFO build queue under `nice -n 10`).
 
@@ -82,7 +91,7 @@ Halley runs as a static **two-container** Compose stack with **no `/var/run/dock
 
 1. Create `/volume1/docker/halley` and place [`docker-compose.prod.yml`](docker-compose.prod.yml) (renamed to `docker-compose.yml`) and `.env` inside it.
    - To expose Halley on a custom host port (e.g. `2243`), set `ports: ["2243:3000"]` (`HOST:CONTAINER`) on `control-plane`. Keep `CONTROL_PLANE_INTERNAL_URL=http://control-plane:3000` and `WORKSPACE_HOST_URL=http://workspaces:4000`.
-   - Persistent storage is already mapped to folders next to the compose file (`data/`, `workspaces/`, `builds/`), so it ends up in `/volume1/docker/halley/data` and so on. Nothing to change. (An older copy of the file used Docker named volumes instead: see the comment at the top of `docker-compose.prod.yml` to move that data into the folders.)
+   - Persistent storage is already mapped to folders next to the compose file (`data/`, `workspaces/`, and `logs/`, which both containers share for Halley Help's log files with `HALLEY_LOG_DIR=/logs`; see [Logs that survive a restart](#logs-that-survive-a-restart)), so it ends up in `/volume1/docker/halley/data` and so on. Nothing to change. (An older copy of the file used Docker named volumes instead: see the comment at the top of `docker-compose.prod.yml` to move that data into the folders.)
    - Leave **"Execute container using high privilege"** OFF and do **not** mount `/var/run/docker.sock`.
 2. In **Container Manager → Project → Create**, point to `/volume1/docker/halley` and start the project.
 3. Configure HTTPS + WebSockets in **DSM → Control Panel → Login Portal → Advanced → Reverse Proxy → Create**:
@@ -98,8 +107,6 @@ pnpm docker:build
 docker compose up -d
 ```
 
-(With `COMPOSE_PROFILES=improvements`, `docker compose build` also builds the developer image.)
-
 ### Preflight Diagnostics & Updating
 
 - **`GET /api/health/doctor`**: Verifies `control-plane` ↔ `workspaces` connectivity, auth, and protocol version handshake, reports warm standby & active session counts, FIFO build queue status, `/workspaces` disk usage (warns above 80%), and LLM/GitHub config.
@@ -112,39 +119,33 @@ docker compose up -d
   ```
   It needs only bash and Docker, never removes a volume or an image, and stops before changing anything if the backup fails. The script is self-contained: an install that has only the Compose file and `.env` (a NAS, for example) can copy that one file next to them. People who are editing are interrupted for about a minute; their drafts are kept.
 - **Updating by hand:** All services share `${HALLEY_TAG:-latest}`. Always pull and recreate them together (`docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d`). If only one image is updated across a protocol change, `/api/health/doctor` reports a clear version mismatch error.
+- **Upgrading from a release that had the AI developer and the improved version:** see [`docs/upgrading.md`](docs/upgrading.md). Those two extra containers are gone; their old containers and volumes are removed by hand.
 
-## Self-improvement (optional)
+### Logs that survive a restart
 
-People who use Halley can report a problem with Halley itself or ask for a feature. It is off by default and has three levels, set with `HALLEY_IMPROVEMENTS` in `.env`:
+Every part of Halley (the control plane, the workspaces supervisor and each editing session's runner) writes its log lines to rolling JSON-lines files, so what happened before a crash or restart can still be read afterwards (Halley Help gathers these lines by request id). **Both** containers mount them at `/logs` (the `logs/` folder next to `docker-compose.prod.yml`, or the `halley-logs` volume in `docker-compose.yml`) (`HALLEY_LOG_DIR=/logs`); outside Docker they go to `<DATA_DIR>/logs`.
 
-| Level | What people get | What it needs |
-|---|---|---|
-| `off` (default) | Nothing is shown. | Nothing. |
-| `reports` | A way to file reports; admins read them. | One line in `.env`. No extra containers, no extra GitHub access, no extra memory. |
-| `full` | An AI developer works on the reports. Its changes run on an "improved version" that people can choose to use, and each change waits as a pull request for the maintainer. | Two more containers (about 8 GB more memory by default, 3 GB more disk for the image), a code repository the developer may push to, and a model for the developer. |
+- `<dir>/control-plane/`, `<dir>/supervisor/`, `<dir>/runner/`: the log files, newest last.
+- `<dir>/crash-notes/`: one note per unexpected exit (exit code or signal, the last 50 lines, the request ids in flight).
+- `<dir>/restarts/<part>.json`: how many times each part started, and when.
 
-**Reports only:**
+Retention: `HALLEY_LOG_FILE_MB` (10), `HALLEY_LOG_FILES` per part (5), `HALLEY_LOG_RETENTION_DAYS` (14) and `HALLEY_LOG_TOTAL_MB` (200). Credentials are blanked before a line is written. If the disk is full, logging carries on in memory and a `LOG_GAP` line marks what was lost; logging never stops Halley. Every error line carries a stable `code` (`pnpm check:log-codes` checks this).
 
-```bash
-# .env
-HALLEY_IMPROVEMENTS=reports
-```
+The flight recorder on people's devices (the last 10 minutes of what they did, kept on the device) is always on; it turns itself off only to keep a device quick, and says so.
 
-**Full:**
+## Halley Help
 
-```bash
-# .env
-HALLEY_IMPROVEMENTS=full
-COMPOSE_PROFILES=improvements        # starts the canary-workspaces and developer containers
-HALLEY_CODE_REPO=your-org/halley     # the copy of Halley's code the developer works in
-```
+Halley Help is the help desk built into Halley, always on. A **Help** button sits on the left edge
+of every screen (the sign-in screen and error screens too); it opens guided cards (not a chat), runs
+a quick check of the phone, the server, the draft, its preview, the assistant, email and GitHub, and
+files a **help case** with a reference code (`HLP-7K2Q-M4XA`) that people can read out on the phone.
+Every failure screen is a calm card with **Try again**, **Get help** and **Carry on**. People follow
+their cases under **My help**; editors and admins see everyone's under **Help cases**. Cases stay on
+this Halley.
 
-then `docker compose -f docker-compose.prod.yml up -d`. Without `COMPOSE_PROFILES=improvements` an install starts the same two containers as always. The two new containers hold no secrets: like `workspaces`, they talk only to the control plane, which holds every key.
-
-- **Memory.** The developer container is limited to 4 GB (`DEVELOPER_MEMORY_LIMIT`), which is enough while its checks do not include the browser tests. With `HALLEY_DEVELOPER_RUN_E2E=true` it needs 8 GB at full speed, or 4 GB with `DEVELOPER_CPUSET=0-1` and more time. The improved version's workspaces are limited to 4 GB (`CANARY_WORKSPACES_MEMORY_LIMIT`).
-- **Another church's install** works from its own fork: set `HALLEY_CODE_REPO` to the fork and run images built from it. Fixes stay in the fork as pull requests, and the GitHub credential Halley already has only needs to cover the fork as well (Contents and Pull requests, read & write). To also offer a fix to the main repository, set `HALLEY_CODE_UPSTREAM_REPO`; that needs a classic token with the `public_repo` scope as `GITHUB_TOKEN`, or the GitHub App installed on the main repository too. With it set, Halley also keeps the fork in step with the main repository, as long as the fork's main branch has no commits of its own.
-- **Keeping production up to date matters more with `full`:** the improved version takes no new changes while production is behind the code. `scripts/update.sh` is the one command for that.
-
-Every variable is in [`.env.example`](.env.example). Details: [`docs/self-improvement.md`](docs/self-improvement.md) ("Deployment"); the design is in [`docs/self-improvement-plan.md`](docs/self-improvement-plan.md).
+Cases are written to files under `<DATA_DIR>/help/cases/<code>/` first, then to the database, so a
+crash between the two loses nothing. Admins set Help's own daily AI allowance (separate from editing)
+and whether messages name the developer on the **Admin** screen. `HALLEY_IMPROVEMENTS` (the old
+reports switch) is no longer read; see [`docs/upgrading.md`](docs/upgrading.md).
 
 See [`docs/prd-tdd.md`](docs/prd-tdd.md) for the full architecture PRD & Technical Design Document.

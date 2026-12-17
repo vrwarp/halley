@@ -3,11 +3,10 @@ import type { PublishProgressPayload, PublishState, UserDto } from '@halley/shar
 import { realClock, type Clock, type FetchFn, type IdGenerator } from '../clock.js';
 import { mapWithConcurrency } from '../concurrency.js';
 import { resolveLiveSiteUrl, type HalleyConfig } from '../config.js';
-import { changedFilesPatch, normalizeSide, type ControlPlaneDb, type PublishRunRecord, type SessionRecord } from '../db.js';
+import { changedFilesPatch, type ControlPlaneDb, type PublishRunRecord, type SessionRecord } from '../db.js';
 import type { WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { GitHubApiError, isTransientGitHubError, type GitHubService } from '../github/client.js';
 import { ignore, logger } from '../log.js';
-import { verifyCommitOnNormal } from '../verify-commit.js';
 import { runWithContext } from '../request-context.js';
 import {
   AnyJsonSchema,
@@ -263,6 +262,7 @@ export class PublishService {
       logger.info('publish: restored excluded paths', { ...ctx, preExcludeSha });
     } catch (err) {
       logger.error('publish: failed to restore excluded paths; draft may still be missing unchecked files', {
+        code: 'PUBLISH_RESTORE_EXCLUDED_FAILED',
         ...ctx,
         preExcludeSha,
         err,
@@ -283,7 +283,7 @@ export class PublishService {
       try {
         this.resumeRun(run);
       } catch (err) {
-        logger.error('publish resume: failed to resume run', { sessionId: run.session_id, runId: run.run_id, err });
+        logger.error('publish resume: failed to resume run', { code: 'PUBLISH_RESUME_FAILED', sessionId: run.session_id, runId: run.run_id, err });
       }
     }
 
@@ -514,6 +514,7 @@ export class PublishService {
             return;
           }
           logger.error('publish resume: giving up restoring excluded paths; draft may be missing unchecked files', {
+            code: 'PUBLISH_RESUME_RESTORE_EXCLUDED_GAVE_UP',
             ...ctx,
             ageMs,
             err,
@@ -567,6 +568,7 @@ export class PublishService {
       }
     } catch (err) {
       logger.error('publish resume: could not look up PR for interrupted run; resetting to idle', {
+        code: 'PUBLISH_RESUME_PR_LOOKUP_FAILED',
         sessionId: session.id,
         runId: run.run_id,
         err,
@@ -582,7 +584,7 @@ export class PublishService {
       }
       await this.resetInterruptedPrePrRun(this.db.getSession(session.id) ?? session, run);
     } catch (err) {
-      logger.error('publish resume: reset failed', { sessionId: session.id, runId: run.run_id, err });
+      logger.error('publish resume: reset failed', { code: 'PUBLISH_RESUME_RESET_FAILED', sessionId: session.id, runId: run.run_id, err });
     }
   }
 
@@ -738,7 +740,7 @@ export class PublishService {
         ...(failure.retryable ? { retryable: true } : {}),
       });
     } catch (err) {
-      logger.error('publish: recording CI failure failed', { sessionId, runId: pr.runId, err });
+      logger.error('publish: recording CI failure failed', { code: 'PUBLISH_CI_FAILURE_RECORD_FAILED', sessionId, runId: pr.runId, err });
     }
   }
 
@@ -805,17 +807,6 @@ export class PublishService {
     this.db.deletePublishRun(sessionId);
     logger.warn('publish failed', { sessionId, runId, state, error: extra.error });
     this.setState(sessionId, state, extra);
-  }
-
-  /**
-   * An improved draft's publish is decided on the normal side: checks for the exact commit on the
-   * normal host, protected-path gate and push from the control plane's mirror.
-   */
-  private publishesFromNormal(session: SessionRecord): boolean {
-    return (
-      normalizeSide(session.side) === 'improved' &&
-      Boolean(this.driver.verifyCommit && this.driver.backupSessionBranch && this.driver.pushBackedUpBranch && this.driver.protectedPathsInCommit)
-    );
   }
 
   /**
@@ -1095,30 +1086,10 @@ export class PublishService {
       this.setState(session.id, 'verifying');
       // Pin the exact commit being verified: whatever is pushed later must be this commit.
       const headBeforeVerify = await this.readRunnerHead(runnerUrl, session.base_branch);
-      // An improved draft is never published on the canary's word: its commit goes to the control
-      // plane's mirror, the normal host checks exactly that commit, and the push comes from the
-      // mirror (docs/self-improvement.md, "Publish hand-off"). Checks on the canary are advisory.
-      const handedOff = this.publishesFromNormal(session);
-      let verifyData: { allPassed: boolean; results: Array<{ name: string; passed: boolean; [key: string]: unknown }>; headSha?: string | null };
-      if (handedOff) {
-        if (!headBeforeVerify) {
-          throw new UnverifiedHeadError('Could not determine which draft commit to check. Please try again.');
-        }
-        logger.info('publish: handing an improved draft to the normal side for checks', {
-          sessionId: session.id,
-          runId,
-          sha: headBeforeVerify,
-        });
-        verifyData = await verifyCommitOnNormal(this.driver, session, headBeforeVerify);
-        if (verifyData.headSha !== headBeforeVerify) {
-          throw new UnverifiedHeadError('The publish checks ran on a different version of the draft. Please click Publish again.');
-        }
-      } else {
-        verifyData = await this.runner.callRunner(runnerUrl, '/internal/verify', VerifyResponseSchema, {
-          body: { pausePreview: false },
-          timeoutMs: 180_000,
-        });
-      }
+      const verifyData = await this.runner.callRunner(runnerUrl, '/internal/verify', VerifyResponseSchema, {
+        body: { pausePreview: false },
+        timeoutMs: 180_000,
+      });
       if (!verifyData.allPassed) {
         const failed = verifyData.results.filter((r) => !r.passed);
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_checks', {
@@ -1130,19 +1101,12 @@ export class PublishService {
       }
 
       // 3. Layer-3 .github/** hard gate before pushing
-      let protData: { clean: boolean; protectedFiles: string[] };
-      if (handedOff) {
-        // Read from the mirror's copy of the checked commit, not from the canary
-        const protectedFiles = await this.driver.protectedPathsInCommit!(session, headBeforeVerify!);
-        protData = { clean: protectedFiles.length === 0, protectedFiles };
-      } else {
-        protData = await this.runner.callRunner(
-          runnerUrl,
-          `/internal/git/protected-diff?baseRef=${encodeURIComponent(`origin/${session.base_branch}`)}`,
-          ProtectedDiffResponseSchema,
-          { method: 'GET', timeoutMs: 15_000 },
-        );
-      }
+      const protData = await this.runner.callRunner(
+        runnerUrl,
+        `/internal/git/protected-diff?baseRef=${encodeURIComponent(`origin/${session.base_branch}`)}`,
+        ProtectedDiffResponseSchema,
+        { method: 'GET', timeoutMs: 15_000 },
+      );
       if (!protData.clean) {
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_checks', {
           error: `Blocked: protected .github/** files were modified (${protData.protectedFiles.join(', ')}).`,
@@ -1153,26 +1117,12 @@ export class PublishService {
 
       // Edits made while checks ran must not ship unverified. Commit anything pending: if that
       // creates a checkpoint, or HEAD moved, the verified tree is no longer what would be pushed.
-      const verifiedSha = verifyData.headSha || headBeforeVerify;
-      // For a handed-off draft the canary may have gone away while the normal host ran the checks:
-      // the checked commit is safe in the mirror and is the only thing that can be pushed, so the
-      // publish goes on without asking the canary again.
-      const afterVerify = await (async () => {
-        const ckpt = await this.runner.callRunner(runnerUrl!, '/internal/git/checkpoint', CheckpointResponseSchema, {
-          body: { summary: 'Edits made during publish checks' },
-          timeoutMs: 20_000,
-        });
-        return { ckpt, head: await this.readRunnerHead(runnerUrl!, session.base_branch) };
-      })().catch((err: unknown) => {
-        if (!handedOff) throw err;
-        ignore(err, 'publish: the improved side stopped answering after the checks; publishing the checked commit from the saved copy', {
-          sessionId: session.id,
-          runId,
-        });
-        return { ckpt: { checkpoint: null }, head: verifiedSha };
+      const postVerifyCkpt = await this.runner.callRunner(runnerUrl, '/internal/git/checkpoint', CheckpointResponseSchema, {
+        body: { summary: 'Edits made during publish checks' },
+        timeoutMs: 20_000,
       });
-      const postVerifyCkpt = afterVerify.ckpt;
-      const headAfterVerify = afterVerify.head;
+      const headAfterVerify = await this.readRunnerHead(runnerUrl, session.base_branch);
+      const verifiedSha = verifyData.headSha || headBeforeVerify;
       if (!verifiedSha) {
         throw new UnverifiedHeadError('Could not determine which draft commit the publish checks verified. Please try again.');
       }
@@ -1206,12 +1156,7 @@ export class PublishService {
         throw new Error('GitHub credentials are not configured for pushing');
       }
       // The driver pushes exactly `verifiedSha` and refuses if the branch it received differs
-      if (handedOff) {
-        // From the mirror alone; refused unless the mirror still holds exactly the checked commit
-        await this.driver.pushBackedUpBranch!(session, ghToken, { sha: verifiedSha });
-      } else {
-        await this.driver.pushSessionBranch(session, ghToken, { sha: verifiedSha });
-      }
+      await this.driver.pushSessionBranch(session, ghToken, { sha: verifiedSha });
       preExcludeSha = null; // Branch pushed cleanly; do not roll back exclude commit anymore
       this.recordStep({
         sessionId: session.id,
@@ -1394,7 +1339,7 @@ export class PublishService {
           });
           return;
         }
-        logger.error('publish failed', { sessionId: sessionInput.id, runId, err });
+        logger.error('publish failed', { code: 'PUBLISH_FAILED', sessionId: sessionInput.id, runId, err });
         await this.rollbackExcludedPathsIfNeeded(runnerUrl, preExcludeSha, { sessionId: sessionInput.id, runId });
         this.db.deletePublishRun(sessionInput.id);
         const crashInfo = this.driver.getCrashInfo?.(sessionInput.id);
@@ -1421,6 +1366,7 @@ export class PublishService {
       } catch (handlerErr) {
         // e.g. the DB was closed during shutdown: never let publish() reject (callers void it)
         logger.error('publish: failure handling itself failed', {
+          code: 'PUBLISH_FAILURE_HANDLING_FAILED',
           sessionId: sessionInput.id,
           runId,
           err: handlerErr,
@@ -1476,16 +1422,6 @@ export class PublishService {
         }
       } catch (err) {
         ignore(err, 'publish: fetching diff summary for archive failed', { sessionId });
-      }
-    }
-    if (runnerUrl && !fetchedAny && !existingArchive) {
-      // An improved draft whose host went away after its commit was handed over: keep the
-      // conversation from the latest capture rather than archiving an empty one
-      const session = this.db.getSession(sessionId);
-      const capture = session && normalizeSide(session.side) === 'improved' ? this.db.getLatestTranscriptCapture(sessionId) : null;
-      if (capture) {
-        transcriptJson = capture.transcriptJson;
-        fetchedAny = true;
       }
     }
     if (runnerUrl && !fetchedAny && (existingArchive || !mergedSha)) {
@@ -2150,7 +2086,7 @@ export class PublishService {
     } catch (err) {
       // Never allow post-merge polling errors to escape into failed_checks (or reject: callers void us)
       const detail = err instanceof Error ? err.message : 'unexpected error';
-      logger.error('publish: deploy check crashed', { sessionId, prNumber, err });
+      logger.error('publish: deploy check crashed', { code: 'PUBLISH_DEPLOY_CHECK_CRASHED', sessionId, prNumber, err });
       try {
         this.failDeploy(
           sessionId,
@@ -2161,7 +2097,7 @@ export class PublishService {
           autoRetry,
         );
       } catch (failErr) {
-        logger.error('publish: recording deploy failure failed', { sessionId, prNumber, err: failErr });
+        logger.error('publish: recording deploy failure failed', { code: 'PUBLISH_DEPLOY_FAILURE_RECORD_FAILED', sessionId, prNumber, err: failErr });
       }
     } finally {
       this.activeDeployChecks.delete(sessionId);

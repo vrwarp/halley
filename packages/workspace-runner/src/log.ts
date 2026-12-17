@@ -8,6 +8,15 @@
  * anything unexpected at warn level.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  RollingLogFile,
+  recordProcessStart,
+  writeCrashNote,
+  type LogComponent,
+  type LogRetention,
+  type RestartRecord,
+  type RollingLogStatus,
+} from '@halley/shared/log-files';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -47,8 +56,62 @@ export function requestContextMiddleware() {
     const requestId = c.req.header(REQUEST_ID_HEADER)?.slice(0, 200) || undefined;
     const runId = c.req.header(RUN_ID_HEADER)?.slice(0, 200) || undefined;
     if (!requestId && !runId) return next();
-    return runWithRequestContext({ requestId, runId }, next);
+    if (requestId && inFlight.size < 500) inFlight.add(requestId);
+    try {
+      return await runWithRequestContext({ requestId, runId }, next);
+    } finally {
+      if (requestId) inFlight.delete(requestId);
+    }
   };
+}
+
+const inFlight = new Set<string>();
+
+/** Request ids this process is serving right now (for crash notes and the fatal log line). */
+export function inFlightRequestIds(): string[] {
+  return [...inFlight];
+}
+
+let fileSink: RollingLogFile | null = null;
+let fileSinkRoot: string | null = null;
+let fileSinkComponent: LogComponent | null = null;
+
+/**
+ * Writes this process's log lines to rolling files under `dir` too, and counts the start.
+ * Never throws: on a disk error lines stay in memory and the status says `partial`.
+ */
+export function startLogFiles(dir: string, component: LogComponent, retention?: Partial<LogRetention>): RestartRecord | null {
+  fileSink?.close();
+  fileSink = new RollingLogFile({ dir, component, retention });
+  fileSinkRoot = dir;
+  fileSinkComponent = component;
+  return recordProcessStart(dir, component);
+}
+
+export function logFilesStatus(): RollingLogStatus | null {
+  return fileSink?.status() ?? null;
+}
+
+/** Writes queued log lines now (the last gasp in fatal handlers). */
+export function flushLogsSync(): void {
+  fileSink?.flushSync();
+}
+
+/** Fatal exit: flush the files and leave a crash note. Synchronous; never throws. */
+export function writeOwnCrashNote(fields: { exitCode: number | null; uptimeMs: number }): void {
+  flushLogsSync();
+  if (!fileSink || !fileSinkRoot || !fileSinkComponent) return;
+  writeCrashNote(fileSinkRoot, {
+    at: new Date().toISOString(),
+    component: fileSinkComponent,
+    id: fileSinkComponent,
+    exitCode: fields.exitCode,
+    signal: null,
+    oom: false,
+    uptimeMs: fields.uptimeMs,
+    inFlightRequestIds: inFlightRequestIds(),
+    lastLines: fileSink.recentLines().slice(-50),
+  });
 }
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
@@ -91,6 +154,7 @@ export function log(
   const record: Record<string, unknown> = {
     ts: new Date().toISOString(),
     level,
+    ...(typeof fields?.code === 'string' ? { code: fields.code } : {}),
     msg,
   };
   const sessionId = process.env.HALLEY_SESSION_ID;
@@ -106,6 +170,7 @@ export function log(
   } catch {
     line = JSON.stringify({ ts: record.ts, level, msg, sessionId, err: 'unserializable log fields' });
   }
+  fileSink?.append(line);
   const stream = level === 'warn' || level === 'error' ? process.stderr : process.stdout;
   try {
     stream.write(`${line}\n`);

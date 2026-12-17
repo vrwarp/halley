@@ -187,7 +187,7 @@ export async function runReaperPass(
     }
   };
   await mapWithConcurrency(sessions, REAPER_CONCURRENCY, (snapshot) =>
-    reapOne(snapshot).catch((err) => logger.error('reaper: session pass failed', { sessionId: snapshot.id, err })),
+    reapOne(snapshot).catch((err) => logger.error('reaper: session pass failed', { code: 'REAPER_SESSION_PASS_FAILED', sessionId: snapshot.id, err })),
   );
 }
 
@@ -228,7 +228,7 @@ async function runMirrorMaintenanceIfDue(
   } catch (err) {
     // Housekeeping is optional: try again in an hour instead of on every pass
     state.lastMirrorMaintenanceAt = now;
-    logger.error('mirror housekeeping failed; will retry later', { err });
+    logger.error('mirror housekeeping failed; will retry later', { code: 'MIRROR_HOUSEKEEPING_FAILED', err });
   }
 }
 
@@ -255,7 +255,7 @@ export async function runMaintenancePass(
         });
       }
     } catch (err) {
-      logger.error('retention: pruning spend events failed', { err });
+      logger.error('retention: pruning spend events failed', { code: 'SPEND_EVENT_PRUNE_FAILED', err });
     }
   }
 
@@ -273,7 +273,7 @@ export async function runMaintenancePass(
     state.lastBackupAt = now;
     state.lastBackupAttemptAt = 0;
   } catch (err) {
-    logger.error('database backup failed; will retry later', { err, backupDir });
+    logger.error('database backup failed; will retry later', { code: 'DB_BACKUP_FAILED', err, backupDir });
   }
 }
 
@@ -304,12 +304,12 @@ export function startSessionReaper(
       void runReaperPass(config, db, driver, clock.now(), {
         hasActiveConnections: deps.hasActiveConnections,
       })
-        .catch((err) => logger.error('reaper pass failed', { err }))
+        .catch((err) => logger.error('reaper pass failed', { code: 'REAPER_PASS_FAILED', err }))
         .then(() => runMaintenancePass(config, db, maintenance, clock.now(), driver))
         .then(async () => {
           for (const pass of deps.extraPasses ?? []) {
             if (stopped) return;
-            await pass.run().catch((err) => logger.error('maintenance pass failed', { pass: pass.name, err }));
+            await pass.run().catch((err) => logger.error('maintenance pass failed', { code: 'MAINTENANCE_PASS_FAILED', pass: pass.name, err }));
           }
         })
         .finally(() => {

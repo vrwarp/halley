@@ -5,15 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
-  CreateFromBranchResponseSchema,
-  ImportWorkspaceResponseSchema,
-  MOVE_EXPORT_HEAD_HEADER,
   WORKSPACE_HOST_PROTOCOL_VERSION,
   type AstroAuditReportDto,
   type BootProgressDto,
   type BootStage,
-  type VerificationCheckResult,
-  type WorkspaceSide,
 } from '@halley/shared';
 import {
   deriveInternalHostToken,
@@ -21,9 +16,10 @@ import {
   hashWorkspaceToken,
 } from '@halley/shared/auth';
 import { realClock, timeoutSignal, type Clock, type FetchFn } from '../clock.js';
-import type { HalleyConfig } from '../config.js';
-import { normalizeSide, type ControlPlaneDb, type SessionRecord } from '../db.js';
+import { resolveLogDir, type HalleyConfig } from '../config.js';
+import type { ControlPlaneDb, SessionRecord } from '../db.js';
 import type { GitHubService } from '../github/client.js';
+import { writeCrashNote } from '@halley/shared/log-files';
 import { ignore, logger, orDefault } from '../log.js';
 import { correlationHeaders } from '../request-context.js';
 import { isPublishInFlight } from '../session-state.js';
@@ -32,16 +28,13 @@ import {
   CrashLoopTracker,
   WorkspaceCrashLoopError,
   type BootProgressListener,
-  type CommitVerification,
   type DoctorCheckResult,
   type DuplicateMode,
-  type BackedUpBranchSummary,
   type WarmPoolStatus,
   type WarmReservation,
   type WorkspaceCrashInfo,
   type WorkspaceDriver,
   type WorkspaceEndpoint,
-  type WorkspaceExport,
 } from './workspace-driver.js';
 
 // Supervisor responses are validated at the boundary: a mis-matched/half-upgraded supervisor must
@@ -146,34 +139,9 @@ export interface WorkspaceHostDriverDeps {
   supervisorEntry?: string;
   modelCatalog?: import('../proxy/model-catalog.js').ModelCatalogService;
   modelConfigStore?: import('../proxy/model-catalog.js').RuntimeModelConfigStore;
-  /**
-   * Set when two hosts are in use (self-improvement, level `full`): this driver then reconciles
-   * only the sessions whose `side` matches and leaves the other host's sessions alone.
-   */
-  side?: WorkspaceSide;
-  /** Workspaces host URL in place of `config.workspaceHostUrl`; '' = auto-spawn a local supervisor. */
-  hostUrl?: string;
-  /** Data directory of the auto-spawned local supervisor (default `<dataDir>/workspaces`). */
-  localWorkspacesDir?: string;
-  /** Extra environment for the auto-spawned local supervisor. */
-  localSupervisorEnv?: Record<string, string>;
-  /** The control plane's mirror, shared between hosts (default: this driver's own). */
+  /** The control plane's mirror (default: this driver's own). */
   mirror?: ControlPlaneMirror;
 }
-
-const VerifyCommitResponseSchema = z
-  .object({
-    allPassed: z.boolean(),
-    results: z.array(z.object({ name: z.string(), passed: z.boolean() }).passthrough()),
-    headSha: z.string().min(7),
-  })
-  .passthrough();
-
-/** Deadline for copying a draft's workspace between hosts (stop the runner, archive, unpack). */
-export const MOVE_TRANSFER_TIMEOUT_MS = 10 * 60_000;
-
-/** Deadline for checking a commit in a throwaway workspace (clone, packages, every site check). */
-export const VERIFY_COMMIT_TIMEOUT_MS = 10 * 60_000;
 
 /** Spawn attempts when the probed port is taken before the local supervisor binds it. */
 export const LOCAL_SUPERVISOR_PORT_ATTEMPTS = 3;
@@ -203,6 +171,8 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   private crashTracker: CrashLoopTracker;
 
   private localSupervisorProc: ChildProcess | null = null;
+  /** Local supervisors this driver stopped itself (their exit is not a crash). */
+  private readonly expectedSupervisorExits = new WeakSet<ChildProcess>();
   private readonly allocatePort: () => Promise<number>;
   private readonly supervisorEntry: string | null;
   private readonly modelCatalog: import('../proxy/model-catalog.js').ModelCatalogService | null;
@@ -215,12 +185,8 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
   private lastTouchedAt = new Map<string, number>();
   private cachedHealth: { data: SupervisorHealthResponse; at: number } | null = null;
   private healthInflight: Promise<SupervisorHealthResponse> | null = null;
-  /** Null when this is the only host: every session is ours. */
-  private readonly side: WorkspaceSide | null;
   /** '' = no remote host configured: a local supervisor is spawned on demand. */
   private readonly configuredHostUrl: string;
-  private readonly localWorkspacesDir: string;
-  private readonly localSupervisorEnv: Record<string, string>;
   readonly mirror: ControlPlaneMirror;
   private lastWarmPoolStatus: WarmPoolStatus = {
     enabled: false,
@@ -244,20 +210,12 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     this.crashTracker = new CrashLoopTracker({ clock: this.clock, store: db });
     this.internalHostToken =
       config.workspaceHostSecret || deriveInternalHostToken(config.sessionSecret);
-    this.side = deps.side ?? null;
-    this.configuredHostUrl = (deps.hostUrl ?? config.workspaceHostUrl).replace(/\/+$/, '');
-    this.localWorkspacesDir = deps.localWorkspacesDir ?? path.join(config.dataDir, 'workspaces');
-    this.localSupervisorEnv = deps.localSupervisorEnv ?? {};
+    this.configuredHostUrl = config.workspaceHostUrl.replace(/\/+$/, '');
     this.mirror = deps.mirror ?? new ControlPlaneMirror(config, github, { clock: this.clock });
     this.mirror.onUpdated((baseBranch) => this.notifyMirrorUpdated(baseBranch));
     if (this.configuredHostUrl) {
       this.resolvedHostUrl = this.configuredHostUrl;
     }
-  }
-
-  /** Whether this host is the one `session` lives on (always true when it is the only host). */
-  private ownsSession(session: Pick<SessionRecord, 'side'>): boolean {
-    return this.side === null || normalizeSide(session.side) === this.side;
   }
 
   private getActiveModelConfig(): import('@halley/shared').RuntimeModelConfigDto {
@@ -306,7 +264,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     if (this.lastSupervisorInstanceId !== null) return;
     const hasStaleActive = this.db
       .listSessions()
-      .some((s) => this.ownsSession(s) && (s.status === 'running' || s.status === 'starting'));
+      .some((s) => s.status === 'running' || s.status === 'starting');
     if (!hasStaleActive) return;
     if (this.initialReconcileInflight) return this.initialReconcileInflight;
     const p = this.reconcileSessions()
@@ -446,6 +404,8 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         // We are its parent: if this control plane dies, the local supervisor (and its sessions) exit
         // instead of running on unsupervised.
         HALLEY_EXIT_WITH_PARENT: '1',
+        // Durable evidence: the supervisor writes its own and its runners' log files here
+        HALLEY_LOG_DIR: resolveLogDir(this.config),
         WORKSPACES_DIR: workspacesDir,
         CONTROL_PLANE_INTERNAL_URL: this.config.controlPlaneInternalUrl || `http://127.0.0.1:${this.config.port}`,
         WORKSPACE_HOST_SECRET: this.internalHostToken,
@@ -461,7 +421,6 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         HALLEY_WARM_POOL_SIZE: String(this.config.warmPoolSize),
         MAX_ACTIVE_WORKSPACES: String(this.config.maxActiveWorkspaces),
         ...(this.config.devLocalRepo ? { HALLEY_DEV_LOCAL_REPO: this.config.devLocalRepo } : {}),
-        ...this.localSupervisorEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -475,21 +434,49 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       scanned += d.length;
       if (d.includes('EADDRINUSE')) portInUse = true;
     };
+    // The last lines it wrote, for a crash note if it dies unexpectedly
+    const tail: string[] = [];
+    const keepTail = (d: Buffer) => {
+      for (const l of d.toString().split(/\r?\n/)) if (l) tail.push(l.slice(0, 4000));
+      if (tail.length > 50) tail.splice(0, tail.length - 50);
+    };
+    const spawnedAt = this.clock.now();
     child.stdout?.on('data', (d: Buffer) => {
       scan(d);
+      keepTail(d);
       process.stdout.write(d);
     });
     child.stderr?.on('data', (d: Buffer) => {
       scan(d);
+      keepTail(d);
       process.stderr.write(d);
     });
-    child.on('exit', () => {
+    child.on('exit', (code, signal) => {
+      if (!this.expectedSupervisorExits.has(child) && code !== 0) {
+        logger.error('local workspace supervisor exited unexpectedly', {
+          code: 'SUPERVISOR_EXITED',
+          exitCode: code,
+          signal,
+        });
+        writeCrashNote(resolveLogDir(this.config), {
+          at: new Date(this.clock.now()).toISOString(),
+          component: 'supervisor',
+          id: 'supervisor',
+          exitCode: code,
+          signal,
+          oom: code === 137 || signal === 'SIGKILL',
+          uptimeMs: this.clock.now() - spawnedAt,
+          inFlightRequestIds: [],
+          lastLines: tail,
+        });
+      }
       if (this.localSupervisorProc === child) {
         this.localSupervisorProc = null;
         this.resolvedHostUrl = null;
       }
     });
     const giveUp = async (kind: 'port_in_use' | 'failed', error: Error) => {
+      this.expectedSupervisorExits.add(child);
       if (child.exitCode === null) {
         const exited = new Promise<void>((r) => child.once('exit', () => r()));
         child.kill('SIGKILL');
@@ -553,7 +540,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     if (this.startingSupervisor) return this.startingSupervisor;
 
     this.startingSupervisor = (async () => {
-      const workspacesDir = this.localWorkspacesDir;
+      const workspacesDir = path.join(this.config.dataDir, 'workspaces');
       await fs.mkdir(workspacesDir, { recursive: true });
       // The port is probed then handed to the child, which binds it a moment later: another
       // process can take it in between. The supervisor reports a failed bind (EADDRINUSE) on its
@@ -719,7 +706,6 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     const sessions = this.db.listSessions();
     let reconciled = 0;
     for (const s of sessions) {
-      if (!this.ownsSession(s)) continue;
       if (this.booting.has(s.id)) continue;
       const hasLiveUrls = Boolean(s.runner_url || s.astro_url);
       const isMarkedActive =
@@ -1281,28 +1267,15 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     }
   }
 
-  /**
-   * Backs the draft's branch up to the control plane's mirror (never to GitHub). With `sha`, the
-   * mirror must end up holding exactly that commit; if it already does, the workspaces host is not
-   * contacted at all (so this also works while that host is down).
-   */
-  async backupSessionBranch(session: SessionRecord, opts?: { sha?: string }): Promise<void> {
+  /** Backs the draft's current HEAD up to the control plane's mirror (never to GitHub). */
+  async backupSessionBranch(session: SessionRecord): Promise<void> {
     if (!session.working_branch.startsWith('halley/')) {
       throw new Error(`Refusing to back up non-halley branch: ${session.working_branch}`);
     }
-    if (opts?.sha && (await this.mirror.branchHead(session.working_branch)) === opts.sha) return;
     // A backup stays on this machine: the mirror is only created when missing, never refreshed
     // from GitHub here (a refresh also makes every workspaces host fetch)
     await this.mirror.ensureExists(session.base_branch);
-    await this.pushSessionToMirror(session, opts?.sha);
-    if (opts?.sha) {
-      const received = await this.mirror.branchHead(session.working_branch);
-      if (received !== opts.sha) {
-        throw new Error(
-          `Workspace pushed ${received ? received.slice(0, 7) : 'nothing'} but ${opts.sha.slice(0, 7)} was asked for.`,
-        );
-      }
-    }
+    await this.pushSessionToMirror(session);
   }
 
   /** Removes the draft's branch from the control plane's mirror (the draft was deleted or expired). */
@@ -1316,211 +1289,6 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
 
   runMirrorMaintenance(): Promise<'ran' | 'skipped'> {
     return this.mirror.runMaintenance();
-  }
-
-  /**
-   * Runs the site checks on exactly `sha` of the draft's branch in a throwaway workspace on this
-   * host (the commit must already be in the control plane's mirror). Same result shape as the
-   * runner's `/internal/verify`; the throwaway workspace is discarded by the supervisor.
-   */
-  async verifyCommit(session: SessionRecord, sha: string): Promise<CommitVerification> {
-    const hostUrl = await this.getHostUrl();
-    const res = await this.fetchImpl(`${hostUrl}/api/verify-commit`, {
-      method: 'POST',
-      headers: this.authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ branch: session.working_branch, sha }),
-      signal: this.clock.timeoutSignal(VERIFY_COMMIT_TIMEOUT_MS),
-    });
-    const body = await orDefault(res.json(), null, 'verify-commit: response is not JSON', {
-      sessionId: session.id,
-      status: res.status,
-    }, 'debug');
-    if (!res.ok) {
-      const message = (body as { error?: unknown } | null)?.error;
-      throw new Error(
-        typeof message === 'string' && message ? message : `Checking commit ${sha.slice(0, 7)} failed (HTTP ${res.status})`,
-      );
-    }
-    const parsed = parseSupervisorResponse(VerifyCommitResponseSchema, body, 'verify-commit');
-    if (parsed.headSha !== sha) {
-      throw new Error(`Workspaces host checked ${parsed.headSha.slice(0, 7)} instead of ${sha.slice(0, 7)}`);
-    }
-    return { allPassed: parsed.allPassed, results: parsed.results as VerificationCheckResult[], headSha: parsed.headSha };
-  }
-
-  async listConversationSnapshots(): Promise<Array<{ id: string; createdAt: string; sessions: string[] }>> {
-    const hostUrl = await this.getHostUrl();
-    const res = await this.fetchImpl(`${hostUrl}/api/snapshots`, {
-      headers: this.authHeaders(),
-      signal: this.clock.timeoutSignal(15_000),
-    });
-    if (!res.ok) throw new Error(`Listing snapshots failed (HTTP ${res.status})`);
-    const body = (await res.json()) as { snapshots?: unknown };
-    const list = Array.isArray(body.snapshots) ? body.snapshots : [];
-    return list
-      .filter((s): s is { id: string; createdAt?: unknown; sessions?: unknown } => Boolean(s) && typeof (s as { id?: unknown }).id === 'string')
-      .map((s) => ({
-        id: s.id,
-        createdAt: typeof s.createdAt === 'string' ? s.createdAt : '',
-        sessions: Array.isArray(s.sessions) ? s.sessions.filter((x): x is string => typeof x === 'string') : [],
-      }));
-  }
-
-  async restoreConversationSnapshot(
-    snapshotId: string,
-    sessionId: string,
-  ): Promise<{ restoredFiles: string[]; keptAs: string | null }> {
-    const hostUrl = await this.getHostUrl();
-    const res = await this.fetchImpl(`${hostUrl}/api/snapshots/restore`, {
-      method: 'POST',
-      headers: this.authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ snapshotId, sessionId }),
-      signal: this.clock.timeoutSignal(60_000),
-    });
-    const body = (await orDefault(res.json(), null, 'restore snapshot: response is not JSON', { sessionId, status: res.status }, 'debug')) as {
-      error?: unknown;
-      restoredFiles?: unknown;
-      keptAs?: unknown;
-    } | null;
-    if (!res.ok) {
-      throw new Error(typeof body?.error === 'string' && body.error ? body.error : `Restoring the snapshot failed (HTTP ${res.status})`);
-    }
-    return {
-      restoredFiles: Array.isArray(body?.restoredFiles) ? body.restoredFiles.filter((x): x is string => typeof x === 'string') : [],
-      keptAs: typeof body?.keptAs === 'string' ? body.keptAs : null,
-    };
-  }
-
-  // ---- draft moves and publish hand-off (docs/self-improvement.md, "Draft moves") ----
-
-  /** A supervisor's JSON error (`{ error }`) as plain text, or a fallback naming the status. */
-  private async supervisorError(res: Response, fallback: string): Promise<string> {
-    const body = await orDefault(res.json(), null, 'supervisor error response is not JSON', { status: res.status }, 'debug');
-    const message = (body as { error?: unknown } | null)?.error;
-    return typeof message === 'string' && message ? message : `${fallback} (HTTP ${res.status})`;
-  }
-
-  backedUpBranchHead(session: Pick<SessionRecord, 'working_branch'>): Promise<string | null> {
-    return this.mirror.branchHead(session.working_branch);
-  }
-
-  /**
-   * Publishes from the mirror alone: the commit was put there (and checked) earlier, so the
-   * draft's own workspaces host is not needed any more and may be down.
-   */
-  async pushBackedUpBranch(session: SessionRecord, token: string, opts: { sha: string }): Promise<void> {
-    if (!session.working_branch.startsWith('halley/')) {
-      throw new Error(`Refusing to push non-halley branch: ${session.working_branch}`);
-    }
-    const held = await this.mirror.branchHead(session.working_branch);
-    if (held !== opts.sha) {
-      throw new Error(
-        `The saved copy is at ${(held ?? 'nothing').slice(0, 7)} but the verified commit is ${opts.sha.slice(0, 7)}; refusing to publish unverified changes. Please click Publish again.`,
-      );
-    }
-    await this.mirror.pushBranchToOrigin(session.working_branch, token, opts);
-  }
-
-  async protectedPathsInCommit(session: SessionRecord, sha: string): Promise<string[]> {
-    const lines = await this.mirror.changedPaths(session.base_branch, sha, '.github');
-    return lines.map((l) => l.split('\t').slice(1).join('\t') || l);
-  }
-
-  async describeBackedUpBranch(session: SessionRecord, sha: string): Promise<BackedUpBranchSummary> {
-    const subjects = await this.mirror.commitSubjects(session.base_branch, sha);
-    return {
-      checkpoints: subjects.map((s) => s.replace(/^halley-checkpoint:\s*/, '')),
-      changedFiles: await this.mirror.changedPaths(session.base_branch, sha),
-    };
-  }
-
-  async exportWorkspace(sessionId: string): Promise<WorkspaceExport> {
-    const hostUrl = await this.getHostUrl();
-    const res = await this.fetchImpl(`${hostUrl}/api/sessions/${encodeURIComponent(sessionId)}/export`, {
-      headers: this.authHeaders(),
-      signal: this.clock.timeoutSignal(MOVE_TRANSFER_TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error(await this.supervisorError(res, 'Copying the draft out failed'));
-    const headSha = res.headers.get(MOVE_EXPORT_HEAD_HEADER) ?? '';
-    if (!res.body || !/^[0-9a-f]{40}$/.test(headSha)) {
-      await res.body?.cancel().catch((err) => ignore(err, 'export: cancelling an unusable stream failed', { sessionId }, 'debug'));
-      throw new Error('The workspaces host answered the copy request in a way this version does not understand');
-    }
-    this.cachedHealth = null;
-    return { body: res.body, headSha };
-  }
-
-  async importWorkspace(
-    sessionId: string,
-    body: ReadableStream<Uint8Array>,
-    opts: { headSha: string },
-  ): Promise<{ headSha: string; conversationStore: 'ok' | 'missing' }> {
-    const hostUrl = await this.getHostUrl();
-    const res = await this.fetchImpl(
-      `${hostUrl}/api/sessions/${encodeURIComponent(sessionId)}/import?headSha=${opts.headSha}&replace=1`,
-      {
-        method: 'POST',
-        headers: this.authHeaders({ 'Content-Type': 'application/x-tar' }),
-        body,
-        // A streamed request body (Node's fetch requires saying so)
-        duplex: 'half',
-        signal: this.clock.timeoutSignal(MOVE_TRANSFER_TIMEOUT_MS),
-      } as RequestInit,
-    );
-    if (!res.ok) throw new Error(await this.supervisorError(res, 'Copying the draft in failed'));
-    const parsed = parseSupervisorResponse(
-      ImportWorkspaceResponseSchema,
-      await orDefault(res.json(), null, 'import: response is not JSON', { sessionId }, 'debug'),
-      'import',
-    );
-    return { headSha: parsed.headSha, conversationStore: parsed.conversationStore };
-  }
-
-  async createWorkspaceFromBranch(
-    session: SessionRecord,
-    opts: { branch: string; sha: string; handoffNote?: string },
-  ): Promise<{ headSha: string }> {
-    const hostUrl = await this.getHostUrl();
-    const res = await this.fetchImpl(
-      `${hostUrl}/api/sessions/${encodeURIComponent(session.id)}/create-from-branch`,
-      {
-        method: 'POST',
-        headers: this.authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          branch: opts.branch,
-          sha: opts.sha,
-          workingBranch: session.working_branch,
-          baseBranch: session.base_branch,
-          ...(opts.handoffNote ? { handoffNote: opts.handoffNote } : {}),
-          replace: true,
-        }),
-        signal: this.clock.timeoutSignal(3 * 60_000),
-      },
-    );
-    if (!res.ok) throw new Error(await this.supervisorError(res, 'Creating the draft from its saved copy failed'));
-    const parsed = parseSupervisorResponse(
-      CreateFromBranchResponseSchema,
-      await orDefault(res.json(), null, 'create-from-branch: response is not JSON', { sessionId: session.id }, 'debug'),
-      'create-from-branch',
-    );
-    return { headSha: parsed.headSha };
-  }
-
-  /** Removes the workspace from this host; the session row and this driver's lease are not touched. */
-  async removeWorkspace(sessionId: string): Promise<void> {
-    this.bootProgress.delete(sessionId);
-    this.astroReadySet.delete(sessionId);
-    this.lastTouchedAt.delete(sessionId);
-    this.cachedHealth = null;
-    const hostUrl = await this.getHostUrl();
-    const res = await this.fetchImpl(`${hostUrl}/api/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-      headers: this.authHeaders(),
-      signal: this.clock.timeoutSignal(30_000),
-    });
-    if (!res.ok && res.status !== 404) {
-      throw new Error(await this.supervisorError(res, 'Removing the workspace failed'));
-    }
   }
 
   async pushSessionBranch(session: SessionRecord, token: string, opts?: { sha?: string }): Promise<void> {
@@ -1734,6 +1502,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
 
   async close(): Promise<void> {
     if (this.localSupervisorProc && this.localSupervisorProc.exitCode === null) {
+      this.expectedSupervisorExits.add(this.localSupervisorProc);
       this.localSupervisorProc.kill('SIGTERM');
       await new Promise<void>((resolve) => {
         const t = this.clock.setTimeout(resolve, 1500);

@@ -29,6 +29,7 @@ import {
   logger,
   readJsonBodyOrEmpty,
   requestContextMiddleware,
+  inFlightRequestIds,
 } from './log.js';
 import { computeDependencyHash, NodeModulesCacheManager, readNodeModulesMeta } from './nm-cache.js';
 import { PageCreationService } from './pages.js';
@@ -313,7 +314,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       meta = JSON.parse(raw) as PersistedSessionMeta;
     } catch (err) {
       // env from the control plane is authoritative anyway; the file is rewritten on boot
-      logger.error('runner: persisted session meta is corrupt; ignoring it', { err, path: SESSION_META_PATH });
+      logger.error('runner: persisted session meta is corrupt; ignoring it', { code: 'SESSION_META_CORRUPT', err, path: SESSION_META_PATH });
       return;
     }
     // Authoritative env vars from control-plane SQLite win on wake; fallback to persisted meta only when omitted
@@ -349,7 +350,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   /** Persists session meta; failures are logged (state is re-sent by the control plane on wake). */
   const saveMetaLogged = (context: string) =>
     savePersistedSessionMeta().catch((err) =>
-      logger.error('runner: failed to persist session meta', { err, context }),
+      logger.error('runner: failed to persist session meta', { code: 'SESSION_META_PERSIST_FAILED', err, context }),
     );
 
   /** getGitChanges for best-effort counts in responses/broadcasts: an error is logged, never thrown. */
@@ -503,7 +504,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
 
   /** Tells connected clients that a background checkpoint failed instead of failing silently (W3). */
   function reportCheckpointFailure(context: string, err: unknown): void {
-    logger.error(`checkpoint failed: ${context}`, { err });
+    logger.error(`checkpoint failed: ${context}`, { code: 'CHECKPOINT_FAILED', err });
     broadcast({
       type: 'error',
       message: `Halley could not save a checkpoint of your latest changes (${context}). Your edits are still on disk; we will retry on the next change. ${err instanceof Error ? err.message : ''}`.trim(),
@@ -530,20 +531,6 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     }).catch((err) =>
       // the control plane re-derives divergence on its next poll; this is only a fast path
       ignoreExpected(err, 'runner: notify control plane of divergence'),
-    );
-  }
-
-  /** Tells the control plane the agent finished a turn, so it saves the transcript (best effort). */
-  function notifyTurnEnded(): void {
-    if (!CONTROL_PLANE_INTERNAL_URL || !workspaceToken) return;
-    const endpoint = `${CONTROL_PLANE_INTERNAL_URL.replace(/\/$/, '')}/internal/session/turn-ended`;
-    void fetch(endpoint, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${workspaceToken}` },
-      signal: clock.timeoutSignal(5000),
-    }).catch((err) =>
-      // the next turn's end is captured instead; an older control plane has no such route
-      ignoreExpected(err, 'runner: notify control plane that a turn ended'),
     );
   }
 
@@ -763,7 +750,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       logger.warn('runner: recovered interrupted sync on startup', { recovery });
     }
   } catch (err) {
-    logger.error('runner: interrupted sync recovery failed on startup', { err });
+    logger.error('runner: interrupted sync recovery failed on startup', { code: 'GIT_SYNC_RECOVERY_FAILED', err });
   }
   if (!baseSha) {
     const mb = await runLockedGit(REPO_ROOT, ['merge-base', 'HEAD', `origin/${BASE_BRANCH}`]);
@@ -915,10 +902,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       broadcastTranscript(payload);
 
       const agentIdle = !snapshot.live.busy && snapshot.live.queuedCount === 0;
-      if (agentIdle && !lastAgentIdle) {
-        backgroundChecks.onAgentIdle();
-        notifyTurnEnded();
-      }
+      if (agentIdle && !lastAgentIdle) backgroundChecks.onAgentIdle();
       lastAgentIdle = agentIdle;
 
       if (!snapshot.live.busy && snapshot.entries.length > 0 && workspaceToken) {
@@ -965,7 +949,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       await writeFileAtomic(MERGE_REVIEW_STATE_PATH, JSON.stringify(payload, null, 2), { durable: true });
     } catch (err) {
       // Non-fatal for the request, but a lost review state means conflict choices vanish on wake
-      logger.error('failed to persist merge review state', { err, path: MERGE_REVIEW_STATE_PATH });
+      logger.error('failed to persist merge review state', { code: 'MERGE_REVIEW_STATE_PERSIST_FAILED', err, path: MERGE_REVIEW_STATE_PATH });
     }
   };
 
@@ -981,7 +965,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   } catch (err) {
     // ENOENT: no persisted merge state; corrupt JSON is logged (the review must be restarted)
     if (errCode(err) === 'ENOENT') ignoreExpected(err, 'runner: no persisted merge review state');
-    else logger.error('runner: persisted merge review state is unreadable', { err, path: MERGE_REVIEW_STATE_PATH });
+    else logger.error('runner: persisted merge review state is unreadable', { code: 'MERGE_REVIEW_STATE_UNREADABLE', err, path: MERGE_REVIEW_STATE_PATH });
   }
 
   const clearActiveMergeReview = async () => {
@@ -1180,7 +1164,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
             devLocalRepo: config.devLocalRepo,
           })
           .catch((err) =>
-            logger.error('tree-change dependency reinstall failed', { err, prevSha, nextSha }),
+            logger.error('tree-change dependency reinstall failed', { code: 'DEPENDENCY_REINSTALL_FAILED', err, prevSha, nextSha }),
           );
       }
       await astroManager.restart().catch((e) => ignore(e, 'tree-change astro restart'));
@@ -1199,7 +1183,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   const app = new Hono();
 
   app.onError((err, c) => {
-    logger.error('runner: request failed', { err, method: c.req.method, path: c.req.path });
+    logger.error('runner: request failed', { code: 'RUNNER_REQUEST_FAILED', err, method: c.req.method, path: c.req.path });
     return c.json({ error: err instanceof Error ? err.message : 'Internal error' }, 500);
   });
 
@@ -1683,7 +1667,12 @@ if (isMain) {
   // restarts cleanly on the next request.
   let fatal = false;
   process.on('uncaughtException', (err) => {
-    logger.error('runner: uncaughtException; shutting down', { err });
+    // Names the requests in flight: the supervisor copies them into the crash note
+    logger.error('runner: uncaughtException; shutting down', {
+      code: 'RUNNER_UNCAUGHT_EXCEPTION',
+      inFlightRequestIds: inFlightRequestIds(),
+      err,
+    });
     if (fatal) return;
     fatal = true;
     const hardExit = setTimeout(() => process.exit(1), 8_000);
@@ -1691,7 +1680,7 @@ if (isMain) {
     void (runner ? runner.shutdown() : Promise.resolve()).finally(() => process.exit(1));
   });
   process.on('unhandledRejection', (reason) => {
-    logger.error('runner: unhandledRejection', { err: reason });
+    logger.error('runner: unhandledRejection', { code: 'RUNNER_UNHANDLED_REJECTION', err: reason });
   });
   let runner: RunnerHandle | null = null;
   let exiting = false;

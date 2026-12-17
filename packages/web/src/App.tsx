@@ -4,10 +4,12 @@ import { api, type AuthMeResponse } from './api.js';
 import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
-import { AnswerLinkPage } from './improvements/AnswerLinkPage.js';
-import { ImprovementsProvider } from './improvements/ImprovementsContext.js';
-import { ImprovementScreens } from './improvements/ImprovementScreens.js';
-import { adminUrl, dashboardUrl, editorUrl, otherSideEditorUrl, parseAppRoute } from './lib/app-route.js';
+import { useHelp, useHelpPlace } from './help/HelpProvider.js';
+import { openReplayNext } from './help/replay/ReplayView.js';
+import { HelpAdminPage, HelpCasePage, MyHelpPage } from './help/pages/HelpPages.js';
+import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, myHelpUrl, parseAppRoute } from './lib/app-route.js';
+import { getRecorder } from './help/instance.js';
+import { recordScreen } from './help/instrument.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
 import { AdminPage } from './pages/AdminPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
@@ -44,15 +46,6 @@ export function App() {
       copiedFrom?: { id: string; title: string };
     },
   ) => {
-    // A draft of the other side opens in that side's own bundle: a full page load. Only for
-    // navigation inside the app; which address a link lands on is decided by the server.
-    // A draft this list does not know is opened in place (the server sorts it out on reload).
-    const known = sessions.find((s) => s.id === id);
-    const elsewhere = known ? otherSideEditorUrl(id, known.side) : null;
-    if (elsewhere) {
-      window.location.assign(elsewhere);
-      return;
-    }
     setOpenPublishOnLoad(Boolean(opts?.openPublish));
     setOpenEmailReviewOnLoad(Boolean(opts?.openEmailReview));
     setCopiedFromOnLoad(opts?.copiedFrom ?? null);
@@ -124,6 +117,37 @@ export function App() {
     }
   };
 
+  // Halley Help's flight recorder: which screen, as a template (no ids, no page names)
+  const screenTemplate = appRouteTemplate(route);
+  useEffect(() => {
+    recordScreen(route.screen, screenTemplate);
+  }, [route.screen, screenTemplate]);
+
+  // Halley Help: where the person is, and how Help moves them (My help, the drafts, a draft)
+  const signedIn = Boolean(auth?.authenticated && auth.user);
+  useHelpPlace({
+    screen: auth && !signedIn ? 'sign-in' : route.screen,
+    route: screenTemplate,
+    sessionId: activeSessionId,
+    signedIn,
+    drafts: sessions,
+    userId: auth?.user?.id ?? null,
+  });
+  const help = useHelp();
+  useEffect(() => {
+    help.setNavigator({
+      openMyHelp: () => getAppHistory().navigate(myHelpUrl(), { fromRoot: true }),
+      openCase: (idOrCode) => {
+        openReplayNext(idOrCode);
+        getAppHistory().navigate(myHelpUrl(idOrCode), { fromRoot: true });
+      },
+      openDashboard: () => getAppHistory().navigate(dashboardUrl()),
+      openDraft: (id) => getAppHistory().navigate(editorUrl(id), { fromRoot: true }),
+    });
+    return () => help.setNavigator(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [help.setNavigator]);
+
   const prevScreenRef = useRef(route.screen);
   useEffect(() => {
     const prev = prevScreenRef.current;
@@ -145,13 +169,27 @@ export function App() {
         role="alert"
         className="fixed inset-x-0 top-2 z-[100] mx-auto flex w-fit max-w-[calc(100%-32px)] items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 shadow"
       >
-        <span className="min-w-0 break-words">{loadError.message}</span>
+        {/* Plain words; the technical message stays in the tooltip (fix round 1: no "HTTP 502" up front) */}
+        <span className="min-w-0 break-words" title={loadError.message} data-testid="load-error-bar-line">
+          Something didn't load. Halley will try again by itself.
+        </span>
         <button
           type="button"
           onClick={() => void refresh({ manual: true })}
           className="shrink-0 rounded-md bg-red-700 px-2 py-0.5 font-semibold text-white hover:bg-red-800"
         >
           Retry
+        </button>
+        <button
+          type="button"
+          data-help-id="load-error-bar.get-help"
+          onClick={() => {
+            const frozen = getRecorder().latestFrozenCase(5 * 60_000);
+            help.open({ source: 'error_card', code: frozen?.code ?? null, frozen, retry: () => refresh({ manual: true }) });
+          }}
+          className="shrink-0 rounded-md border border-red-300 bg-white px-2 py-0.5 font-semibold text-red-800 hover:bg-red-100"
+        >
+          Get help
         </button>
         <button
           type="button"
@@ -166,21 +204,11 @@ export function App() {
 
   let view: ReactNode;
 
-  if (route.answerToken) {
-    // The link in a question email: works without signing in (the token is the permission)
-    return (
-      <AnswerLinkPage
-        token={route.answerToken}
-        onOpenHalley={() => getAppHistory().navigate(dashboardUrl(), { replace: true })}
-      />
-    );
-  }
-
   if (!auth && loadError) {
     view = (
       <LoadErrorScreen
-        title="Couldn't load Halley"
-        message={loadError.message}
+        message="Halley didn't load."
+        details={loadError.message}
         retryInMs={loadError.retryInMs}
         onRetry={() => void refresh({ manual: true })}
       />
@@ -259,16 +287,22 @@ export function App() {
         }}
       />
     );
-    // Reports, "What changed" and the improvements area exist only when self-improvement is on;
-    // otherwise these addresses show the dashboard, as any unknown address does.
+    const upToDashboard = (isTarget: (h: string) => boolean = () => true) => getAppHistory().up(dashboardUrl(), isTarget);
+    const openCase = (id: string) => getAppHistory().navigate(myHelpUrl(id), { fromRoot: true });
     view =
-      route.screen === 'reports' || route.screen === 'changes' || route.screen === 'improvements' ? (
-        <ImprovementScreens
-          route={route}
-          fallback={dashboard}
-          onBack={(fallbackUrl, isTarget) => getAppHistory().up(fallbackUrl ?? dashboardUrl(), isTarget ?? (() => true))}
-          onOpenSession={(id) => openSession(id)}
-        />
+      route.screen === 'help' ? (
+        route.caseId ? (
+          <HelpCasePage
+            key={route.caseId}
+            caseId={route.caseId}
+            onBack={() => getAppHistory().up(myHelpUrl(), (h) => ['help', 'help-admin'].includes(parseAppRoute(h).screen))}
+            onOpenSession={(id) => openSession(id)}
+          />
+        ) : (
+          <MyHelpPage onBack={() => upToDashboard()} onOpenCase={openCase} />
+        )
+      ) : route.screen === 'help-admin' && (auth.user.isAdmin || auth.user.isStaffEditor || auth.user.role !== 'contributor') ? (
+        <HelpAdminPage onBack={() => upToDashboard()} onOpenCase={openCase} />
       ) : (
         dashboard
       );
@@ -277,13 +311,7 @@ export function App() {
   return (
     <>
       {loadErrorBanner}
-      {auth?.authenticated && auth.user ? (
-        <ImprovementsProvider user={auth.user} drafts={sessions}>
-          {view}
-        </ImprovementsProvider>
-      ) : (
-        view
-      )}
+      {view}
       <PwaUpdateToast />
     </>
   );

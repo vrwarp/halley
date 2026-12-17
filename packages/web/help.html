@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#F3F8F5" />
+    <meta name="robots" content="noindex" />
+    <title>Halley Help</title>
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        background: #f3f8f5;
+        color: #1f3a2e;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #halley-help-page {
+        width: 100%;
+      }
+      .plain {
+        max-width: 36rem;
+        margin: 0 auto;
+        padding: 20px;
+        line-height: 1.5;
+      }
+      .plain h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.5rem;
+      }
+      .plain .brand {
+        color: #2f5d4a;
+        font-weight: 600;
+        font-size: 14px;
+        margin: 0 0 0.75rem;
+      }
+      .plain button {
+        width: 100%;
+        min-height: 3.25rem;
+        border: 0;
+        border-radius: 1rem;
+        background: #2f5d4a;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        font-size: 1rem;
+        margin-top: 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Halley Help's broken-day page at /help (decision 58: one page, built with the app in one
+      build). The Service Worker keeps it and its built files, and serves it whenever Halley can't
+      be reached, doesn't answer in time, or answers with something that isn't Halley. Its script
+      turns it into the full page: one check at a time, a plain verdict, the case form with Leave it
+      with Halley, Email, Copy report. If that script fails (it shares the app's build and can break
+      with it), these plain words still stand.
+    -->
+    <div id="halley-help-page">
+      <div class="plain" data-testid="help-page-plain">
+        <p class="brand">Halley Help</p>
+        <h1>Halley can't be reached right now.</h1>
+        <p>You didn't break anything. Everything Halley had already saved is safe.</p>
+        <p id="halley-help-contacts">If it keeps happening, tell the person who looks after Halley at your church.</p>
+        <button type="button" onclick="window.location.reload()">Try again</button>
+      </div>
+    </div>
+    <script>
+      // Without the page's script: the contacts this phone kept (set by an admin; none built in)
+      (function () {
+        try {
+          var cfg = JSON.parse(localStorage.getItem('halley.help.config') || 'null');
+          var c = cfg && cfg.contacts && cfg.contacts[0];
+          var el = document.getElementById('halley-help-contacts');
+          if (c && el) el.textContent = 'If it keeps happening, tell ' + c.name + (c.email ? ' (' + c.email + ')' : '') + '.';
+        } catch (err) {
+          console.warn('[halley] help: the kept contacts could not be read', err);
+        }
+      })();
+    </script>
+    <script type="module" src="/src/help/broken/main.ts"></script>
+  </body>
+</html>

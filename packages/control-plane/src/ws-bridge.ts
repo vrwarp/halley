@@ -172,7 +172,7 @@ export function register(
         try {
           onBrowserMessage(data);
         } catch (err) {
-          logger.error('chat ws message handling failed', { sessionId, err });
+          logger.error('chat ws message handling failed', { code: 'WS_MESSAGE_HANDLING_FAILED', sessionId, err });
         }
       });
       const onBrowserMessage = (data: import('ws').RawData) => {
@@ -208,6 +208,7 @@ export function register(
         db.touchSessionActivity(sessionId);
         driver.touchSession?.(sessionId);
         const str = data.toString();
+        logBrowserMessage(sessionId, str);
         if (curSession.kind === 'browse' && !curSession.has_messages) {
           try {
             const parsed = JSON.parse(str) as { type?: string };
@@ -244,7 +245,7 @@ export function register(
                 browserWs.send(JSON.stringify({ type: 'error', message } satisfies ChatServerMessage));
               }
             })
-            .catch((err) => logger.error('revert: resuming pending revert failed', { sessionId, err }));
+            .catch((err) => logger.error('revert: resuming pending revert failed', { code: 'REVERT_RESUME_FAILED', sessionId, err }));
         }
         const wsUrl = ep.runnerUrl.replace(/^http/, 'ws') + '/ws';
         runnerWs = new WebSocket(wsUrl);
@@ -339,7 +340,7 @@ export function register(
 
     wss.handleUpgrade(req, socket, head, (browserWs) => {
       void handleBrowserSocket(browserWs).catch((err) => {
-        logger.error('chat ws handler failed', { sessionId, err });
+        logger.error('chat ws handler failed', { code: 'WS_HANDLER_FAILED', sessionId, err });
         try {
           browserWs.close(1011, 'Internal error');
         } catch (closeErr) {
@@ -349,4 +350,34 @@ export function register(
     });
   };
   return { handleWsUpgrade };
+}
+
+const TRACE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const MESSAGE_TYPE = /^[a-z][a-z0-9_]{0,47}$/;
+
+/**
+ * Logs each browser message's id and type (never its text), so Halley Help can follow a message
+ * from the tap to the log lines it caused. The line carries the id as `requestId` too, so the
+ * evidence collector finds it by the id the device recorded.
+ */
+export function logBrowserMessage(sessionId: string, raw: string): void {
+  let msgId: string | undefined;
+  let type: string | undefined;
+  let runId: string | undefined;
+  try {
+    const parsed = JSON.parse(raw) as { msgId?: unknown; type?: unknown; requestId?: unknown };
+    if (typeof parsed.msgId === 'string' && TRACE_ID.test(parsed.msgId)) msgId = parsed.msgId;
+    if (typeof parsed.type === 'string' && MESSAGE_TYPE.test(parsed.type)) type = parsed.type;
+    if (type === 'submit_input' && typeof parsed.requestId === 'string' && TRACE_ID.test(parsed.requestId)) runId = parsed.requestId;
+  } catch (err) {
+    ignore(err, 'ws: browser message is not JSON; the runner will refuse it', { sessionId }, 'debug');
+    return;
+  }
+  logger.info('ws: browser message', {
+    code: 'WS_BROWSER_MESSAGE',
+    sessionId,
+    ...(msgId ? { msgId, requestId: msgId } : {}),
+    ...(runId ? { runId } : {}),
+    ...(type ? { type } : {}),
+  });
 }

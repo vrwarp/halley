@@ -24,6 +24,7 @@ import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import type { PageVisibility } from '@halley/shared';
 import { PAGE_VISIBILITIES, VISIBILITY_DESCRIPTION, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import { reportIgnored } from '../lib/retry.js';
+import { useIntentOnMount } from '../help/use-intent.js';
 
 interface Props {
   sessionId: string;
@@ -48,6 +49,7 @@ export function NewPageModal({
   onCreated,
   onOpenExistingRoute,
 }: Props) {
+  useIntentOnMount('page.create.open');
   const [options, setOptions] = useState<PageCreationOptionsDto | null>(null);
   const [loadingOptions, setLoadingOptions] = useState(true);
 
@@ -559,6 +561,7 @@ export function NewPageModal({
             </button>
             <button
               type="submit"
+              data-help-id="page.create"
               disabled={!title.trim() || !validation.valid || submitting || uploading}
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
             >

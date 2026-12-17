@@ -43,11 +43,8 @@ import { elementKey } from '@halley/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
-import { ImprovedUnavailableScreen, MoveDraftDialog, MoveDraftMenuItem } from '../improvements/DraftMove.js';
-import { HandoffNotice } from '../improvements/HandoffNotice.js';
-import { ImprovedLabel } from '../improvements/ImprovedLabel.js';
-import { useImprovements } from '../improvements/ImprovementsContext.js';
-import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
+import { useHelp } from '../help/HelpProvider.js';
+import { onRequestPrepared } from '../help/prepare.js';
 import { ErrorNoticeBanner, WsConnectionIndicator } from '../components/EditorStatusOverlays.js';
 import { errorMessage, reportIgnored, useStableCallback } from '../lib/retry.js';
 import { errorFrameText } from '../lib/client-frames.js';
@@ -57,6 +54,7 @@ import { useChatSocket } from '../hooks/useChatSocket.js';
 import { usePreviewBridge } from '../hooks/usePreviewBridge.js';
 import { useSessionMeta } from '../hooks/useSessionMeta.js';
 import { useTranscript } from '../hooks/useTranscript.js';
+import { setReplayState } from '../help/replay/capture.js';
 import { flyToChip } from '../components/attachFlight.js';
 import { ArchiveChangesView } from '../components/ArchiveChangesView.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
@@ -520,6 +518,9 @@ export function EditorPage({
 
   // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app.
   useBackDismiss(isMobile && mobileChatOpen && 'chat', () => setMobileChatOpen(false));
+  // Help prepared a request for this draft (point, prepare, hand over): on a phone, open the chat so
+  // the person sees it in the box and presses Send themselves
+  useEffect(() => (isMobile ? onRequestPrepared(sessionId, () => setMobileChatOpen(true)) : undefined), [isMobile, sessionId]);
   useBackDismiss(isMobile && mobileSheet, (prev) =>
     setMobileSheet(prev as typeof mobileSheet),
   );
@@ -620,21 +621,33 @@ export function EditorPage({
 
   const isBrowseOnly = session?.kind === 'browse';
 
-  // Self-improvement (all of it renders nothing while the feature is off)
-  const improvements = useImprovements();
-  const [showMoveDraft, setShowMoveDraft] = useState(false);
-  const setTurnRunning = improvements.setTurnRunning;
+  // Halley Help replay B: the draft's state as the person sees it (words stay inside the church)
+  const replayTurns = useMemo(
+    () =>
+      entries
+        .filter((e) => (e.role === 'user' || e.role === 'assistant') && !e.isIntermediate && e.text)
+        .slice(-6)
+        .map((e) => ({ who: e.role === 'user' ? ('person' as const) : ('assistant' as const), text: e.text.slice(0, 1000) })),
+    [entries],
+  );
   useEffect(() => {
-    // The invitation to the improved version waits while the assistant is in the middle of a turn
-    setTurnRunning(live.busy);
-    return () => setTurnRunning(false);
-  }, [live.busy, setTurnRunning]);
-  const refreshImprovementsStatus = improvements.refreshStatus;
-  useEffect(() => {
-    // An improved draft that fails to start may mean the improved version is down: ask now
-    // instead of waiting for the next regular check.
-    if (session?.side === 'improved' && session.status === 'error') void refreshImprovementsStatus();
-  }, [session?.side, session?.status, refreshImprovementsStatus]);
+    setReplayState({
+      draft: {
+        status: session?.status ?? null,
+        preview: !session ? 'unknown' : session.status !== 'running' ? 'stopped' : astroReady || session.astroReady ? 'ready' : 'starting',
+        changes: changedCount ?? undefined,
+        publish: publishProgress?.state ?? null,
+        busy: live.busy,
+        mode,
+      },
+      title: session?.title ?? null,
+      turns: replayTurns,
+    });
+  }, [session?.status, session?.astroReady, session?.title, astroReady, changedCount, publishProgress?.state, live.busy, mode, replayTurns, session]);
+  useEffect(() => () => setReplayState({ draft: null, title: null, turns: null }), []);
+
+  // Halley Help (Get help from the draft's menus)
+  const help = useHelp();
   const canChat = Boolean(session?.canChat ?? session?.canEdit);
   const [continuingRun, setContinuingRun] = useState(false);
   useEffect(() => {
@@ -1344,20 +1357,9 @@ export function EditorPage({
   const handleRetryPageRequestStable = useStableCallback(handleRetryPageRequest);
   const handleDeletePageStable = useStableCallback(handleDeletePage);
   const noticeText = errorNotice?.text ?? metaError;
-  // While the calm "Your page is safe" screen is up (see `improvedUnreachable` below) it says
-  // all there is to say: no red error banner on top of it.
-  const calmScreenUp =
-    !!session &&
-    session.side === 'improved' &&
-    improvements.status?.level === 'full' &&
-    (session.canContinueOnNormal === true || improvements.status.canary?.state === 'down') &&
-    (session.status === 'starting' ||
-      session.status === 'sleeping' ||
-      session.status === 'error' ||
-      (session.status === 'running' && session.astroReady === false && !astroReady));
   const overlays = (
     <>
-      {noticeText && !calmScreenUp && (
+      {noticeText && (
         <ErrorNoticeBanner
           text={noticeText}
           onDismiss={() => {
@@ -1407,22 +1409,12 @@ export function EditorPage({
         <>
           {overlays}
           <LoadErrorScreen
-            title="Couldn't load this workspace"
-            message={initialLoadError.message}
+            message="This draft didn't open."
+            details={initialLoadError.message}
             retryInMs={initialLoadError.retryInMs}
             onRetry={retryInitialLoad}
-            extra={
-              <>
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-                >
-                  Back to dashboard
-                </button>
-                <ReportThisButton prefill={errorReportPrefill('A draft would not open', initialLoadError.message)} />
-              </>
-            }
+            onCarryOn={onBack}
+            carryOnLabel="Back to dashboard"
           />
         </>
       );
@@ -1443,14 +1435,6 @@ export function EditorPage({
     session.status === 'sleeping' ||
     session.status === 'error' ||
     (session.status === 'running' && session.astroReady === false && !astroReady);
-  // An improved draft that will not start while the improved version is down: the calm
-  // "your page is safe" screen takes the place of the usual start-up screen.
-  // The draft itself says so once a start has failed for that reason (`canContinueOnNormal`);
-  // the status of the improved version covers the moments before that answer is in.
-  const improvedUnreachable =
-    session.side === 'improved' &&
-    improvements.status?.level === 'full' &&
-    (session.canContinueOnNormal === true || improvements.status.canary?.state === 'down');
   const effectivePublishState = publishProgress?.state ?? session.publishState;
   const isBackgroundPublishRunning = [
     'rebasing',
@@ -1717,6 +1701,7 @@ export function EditorPage({
             }
           }}
           aria-label="Switch page"
+          data-help-id="page.switcher"
           className="inline-flex min-h-[34px] min-w-0 flex-1 items-center justify-between gap-1 rounded-lg border border-stone-200 bg-[#FAF9F7] px-2 py-1 font-mono text-[11px] text-stone-800"
         >
           <span className="truncate">{currentRoute}</span>
@@ -1743,6 +1728,7 @@ export function EditorPage({
             </button>
             <button
               type="button"
+              data-help-id="preview.edit-mode"
               onClick={() => setMode('edit')}
               aria-pressed={mode === 'edit'}
               className={`inline-flex items-center justify-center gap-1 rounded-md text-[11px] whitespace-nowrap transition ${
@@ -1837,6 +1823,7 @@ export function EditorPage({
         ) : (session.canPublish ?? session.canEdit) ? (
           <button
             type="button"
+            data-help-id="editor.publish"
             onClick={() => {
               setMobileChatOpen(false);
               setShowPublish(true);
@@ -1905,6 +1892,7 @@ export function EditorPage({
             setMobileSheet('menu');
           }}
           aria-label="More actions"
+          data-help-id="editor.more"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-stone-600 hover:bg-stone-100"
         >
           <MoreHorizontal className="h-5 w-5" />
@@ -1928,7 +1916,6 @@ export function EditorPage({
             onRename={renameSession}
             onError={(err) => showErrorNotice(`Couldn't rename this thread: ${errorMessage(err)}`)}
           />
-          <ImprovedLabel variant="pill" />
           {isBrowseOnly && (
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
               <Eye className="h-3.5 w-3.5 text-stone-500" />
@@ -2079,6 +2066,7 @@ export function EditorPage({
               <button
                 type="button"
                 disabled={syncing || live.busy}
+                data-help-id="chat.get-latest"
                 onClick={() => void handleManualSync()}
                 title="Bring in the latest live website updates"
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
@@ -2091,6 +2079,7 @@ export function EditorPage({
                 <button
                   type="button"
                   disabled={checkpoints.length < 1}
+                  data-help-id="chat.undo"
                   onClick={handleUndoLast}
                   title="Undo last change"
                   className="inline-flex items-center gap-1 rounded-l-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
@@ -2204,35 +2193,22 @@ export function EditorPage({
                     <div className="my-1.5 h-px bg-stone-100" />
                   </>
                 )}
-                {improvements.status && (
-                  <>
-                    <MoveDraftMenuItem
-                      draft={session}
-                      variant="desktop"
-                      disabled={live.busy}
-                      onPick={() => {
-                        setShowMoreMenu(false);
-                        setShowMoveDraft(true);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setShowMoreMenu(false);
-                        improvements.openReportDialog({ sessionId: session.id, sessionTitle: session.title });
-                      }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100"
-                    >
-                      <LifeBuoy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-semibold text-stone-900">Report a problem or suggest an improvement</span>
-                        <span className="mt-0.5 block text-[11px] text-stone-500">About Halley itself, not the website</span>
-                      </span>
-                    </button>
-                    <div className="my-1.5 h-px bg-stone-100" />
-                  </>
-                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    help.open({ source: 'menu' });
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100"
+                >
+                  <LifeBuoy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-stone-900">Get help</span>
+                    <span className="mt-0.5 block text-[11px] text-stone-500">With Halley itself, not the website</span>
+                  </span>
+                </button>
+                <div className="my-1.5 h-px bg-stone-100" />
                 <button
                   type="button"
                   role="menuitem"
@@ -2325,6 +2301,7 @@ export function EditorPage({
               </button>
               <button
                 type="button"
+                data-help-id="editor.publish"
                 onClick={() => setShowPublish(true)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition ${
                   isBackgroundPublishFailed
@@ -2339,6 +2316,7 @@ export function EditorPage({
           ) : (session.canPublish ?? session.canEdit) ? (
             <button
               type="button"
+              data-help-id="editor.publish"
               onClick={() => setShowPublish(true)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition ${
                 isBackgroundPublishFailed
@@ -2370,7 +2348,6 @@ export function EditorPage({
         </div>
       </header>
       )}
-      {isMobile && <ImprovedLabel variant="strip" />}
 
       {/* Slim single-row collapsed context strip (hidden while the right-side Review notes panel is open) */}
       {hasAnyProposalThread && !showProposalThread && (
@@ -2500,9 +2477,7 @@ export function EditorPage({
       )}
 
       {/* Workspace Loading or Split Workspace */}
-      {isWorkspaceBooting && improvedUnreachable ? (
-        <ImprovedUnavailableScreen draft={session} onRetry={handleRetryBoot} onBack={onBack} backLabel="Back to all edits" />
-      ) : isWorkspaceBooting ? (
+      {isWorkspaceBooting ? (
         <WorkspaceLoadingScreen
           session={session}
           bootProgress={bootProgress}
@@ -2631,9 +2606,6 @@ export function EditorPage({
               )}
 
             {/* Q2 / Q18: Unified Hybrid carry-over — read-only prior conversation above divider */}
-            {priorThread?.handoff && priorThread.entries.length === 0 && (
-              <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread={false} />
-            )}
             {priorThread && priorThread.entries.length > 0 && (
               <div className="space-y-3 opacity-75">
                 {priorThread.entries.map((entry) => {
@@ -2659,9 +2631,6 @@ export function EditorPage({
                   }
                   return null;
                 })}
-                {priorThread.handoff ? (
-                  <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread />
-                ) : (
                 <div className="flex items-center gap-2 py-1 text-[11px] font-medium text-stone-500">
                   <div className="h-px flex-1 bg-stone-200" />
                   <span className="truncate max-w-[85%]">
@@ -2679,7 +2648,6 @@ export function EditorPage({
                   </span>
                   <div className="h-px flex-1 bg-stone-200" />
                 </div>
-                )}
               </div>
             )}
 
@@ -3243,6 +3211,7 @@ export function EditorPage({
                   src={previewSrc}
                   onLoad={handlePreviewLoad}
                   title="Live Astro Preview"
+                  data-help-id="preview.frame"
                   className="h-full w-full border-0"
                 />
               )}
@@ -3445,9 +3414,6 @@ export function EditorPage({
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
-            {priorThread?.handoff && priorThread.entries.length === 0 && (
-              <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread={false} />
-            )}
             {priorThread && priorThread.entries.length > 0 && (
               <div className="space-y-3 opacity-75">
                 {priorThread.entries.map((entry) => {
@@ -3481,9 +3447,6 @@ export function EditorPage({
                   }
                   return null;
                 })}
-                {priorThread.handoff ? (
-                  <HandoffNotice handoff={priorThread.handoff} at={priorThread.parentPublishedAt} hasEarlierThread />
-                ) : (
                 <div className="flex items-center gap-2 py-1 text-[11px] font-medium text-stone-500">
                   <div className="h-px flex-1 bg-stone-200" />
                   <span className="truncate max-w-[85%]">
@@ -3493,7 +3456,6 @@ export function EditorPage({
                   </span>
                   <div className="h-px flex-1 bg-stone-200" />
                 </div>
-                )}
               </div>
             )}
 
@@ -3767,7 +3729,6 @@ export function EditorPage({
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
-            <ImprovedLabel variant="pill" />
             {session.canEdit && (
               <div className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
@@ -3902,33 +3863,20 @@ export function EditorPage({
                 </>
               )}
 
-              {improvements.status && (
-                <>
-                  <MoveDraftMenuItem
-                    draft={session}
-                    variant="mobile"
-                    disabled={live.busy}
-                    onPick={() => {
-                      setMobileSheet(null);
-                      setShowMoveDraft(true);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileSheet(null);
-                      improvements.openReportDialog({ sessionId: session.id, sessionTitle: session.title });
-                    }}
-                    className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-stone-800"
-                  >
-                    <LifeBuoy className="h-4 w-4 shrink-0 text-stone-600" />
-                    <span className="min-w-0">
-                      <span className="block leading-tight">Report a problem or suggest an improvement</span>
-                      <span className="mt-0.5 block text-xs font-normal text-stone-500">About Halley itself, not the website</span>
-                    </span>
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSheet(null);
+                  help.open({ source: 'menu' });
+                }}
+                className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-stone-800"
+              >
+                <LifeBuoy className="h-4 w-4 shrink-0 text-stone-600" />
+                <span className="min-w-0">
+                  <span className="block leading-tight">Get help</span>
+                  <span className="mt-0.5 block text-xs font-normal text-stone-500">With Halley itself, not the website</span>
+                </span>
+              </button>
 
               {(session.status === 'published' || session.status === 'merged') && session.mergedSha && (
                 <button
@@ -4273,14 +4221,6 @@ export function EditorPage({
             </button>
           </div>
         </div>
-      )}
-
-      {showMoveDraft && (
-        <MoveDraftDialog
-          draft={session}
-          onClose={() => setShowMoveDraft(false)}
-          onMovedHere={() => void loadSessionMeta()}
-        />
       )}
 
       {showBranchOffModal && (

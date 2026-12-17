@@ -1,5 +1,9 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { ReportThisButton, errorReportPrefill } from '../improvements/ReportThisButton.js';
+import { ErrorCard, type ErrorCardSafety } from '../help/error-card/ErrorCard.js';
+import { HELP_OFF, HelpContext, type HelpApi } from '../help/HelpProvider.js';
+import { helpPageHref } from '../help/help-fallback.js';
+import { getRecorder } from '../help/instance.js';
+import { recordError } from '../help/instrument.js';
 
 interface Props {
   children: ReactNode;
@@ -7,94 +11,116 @@ interface Props {
 
 interface State {
   error: Error | null;
+  /** The reference code of the frozen case (Halley Help). */
+  code: string | null;
+  /** Try again pressed and the screen failed again. */
+  failedTries: number;
 }
 
 /**
- * Top-level boundary: a render-time exception anywhere in the tree shows a recoverable
- * screen instead of unmounting the whole app to a blank page.
+ * Top-level boundary: a render-time exception anywhere in the tree shows Halley Help's calm error
+ * card (with its reference code) instead of unmounting the whole app to a blank page. Help itself
+ * sits above this boundary, so **Get help** works even when the app below has failed.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  static contextType = HelpContext;
+  declare context: HelpApi;
+  state: State = { error: null, code: null, failedTries: 0 };
+  private tries = 0;
 
-  static getDerivedStateFromError(error: unknown): State {
+  static getDerivedStateFromError(error: unknown): Partial<State> {
     return { error: error instanceof Error ? error : new Error(String(error)) };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
+    // The flight recorder freezes a case, so Help opens already knowing what broke
+    const frozen = recordError(error, 'boundary');
+    const code = frozen?.code ?? getRecorder().newReferenceCode();
+    this.setState({ code, failedTries: this.tries });
     console.error('[halley] Unhandled render error', error, info.componentStack);
   }
 
   render() {
-    const { error } = this.state;
+    const { error, code, failedTries } = this.state;
     if (!error) return this.props.children;
+    const safety: ErrorCardSafety = 'server_kept';
     return (
-      <div
-        role="alert"
-        className="flex h-dvh flex-col items-center justify-center gap-3 bg-[#FAF9F7] px-6 text-center text-sm text-stone-600"
-      >
-        <p className="text-base font-semibold text-stone-900">Something went wrong</p>
-        <p className="max-w-md break-words text-xs text-stone-500">{error.message}</p>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800"
-          >
-            Reload
-          </button>
-          <button
-            type="button"
-            onClick={() => this.setState({ error: null })}
-            className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
-          >
-            Try again
-          </button>
-          {/* Only appears when reporting is on and the person is signed in */}
-          <ReportThisButton standalone prefill={errorReportPrefill('Halley stopped with “Something went wrong”', error.message)} />
-        </div>
-      </div>
+      <ErrorCard
+        fullScreen
+        code={code}
+        safety={safety}
+        failedTries={failedTries}
+        onTryAgain={() => {
+          this.tries += 1;
+          this.setState({ error: null });
+        }}
+        onGetHelp={() =>
+          // Help is there: the full sheet. Help isn't (it failed too): the help page, with this code (decision 58)
+          this.context === HELP_OFF
+            ? window.location.assign(helpPageHref(code))
+            : this.context.open({ source: 'error_card', code, situation: 'app_crashed', retry: () => window.location.reload() })
+        }
+        onCarryOn={() => window.location.assign('/')}
+        carryOnLabel="Carry on from my drafts"
+      />
     );
   }
 }
 
-/** Full-screen "couldn't load" state with a Retry button and the next auto-retry countdown. */
+/** "I'll try again by myself in 4 seconds." (never 0 seconds) */
+export function retryLine(ms: number): string {
+  const n = Math.max(1, Math.round(ms / 1000));
+  return `I'll try again by myself in ${n} ${n === 1 ? 'second' : 'seconds'}.`;
+}
+
+/**
+ * A screen that could not load: Halley Help's error card with Try again (and the countdown to the
+ * next automatic try), Get help and Carry on.
+ */
 export function LoadErrorScreen({
-  title,
+  details = null,
   message,
   retryInMs,
   onRetry,
-  extra,
+  onCarryOn,
+  carryOnLabel,
+  safety = 'server_kept',
 }: {
-  title: string;
   message: string;
+  /** The technical words, folded under "More" on the card (fix round 1). */
+  details?: string | null;
   retryInMs: number | null;
   onRetry: () => void;
-  extra?: ReactNode;
+  onCarryOn?: () => void;
+  carryOnLabel?: string;
+  safety?: ErrorCardSafety;
 }) {
   return (
-    <div
-      role="alert"
-      className="flex h-dvh flex-col items-center justify-center gap-3 bg-[#FAF9F7] px-6 text-center text-sm text-stone-600"
-    >
-      <p className="text-base font-semibold text-stone-900">{title}</p>
-      <p className="max-w-md break-words text-xs text-red-700" data-testid="load-error-message">
-        {message}
-      </p>
-      {retryInMs !== null && (
-        <p className="text-[11px] text-stone-400">
-          Retrying automatically in {Math.max(1, Math.round(retryInMs / 1000))}s…
-        </p>
-      )}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onRetry}
-          className="rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800"
-        >
-          Retry
-        </button>
-        {extra}
-      </div>
-    </div>
+    <HelpContext.Consumer>
+      {(help) => {
+        const recorder = getRecorder();
+        const frozen = recorder.latestFrozenCase(5 * 60_000);
+        const code = frozen?.code ?? null;
+        return (
+          <ErrorCard
+            fullScreen
+            testId="load-error"
+            code={code}
+            safety={safety}
+            what={message}
+            details={details}
+            onTryAgain={onRetry}
+            onGetHelp={() => help.open({ source: 'error_card', code, frozen, retry: onRetry })}
+            onCarryOn={onCarryOn ?? null}
+            carryOnLabel={carryOnLabel}
+            footer={
+              retryInMs !== null ? (
+                <p className="mt-2 text-xs text-[#4B6B5C]">{retryLine(retryInMs)}</p>
+              ) : null
+            }
+          />
+        );
+      }}
+    </HelpContext.Consumer>
   );
 }

@@ -104,6 +104,7 @@ export function registerBuildLockRoutes(app: Hono, ctx: SupervisorContext): void
                 return;
               }
               logger.error('supervisor: build lease holder did not stop after revocation; stopping runner', {
+                code: 'BUILD_LEASE_HOLDER_STUCK',
                 sessionId,
                 leaseId,
                 reason,

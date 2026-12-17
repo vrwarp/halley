@@ -9,12 +9,16 @@ import crypto from 'node:crypto';
 export interface RequestContext {
   requestId?: string;
   runId?: string;
+  /** Log this request's debug lines too (Halley Help: "try it while I watch"). */
+  debug?: boolean;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
 
 export const REQUEST_ID_HEADER = 'X-Request-Id';
 export const RUN_ID_HEADER = 'X-Halley-Run-Id';
+/** Server time (epoch ms) on every response, for Halley Help's clock alignment. */
+export const SERVER_TIME_HEADER = 'X-Halley-Time';
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -40,4 +44,20 @@ export function correlationHeaders(): Record<string, string> {
   if (ctx.requestId) h[REQUEST_ID_HEADER] = ctx.requestId;
   if (ctx.runId) h[RUN_ID_HEADER] = ctx.runId;
   return h;
+}
+
+/** Request ids being served right now (for crash notes). Bounded. */
+const inFlight = new Set<string>();
+const MAX_IN_FLIGHT_TRACKED = 500;
+
+export function markRequestStarted(requestId: string): void {
+  if (inFlight.size < MAX_IN_FLIGHT_TRACKED) inFlight.add(requestId);
+}
+
+export function markRequestFinished(requestId: string): void {
+  inFlight.delete(requestId);
+}
+
+export function inFlightRequestIds(): string[] {
+  return [...inFlight];
 }

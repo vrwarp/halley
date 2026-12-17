@@ -6,8 +6,9 @@ import { AdminModelsPanel } from '../components/AdminModelsPanel.js';
 import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
-import { AdminImprovementsPanel } from '../improvements/admin/AdminImprovementsPanel.js';
-import { DeveloperModelsPanel } from '../improvements/admin/DeveloperModels.js';
+import { AdminHelpPanel } from '../help/pages/HelpPages.js';
+import { getAppHistory } from '../lib/app-history.js';
+import { helpAdminUrl } from '../lib/app-route.js';
 
 interface Props {
   onBack: () => void;
@@ -107,10 +108,9 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
         />
 
         <AdminModelsPanel />
-        <DeveloperModelsPanel />
 
-        {/* Self-improvement: nothing is rendered while it is off */}
-        <AdminImprovementsPanel />
+        {/* Halley Help: everyone's cases, and Help's own settings */}
+        <AdminHelpPanel onOpenCases={() => getAppHistory().navigate(helpAdminUrl(), { fromRoot: true })} />
 
         {/* Allowlist */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
@@ -352,7 +352,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-stone-900">Server logs</h2>
               <p className="mt-1 text-xs leading-relaxed text-stone-500">
-                The most recent technical messages of Halley&rsquo;s server and of its developer, as a text file. Useful when something fails and you
+                The most recent technical messages of Halley&rsquo;s server, as a text file. Useful when something fails and you
                 are asked for the logs. Keys and tokens are blanked, but names, email addresses and report text can be in it: share it with care.
               </p>
             </div>

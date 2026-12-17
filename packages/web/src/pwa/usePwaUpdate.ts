@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getRecorder } from '../help/instance.js';
 import { reportIgnored } from '../lib/retry.js';
 
 export interface PwaUpdateState {
@@ -12,6 +13,23 @@ export interface PwaUpdateState {
  * which provides both preview-tab isolation and PWA app-shell caching/offline fallback.
  * Surfaces a non-disruptive update toast whenever a newer deployment is waiting.
  */
+/**
+ * The Service Worker version this page runs under, from its app-shell cache's name
+ * (`halley-shell-<version>`), for Halley Help's brief (fix round 1 left it "unknown"). Null when there
+ * is none yet.
+ */
+export async function swVersionInUse(): Promise<string | null> {
+  try {
+    if (typeof caches === 'undefined') return null;
+    const shell = (await caches.keys()).filter((k) => k.startsWith('halley-shell-')).at(-1);
+    const v = shell?.slice('halley-shell-'.length) ?? '';
+    return /^[A-Za-z0-9_.-]{1,60}$/.test(v) ? `sw-${v}` : null;
+  } catch (err) {
+    console.warn('[halley] help: the service worker version could not be read', err);
+    return null;
+  }
+}
+
 export function usePwaUpdate(): PwaUpdateState {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const waitingWorkerRef = useRef<ServiceWorker | null>(null);
@@ -19,7 +37,10 @@ export function usePwaUpdate(): PwaUpdateState {
   const reloadingRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      getRecorder().record({ kind: 'service_worker', event: 'unsupported' });
+      return;
+    }
 
     let cancelled = false;
     let registrationRef: ServiceWorkerRegistration | null = null;
@@ -31,6 +52,7 @@ export function usePwaUpdate(): PwaUpdateState {
     };
 
     const onControllerChange = () => {
+      void swVersionInUse().then((version) => getRecorder().record({ kind: 'service_worker', event: 'controller_change', ...(version ? { version } : {}) }));
       // Only reload when the user explicitly clicked "Reload" in the update toast.
       // Never reload on first-install clients.claim().
       if (!userRequestedReloadRef.current || reloadingRef.current) return;
@@ -42,11 +64,12 @@ export function usePwaUpdate(): PwaUpdateState {
 
     const register = async () => {
       try {
-        // Always the root of the origin, also for the improved bundle under /next/: one worker
-        // isolates previews and caches both bundles (its version covers both)
         const reg = await navigator.serviceWorker.register('/halley-preview-sw.js', { scope: '/' });
         if (cancelled) return;
         registrationRef = reg;
+        const version = await swVersionInUse();
+        if (cancelled) return;
+        getRecorder().record({ kind: 'service_worker', event: 'registered', ...(version ? { version } : {}) });
 
         if (reg.waiting && navigator.serviceWorker.controller) {
           markWaiting(reg.waiting);
@@ -55,7 +78,9 @@ export function usePwaUpdate(): PwaUpdateState {
         reg.addEventListener('updatefound', () => {
           const installing = reg.installing;
           if (!installing) return;
+          getRecorder().record({ kind: 'service_worker', event: 'update_found' });
           installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed') getRecorder().record({ kind: 'service_worker', event: 'installed' });
             if (installing.state === 'installed' && navigator.serviceWorker.controller) {
               markWaiting(installing);
             }
@@ -63,6 +88,7 @@ export function usePwaUpdate(): PwaUpdateState {
         });
       } catch (err) {
         // Non-HTTPS LAN environments fall back cleanly to Referer-scoped routing
+        getRecorder().record({ kind: 'service_worker', event: 'error', inside: { message: String(err).slice(0, 500) } });
         console.info('[halley] service worker not registered; using Referer-scoped routing', err);
       }
     };

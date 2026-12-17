@@ -24,6 +24,31 @@
   </head>
   <body class="bg-[#FAF9F7] text-[#1C1917] antialiased selection:bg-amber-100 selection:text-amber-950">
     <div id="root"></div>
+    <script>
+      // Halley Help's boot check: when Halley's own scripts don't load (or stop before the app
+      // starts), the broken-day page at /help opens instead (decision 58: it is built with the app,
+      // so it can break with it; its plain words then still stand).
+      (function () {
+        var gone = false;
+        function openHelp() {
+          if (window.__halleyApp || gone) return;
+          gone = true;
+          window.location.replace('/help?from=boot');
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e.target;
+            if (t && t.tagName === 'SCRIPT' && /\/assets\//.test(t.src || '')) openHelp();
+          },
+          true,
+        );
+        window.addEventListener('load', function () {
+          setTimeout(openHelp, 4000);
+        });
+        setTimeout(openHelp, 15000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

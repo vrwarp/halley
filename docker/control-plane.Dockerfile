@@ -52,6 +52,7 @@ WORKDIR /app
 ENV PORT=3000
 ENV DATA_DIR=/data
 ENV HALLEY_WEB_DIST=/app/packages/web/dist
+ENV HALLEY_WEB_SOURCEMAPS=/app/packages/web/sourcemaps
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 COPY --from=builder --chown=node:node /app/package.json /app/pnpm-workspace.yaml ./
@@ -70,6 +71,8 @@ RUN --mount=type=secret,id=extra_ca_cert,required=false \
 COPY --from=builder --chown=node:node /app/packages/shared ./packages/shared
 COPY --from=builder --chown=node:node /app/packages/control-plane/dist ./packages/control-plane/dist
 COPY --from=builder --chown=node:node /app/packages/web/dist ./packages/web/dist
+# Halley Help (decision 25): the web app's source maps, beside the served folder and never served
+COPY --from=builder --chown=node:node /app/packages/web/sourcemaps ./packages/web/sourcemaps
 
 ARG HALLEY_BUILD_SHA=""
 ENV HALLEY_BUILD_SHA=${HALLEY_BUILD_SHA}

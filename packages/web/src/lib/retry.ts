@@ -5,7 +5,8 @@ export function backoffDelayMs(attempt: number, baseMs = 1000, capMs = 30_000): 
   return Math.min(capMs, baseMs * 2 ** Math.max(0, Math.min(attempt, 20)));
 }
 
-export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
+/** The error's own words, else a calm fallback (Halley Help's voice: never "Something went wrong"). */
+export function errorMessage(err: unknown, fallback = "That didn't work. Nothing is lost; you can try again."): string {
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err) return err;
   return fallback;

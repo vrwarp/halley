@@ -1,7 +1,7 @@
-import { ChatClientMessageSchema, type ChatServerMessage } from '@halley/shared';
+import { ChatClientMessageSchema, type ChatClientMessage, type ChatServerMessage } from '@halley/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { RunnerWsHandlers, WsClientState } from './index.js';
-import { ignoreExpected, logger } from './log.js';
+import { ignoreExpected, logger, runWithRequestContext } from './log.js';
 import type { RunnerContext } from './runner-context.js';
 
 /**
@@ -19,7 +19,7 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
     astroManager,
   } = ctx;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
-  wss.on('error', (err) => logger.error('ws: server error', { err }));
+  wss.on('error', (err) => logger.error('ws: server error', { code: 'WS_SERVER_ERROR', err }));
 
   function handleConnection(ws: WebSocket): void {
     const state: WsClientState = { missedPongs: 0, queue: [], pendingTranscript: null, seq: 0 };
@@ -75,21 +75,13 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
       }
       try {
         const parsed = ChatClientMessageSchema.parse(frame);
-        if (parsed.type === 'submit_input') {
-          // A message does not change the site: checks keep running; a pending automatic fix waits
-          ctx.backgroundChecks.hold();
-          await ctx.piRuntime?.submitUserInput(parsed);
-        } else if (parsed.type === 'abort') {
-          ctx.backgroundChecks.onAgentAborted();
-          await ctx.piRuntime?.abort();
-        } else if (parsed.type === 'continue_run') {
-          ctx.backgroundChecks.hold();
-          await ctx.piRuntime?.continueRun();
-        } else if (parsed.type === 'cancel_queued') {
-          await ctx.piRuntime?.cancelQueued?.(parsed.submissionId);
-        } else if (parsed.type === 'checks_action') {
-          if (parsed.action === 'hold') ctx.backgroundChecks.hold();
-          else await ctx.backgroundChecks.fixNow();
+        // Halley Help's trace: lines written while handling this message (and the assistant turn a
+        // submit starts) carry the message id as requestId and the submit's id as runId
+        const trace = { requestId: parsed.msgId, runId: parsed.type === 'submit_input' ? safeTraceId(parsed.requestId) : undefined };
+        if (trace.requestId || trace.runId) {
+          await runWithRequestContext(trace, () => handleClientMessage(parsed));
+        } else {
+          await handleClientMessage(parsed);
         }
       } catch (err) {
         safeSend(
@@ -102,6 +94,26 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
       }
     });
     ws.on('close', () => wsClients.delete(ws));
+  }
+
+  async function handleClientMessage(parsed: ChatClientMessage): Promise<void> {
+    logger.info('ws: client message', { code: 'WS_CLIENT_MESSAGE', type: parsed.type, msgId: parsed.msgId });
+    if (parsed.type === 'submit_input') {
+      // A message does not change the site: checks keep running; a pending automatic fix waits
+      ctx.backgroundChecks.hold();
+      await ctx.piRuntime?.submitUserInput(parsed);
+    } else if (parsed.type === 'abort') {
+      ctx.backgroundChecks.onAgentAborted();
+      await ctx.piRuntime?.abort();
+    } else if (parsed.type === 'continue_run') {
+      ctx.backgroundChecks.hold();
+      await ctx.piRuntime?.continueRun();
+    } else if (parsed.type === 'cancel_queued') {
+      await ctx.piRuntime?.cancelQueued?.(parsed.submissionId);
+    } else if (parsed.type === 'checks_action') {
+      if (parsed.action === 'hold') ctx.backgroundChecks.hold();
+      else await ctx.backgroundChecks.fixNow();
+    }
   }
 
   /** Pings every client; a client that missed two consecutive pongs is terminated (half-open TCP). */
@@ -141,4 +153,9 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
   };
 
   return { wss, wsHandlers };
+}
+
+/** A client-made id, if it is safe to log as a trace id. */
+function safeTraceId(id: string): string | undefined {
+  return /^[A-Za-z0-9._:-]{1,128}$/.test(id) ? id : undefined;
 }

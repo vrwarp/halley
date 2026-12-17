@@ -28,6 +28,7 @@ import type {
   WorkflowBranchDto,
 } from '@halley/shared';
 import type { PageVisibility } from '@halley/shared';
+import { tracedFetch } from './help/traced-fetch.js';
 
 /** Error thrown by {@link apiFetch}; carries the HTTP status (0 for network failures). */
 export class ApiError extends Error {
@@ -62,7 +63,8 @@ function serverErrorMessage(raw: string): string | undefined {
 async function apiFetch<T>(url: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, signal ? { ...init, signal } : init);
+    // Request id + flight recorder (Halley Help); behaves exactly like fetch
+    res = await tracedFetch(url, signal ? { ...init, signal } : init);
   } catch (err) {
     if (isAbortError(err)) throw err;
     throw new ApiError(
@@ -111,11 +113,6 @@ export interface PriorThreadDto {
   parentStatus: string;
   parentPublishedAt: string;
   entries: TranscriptEntryDto[];
-  /**
-   * Present when the earlier thread ended with a move between the normal and the improved version:
-   * why, and where the summary the new conversation starts from came from.
-   */
-  handoff?: { reason: string; source: string; /** The readable part of the note the new conversation started from. */ summary?: string };
 }
 
 export const api = {
@@ -656,7 +653,7 @@ export const api = {
   emailEvents: (opts: { limit?: number; level?: 'warn' | 'error' } = {}) =>
     apiFetch<{ events: EmailEventDto[] }>(`/api/admin/email/events?limit=${opts.limit ?? 200}${opts.level ? `&level=${opts.level}` : ''}`),
   emailDiagnosticsUrl: () => '/api/admin/email/diagnostics',
-  /** Admins: the recent log lines of the control plane and the developer, as a text file. */
+  /** Admins: the recent log lines of the control plane, as a text file. */
   adminLogsUrl: () => '/api/admin/logs',
   emailSetupReport: () => apiFetch<{ setup: { report: SetupReportSummaryDto; importedAt: string; checks: SetupCheckDto[] } | null }>('/api/admin/email/setup-report'),
   uploadEmailSetupReport: (text: string) =>

@@ -15,6 +15,7 @@ export default mergeConfig(
     resolve: {
       alias: [
         { find: /^@halley\/shared\/auth$/, replacement: src('shared/src/auth.ts') },
+        { find: /^@halley\/shared\/log-files$/, replacement: src('shared/src/log-files.ts') },
         { find: /^@halley\/shared$/, replacement: src('shared/src/index.ts') },
       ],
     },

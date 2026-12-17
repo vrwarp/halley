@@ -2,8 +2,9 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: 0e7a4ed
+reviewed: 8cc780b
 sources:
+  - packages/web/src/help/error-card/words.ts
   - packages/web/src/components/PublishModal.tsx
   - packages/web/src/pages/EditorPage.tsx
   - packages/control-plane/src/routes/publish.ts
@@ -57,7 +58,11 @@ To back out without publishing, click **Close** or the X. Your changes stay in t
 
 Publishing sends only what this draft changed, and nothing else on the site is touched: it never changes the site's web address (domain), and the logo, colours or menu change only if this draft changed them. Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed**, or ask Halley in the chat to put that part back as it is on the live site. **Undo** works on a whole page or file: it takes every change in it out of the draft (a restore point is saved first, so **Version history** can bring it back), so it cannot separate two changes made on the same page; for that, ask Halley. To keep the held-back work handy for later, you can first close the window and use **Make a copy…** (in the **…** menu beside **Publish**, or on the dashboard card) so the copy still has it, then remove it from the draft you publish.
 
-**Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running.
+**Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running. Tapping it while it is greyed out opens Halley Help with the reason in one line.
+
+Next to it, a small **That didn't work** button opens Halley Help about publishing, for when publishing did not do what you expected (see the help topic on getting help with Halley itself).
+
+If Halley's server doesn't take the publish at all (it answers with a fault, or not at all), the window says so itself, above its buttons: **That didn't work.** **You didn't break anything.** *Publishing didn't finish. Your changes are still in your draft.*, with **Try again**, **Get help** (opens Help already knowing that publishing failed), **Carry on** (hides the card) and **Your code**. After two tries that didn't work, **Get help** becomes the big button. Nothing went live, and your draft is untouched.
 
 ## What happens after you click Publish to Live Site
 
@@ -69,7 +74,7 @@ The window shows a progress bar, a counter such as **Step 2/5 · 14s**, and five
 4. **Publishing to your website (~1 min)** — the live site is rebuilt.
 5. **Live on your website ✓**
 
-The window says **Usually takes 1–2 minutes.** For a draft that is on the improved version (see the help topic on reporting problems and the improved version) it adds that the check takes a little longer, because publishing is always done by the normal version. You do not have to wait: while a publish runs, the window's close button reads **Continue in background**; it closes the window while the publish carries on. A publish that has started cannot be cancelled. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
+The window says **Usually takes 1–2 minutes.** You do not have to wait: while a publish runs, the window's close button reads **Continue in background**; it closes the window while the publish carries on. A publish that has started cannot be cancelled. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
 
 "Live" means the rebuild of the public website finished successfully. You know it is done when the title becomes **Published to Live Site**, a green line says **Your changes are now live on the website.**, and a **Visit website** link appears (it opens the changed page if only one page changed, otherwise the home page).
 

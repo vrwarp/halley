@@ -31,6 +31,12 @@ import { ConflictCards } from './ConflictCards.js';
 import { VisualReview } from './VisualReview.js';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { reportIgnored } from '../lib/retry.js';
+import { useIntentOnMount } from '../help/use-intent.js';
+import { ThatDidntWork } from '../help/ThatDidntWork.js';
+import { ErrorCard } from '../help/error-card/ErrorCard.js';
+import { useHelp } from '../help/HelpProvider.js';
+import { getRecorder } from '../help/instance.js';
+import type { FrozenCase } from '@halley/shared';
 
 interface Props {
   session: EditorSessionDto;
@@ -103,6 +109,7 @@ export function PublishModal({
   onChangedFilesUpdated,
   onSubmittedProposal,
 }: Props) {
+  useIntentOnMount(mode === 'propose' ? 'proposal.open' : 'publish.open');
   const isProposeMode = mode === 'propose';
   const isResubmit = isProposeMode && session.proposalStatus === 'changes_requested';
   const isPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
@@ -133,6 +140,9 @@ export function PublishModal({
   const [loadingChanges, setLoadingChanges] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  /** Publishing didn't start (Halley's server answered with a fault, or not at all): the calm card in this window. */
+  const [startFailed, setStartFailed] = useState<{ frozen: FrozenCase | null } | null>(null);
+  const help = useHelp();
   const [retryingDeploy, setRetryingDeploy] = useState(false);
   const [publishElapsedSec, setPublishElapsedSec] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -460,11 +470,15 @@ export function PublishModal({
         excludePaths: toExclude.length > 0 ? toExclude : undefined,
         background: true,
       });
+      setStartFailed(null);
       // Safety fallback if WS publish_state is delayed or state started non-idle
       setTimeout(() => setSubmitting(false), 3_000);
     } catch (err) {
       setSubmitting(false);
-      throw err;
+      // Every error is a doorway: the publish window itself says so, with Help one tap away (fix round 1).
+      // The failed request already froze a case on this device; its code is the one Help uses.
+      console.warn('[halley] publish did not start', err);
+      setStartFailed({ frozen: getRecorder().latestFrozenCase(10_000) });
     }
   };
 
@@ -820,8 +834,6 @@ export function PublishModal({
                 ) : (
                   <p className="text-[11px] leading-relaxed text-stone-500">
                     Usually takes 1–2 minutes. Every page and link is checked before updating the live website.
-                    {session.side === 'improved' &&
-                      ' This draft is on the improved version, so the check takes a little longer: publishing is always done by the normal version.'}
                   </p>
                 )}
               </div>
@@ -908,7 +920,7 @@ export function PublishModal({
                         ? 'A page check found an issue. Fix it first so editors receive a clean, ready-to-publish proposal.'
                         : isTransientFailure
                           ? 'Your edits are safe — please try publishing again in a moment.'
-                          : 'Something went wrong while publishing your changes.')}
+                          : "That didn't work. Your changes are still in your draft; Get help can look into it with you.")}
                   </p>
                 </div>
               </div>
@@ -939,6 +951,7 @@ export function PublishModal({
                       type="button"
                       disabled={isInFlight || changes.length === 0}
                       onClick={() => void handlePublish()}
+                      data-help-id="publish-confirm"
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${isInFlight ? 'animate-spin' : ''}`} />
@@ -951,6 +964,7 @@ export function PublishModal({
                       type="button"
                       disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                       onClick={() => void handlePublish()}
+                      data-help-id="publish-confirm"
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${isInFlight ? 'animate-spin' : ''}`} />
@@ -1001,6 +1015,7 @@ export function PublishModal({
                       type="button"
                       disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                       onClick={() => void handlePublish()}
+                      data-help-id="publish-confirm"
                       className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold disabled:opacity-40 ${
                         isProposeMode
                           ? 'border border-[#E7E5E4] text-stone-700 hover:bg-stone-50'
@@ -1043,6 +1058,19 @@ export function PublishModal({
           )}
         </div>
 
+        {startFailed && !isProposeMode && (
+          <div className="shrink-0 border-t border-stone-100 bg-white px-4 py-3 sm:px-6" data-testid="publish-start-failed">
+            <ErrorCard
+              code={startFailed.frozen?.code ?? null}
+              safety="server_kept"
+              what="Publishing didn't finish. Your changes are still in your draft."
+              onTryAgain={() => handlePublish()}
+              onGetHelp={() => help.open({ source: 'error_card', frozen: startFailed.frozen, code: startFailed.frozen?.code ?? null, situation: 'publish_failed', retry: () => handlePublish() })}
+              onCarryOn={() => setStartFailed(null)}
+              testId="publish-error-card"
+            />
+          </div>
+        )}
         <div
           className="flex shrink-0 items-center justify-end gap-2.5 border-t border-stone-100 bg-white px-4 py-3 sm:px-6 sm:py-4"
           style={{
@@ -1128,10 +1156,13 @@ export function PublishModal({
                   Close
                 </button>
               )}
+              <ThatDidntWork action="publish" />
               <button
                 type="button"
                 disabled={isInFlight || changes.length === 0 || hasPendingChoices}
                 onClick={handlePublish}
+                data-help-id="publish-confirm"
+                data-help-reason={isInFlight ? 'running' : hasPendingChoices ? 'choice_needed' : changes.length === 0 ? 'no_changes' : undefined}
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >
                 {isProposeMode && !isInFlight && <Send className="h-3.5 w-3.5" />}

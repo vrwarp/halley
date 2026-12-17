@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { ThatDidntWork } from '../help/ThatDidntWork.js';
 
 export interface DesktopComposerProps {
   composerRef: RefObject<HTMLDivElement | null>;
@@ -259,6 +260,9 @@ export function DesktopComposer({
               </span>
             </button>
           )}
+          <div className="mt-1 flex justify-end border-t border-stone-100 px-1 pt-1.5">
+            <ThatDidntWork action="upload" />
+          </div>
         </div>
       )}
 
@@ -271,6 +275,7 @@ export function DesktopComposer({
       >
         <textarea
           ref={textareaRef}
+          data-help-id="composer-input"
           rows={2}
           value={input}
           onChange={(e) => onChangeInput(e.target.value)}
@@ -314,6 +319,7 @@ export function DesktopComposer({
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
+              data-help-id="chat.add"
               disabled={isBusyUploading}
               aria-haspopup="menu"
               aria-expanded={showAddMenu}
@@ -383,11 +389,14 @@ export function DesktopComposer({
                 </button>
               )
             ) : (
+              <>
+              <ThatDidntWork action="assistant" compact />
               <button
                 type="button"
                 disabled={!hasContent || sendingPrompt}
                 onClick={() => onSend()}
                 title={hasContent ? 'Send message (Enter)' : 'Type a message to send'}
+                data-help-id="composer-send"
                 className={`inline-flex h-[30px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${
                   hasContent && !sendingPrompt
                     ? 'bg-stone-900 text-white hover:bg-stone-800'
@@ -401,6 +410,7 @@ export function DesktopComposer({
                 )}
                 <span>{sendingPrompt ? 'Sending…' : 'Send'}</span>
               </button>
+              </>
             )}
           </div>
         </div>

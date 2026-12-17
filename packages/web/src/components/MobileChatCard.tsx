@@ -1,3 +1,4 @@
+import { ThatDidntWork } from '../help/ThatDidntWork.js';
 import type {
   ElementContext,
   GoogleResourceIntent,
@@ -810,6 +811,7 @@ export function MobileChatCard({
 
                       <textarea
                         ref={textareaRef}
+                        data-help-id="composer-input"
                         rows={1}
                         enterKeyHint="enter"
                         value={input}
@@ -861,6 +863,7 @@ export function MobileChatCard({
                         ) : (
                           <button
                             type="button"
+                            data-help-id="chat.add"
                             aria-haspopup="menu"
                             aria-expanded={showAddMenu}
                             onClick={() => {
@@ -889,6 +892,8 @@ export function MobileChatCard({
                             )}
                           </button>
                         )}
+                        {/* Away from Send, so a thumb can't hit it instead (fix round 1) */}
+                        {!isWorking && <ThatDidntWork action="assistant" compact />}
 
                         {isWorking ? (
                           <button
@@ -906,11 +911,13 @@ export function MobileChatCard({
                             <span>Queue</span>
                           </button>
                         ) : (
+                          <>
                           <button
                             type="button"
                             disabled={!hasContent}
                             onClick={() => submitPrompt()}
                             aria-label="Send message"
+                            data-help-id="composer-send"
                             className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] px-3.5 text-[13px] font-semibold transition ${
                               hasContent
                                 ? 'bg-stone-900 text-white active:bg-stone-800'
@@ -920,6 +927,7 @@ export function MobileChatCard({
                             <ArrowUp className="h-3.5 w-3.5" />
                             <span>Send</span>
                           </button>
+                          </>
                         )}
                       </div>
                     </div>

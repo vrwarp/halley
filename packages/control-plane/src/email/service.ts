@@ -13,6 +13,8 @@ import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { canSteerSession, type SessionRecord } from '../db.js';
+import { practiceFails, PracticeEmailRefusedError } from '../help/practice.js';
+import { helpEmailSignal } from '../help/email-intake.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
 import {
@@ -160,7 +162,7 @@ export class EmailService {
       ignore(err, 'email: recording diagnostics event failed');
     }
     const fields = { kind, ...(detail ?? {}) };
-    if (level === 'error') logger.error(`email: ${summary}`, fields);
+    if (level === 'error') logger.error(`email: ${summary}`, { code: `EMAIL_${kind.toUpperCase()}_ERROR`, ...fields });
     else if (level === 'warn') logger.warn(`email: ${summary}`, fields);
     else logger.info(`email: ${summary}`, fields);
   }
@@ -425,6 +427,8 @@ export class EmailService {
   private async doPoll(): Promise<void> {
     const s = this.settings();
     if (s.mode === 'off') return;
+    // The practice switch: the mailbox refuses Halley (nothing is read until it is turned off)
+    if (practiceFails('email_refused')) throw new PracticeEmailRefusedError();
     const driver = await this.ensureDriver();
     if (!driver) return;
     this.lastPollAt = this.ctx.clock.now();
@@ -606,10 +610,38 @@ export class EmailService {
       return;
     }
 
+    // A reply on a thread Halley Help started (the ending message): it goes into the help case
+    const helpCode = this.helpCaseForReply(mail);
+    if (helpCode) {
+      trace.push(`help case ${helpCode}: reply added`);
+      if (!dry) this.ctx.help?.emailReply(helpCode, splitEmailBody(mail.text, { subject: mail.subject }).request, mail.from?.address ?? null);
+      await finish({ ...base, status: dry ? 'dry_run' : 'help_reply' });
+      return;
+    }
+
     const root = this.findThread(mail, trace);
     if (folder === 'junk' && verdict.kind !== 'user' && !root) {
       trace.push('left in Junk (not verified staff mail)');
       await finish({ ...base, status: 'left_in_junk' }, { move: false });
+      return;
+    }
+
+    // Email covers the app: "Halley is broken" (or a Copy report / digest) becomes a help case
+    const helpSignal = !root && this.ctx.help ? helpEmailSignal(mail.subject, mail.text ?? '') : null;
+    if (helpSignal && this.ctx.help) {
+      if (dry) {
+        trace.push('help case (dry run)');
+        await finish({ ...base, status: 'dry_run' }, { move: false });
+        return;
+      }
+      const user = verdict.kind === 'user' ? this.ctx.db.getUserById(verdict.userId) : null;
+      const caseCode = await this.ctx.help.caseFromEmail(
+        { id, fromAddress: mail.from?.address ?? '', fromName: mail.from?.name ?? '', subject: mail.subject, receivedAt: row.received_at, user: user ?? null },
+        splitEmailBody(mail.text, { subject: mail.subject }).request,
+        helpSignal,
+      );
+      trace.push(`help case ${caseCode}`);
+      await finish({ ...base, status: 'help_case' });
       return;
     }
 
@@ -1034,6 +1066,33 @@ export class EmailService {
       out.push({ sessionId: session.id, title: session.title, status: session.status, count: r.n, outsiders: r.outsiders, latestAt: r.latest });
     }
     return out;
+  }
+
+  /** The help case a reply belongs to, when it answers an email Halley Help sent. */
+  private helpCaseForReply(mail: ParsedMail): string | null {
+    const ids = [...new Set([...mail.inReplyTo, ...mail.references.slice(-50)])].map((x) => x.toLowerCase());
+    if (ids.length === 0) return null;
+    const row = this.ctx.db
+      .prepared(`SELECT case_code FROM help_email_messages WHERE message_id IN (${ids.map(() => '?').join(', ')}) ORDER BY created_at DESC LIMIT 1`)
+      .get(...ids) as { case_code: string } | undefined;
+    return row?.case_code ?? null;
+  }
+
+  /**
+   * Halley Help: an email on the thread someone emailed in on (the ending message). The sent message is remembered so a reply comes back to the case.
+   */
+  async sendHelpReply(inboundEmailId: string, caseCode: string, text: string): Promise<string | null> {
+    const row = this.store.getInbound(inboundEmailId);
+    if (!row?.from_address) return null;
+    const subject = `[Halley: Help ${caseCode}] ${cleanSubject(row.subject)}`;
+    const id = await this.mailer.send('help', { address: row.from_address, name: row.from_name || undefined }, subject, text, {
+      rootSessionId: null,
+      sessionId: null,
+      inReplyTo: row.internet_message_id,
+      references: row.internet_message_id ? [row.internet_message_id] : [],
+    });
+    if (id) this.ctx.db.prepared('INSERT OR REPLACE INTO help_email_messages (message_id, case_code, kind, created_at) VALUES (?, ?, ?, ?)').run(id.toLowerCase(), caseCode, 'fixed', new Date(this.ctx.clock.now()).toISOString());
+    return id;
   }
 
   async listPending(session: SessionRecord): Promise<Array<Record<string, unknown>>> {

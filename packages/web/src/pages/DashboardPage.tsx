@@ -1,7 +1,6 @@
 import type { EditorSessionDto, LiveHistoryEntryDto, SpendStatusDto, UserDto } from '@halley/shared';
 import {
   AlertTriangle,
-  ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -26,12 +25,13 @@ import { InstallAppBanner } from '../components/InstallAppBanner.js';
 import { MakeCopyModal } from '../components/MakeCopyModal.js';
 import { PromoteToEditModal } from '../components/PromoteToEditModal.js';
 import { SessionLink } from '../components/SessionLink.js';
-import { MoveDraftDialog, moveLabel, useCanMoveDraft } from '../improvements/DraftMove.js';
-import { ImprovedLabel, ImprovedVersionNotice } from '../improvements/ImprovedLabel.js';
-import { useImprovements } from '../improvements/ImprovementsContext.js';
 import { useBackDismiss } from '../lib/app-history.js';
 import type { DashboardTab } from '../lib/app-route.js';
 import { reportIgnored } from '../lib/retry.js';
+import { ErrorCard } from '../help/error-card/ErrorCard.js';
+import { useHelp } from '../help/HelpProvider.js';
+import { getRecorder } from '../help/instance.js';
+import type { FrozenCase } from '@halley/shared';
 import type { SessionSearchMatch } from '../api.js';
 
 /** Where a filter word matched, when it wasn't in the title. */
@@ -65,45 +65,6 @@ interface Props {
   onOpenOptimize?: () => void;
   onRefresh: () => Promise<void>;
   onLogout: () => Promise<void>;
-}
-
-/** Says which version a draft is on, when that is not the version the person's new drafts start on. */
-function DraftSideBadge({ draft }: { draft: EditorSessionDto }) {
-  const { status } = useImprovements();
-  if (!status || status.level !== 'full') return null;
-  const side = draft.side ?? 'normal';
-  if (side === status.side) return null;
-  return (
-    <span
-      data-testid="draft-side"
-      className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
-        side === 'improved' ? 'bg-emerald-50 text-emerald-800' : 'bg-stone-100 text-stone-600'
-      }`}
-    >
-      {side === 'improved' ? 'On the improved version' : 'On the normal version'}
-    </span>
-  );
-}
-
-/** "Move" in a draft's row of actions. Renders nothing unless the improved version exists. */
-function MoveDraftButton({ draft, onPick }: { draft: EditorSessionDto; onPick: () => void }) {
-  const canMove = useCanMoveDraft(draft);
-  if (!canMove) return null;
-  return (
-    <>
-      <span aria-hidden="true" className="h-3.5 w-px bg-stone-200" />
-      <button
-        type="button"
-        onClick={onPick}
-        title={moveLabel(draft)}
-        aria-label={moveLabel(draft)}
-        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium text-stone-600 transition hover:bg-stone-100 hover:text-stone-900"
-      >
-        <ArrowLeftRight className="h-3 w-3" />
-        Move
-      </button>
-    </>
-  );
 }
 
 function statusBadge(s: EditorSessionDto, isContributor = false) {
@@ -204,6 +165,9 @@ export function DashboardPage({
 }: Props) {
   const [title, setTitle] = useState('');
   const [creating, setCreating] = useState(false);
+  // Every error is a doorway: New edit failing shows the same card as Publish (fix round 5: it was silent)
+  const [createFailed, setCreateFailed] = useState<{ frozen: FrozenCase | null } | null>(null);
+  const help = useHelp();
   const [startingBrowse, setStartingBrowse] = useState(false);
   const [promoteTarget, setPromoteTarget] = useState<EditorSessionDto | null>(null);
   const [promoting, setPromoting] = useState(false);
@@ -219,7 +183,6 @@ export function DashboardPage({
   const [branchTarget, setBranchTarget] = useState<EditorSessionDto | null>(null);
   const [branchingOff, setBranchingOff] = useState(false);
   const [branchError, setBranchError] = useState<string | null>(null);
-  const [moveTarget, setMoveTarget] = useState<EditorSessionDto | null>(null);
 
   // Back closes the confirmation dialogs instead of leaving the app (unless an action is in flight).
   useBackDismiss(undoTarget && 'undo-publication', () => {
@@ -320,14 +283,19 @@ export function DashboardPage({
     void loadHistory();
   }, [sessions.length]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreate = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!title.trim() || creating) return;
     setCreating(true);
     try {
       const { session } = await api.createSession(title.trim(), 'edit');
+      setCreateFailed(null);
       setTitle('');
       onOpenSession(session.id);
+    } catch (err) {
+      // The failed request already froze a case on this device; its code is the one Help uses
+      console.warn('[halley] the new edit did not start', err);
+      setCreateFailed({ frozen: getRecorder().latestFrozenCase(10_000) });
     } finally {
       setCreating(false);
     }
@@ -481,8 +449,6 @@ export function DashboardPage({
           </div>
         </div>
       </header>
-      <ImprovedLabel variant="bar" />
-      <ImprovedVersionNotice />
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
         <section className="grid overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white shadow-xs divide-y divide-[#E7E5E4] md:grid-cols-12 md:divide-x md:divide-y-0">
@@ -525,6 +491,7 @@ export function DashboardPage({
             <form onSubmit={handleCreate} className="flex flex-col gap-2.5 sm:flex-row">
               <input
                 type="text"
+                data-help-id="dashboard.title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={
@@ -536,6 +503,7 @@ export function DashboardPage({
               />
               <button
                 type="submit"
+                data-help-id="dashboard.new-edit"
                 disabled={!title.trim() || creating}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
               >
@@ -543,6 +511,18 @@ export function DashboardPage({
                 {creating ? 'Starting…' : isContributor ? 'New proposal' : 'New edit'}
               </button>
             </form>
+            {createFailed && (
+              <div className="mt-3">
+                <ErrorCard
+                  code={createFailed.frozen?.code ?? null}
+                  safety="server_kept"
+                  onTryAgain={() => handleCreate()}
+                  onGetHelp={() => help.open({ source: 'error_card', frozen: createFailed.frozen, code: createFailed.frozen?.code ?? null, retry: () => handleCreate() })}
+                  onCarryOn={() => setCreateFailed(null)}
+                  testId="new-edit-error-card"
+                />
+              </div>
+            )}
           </div>
         </section>
         <PendingDeploysCard
@@ -870,7 +850,6 @@ export function DashboardPage({
                                 </span>
                               )}
                             </div>
-                            <DraftSideBadge draft={s} />
                             {matchNote(s.id)}
                             <p className="mt-1 text-xs text-stone-600">
                               {s.changedFilesCount > 0
@@ -966,7 +945,6 @@ export function DashboardPage({
                                 <Copy className="h-3 w-3" />
                                 Make a copy
                               </button>
-                              <MoveDraftButton draft={s} onPick={() => setMoveTarget(s)} />
                               <span aria-hidden="true" className="h-3.5 w-px bg-stone-200" />
                               <button
                                 type="button"
@@ -1264,14 +1242,6 @@ export function DashboardPage({
             }
           }}
           onConfirm={(newTitle) => void handleConfirmBranchOff(newTitle)}
-        />
-      )}
-
-      {moveTarget && (
-        <MoveDraftDialog
-          draft={moveTarget}
-          onClose={() => setMoveTarget(null)}
-          onMovedHere={() => void onRefresh()}
         />
       )}
 

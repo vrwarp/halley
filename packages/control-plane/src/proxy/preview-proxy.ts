@@ -7,6 +7,7 @@ import type { AuthService } from '../auth/google.js';
 import { canSteerSession, canViewSession, isProposalLockedForUser, type ControlPlaneDb } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
+import { practiceFails, practiceFault } from '../help/practice.js';
 
 function escapeHtml(str: string): string {
   return str
@@ -182,6 +183,40 @@ export const STARTING_STATUS_HTML = `<!doctype html>
 </body>
 </html>`;
 
+/**
+ * Halley's own page when a draft's preview stopped (the practice switch's `preview_down`): a calm
+ * verdict, what is safe, and **Get help** to the help page (in the whole tab, not the frame).
+ */
+export const PREVIEW_STOPPED_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>The preview stopped</title>
+  <style>
+    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#F3F8F5; color:#1F3A2E; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; box-sizing:border-box; }
+    .card { max-width:420px; background:#EEF4F0; border:1px solid #CFE0D5; border-radius:24px; padding:24px; }
+    h1 { font-size:20px; margin:0 0 8px; }
+    p { font-size:16px; line-height:1.5; margin:0 0 8px; }
+    a { display:block; text-align:center; margin-top:16px; background:#2F5D4A; color:#fff; border-radius:16px; padding:14px; font-weight:600; text-decoration:none; }
+  </style>
+</head>
+<body>
+  <div class="card" role="alert" data-testid="preview-stopped">
+    <h1>Your draft's preview stopped.</h1>
+    <p>You didn't break anything. Everything Halley had already saved is safe.</p>
+    <a href="/help#preview" target="_top" data-testid="preview-stopped-help">Get help</a>
+  </div>
+  <script>
+    (function () {
+      var m = location.pathname.match(/^\\/(?:p|__halley_p)\\/([^/]+)/);
+      var a = document.querySelector('[data-testid="preview-stopped-help"]');
+      if (m && a) a.setAttribute('href', '/help#preview=' + encodeURIComponent(m[1]));
+    })();
+  </script>
+</body>
+</html>`;
+
 const ASTRO_TOOLBAR_STUB_JS = 'export default {};\nexport const loadDevToolbarApps = async () => [];\n';
 
 /**
@@ -191,19 +226,28 @@ const ASTRO_TOOLBAR_STUB_JS = 'export default {};\nexport const loadDevToolbarAp
  *    multiple open session tabs never cross-contaminate escaped root-relative requests
  *    (`/@vite/*`, `/src/*`, `/images/*`, CSS `url()`). Each preview iframe browsing context has
  *    a unique `clientId` whose URL starts with `/p/<sessionId>/`.
- * 2. PWA app shell & offline fallback: precaches icons/manifest/`/offline.html`, caches Halley's
- *    own hashed `/assets/*` bundles, serves `/offline.html` on offline top-level navigations, and
+ * 2. PWA app shell: precaches icons/manifest, caches Halley's own hashed `/assets/*` bundles, and
  *    supports non-disruptive `SKIP_WAITING` updates when a new deployment rolls out.
+ * 3. Halley Help on broken days: precaches the broken-day page (`/help`), the built files it needs
+ *    (named by the build's manifest; decision 58: one build) and its settings in a cache of their
+ *    own, versioned by their content and refreshed after every update. A page load that fails, hangs, answers 5xx, or answers without
+ *    Halley's mark (`X-Halley: 1`: a NAS's or router's error page) gets the help page instead, the
+ *    preview tab included (Halley's own preview pages pass through). The waiting tray is sent by the
+ *    page only (decision 62).
  */
 export const HALLEY_PREVIEW_SW_JS = `
 const SW_VERSION = '__HALLEY_SW_VERSION__';
+const HELP_VERSION = '__HALLEY_HELP_VERSION__';
 const CACHE_NAME = 'halley-shell-' + SW_VERSION;
-const OFFLINE_URL = '/offline.html';
-// The improved UI lives under /next/ with its own bundle; this one worker serves both addresses
-const NEXT_PREFIX = '/next/';
-const NEXT_OFFLINE_URL = '/next/offline.html';
+// Halley Help's own cache: the broken-day page, its built files and its settings, versioned on
+// their own and refreshed after every update
+const HELP_CACHE = 'halley-help-' + HELP_VERSION;
+const OFFLINE_URL = '/help';
+const HELP_CONFIG_URL = '/help-lite/config.json';
+// The page's script, chunks and styles, from the build's manifest (decision 58: one build)
+const HELP_ASSETS = __HALLEY_HELP_FILES__;
+const HELP_URLS = [OFFLINE_URL, HELP_CONFIG_URL].concat(HELP_ASSETS);
 const PRECACHE_URLS = [
-  OFFLINE_URL,
   '/manifest.webmanifest',
   '/favicon.svg',
   '/favicon.ico',
@@ -211,53 +255,89 @@ const PRECACHE_URLS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
 ];
+// A page that doesn't answer in this long counts as down (the preview gets longer: a cold draft)
+const NAV_TIMEOUT_MS = 8000;
+const PREVIEW_NAV_TIMEOUT_MS = 30000;
 
 const clientSessions = new Map();
 
+function isHalleyAnswer(res) {
+  return Boolean(res && res.headers && res.headers.get('X-Halley') === '1');
+}
+
+/** Fetches the help files fresh (bypassing the HTTP cache) into Help's own cache. */
+function cacheHelpFiles() {
+  return caches.open(HELP_CACHE).then((cache) =>
+    Promise.all(
+      HELP_URLS.map((url) =>
+        fetch(new Request(url, { cache: 'reload' }))
+          .then((res) => (res && res.ok && isHalleyAnswer(res) ? cache.put(url, res) : null))
+          .catch((err) => {
+            console.warn('[halley-sw] could not keep a help file for broken days', url, err);
+          }),
+      ),
+    ),
+  );
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) =>
-        cache.addAll(PRECACHE_URLS).then(() =>
-          // Best effort: without an improved build /next/ redirects to the root address
-          fetch(NEXT_OFFLINE_URL, { credentials: 'same-origin' })
-            .then((res) => (res.ok && !res.redirected ? cache.put(NEXT_OFFLINE_URL, res) : undefined))
-            .catch((err) => console.debug('[halley-sw] no improved offline page to precache', err)),
-        ),
-      )
-      .catch((err) => {
-        // Non-fatal: SW still installs cleanly even if an optional precache item fails
-        console.warn('[halley-sw] precaching app-shell assets failed', err);
-      })
-      .then(() => {
-        // Activate immediately on first install so preview isolation works right away;
-        // on upgrades when an active worker already controls clients, wait for SKIP_WAITING.
-        if (!self.registration.active) {
-          return self.skipWaiting();
-        }
-      }),
+    Promise.all([
+      caches
+        .open(CACHE_NAME)
+        .then((cache) => cache.addAll(PRECACHE_URLS))
+        .catch((err) => {
+          // Non-fatal: SW still installs cleanly even if an optional precache item fails
+          console.warn('[halley-sw] precaching app-shell assets failed', err);
+        }),
+      cacheHelpFiles(),
+    ]).then(() => {
+      // Activate immediately on first install so preview isolation works right away;
+      // on upgrades when an active worker already controls clients, wait for SKIP_WAITING.
+      if (!self.registration.active) {
+        return self.skipWaiting();
+      }
+    }),
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key.startsWith('halley-shell-') && key !== CACHE_NAME)
-            .map((key) => caches.delete(key)),
-        ),
-      )
-      .then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys();
+      // The new help files arrived: older help caches go. If they did not, the last good ones stay.
+      const helpReady = await caches
+        .open(HELP_CACHE)
+        .then((c) => c.match(OFFLINE_URL))
+        .then(Boolean, () => false);
+      await Promise.all(
+        keys
+          .filter(
+            (key) =>
+              (key.startsWith('halley-shell-') && key !== CACHE_NAME) ||
+              (helpReady && key.startsWith('halley-help-') && key !== HELP_CACHE),
+          )
+          .map((key) => caches.delete(key)),
+      );
+      await self.clients.claim();
+    })(),
   );
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  const data = event.data || {};
+  if (data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  } else if (data.type === 'HELP_CONFIG' && data.config) {
+    // The app read fresher contacts: keep them with the help page
+    event.waitUntil(
+      caches.open(HELP_CACHE).then((cache) =>
+        cache.put(
+          HELP_CONFIG_URL,
+          new Response(JSON.stringify(data.config), { headers: { 'Content-Type': 'application/json', 'X-Halley': '1' } }),
+        ),
+      ),
+    );
   }
 });
 
@@ -287,8 +367,7 @@ function isReservedTopLevelPath(pathname) {
   );
 }
 
-function isPwaIconOrManifest(rawPathname) {
-  const pathname = rawPathname.startsWith(NEXT_PREFIX) ? rawPathname.slice(NEXT_PREFIX.length - 1) : rawPathname;
+function isPwaIconOrManifest(pathname) {
   return (
     pathname.startsWith('/icons/') ||
     pathname === '/favicon.svg' ||
@@ -296,6 +375,92 @@ function isPwaIconOrManifest(rawPathname) {
     pathname === '/apple-touch-icon.png' ||
     pathname === '/manifest.webmanifest'
   );
+}
+
+function isHelpFile(pathname) {
+  return pathname.startsWith('/help-lite/') || HELP_URLS.indexOf(pathname) !== -1;
+}
+
+const MINIMAL_HELP_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Halley Help</title></head>' +
+  '<body style="font-family:sans-serif;background:#F3F8F5;color:#1F3A2E;padding:24px"><h1>Halley can\\'t be reached right now.</h1>' +
+  '<p>You didn\\'t break anything. Please tell the person who looks after Halley at your church.</p></body></html>';
+
+/**
+ * The broken-day page, from Help's own cache, told why it is showing (a meta tag the page reads):
+ * \`offline\` (the fetch failed with no network), \`unreachable\` (it failed), \`hang\` (no answer in
+ * time), \`5xx\`, \`not_halley\` (an answer without Halley's mark: a router's or NAS's page); \`preview\`
+ * when it stands in for a draft's preview tab; and the practice state, when it is a rehearsal.
+ */
+async function helpPage(reason, where, practice, sid, nav) {
+  const cached = await caches.match(OFFLINE_URL);
+  const html = cached ? await cached.text() : MINIMAL_HELP_HTML;
+  const meta =
+    '<meta name="halley-reason" content="' + reason + '">' +
+    '<meta name="halley-where" content="' + where + '">' +
+    (practice ? '<meta name="halley-practice" content="' + String(practice).replace(/[^a-z0-9_]/g, '') + '">' : '') +
+    (sid ? '<meta name="halley-session" content="' + encodeURIComponent(sid) + '">' : '') +
+    (nav && nav.id ? '<meta name="halley-nav" content="' + nav.id + '|' + (nav.status || 0) + '|' + Math.max(0, Math.round(nav.ms || 0)) + '">' : '');
+  return new Response(html.replace('<head>', '<head>' + meta), {
+    status: 200,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Halley-Help': reason },
+  });
+}
+
+/**
+ * A page load: "answered, but wrong" counts as down. A 5xx (for Halley's own screens), an answer
+ * without Halley's mark (HTML from something in front of Halley), no answer in time, or no answer
+ * at all: the help page instead. Redirects and Halley's own answers pass through untouched (the
+ * preview's own pages, its starting and stopped pages, included).
+ */
+// A page load of Halley's own screens carries a request id like the app's (b-<tag>-<n>), so the
+// server's line for a failed page load joins the help page's case (fix round 3)
+const NAV_TAG = 'sw' + Math.random().toString(36).slice(2, 8);
+let navSeq = 0;
+function stampedNavigation(req, where) {
+  if (where !== 'app' || req.method !== 'GET') return { req: req, id: null };
+  try {
+    const headers = new Headers(req.headers);
+    navSeq += 1;
+    const id = 'b-' + NAV_TAG + '-' + navSeq;
+    headers.set('X-Request-Id', id);
+    return { req: new Request(req.url, { method: 'GET', headers: headers, credentials: 'same-origin', redirect: 'manual', referrer: req.referrer, referrerPolicy: req.referrerPolicy }), id: id };
+  } catch (err) {
+    console.warn('[halley-sw] a page load goes without its request id', err);
+    return { req: req, id: null };
+  }
+}
+
+function navigate(event, where, sid) {
+  const stamped = stampedNavigation(event.request, where);
+  const req = stamped.req;
+  const t0 = Date.now();
+  const nav = (status) => (stamped.id ? { id: stamped.id, status: status, ms: Date.now() - t0 } : null);
+  const timeoutMs = where === 'preview' ? PREVIEW_NAV_TIMEOUT_MS : NAV_TIMEOUT_MS;
+  let timer = null;
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutMs);
+  });
+  return Promise.race([fetch(req), timedOut])
+    .then((res) => {
+      if (res === 'timeout') return helpPage('hang', where, null, sid, nav(0));
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return res;
+      const practice = res.headers.get('X-Halley-Practice');
+      if (!isHalleyAnswer(res)) {
+        const type = res.headers.get('Content-Type') || '';
+        if (res.status >= 500 || type.includes('text/html') || !type) return helpPage(res.status >= 500 ? '5xx' : 'not_halley', where, practice, sid, nav(res.status));
+        return res;
+      }
+      // A rehearsed 5xx (decision 77: it carries Halley's mark) shows the help page on a preview too
+      if (res.status >= 500 && (where !== 'preview' || practice)) return helpPage('5xx', where, practice, sid, nav(res.status));
+      return res;
+    })
+    .catch((err) => {
+      console.warn('[halley-sw] a page did not load; showing the help page', err);
+      const offline = self.navigator && self.navigator.onLine === false;
+      return helpPage(offline ? 'offline' : 'unreachable', where, null, sid, nav(-1));
+    })
+    .finally(() => clearTimeout(timer));
 }
 
 self.addEventListener('fetch', (event) => {
@@ -311,28 +476,43 @@ self.addEventListener('fetch', (event) => {
       if (event.resultingClientId) {
         clientSessions.set(event.resultingClientId, navSid);
       }
+      // A dead preview tab shows the same help page (Halley's own preview pages pass through)
+      event.respondWith(navigate(event, 'preview', navSid));
       return;
     }
     if (isReservedTopLevelPath(url.pathname)) return;
-
-    event.respondWith(
-      fetch(req).catch(async () => {
-        const nextCached = url.pathname.startsWith(NEXT_PREFIX) ? await caches.match(NEXT_OFFLINE_URL) : null;
-        const cached = nextCached || (await caches.match(OFFLINE_URL));
-        return (
-          cached ||
-          new Response('Offline — please reconnect and reload.', {
-            status: 503,
-            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-          })
-        );
-      }),
-    );
+    event.respondWith(navigate(event, 'app'));
     return;
   }
 
   if (isReservedTopLevelPath(url.pathname)) return;
   if (!event.clientId && !req.referrer) return;
+
+  // Help's own files: never the preview's, kept for broken days
+  if (isHelpFile(url.pathname)) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(HELP_CACHE);
+        if (url.pathname === HELP_CONFIG_URL) {
+          // Fresh settings when Halley answers; the kept copy when it doesn't
+          try {
+            const res = await fetch(req);
+            if (res.ok && isHalleyAnswer(res)) {
+              cache.put(HELP_CONFIG_URL, res.clone());
+              return res;
+            }
+          } catch (err) {
+            console.debug('[halley-sw] help settings from the kept copy', err);
+          }
+          return (await caches.match(HELP_CONFIG_URL)) || new Response('{}', { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
+        const cached = await caches.match(url.pathname);
+        if (cached) return cached;
+        return fetch(req);
+      })(),
+    );
+    return;
+  }
 
   event.respondWith(
     (async () => {
@@ -362,7 +542,7 @@ self.addEventListener('fetch', (event) => {
       }
 
       // Non-preview (Halley shell) GET requests: cache hashed bundles & icons
-      if (req.method === 'GET' && (url.pathname.startsWith('/assets/') || url.pathname.startsWith(NEXT_PREFIX + 'assets/'))) {
+      if (req.method === 'GET' && url.pathname.startsWith('/assets/')) {
         const cache = await caches.open(CACHE_NAME);
         const cached = await cache.match(req);
         if (cached) return cached;
@@ -394,24 +574,33 @@ self.addEventListener('fetch', (event) => {
 `.trimStart();
 
 export const HALLEY_SW_VERSION_PLACEHOLDER = '__HALLEY_SW_VERSION__';
+export const HALLEY_HELP_VERSION_PLACEHOLDER = '__HALLEY_HELP_VERSION__';
+export const HALLEY_HELP_FILES_PLACEHOLDER = '__HALLEY_HELP_FILES__';
 
 /**
  * The Service Worker script as served: the version placeholder is replaced with a hash of the SW
- * source plus the built web `index.html`, so each web deploy rolls the app-shell cache. Every route
- * that serves the SW must go through this (never serve HALLEY_PREVIEW_SW_JS raw).
- *
- * `nextIndexHtml` is the `index.html` of the improved UI's bundle under `/next/` ('' when there is
- * none): a new improved build rolls the cache as well.
+ * source plus the built web `index.html`, so each web deploy rolls the app-shell cache; the help
+ * version is a hash of the help page and its built files' names (`helpAssets`, from the build's
+ * manifest), so Help's own cache rolls whenever they change (and a new Service Worker is installed,
+ * which refreshes them). Every route that serves the
+ * SW must go through this (never serve HALLEY_PREVIEW_SW_JS raw).
  */
-export function renderHalleyServiceWorker(indexHtml: string, nextIndexHtml = ''): string {
+export function renderHalleyServiceWorker(indexHtml: string, helpFiles: string = '', helpAssets: string[] = []): string {
   const swVersion = crypto
     .createHash('sha256')
     .update(HALLEY_PREVIEW_SW_JS)
     .update(indexHtml)
-    .update(nextIndexHtml)
+    .update(helpFiles)
+    .update(helpAssets.join('\n'))
     .digest('hex')
     .slice(0, 12);
-  return HALLEY_PREVIEW_SW_JS.split(HALLEY_SW_VERSION_PLACEHOLDER).join(swVersion);
+  const helpVersion = crypto.createHash('sha256').update(helpFiles).update(helpAssets.join('\n')).digest('hex').slice(0, 12);
+  return HALLEY_PREVIEW_SW_JS.split(HALLEY_SW_VERSION_PLACEHOLDER)
+    .join(swVersion)
+    .split(HALLEY_HELP_VERSION_PLACEHOLDER)
+    .join(helpVersion)
+    .split(HALLEY_HELP_FILES_PLACEHOLDER)
+    .join(JSON.stringify(helpAssets));
 }
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -547,6 +736,17 @@ export function createPreviewProxy(
     const isRead = c.req.method === 'GET' || c.req.method === 'HEAD';
     const answerEarlyIfCold =
       isRead && (acceptHeader.includes('text/html') || editorAction === '/__editor/health');
+
+    // The practice switch: this draft's preview has stopped
+    if (!editorAction && practiceFails('preview_down', { sessionId })) {
+      if (acceptHeader.includes('text/html')) {
+        return new Response(PREVIEW_STOPPED_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+      }
+      return c.json({ error: 'The preview stopped', retryable: true }, 503);
+    }
+    if (practiceFault('preview_down') && editorAction === '/__editor/health') {
+      return c.json({ ok: false, astroReady: false, astroState: 'stopped' }, 503);
+    }
 
     let endpoint;
     try {

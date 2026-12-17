@@ -1,5 +1,6 @@
 import { AlertTriangle, Loader2, X } from 'lucide-react';
 import { useState } from 'react';
+import { ThatDidntWork } from '../help/ThatDidntWork.js';
 
 /** 'connecting' until the first open; 'reconnecting' after a drop; 'offline' when halted (crash loop). */
 export type WsStatus = 'connecting' | 'open' | 'reconnecting' | 'offline';
@@ -14,6 +15,8 @@ export function ErrorNoticeBanner({ text, onDismiss }: { text: string; onDismiss
     >
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
       <span className="min-w-0 break-words">{text}</span>
+      {/* Halley saves as you go: when a save or send fails, it shows here, with a way into Help */}
+      <ThatDidntWork action="save" />
       <button
         type="button"
         aria-label="Dismiss"

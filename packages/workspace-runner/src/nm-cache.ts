@@ -318,6 +318,7 @@ export async function detachHardlinkedNodeModules(
     }
   } catch (err) {
     logger.error('nm-cache: copy-on-write detach failed; keeping the shared node_modules in place', {
+      code: 'NM_CACHE_DETACH_FAILED',
       workspaceDir,
       mode: meta.mode,
       err,
@@ -356,6 +357,7 @@ async function restorePreviousNodeModules(
     logger.warn('nm-cache: dependency install failed; kept the previous node_modules', { workspaceDir });
   } catch (err) {
     logger.error('nm-cache: could not restore the previous node_modules after a failed install', {
+      code: 'NM_CACHE_RESTORE_FAILED',
       workspaceDir,
       previousNmPath,
       err,
@@ -378,6 +380,7 @@ async function ensureNodeModulesPresent(workspaceDir: string, pkgCacheDir?: stri
   if (await isNodeModulesHealthy(nmPath, workspaceDir)) return;
   if (!pkgCacheDir) {
     logger.error('nm-cache: node_modules is missing or unhealthy and no package cache is configured', {
+      code: 'NM_CACHE_MISSING_NO_PACKAGE_CACHE',
       workspaceDir,
     });
     return;
@@ -386,7 +389,7 @@ async function ensureNodeModulesPresent(workspaceDir: string, pkgCacheDir?: stri
   try {
     await runPackageInstall(workspaceDir, pkgCacheDir);
   } catch (err) {
-    logger.error('nm-cache: reinstall of missing node_modules failed', { workspaceDir, err });
+    logger.error('nm-cache: reinstall of missing node_modules failed', { code: 'NM_CACHE_REINSTALL_FAILED', workspaceDir, err });
   }
 }
 
@@ -908,6 +911,7 @@ export class NodeModulesCacheManager {
     manifestMemo.delete(entryDir);
     const paths = report.mismatches.slice(0, 20).map((m) => `${m.rel} (${m.reason})`);
     logger.error('nm-cache: shared node_modules cache entry was modified; quarantined and will rebuild', {
+      code: 'NM_CACHE_ENTRY_MODIFIED',
       hash,
       quarantinedAs,
       manifestCorrupt: report.manifestCorrupt ?? false,
@@ -942,7 +946,7 @@ export class NodeModulesCacheManager {
         });
         flagged.push(id);
       } catch (err) {
-        logger.error('nm-cache: failed to flag session linked to corrupt cache', { sessionId: id, err });
+        logger.error('nm-cache: failed to flag session linked to corrupt cache', { code: 'NM_CACHE_FLAG_SESSION_FAILED', sessionId: id, err });
       }
     }
     return flagged;
@@ -961,7 +965,7 @@ export class NodeModulesCacheManager {
       if (this.inflight.has(e.name)) continue;
       if (!(await fileExists(path.join(this.nmCacheDir, e.name, '.ready')))) continue;
       const ok = await this.verifyEntry(e.name, { full: true }).catch((err) => {
-        logger.error('nm-cache: background verification failed', { hash: e.name, err });
+        logger.error('nm-cache: background verification failed', { code: 'NM_CACHE_VERIFY_FAILED', hash: e.name, err });
         return true;
       });
       verified++;

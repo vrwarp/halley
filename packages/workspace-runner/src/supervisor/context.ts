@@ -56,6 +56,15 @@ export interface SupervisorContext {
   readonly internalGitUrl: string;
   readonly sessionDir: (sessionId: string) => string;
   readonly appendLog: (sessionId: string, chunk: Buffer | string, isErr: boolean) => void;
+  /** Writes a crash note for a runner that exited unexpectedly (no-op without a log directory). */
+  readonly writeRunnerCrashNote: (info: {
+    sessionId: string;
+    code: number | null;
+    signal: string | null;
+    oom: boolean;
+    at: string;
+    spawnedAt?: number;
+  }) => void;
   readonly emitProgress: (sessionId: string, stage: BootStage, message: string, extra?: { detail?: string; warmHit?: boolean; startedAt?: string; }) => BootProgressDto;
   readonly runGit: (cwd: string, args: string[], includeAuthHeader?: boolean, timeoutMs?: number) => Promise<string>;
   readonly withMirrorRead: <T>(fn: () => Promise<T>) => Promise<T>;

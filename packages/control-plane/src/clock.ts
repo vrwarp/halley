@@ -6,7 +6,6 @@ import type { AuthService } from './auth/google.js';
 import type { ControlPlaneDb } from './db.js';
 import type { MailDriver } from './email/drivers.js';
 import type { GitHubService } from './github/client.js';
-import type { ImprovementsOverrides } from './improvements/service.js';
 
 export type TimerHandle = { readonly __timer?: unknown } | ReturnType<typeof setTimeout>;
 
@@ -66,6 +65,8 @@ export type IdGenerator = () => string;
 
 /** Optional collaborators threaded through createControlPlane; every field defaults to the real thing. */
 export interface ControlPlaneDeps {
+  /** Halley Help's GitHub loop (default on; tests drive `help.issues.tick()` themselves). */
+  helpLoop?: boolean;
   clock?: Clock;
   fetch?: FetchFn;
   randomUUID?: IdGenerator;
@@ -75,15 +76,8 @@ export interface ControlPlaneDeps {
   github?: GitHubService;
   /** Pre-built auth service (default: AuthService over config and db with this clock/fetch). */
   auth?: AuthService;
-  /** Test seams of the self-improvement feature (developer, code host, reviewer). */
-  improvements?: ImprovementsOverrides;
   /** Mail driver for email intake (default: Graph from the admin settings, or HALLEY_MAIL_FIXTURES_DIR). */
   mailDriver?: MailDriver;
   /** How often email intake polls the runner transcript while a turn runs (tests shorten it). */
   emailTurnPollMs?: number;
-  /**
-   * Entry script of the auto-spawned local canary supervisor (default: the same supervisor entry
-   * as the normal side; the canary launcher takes this place later).
-   */
-  canarySupervisorEntry?: string;
 }

@@ -27,10 +27,12 @@ The files in this folder:
 | `images/*.jpg` | Screenshots used by the documents | No, retake them (Task C) |
 | `README.md` | This runbook. Not a help document; the agent never sees it | Yes |
 
-Two more files are produced from this folder and committed. Never edit them by hand:
+Three more files are produced from this folder and committed. Never edit them by hand:
 
 - `packages/workspace-runner/src/help-docs.generated.ts`
 - `packages/workspace-runner/src/help-images.generated.ts`
+- `packages/shared/src/help-docs.generated.ts` (the same documents, text only, for Halley Help's
+  own agent, which reads them to answer and to say when the app behaved as documented)
 
 ## Rules that always apply
 

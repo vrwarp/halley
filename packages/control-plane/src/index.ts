@@ -3,13 +3,15 @@ import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseModelRef, type ChatServerMessage, type PublishProgressPayload, type UserDto } from '@halley/shared';
+import { HALLEY_MARK_HEADER, parseModelRef, type ChatServerMessage, type PublishProgressPayload, type UserDto } from '@halley/shared';
+import { practiceMiddleware, setPracticeClock } from './help/practice.js';
+import { REAL_STOP_EXIT_CODE, rememberRealStop, setRealStopHandler, waitOutRealStop } from './help/real-stop.js';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { WebSocket, WebSocketServer } from 'ws';
 import { AuthService } from './auth/google.js';
-import { ConfigError, loadConfig, resolveLiveSiteUrl, type HalleyConfig } from './config.js';
+import { ConfigError, loadConfig, resolveLiveSiteUrl, resolveLogDir, retiredSettingsWarnings, type HalleyConfig } from './config.js';
 import { realClock, type Clock, type ControlPlaneDeps } from './clock.js';
 import { ModelCatalogService, RuntimeModelConfigStore } from './proxy/model-catalog.js';
 import {
@@ -22,12 +24,19 @@ import {
 } from './db.js';
 import { type WorkspaceDriver } from './drivers/workspace-driver.js';
 import { ControlPlaneMirror } from './drivers/control-plane-mirror.js';
-import { RoutingWorkspaceDriver } from './drivers/routing-driver.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
 import { GoogleResourceService } from './google-resources.js';
-import { ignore, isLogLevelEnabled, log, logger } from './log.js';
-import { REQUEST_ID_HEADER, resolveRequestId, runWithContext } from './request-context.js';
+import { flushLogsSync, ignore, isLogLevelEnabled, log, logger, startLogFiles, writeOwnCrashNote } from './log.js';
+import {
+  REQUEST_ID_HEADER,
+  SERVER_TIME_HEADER,
+  inFlightRequestIds,
+  markRequestFinished,
+  markRequestStarted,
+  resolveRequestId,
+  runWithContext,
+} from './request-context.js';
 import { createRunnerClient } from './runner-client.js';
 import { startSessionReaper } from './reaper.js';
 import { OptimizeService } from './routes/optimize.js';
@@ -42,12 +51,11 @@ import { register as registerReview } from './routes/review.js';
 import { register as registerActions } from './routes/session-actions.js';
 import { register as registerAdmin } from './routes/admin.js';
 import { register as registerEmail } from './routes/email.js';
-import { register as registerImprovements } from './routes/improvements.js';
-import { ImprovementsService } from './improvements/service.js';
+import { register as registerHelp } from './routes/help.js';
+import { HelpService } from './help/service.js';
+import { watchFor } from './help/watch.js';
 import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
-import { register as registerMoves, runMoveDrill } from './routes/moves.js';
-import { register as registerNextStatic } from './next-static.js';
 import { register as registerWs } from './ws-bridge.js';
 import { type ControlPlaneContext, type Env } from './control-plane-context.js';
 import { PublishSnapshotService } from './publish-snapshots.js';
@@ -60,6 +68,7 @@ export function createControlPlane(
   deps: ControlPlaneDeps = {},
 ) {
   const clock = deps.clock ?? realClock;
+  setPracticeClock(() => clock.now());
   const randomUUID = deps.randomUUID ?? (() => crypto.randomUUID());
   const nowIso = () => new Date(clock.now()).toISOString();
   // Every workspace-runner call in this module goes through the injected transport
@@ -86,41 +95,17 @@ export function createControlPlane(
   const auth = deps.auth ?? new AuthService(config, db, { clock, fetch: deps.fetch });
   const github = deps.github ?? new GitHubService(config, undefined, { clock, fetch: deps.fetch });
 
-  // With HALLEY_IMPROVEMENTS=full there are two workspaces hosts (normal and canary) behind one
-  // routing driver; they share the control plane's mirror. Otherwise: the single driver, as always.
-  const twoHosts = !customDriver && config.improvementsLevel === 'full';
   const mirror = customDriver ? null : new ControlPlaneMirror(config, github, { clock });
-  const hostDriverDeps = { clock, fetch: deps.fetch, modelCatalog, modelConfigStore };
   const hostDriver = customDriver
     ? null
     : new WorkspaceHostDriver(config, db, github, {
-        ...hostDriverDeps,
+        clock,
+        fetch: deps.fetch,
+        modelCatalog,
+        modelConfigStore,
         mirror: mirror!,
-        ...(twoHosts ? { side: 'normal' as const } : {}),
       });
-  const routingDriver =
-    twoHosts && hostDriver
-      ? new RoutingWorkspaceDriver(
-          hostDriver,
-          new WorkspaceHostDriver(config, db, github, {
-            ...hostDriverDeps,
-            mirror: mirror!,
-            side: 'improved',
-            // Remote canary host, or (empty) a second local supervisor with its own data directory
-            hostUrl: config.canaryWorkspaceHostUrl,
-            localWorkspacesDir: path.join(config.dataDir, 'canary'),
-            // The local canary runs the launcher, which starts the developer's latest build and
-            // falls back to this image's own supervisor
-            supervisorEntry:
-              deps.canarySupervisorEntry ??
-              path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../workspace-runner/dist/canary-launcher.js'),
-            localSupervisorEnv: { HALLEY_BUILDS_DIR: config.buildsDir },
-          }),
-          db,
-          { clock },
-        )
-      : null;
-  const driver: WorkspaceDriver = customDriver ?? routingDriver ?? hostDriver!;
+  const driver: WorkspaceDriver = customDriver ?? hostDriver!;
 
   const browserWsBySession = new Map<string, Set<WebSocket>>();
 
@@ -156,8 +141,6 @@ export function createControlPlane(
         ? driver.isSessionAstroReady(s.id)
         : Boolean(s.astro_url && s.status === 'running'),
       bootProgress: driver.getBootProgress?.(s.id) ?? null,
-      // An improved draft whose workspace did not start because the improved version is down
-      ...(routingDriver?.canContinueOnNormal(s.id) ? { canContinueOnNormal: true } : {}),
     };
   };
 
@@ -235,9 +218,13 @@ export function createControlPlane(
   });
   publishService.setPublishSnapshots(publishSnapshots);
 
-  const sessionSafety = new SessionSafetyService({ db, driver, runnerFetch, clock });
+  const sessionSafety = new SessionSafetyService({ db, driver, clock });
 
   const app = new Hono<Env>();
+
+  // Halley Help's practice switch: while an admin rehearses "the server answers 502" or "the server
+  // hangs", this answers like a broken box in front of Halley (without Halley's mark)
+  app.use('*', practiceMiddleware());
 
   // Correlation id + access log. The id lives in AsyncLocalStorage, so every log line written while
   // handling the request (and every supervisor/runner call it makes) carries it automatically.
@@ -245,29 +232,40 @@ export function createControlPlane(
     const requestId = resolveRequestId(c.req.header('x-request-id'));
     const startedAt = performance.now();
     c.header(REQUEST_ID_HEADER, requestId);
-    await runWithContext({ requestId }, () => next());
-    if (!c.res.headers.has(REQUEST_ID_HEADER)) {
+    // Halley's mark: a page without it (a router's or NAS's error page) counts as Halley being down
+    c.header(HALLEY_MARK_HEADER, '1');
+    // Server clock in ms: the device's flight recorder lines its clock up with ours (Halley Help)
+    c.header(SERVER_TIME_HEADER, String(Date.now()));
+    markRequestStarted(requestId);
+    // Halley Help "Try it while I watch": a watched device's request ids are logged at debug level
+    const debug = Boolean(watchFor(requestId, clock.now()));
+    try {
+      await runWithContext({ requestId, ...(debug ? { debug: true } : {}) }, () => next());
+    } finally {
+      markRequestFinished(requestId);
+    }
+    if (!c.res.headers.has(REQUEST_ID_HEADER) || !c.res.headers.has(HALLEY_MARK_HEADER)) {
       try {
         c.res.headers.set(REQUEST_ID_HEADER, requestId);
+        c.res.headers.set(HALLEY_MARK_HEADER, '1');
       } catch (err) {
         // Immutable headers (a Response passed through from fetch): copy instead
         ignore(err, 'access log: response headers immutable; cloning response', {}, 'debug');
         c.res = new Response(c.res.body, c.res);
         c.res.headers.set(REQUEST_ID_HEADER, requestId);
+        c.res.headers.set(HALLEY_MARK_HEADER, '1');
       }
     }
     const p = c.req.path;
     // Preview assets, static files and health probes are high-volume: debug only
     const level =
       (p.startsWith('/api/') && !p.startsWith('/api/health')) || p.startsWith('/internal/') ? 'info' : 'debug';
-    if (isLogLevelEnabled(level)) {
-      log(level, 'http request', {
-        requestId,
-        method: c.req.method,
-        path: p,
-        status: c.res.status,
-        durationMs: Math.round((performance.now() - startedAt) * 10) / 10,
-      });
+    if (isLogLevelEnabled(level) || debug) {
+      // The user id (never a name) lets Halley Help show a helper the failures a person ran into
+      const userId = (c.get('user') as { id?: string } | undefined)?.id;
+      // A stable code on access lines too (fix round 1: the issue's evidence table had an empty code column)
+      const fields = { code: 'HTTP_REQUEST', requestId, method: c.req.method, path: p, status: c.res.status, durationMs: Math.round((performance.now() - startedAt) * 10) / 10, ...(userId ? { userId } : {}) };
+      runWithContext({ requestId, ...(debug ? { debug: true } : {}) }, () => log(level, 'http request', fields));
     }
   });
 
@@ -279,15 +277,22 @@ export function createControlPlane(
     maxSize: Math.max(config.uploadBodyLimitBytes, 32 * 1024 * 1024),
     onError: payloadTooLarge,
   });
-  app.use('/api/*', (c, next) => (c.req.path.endsWith('/uploads') ? uploadBodyLimit(c, next) : apiBodyLimit(c, next)));
+  // Halley Help's intake carries the device's evidence (a frozen case and recent events): 8 MB
+  const helpBodyLimit = bodyLimit({ maxSize: Math.max(config.apiBodyLimitBytes, 8 * 1024 * 1024), onError: payloadTooLarge });
+  app.use('/api/*', (c, next) =>
+    c.req.path.endsWith('/uploads')
+      ? uploadBodyLimit(c, next)
+      : c.req.path.startsWith('/api/help/cases')
+        ? helpBodyLimit(c, next)
+        : apiBodyLimit(c, next),
+  );
   app.use('/internal/session/*', apiBodyLimit);
   app.use('/internal/workspaces/*', apiBodyLimit);
   app.use('/internal/screenshot', apiBodyLimit);
-  app.use('/internal/developer/*', apiBodyLimit);
   app.use('/internal/llm/*', llmBodyLimit);
 
   app.onError((err, c) => {
-    logger.error('unhandled error in request handler', { method: c.req.method, path: c.req.path, err });
+    logger.error('unhandled error in request handler', { code: 'CP_REQUEST_HANDLER_FAILED', method: c.req.method, path: c.req.path, err });
     if (err instanceof ScreenshotBusyError) {
       return c.json({ error: err.message, retryable: true }, 503);
     }
@@ -401,7 +406,6 @@ export function createControlPlane(
     auth,
     github,
     hostDriver,
-    routingDriver,
     driver,
     sessionSafety,
     browserWsBySession,
@@ -426,9 +430,12 @@ export function createControlPlane(
 
   const email = new EmailService(ctx, { driver: deps.mailDriver ?? null, turnPollMs: deps.emailTurnPollMs });
   ctx.email = email;
-  // Self-improvement: nothing is built at `off` (its routes then answer 404)
-  const improvements = config.improvementsLevel === 'off' ? null : new ImprovementsService(ctx, deps.improvements);
-  if (improvements) ctx.improvements = improvements;
+  // Halley Help: case intake (file first, then the database), lenses and allowances
+  const help = new HelpService(ctx);
+  ctx.help = help;
+  void help.recover().catch((err) => logger.error('help: recovering case files failed', { code: 'HELP_RECOVER_FAILED', err }));
+  // GitHub: the outbox, the tracker, auto-send and the disk cap (a poll: no webhooks)
+  if (deps.helpLoop !== false) help.issues.start();
 
   // Route modules, registered in the original order (Hono matches in registration order)
   registerHealth(app, ctx);
@@ -440,21 +447,16 @@ export function createControlPlane(
   registerActions(app, ctx);
   registerAdmin(app, ctx);
   registerEmail(app, ctx, email);
-  registerImprovements(app, ctx, improvements);
-  const { moves } = registerMoves(app, ctx);
-  // Before the root static files: /next/ and the landing redirects answer first
-  registerNextStatic(app, ctx);
+  registerHelp(app, ctx, help);
   const { previewProxy } = registerStatic(app, ctx);
   const { handleWsUpgrade } = registerWs(app, ctx, { previewProxy, resumePendingRevert });
 
   /** Stops control-plane-owned background timers (the armed-run reconcile loop). Idempotent. */
-  let improvementsStopped: Promise<void> = Promise.resolve();
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     email.stop();
-    // The local developer service is a child process: `whenDisposed` lets the shutdown wait for it
-    if (improvements) improvementsStopped = improvements.stop().catch((err) => ignore(err, 'improvements: stopping failed'));
+    help.close();
     sessionSafety.dispose();
     clock.clearTimeout(reconcileTimer);
     reconcileTimer = null;
@@ -479,17 +481,11 @@ export function createControlPlane(
     publishService,
     screenshotService,
     sessionSafety,
-    routingDriver,
     email,
-    improvements,
-    moves,
-    /** The move drill for the improvements orchestrator: `{ ok, steps: [{ name, ok, detail }] }`. */
-    runMoveDrill: () => runMoveDrill(ctx),
+    help,
     handleWsUpgrade,
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
-    /** Resolves once what `dispose` stops asynchronously (the local developer service) has stopped. */
-    whenDisposed: () => improvementsStopped,
     drainInFlight,
   };
 }
@@ -513,34 +509,51 @@ if (isMain) {
   // the process in an unknown state, so log it, close SQLite cleanly and exit(1) so the container
   // restart policy brings up a fresh process.
   let fatalDb: ControlPlaneDb | null = null;
+  const startedAt = Date.now();
   process.on('unhandledRejection', (reason) => {
-    logger.error('unhandled promise rejection', { err: reason });
+    logger.error('unhandled promise rejection', { code: 'CP_UNHANDLED_REJECTION', err: reason });
   });
   process.on('uncaughtException', (err, origin) => {
-    logger.error('uncaught exception; exiting', { origin, err });
+    logger.error('uncaught exception; exiting', { code: 'CP_UNCAUGHT_EXCEPTION', origin, err });
+    // Last gasp: the log files and a crash note are written synchronously before anything else
+    writeOwnCrashNote({ exitCode: 1, inFlightRequestIds: inFlightRequestIds(), uptimeMs: Date.now() - startedAt });
     try {
       fatalDb?.close();
     } catch (closeErr) {
-      logger.error('closing database after uncaught exception failed', { err: closeErr });
+      logger.error('closing database after uncaught exception failed', { code: 'CP_DB_CLOSE_FAILED', err: closeErr });
+      flushLogsSync();
     }
     process.exit(1);
   });
 
+  // Whatever ends the process, queued log lines reach the files first
+  process.on('exit', () => flushLogsSync());
+
   const config = loadConfig();
+  const restarts = startLogFiles(resolveLogDir(config), config.logRetention);
+  for (const warning of retiredSettingsWarnings(process.env)) logger.warn(warning);
+  logger.info('control plane starting', {
+    code: 'CP_START',
+    logDir: resolveLogDir(config),
+    starts: restarts?.count ?? null,
+    startsSince: restarts?.since ?? null,
+  });
+  // Halley Help's real stop (decision 29): when one is on, wait it out before anything listens
+  await waitOutRealStop(config.dataDir);
   // The process-level timers below (shutdown grace, startup reconcile retry) share the clock
   // the control plane runs on.
   const clock: Clock = realClock;
   const cp = createControlPlane(config, undefined, undefined, { clock });
   fatalDb = cp.db;
+  // Back after a real stop: its window is practice (cases left on phones meanwhile are rehearsals)
+  rememberRealStop(config.dataDir);
   const stopReaper = startSessionReaper(config, cp.db, cp.driver, {
     clock,
     hasActiveConnections: cp.hasActiveConnections,
     extraPasses: [
       { name: 'manual-merge reconcile', run: () => cp.publishService.reconcileManualMerges() },
-      ...(cp.improvements ? [{ name: 'improvements maintenance', run: () => cp.improvements!.maintenancePass() }] : []),
     ],
   });
-  cp.improvements?.start();
   void fs
     .mkdir(path.join(config.dataDir, 'backups'), { recursive: true })
     .catch((err) => ignore(err, 'creating backups directory failed', { dataDir: config.dataDir }));
@@ -559,7 +572,7 @@ if (isMain) {
 
   let shuttingDown = false;
   const SHUTDOWN_GRACE_MS = 10_000;
-  const shutdown = (signal: string) => {
+  const shutdown = (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info('shutting down: draining in-flight requests', { signal, graceMs: SHUTDOWN_GRACE_MS });
@@ -583,15 +596,22 @@ if (isMain) {
           Promise.resolve(cp.driver.stopWarmPool?.()),
           Promise.resolve(cp.driver.close?.()),
           cp.screenshotService.close(),
-          // Not before its child has gone: a developer left behind would keep building
-          cp.whenDisposed(),
         ]);
       })
       .finally(() => {
         cp.db.close();
-        process.exit(0);
+        flushLogsSync();
+        process.exit(exitCode);
       });
   };
+  // The real stop: Help's evidence is written, then a clean shutdown with the code that says "start me
+  // again" (whatever runs Halley does; the new process waits out the stop before it listens)
+  setRealStopHandler(() => {
+    void cp.help
+      .flushEvidence()
+      .catch((err) => ignore(err, 'help: evidence could not be flushed before the real stop'))
+      .finally(() => shutdown('practice-real-stop', REAL_STOP_EXIT_CODE));
+  });
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   // Opt-in orphan containment for local / test launches (Docker's tini never goes away): if whatever

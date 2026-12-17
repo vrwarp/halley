@@ -1,3 +1,4 @@
+import { noteServiceOutcome } from '../help/outcomes.js';
 import { analyzeCiCoverage, parseHalleyCheckCommands, type CiCoverageReport } from '@halley/shared';
 import crypto from 'node:crypto';
 import { realClock, type Clock, type FetchFn } from '../clock.js';
@@ -278,6 +279,7 @@ export class GitHubService {
       try {
         res = await this.fetchImpl(url, { ...init, signal: callerSignal ?? this.clock.timeoutSignal(15_000) });
       } catch (err) {
+        if (!callerSignal?.aborted) noteServiceOutcome('github', 0, this.clock.now());
         if (callerSignal?.aborted || attempt >= maxAttempts) throw err;
         const delay = computeRetryDelayMs(attempt, null, this.retryInput, this.clock.now());
         logger.warn('github request network error; retrying', {
@@ -290,6 +292,8 @@ export class GitHubService {
         await this.sleepImpl(delay);
         continue;
       }
+      // Halley Help's GitHub light: the client's last answer (a 404 is an answer, not trouble)
+      noteServiceOutcome('github', res.ok || res.status === 404 || res.status === 422 ? 200 : res.status, this.clock.now());
       if (res.ok) return res;
       const text = await res.text().catch((err) => {
         ignore(err, 'github: reading error body failed', { path: pathForError, status: res.status }, 'debug');

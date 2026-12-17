@@ -1,16 +1,14 @@
 /**
- * Keeping a draft's work safe outside its workspaces host (docs/self-improvement-plan.md,
- * section 6): after every checkpoint the draft's branch is backed up to the control plane's
- * mirror, and at the end of every agent turn its transcript is saved (the last few are kept).
+ * Keeping a draft's work safe outside its workspaces host: after every checkpoint the draft's
+ * branch is backed up to the control plane's mirror.
  *
- * Both run off the request path and never fail a user action: a failure is logged and the next
- * checkpoint or turn tries again.
+ * This runs off the request path and never fails a user action: a failure is logged and the next
+ * checkpoint tries again.
  */
 import { realClock, type Clock, type TimerHandle } from './clock.js';
 import type { ControlPlaneDb } from './db.js';
 import type { WorkspaceDriver } from './drivers/workspace-driver.js';
 import { ignore, logger } from './log.js';
-import type { RunnerClient } from './runner-client.js';
 import { isPublishInFlight } from './session-state.js';
 
 interface KeyState {
@@ -126,26 +124,20 @@ export class KeyedCoalescer {
 export interface SessionSafetyDeps {
   db: ControlPlaneDb;
   driver: WorkspaceDriver;
-  runnerFetch: RunnerClient['runnerFetch'];
   clock?: Clock;
   /** Quiet time after a checkpoint before its branch is backed up (default 2 s). */
   backupDebounceMs?: number;
-  /** Quiet time after a turn ends before its transcript is fetched (default 500 ms). */
-  captureDebounceMs?: number;
 }
 
 export class SessionSafetyService {
   private readonly db: ControlPlaneDb;
   private readonly driver: WorkspaceDriver;
-  private readonly runnerFetch: RunnerClient['runnerFetch'];
   private readonly clock: Clock;
   private readonly backups: KeyedCoalescer;
-  private readonly captures: KeyedCoalescer;
 
   constructor(deps: SessionSafetyDeps) {
     this.db = deps.db;
     this.driver = deps.driver;
-    this.runnerFetch = deps.runnerFetch;
     this.clock = deps.clock ?? realClock;
     this.backups = new KeyedCoalescer({
       clock: this.clock,
@@ -153,13 +145,6 @@ export class SessionSafetyService {
       run: (sessionId) => this.backupBranch(sessionId),
       onError: (sessionId, err) =>
         ignore(err, 'branch backup failed; the next checkpoint will try again', { sessionId }),
-    });
-    this.captures = new KeyedCoalescer({
-      clock: this.clock,
-      delayMs: deps.captureDebounceMs ?? 500,
-      run: (sessionId) => this.captureTranscript(sessionId),
-      onError: (sessionId, err) =>
-        ignore(err, 'transcript capture failed; the next turn will try again', { sessionId }),
     });
   }
 
@@ -169,15 +154,9 @@ export class SessionSafetyService {
     this.backups.request(sessionId);
   }
 
-  /** The draft's agent finished a turn. */
-  noteTurnEnded(sessionId: string): void {
-    this.captures.request(sessionId);
-  }
-
   /** The draft is gone: nothing more to do for it. */
   forget(sessionId: string): void {
     this.backups.forget(sessionId);
-    this.captures.forget(sessionId);
   }
 
   /** Backs the branch up now. Public for tests; production goes through noteCheckpoint. */
@@ -192,37 +171,12 @@ export class SessionSafetyService {
     return 'backed_up';
   }
 
-  /** Saves the transcript now. Public for tests; production goes through noteTurnEnded. */
-  async captureTranscript(sessionId: string): Promise<'captured' | 'skipped'> {
-    const session = this.db.getSession(sessionId);
-    if (!session?.runner_url) return 'skipped';
-    const res = await this.runnerFetch(`${session.runner_url}/internal/transcript`, {
-      signal: this.clock.timeoutSignal(15_000),
-    });
-    if (!res.ok) throw new Error(`Workspace returned HTTP ${res.status} for the transcript`);
-    const text = await res.text();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch (err) {
-      throw new Error(`Workspace returned a transcript that is not JSON: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    const entries = (parsed as { entries?: unknown } | null)?.entries;
-    // Nothing said yet: an empty capture would only push a real one out of the last few
-    if (!Array.isArray(entries) || entries.length === 0) return 'skipped';
-    // The draft may have been deleted while the transcript was being fetched
-    if (!this.db.getSession(sessionId)) return 'skipped';
-    this.db.saveTranscriptCapture(sessionId, text);
-    return 'captured';
-  }
-
-  /** Waits for backups and captures in flight (tests and shutdown). */
+  /** Waits for backups in flight (tests and shutdown). */
   async settled(): Promise<void> {
-    await Promise.all([this.backups.settled(), this.captures.settled()]);
+    await this.backups.settled();
   }
 
   dispose(): void {
     this.backups.dispose();
-    this.captures.dispose();
   }
 }
