@@ -773,7 +773,7 @@ function severityOf(f: CaseFile): HelpBrief['severity'] {
   const fixedByRepair = f.repairs.some((r) => r.outcome === 'fixed');
   // "Halley is down" only on evidence: an outage, the lights saying the server was down, or a crash
   if (f.row.moment === 'most_broken' && serverDownOnEvidence(f)) return { level: 'critical', words: 'Blocks: everyone using Halley while it lasted.' };
-  if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks}${noDeviceOf(f.row) ? " for them, by the office's account" : ' on this device'}; nothing else shows Halley was down.` };
+  if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks}${noDeviceOf(f.row) ? " for them, by the office's account" : ' on this device'}; nothing in this case shows Halley was down.` };
   if (oneRequestFailed(f)) return { level: 'medium', words: 'One request on one device failed; Halley answered the rest.' };
   if (f.row.moment === 'broken' && fixedByRepair) return { level: 'low', words: 'Blocks nothing now: a repair fixed it.' };
   // Fix round 12: the person got through while Help watched, or every repair found the part already

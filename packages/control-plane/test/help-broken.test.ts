@@ -776,7 +776,7 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(body).toContain("Nothing to replay: the office logged it, so no device evidence came with it.");
     const dev = await t.cp.help.issues.developerCase(t.cp.help.store.getCaseByCode(office)!);
     expect(dev.noReplay).not.toBe('no replay check (in front of Halley)');
-    expect(dev.brief.severity.words).toContain("for them, by the office's account");
+    expect(dev.brief.severity.words).toContain("for them, by the office's account; nothing in this case shows Halley was down.");
     // Fix round 10: the brief follows the issue: no "Expected" and no "the step strip" without a step
     expect(dev.brief.expected).toBeNull();
     expect(dev.brief.triage).toContain("Evidence: the office's account");
