@@ -190,7 +190,8 @@ export type TurnOutcome =
   | { status: 'ready'; summary: string }
   | { status: 'question'; summary: string }
   | { status: 'no_change'; summary: string }
-  | { status: 'failed'; summary: string };
+  /** `notDelivered`: the agent never received the request (the workspace did not start or refused it). */
+  | { status: 'failed'; summary: string; notDelivered?: boolean };
 
 export interface RunnerBridgeDeps {
   runnerFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -266,7 +267,7 @@ export async function submitAndWait(
     }),
     signal: deps.clock.timeoutSignal(30_000),
   });
-  if (!res.ok) return { status: 'failed', summary: `The workspace refused the request (HTTP ${res.status}).` };
+  if (!res.ok) return { status: 'failed', summary: `The workspace refused the request (HTTP ${res.status}).`, notDelivered: true };
 
   const deadline = deps.clock.now() + (input.timeoutMs ?? 25 * 60_000);
   let sawOurEntry = false;

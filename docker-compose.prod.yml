@@ -7,6 +7,12 @@
 # on every main build. All services must always use the same tag.
 # Upgrading from a release that had the AI developer and the improved version: see docs/upgrading.md.
 # Updating: scripts/update.sh (backup first, restart in order, rollback).
+# Storage: everything is kept in folders next to this file (./data, ./workspaces and ./logs, the
+# Help log files both containers share), so it survives replacing this file and is easy to back up. Docker creates missing folders; the containers fix their ownership.
+# Upgrading from an older copy of this file that used named volumes (halley-data, ...): those
+# volumes are not read any more. Copy their contents into the folders before starting, e.g.
+#   docker run --rm -v <project>_halley-data:/from -v "$PWD/data":/to alpine cp -a /from/. /to/
+# (`docker volume ls` shows the exact names), and the same for halley-workspaces -> ./workspaces.
 services:
   control-plane:
     image: vrwarp/halley-control-plane:${HALLEY_TAG:-latest}
@@ -24,8 +30,8 @@ services:
       # control plane again after it stops itself; the new process waits out the stop, then serves
       - HALLEY_HELP_REAL_STOP=on
     volumes:
-      - halley-data:/data
-      - halley-logs:/logs
+      - ./data:/data
+      - ./logs:/logs
     networks:
       - halley-net
     depends_on:
@@ -56,16 +62,11 @@ services:
       - HALLEY_LOG_RETENTION_DAYS=${HALLEY_LOG_RETENTION_DAYS:-14}
       - HALLEY_LOG_TOTAL_MB=${HALLEY_LOG_TOTAL_MB:-200}
     volumes:
-      - halley-workspaces:/workspaces
-      - halley-logs:/logs
+      - ./workspaces:/workspaces
+      - ./logs:/logs
     networks:
       - halley-net
     restart: unless-stopped
-
-volumes:
-  halley-data:
-  halley-workspaces:
-  halley-logs:
 
 networks:
   halley-net:

@@ -36,7 +36,8 @@ as usual, and nothing below applies to it.
 | `.env` keys | see "Clean up `.env`" below |
 
 Nothing in those volumes is needed any more. Drafts that were on the improved version are not in
-them either: a draft's work lives in the normal `halley-workspaces` volume and in the control
+them either: a draft's work lives in the normal workspaces storage (the `workspaces/` folder next to
+`docker-compose.prod.yml`, or the `halley-workspaces` volume in older setups) and in the control
 plane's copy of its branch, and the database keeps its row.
 
 The new control plane removes the developer's tables and settings from its database the first
@@ -89,8 +90,9 @@ Synology Container Manager (DSM).
    docker volume rm halley_halley-builds halley_halley-canary-workspaces halley_halley-developer
    ```
 
-   On a NAS that mapped folders instead of volumes, delete those folders in File Station (for
-   example `/volume1/docker/halley/builds`, `canary-workspaces` and `developer`), if you created
+   If they were folders next to the compose file (the production compose file keeps its data in
+   folders), delete those folders instead, for example in File Station
+   (`/volume1/docker/halley/builds`, `canary-workspaces` and `developer`), if you created
    them.
 
 5. **Remove the image.**

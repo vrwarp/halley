@@ -190,6 +190,18 @@ export function setProcessRunner(runner: ProcessRunner | null | undefined): () =
   };
 }
 
+/**
+ * Hides credentials in text that may reach users: command lines carry `http.extraHeader=Authorization:
+ * Bearer <secret>`, and URLs can carry `user:password@`. Error messages end up in the chat, in
+ * emails and in logs, so they must never contain these.
+ */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/\b(Authorization:\s*(?:Bearer|Basic|Token)\s+)\S+/gi, '$1[redacted]')
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, '$1[redacted]')
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[redacted]@');
+}
+
 /** Converts a non-zero `ProcessResult` into the execFile-compatible error `execFileGroup` rejects with. */
 export function processResultError(file: string, args: readonly string[], r: ProcessResult, opts: ExecGroupOptions = {}): ExecGroupError {
   const reason = r.spawnError
@@ -201,7 +213,9 @@ export function processResultError(file: string, args: readonly string[], r: Pro
         : `exited with ${r.signal ?? r.code}`;
   const stderrText = r.spawnError ? '' : r.stderr;
   const err = new Error(
-    `Command failed: ${file} ${args.join(' ')}: ${reason}${stderrText ? `\n${stderrText.trim().slice(0, 4000)}` : ''}`,
+    redactSecrets(
+      `Command failed: ${file} ${args.join(' ')}: ${reason}${stderrText ? `\n${stderrText.trim().slice(0, 4000)}` : ''}`,
+    ),
   ) as ExecGroupError;
   err.code = r.spawnError ? (r.spawnError.code ?? null) : r.signal ? null : r.code;
   err.signal = r.signal ?? null;

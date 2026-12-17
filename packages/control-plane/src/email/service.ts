@@ -867,7 +867,7 @@ export class EmailService {
     if (!session || !mail || !sender) return;
     this.store.updateInbound(inboundId, { status: 'delivered' });
     const recipients = this.firstEmailRecipients(mail, sender);
-    const { outcome, skipped } = await this.runTurn(session, [{ mail, ref: inboundId.slice(-12) }], inboundId.slice(-12));
+    const { outcome, skipped } = await this.runTurn(session, [{ mail, ref: inboundId.slice(-12), inboundId }], inboundId.slice(-12));
     await this.sendStatus(session, outcome, skipped, recipients, mail);
   }
 
@@ -892,11 +892,12 @@ export class EmailService {
 
   private async runTurn(
     session: SessionRecord,
-    items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean }>,
+    items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean; inboundId?: string }>,
     marker: string,
     opts: { approvedBy?: string | null } = {},
   ): Promise<{ outcome: TurnOutcome; skipped: SkippedFile[] }> {
     const skipped: SkippedFile[] = [];
+    let submitted = false;
     try {
       const ep = await this.ctx.driver.ensureRunning(session);
       const s = this.settings();
@@ -931,18 +932,51 @@ export class EmailService {
         halleyRepliesInConversation: earlierTurns > 0,
       });
       this.ctx.db.touchSessionActivity(session.id);
+      submitted = true;
       const outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
         text,
         attachments: staged,
         marker,
         pollMs: this.turnPollMs,
       });
+      if (outcome.status === 'failed' && outcome.notDelivered) return { outcome: this.keepForRetry(session, items, outcome), skipped };
       this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
       return { outcome, skipped };
     } catch (err) {
       ignore(err, 'email: running the agent failed', { sessionId: session.id });
-      return { outcome: { status: 'failed', summary: err instanceof Error ? err.message : String(err) }, skipped };
+      const outcome: TurnOutcome = { status: 'failed', summary: err instanceof Error ? err.message : String(err) };
+      // Thrown before the prompt went out (the workspace did not start): the agent never saw the email
+      if (!submitted) return { outcome: this.keepForRetry(session, items, outcome), skipped };
+      return { outcome, skipped };
     }
+  }
+
+  /**
+   * The agent never received these emails (the workspace did not start, or refused the request).
+   * Without this they would count as delivered and the draft would open blank with no way to run
+   * them: put them back as waiting for review in the draft, where **Add** runs them again.
+   */
+  private keepForRetry(
+    session: SessionRecord,
+    items: Array<{ inboundId?: string }>,
+    outcome: Extract<TurnOutcome, { status: 'failed' }>,
+  ): TurnOutcome {
+    const root = session.email_thread_root ?? session.id;
+    let kept = 0;
+    for (const it of items) {
+      if (!it.inboundId) continue;
+      this.store.updateInbound(it.inboundId, { status: 'pending_review', session_id: session.id, root_session_id: root });
+      this.store.appendTrace(it.inboundId, 'the workspace did not start; waiting in the draft to be added again');
+      kept++;
+    }
+    if (kept) this.store.touchThread(root);
+    this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
+    if (!kept) return outcome;
+    return {
+      ...outcome,
+      notDelivered: true,
+      summary: `${outcome.summary}\n\nYour email was not lost: it is waiting in the draft. Open it in Halley and add it from **Review new emails** to run it again.`,
+    };
   }
 
   private async alsoOpen(session: SessionRecord): Promise<string[]> {
@@ -1142,13 +1176,13 @@ export class EmailService {
       });
       target = this.ctx.db.getSession(target.id)!;
     }
-    const items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean }> = [];
+    const items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean; inboundId?: string }> = [];
     for (const r of add) {
       this.store.updateInbound(r.id, { status: 'added', session_id: target.id, reviewed_by: actor.id, reviewed_at: nowIso });
       const mail = await this.readRaw(r);
       if (!mail) continue;
       const fromUser = r.verdict === 'user';
-      items.push({ mail, ref: r.id.slice(-12), forwardedBy: fromUser ? null : `${actor.name} <${actor.email}>`, unverified: !r.authenticated || r.spoof === 1 });
+      items.push({ mail, ref: r.id.slice(-12), inboundId: r.id, forwardedBy: fromUser ? null : `${actor.name} <${actor.email}>`, unverified: !r.authenticated || r.spoof === 1 });
     }
     this.store.touchThread(root);
     const marker = `${add[0]!.id.slice(-8)}r${add.length}`;
@@ -1226,7 +1260,7 @@ export class EmailService {
         // No status email: the claimer started this from the web app and sees the result in the chat
         await this.runTurn(
           fresh,
-          [{ mail, ref: marker, forwardedBy: fromUser ? null : `${claimer.name} <${claimer.email}>`, unverified: row.spoof === 1 || row.authenticated === 0 }],
+          [{ mail, ref: marker, inboundId: id, forwardedBy: fromUser ? null : `${claimer.name} <${claimer.email}>`, unverified: row.spoof === 1 || row.authenticated === 0 }],
           marker,
           { approvedBy: this.personWithRole(claimer) },
         );

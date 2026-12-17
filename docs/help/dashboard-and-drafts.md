@@ -18,6 +18,7 @@ sources:
   - packages/control-plane/src/config.ts
   - packages/control-plane/src/auth/google.ts
   - packages/control-plane/src/db.ts
+  - packages/control-plane/src/email/service.ts
 ---
 
 # The dashboard, drafts and your account
@@ -173,6 +174,8 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 **Can I forward an email to add it to a draft I already have?** No. A new email (or a forward) to the Halley address starts a new draft. Only replies in a thread that Halley already made a draft for are attached to that draft, and they wait under **Emails waiting for review**. For a draft you have open, paste the text into the chat or attach the file.
 
 **I replied to Halley's email and nothing happened.** Only the first email in a thread starts a draft. Later ones wait under **Emails waiting for review** until an editor adds them; email never publishes.
+
+**Halley's reply said "Couldn't run" and the draft is empty.** Halley could not start working on the draft (for example because the server was having trouble), so it never read the email. The email is not lost: it waits in that draft like a later email in the thread. Open the draft, open **Review new emails**, tick it and click **Add N emails** (with one email ticked it says "Add 1 email"); Halley then works on it as if it had just arrived. If it fails again, ask whoever runs Halley to check the server.
 
 **Can I undo a published change?** Yes: **Published History** → **Undo**, give a reason, review, then publish.
 
