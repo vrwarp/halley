@@ -2105,3 +2105,73 @@ On `2e870e5`:
 - `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 457, control-plane 479, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed on the first run (the watch journey now checks decision 94's card, the Tried line and Sam's view).
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Fix round 9 (walkthrough review round 8) and owner decisions 95 and 96
+
+Ruth, Tomás, Imani, Blackout, Expander and Pat were satisfied; Developer, Joy and Ken were not. Their
+Blocking and Should-fix items were merged into themes A to J in `wt-review-8/FIX-8.md`, which marks
+what would add a part ([SCOPE?], not built). Decisions 95 and 96 (recorded in CONCEPT.md in
+`4edad3b`) settle the "I've told Sam anyway" wording and undo fix round 8's extra replay-check skip.
+Every fix is a condition, a reuse, a deletion, a string or a test; no route, table, setting, job or
+build was added.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| A Decision 95 (Joy SF5) | `4edad3b` | The repair-worked and watch-worked cards say *… I'll let Sam know anyway.* The case goes on its usual schedule. Tests changed by design (two unit, one dom, two e2e). |
+| B Decision 96 (Pat Q1, SF2) | `c028581` | `nothingFailedOn` and its gate skip go; the drafted-message wording, the footer variant and the panel's grey line for a nothing-failed case go. Such a case waits for the replay check like any other, and **Can't be replayed, send anyway** sends it. *No replay check (nothing failed on this device)* stays as its reason (no Reproduce section, no invented failure). One test. |
+| C An office-log estimate in a real outage (Developer B2, Ken B1, Blackout SF2, Pat SF4) | `5875f65` | "Seen" ignores estimated sources (office log, email) as the window does, and a last is never before the first. Only cases with a device count as "traces" for the cause (fold and case page). A raised confidence changes the triage line, the Cause heading and line, the paste block and the JSON bundle together; a +1 that raised it no longer also says "No new evidence". The real-outage unit test covers both. |
+| D A lone office-log case (Developer B1, Ken B2, Imani SF1, Pat SF1 SF3, Joy SF2) | `6fecfdc` | One condition, `noDeviceOf()`: Reporter *the office log (they emailed)*; no Steps, Replay or Device notes; no "This phone…" or "will be added when Halley is back"; Severity *for them, by the office's account*; no Expected or "the step above" without a step; its own paste text; Seen *(an estimate)*. Sam's answering-again box says "in front of Halley" only when the server's reason is that. Empty Steps, Evidence and trace boxes aren't drawn; no "What this device noticed" without a device; a replay with nothing to draw isn't shown (Ken's case). Tested on the office-log unit test. |
+| E/G The helper's side (Joy B1 SF3 SF4, Tomás SF4, Pat SF5, Imani SF6, Developer SF3) | `6e2e8fe` | A case with nobody in Halley gets a reply with the reference only (no My help, no "press Help"). An ended case's line stops at "Tried: …". *couldn't publish their changes.* Tests on Ken's case, the real outage and the goal. |
+| G3 The office log's waiting entry (Joy SF1, Blackout SF1, Expander SF1) | `b27084d` | *Sent. For Bea Lindqvist (HLP-…) is in Halley.* when it leaves the tray. One dom test. |
+| H The person's pages (Ruth SF1 SF2 SF3, Tomás SF3, Imani SF3 SF5, Expander SF2 SF3 SF4, Blackout SF4, Pat SF6) | `166b31d` | The tuck rule also checks the tab's top and bottom edges and counts spans (the replay's bars), so the tab tucks on s3-14 and s6-06. "The lights said:" drops "… didn't go through." under the headline. Storyboard: "Help was open" only on Help's own step; a thumbnail label only where it fits; the help page's box gets its step's words (*Halley didn't answer*). The offline tray item shows only its time while the card says offline. A tuck unit test. |
+| I The watch (Tomás SF1 SF2, Imani SF4, Expander SF5, Developer SF2) | `cb1ae06` | Skip has the arrow icon, not a tick. A goal strip whose goal is done closes when the watch starts. Sam's live view folds Help's own lines into *+N Help lines*. |
+| J Developer leftovers (Developer SF1 SF4, Ken SF1 SF2 SF5) | `e32566e` | Severity keeps the brief's sentence when there is no goal or step (the outage reads *Blocks: everyone using Halley while it lasted.*). "From the phones" says *on this phone* and what the went-dark time is. `pnpm repro`'s half says *Failed here: …, as in the case.*; the triage reads *failed before, passes after (on …)*. A unit test for an outage ending by its own 10-minute quiet spell (faked clock, the background pass). |
+| Docs | `afa3ca0` | `halley-help`, `help-feedback`, `help-step-by-step` and `broken-days` updated and re-stamped; the `help-board` screenshot retaken; generated files rebuilt. |
+
+Tests changed by design: the "I'll let … know anyway" lines (decision 95).
+
+### Not done, and why
+
+- **[SCOPE?] / not this round:** replacing the shared `inFrontOfHalley()` classifier for the box's
+  visibility (Pat SF1: the sentence now comes from the server; the box's condition is unchanged);
+  the ending said twice on one page (Ruth SF4, Imani SF2; Pat accepts three copies); the office's
+  line breaks in "What they did and said" (Joy SF6); Sam's copy of the person's card showing the
+  offer's buttons during a watch; "(likely)" on board cells; `evidence.requests` without an index;
+  step names in titles; the "the step that stopped ✓" tick on a nothing-failed case (Ken SF3);
+  "recorded" in the flaky pair's comment; the stub drawn four ways; retiring absence tests; the
+  watch verdict's type written inline.
+- **"I'm not sure" on the watch offer** stays (the concept: it is a real answer on every card);
+  only Skip's tick changed.
+- The triage of an office-log case still reads *no replay check (nothing failed on this device)*
+  (decision 96 keeps that reason; a new reason was not added).
+- The help page's storyboard caption and "Help was open" rule have no dom test of their own (they
+  need a replay fixture); the next walkthrough should show them.
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`fd404b9`) | After (`afa3ca0`) |
+|---|---|---|
+| Code | +29783 / −3602 (223 files) | +29842 / −3602 (223 files) |
+| Docs | +5119 / −173 | +5135 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +12811 / −1375 (82 files) | +12917 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged |
+
+Code grew by 59 lines net (decision 96 removed its skip; the office-log conditions, the helper's
+reply, the office log's sent line, the tuck edges and the storyboard conditions added), tests by
+106 (seven unit-test extensions or new cases, one dom test, one tuck test).
+
+### Checks
+
+On `afa3ca0` (code), with this section added after:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 458, control-plane 481, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed on the first run.
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
