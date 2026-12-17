@@ -333,7 +333,7 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
       await ruth.page.getByTestId('help-button').click();
       const status = ruth.page.getByTestId('help-status-line');
       await status.waitFor({ timeout: 20_000 });
-      expect(await status.textContent()).toBe('Simple mode: the assistant is resting. I can still help and send this.');
+      expect(await status.textContent()).toBe('Basic help mode: the AI assistant is currently unavailable, but you can still send a report.');
       expect(await ruth.page.getByTestId('help-answer-ask_person').textContent()).toBe('Ask Joy now');
       const filed = ruth.page.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.status() === 201);
       await ruth.page.getByTestId('help-answer-publish').click();

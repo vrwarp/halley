@@ -104,7 +104,7 @@ export function EditableSessionTitle({
       <input
         ref={inputRef}
         type="text"
-        aria-label="Thread title"
+        aria-label="Draft title"
         value={draft}
         maxLength={SESSION_TITLE_MAX_LENGTH}
         onChange={(e) => setDraft(e.target.value)}
@@ -129,8 +129,8 @@ export function EditableSessionTitle({
           startEditing();
         }
       }}
-      title="Rename thread"
-      aria-label={`Rename thread: ${shown}`}
+      title="Rename draft"
+      aria-label={`Rename draft: ${shown}`}
       className="group flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-left hover:bg-stone-100"
     >
       <span className={className}>{shown}</span>

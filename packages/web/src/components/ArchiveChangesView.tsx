@@ -71,7 +71,6 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
   const meta = [
     session.ownerName,
     publishedAt ? new Date(publishedAt).toLocaleString() : null,
-    session.mergedSha ? session.mergedSha.slice(0, 7) : null,
   ].filter(Boolean);
 
   const browseButton = (
@@ -102,7 +101,7 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
             <div className="flex items-center gap-2">
               <h1 className="truncate text-sm font-semibold text-stone-900">{session.title}</h1>
               <span className="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
-                {session.status === 'merged' ? 'Merged (deploy pending)' : 'Published'}
+                {session.status === 'merged' ? 'Updating live site…' : 'Published'}
               </span>
             </div>
             <p className="truncate text-xs text-stone-500">{meta.join(' · ')}</p>

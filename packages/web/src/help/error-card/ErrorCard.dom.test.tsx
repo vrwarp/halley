@@ -18,7 +18,7 @@ describe('the error card', () => {
     render(<ErrorCard code="HLP-7K2Q-M4XA" safety="server_kept" onTryAgain={() => {}} onGetHelp={() => {}} onCarryOn={() => {}} />);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Get help' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Carry on' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keep working' })).toBeTruthy();
     expect(screen.getByTestId('help-reference-code').textContent).toBe('HLP-7K2Q-M4XA');
     // Decision 79: the code on Help's ticket stub
     expect(screen.getByTestId('help-error-card-stub').getAttribute('data-help-stub')).toBe('small');

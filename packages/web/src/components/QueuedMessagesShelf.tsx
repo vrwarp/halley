@@ -41,8 +41,8 @@ export function QueuedMessagesShelf({ queuedMessages, onRemove }: QueuedMessages
         className="border-t border-[#E7E5E4] bg-[#FAF9F7]"
       >
         <div className="flex min-h-[42px] items-center gap-2 py-0.5 pl-3.5 pr-1.5 text-xs text-stone-800">
-          <span className="min-w-[28px] shrink-0 font-mono text-[11px] font-medium text-stone-400">
-            {nextMsg.mode === 'steer' ? 'Steer' : 'Next'}
+          <span className="min-w-[28px] shrink-0 text-[11px] font-medium text-stone-400">
+            {nextMsg.mode === 'steer' ? 'Redirect' : 'Next'}
           </span>
           <span className="min-w-0 flex-1 truncate" title={preview}>
             {preview}
@@ -80,8 +80,8 @@ export function QueuedMessagesShelf({ queuedMessages, onRemove }: QueuedMessages
       className="border-t border-[#E7E5E4] bg-[#FAF9F7]"
     >
       <div className="flex items-center justify-between px-3.5 pt-2 pb-1.5">
-        <span className="text-[10.5px] font-bold uppercase tracking-wider text-stone-500">
-          Queued ({queuedMessages.length})
+        <span className="text-xs font-semibold text-stone-600">
+          Up next ({queuedMessages.length})
         </span>
         <button
           type="button"
@@ -98,7 +98,7 @@ export function QueuedMessagesShelf({ queuedMessages, onRemove }: QueuedMessages
           const preview = formatQueuedPreview(msg.text);
           const label =
             msg.mode === 'steer'
-              ? 'Steer'
+              ? 'Redirect'
               : idx === 0
                 ? 'Next'
                 : String(idx + 1);
@@ -107,7 +107,7 @@ export function QueuedMessagesShelf({ queuedMessages, onRemove }: QueuedMessages
               key={msg.id}
               className="flex min-h-[44px] items-center gap-2 py-0.5 pl-3.5 pr-1.5 text-xs text-stone-800"
             >
-              <span className="min-w-[28px] shrink-0 font-mono text-[11px] font-medium text-stone-400 tabular-nums">
+              <span className="min-w-[28px] shrink-0 text-[11px] font-medium text-stone-400 tabular-nums">
                 {label}
               </span>
               <span className="min-w-0 flex-1 truncate" title={preview}>

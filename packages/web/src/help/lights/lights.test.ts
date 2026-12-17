@@ -49,7 +49,7 @@ describe('the lights', () => {
         'recent-errors': ok('recent-errors', { state: 'degraded', code: 'others_had_trouble', facts: { otherPeople: 2, 'situation.preview_not_loading': 2 } }),
       }, { situation: () => 'preview_not_loading' }),
     );
-    expect(r.sentence).toBe('Your phone and the server are fine; the assistant has done its work for today. Two others had preview trouble in the last hour.');
+    expect(r.sentence).toBe("Your phone and the server are fine; today's AI assistant limit has been reached. Two others had preview trouble in the last hour.");
     // Fix round 4: others count only when they had the same kind of trouble as this case
     const other = await runLights(
       deps({
@@ -57,7 +57,7 @@ describe('the lights', () => {
         'recent-errors': ok('recent-errors', { state: 'degraded', code: 'others_had_trouble', facts: { otherPeople: 2, 'situation.preview_not_loading': 2 } }),
       }, { situation: () => 'publish_failed' }),
     );
-    expect(other.sentence).toBe('Your phone and the server are fine; the assistant has done its work for today.');
+    expect(other.sentence).toBe("Your phone and the server are fine; today's AI assistant limit has been reached.");
   });
 
   it('when the server is away, the device lenses speak', async () => {
@@ -89,7 +89,7 @@ describe('the lights', () => {
     const r = await runLights({ ...d, sessionId: null, lens: async (n, s) => (asked.push(n), d.lens!(n, s)) });
     expect(asked).not.toContain('draft');
     expect(r.byLens.draft).toMatchObject({ state: 'not_applicable' });
-    expect(r.sentence).toBe('Your phone and the server are fine, and so is everything else I can check.');
+    expect(r.sentence).toBe('Your phone and the server are fine, and so is everything else checked.');
   });
 
   it('lightsSentence never blames and stays one sentence-ish', () => {

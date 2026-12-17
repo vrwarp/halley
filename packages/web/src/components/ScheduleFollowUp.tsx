@@ -82,7 +82,16 @@ export function ScheduleFollowUp({ sessionId, onOpenSession }: { sessionId: stri
                 {items.map((f) => (
                   <div key={f.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
                     <span className="min-w-0">
-                      <strong>{new Date(f.runAt).toLocaleString()}</strong> · {f.status}
+                      <strong>{new Date(f.runAt).toLocaleString()}</strong> ·{' '}
+                      {f.status === 'scheduled'
+                        ? 'Scheduled'
+                        : f.status === 'done'
+                          ? 'Completed'
+                          : f.status === 'cancelled'
+                            ? 'Canceled'
+                            : f.status === 'failed'
+                              ? 'Failed'
+                              : f.status}
                       <span className="block truncate text-stone-500">{f.instruction}</span>
                     </span>
                     {f.status === 'scheduled' ? (

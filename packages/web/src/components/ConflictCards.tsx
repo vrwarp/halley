@@ -202,11 +202,7 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
               onClick={() => void handleAutoCombineDeferred()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
             >
-              {combiningAi ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
+              {combiningAi && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {combiningAi ? 'Combining…' : 'Combine automatically'}
             </button>
           )}
@@ -216,7 +212,6 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
               onClick={() => void openImproveDialog()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 shadow-2xs hover:bg-stone-50"
             >
-              <Sparkles className="h-3.5 w-3.5 text-amber-700" />
               Choose what to keep…
             </button>
           )}
@@ -357,7 +352,7 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-stone-900">
-                Advanced Merge Comparison (${review.advancedAttempt.usageUsd.toFixed(2)} used)
+                Second-pass comparison (${review.advancedAttempt.usageUsd.toFixed(2)} used)
               </p>
               <p className="text-[11px] text-stone-600">{review.advancedAttempt.message}</p>
             </div>
@@ -365,13 +360,13 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
 
           {!review.advancedAttempt.identicalToFirst && !review.advancedAttempt.stoppedAtCeiling && (
             <>
-              <div className="space-y-2">
+              <div className="divide-y divide-stone-200 border-y border-stone-200 bg-white">
                 {review.advancedAttempt.records.map((adv) => {
                   const first = review.records.find((r) => r.path === adv.path);
                   const canUseAdvanced = Boolean(adv.resolvedContent);
                   const pick = advancedPicks[adv.path] ?? (canUseAdvanced ? 'advanced' : 'first');
                   return (
-                    <div key={adv.path} className="rounded-lg border border-stone-200 bg-white p-3">
+                    <div key={adv.path} className="p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-stone-800">
                           {adv.affectedRoute || adv.path}
@@ -398,17 +393,17 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
                                 : 'border border-stone-200 text-stone-700'
                             }`}
                           >
-                            Use advanced
+                            Use second pass
                           </button>
                         </div>
                       </div>
-                      <div className="mt-2 grid gap-2 sm:grid-cols-2 text-[11px]">
-                        <div className="rounded bg-stone-50 p-2">
+                      <div className="mt-2 grid gap-3 border-t border-stone-100 pt-2 sm:grid-cols-2 sm:divide-x sm:divide-stone-200 text-[11px]">
+                        <div>
                           <p className="font-semibold text-stone-500">First attempt</p>
                           <p className="mt-1 text-stone-700">{first?.explanation}</p>
                         </div>
-                        <div className="rounded bg-amber-50 p-2">
-                          <p className="font-semibold text-amber-800">Advanced attempt</p>
+                        <div className="sm:pl-3">
+                          <p className="font-semibold text-amber-800">Second pass</p>
                           <p className="mt-1 text-stone-800">{adv.explanation}</p>
                         </div>
                       </div>
@@ -432,11 +427,11 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
         </div>
       )}
 
-      {/* Improve this merge dialog */}
+      {/* Retry combining dialog */}
       {showImprove && (
         <div className="rounded-xl border border-stone-300 bg-white p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-semibold text-stone-900">Improve this merge (Advanced model)</h4>
+            <h4 className="text-xs font-semibold text-stone-900">Try a more careful combine</h4>
             <button
               type="button"
               onClick={() => setShowImprove(false)}
@@ -447,7 +442,7 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
           </div>
 
           <div className="space-y-1.5">
-            <p className="text-[11px] font-medium text-stone-600">Which conflicts should Advanced redo?</p>
+            <p className="text-[11px] font-medium text-stone-600">Which overlapping changes should Halley retry?</p>
             {review.records.map((r) => (
               <label key={r.id} className="flex items-center gap-2 text-xs text-stone-800">
                 <input
@@ -484,19 +479,19 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Estimating cost…
             </p>
           ) : estimate ? (
-            <div className="rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-700 space-y-1">
+            <div className="border-l-2 border-stone-300 pl-3 text-xs text-stone-700 space-y-1">
               <p>
                 <strong>
                   About ${estimate.aboutUsd.toFixed(2)} (up to $
                   {Math.min(estimate.upToUsd, estimate.hardCeilingUsd).toFixed(2)})
                 </strong>{' '}
-                · {estimate.modelLabel} model · today&apos;s remaining budget: $
+                · Deeper AI review · today&apos;s remaining budget: $
                 {estimate.remainingBudgetUsd.toFixed(2)}
               </p>
               {estimate.exceedsCeiling && (
                 <p className="text-amber-800">
                   Estimate exceeds the ${estimate.hardCeilingUsd.toFixed(2)} per-run cap — consider
-                  unchecking conflicts that already look fine.
+                  unchecking items that already look fine.
                 </p>
               )}
               {!estimate.canAfford && (
@@ -522,7 +517,7 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
             >
               {escalating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Run with Advanced model
+              Retry combining
             </button>
           </div>
         </div>

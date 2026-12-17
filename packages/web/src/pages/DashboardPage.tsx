@@ -67,7 +67,7 @@ interface Props {
   onLogout: () => Promise<void>;
 }
 
-function statusBadge(s: EditorSessionDto, isContributor = false) {
+function statusBadge(s: EditorSessionDto) {
   if (s.status === 'published' || s.publishState === 'published') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200/70">
@@ -78,7 +78,7 @@ function statusBadge(s: EditorSessionDto, isContributor = false) {
   if (s.status === 'merged') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 border border-amber-200">
-        {s.publishState === 'failed_deploy' ? 'Merged (deploy check needed)' : 'Merged (deploy pending)'}
+        {s.publishState === 'failed_deploy' ? 'Live update needs a check' : 'Updating live site…'}
       </span>
     );
   }
@@ -135,18 +135,7 @@ function statusBadge(s: EditorSessionDto, isContributor = false) {
       </span>
     );
   }
-  if (s.status === 'sleeping') {
-    return (
-      <span className="inline-flex items-center rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600">
-        Sleeping
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
-      {isContributor ? 'Draft' : 'Editing'}
-    </span>
-  );
+  return null;
 }
 
 export function DashboardPage({
@@ -411,11 +400,6 @@ export function DashboardPage({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
-            {isContributor && (
-              <span className="hidden rounded-md bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700 sm:inline-flex">
-                Contributor · Propose only
-              </span>
-            )}
             <div className="hidden items-center gap-3 md:flex">
               <span className="text-xs text-stone-500 tabular-nums">
                 Daily AI budget{' '}
@@ -454,12 +438,7 @@ export function DashboardPage({
         <section className="grid overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white shadow-xs divide-y divide-[#E7E5E4] md:grid-cols-12 md:divide-x md:divide-y-0">
           <div className="flex flex-col justify-between gap-4 bg-[#FDFCFA] p-4 sm:p-6 md:col-span-5">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-stone-100 text-stone-700">
-                  <Eye className="h-3.5 w-3.5" />
-                </span>
-                <h2 className="text-base font-semibold text-stone-900">Browse &amp; Ask</h2>
-              </div>
+              <h2 className="text-base font-semibold text-stone-900">Browse &amp; Ask</h2>
               <p className="mt-2 text-xs leading-relaxed text-stone-600 sm:text-sm">
                 Explore the live site and ask Halley questions — check service times, audit pages, or plan changes
                 without starting a draft.
@@ -484,8 +463,8 @@ export function DashboardPage({
               </h2>
               <p className="mt-2 text-xs leading-relaxed text-stone-600 sm:text-sm">
                 {isContributor
-                  ? "Every proposal gets its own private live preview. Submit it for an editor to review and publish when you're ready."
-                  : "Every edit gets its own private live preview. Publish whenever you're ready."}
+                  ? 'Changes stay in a private preview until an editor reviews and publishes them.'
+                  : 'Changes stay in a private preview until you publish.'}
               </p>
             </div>
             <form onSubmit={handleCreate} className="flex flex-col gap-2.5 sm:flex-row">
@@ -609,8 +588,8 @@ export function DashboardPage({
         {tab === 'chats' ? (
           <section className="mt-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-                Your Private Chats ({myBrowseChats.length})
+              <h2 className="text-xs font-semibold text-stone-600">
+                Your private chats ({myBrowseChats.length})
               </h2>
               <span className="text-xs text-stone-500">
                 Only visible to you · Auto-expires after {browseRetentionDays} days of inactivity
@@ -618,8 +597,7 @@ export function DashboardPage({
             </div>
             {myBrowseChats.length === 0 ? (
               <p className="mt-3 text-sm text-stone-500">
-                No saved Browse &amp; Ask chats yet — click <strong>Browse &amp; Ask</strong> above to explore the
-                site and ask questions without starting an edit.
+                No saved Browse &amp; Ask chats yet.
               </p>
             ) : (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -711,14 +689,9 @@ export function DashboardPage({
           <>
             {!isContributor && submittedProposals.length > 0 && (
               <section className="mt-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-900">
-                    Proposals to Review ({submittedProposals.length})
-                  </h2>
-                  <span className="text-xs text-stone-600">
-                    Awaiting your review or reply
-                  </span>
-                </div>
+                <h2 className="text-xs font-semibold text-stone-900">
+                  Proposals to review ({submittedProposals.length})
+                </h2>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {submittedProposals.map((s) => {
                     const isReplyWaiting = needsReviewerReply(s);
@@ -796,31 +769,23 @@ export function DashboardPage({
 
             <section className={submittedProposals.length > 0 ? 'mt-8' : 'mt-6'}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-600">
-                  {isContributor ? `Your Active Proposals (${myDrafts.length})` : `Your Active Drafts (${myDrafts.length})`}
+                <h2 className="text-xs font-semibold text-stone-600">
+                  {isContributor ? `Your active proposals (${myDrafts.length})` : `Your active drafts (${myDrafts.length})`}
                 </h2>
                 {isContributor && (
                   <span className="text-xs text-stone-600">Drafts are private until submitted for review</span>
                 )}
               </div>
               {myDrafts.length === 0 ? (
-                isContributor && !matches ? (
-                  <div className="mt-4 rounded-xl border border-dashed border-stone-300 bg-stone-50/60 px-6 py-8 text-center">
-                    <p className="text-sm font-medium text-stone-800">No proposals yet</p>
-                    <p className="mt-1 text-xs text-stone-600">
-                      Describe a change above to start a private preview, or explore the site first with{' '}
-                      <strong>Browse &amp; Ask</strong>.
-                    </p>
-                  </div>
-                ) : (
-                  <p className="mt-3 text-sm text-stone-600">
-                    {matches
-                      ? isContributor
-                        ? 'No proposals of yours match.'
-                        : 'No drafts of yours match.'
-                      : 'No active drafts — start a new edit above or continue from Published History.'}
-                  </p>
-                )
+                <p className="mt-3 text-sm text-stone-600">
+                  {matches
+                    ? isContributor
+                      ? 'No proposals of yours match.'
+                      : 'No drafts of yours match.'
+                    : isContributor
+                      ? 'No proposals yet.'
+                      : 'No active drafts yet.'}
+                </p>
               ) : (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {myDrafts.map((s) => (
@@ -873,7 +838,7 @@ export function DashboardPage({
                                 );
                               })()}
                           </SessionLink>
-                          {statusBadge(s, isContributor)}
+                          {statusBadge(s)}
                         </div>
                         {s.proposalStatus === 'changes_requested' &&
                           s.proposalLastComment &&
@@ -967,8 +932,8 @@ export function DashboardPage({
 
             {teamDrafts.length > 0 && (
               <section className="mt-8">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-600">
-                  Team Drafts (Read-only)
+                <h2 className="text-xs font-semibold text-stone-600">
+                  Team drafts (read-only)
                 </h2>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {teamDrafts.map((s) => (
@@ -1019,14 +984,9 @@ export function DashboardPage({
           </>
         ) : (
           <section className="mt-6">
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-600">
-                Published History
-              </h2>
-              <p className="mt-0.5 text-xs text-stone-500">
-                Live updates made in Halley and outside Halley
-              </p>
-            </div>
+            <p className="text-xs text-stone-500">
+              Live updates made in Halley and outside Halley
+            </p>
             {loadingHistory && history.length === 0 ? (
               <p className="mt-3 text-sm text-stone-500">Loading published history…</p>
             ) : shownHistory.length === 0 ? (
@@ -1153,8 +1113,7 @@ export function DashboardPage({
                 Undo &ldquo;{undoTarget.title}&rdquo;?
               </h3>
               <p className="mt-1 text-xs text-stone-500">
-                This prepares an undo on top of the latest live site and opens the Live vs Draft
-                review so you can inspect (or undo only specific files) before publishing.
+                Prepares an undo draft on top of the live site so you can review before publishing.
               </p>
             </div>
             <div>
@@ -1205,7 +1164,7 @@ export function DashboardPage({
                 Discard &ldquo;{deleteTarget.title}&rdquo;?
               </h3>
               <p className="mt-1 text-xs text-stone-500">
-                This permanently removes this unpublished draft and its workspace. Your live site is not affected.
+                This permanently removes this unpublished draft. Your live site is not affected.
               </p>
             </div>
             <div className="flex justify-end gap-2">

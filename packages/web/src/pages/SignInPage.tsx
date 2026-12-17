@@ -45,17 +45,13 @@ export function SignInPage({
         <div className="flex items-center gap-2.5">
           <HalleyLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-stone-500">Halley</p>
-            <h1 className="text-lg font-semibold text-stone-900">{repo}</h1>
+            <h1 className="text-base font-semibold tracking-tight text-stone-900">Halley</h1>
+            <p className="text-xs text-stone-500">{repo}</p>
           </div>
         </div>
 
-        <p className="mt-5 font-serif text-3xl leading-tight text-stone-900">
-          Edit your website through{' '}
-          <span className="italic text-amber-700">conversation &amp; click.</span>
-        </p>
-        <p className="mt-2.5 text-sm leading-relaxed text-stone-600">
-          Sign in with your team Google account to make updates, preview changes live, and publish straight to your site.
+        <p className="mt-5 text-sm leading-relaxed text-stone-600">
+          Sign in with your Google account to edit this site.
         </p>
 
         {authError === 'not_allowed' && (
@@ -66,11 +62,13 @@ export function SignInPage({
 
         {authError && authError !== 'not_allowed' && (
           <div className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            Sign-in did not complete ({authError}). Please try again.
+            {authError === 'access_denied'
+              ? 'Sign-in was canceled. Please try again.'
+              : 'Sign-in did not complete. Please try again.'}
           </div>
         )}
 
-        <div className="mt-7 space-y-3">
+        <div className="mt-6 space-y-3">
           {googleEnabled && (
             <a
               // Come back to the deep link (e.g. a shared draft) after Google sign-in.
@@ -100,8 +98,8 @@ export function SignInPage({
           )}
 
           {devLoginEnabled && (
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
-              <p className="text-xs font-medium text-stone-500 mb-2">Local Dev Login</p>
+            <div className="mt-5 border-t border-stone-200 pt-5">
+              <p className="mb-2 text-xs font-medium text-stone-500">Local Dev Login</p>
               <div className="flex gap-2">
                 <input
                   type="email"

@@ -178,7 +178,7 @@ export function PageRenamePopover({
         valid: false,
         route: toSection === '/' ? '/' : `${toSection}/`,
         normalizedSlug: '',
-        error: 'Enter a URL slug.',
+        error: 'Enter a page address.',
       };
     }
     const existingRoutes = (options?.routes ?? [])
@@ -248,7 +248,7 @@ export function PageRenamePopover({
         </div>
         <div>
           <label className="block text-[11px] font-medium text-stone-600 mb-0.5" htmlFor="rename-slug">
-            URL slug
+            Page address
           </label>
           <input
             id="rename-slug"

@@ -92,7 +92,7 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       expect(await page.getByTestId('help-sheet').textContent()).not.toMatch(/I've told|✓ ?Sent|Sent to |Told /);
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
       await page.getByTestId('help-undo-button').click();
-      expect(await page.getByTestId('help-withdrawn').textContent()).toContain('Taken back. Nothing was sent.');
+      expect(await page.getByTestId('help-withdrawn').textContent()).toContain('Canceled. Nothing was sent.');
       // After Undo the status line never says "Sent" (fix round 3)
       expect(await page.getByTestId('help-status').textContent()).toBe('Taken back: nothing was sent');
       await page.waitForTimeout(1_500);
@@ -141,8 +141,8 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await page.getByTestId('help-answer-watch_now').click();
       const strip = page.getByTestId('help-watch');
       await strip.waitFor();
-      expect(await strip.textContent()).toMatch(/I'm watching · [12]:\d{2} left/);
-      expect(await strip.textContent()).toContain('Try it now, the same way as before.');
+      expect(await strip.textContent()).toMatch(/Recording diagnostics · [12]:\d{2} left/);
+      expect(await strip.textContent()).toContain('Try the action again now.');
       const watched = (await page.getByTestId('help-sheet-code').count()) > 0 ? (await page.getByTestId('help-sheet-code').textContent())! : null;
       const watchCode = watched ?? (await (async () => {
         const mine = ((await (await page.request.get('/api/help/cases')).json()) as { cases: Array<{ code: string }> }).cases;

@@ -3,7 +3,6 @@ import { entryVisibility, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import {
   AlertTriangle,
   ArrowUpRight,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -31,7 +30,7 @@ export function pageStatusText(status: PageRequestMetadata['status']): string {
     case 'created':
       return 'Starter page created…';
     case 'queued':
-      return 'Queued — Halley will write this after the current task';
+      return 'Up next — Halley will write this as soon as it finishes the current step';
     case 'writing':
       return 'Writing page content…';
     case 'photo':
@@ -68,8 +67,18 @@ export function NewPageCard({
     pageRequest.status === 'photo' ||
     pageRequest.status === 'menu';
 
+  const metaParts: string[] = [];
+  if (isUnlisted) metaParts.push(VISIBILITY_LABEL[visibility]);
+  if (pageRequest.nav.mode === 'group') metaParts.push(`Menu: ${pageRequest.nav.group}`);
+  if (pageRequest.styleLikeRoute && pageRequest.styleLikeRoute !== '__blank__') {
+    metaParts.push(`Styled like ${pageRequest.styleLikeRoute}`);
+  }
+
   return (
-    <div className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3 text-xs text-stone-700 shadow-xs space-y-2">
+    <div
+      data-page-status={pageRequest.status}
+      className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-3 text-xs text-stone-700 shadow-xs space-y-2"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <FilePlus className="h-3.5 w-3.5 shrink-0 text-amber-700" />
@@ -86,27 +95,15 @@ export function NewPageCard({
         </button>
       </div>
 
-      {/* Metadata badges */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {isUnlisted && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/80 px-2 py-0.5 text-[10px] font-medium text-stone-700">
-            <EyeOff className="h-2.5 w-2.5" /> {VISIBILITY_LABEL[visibility]}
-          </span>
-        )}
-        {pageRequest.nav.mode === 'group' && (
-          <span className="rounded-full bg-white border border-stone-200 px-2 py-0.5 text-[10px] font-medium text-stone-600">
-            Menu: {pageRequest.nav.group}
-          </span>
-        )}
-        {pageRequest.styleLikeRoute && pageRequest.styleLikeRoute !== '__blank__' && (
-          <span className="rounded-full bg-white border border-stone-200 px-2 py-0.5 text-[10px] text-stone-600">
-            Styled like <span className="font-mono">{pageRequest.styleLikeRoute}</span>
-          </span>
-        )}
-      </div>
+      {metaParts.length > 0 && (
+        <p className="flex items-center gap-1.5 text-[11px] text-stone-500">
+          {isUnlisted && <EyeOff className="h-3 w-3 shrink-0" />}
+          <span>{metaParts.join(' · ')}</span>
+        </p>
+      )}
 
       {pageRequest.attachment && (
-        <div className="flex items-center gap-2 rounded-lg border border-stone-200/80 bg-white px-2 py-1.5">
+        <div className="flex items-center gap-2 border-t border-stone-200/70 pt-2">
           {pageRequest.attachment.thumbnailDataUrl && (
             <img
               src={pageRequest.attachment.thumbnailDataUrl}
@@ -124,30 +121,29 @@ export function NewPageCard({
         </p>
       )}
 
-      {/* Status bar */}
-      <div
-        className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${
-          pageRequest.status === 'done'
-            ? 'bg-emerald-50 text-emerald-800'
-            : pageRequest.status === 'failed'
-              ? 'bg-red-50 text-red-800'
+      {/* Status bar — shown only while in-flight, queued, or on error/cap */}
+      {pageRequest.status !== 'done' && (
+        <div
+          className={`flex items-center gap-1.5 border-t border-stone-200/70 pt-2 text-[11px] font-medium ${
+            pageRequest.status === 'failed'
+              ? 'text-red-800'
               : pageRequest.status === 'capped'
-                ? 'bg-amber-50 text-amber-900'
-                : 'bg-white border border-stone-200/80 text-stone-700'
-        }`}
-      >
-        {isWorking && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-amber-700" />}
-        {pageRequest.status === 'queued' && <Clock className="h-3 w-3 shrink-0 text-stone-500" />}
-        {pageRequest.status === 'done' && <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" />}
-        {(pageRequest.status === 'failed' || pageRequest.status === 'capped') && (
-          <AlertTriangle className="h-3 w-3 shrink-0" />
-        )}
-        <span className="min-w-0">
-          {pageRequest.status === 'failed' && pageRequest.error
-            ? pageRequest.error
-            : pageStatusText(pageRequest.status)}
-        </span>
-      </div>
+                ? 'text-amber-900'
+                : 'text-stone-700'
+          }`}
+        >
+          {isWorking && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-amber-700" />}
+          {pageRequest.status === 'queued' && <Clock className="h-3 w-3 shrink-0 text-stone-500" />}
+          {(pageRequest.status === 'failed' || pageRequest.status === 'capped') && (
+            <AlertTriangle className="h-3 w-3 shrink-0" />
+          )}
+          <span className="min-w-0">
+            {pageRequest.status === 'failed' && pageRequest.error
+              ? pageRequest.error
+              : pageStatusText(pageRequest.status)}
+          </span>
+        </div>
+      )}
 
       {/* Recovery actions on failed or capped */}
       {canEdit && (pageRequest.status === 'failed' || pageRequest.status === 'capped') && (

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Halley — Website Editor",
   "short_name": "Halley",
-  "description": "Edit your website through conversation and click, preview changes live, and publish straight to your site.",
+  "description": "Edit, preview, and publish website updates.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

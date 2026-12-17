@@ -8,8 +8,8 @@ afterEach(() => {
 });
 
 const startEditing = () => {
-  fireEvent.click(screen.getByRole('button', { name: /Rename thread/ }));
-  return screen.getByRole('textbox', { name: 'Thread title' }) as HTMLInputElement;
+  fireEvent.click(screen.getByRole('button', { name: /Rename draft/ }));
+  return screen.getByRole('textbox', { name: 'Draft title' }) as HTMLInputElement;
 };
 
 describe('normalizeSessionTitle', () => {

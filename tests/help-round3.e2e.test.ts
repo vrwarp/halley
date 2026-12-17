@@ -105,7 +105,7 @@ describe.concurrent('Halley Help, fix round 3 (E2E)', () => {
       await page.getByTestId('help-type-instead').click();
       await page.getByTestId('help-typed').fill('The Harvest Supper notice for Saturday will not go on the front page');
       await page.getByText('Use these words').click();
-      expect(await page.getByTestId('help-reflect-line').textContent()).toBe('So: “The Harvest Supper notice for Saturday will not go on the front page”. Right?');
+      expect(await page.getByTestId('help-reflect-line').textContent()).toBe('Use “The Harvest Supper notice for Saturday will not go on the front page” as your answer?');
     } finally {
       await ctx.close();
     }

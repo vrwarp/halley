@@ -100,7 +100,7 @@ only on a step that was Help's, and a picture's label is drawn only where it fit
 once: what it started is not told again, and never as done when it failed. The pictures show Halley's own
 button and heading names, never your page's words or anything you typed. There are no times or
 codes, Help's own steps are left out, and it fits a phone's width. This picture story is always what your case shows first; the full
-replay is one tap away with **See the full replay** (**Back to the pictures** returns).
+replay is one tap away with **See the full replay** (**Back to summary** returns).
 
 The office and admins see a strip of pictures with a red ring where a button was tapped and
 **It went wrong here** at the step that failed (Help's own steps are left out of the strip). For

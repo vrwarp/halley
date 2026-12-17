@@ -8,6 +8,7 @@
  * labels (from its code) show either way.
  */
 import { PREVIEW_NOT_RECORDED_NOTE, labelKnown, labelWords, storyboard, type HelpDomEvent, type HelpReplay, type HelpReplayLayer, type HelpStateEvent } from '@halley/shared';
+import { ArrowDown, ArrowLeft } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
 
@@ -328,8 +329,8 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
               </button>
               <div className="min-w-0 flex-1">
                 {p.failure && bigArrow && (
-                  <span data-testid="replay-failure-arrow" aria-hidden className="mr-1 align-middle text-3xl leading-none" style={{ color: C.fail }}>
-                    ⬅
+                  <span data-testid="replay-failure-arrow" aria-hidden className="mr-1 inline-flex align-middle" style={{ color: C.fail }}>
+                    <ArrowLeft className="h-5 w-5" />
                   </span>
                 )}
                 <span className="text-base leading-snug" style={{ color: p.failure ? C.fail : C.ink, fontWeight: p.failure ? 700 : 400 }}>
@@ -352,8 +353,8 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
             <button type="button" data-testid="replay-panel" data-failure={p.failure ? 'true' : undefined} onClick={() => onPick?.(p.step)} className="relative text-left" style={{ outline: current === p.step ? `2px solid ${C.accent}` : undefined, borderRadius: 8 }}>
               {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={144} failure={p.failure} /> : state ? <StateView state={state} words={words} compact /> : <div className="flex h-20 items-center justify-center rounded-lg border bg-[#FAF9F7] text-xs" style={{ borderColor: p.failure ? C.fail : C.border, color: C.soft }}>{i + 1}</div>}
               {p.failure && bigArrow && (
-                <span data-testid="replay-failure-arrow" aria-label="It went wrong here" className="absolute -top-3 left-1/2 -translate-x-1/2 text-2xl leading-none" style={{ color: C.fail }}>
-                  ⬇
+                <span data-testid="replay-failure-arrow" aria-label="It went wrong here" className="absolute -top-3 left-1/2 -translate-x-1/2" style={{ color: C.fail }}>
+                  <ArrowDown className="h-5 w-5" />
                 </span>
               )}
             </button>
@@ -372,7 +373,7 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
 // ---------------------------------------------------------------------------------------------
 
 function layerWord(name: string, l: HelpReplayLayer): string {
-  if (l.state === 'present') return `${name} ✓ (${l.count})`;
+  if (l.state === 'present') return `${name}: ${l.count}`;
   if (l.state === 'shed') return `${name}: not kept`;
   if (l.state === 'evicted') return `${name}: removed`;
   return `${name}: none`;
@@ -529,7 +530,7 @@ export function ReplaySection({ code, person = false }: { code: string; person?:
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">What happened (replay)</h2>
         <button type="button" data-testid="help-replay-toggle" onClick={() => setOpen((v) => !v)} className="text-sm underline underline-offset-4" style={{ color: C.soft }}>
-          {open ? (person ? 'Back to the pictures' : 'Hide') : person ? 'See the full replay' : 'Watch it'}
+          {open ? (person ? 'Back to summary' : 'Hide') : person ? 'See the full replay' : 'Watch it'}
         </button>
       </div>
       {!replay ? (

@@ -106,7 +106,7 @@ export function WorkingStatusBar({
       </div>
       <div className="flex shrink-0 items-center gap-2.5">
         {stepCount > 0 && (
-          <span className="font-mono text-[11px] font-medium text-amber-900/75 tabular-nums">
+          <span className="text-[11px] font-medium text-amber-900/75 tabular-nums">
             {stepCount} {stepCount === 1 ? 'step' : 'steps'}
           </span>
         )}

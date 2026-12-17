@@ -111,7 +111,7 @@ describe('dashboard filter', () => {
     const card = screen.getByTestId('new-edit-error-card');
     expect(card.textContent).toContain("That didn't work.");
     expect(card.textContent).toContain("You didn't break anything.");
-    fireEvent.click(screen.getByText('Carry on'));
+    fireEvent.click(screen.getByText('Keep working'));
     expect(screen.queryByTestId('new-edit-error-card')).toBeNull();
   });
 });

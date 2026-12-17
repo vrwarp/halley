@@ -713,7 +713,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
             className="pointer-events-auto rounded-2xl border px-3 py-2 text-sm shadow-sm"
             style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
           >
-            Looks fiddly. Want a hand?
+            Need help with this?
           </button>
         )}
         {nudge && !pulse && !request && (

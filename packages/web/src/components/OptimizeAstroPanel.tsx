@@ -39,7 +39,7 @@ const PILLAR_META: Record<
     shortDesc: 'Direct click-to-type text without AI turns',
   },
   agent_context: {
-    label: 'Haiku Context & Hops',
+    label: 'Lightweight-Model Context & Hops',
     shortDesc: 'Modular files & 1-hop edits under 64K tokens',
   },
   source_mapping: {
@@ -74,14 +74,14 @@ function scoreTone(score: number): {
   ring: string;
   text: string;
   badge: string;
-  label: string;
+  label: string | null;
 } {
   if (score >= 90) {
     return {
       ring: 'border-emerald-200 bg-emerald-50/70',
       text: 'text-emerald-800',
       badge: 'bg-emerald-100 text-emerald-800',
-      label: 'Halley-Optimized',
+      label: null,
     };
   }
   if (score >= 75) {
@@ -89,14 +89,14 @@ function scoreTone(score: number): {
       ring: 'border-amber-200 bg-amber-50/70',
       text: 'text-amber-900',
       badge: 'bg-amber-100 text-amber-900',
-      label: 'Good — Quick Wins Available',
+      label: 'Good',
     };
   }
   return {
     ring: 'border-orange-200 bg-orange-50/70',
     text: 'text-orange-900',
     badge: 'bg-orange-100 text-orange-900',
-    label: 'Needs Optimization',
+    label: 'Needs optimization',
   };
 }
 
@@ -334,17 +334,11 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 border border-amber-200/80">
-            <Zap className="h-3 w-3 text-amber-600" />
-            Optimize Astro
-          </div>
-          <h2 className="mt-2 text-base sm:text-lg font-semibold text-stone-900">
-            Halley Readiness &amp; Publish Speed Advisor
+          <h2 className="text-base sm:text-lg font-semibold text-stone-900">
+            Astro site audit
           </h2>
           <p className="mt-1 text-xs sm:text-sm text-stone-500">
-            Audits your Astro repository for <strong className="font-medium text-stone-700">$0 inline text editing</strong>,{' '}
-            <strong className="font-medium text-stone-700">fast 1-hop AI edits</strong> on lightweight models, and{' '}
-            <strong className="font-medium text-stone-700">sub-minute GitHub Pages deploys</strong>.
+            Checks templates, assets, and deploy workflows for inline editing and build speed.
           </p>
         </div>
 
@@ -382,45 +376,43 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
           Loading latest audit report…
         </div>
       ) : !report ? (
-        <div className="mt-5 rounded-xl border border-dashed border-stone-300 bg-[#FAF9F7] p-5 text-center">
-          <p className="text-sm font-medium text-stone-800">
-            Run an instant, $0 static AST &amp; asset scan against your live branch
-          </p>
+        <div className="mt-5 border-t border-stone-200 pt-5">
+          <p className="text-sm font-medium text-stone-800">No audit run yet.</p>
           <p className="mt-1 text-xs text-stone-500">
-            Takes under 1 second using the local Git mirror — zero tokens spent until you opt into AI review or refactoring.
+            Scans your local Git mirror with no AI cost.
           </p>
           <button
             type="button"
             disabled={scanning}
             onClick={() => void handleScan(false)}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
           >
-            {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 text-amber-400" />}
-            Scan Astro site now
+            {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            Scan Astro site
           </button>
         </div>
       ) : (
         <div className="mt-6 space-y-6">
-          {/* Score + Inline Editability + Pillar Breakdown */}
-          <div className="grid gap-4 lg:grid-cols-12">
-            <div
-              className={`lg:col-span-4 flex flex-col justify-between rounded-xl border p-4 ${tone?.ring ?? ''}`}
-            >
+          {/* Score + Inline Editability + Pillar Breakdown (flat hairline strip) */}
+          <div className="grid gap-6 border-y border-stone-200 py-5 divide-y divide-stone-200 lg:grid-cols-12 lg:gap-0 lg:divide-x lg:divide-y-0">
+            <div className="lg:col-span-3 lg:pr-5 flex flex-col justify-between">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-600">
-                    Readiness Score
+                  <span className="text-xs font-semibold text-stone-600">
+                    Readiness score
                   </span>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <span className={`text-4xl font-bold tracking-tight ${tone?.text ?? 'text-stone-900'}`}>
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className={`text-4xl font-bold tracking-tight tabular-nums ${tone?.text ?? 'text-stone-900'}`}>
                       {report.score}
                     </span>
                     <span className="text-sm font-medium text-stone-500">/ 100</span>
                   </div>
                 </div>
-                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${tone?.badge ?? ''}`}>
-                  {tone?.label}
-                </span>
+                {tone?.label && (
+                  <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${tone.badge}`}>
+                    {tone.label}
+                  </span>
+                )}
               </div>
 
               <div className="mt-3 space-y-1 text-xs text-stone-600">
@@ -446,16 +438,16 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
               </div>
             </div>
 
-            <div className="lg:col-span-4 flex flex-col justify-between rounded-xl border border-stone-200 bg-[#FAF9F7] p-4">
+            <div className="pt-5 lg:col-span-4 lg:px-5 lg:pt-0 flex flex-col justify-between">
               <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                  $0 Inline-Editable Copy
+                <span className="text-xs font-semibold text-stone-600">
+                  Inline-editable copy
                 </span>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-bold text-stone-900">
+                  <span className="text-2xl font-bold text-stone-900 tabular-nums">
                     {report.metrics.inlineEditablePct}%
                   </span>
-                  <span className="text-xs text-stone-500">
+                  <span className="text-xs text-stone-500 tabular-nums">
                     ({report.metrics.inlineEditableElements} / {report.metrics.totalTextElements} text blocks)
                   </span>
                 </div>
@@ -482,9 +474,9 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
               </p>
             </div>
 
-            <div className="lg:col-span-4 rounded-xl border border-stone-200 bg-[#FAF9F7] p-4 space-y-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                5-Pillar Breakdown
+            <div className="pt-5 lg:col-span-5 lg:pl-5 lg:pt-0 space-y-2">
+              <span className="text-xs font-semibold text-stone-600">
+                Pillar breakdown
               </span>
               <div className="space-y-1.5 pt-0.5">
                 {PILLAR_ORDER.map((pillar) => {
@@ -494,7 +486,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                     <div key={pillar} className="space-y-0.5">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="font-medium text-stone-700">{meta.label}</span>
-                        <span className="font-mono text-stone-600">{pct}%</span>
+                        <span className="text-stone-600 tabular-nums">{pct}%</span>
                       </div>
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
                         <div
@@ -512,14 +504,13 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
           </div>
 
           {/* Tier 2: Deep AI Architecture Review */}
-          <div className="rounded-xl border border-stone-200 bg-[#FAF9F7] p-4">
+          <div className="border-b border-stone-200 pb-5">
             {report.aiReviewedAt ? (
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 max-w-3xl">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-stone-900 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                      <Sparkles className="h-3 w-3" />
-                      Deep AI Architecture Review
+                    <span className="text-xs font-semibold text-stone-900">
+                      Deep AI architecture review
                     </span>
                     <span className="text-[11px] text-stone-500">
                       Completed {new Date(report.aiReviewedAt).toLocaleString()} · ${report.aiCostUsd.toFixed(3)}
@@ -543,9 +534,8 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="max-w-2xl">
-                  <h3 className="text-xs sm:text-sm font-semibold text-stone-900 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                    Optional: Deep AI Architecture Review ({escalationModelId})
+                  <h3 className="text-xs sm:text-sm font-semibold text-stone-900">
+                    Optional: Deep AI architecture review ({escalationModelId})
                   </h3>
                   <p className="mt-0.5 text-xs text-stone-500">
                     Spots semantic patterns AST rules can&apos;t see — repeated card blocks ready for a Content Collection, multi-hop data indirection, or missing <code className="font-mono">AGENTS.md</code> conventions. Hard-capped at ${aiCeilingUsd.toFixed(2)}.
@@ -599,10 +589,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                         Reviewing architecture…
                       </>
                     ) : (
-                      <>
-                        <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                        Run Deep AI Review (~${aiEstimate.estimatedUsd.toFixed(2)})
-                      </>
+                      <>Run Deep AI review (~${aiEstimate.estimatedUsd.toFixed(2)})</>
                     )}
                   </button>
                 </div>
@@ -658,7 +645,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                     }}
                     className="font-medium text-emerald-700 hover:text-emerald-900"
                   >
-                    Select $0 quick wins ({deterministicFindings.length})
+                    Select automatic fixes ({deterministicFindings.length})
                   </button>
                 )}
                 {selectedIds.size > 0 && (
@@ -676,17 +663,9 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
 
           {/* Findings List */}
           {visibleFindings.length === 0 ? (
-            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-sm text-emerald-900">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-              <div>
-                <p className="font-semibold">No optimization issues detected!</p>
-                <p className="text-xs text-emerald-800">
-                  Your Astro templates, assets, guardrails, and GitHub workflows follow Halley&apos;s recommended best practices.
-                </p>
-              </div>
-            </div>
+            <p className="py-2 text-sm text-stone-600">No issues found.</p>
           ) : (
-            <div className="divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
+            <div className="divide-y divide-stone-200">
               {visibleFindings.map((f) => {
                 const isWorkflow = f.actionKind === 'workflow_yaml';
                 const isDeterministic =
@@ -694,12 +673,27 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                   f.actionKind === 'deterministic_gitignore';
                 const checked = selectedIds.has(f.id);
                 const yamlOpen = expandedYamlIds.has(f.id);
+                const metaLine = [
+                  f.severity.charAt(0).toUpperCase() + f.severity.slice(1),
+                  PILLAR_META[f.pillar].label,
+                  isDeterministic
+                    ? 'Automatic fix ($0)'
+                    : f.actionKind === 'agent_refactor'
+                      ? 'AI refactor'
+                      : isWorkflow
+                        ? 'GitHub workflow'
+                        : null,
+                  f.source === 'ai' ? 'Deep AI' : null,
+                  f.impactLabel,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
 
                 return (
                   <div
                     key={f.id}
-                    className={`p-4 transition ${
-                      checked ? 'bg-amber-50/40' : 'hover:bg-stone-50/60'
+                    className={`py-4 transition ${
+                      checked ? 'bg-amber-50/40 -mx-2 px-2 rounded-lg' : ''
                     }`}
                   >
                     <div className="flex items-start gap-3">
@@ -720,47 +714,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                         />
                       )}
 
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                              f.severity === 'high'
-                                ? 'bg-amber-100 text-amber-900'
-                                : f.severity === 'medium'
-                                  ? 'bg-stone-200 text-stone-800'
-                                  : 'bg-stone-100 text-stone-600'
-                            }`}
-                          >
-                            {f.severity}
-                          </span>
-                          <span className="rounded bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
-                            {PILLAR_META[f.pillar].label}
-                          </span>
-                          {isDeterministic && (
-                            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                              $0 Instant Pre-Pass
-                            </span>
-                          )}
-                          {f.actionKind === 'agent_refactor' && (
-                            <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                              AI Refactor
-                            </span>
-                          )}
-                          {isWorkflow && (
-                            <span className="rounded-full bg-stone-100 border border-stone-200 px-2 py-0.5 text-[11px] font-medium text-stone-700">
-                              GitHub Workflow (Branch or Manual Copy)
-                            </span>
-                          )}
-                          {f.source === 'ai' && (
-                            <span className="rounded-full bg-stone-900 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                              Deep AI
-                            </span>
-                          )}
-                          <span className="text-[11px] font-medium text-emerald-700">
-                            · {f.impactLabel}
-                          </span>
-                        </div>
-
+                      <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <h4
                             onClick={() => !isWorkflow && toggleFinding(f)}
@@ -770,6 +724,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                           >
                             {f.title}
                           </h4>
+                          <span className="text-[11px] text-stone-500">{metaLine}</span>
                           {f.webpCandidate && (
                             <span className="font-mono text-[11px] text-stone-500">
                               {formatBytes(f.webpCandidate.bytes)}
@@ -906,7 +861,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
             <div className="flex flex-col gap-3 rounded-xl border border-stone-900/15 bg-[#FAF9F7] p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1.5">
                 <p className="text-xs sm:text-sm font-semibold text-stone-900">
-                  Ready to create Optimization Draft ({selectedIds.size} selected)
+                  {selectedIds.size} {selectedIds.size === 1 ? 'item' : 'items'} selected
                 </p>
                 {selectedAgentRefactorCount > 0 ? (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -936,8 +891,8 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                   </div>
                 ) : (
                   <p className="text-xs font-medium text-emerald-800">
-                    $0 Deterministic Pre-Pass Only ({selectedDeterministicCount} item
-                    {selectedDeterministicCount === 1 ? '' : 's'}) — converts assets &amp; updates references instantly with zero AI spend, then opens Live vs Draft review.
+                    Automatic fixes only ({selectedDeterministicCount}{' '}
+                    {selectedDeterministicCount === 1 ? 'item' : 'items'}) — no AI spend.
                   </p>
                 )}
               </div>
@@ -955,7 +910,6 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
                   </>
                 ) : (
                   <>
-                    <Wand2 className="h-4 w-4 text-amber-400" />
                     Create Optimization Draft ({selectedIds.size})
                     <ArrowUpRight className="h-4 w-4" />
                   </>

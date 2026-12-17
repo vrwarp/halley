@@ -57,7 +57,7 @@ export function InstallAppBanner() {
           </div>
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-stone-900">Install Halley</p>
-            <p className="truncate text-xs text-stone-500">One-tap full-screen editor</p>
+            <p className="truncate text-xs text-stone-500">Open Halley from your home screen.</p>
           </div>
         </div>
 

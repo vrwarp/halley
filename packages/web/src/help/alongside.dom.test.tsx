@@ -156,7 +156,7 @@ describe('goal first, and the goal card', () => {
     fireEvent.click(screen.getByTestId('help-button'));
     const offer = await screen.findByTestId('help-goal-offer');
     const buttons = [...offer.querySelectorAll('button[data-testid^="help-offer-"]')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['Carry on with: Publish your changes', 'Something new']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Continue: Publish your changes', 'Something new']);
     // Equal weight: the same size and look
     expect(buttons[0]!.className).toBe(buttons[1]!.className);
     // Nothing is filed by the offer itself

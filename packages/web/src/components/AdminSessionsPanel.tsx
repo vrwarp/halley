@@ -421,26 +421,23 @@ export function AdminSessionsPanel({
           <>
             {active.length > 0 ? (
               <div>
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                  <span>Active Workspaces</span>
-                  <span>{active.length}</span>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-stone-600">
+                  <span>Active workspaces</span>
+                  <span className="tabular-nums">{active.length}</span>
                 </div>
                 <div className="divide-y divide-[#F0EEEB] border-t border-[#F0EEEB]">
                   {active.map((s) => renderRow(s, true))}
                 </div>
               </div>
             ) : (
-              <div className="mb-4 flex items-center gap-2 rounded-xl bg-[#FAF9F7] px-3 py-2.5 text-xs text-stone-500">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>No active workspaces running</span>
-              </div>
+              <p className="mb-4 text-xs text-stone-500">No active workspaces.</p>
             )}
 
             {published.length > 0 && (
               <div className={active.length > 0 ? 'mt-5' : ''}>
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                  <span>Published History</span>
-                  <span>{published.length}</span>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-stone-600">
+                  <span>Published history</span>
+                  <span className="tabular-nums">{published.length}</span>
                 </div>
                 <div className="divide-y divide-[#F0EEEB] border-t border-[#F0EEEB]">
                   {visiblePublished.map((s) => renderRow(s, false))}

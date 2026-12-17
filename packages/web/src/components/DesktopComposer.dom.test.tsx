@@ -98,21 +98,21 @@ describe('DesktopComposer (DOM)', () => {
     expect(props.onSend).toHaveBeenCalledWith(undefined);
   });
 
-  it('shows single muted Queue when busy+empty and Steer+Queue when busy+filled', () => {
+  it('shows single muted Send next when busy+empty and Redirect+Send next when busy+filled', () => {
     const emptyBusy = makeProps({ liveBusy: true, input: '' });
     const { rerender } = render(<DesktopComposer {...emptyBusy} />);
 
-    const queueDisabled = screen.getByRole('button', { name: 'Queue' }) as HTMLButtonElement;
+    const queueDisabled = screen.getByRole('button', { name: 'Send next' }) as HTMLButtonElement;
     expect(queueDisabled.disabled).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Steer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Redirect' })).toBeNull();
 
     const filledBusy = makeProps({ liveBusy: true, input: 'Use warm amber instead' });
     rerender(<DesktopComposer {...filledBusy} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Steer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redirect' }));
     expect(filledBusy.onSend).toHaveBeenCalledWith('steer');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send next' }));
     expect(filledBusy.onSend).toHaveBeenCalledWith('followUp');
   });
 

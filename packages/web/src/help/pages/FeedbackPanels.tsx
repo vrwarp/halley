@@ -157,7 +157,7 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
           {/* Only once it went: before, "The rest went." isn't true yet (fix round 10) */}
           {!hideOutward && receipt.outward.state === 'sent' && (receipt.outward.held ?? []).length > 0 && (
             <p data-testid="help-case-held" className="mt-2 text-sm" style={{ color: C.noteInk }}>
-              Kept in Halley (the export gate left it out of what went to GitHub): {(receipt.outward.held ?? []).map((h) => h.field).join(', ')}. The rest went.
+              Kept private in Halley (not shared outside your church): {(receipt.outward.held ?? []).map((h) => h.field).join(', ')}. The rest was sent.
             </p>
           )}
           {!hideOutward && (
@@ -204,7 +204,7 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
   const sentWords = (r: unknown): string => {
     const res = (r ?? {}) as { result?: string; held?: Array<{ field: string; reason: string }> };
     const developer = help.status?.developerName ?? 'the developer';
-    if (res.result === 'held') return `Not sent yet: the export gate is holding it until an admin looks at it.`;
+    if (res.result === 'held') return `Waiting for an admin to review before sending to ${developer}.`;
     const reason = res.held?.find((h) => h.field === 'office reason');
     return reason ? `Sent to ${developer}. Your reason wasn't sent: it had ${reason.reason} in it.` : `Sent to ${developer}.`;
   };

@@ -154,7 +154,7 @@ describe('for the person', () => {
     unmount();
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, held, state: 'sent' } });
     render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
-    expect((await screen.findByTestId('help-case-held')).textContent).toContain('Kept in Halley (the export gate left it out of what went to GitHub): summary. The rest went.');
+    expect((await screen.findByTestId('help-case-held')).textContent).toContain('Kept private in Halley (not shared outside your church): summary. The rest was sent.');
   });
 
   // Changed by design (decision 49): the goal is asked before sending (or known), so the receipt never asks it; the one-tap test went with it
@@ -249,7 +249,7 @@ describe('for Joy', () => {
     await screen.findAllByTestId('help-board-card');
     const sent = document.querySelector('[data-stage="sent"]')!;
     expect([...sent.querySelectorAll('[data-testid="help-board-card"]')].map((b) => b.textContent)).toEqual([expect.stringContaining('First sent'), expect.stringContaining('Second sent')]);
-    expect(document.querySelector('[data-stage="received"]')!.textContent).toContain('Sorted, not sent');
+    expect(document.querySelector('[data-stage="received"]')!.textContent).toContain('Resolved, not sent');
     // Decision 57 (descoped): no "Known problems right now" list
     expect(screen.queryByTestId('help-known-now')).toBeNull();
     fireEvent.click(screen.getByTestId('help-check-now-button'));

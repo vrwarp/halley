@@ -34,7 +34,7 @@ export function GoalOffer({ goal, onCarryOn, onSomethingNew, onClose }: { goal: 
         </p>
         <div className="mt-5 grid grid-cols-1 gap-2.5">
           {[
-            { id: 'carry_on', label: `Carry on with: ${title}`, onClick: onCarryOn },
+            { id: 'carry_on', label: `Continue: ${title}`, onClick: onCarryOn },
             { id: 'something_new', label: 'Something new', onClick: onSomethingNew },
           ].map((a) => (
             <button

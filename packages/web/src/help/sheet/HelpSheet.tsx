@@ -217,7 +217,7 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
 export function simpleModeLine(o: { aiAway: boolean; assistantDown: boolean; helpCapped: boolean; practiceAi: boolean; sent: boolean; contact: string | null; developer: string }): string | null {
   if (!(o.aiAway || o.assistantDown || o.helpCapped || o.practiceAi)) return null;
   const who = o.contact ? `${o.contact} and ${o.developer} know.` : `${o.developer.charAt(0).toUpperCase()}${o.developer.slice(1)} knows.`;
-  return `Simple mode: the assistant is resting. I can still help and send this.${o.sent ? ` ${who} Try again after a while.` : ''}`;
+  return `Basic help mode: the AI assistant is currently unavailable, but you can still send a report.${o.sent ? ` ${who} Please try again later.` : ''}`;
 }
 
 /** The person's words read back, lightly tidied (spaces, a closing full stop), never replaced. */
@@ -952,13 +952,13 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         <div className="flex-1 overflow-y-auto px-5 pb-5 pt-3">
           {withdrawn ? (
             <div data-testid="help-withdrawn" className="halley-help-card">
-              <p className="text-xl font-semibold leading-snug">Taken back. Nothing was sent.</p>
+              <p className="text-xl font-semibold leading-snug">Canceled. Nothing was sent.</p>
               <p className="mt-1 text-base" style={{ color: C.soft }}>
-                Halley keeps a quiet note that it happened, nothing more.
+                Only an anonymous usage note was recorded.
               </p>
               <div className="mt-5">
                 <BigButton testId="help-withdrawn-done" icon="check" onClick={onClose}>
-                  Carry on
+                  Done
                 </BigButton>
               </div>
             </div>
@@ -1078,7 +1078,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                 <div data-testid="help-reflect" className="mt-5 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
                   {/* Her own words come back, never a category in their place (fix round 3); the category is said quietly under them */}
                   <p className="text-lg font-semibold" data-testid="help-reflect-line">
-                    So: “{tidyTyped(engine.reflect.text)}”. Right?
+                    Use “{tidyTyped(engine.reflect.text)}” as your answer?
                   </p>
                   {engine.reflect.answer && (
                     <p className="mt-1 text-sm" style={{ color: C.soft }} data-testid="help-reflect-means">
