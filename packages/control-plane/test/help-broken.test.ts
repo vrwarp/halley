@@ -12,6 +12,7 @@ import path from 'node:path';
 import { HELP_EVENT_SCHEMA_VERSION, HelpJoyCardSchema, HelpLiteConfigSchema, HelpMeSchema, makeReferenceCode, outageMessage, type CreateHelpCaseRequest } from '@halley/shared';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { loadConfig } from '../src/config.js';
+import { readableIso } from '../src/help/brief.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { helpEmailSignal } from '../src/help/email-intake.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
@@ -374,6 +375,30 @@ describe('outages, from the reports people left (no watchdog)', () => {
     const happenedAt = (JSON.parse(row.queued_json!) as { happenedAt: string }).happenedAt;
     const rec = t.cp.db.prepared('SELECT first_at FROM help_issues WHERE id = ?').get(t.cp.help.store.getCaseByCode(a)!.issue_id!) as { first_at: string };
     expect(rec.first_at).toBe(happenedAt);
+    // Fix round 9: an office-log call "about 15 minutes ago" joins it, but its estimate never moves "Seen"
+    // and, with no trace of its own, never raises the confidence
+    const bea = newCode();
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(bea, { at: outageAt - 15 * 60_000 }), source: 'office_log', onBehalfOf: 'Someone who rang' })).status).toBe(201);
+    await t.cp.help.issues.sendCase(bea, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.body).toContain(`, first ${readableIso(happenedAt)}, last ${readableIso(happenedAt)}`);
+    expect(issue.comments.at(-1)!.body).not.toContain('Confidence raised');
+    expect(issue.body).toContain('Cause (possible)');
+    // Two more phones: three traces raise it, and every place on the issue says so together
+    for (const at of [outageAt + 6_000, outageAt + 9_000]) {
+      const c = newCode();
+      const ff = { ...frozenCase, code: c, events: [{ ...failed, t: at, requestId: `b-real-${at}` }] };
+      expect((await t.call(t.tom, 'POST', '/cases', { ...t.queued(c, { at }), evidence: { frozenCase: ff } })).status).toBe(201);
+      await t.cp.help.issues.sendCase(c, 'auto');
+      await t.cp.help.issues.drainOutbox(true);
+    }
+    expect(issue.body).toContain('**Triage:** Cause (near certain)');
+    expect(issue.body).toContain('### Cause (near certain)');
+    expect(issue.body).toMatch(/^Case \S+ · fingerprint .* · Cause \(near certain\)/m);
+    expect(issue.body).toContain('"confidence":"near_certain"');
+    expect(issue.body).not.toContain('(possible)');
+    expect(issue.comments.at(-1)!.body).toContain('Confidence raised');
+    expect(issue.comments.at(-1)!.body).not.toContain('No new evidence');
     // One ending: once closed (say an admin did it), the outage's close adds no second comment
     expect(t.cp.help.outages.settle(true)).toBe(1);
     await t.cp.help.issues.drainOutbox(true);

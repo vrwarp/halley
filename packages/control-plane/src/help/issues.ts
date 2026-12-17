@@ -108,6 +108,7 @@ import {
 } from './brief.js';
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
+import { ESTIMATED_SOURCES } from './outage.js';
 import { practiceNow } from './practice.js';
 import { exportableFrame, ExportGate, GateRefusal, buildNeedles } from './gate.js';
 import { HelpGitHub, githubReason, type GhComment } from './github-help.js';
@@ -501,6 +502,9 @@ export class HelpIssues {
     const now = this.iso();
     // "Seen" is when it happened: a report that waited on a phone arrives later (fix round 8)
     const seenAt = parseJson<{ happenedAt?: string } | null>(fresh.queued_json, null)?.happenedAt ?? now;
+    // An office-log or email time is an estimate (fix round 9): it never moves a "Seen" the phones set,
+    // as it never moves an outage's window; and a last is never earlier than the first
+    const estimated = ESTIMATED_SOURCES.has(fresh.source);
     const h = hypothesis(f);
     if (found) {
       const issue = found;
@@ -510,6 +514,7 @@ export class HelpIssues {
       // A fingerprint that comes back after its fix reached Halley reopens the issue
       const returned = issue.fix_live_at !== null && issue.fingerprint_v === fp.v && issue.fingerprint === fp.hash;
       const cases = [...this.help.store.listCasesByIssue(issue.id), fresh];
+      const lastAt = estimated ? (issue.last_at ?? issue.first_at) : [issue.first_at, issue.last_at, seenAt].filter((x): x is string => Boolean(x)).sort().at(-1)!;
       let fold: ReturnType<typeof composeFold>;
       const gate = this.gateFor(f);
       try {
@@ -518,10 +523,11 @@ export class HelpIssues {
           people: people.size,
           times,
           firstAt: issue.first_at,
-          lastAt: seenAt,
+          lastAt,
           seen: { requestIds: [], codes: [], devices: [], crashes: 0, ...parseJson<Partial<SeenEvidence>>(issue.seen_evidence_json, {}) },
           previous: parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null),
-          sameCauseTraces: cases.length,
+          // Only cases with a device's or the server's trace share a cause (fix round 9: not an office call)
+          sameCauseTraces: cases.filter((r) => !noDeviceOf(r)).length,
           quiet: f.repairs.some((r) => r.outcome === 'fixed'),
         });
       } catch (err) {
@@ -538,7 +544,7 @@ export class HelpIssues {
       const updated = this.updateIssue(issue.id, {
         times,
         people_json: JSON.stringify([...people]),
-        last_at: seenAt,
+        last_at: lastAt,
         seen_evidence_json: JSON.stringify(fold.seen),
         hypothesis_json: JSON.stringify(next),
         ...(returned ? { fix_live_at: null, pr_merged_at: null, pr_number: null, fix_commit: null, fixed_message_json: null, state: issue.state === 'closed' ? 'open' : issue.state } : {}),
@@ -551,7 +557,7 @@ export class HelpIssues {
         const title = gate.seal({ title: issueTitle(f, gate, times) }).title!;
         // "Seen: N people, M times" in the body moves with every +1 (fix round 1)
         const body = this.latestBody(issue.id);
-        const seen = `**Seen:** ${seenLine(people.size, times, issue.first_at, seenAt)}`;
+        const seen = `**Seen:** ${seenLine(people.size, times, issue.first_at, lastAt)}`;
         const nextBody = body ? this.withTriage(body.replace(/^\*\*Seen:\*\* .*$/m, seen), next, parseJson<HelpReplayCheck | null>(updated.replay_check_json ?? null, null), firstCode) : null;
         this.enqueue(issue.id, null, 'update_issue', { title, ...(nextBody && nextBody !== body ? { body: nextBody } : {}) });
         this.updateIssue(issue.id, { title });
@@ -1104,7 +1110,10 @@ export class HelpIssues {
     if (cause) {
       const words = HELP_CONFIDENCE_WORDS[cause.confidence];
       out = out.replace(/^(\*\*Triage:\*\* Cause \()[^)]*(\): ).*?( · Evidence: )/m, (_m, a: string, b: string, c: string) => `${a}${words}${b}${cause.text}${c}`);
-      out = out.replace(/^### Cause \([^)]*\)\n.*?( · log lines: )/m, (_m, a: string) => `### Cause (${words})\n${cause.text}${a}`);
+      out = out.replace(/^### Cause \([^)]*\)\n.*?( · evidence: )/m, (_m, a: string) => `### Cause (${words})\n${cause.text}${a}`);
+      // Every place the issue gives the confidence changes together (fix round 9): the paste block and the bundle
+      out = out.replace(/^(Case \S+ · fingerprint .*? · Cause \()[^)]*(\): ).*?( · Evidence: )/m, (_m, a: string, b: string, c: string) => `${a}${words}${b}${cause.text}${c}`);
+      out = out.replace(/("hypothesis":\{[^}]*?"confidence":")[a-z_]+"/, (_m, a: string) => `${a}${cause.confidence}"`);
     }
     // Only a real check changes "Reproduced" (fix round 5: a rehearsal's or a stuck issue's own words stay)
     // (and never on an issue with nothing to replay: a rehearsal, in front of Halley, stuck)
@@ -1457,7 +1466,7 @@ export class HelpIssues {
     const f = await this.caseFile(row);
     const issue = this.getIssue(row.issue_id);
     const h = issue ? parseJson<{ confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
-    const brief = buildBrief(f, { sameCauseTraces: issue ? this.help.store.listCasesByIssue(issue.id).length : 1 });
+    const brief = buildBrief(f, { sameCauseTraces: issue ? this.help.store.listCasesByIssue(issue.id).filter((r) => !noDeviceOf(r)).length : 1 });
     // One cause everywhere (fix round 3): when the issue knows more (a +1 raised it), its cause text and
     // confidence replace the case's own, together, so "not enough evidence (near certain)" can't happen
     const issueCause = issue ? parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;

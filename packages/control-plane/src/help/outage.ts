@@ -47,7 +47,7 @@ export function outageEvidenceWindow(o: Pick<HelpOutageRecord, 'from_at' | 'to_a
 }
 
 /** Reports whose time is someone's estimate: they join an outage, never start one or move its window. */
-const ESTIMATED_SOURCES = new Set<string>(['email', 'office_log']);
+export const ESTIMATED_SOURCES: ReadonlySet<string> = new Set<string>(['email', 'office_log']);
 
 /** An outage settles (and everyone is told) once no queued case has arrived for this long. */
 export const OUTAGE_SETTLE_MS = 10 * 60_000;

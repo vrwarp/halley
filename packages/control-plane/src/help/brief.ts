@@ -1651,7 +1651,8 @@ export function composeFold(
     `**+1** · ${ctx.reporter} · case \`${f.row.code}\``,
     `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
     ...(changed ? [`**Confidence ${confidenceRank(h.confidence) > confidenceRank(ctx.previous!.confidence) ? 'raised' : 'changed'}:** ${HELP_CONFIDENCE_WORDS[ctx.previous!.confidence]} → ${HELP_CONFIDENCE_WORDS[h.confidence]}: ${hText} (${ctx.sameCauseTraces} traces share it)`] : []),
-    lines.length > 0 ? `New evidence:\n${lines.join('\n')}` : 'No new evidence: the same as before.',
+    // Not "no new evidence" beside a confidence this trace raised (fix round 9)
+    ...(lines.length > 0 ? [`New evidence:\n${lines.join('\n')}`] : changed ? [] : ['No new evidence: the same as before.']),
   ].join('\n');
   gate.seal({ body });
   return { body, seen, hypothesis: { text: hText, confidence: h.confidence } };
