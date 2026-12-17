@@ -2312,3 +2312,76 @@ On `57c78e5`, with this section added after:
 - `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 468, control-plane 483, workspace-runner 209).
 - Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed, first run.
 - WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
+
+## Fix round 12 (walkthrough review round 11) and owner decisions 99 and 100
+
+Ruth, Tomás, Imani, Joy, Blackout, Expander and Pat were satisfied; the Developer and Ken were held
+back by one shared blocker: Tomás's case, which went through while Help watched and whose preview was
+already working, was filed `severity:high` "Blocks: Ask the assistant for a change.". Their Blocking
+and Should-fix items were merged in `wt-review-11/FIX-11.md` (A blocking, B to L should-fix;
+[SCOPE?] not built). Every fix is a condition, a reuse, a deletion or a string; no route, table,
+setting, job, outcome value, stored field or build was added. Owner decisions 99 (Help keeps
+offering *Restart my draft* after a repair found the part already working) and 100 (an office or
+email report within ±30 minutes still joins the outage, and both times stay) are recorded in
+CONCEPT.md; both describe what was already built, so those panel items were not built.
+
+### Themes
+
+| Theme | Commits | What changed |
+|---|---|---|
+| 99, 100 | `fde6f27` | Recorded (as built). |
+| A Severity follows the case's evidence (Developer B1, Ken B1, Imani SF2, Pat SF9) | `8171819` | One condition in `severityOf`: a broken case whose watched try went through, or where nothing failed and every repair found the part already working, is `low`, *Blocks nothing now: it went through while Help watched.* / *…: it was already working.* Tests: the issue's label and Severity, and the brief's severity after an ok/ok repair. |
+| B One `/fixed-message ok anyway` wording (Developer SF1, Ken SF2, Imani SF5, Expander SF5, Pat SF3) | `60362a2` | `NO_REPLAY_SEND`, *Reply `/fixed-message ok anyway` to send it.*, in the drafted-message comment (no more *if it can't be replayed*), the fixed-waits comment and the issue footer. |
+| C A lone report's severity (Developer SF2, Ken SF3, Blackout SF1) | `ec05f6b` | *…; nothing in this case shows Halley was down.* |
+| K No step where nothing failed (Ken SF1, Developer SF6) | `02af789` | `stoppedStep`: a broken case where nothing failed names no step in the issue's title or *Expected* (Tomás's read *during draft.sync* / *`draft.sync` completes.* though the sync answered 200). |
+| G A repair said once (Pat SF8, Tomás SF2, Imani SF6) | `f974900` | The repair's *Already tried: …* conversation message is no longer posted; What Help noted lists it. A deletion. |
+| J Decision 96's panel (Pat SF7) | `8cb53af` | The second line under the no-check reason goes (`HELP_NO_REPLAY_SEND_LINE` deleted); the reason and the button speak, as on the stuck panel. |
+| D, L Helper views (Joy SF2, Developer SF3, Imani SF3, Expander SF3/SF5, Pat SF4) | `8ffc5d4` | No Conversation card on a helper's view when it has nothing to show (they write in *For the helper*); the person's last card's buttons read *Choices: …*, not live-looking pills. |
+| D, E, F, H, I The receipt (Joy SF1/SF3/SF4, Developer SF4/SF5, Expander SF2/SF4, Imani SF3, Pat SF1) | `0e91582` | On a helper's view the receipt names the person (*Bea rang the office.*, *What Ken was trying to do*) and the tracker line promises nothing (*Sent to Sam.*); *Help tried* includes the watched try; it and Joy's *Tried:* line list the watch and repairs in the order they happened; *In your words* quotes only what was typed in the box. The form's labels and the office's four *how* choices live once (shared `HELP_FORM_LINES`, `HELP_OFFICE_HOW`) with one parser (`caseFormOf`) for the receipt, the Reporter line and Joy's card; `OFFICE_HOW_FOR_PERSON`, `OFFICE_HOW_WORDS` and the two regexes are gone. |
+| Docs | `eff005e` | `help-feedback`, `halley-help` updated; `broken-days`, `help-step-by-step` re-stamped; generated files rebuilt. No screenshot shows a changed screen. |
+
+Each theme has a test that fails on the code before it (run against the old source for A, K and the
+helper-view DOM test; the others assert a changed string or condition the old code did not produce).
+
+### Not done, and why
+
+- **Decisions 99 and 100:** the panel's *Restart my draft* after *already working* (Tomás SF1, Imani
+  SF1, Expander SF1, Ken SF5, Pat SF2) and the two times on an outage page (Ken Q1, Joy SF5, Imani
+  SF4, Blackout SF2, Pat SF5) stay as built.
+- **[SCOPE?]:** one shared `noDeviceOf` for the two web copies (Pat SF6); storing the office form's
+  fields as fields (Pat SF1, second half); carried over from round 11 (display-string reason
+  compares, the watch verdict's two wordings, absence tests, the ticket stub drawn four ways, the
+  office log's outbox row and sent line naming one entry two ways).
+- **Not this round:** "(likely)" on board cells, `evidence.requests` without an index, the stitched
+  trace's Help lines on GitHub, "Since last good: Not known" on office-log briefs, "answer walk" in the
+  masked recording.
+- **For the next walkthrough (no code):** a refused-connection real outage, Harold's case answered,
+  an outage settling by its quiet spell, one WebKit frame of `/help` (Blackout SF3).
+
+### Size
+
+Measured as before (`git diff --numstat e903458 <rev>`, grouped with `wt-review-4/group.awk`):
+
+| | Before (`bba4e7c`) | After (`eff005e`) |
+|---|---|---|
+| Code | +30006 / −3602 (223 files) | +30053 / −3602 (223 files) |
+| Docs | +5367 / −173 | +5381 / −173 (before this section) |
+| Generated | +120 / −16 | +120 / −16 |
+| Tests | +13170 / −1375 (82 files) | +13240 / −1375 (82 files) |
+| Routes, tables, settings keys, jobs, builds | unchanged | unchanged |
+
+Code grew by 47 lines: the severity condition (A), `NO_REPLAY_SEND` (B), `stoppedStep` (K), the
+receipt's voice for a helper, `caseFormOf`, `firstNameOf` and `triedInOrder` (D, E, F, H, I), the
+helper-view conditions (D, L); less the repair message (G), the panel's second line (J) and the two
+office maps and regexes (I). Tests grew by 70.
+
+### Checks
+
+On `eff005e`, with this section added after:
+
+- `pnpm build` and `pnpm typecheck` pass.
+- `node scripts/check-no-silent-catch.mjs` and `node scripts/check-log-codes.mjs` pass.
+- `pnpm help:stale` lists nothing. `pnpm help:labels`, `pnpm help:build` and the app-help skill test (7) pass.
+- `pnpm test`: all pass (shared 62, astro-dev-edit 347 with 5 skipped, web 469, control-plane 484, workspace-runner 209).
+- Full e2e (`pnpm test:e2e`, all 12 files, `HALLEY_E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`): 97 of 97 passed, first run.
+- WebKit (`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/pw-webkit pnpm test:e2e:webkit`): the two offline `/help` journeys passed.
