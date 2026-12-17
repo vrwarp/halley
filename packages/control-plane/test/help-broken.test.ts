@@ -702,6 +702,10 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(t.cp.help.store.listMessages(real.id).map((m) => m.body).join('\n')).not.toMatch(/practice/i);
   });
 
+  // The walkthrough's real words for Margaret's email (fix round 10: "Emailed" made Halley's own
+  // "(they emailed)" a phrase from inside the church)
+  const OFFICE_WORDS = 'How they reached the office: Email\nWhat they were trying to do: Putting up the flower rota\nEmailed at 9:20: Halley would not open on her laptop, just a grey page saying bad gateway.';
+
   it('fix round 6: an office-log entry joins an outage the phones reported but never starts one; it has no device trail and no practice cause', async () => {
     const t = await setup();
     startLogFiles(path.join(t.tmp, 'logs'));
@@ -717,7 +721,7 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     // Margaret's email, logged by the office after the rehearsal (its lines are in her evidence window)
     void before;
     const office = newCode();
-    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(office, { at: Date.now() - 2_000 }), source: 'office_log', onBehalfOf: 'Margaret', forPerson: 'ruth@church.org', words: 'How they reached the office: Email\nWhat they were trying to do: the rota' })).status).toBe(201);
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(office, { at: Date.now() - 2_000 }), source: 'office_log', onBehalfOf: 'Margaret', forPerson: 'ruth@church.org', words: OFFICE_WORDS })).status).toBe(201);
     let row = t.cp.help.store.getCaseByCode(office)!;
     expect(row.outage_id).toBeNull();
     expect(t.cp.help.outages.list()).toHaveLength(0);
@@ -748,6 +752,12 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     const body = [...t.gh.issues.values()][0]!.body;
     expect(body).toContain('**Reporter:** the office log (they emailed)');
     expect(body).toMatch(/\*\*Seen:\*\* .* \(an estimate\)/);
+    // Fix round 10: with the walkthrough's real words, Halley's own office wording is never "inside
+    // the church", so the header and the bundle reach GitHub
+    expect(body).toContain('**Triage:**');
+    expect(body).not.toContain('Held back');
+    expect(body).toContain('"schemaVersion"');
+    for (const inside of ['flower rota', 'laptop', 'grey page', 'bad gateway']) expect(body, inside).not.toContain(inside);
     for (const gone of ['### Replay', '### Steps', 'Device notes', 'This phone', 'will be added when Halley is back', 'the step above', 'help page measured', 'The step completes', 'editor, computer']) expect(body, gone).not.toContain(gone);
     expect(body).toContain("Nothing to replay: the office logged it, so no device evidence came with it.");
     const dev = await t.cp.help.issues.developerCase(t.cp.help.store.getCaseByCode(office)!);

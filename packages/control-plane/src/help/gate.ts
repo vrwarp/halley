@@ -64,7 +64,11 @@ export interface GatePeople {
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const WORD_RE = /[\p{L}\p{N}]+/gu;
 
-/** Ordinary English and Halley words that are never a name on their own. */
+/**
+ * Ordinary English and Halley words that are never a name on their own. The office log's own form
+ * labels and reporter words ("How they reached the office: Email", "the office log (they emailed)")
+ * are Halley's, so a note that says "Emailed at 9:20" never holds back Halley's own lines (fix round 10).
+ */
 const COMMON_WORDS = `
 a about above after again against all also always am an and any are as at back be because been before being below between both but by
 can cannot could did do does doing done down during each few for from further get gets got had has have having he her here hers him his how
@@ -81,6 +85,7 @@ given reporter volunteer editor admin halley help case cases issue issues fixed 
 memory killed exit exited signal crash crashed note notes restart restarted restarts ok status network offline online slow fast
 reproduced attempted reproduce agent coding paste bundle json schema labels label first seen live filled afterwards prove would test
 grace faith hope joy mark will rose may june bill art pat sky
+office reached trying name email emailed rang texted came call text message account estimate
 website site church github com org net www https http html
 `;
 
