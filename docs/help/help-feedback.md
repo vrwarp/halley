@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Changed, try again, ideas, and the Help board for editors and admins.
-reviewed: e32566e
+reviewed: 05218e3
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -70,8 +70,8 @@ replay. The link carries your Halley's web address, but it only opens for people
 who are allowed to watch it. Apart from that one link, Halley checks everything that would leave
 against the names and addresses of everyone it knows. If one part might carry something from inside
 the church, that part is left out and the rest still goes: the issue says which part was left out
-and why (never the words themselves), and your case says *Kept in Halley … The rest went.* The
-receipt says the same before you send: *Kept in Halley: … The developer gets the rest.*
+and why (never the words themselves), and once it has gone your case says *Kept in Halley … The rest
+went.* The receipt says the same before you send: *Kept in Halley: … The developer gets the rest.*
 
 The last line of **Here's what I'll send** says this in one sentence. Tap it
 (**See exactly what goes**) to read exactly what will go; on your case in **My help** the same line
@@ -88,7 +88,8 @@ On your own case you see up to five small pictures in one column, each with your
 (*You opened the editor.*, *You pressed Publish.*) and a big red arrow at the step that failed:
 *This is where Halley stopped. Not you.* (once, at that step, on the full replay too). Each picture
 is labelled with Halley's own name for what that step touched (for example *New edit*), and the one
-where it went wrong says *That didn't work* with the screen it was on. A picture of the help page
+where it went wrong says *That didn't work* with what you pressed for it (for example *New edit*), or
+the screen it was on. A step with no picture is a small box with the screen's name. A picture of the help page
 (when Halley was away) is drawn as a small *Help* box saying *the help page*, not as a screen of
 Halley, with what went wrong under it (for example *Halley didn't answer*). *Help was open* is shown
 only on a step that was Help's, and a picture's label is drawn only where it fits. A button you pressed is told
@@ -159,7 +160,8 @@ Other things you may see on your case:
   place of the progress steps; they never say it was fixed.
 - *This was a practice run. Nothing was really down. Thank you, your report reached the developer.*:
   a report from a rehearsal that is over ends on this, on its own page too.
-- My help and your case always show the same one line about where it is.
+- My help and your case always show the same one line about where it is. The ending is said once,
+  at the top of your case: it isn't repeated as a message in the conversation below.
 - *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.*: when your
   report was one of several left while Halley was down, everyone who reported it gets this one
   message, and your case and My help end on it (never "fixed": nobody changed Halley). The
@@ -258,11 +260,12 @@ marked in red, a line saying so when Halley's server never saw it, a request the
 after the browser gave up, routine status checks counted on one line, and Help's own taps folded
 into one *In Help* line, except a Help request that failed or that Halley's server noted a problem
 for), everything the person did and
-said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
+said (an office-log case's words headed *The office wrote:*, line by line), the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out), except when there is
 nothing to replay: a rehearsal, a failure from in front of Halley, an outage (*no replay check (an
 outage: Halley wasn't answering)*), a case from a device where nothing failed (no request failed and
-nothing stopped: *no replay check (nothing failed on this device)*), or a stuck case, whose brief says why instead
+nothing stopped: *no replay check (nothing failed on this device)*), a case the office logged or an
+email made (*no replay check (no device came with it)*), or a stuck case, whose brief says why instead
 (*Reproduced: no replay check (in front of Halley)*). When a fix has reached
 Halley, the drafted message waits there under **The message to send:**, with a line above **Approve and send** saying
 whether the replay was run again on the fix: *failed before ✓ · passes after ✓* with where each half
@@ -284,7 +287,8 @@ line says *Reproduced: flaky on the reported build*, and
 check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its
 message sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
 for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead.
-A case where nothing failed on the device waits like any other: **Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
+A case where nothing failed on the device (or with no device) waits like any other, and its line gives
+that reason instead of a replay to run: **Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*,
 or *Sent without proof from the replay check* when a check ran but didn't prove the fix).
 Above the buttons, **What changed, in one plain sentence (optional)** lets the developer add one
@@ -346,7 +350,7 @@ can't be recorded, so it shows as a grey box.
 
 - Replays are built from the same event log as the steps: replay B (Halley's own state, rebuilt)
   and replay A (a masked recording of the Halley page). Under pressure A is dropped first, then B.
-  Issues with a replay get the label `help:replay-attached`.
+  Issues with a replay that shows steps get the label `help:replay-attached`.
 - `pnpm repro --case <code>` (in Halley's code) writes a Playwright script from the issue's JSON
   bundle (the person's steps; Help's own are left out) and runs it twice: before (on the reported
   build given with `--before-base`, or replaying the recorded failure) and after (on a local Halley).
