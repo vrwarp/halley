@@ -186,8 +186,9 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       expect(repairs).toHaveLength(1);
       expect(repairs[0]).toMatchObject({ repair: 'restart_preview', outcome: 'not_fixed', before: { state: 'ok' }, after: { state: 'ok' }, reportQuietly: false });
       expect(repairs[0]!.after.ms).toBeGreaterThan(0);
-      // "Already tried" is on the case, with the checks before and after
-      expect((c.thread as Array<{ body: string }>).some((m) => /^Already tried: Restart my draft's preview: it was already working/.test(m.body))).toBe(true);
+      // "Already tried" is on the case (its repairs, with the checks before and after), said once: not
+      // again as a conversation message (fix round 12)
+      expect((c.thread as Array<{ body: string }>).some((m) => m.body.startsWith('Already tried'))).toBe(false);
     } finally {
       await context.close();
     }

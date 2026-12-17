@@ -16,10 +16,10 @@
  * A repair returns at once with `running`; it finishes in the background and the device reads the
  * result from the case.
  */
-import { HELP_DEVICE_REPAIRS, HELP_REPAIR_LABELS, HELP_RESTART_REPAIRS, repairLine, type HelpProbe, type HelpRepairId, type HelpRepairRecord, type HelpServerLens, type UserDto } from '@halley/shared';
+import { HELP_DEVICE_REPAIRS, HELP_RESTART_REPAIRS, type HelpProbe, type HelpRepairId, type HelpRepairRecord, type HelpServerLens, type UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { canSteerSession } from '../db.js';
-import { ignore, logger } from '../log.js';
+import { logger } from '../log.js';
 import type { HelpService } from './service.js';
 import type { HelpCaseRecord } from './store.js';
 
@@ -101,7 +101,6 @@ export async function startRepair(
     const outcome = req.device.outcome === 'fixed' && req.device.before?.state === 'ok' ? 'not_fixed' : req.device.outcome;
     const rec: HelpRepairRecord = { ...base, where: 'device', outcome, before: req.device.before, after: req.device.after, note: req.device.note, reportQuietly: outcome === 'fixed' };
     help.recordRepair(row.code, rec);
-    noteOnCase(d, row, rec);
     return rec;
   }
 
@@ -205,15 +204,6 @@ async function runRepair(d: RepairDeps, row: HelpCaseRecord, user: UserDto | nul
     reportQuietly: fixed,
   };
   help.recordRepair(row.code, rec);
-  noteOnCase(d, row, rec);
   logger.info('help: repair finished', { code: 'HELP_REPAIR_FINISHED', caseCode: row.code, repair, outcome: rec.outcome, durationMs: rec.after?.ms ?? null });
 }
 
-/** Writes the repair into the case's conversation ("Already tried"), quietly. */
-function noteOnCase(d: RepairDeps, row: HelpCaseRecord, rec: HelpRepairRecord): void {
-  try {
-    d.help.store.addMessage(row.id, 'system', `Already tried: ${repairLine(rec)}${rec.reportQuietly ? ` It worked; I'll let ${d.help.developerName()} know anyway.` : ''}`);
-  } catch (err) {
-    ignore(err, 'help: noting a repair on the case failed', { caseCode: row.code, repair: HELP_REPAIR_LABELS[rec.repair] });
-  }
-}

@@ -342,7 +342,8 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     // "Already tried" is on the case, folded quietly for the developer
     const d = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
     expect(d.repairs.filter((r) => r.repair === 'restart_preview')).toHaveLength(1);
-    expect(d.thread.at(-1)?.body).toMatch(/^Already tried: Restart my draft's preview: fixed it, ready in [\d.]+ s \(it was not ready\)\. It worked; I'll let the developer know anyway\.$/);
+    // Fix round 12: said once, in What Help noted (the case's repairs); not again as a conversation message
+    expect(d.thread.some((m) => m.body.startsWith('Already tried'))).toBe(false);
   });
 
   it('a part that was already working before the restart is never "fixed it" (fix round 11, Ken)', async () => {
@@ -359,7 +360,7 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     // The bundle's outcome agrees with its checks: before ok, after ok, not fixed, not reported quietly
     expect(rec).toMatchObject({ outcome: 'not_fixed', before: { state: 'ok' }, after: { state: 'ok' }, reportQuietly: false });
     const d = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
-    expect(d.thread.at(-1)?.body).toBe("Already tried: Restart my draft's preview: it was already working, so that changed nothing Halley can see.");
+    expect(d.thread.some((m) => m.body.startsWith('Already tried'))).toBe(false);
     // Fix round 12: nothing failed and the part was already working, so it blocks nothing (not severity:high)
     const dev12 = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { severity: { level: string; words: string } } };
     expect(dev12.brief.severity).toEqual({ level: 'low', words: 'Blocks nothing now: it was already working.' });
