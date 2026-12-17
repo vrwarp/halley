@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 463bc27
+reviewed: e32566e
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -305,7 +305,8 @@ problems to (**Add a person**, with who they are and their **Email**; they are s
 you list them). Help's notes on people's devices are always on. **Save Help settings** keeps
 them. The same section has the office card
 and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins
-see Halley's notes arrive while someone tries it while Help watches, and then what Help saw
+see Halley's notes arrive while someone tries it while Help watches (Help's own requests counted
+on one *+N Help lines* line), and then what Help saw
 (*Watched: it went through.* or *Watched: it failed again.*).
 
 ## Common questions

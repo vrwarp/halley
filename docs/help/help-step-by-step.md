@@ -2,7 +2,7 @@
 topic: help-step-by-step
 title: Help step by step: goals, fixes and a person
 summary: How Help guesses your goal and shows the next button, Not now and the goal badge, safe fixes like restarting the preview, watching you try, and asking a person.
-reviewed: 463bc27
+reviewed: e32566e
 sources:
   - packages/shared/src/help-goals.ts
   - packages/shared/src/help-api.ts

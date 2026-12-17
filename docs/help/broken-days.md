@@ -2,7 +2,7 @@
 topic: broken-days
 title: When Halley is down: the help page, the office card and practice days
 summary: When Halley won't open or its server is away: the help page at /help and its form, Leave it with Halley, emailing someone, Copy report, the office log, the office card, practice.
-reviewed: 463bc27
+reviewed: e32566e
 sources:
   - packages/web/help.html
   - packages/web/index.html
@@ -160,7 +160,8 @@ someone's estimate: it is kept with the report but never moves the outage's time
 joins an outage the phones reported, but never starts one by itself: when only the office log or an
 email says Halley was down, it is an ordinary report to the developer, and nobody is told times
 Halley never saw. Such a report doesn't end by itself: it waits until an admin tells the person
-*Halley is answering again*. The developer gets one issue for it, with Halley's own notes
+*Halley is answering again*. Its issue for the developer says it came from the office log (for example
+*the office log (they emailed)*), marks its time as an estimate, and asks nothing about a device. The developer gets one issue for it, with Halley's own notes
 gathered after it recovered. Everyone who reported it gets one message in Halley, for example
 *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.* (or *for
 about a minute around 23:59*, *for a few minutes around 9:12* when it was short). Their case and
