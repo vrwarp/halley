@@ -138,8 +138,8 @@ async function peopleList(): Promise<Array<{ name: string; email: string }>> {
   }
 }
 
-/** How often the open office log tries again what waits (the help page's own 30 s rhythm). */
-export const OFFICE_RETRY_MS = 30_000;
+/** The help page's one rhythm: how often it checks Halley again, and the open office log retries what waits. */
+export const HELP_PAGE_RHYTHM_MS = 30_000;
 
 /** Joy's office log: the case form for someone who rang, emailed or came in (decision 68: the only way). */
 export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise<void> {
@@ -205,7 +205,7 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
   // the help page's rhythm, so "while this page is open" is true (fix round 10)
   setInterval(() => {
     if (waiting.size > 0) send();
-  }, OFFICE_RETRY_MS);
+  }, HELP_PAGE_RHYTHM_MS);
   await render();
   send();
 }

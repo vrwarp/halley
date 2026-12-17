@@ -19,7 +19,7 @@ import { installHelpRecorder } from '../instrument.js';
 import { addToTray, expectedSendLine, flushTray, onTrayChange, trayItems, type TrayItem } from '../tray.js';
 import { clearAppCache } from '../cache.js';
 import { C, S, clear, h } from './dom.js';
-import { caseForm, caseWords, officeLog, type CaseFormValues } from './case-form.js';
+import { HELP_PAGE_RHYTHM_MS, caseForm, caseWords, officeLog, type CaseFormValues } from './case-form.js';
 import { codeLine, practiceLabel, sentLine, statusLine, tellPanel, ticketStub, trayPanel, whoKnowsLine } from './parts.js';
 
 /** What the Service Worker said when it served this page instead of Halley's. */
@@ -413,7 +413,7 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
   // Keep checking quietly while the page is open
   setInterval(() => {
     if (state.verdict !== 'halley_answering' && state.verdict !== 'app_failed') void check();
-  }, 30_000);
+  }, HELP_PAGE_RHYTHM_MS);
   await render();
   await check();
   // The settings may be fresher in the Service Worker's copy
