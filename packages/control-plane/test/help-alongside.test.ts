@@ -360,6 +360,9 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     expect(rec).toMatchObject({ outcome: 'not_fixed', before: { state: 'ok' }, after: { state: 'ok' }, reportQuietly: false });
     const d = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
     expect(d.thread.at(-1)?.body).toBe("Already tried: Restart my draft's preview: it was already working, so that changed nothing Halley can see.");
+    // Fix round 12: nothing failed and the part was already working, so it blocks nothing (not severity:high)
+    const dev12 = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { severity: { level: string; words: string } } };
+    expect(dev12.brief.severity).toEqual({ level: 'low', words: 'Blocks nothing now: it was already working.' });
     // A device repair that says "fixed" when its before-check was fine is not fixed either
     const dev = await t.call(t.ruth, 'POST', `/cases/${code}/repairs/clear_cache`, { device: { outcome: 'fixed', before: { state: 'ok', code: 'app_loaded', ms: 0 }, after: { state: 'ok', code: 'app_loaded', ms: 900 } } });
     expect(((await dev.json()) as { repair: { outcome: string; reportQuietly: boolean } }).repair).toMatchObject({ outcome: 'not_fixed', reportQuietly: false });

@@ -1110,6 +1110,21 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(anyway).toContain('The replay check read: No replay check (nothing failed on this device).');
   });
 
+  it('fix round 12: a case that went through while Help watched, or was already working, blocks nothing (never severity:high)', async () => {
+    const t = await setup();
+    const watched = newCode();
+    expect((await t.call(t.ruth, 'POST', '/cases', { code: watched, moment: 'broken', source: 'button', situation: 'preview_not_loading', evidence: {}, answers: [] })).status).toBe(201);
+    await t.call(t.ruth, 'POST', `/cases/${watched}/watch`, { state: 'running', prefix: 'b-sev12-' });
+    expect((await t.call(t.ruth, 'POST', `/cases/${watched}/watch`, { state: 'done', result: 'went_through' })).status).toBe(200);
+    expect((await t.call(t.ruth, 'POST', `/cases/${watched}/send`, { confirmed: true })).status).toBe(200);
+    await t.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    expect(issue.labels).toContain('severity:low');
+    expect(issue.labels).not.toContain('severity:high');
+    expect(issue.body).toContain('### Severity\nBlocks nothing now: it went through while Help watched.');
+    expect(issue.body).not.toMatch(/### Severity\nBlocks: /);
+  });
+
   it('decision 42: a simulated "failed before" counts only for a failure in Halley\'s own code', async () => {
     // Halley's own code failed (a server error line): the recorded failure replayed, then a pass on the fix, proves it
     const own = await setUpFixed('b-trg04-1');

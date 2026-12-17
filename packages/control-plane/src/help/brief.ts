@@ -62,6 +62,7 @@ import {
   type HelpReplayCheck,
   HELP_WATCH_TRIED,
   type HelpWatchResult,
+  repairFoundItWorking,
 } from '@halley/shared';
 import { LIFECYCLE_CODES, toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
 import { caseFingerprint, isMinifiedFile, stableFile, type Fingerprint } from './fingerprint.js';
@@ -772,6 +773,11 @@ function severityOf(f: CaseFile): HelpBrief['severity'] {
   if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks}${noDeviceOf(f.row) ? " for them, by the office's account" : ' on this device'}; nothing else shows Halley was down.` };
   if (oneRequestFailed(f)) return { level: 'medium', words: 'One request on one device failed; Halley answered the rest.' };
   if (f.row.moment === 'broken' && fixedByRepair) return { level: 'low', words: 'Blocks nothing now: a repair fixed it.' };
+  // Fix round 12: the person got through while Help watched, or every repair found the part already
+  // working where nothing failed; never "Blocks: …" against the case's own evidence
+  const through = watchedResult(f.row) === 'went_through';
+  const ran = f.repairs.filter((r) => r.outcome !== 'running');
+  if (f.row.moment === 'broken' && (through || (nothingFailed(f) && ran.length > 0 && ran.every(repairFoundItWorking)))) return { level: 'low', words: `Blocks nothing now: ${through ? 'it went through while Help watched' : 'it was already working'}.` };
   if (f.row.moment === 'broken') return { level: 'high', words: `Blocks: ${blocks}.` };
   return { level: 'low', words: f.row.moment === 'idea' ? 'An idea: nothing is blocked.' : `Slows down: ${blocks}.` };
 }
