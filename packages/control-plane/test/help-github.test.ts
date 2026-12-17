@@ -15,6 +15,7 @@ import {
   HelpHealthBoardSchema,
   HelpReceiptSchema,
   HelpTrackerSchema,
+  HelpCaseResponseSchema,
   makeReferenceCode,
   type FrozenCase,
   type HelpEvent,
@@ -393,6 +394,9 @@ describe('the tracker', () => {
     expect(view.fixedMessage?.thanks).toBe('Your report helped 1 person.');
     expect(view.fixedMessage?.tryAgain).not.toBeNull();
     expect(view.fixedMessage?.approvedAt).toBeNull();
+    // Fix round 11: no "Sam is checking the message to send you." in the conversation (the tracker says the stage)
+    const thread = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case.thread.map((m) => m.body);
+    expect(thread.join('\n')).not.toMatch(/is checking the message/);
     // Joy sees the draft at the same moment
     const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
     expect(board.cards.find((c) => c.code === code)?.fixed?.text).toBe(view.fixedMessage?.text);
@@ -1321,7 +1325,7 @@ describe('decision 53: Help\'s own lines fold into one count in the evidence tab
 });
 
 describe('decision 43: a failure in front of Halley gets its own message, with no replay check', () => {
-  it('"Halley is answering again; please try once more", the issue says why and closes; never the ending message', async () => {
+  it('"Halley is answering again. Please try once more", the issue says why and closes; never the ending message', async () => {
     const t = await setup();
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-front1-1' });
     const issue = [...t.gh.issues.values()].at(-1)!;
@@ -1331,7 +1335,7 @@ describe('decision 43: a failure in front of Halley gets its own message, with n
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/answering-again`)).status).toBe(200);
     await t.issues.drainOutbox(true);
     const thread = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).map((m) => m.body);
-    expect(thread).toContain('Halley is answering again; please try once more.');
+    expect(thread).toContain('Halley is answering again. Please try once more.');
     expect(thread.some((m) => /is fixed/.test(m))).toBe(false);
     // The person's tracker ends on that message, not "It's fixed" (fix round 4)
     const row = t.cp.help.store.getCaseByCode(code)!;

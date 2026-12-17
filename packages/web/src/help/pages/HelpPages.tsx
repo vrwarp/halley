@@ -198,11 +198,17 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
 }
 
 /**
- * The conversation under the case's headline: Halley's own message that says the headline again (the
- * ending, "Halley is working again…") is said once, at the top (fix round 10).
+ * The conversation under the case's headline: Halley's own message that says the ending again
+ * ("Halley is working again…") is said once, at the top (fix round 10). Only an ending is left out,
+ * never a message that merely starts like a progress step (fix round 11).
  */
-export function conversation<M extends { authorKind: string; body: string }>(thread: readonly M[], headline: string | null | undefined): M[] {
-  return thread.filter((m) => !(headline && m.authorKind === 'system' && m.body.startsWith(headline)));
+export function conversation<M extends { authorKind: string; body: string }>(thread: readonly M[], ending: string | null | undefined): M[] {
+  return thread.filter((m) => !(ending && m.authorKind === 'system' && m.body.startsWith(ending)));
+}
+
+/** The case's ending, when it has one: its own (43, 81, a rehearsal) or decision 72's once told. */
+export function endingLine(detail: Pick<HelpCaseDetail, 'ending' | 'stage' | 'line'>): string | null {
+  return detail.ending ?? (detail.stage === 'told' ? detail.line : null);
 }
 
 export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string; onBack: () => void; onOpenSession: (id: string) => void }) {
@@ -350,9 +356,10 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           )}
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">Conversation</h2>
-            {conversation(detail.thread, detail.line).length === 0 && <p className="mt-2 text-sm" style={{ color: C.soft }}>No messages yet.</p>}
+            {/* Not "No messages yet." when the only message was the ending said at the top (fix round 11) */}
+            {detail.thread.length === 0 && <p className="mt-2 text-sm" style={{ color: C.soft }}>No messages yet.</p>}
             <ul className="mt-2 flex flex-col gap-2">
-              {conversation(detail.thread, detail.line).map((m) => (
+              {conversation(detail.thread, endingLine(detail)).map((m) => (
                 <li key={m.id} className="rounded-xl p-3 text-sm" style={{ background: C.accentSoft }}>
                   <p className="text-xs font-semibold">{m.person?.name ?? 'Halley'} · {when(m.createdAt)}</p>
                   <p className="mt-1 whitespace-pre-wrap">{m.body}</p>

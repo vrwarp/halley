@@ -22,6 +22,7 @@ import {
   type HelpAllowance,
   type HelpAnswer,
   type HelpCase,
+  HELP_ANSWERING_AGAIN_MESSAGE,
   type HelpCaseDetail,
   type HelpCaseMessage,
   type HelpEvent,
@@ -713,7 +714,7 @@ export class HelpService {
    * moves"), or its outage's message (decision 81).
    */
   endingOf(row: HelpCaseRecord): string | null {
-    if (row.outcome === 'answering_again') return 'Halley is answering again. Please try once more.';
+    if (row.outcome === 'answering_again') return HELP_ANSWERING_AGAIN_MESSAGE;
     if (practiceEnded(row)) return outageMessage('', '', undefined, { practice: true, developer: this.developerName() });
     return this.outages.endingOf(row);
   }

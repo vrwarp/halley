@@ -154,10 +154,10 @@ Other things you may see on your case:
 
 - **Not planned**: when the developer decides not to change Halley: *This won't change soon. Thank
   you for telling us.*
-- *Halley is answering again; please try once more.*: when the problem was in front of Halley (a
+- *Halley is answering again. Please try once more.*: when the problem was in front of Halley (a
   network box), there is no fix to make, so this is the message instead of
-  "fixed". The case and My help then say *Halley is answering again. Please try once more.* in
-  place of the progress steps; they never say it was fixed.
+  "fixed". The case and My help then say it in place of the progress steps; they never say it was
+  fixed.
 - *This was a practice run. Nothing was really down. Thank you, your report reached the developer.*:
   a report from a rehearsal that is over ends on this, on its own page too.
 - My help and your case always show the same one line about where it is. The ending is said once,

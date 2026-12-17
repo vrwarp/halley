@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Receipt } from '../sheet/Receipt.js';
 import { DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
 import { IssueHealthBoard, JoyBoard } from './HelpBoard.js';
-import { conversation } from './HelpPages.js';
+import { conversation, endingLine } from './HelpPages.js';
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
@@ -121,6 +121,12 @@ describe('for the person', () => {
     // Someone quoting it is still said; with no headline nothing is left out
     expect(conversation([{ id: 'm3', authorKind: 'user', body: ending }], ending)).toHaveLength(1);
     expect(conversation(thread, null)).toHaveLength(2);
+    // Fix round 11: only an ending is left out; a progress headline hides nothing (Sam's stuck view, s3-40)
+    const progress = { ending: null, stage: 'fixed_live' as const, line: 'The change is in Halley now.' };
+    expect(endingLine(progress)).toBeNull();
+    expect(conversation([{ id: 'm4', authorKind: 'system', body: 'The change is in Halley now. Something else.' }], endingLine(progress))).toHaveLength(1);
+    expect(endingLine({ ending: null, stage: 'told', line: 'Sam changed Halley because of what you told us. Please try it again.' })).toMatch(/^Sam changed Halley/);
+    expect(endingLine({ ending: ending, stage: 'sent', line: ending })).toBe(ending);
   });
 
   it('fix round 10: "Kept in Halley … The rest went." only once the case went', async () => {
@@ -314,7 +320,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     routes['POST /api/help/issues/i1/answering-again'] = { told: true };
     render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
     const button = await screen.findByTestId('help-answering-again');
-    expect(button.textContent).toBe('Tell them: “Halley is answering again; please try once more.”');
+    expect(button.textContent).toBe('Tell them: “Halley is answering again. Please try once more.”');
     fireEvent.click(button);
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/answering-again')).toBe(true));
   });

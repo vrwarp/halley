@@ -1078,7 +1078,7 @@ export class HelpIssues {
 
   /**
    * Decision 43: a failure in front of Halley (a proxy, a server that was down) has no code fix to
-   * replay: the people are told "Halley is answering again; please try once more", the issue says so,
+   * replay: the people are told "Halley is answering again. Please try once more", the issue says so,
    * and it closes. Never the ending message, and no replay check.
    */
   async answeringAgain(issueId: string, by: string): Promise<boolean> {
@@ -1258,7 +1258,7 @@ export class HelpIssues {
       if (!(err instanceof GateRefusal)) throw err;
       this.held(issue.id, null, 'comment', err);
     }
-    for (const row of cases) this.help.store.addMessage(row.id, 'system', `The change is in Halley now. ${capitalise(this.help.developerName())} is checking the message to send you.`);
+    // Fix round 11: no conversation message here; the tracker's own stage says "The change is in Halley now."
   }
 
   /**
