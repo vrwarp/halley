@@ -371,6 +371,9 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(issue.body).not.toContain('Check the proxy or gateway');
     expect(issue.body).toContain('when the outage is over, Halley tells the people itself and closes this issue.');
     expect(issue.body).not.toContain('an admin tells the people');
+    // Fix round 10: nothing to replay, so the bundle carries no command to run, and the brief no "Expected"
+    expect(issue.body).not.toContain('"command":"pnpm repro');
+    expect((await t.cp.help.issues.developerCase(row)).brief.expected).toBeNull();
     // Fix round 8: no proxy in "What would prove it"; "Seen" is when it happened on the phone, not when it arrived
     expect(issue.body).not.toContain('proxy log');
     const happenedAt = (JSON.parse(row.queued_json!) as { happenedAt: string }).happenedAt;
@@ -757,12 +760,32 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(body).toContain('**Triage:**');
     expect(body).not.toContain('Held back');
     expect(body).toContain('"schemaVersion"');
+    // ...with no device, no empty trace section (its Evidence has the rehearsal's lines), no "evidence: -", no step strip and no
+    // "nothing failed on this device" (there was no device)
+    for (const gone of ['nothing to stitch', 'evidence: -', 'the step strip', 'on this device', '"command":"pnpm repro']) expect(body, gone).not.toContain(gone);
+    expect(body).toContain("Evidence: the office's account");
+    expect(body).toContain('Reproduced: no replay check (no device came with it)');
     for (const inside of ['flower rota', 'laptop', 'grey page', 'bad gateway']) expect(body, inside).not.toContain(inside);
     for (const gone of ['### Replay', '### Steps', 'Device notes', 'This phone', 'will be added when Halley is back', 'the step above', 'help page measured', 'The step completes', 'editor, computer']) expect(body, gone).not.toContain(gone);
     expect(body).toContain("Nothing to replay: the office logged it, so no device evidence came with it.");
     const dev = await t.cp.help.issues.developerCase(t.cp.help.store.getCaseByCode(office)!);
     expect(dev.noReplay).not.toBe('no replay check (in front of Halley)');
     expect(dev.brief.severity.words).toContain("for them, by the office's account");
+    // Fix round 10: the brief follows the issue: no "Expected" and no "the step strip" without a step
+    expect(dev.brief.expected).toBeNull();
+    expect(dev.brief.triage).toContain("Evidence: the office's account");
+  });
+
+  it('fix round 10: a lone office-log entry with nothing in Halley\'s logs has no empty Evidence or trace section', async () => {
+    const t = await setup();
+    const lone = newCode();
+    expect((await t.call(t.admin, 'POST', '/cases', { ...t.queued(lone, { at: Date.now() - 2_000 }), source: 'office_log', onBehalfOf: 'Someone who rang', words: OFFICE_WORDS.replace('Email', 'Phone call') })).status).toBe(201);
+    await t.cp.help.collectServerEvidence(lone);
+    await t.cp.help.issues.sendCase(lone, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    const body = [...t.gh.issues.values()][0]!.body;
+    expect(body).toContain('**Reporter:** the office log (they rang)');
+    for (const gone of ['### Evidence', '### Stitched trace', 'evidence: -']) expect(body, gone).not.toContain(gone);
   });
 
   it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {
@@ -910,6 +933,12 @@ describe('a never-seen device can still report', () => {
     expect(issue.body).not.toContain('not attempted');
     expect(issue.body).not.toContain('### Reproduce');
     expect(issue.body).not.toContain('You are fixing a bug');
+    // Fix round 10: his phone's notes draw no replay (the case page shows none), so the issue offers none
+    expect((await t.call(t.admin, 'POST', `/cases/${code}/replay`, { events: [{ v: HELP_EVENT_SCHEMA_VERSION, t: Date.now(), seq: 1, kind: 'state', screen: 'help', route: '/help', help: { card: 'short' }, controls: [] }] })).status).toBe(200);
+    expect(t.cp.help.store.getCaseByCode(code)!.replay_json).toContain('"present"');
+    await t.cp.help.issues.drainOutbox(true);
+    expect(issue.body).not.toContain('### Replay');
+    expect(issue.labels).not.toContain('help:replay-attached');
     // ...and the helper's card uses the name he gave, and quotes the goal he typed
     const card = await t.cp.help.issues.joyCard(t.cp.help.store.getCaseByCode(code)!);
     expect(card.tenSeconds).toMatch(/^Ken couldn't do this: “Opening Halley on the hall laptop”\./);
@@ -918,8 +947,9 @@ describe('a never-seen device can still report', () => {
     expect(card.replies.email).not.toContain('My help');
     expect(card.replies.email).not.toContain('press Help');
     expect(card.replies.email).toContain(`Your reference is ${code}; give it if you ring or email us.`);
-    const receipt = (await (await t.call(t.admin, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
+    const receipt = (await (await t.call(t.admin, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string; outward: { line: string } };
     expect(receipt.sentence).toContain('What you were trying to do: “Opening Halley on the hall laptop”.');
+    expect(receipt.outward.line).not.toContain('replay');
   });
 
   it('the office card says where its QR points; it keeps no "printed" mark (decision 69)', async () => {

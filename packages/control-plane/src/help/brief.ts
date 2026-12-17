@@ -12,6 +12,8 @@
  */
 import {
   ticketStubText,
+  buildHelpReplay,
+  storyboard,
   HELP_COMPLETENESS_ITEMS,
   HELP_RECEIPT_NOTHING_TO_REFLECT,
   HELP_CONFIDENCE_WORDS,
@@ -235,8 +237,9 @@ export function noCheckWords(f: CaseFile): string | null {
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
   if (inFront) return 'no replay check (in front of Halley)';
   if (f.row.moment === 'stuck') return 'no replay check (nothing broke)';
-  // Nothing failed on this device (fix round 7: Ken's borrowed phone; fix round 8: any case, as Tomás's preview)
-  if ((f.row.moment === 'most_broken' || f.row.moment === 'broken') && nothingFailed(f)) return NOTHING_FAILED_NO_CHECK;
+  // Nothing failed on this device (fix round 7: Ken's borrowed phone; fix round 8: any case, as Tomás's preview);
+  // with no device at all (the office log, an email) "on this device" isn't true (fix round 10)
+  if ((f.row.moment === 'most_broken' || f.row.moment === 'broken') && nothingFailed(f)) return noDeviceOf(f.row) ? NO_DEVICE_NO_CHECK : NOTHING_FAILED_NO_CHECK;
   return null;
 }
 
@@ -268,6 +271,8 @@ export function caseGoalWords(f: CaseFile): string | null {
 }
 
 export const NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
+/** The same for a case with no device (the office log, an email): nothing came from a device to replay. */
+export const NO_DEVICE_NO_CHECK = 'no replay check (no device came with it)';
 
 export const OUTAGE_NO_CHECK = "no replay check (an outage: Halley wasn't answering)";
 
@@ -449,6 +454,16 @@ const ITEMS_FOR: Record<HelpCaseKind, HelpCompletenessItemId[]> = {
   most_broken: ['device', 'went_dark', 'last_good', 'server_lines'],
   idea: ['goal', 'how_often'],
 };
+
+/** Whether the case's replay draws anything: the case page's rule (fix round 9), for the issue and the receipt too. */
+export function replayDraws(f: CaseFile): boolean {
+  return !noDeviceOf(f.row) && storyboard(buildHelpReplay({ code: f.row.code, events: f.events })).length > 0;
+}
+
+/** The triage's evidence when the cause names none: the step strip, or the office's account when no device came with it. */
+export function evidenceFallback(row: Pick<HelpCaseRecord, 'source' | 'on_behalf_of'>): string {
+  return noDeviceOf(row) ? "the office's account" : 'the step strip';
+}
 
 /** A case the office logged or an email made: no device of theirs was there (no trail, no device facts). */
 export function noDeviceOf(row: Pick<HelpCaseRecord, 'source' | 'on_behalf_of'>): boolean {
@@ -793,7 +808,7 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
   for (const item of completeness(f).items) if (!item.ok) questions.push(`${item.label}: ${item.why}`);
   if (f.clarify && f.clarify.standing.length > 1) questions.push(`Help could not tell apart: ${f.clarify.standing.join(', ')}.`);
   if (failed && !f.server?.lines.length) questions.push('Did the request reach Halley at all?');
-  const triage = `Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${h.text} · Evidence: ${h.refs[0] ?? 'the step strip'} · Reproduced: not attempted`;
+  const triage = `Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${h.text} · Evidence: ${h.refs[0] ?? evidenceFallback(f.row)} · Reproduced: not attempted`;
   return {
     code: f.row.code as HelpBrief['code'],
     moment: f.row.moment,
@@ -808,7 +823,8 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       : f.frozen
         ? `${f.frozen.trigger.kind}${step ? ` during ${step}` : ''}.`
         : (helpSituationTitle(f.row.situation) ?? 'Something went wrong.'),
-    expected: step ? `${step} completes.` : f.row.moment === 'idea' ? 'Something Halley could do.' : 'The step completes without trouble.',
+    // No "the step completes" when there is no step: the issue's own rule (fix round 10)
+    expected: step ? `${step} completes.` : f.row.moment === 'idea' ? 'Something Halley could do.' : null,
     steps: plainSteps(f, 15),
     evidence: facts,
     alreadyTried: triedLines(triedRecord(f)),
@@ -960,7 +976,7 @@ export function caseFlags(f: CaseFile) {
     // Kept on the device while Halley was out of reach, sent later
     offlineCaptured: Boolean(frozenAt && filedAt - frozenAt > 2 * 60_000) || f.events.some((e) => e.kind === 'network' && !e.online),
     serverDown: serverDownOnEvidence(f),
-    replayAttached: Boolean(f.replay && (f.replay.a > 0 || f.replay.b > 0)),
+    replayAttached: Boolean(f.replay && (f.replay.a > 0 || f.replay.b > 0)) && replayDraws(f),
   };
 }
 
@@ -1085,7 +1101,8 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     completeness: completeness(f).items.map((i) => ({ id: i.id, ok: i.ok, required: i.required })),
     versions: ctx.versions,
     replay: { strip: true, inHalley: replayLink(f.row.code) },
-    reproduction,
+    // Nothing to replay (decisions 43, 71, 96): no command for a coding agent to run (fix round 10)
+    reproduction: noCheckWords(f) ? Object.fromEntries(Object.entries(reproduction).filter(([k]) => k !== 'command')) : reproduction,
   };
 }
 
@@ -1314,7 +1331,7 @@ export function composeIssue(
   const noCheck = noCheckWords(f);
   const inFront = noCheck === 'no replay check (in front of Halley)';
   const outageCase = noCheck === OUTAGE_NO_CHECK;
-  const noneFailed = noCheck === NOTHING_FAILED_NO_CHECK;
+  const noneFailed = noCheck === NOTHING_FAILED_NO_CHECK || noCheck === NO_DEVICE_NO_CHECK;
   const stuck = f.row.moment === 'stuck';
   const nothingToFix = f.row.practice_json
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
@@ -1386,7 +1403,9 @@ export function composeIssue(
       ],
     },
     // A case the office logged has no device: no steps and nothing to replay (fix round 9, as on the person's page)
-    ...(noDeviceOf(f.row) ? [] : [{ field: 'steps', lines: () => ['### Steps (masked step strip; Help\'s own steps folded into one line)', stepStrip(f, gate).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_'] }, {
+    ...(noDeviceOf(f.row) ? [] : [{ field: 'steps', lines: () => ['### Steps (masked step strip; Help\'s own steps folded into one line)', stepStrip(f, gate).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_'] }]),
+    // A replay with nothing to draw isn't offered, as on the case page (fix round 10: Ken's borrowed phone)
+    ...(!replayDraws(f) ? [] : [{
       field: 'replay',
       lines: () => [
         '### Replay',
@@ -1395,7 +1414,8 @@ export function composeIssue(
         `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office and admins can see it there).`,
       ],
     }]),
-    {
+    // No device and nothing Halley kept: no empty Evidence or trace sections (fix round 10, as the Steps)
+    ...(noDeviceOf(f.row) && ev.serverLines.length === 0 && ev.crashNotes.length === 0 ? [] : [{
       field: 'evidence',
       lines: () => [
         '### Evidence',
@@ -1411,9 +1431,9 @@ export function composeIssue(
         ...(noDeviceOf(f.row) ? [] : [`- Device notes: ${gate.v('fixed', deviceStorageLine(parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null)) ?? 'kept as usual')}`]),
         ...(facts as string[]),
       ],
-    },
+    }]),
     ...(ctx.outage ? [{ field: 'outage', lines: () => outageLines(ctx.outage!, gate) }] : []),
-    { field: 'stitched trace', lines: () => ['### Stitched trace (device and server, by request id)', stitchedTrace(f, gate).join('\n') || '_nothing to stitch_'] },
+    ...(noDeviceOf(f.row) && stitchedTrace(f, gate).length === 0 ? [] : [{ field: 'stitched trace', lines: () => ['### Stitched trace (device and server, by request id)', stitchedTrace(f, gate).join('\n') || '_nothing to stitch_'] }]),
     { field: 'already tried', lines: () => ['### Already tried', tried.join('\n') || '_nothing_'] },
     {
       field: 'cause',
@@ -1421,7 +1441,7 @@ export function composeIssue(
         '### Suspected component',
         `\`${h.component}\``,
         `### Cause (${HELP_CONFIDENCE_WORDS[h.confidence]})`,
-        `${hypText} · evidence: ${h.refs.map((r) => `\`${r}\``).join(', ') || '-'} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
+        `${hypText}${h.refs.length ? ` · evidence: ${h.refs.map((r) => `\`${r}\``).join(', ')}` : ''} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
       ],
     },
     // Decision 45: the office's own reason for sending a stuck case by hand, through the gate (held if distrusted)
@@ -1488,7 +1508,7 @@ export function composeIssue(
         : stuck
           ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
         : noneFailed
-          ? "Once the change is in Halley, comment `/fixed-message ok anyway` if it can't be replayed (no replay check: nothing failed on this device)."
+          ? "Once the change is in Halley, comment `/fixed-message ok anyway` if it can't be replayed (see Reproduced above)."
           : 'Comment `/fixed-message ok` to approve the message to the people once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);

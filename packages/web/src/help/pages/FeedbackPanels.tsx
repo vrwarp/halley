@@ -357,7 +357,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
         <dl className="mt-2">
           {row('Goal', `${b.goal.text} (${b.goal.confidence === 'confirmed' ? 'confirmed by the reporter' : b.goal.confidence})`)}
           {row('What happened', b.whatHappened)}
-          {row('Expected', b.expected)}
+          {b.expected && row('Expected', b.expected)}
           {/* Not drawn empty (fix round 9: an office-log case has no device, so no steps or evidence) */}
           {b.steps.length > 0 && row('Steps', <ol className="list-decimal pl-5">{b.steps.map((s, i) => <li key={`${s}-${i}`}>{s}</li>)}</ol>)}
           {b.evidence.length > 0 && row('Evidence', <ul>{b.evidence.map((e, i) => <li key={i}>{e.text} <span style={{ color: C.soft }}>({e.seen === 'live' ? 'seen live' : 'filled in afterwards'}{e.ref ? ` · ${e.ref}` : ''})</span></li>)}</ul>)}

@@ -144,7 +144,8 @@ export const HelpBriefSchema = z.object({
   triage: z.string(),
   goal: z.object({ text: z.string(), confidence: z.enum(['confirmed', 'guessed', 'unknown']) }),
   whatHappened: z.string(),
-  expected: z.string(),
+  /** Null when there is no step to complete (fix round 10: as on the issue). */
+  expected: z.string().nullable(),
   steps: z.array(z.string()),
   evidence: z.array(HelpBriefFactSchema),
   alreadyTried: z.array(z.string()),

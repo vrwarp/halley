@@ -98,6 +98,8 @@ import {
   type SeenEvidence,
   reproducedWords,
   noCheckWords,
+  evidenceFallback,
+  replayDraws,
   caseGoalState,
   caseGoalWords,
   noServerLineWhy,
@@ -457,9 +459,10 @@ export class HelpIssues {
    * A case's replay arrived after its issue opened: the issue gets `help:replay-attached` (the labels
    * are Halley's own fixed words; they go through the gate's label check like every label).
    */
-  replayAttached(row: HelpCaseRecord): void {
+  async replayAttached(row: HelpCaseRecord): Promise<void> {
     const issue = this.getIssue(row.issue_id);
-    if (!issue || !hasMediumReplay(replayKept(row))) return;
+    // Only a replay that draws something, as on the case page (fix round 10)
+    if (!issue || !hasMediumReplay(replayKept(row)) || !replayDraws(await this.caseFile(row))) return;
     const labels = parseJson<string[]>(issue.labels_json, []);
     if (labels.includes('help:replay-attached')) return;
     const next = [...labels, 'help:replay-attached'];
@@ -1418,7 +1421,8 @@ export class HelpIssues {
   async outward(row: HelpCaseRecord): Promise<HelpOutward> {
     // Filed by the office or by email: what stays is theirs, not the person's (fix round 6)
     const stays = row.source === 'email' ? ['your email', 'your name'] : noDeviceOf(row) ? ['what the office wrote', 'their name'] : ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
-    const replay = hasMediumReplay(replayKept(row));
+    // A replay with nothing to draw isn't promised (fix round 10, as on the case page)
+    const replay = hasMediumReplay(replayKept(row)) && replayDraws(await this.caseFile(row));
     // No device, no steps (fix round 7): what goes is what happened and when
     const going = noDeviceOf(row) ? 'what happened and when' : `the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}`;
     const line = `Going to GitHub: ${going}, with no name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
@@ -1486,7 +1490,7 @@ export class HelpIssues {
     const issueCause = issue ? parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
     if (issueCause && confidenceRank(issueCause.confidence) > confidenceRank(brief.likelyCause.confidence)) brief.likelyCause = { ...brief.likelyCause, text: issueCause.text, confidence: issueCause.confidence };
     const check = issue ? parseJson<HelpReplayCheck | null>(issue.replay_check_json ?? null, null) : null;
-    brief.triage = `Cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? 'the step strip'} · Reproduced: ${(noCheckWords(f) ?? reproducedWords(check, row.code)).replace(/`/g, '')}`;
+    brief.triage = `Cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? evidenceFallback(row)} · Reproduced: ${(noCheckWords(f) ?? reproducedWords(check, row.code)).replace(/`/g, '')}`;
     // The stitched trace: device requests on the server's clock (by their recorded offset), server lines
     // by time; the failing request marked (with a row saying when the server has no line for it), and
     // routine polling folded into count lines (fix round 1)

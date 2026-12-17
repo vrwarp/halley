@@ -217,12 +217,12 @@ export class HelpReplays {
     return this.record(row, next, shed.level);
   }
 
-  private record(row: HelpCaseRecord, next: Pick<ReplayKept, 'a' | 'b'>, shed: HelpReplayShedding): HelpReplayUploadResponse {
+  private async record(row: HelpCaseRecord, next: Pick<ReplayKept, 'a' | 'b'>, shed: HelpReplayShedding): Promise<HelpReplayUploadResponse> {
     const before = hasMediumReplay(replayKept(row));
     const full: ReplayKept = { ...next, updatedAt: new Date(this.now()).toISOString() };
     const fresh = this.help.store.updateCase(row.id, { replay_json: JSON.stringify(full) });
     // A replay arrived after the issue opened: the issue gets `help:replay-attached`
-    if (!before && hasMediumReplay(full) && fresh.issue_id) this.help.issues.replayAttached(fresh);
+    if (!before && hasMediumReplay(full) && fresh.issue_id) await this.help.issues.replayAttached(fresh);
     return { kept: { a: full.a.count, b: full.b.count }, shed, why: full.a.why ?? full.b.why };
   }
 
