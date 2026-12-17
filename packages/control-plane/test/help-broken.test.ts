@@ -774,6 +774,8 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     // Fix round 10: the brief follows the issue: no "Expected" and no "the step strip" without a step
     expect(dev.brief.expected).toBeNull();
     expect(dev.brief.triage).toContain("Evidence: the office's account");
+    // ...and labels the office's words as the office's, line breaks kept
+    expect(dev.trail).toContain(`The office wrote: ${OFFICE_WORDS}`);
   });
 
   it('fix round 10: a lone office-log entry with nothing in Halley\'s logs has no empty Evidence or trace section', async () => {

@@ -1553,7 +1553,8 @@ export class HelpIssues {
     const trail = [
       ...plainSteps(f, 30),
       ...f.answers.map((a) => `Answered “${a.typed ?? a.label}” on ${a.card}`),
-      ...(row.words ? [`In their words: ${row.words}`] : []),
+      // The office's words are the office's (fix round 10: as on the person's page and the case header)
+      ...(row.words ? [`${row.source === 'office_log' ? 'The office wrote' : 'In their words'}: ${row.words}`] : []),
       ...f.notes.map((n) => `Note: ${n}`),
     ];
     const outward = await this.outward(row);

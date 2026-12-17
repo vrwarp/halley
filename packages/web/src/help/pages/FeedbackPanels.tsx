@@ -479,7 +479,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
       <Section title="What they did and said (inside Halley only)" testId="help-dev-trail">
         <ul className="flex flex-col gap-1">
           {dev.trail.map((t, i) => (
-            <li key={i}>{t}</li>
+            <li key={i} className="whitespace-pre-line">{t}</li>
           ))}
         </ul>
       </Section>
