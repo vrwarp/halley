@@ -68,14 +68,17 @@ export function FrameView({ frame, words, ring, width, failure, testId, plain }:
         // Decision 78: the person's boxes show Halley's own fixed labels (from its code, never page
         // content or anything typed), but never Help's own internal names (fix round 3: "answer what now")
         const label = n.label && (plain ? !HELP_OWN.test(n.label) && labelKnown(n.label) : n.role === 'button' || n.tag === 'button') ? labelWords(n.label) : null;
+        const labelSize = plain ? Math.max(7, Math.min(12, n.h * scale * 0.7)) : Math.max(6, 10 * scale * 1.5);
+        // The person's thumbnail draws a label only where it fits its box, never cut to "That …" (fix round 9)
+        const labelFits = Boolean(label) && (plain ? width >= 100 && n.w * scale >= label!.length * labelSize * 0.55 : width > 300);
         return (
           <div key={i} className="absolute overflow-hidden" style={{ ...style, border: n.input ? `1px solid ${C.border}` : n.label ? `1px dashed ${C.border}` : undefined, opacity: n.disabled ? 0.5 : 1 }}>
             {word ? (
               <span className="block truncate leading-none" style={{ fontSize: Math.max(6, Math.min(14, n.h * scale * 0.7)), color: C.ink }}>
                 {word}
               </span>
-            ) : label && (plain ? width >= 100 : width > 300) ? (
-              <span className="block truncate leading-none" style={{ fontSize: plain ? Math.max(7, Math.min(12, n.h * scale * 0.7)) : Math.max(6, 10 * scale * 1.5), color: C.soft }}>
+            ) : labelFits ? (
+              <span className="block truncate leading-none" style={{ fontSize: labelSize, color: C.soft }}>
                 {label}
               </span>
             ) : n.text && !plain ? (
@@ -101,7 +104,7 @@ const HELP_OWN = /^(help[-._ ]|didnt-work[-.]|error-card\.)|^help$/;
 /** Labels only the help page at /help carries. */
 const HELP_PAGE = /^(help-lite|case-form)/;
 
-export function StateView({ state, words, compact, plain }: { state: HelpStateEvent; words: boolean; compact?: boolean; plain?: boolean }) {
+export function StateView({ state, words, compact, plain, noHelp }: { state: HelpStateEvent; words: boolean; compact?: boolean; plain?: boolean; noHelp?: boolean }) {
   const d = state.draft;
   const turns = state.inside?.turns ?? [];
   const chip = (text: string, tone: 'ok' | 'warn' | 'plain' = 'plain') => (
@@ -146,7 +149,7 @@ export function StateView({ state, words, compact, plain }: { state: HelpStateEv
           </div>
         )}
         {/* Decision 56: Halley as it was underneath, Help folded into one small chip (never its sheet, card ids or internal names) */}
-        {(state.help || (state.panel && HELP_OWN.test(state.panel)) || (state.controls ?? []).some((c) => HELP_OWN.test(c.label))) && (
+        {!noHelp && (state.help || (state.panel && HELP_OWN.test(state.panel)) || (state.controls ?? []).some((c) => HELP_OWN.test(c.label))) && (
           <p data-testid="replay-state-help" className="rounded-xl border bg-white px-2 py-1 text-xs font-semibold" style={{ borderColor: C.accent, color: C.accent }}>
             Help was open
           </p>
@@ -278,7 +281,8 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
               <button type="button" data-testid="replay-panel" data-failure={p.failure ? 'true' : undefined} onClick={() => onPick?.(p.step)} className="relative w-28 shrink-0 text-left">
                 {frame || state ? (
                   <>
-                    {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain /> : <StateView state={state!} words={words} compact plain />}
+                    {/* "Help was open" only on a step that was Help's (fix round 9: it sat over "You pressed the box for what to change") */}
+                    {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain /> : <StateView state={state!} words={words} compact plain noHelp={!(s?.label && HELP_OWN.test(s.label))} />}
                     {caption && (
                       // Wraps rather than cut ("the box for what to …", fix round 8)
                       <span data-testid="replay-panel-label" className="mt-0.5 block break-words text-[11px] font-semibold leading-tight" style={{ color: p.failure ? C.fail : C.ink }}>
@@ -294,15 +298,23 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
                   </>
                 ) : (
                   // No picture kept: a small drawn screen with its name, never an empty box (fix round 3)
-                  <div data-testid="replay-panel-drawn" className="flex h-16 flex-col overflow-hidden rounded-lg border bg-white" style={{ borderColor: p.failure ? C.fail : C.border }}>
-                    <span className="px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ background: C.accent }}>
-                      {helpPage ? 'Help' : 'Halley'}
-                    </span>
-                    {/* Decision 78: no grey bars; the screen's name, from Halley's own words */}
-                    <span className="m-1 truncate text-[10px]" style={{ color: p.failure ? C.fail : C.soft }}>
-                      {helpPage ? 'the help page' : p.line.replace(/^You opened /, '').replace(/\.$/, '')}
-                    </span>
-                  </div>
+                  <>
+                    <div data-testid="replay-panel-drawn" className="flex h-16 flex-col overflow-hidden rounded-lg border bg-white" style={{ borderColor: p.failure ? C.fail : C.border }}>
+                      <span className="px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ background: C.accent }}>
+                        {helpPage ? 'Help' : 'Halley'}
+                      </span>
+                      {/* Decision 78: no grey bars; the screen's name, from Halley's own words */}
+                      <span className="m-1 truncate text-[10px]" style={{ color: p.failure ? C.fail : C.soft }}>
+                        {helpPage ? 'the help page' : p.line.replace(/^You opened /, '').replace(/\.$/, '')}
+                      </span>
+                    </div>
+                    {/* The help page's box is Help's (decision 56); what stopped was Halley: "Halley didn't answer" (fix round 9) */}
+                    {helpPage && p.failure && s?.kind === 'request' && !s.line.startsWith('It failed') && (
+                      <span data-testid="replay-panel-label" className="mt-0.5 block text-[11px] font-semibold leading-tight" style={{ color: C.fail }}>
+                        {s.line.replace(/\.$/, '')}
+                      </span>
+                    )}
+                  </>
                 )}
               </button>
               <div className="min-w-0 flex-1">

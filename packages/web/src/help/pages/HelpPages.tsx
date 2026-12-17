@@ -274,7 +274,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 ))}
                 {/* The office's words are in What was sent already (fix round 7: said once) */}
                 {detail.words && detail.source !== 'office_log' && <li className="whitespace-pre-wrap">{detail.words}</li>}
-                {detail.lights && <li>The lights said: {detail.lights.sentence}</li>}
+                {/* Not "Publishing didn't go through." again under the headline that says it (fix round 9) */}
+                {detail.lights && <li>The lights said: {detail.lights.sentence.replace(/^[^.]*didn't go through\. (?=\S)/, '')}</li>}
                 {detail.repairs.map((r, i) => (
                   <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
                     Already tried: {repairLine(r)}

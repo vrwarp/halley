@@ -90,7 +90,8 @@ On your own case you see up to five small pictures in one column, each with your
 is labelled with Halley's own name for what that step touched (for example *New edit*), and the one
 where it went wrong says *That didn't work* with the screen it was on. A picture of the help page
 (when Halley was away) is drawn as a small *Help* box saying *the help page*, not as a screen of
-Halley. A button you pressed is told
+Halley, with what went wrong under it (for example *Halley didn't answer*). *Help was open* is shown
+only on a step that was Help's, and a picture's label is drawn only where it fits. A button you pressed is told
 once: what it started is not told again, and never as done when it failed. The pictures show Halley's own
 button and heading names, never your page's words or anything you typed. There are no times or
 codes, Help's own steps are left out, and it fits a phone's width. This picture story is always what your case shows first; the full

@@ -22,4 +22,12 @@ describe('the Help tab tucks away over content (fix round 1 leftover)', () => {
     // Only the tab's right edge (x ≥ 60) is over the words; its middle is over the box's padding
     expect(overlapsContent(rect, (x) => (x >= 60 ? [$('sent'), $('box')] : [$('box')]))).toBe(true);
   });
+
+  it("fix round 9: a line just under the tab's top edge counts, and so do the replay's drawn bars", () => {
+    document.body.innerHTML = '<div id="box"><p id="went">See exactly what went</p><span id="bar" style="background:#EFECE7"></span></div>';
+    const $ = (id: string) => document.getElementById(id)!;
+    const rect = { left: 0, top: 100, width: 64, height: 44 };
+    expect(overlapsContent(rect, (_x, y) => (y < 103 ? [$('went'), $('box')] : [$('box')]))).toBe(true);
+    expect(overlapsContent(rect, (_x, y) => (y > 120 ? [$('bar'), $('box')] : [$('box')]))).toBe(true);
+  });
 });
