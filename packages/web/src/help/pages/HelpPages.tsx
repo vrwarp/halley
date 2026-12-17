@@ -224,6 +224,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const shown = detail ? conversation(detail.thread, endingLine(detail)) : [];
   const load = useCallback(() => {
     helpApi
       .getCase(caseId)
@@ -355,12 +356,14 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               </div>
             </details>
           )}
+          {/* A helper writes in "For the helper": with nothing to show, no empty card on their view (fix round 12) */}
+          {(!helperView || shown.length > 0) && (
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">Conversation</h2>
             {/* Not "No messages yet." when the only message was the ending said at the top (fix round 11) */}
             {detail.thread.length === 0 && <p className="mt-2 text-sm" style={{ color: C.soft }}>No messages yet.</p>}
             <ul className="mt-2 flex flex-col gap-2">
-              {conversation(detail.thread, endingLine(detail)).map((m) => (
+              {shown.map((m) => (
                 <li key={m.id} className="rounded-xl p-3 text-sm" style={{ background: C.accentSoft }}>
                   <p className="text-xs font-semibold">{m.person?.name ?? 'Halley'} · {when(m.createdAt)}</p>
                   <p className="mt-1 whitespace-pre-wrap">{m.body}</p>
@@ -380,6 +383,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
               </>
             )}
           </section>
+          )}
         </div>
       )}
     </Shell>
@@ -588,13 +592,10 @@ function WhatTheySaw({ detail }: { detail: HelpCaseDetail }) {
           <p className="text-base font-semibold" style={{ color: C.ink }}>
             {detail.lastCard.line}
           </p>
-          <ul className="mt-2 flex flex-wrap gap-2 text-sm">
-            {detail.lastCard.answers.map((a) => (
-              <li key={a} className="rounded-xl border px-2.5 py-1" style={{ borderColor: C.border }}>
-                {a}
-              </li>
-            ))}
-          </ul>
+          {/* Its choices as plain words: a copy, not buttons that look live (fix round 12) */}
+          <p data-testid="help-case-last-card-answers" className="mt-1 text-sm" style={{ color: C.soft }}>
+            Choices: {detail.lastCard.answers.join(' · ')}
+          </p>
         </div>
       )}
     </section>

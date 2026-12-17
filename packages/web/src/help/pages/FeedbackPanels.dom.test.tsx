@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Receipt } from '../sheet/Receipt.js';
 import { DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
 import { IssueHealthBoard, JoyBoard } from './HelpBoard.js';
-import { conversation, endingLine } from './HelpPages.js';
+import { HelpContext } from '../HelpProvider.js';
+import { HelpCasePage, conversation, endingLine } from './HelpPages.js';
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
@@ -388,5 +389,22 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.queryByTestId('help-retention-logDays')).toBeNull();
     // Changed by design (fix round 3): read only means plain text for editors, not a read-only box
     expect(screen.getByTestId('help-retention').querySelector('input')).toBeNull();
+  });
+});
+
+describe('the case page on a helper view (fix round 12)', () => {
+  it("no empty Conversation card where a helper can't write, and the last card's choices are words, not live-looking buttons", async () => {
+    const office = { ...(detail as object), ownProblem: false, mine: false, person: null, onBehalfOf: 'Bea Lindqvist', source: 'office_log', stage: 'sent', thread: [], lastCard: { id: 'watch', at: 1, line: 'Would you try it once more while I watch?', answers: ['Yes, I\'ll try it now', 'Skip'] } };
+    routes[`/api/help/cases/${CODE}`] = { case: office };
+    const value = { open: () => {}, close: () => {}, isOpen: false, setPlace: () => {}, place: { screen: null, route: null, sessionId: null, signedIn: true }, status: { role: 'editor', developerName: 'Sam' }, setNavigator: () => {}, walk: () => {}, failed: null } as never;
+    render(
+      <HelpContext.Provider value={value}>
+        <HelpCasePage caseId={CODE} onBack={() => {}} onOpenSession={() => {}} />
+      </HelpContext.Provider>,
+    );
+    await screen.findByTestId('help-case-page');
+    expect(screen.queryByText('Conversation')).toBeNull();
+    expect(screen.getByTestId('help-case-last-card-answers').textContent).toBe("Choices: Yes, I'll try it now · Skip");
+    expect(screen.getByTestId('help-case-last-card').querySelectorAll('li')).toHaveLength(0);
   });
 });
