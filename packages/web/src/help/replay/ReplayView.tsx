@@ -276,13 +276,16 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
           // failing one says "That didn't work", the error card's own title
           const s = replay.steps[p.step];
           const caption = p.failure ? "That didn't work" : s?.label && !HELP_OWN.test(s.label) ? labelWords(s.label) : state ? (SCREEN_WORDS[state.screen] ?? null) : null;
+          // Under "That didn't work": what was pressed for it ("New edit"), else the screen (fix round 10:
+          // Bea's New edit read "the list of drafts")
+          const pressed = p.failure ? replay.steps.slice(0, p.step + 1).reverse().find((x) => x.kind === 'tap' && x.label && !HELP_OWN.test(x.label))?.label : undefined;
+          const failedOn = pressed ? labelWords(pressed) : screenOf(replay, p.step);
           return (
             <li key={p.step} className="flex min-w-0 items-center gap-3">
               <button type="button" data-testid="replay-panel" data-failure={p.failure ? 'true' : undefined} onClick={() => onPick?.(p.step)} className="relative w-28 shrink-0 text-left">
-                {frame || state ? (
+                {frame ? (
                   <>
-                    {/* "Help was open" only on a step that was Help's (fix round 9: it sat over "You pressed the box for what to change") */}
-                    {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain /> : <StateView state={state!} words={words} compact plain noHelp={!(s?.label && HELP_OWN.test(s.label))} />}
+                    <FrameView frame={frame} words={false} ring={p.ring} width={112} failure={p.failure} plain />
                     {caption && (
                       // Wraps rather than cut ("the box for what to …", fix round 8)
                       <span data-testid="replay-panel-label" className="mt-0.5 block break-words text-[11px] font-semibold leading-tight" style={{ color: p.failure ? C.fail : C.ink }}>
@@ -290,14 +293,15 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
                       </span>
                     )}
                     {/* The failing box also names the screen it was on (fix round 6: it carried no label) */}
-                    {p.failure && screenOf(replay, p.step) && (
+                    {p.failure && failedOn && (
                       <span data-testid="replay-panel-screen" className="block truncate text-[11px]" style={{ color: C.soft }}>
-                        {screenOf(replay, p.step)}
+                        {failedOn}
                       </span>
                     )}
                   </>
                 ) : (
-                  // No picture kept: a small drawn screen with its name, never an empty box (fix round 3)
+                  // No picture kept: a small drawn screen with its name, never an empty box (fix round 3); a
+                  // step with only Halley's state is drawn the same way (fix round 10: not a heading block)
                   <>
                     <div data-testid="replay-panel-drawn" className="flex h-16 flex-col overflow-hidden rounded-lg border bg-white" style={{ borderColor: p.failure ? C.fail : C.border }}>
                       <span className="px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ background: C.accent }}>
@@ -305,9 +309,14 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
                       </span>
                       {/* Decision 78: no grey bars; the screen's name, from Halley's own words */}
                       <span className="m-1 truncate text-[10px]" style={{ color: p.failure ? C.fail : C.soft }}>
-                        {helpPage ? 'the help page' : p.line.replace(/^You opened /, '').replace(/\.$/, '')}
+                        {helpPage ? 'the help page' : state ? (SCREEN_WORDS[state.screen] ?? 'Halley').toLowerCase() : p.line.replace(/^You opened /, '').replace(/\.$/, '')}
                       </span>
                     </div>
+                    {!helpPage && caption && caption !== (state && SCREEN_WORDS[state.screen]) && (
+                      <span data-testid="replay-panel-label" className="mt-0.5 block break-words text-[11px] font-semibold leading-tight" style={{ color: p.failure ? C.fail : C.ink }}>
+                        {caption}
+                      </span>
+                    )}
                     {/* The help page's box is Help's (decision 56); what stopped was Halley: "Halley didn't answer" (fix round 9) */}
                     {helpPage && p.failure && s?.kind === 'request' && !s.line.startsWith('It failed') && (
                       <span data-testid="replay-panel-label" className="mt-0.5 block text-[11px] font-semibold leading-tight" style={{ color: C.fail }}>

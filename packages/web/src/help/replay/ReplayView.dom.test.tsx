@@ -164,6 +164,28 @@ describe("the person's own replay on their case (decision 36)", () => {
     expect(screen.queryByTestId('replay-panel-screen')).toBeNull();
   });
 
+  it("fix round 10: a step with only Halley's state is a small drawn box like its neighbours; the failure says what was pressed", () => {
+    const r = buildHelpReplay({
+      code: 'HLP-7K2Q-M4XA',
+      events: [
+        ev({ t: T, kind: 'screen', screen: 'dashboard', route: '/' }),
+        ev({ t: T + 50, kind: 'state', screen: 'dashboard', route: '/', controls: [{ label: 'dashboard.new-edit' }] }),
+        ev({ t: T + 500, kind: 'tap', role: 'textbox', label: 'dashboard.title' }),
+        ev({ t: T + 1000, kind: 'tap', role: 'button', label: 'dashboard.new-edit' }),
+        ev({ t: T + 1005, kind: 'dom', cause: 'tap', vw: 390, vh: 844, scrollY: 0, nodes: [{ p: -1, tag: 'body', x: 0, y: 0, w: 390, h: 844 }, { p: 0, tag: 'button', x: 10, y: 100, w: 200, h: 40, label: 'dashboard.new-edit', role: 'button' }] }),
+        ev({ t: T + 1010, kind: 'request', requestId: 'b-nb-1', method: 'POST', route: '/api/sessions', outcome: 'http_error', status: 500, ms: 13 }),
+      ],
+      server: [],
+    });
+    render(<Storyboard replay={r} words={false} person bigArrow />);
+    const board = screen.getByTestId('replay-storyboard');
+    // No heading-only "The list of drafts" block
+    expect(board.querySelector('[data-testid="replay-state"]')).toBeNull();
+    const panels = screen.getAllByTestId('replay-panel');
+    const failing = panels.find((x) => x.getAttribute('data-failure') === 'true')!;
+    expect(failing.querySelector('[data-testid="replay-panel-screen"]')!.textContent).toBe('New edit');
+  });
+
   it("Help in the person's rebuilt screen is one plain chip, never its internal names; a step with no picture is a small drawing, never a bare number", () => {
     const r = buildHelpReplay({
       code: 'HLP-7K2Q-M4XA',
