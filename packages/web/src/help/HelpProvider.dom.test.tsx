@@ -330,7 +330,9 @@ describe('Halley Help (DOM)', () => {
   });
 
   it('fix round 3 (theme K): "Didn\'t work" beside the assistant asks what didn\'t work; the quick card asks nothing to be unsure of', async () => {
-    setUndoMs(50);
+    // The question is asked during the undo countdown; keep the countdown open while it is checked
+    // (a 50 ms countdown could run out first on a slow machine and the card would already say it went)
+    setUndoMs(5_000);
     onTestFinished(() => setUndoMs(10_000));
     render(
       <HelpProvider>
@@ -345,9 +347,10 @@ describe('Halley Help (DOM)', () => {
     expect(screen.getByTestId('help-answer-changed_nothing').textContent).toBe('It changed nothing');
     expect(screen.getByTestId('help-answer-said_couldnt').textContent).toBe("It said it couldn't");
     expect(screen.queryByTestId('help-answer-not_sure')).toBeNull();
-    // Let the report go before the next test (the undo is short here)
-    await waitFor(() => expect(filed()).toHaveLength(1));
-    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));
+    // Still counting down while the question is shown; take it back so nothing is left running
+    expect(filed()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('help-undo-button'));
+    expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Taken back. Nothing was sent.');
   });
 
   it('decision 76: answering "What didn\'t work?" during the countdown sends nothing early; the answer goes with the report when it runs out', async () => {
