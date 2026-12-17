@@ -110,6 +110,19 @@ describe('for the person', () => {
     expect(screen.getByTestId('help-case-receipt').textContent).not.toMatch(/GitHub|Sam got/);
   });
 
+  it('fix round 10: "Kept in Halley … The rest went." only once the case went', async () => {
+    const held = [{ field: 'summary', reason: 'words from inside the church' }];
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'received', stageLabel: 'Received', line: 'Received. Help has it.', outcome: null, outcomeLabel: null, fixed: null, people: 1 });
+    routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, held } });
+    const { unmount } = render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
+    await screen.findByTestId('help-case-receipt');
+    expect(screen.queryByTestId('help-case-held')).toBeNull();
+    unmount();
+    routes[`/api/help/cases/${CODE}/receipt`] = receipt({ outward: { ...receipt().outward, held, state: 'sent' } });
+    render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
+    expect((await screen.findByTestId('help-case-held')).textContent).toContain('Kept in Halley (the export gate left it out of what went to GitHub): summary. The rest went.');
+  });
+
   // Changed by design (decision 49): the goal is asked before sending (or known), so the receipt never asks it; the one-tap test went with it
   it('the tracker: the ending message with Try again and the thank-you trail; no developer\'s question (changed by design, decision 66)', async () => {
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'told', stageLabel: "You've been told", line: "You've been told.", outcome: null, outcomeLabel: null, fixed, easierWay: null, people: 6 });

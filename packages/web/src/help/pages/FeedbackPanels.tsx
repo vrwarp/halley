@@ -149,7 +149,8 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
               ))}
             </ul>
           )}
-          {!hideOutward && (receipt.outward.held ?? []).length > 0 && (
+          {/* Only once it went: before, "The rest went." isn't true yet (fix round 10) */}
+          {!hideOutward && receipt.outward.state === 'sent' && (receipt.outward.held ?? []).length > 0 && (
             <p data-testid="help-case-held" className="mt-2 text-sm" style={{ color: C.noteInk }}>
               Kept in Halley (the export gate left it out of what went to GitHub): {(receipt.outward.held ?? []).map((h) => h.field).join(', ')}. The rest went.
             </p>
