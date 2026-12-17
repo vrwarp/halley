@@ -198,6 +198,14 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
   );
 }
 
+/**
+ * The conversation under the case's headline: Halley's own message that says the headline again (the
+ * ending, "Halley is working again…") is said once, at the top (fix round 10).
+ */
+export function conversation<M extends { authorKind: string; body: string }>(thread: readonly M[], headline: string | null | undefined): M[] {
+  return thread.filter((m) => !(headline && m.authorKind === 'system' && m.body.startsWith(headline)));
+}
+
 export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string; onBack: () => void; onOpenSession: (id: string) => void }) {
   const role = useHelp().status?.role ?? null;
   const developer = useHelpDeveloper();
@@ -344,9 +352,9 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
           )}
           <section className="rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold">Conversation</h2>
-            {detail.thread.length === 0 && <p className="mt-2 text-sm" style={{ color: C.soft }}>No messages yet.</p>}
+            {conversation(detail.thread, detail.line).length === 0 && <p className="mt-2 text-sm" style={{ color: C.soft }}>No messages yet.</p>}
             <ul className="mt-2 flex flex-col gap-2">
-              {detail.thread.map((m) => (
+              {conversation(detail.thread, detail.line).map((m) => (
                 <li key={m.id} className="rounded-xl p-3 text-sm" style={{ background: C.accentSoft }}>
                   <p className="text-xs font-semibold">{m.person?.name ?? 'Halley'} · {when(m.createdAt)}</p>
                   <p className="mt-1 whitespace-pre-wrap">{m.body}</p>

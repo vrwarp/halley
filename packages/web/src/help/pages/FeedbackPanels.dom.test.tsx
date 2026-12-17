@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Receipt } from '../sheet/Receipt.js';
 import { DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
 import { IssueHealthBoard, JoyBoard } from './HelpBoard.js';
+import { conversation } from './HelpPages.js';
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
@@ -108,6 +109,18 @@ describe('for the person', () => {
     expect(screen.queryByTestId('help-case-what-leaves')).toBeNull();
     expect(screen.queryByTestId('help-case-meter')).toBeNull();
     expect(screen.getByTestId('help-case-receipt').textContent).not.toMatch(/GitHub|Sam got/);
+  });
+
+  it('fix round 10: the ending is said once: the headline, not again as Halley\'s message in the conversation', () => {
+    const ending = 'Halley is working again. Thank you for telling us.';
+    const thread = [
+      { id: 'm1', authorKind: 'user', body: 'It stopped again.' },
+      { id: 'm2', authorKind: 'system', body: `${ending} Your report helped 3 people.` },
+    ];
+    expect(conversation(thread, ending).map((m) => m.id)).toEqual(['m1']);
+    // Someone quoting it is still said; with no headline nothing is left out
+    expect(conversation([{ id: 'm3', authorKind: 'user', body: ending }], ending)).toHaveLength(1);
+    expect(conversation(thread, null)).toHaveLength(2);
   });
 
   it('fix round 10: "Kept in Halley … The rest went." only once the case went', async () => {
