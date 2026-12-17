@@ -217,10 +217,12 @@ Opening someone else's case shows **For the helper** (never on your own case): a
 can read in ten seconds (who, what they couldn't do, what was tried and what came of it, for example
 *Tried: restart my draft's preview (it worked)*, or *try it while I watch — it went through* when
 they tried once more while Help watched, and where it went, for example *Goes to Sam by
-itself* for a problem that goes to the developer after a quiet spell; skipping a card never counts as
-something tried), the steps in plain sentences,
+itself* for a problem that goes to the developer after a quiet spell, until the person has been told
+how it ended; skipping a card never counts as something tried), the steps in plain sentences,
 **Suggested reply** (an email to copy, with **Copy**; once the person has been told how it ended, it
-repeats the words they were sent, for example the outage's message, with their code), and:
+repeats the words they were sent, for example the outage's message, with their code; for someone who
+isn't in Halley, such as a report from the help page without signing in or a name typed in the office
+log, it gives only their code, to quote if they ring or email), and:
 
 - One message box: **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who
   had the same problem; or keep what they sent you on the case with **Add as an email they sent** or

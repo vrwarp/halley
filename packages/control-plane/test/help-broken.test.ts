@@ -418,6 +418,8 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(ending).toContain('Halley is working again');
     expect(card.replies.email).toContain(ending);
     expect(card.replies.email).not.toContain("you'll see it move");
+    // Fix round 9: the helper's line stops at what was tried once she was told the ending
+    expect(card.tenSeconds).toMatch(/Tried: nothing yet\.$/);
   });
 
   it('fix round 7: "You tried N times" counts only the person\'s own tries, not Halley\'s background requests or Help\'s checks', async () => {
@@ -877,6 +879,10 @@ describe('a never-seen device can still report', () => {
     const card = await t.cp.help.issues.joyCard(t.cp.help.store.getCaseByCode(code)!);
     expect(card.tenSeconds).toMatch(/^Ken couldn't do this: “Opening Halley on the hall laptop”\./);
     expect(card.replies.email.startsWith('Hi Ken,')).toBe(true);
+    // Fix round 9: he has no My help to follow it in (signed out, decision 63): the reference only
+    expect(card.replies.email).not.toContain('My help');
+    expect(card.replies.email).not.toContain('press Help');
+    expect(card.replies.email).toContain(`Your reference is ${code}; give it if you ring or email us.`);
     const receipt = (await (await t.call(t.admin, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
     expect(receipt.sentence).toContain('What you were trying to do: “Opening Halley on the hall laptop”.');
   });

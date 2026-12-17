@@ -1580,7 +1580,8 @@ export class HelpIssues {
     const goalState = caseGoalState(f);
     const goalWords = caseGoalWords(f);
     // A goal they typed is quoted, not made into a verb (fix round 7: "couldn't opening Halley")
-    const what = goalState ? `couldn't ${lowerFirst(goalState.words.replace(/\.$/, ''))}` : goalWords ? `couldn't do this: “${goalWords.replace(/\.$/, '')}”` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
+    // The goal card's own words are the person's ("Publish my changes"): "their" in a line about them (fix round 9)
+    const what = goalState ? `couldn't ${lowerFirst(goalState.words.replace(/\.$/, '')).replace(/\bmy\b/g, 'their')}` : goalWords ? `couldn't do this: “${goalWords.replace(/\.$/, '')}”` : `had trouble: ${(helpSituationTitle(row.situation) ?? 'something went wrong').replace(/^\w+/, (w) => (w === 'Halley' ? w : w.toLowerCase()))}`;
     // What really ran and what came of it, and what the person tried from Help's cards (fix round 1)
     const tried = [
       ...f.repairs.filter((r) => r.outcome !== 'running').map((r) => `${lowerFirst(HELP_REPAIR_LABELS[r.repair])} (${REPAIR_RESULT_WORDS[r.outcome] ?? 'tried'})`),
@@ -1593,8 +1594,10 @@ export class HelpIssues {
     // A broken case goes by itself after a quiet spell (autoSend), as the person was told (fix round 5)
     const unsent = row.moment === 'broken' || row.moment === 'most_broken' ? `Goes to ${developer} by itself` : 'Not sent yet';
     const sentTo = row.outcome === 'stuck_note' ? 'Kept in Halley as a "hard to find" note' : row.outcome === 'sorted' ? 'Sorted, not sent' : row.outcome === 'kept_back' ? 'Kept back' : row.issue_id ? `Sent to ${developer}` : unsent;
+    // Once the person was told how it ended, the line stops at what was tried (fix round 9: not "Sent to Sam")
+    const ended = this.help.endingOf(row);
     // One record of what was tried and offered, the same one the brief and the issue read (fix round 3)
-    const tenSeconds = `${first ?? 'Someone'} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}. ${sentTo}.`;
+    const tenSeconds = `${first ?? 'Someone'} ${what}. Tried: ${tried.length ? tried.join(', ') : 'nothing yet'}.${ended ? '' : ` ${sentTo}.`}`;
     const same = issue
       ? this.help.store
           .listCasesByIssue(issue.id)
@@ -1604,8 +1607,10 @@ export class HelpIssues {
     const fixedMsg = issue ? parseJson<HelpFixedMessage | null>(issue.fixed_message_json, null) : null;
     const status = fixedMsg?.approvedAt ? `${capitalise(developer)} changed Halley` : row.issue_id ? `${capitalise(developer)} has it` : "I'm looking into it";
     // Once the person has been told how it ended, the reply repeats those words (fix round 8: not "you'll see it move")
-    const ended = this.help.endingOf(row) ?? (row.stage === 'told' && fixedMsg?.approvedAt ? fixedMsg.text : null);
+    const told = ended ?? (row.stage === 'told' && fixedMsg?.approvedAt ? fixedMsg.text : null);
     const greet = first ? `Hi ${first},` : 'Hello,';
+    // Nobody in Halley to follow it there (signed out, or a name typed in the office log): the reference only (fix round 9)
+    const inHalley = Boolean(f.person);
     return {
       caseId: row.id,
       code: row.code as HelpJoyCard['code'],
@@ -1617,9 +1622,11 @@ export class HelpIssues {
       stageLabel: HELP_STAGE_LABELS_HELPER[row.stage],
       outcome: (row.outcome as HelpJoyCard['outcome']) ?? null,
       replies: {
-        email: ended
-          ? `${greet}\n\n${ended}\n\nYour reference is ${row.code}.`
-          : `${greet}\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`,
+        email: told
+          ? `${greet}\n\n${told}\n\nYour reference is ${row.code}.`
+          : inHalley
+            ? `${greet}\n\nThank you for letting us know about this. ${status}, and you'll see it move in Halley under My help (your reference is ${row.code}).\n\nIf it happens again, press Help and it will join this report.\n\nThank you for your patience.`
+            : `${greet}\n\nThank you for letting us know about this. ${status}. Your reference is ${row.code}; give it if you ring or email us.\n\nThank you for your patience.`,
       },
       same,
       issue: issue ? { id: issue.id, people: this.peopleOf(issue).length, times: issue.times } : null,

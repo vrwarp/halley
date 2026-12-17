@@ -215,6 +215,10 @@ describe('Halley Help: the goal card', () => {
     const done = await t.file(t.ruth, { situation: 'general' });
     await t.call(t.ruth, 'PUT', `/cases/${done}/goal`, { state: goal({ achievedAt: new Date().toISOString() }) });
     expect(((await (await t.call(t.admin, 'GET', `/cases/${done}/card`)).json()) as { tenSeconds: string }).tenSeconds).not.toContain("couldn't post Sunday's announcement");
+    // Fix round 9: the goal card's own first-person words read as theirs on the helper's line
+    const mine = await t.file(t.ruth, { situation: 'general' });
+    await t.call(t.ruth, 'PUT', `/cases/${mine}/goal`, { state: goal({ words: 'Publish my changes' }) });
+    expect(((await (await t.call(t.admin, 'GET', `/cases/${mine}/card`)).json()) as { tenSeconds: string }).tenSeconds).toMatch(/^Ruth[^.]* couldn't publish their changes\./);
   });
 
   it('keeps the goal on the case, and (decision 63) never offers it on another device', async () => {
