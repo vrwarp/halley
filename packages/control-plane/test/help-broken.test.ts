@@ -741,7 +741,9 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect(receipt.outward.line).toContain('Staying in Halley: what the office wrote, their name.');
     // Fix round 7: no device, so no steps: what goes is what happened and when
     expect(receipt.outward.line).toContain('Going to GitHub: what happened and when, with no name.');
-    expect(receipt.sentence).toContain('Email\nWhat they were trying to do');
+    // Fix round 11: the form's labels are said as sentences; only the office's own notes are quoted
+    expect(receipt.sentence).toContain('You emailed the office. What you were trying to do: “Putting up the flower rota”. The office wrote: “Emailed at 9:20: Halley would not open');
+    expect(receipt.sentence).not.toContain('How they reached the office');
     // The rehearsal's lines are never its evidence or cause
     await t.cp.help.collectServerEvidence(office);
     row = t.cp.help.store.getCaseByCode(office)!;

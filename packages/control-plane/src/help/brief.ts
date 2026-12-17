@@ -442,8 +442,24 @@ export function personSentence(f: CaseFile): string {
   const tried = f.repairs.filter((r) => r.outcome !== 'running').map((r) => HELP_REPAIR_LABELS[r.repair].toLowerCase());
   if (tried.length > 0) parts.push(`Help tried: ${tried.join(', ')}.`);
   // The office log's notes are the office's, not the person's (fix round 5)
-  if (f.row.words?.trim()) parts.push(`${f.row.source === 'office_log' ? 'The office wrote' : 'In your words'}: “${f.row.words.trim().slice(0, 300)}”`);
+  if (f.row.words?.trim()) parts.push(f.row.source === 'office_log' ? officeWordsForPerson(f.row.words) : `In your words: “${f.row.words.trim().slice(0, 300)}”`);
   return parts.length > 0 ? parts.join(' ') : HELP_RECEIPT_NOTHING_TO_REFLECT;
+}
+
+const OFFICE_HOW_FOR_PERSON: Record<string, string> = { 'Phone call': 'You rang the office.', 'Text message': 'You texted the office.', Email: 'You emailed the office.', 'In person': 'You came into the office.' };
+const OFFICE_FORM_LINE = /^(How they reached the office|What they were trying to do): (.*)$/;
+
+/**
+ * The office log's words read back to the person (fix round 11): the form's own two lines said as
+ * sentences, and only what the office typed quoted as "The office wrote:".
+ */
+export function officeWordsForPerson(words: string): string {
+  const lines = words.trim().split('\n');
+  const form = (label: string) => lines.map((l) => OFFICE_FORM_LINE.exec(l)).find((m) => m?.[1] === label)?.[2]?.trim() ?? '';
+  const how = OFFICE_HOW_FOR_PERSON[form('How they reached the office')];
+  const doing = form('What they were trying to do');
+  const notes = lines.filter((l) => !OFFICE_FORM_LINE.test(l)).join('\n').trim();
+  return [how, doing ? `What you were trying to do: “${doing.replace(/\.$/, '')}”.` : '', notes ? `The office wrote: “${notes.slice(0, 300)}”` : ''].filter(Boolean).join(' ');
 }
 
 // ---------------------------------------------------------------------------------------------
