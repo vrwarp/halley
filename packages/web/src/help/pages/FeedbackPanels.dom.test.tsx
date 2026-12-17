@@ -129,6 +129,20 @@ describe('for the person', () => {
     expect(endingLine({ ending: ending, stage: 'sent', line: ending })).toBe(ending);
   });
 
+  it('fix round 11: before it went the box says "What will be sent"; an office-log case has no list of what came from a device', async () => {
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'received', stageLabel: 'Received', line: 'Received. Help has it.', outcome: null, outcomeLabel: null, fixed: null, people: 1 });
+    routes[`/api/help/cases/${CODE}/receipt`] = receipt({ confirmed: false });
+    const { unmount } = render(<PersonPanel detail={{ ...(detail as object), source: 'office_log', onBehalfOf: 'Margaret Ellison' } as never} onOpenSession={() => {}} onChanged={() => {}} />);
+    expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('What will be sent');
+    expect(screen.getByTestId('help-case-receipt').textContent).not.toContain('What was sent');
+    expect(screen.queryByTestId('help-case-meter')).toBeNull();
+    unmount();
+    routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'sent', stageLabel: 'Sent', line: 'Sent to Sam.', outcome: null, outcomeLabel: null, fixed: null, people: 1 });
+    render(<PersonPanel detail={detail} onOpenSession={() => {}} onChanged={() => {}} />);
+    expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('What was sent');
+    expect(screen.getByTestId('help-case-meter')).toBeTruthy();
+  });
+
   it('fix round 10: "Kept in Halley … The rest went." only once the case went', async () => {
     const held = [{ field: 'summary', reason: 'words from inside the church' }];
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'received', stageLabel: 'Received', line: 'Received. Help has it.', outcome: null, outcomeLabel: null, fixed: null, people: 1 });

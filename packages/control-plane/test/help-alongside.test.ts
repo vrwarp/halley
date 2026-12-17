@@ -202,8 +202,10 @@ describe('Halley Help: the goal card', () => {
     const code = await t.file(t.ruth, { situation: 'preview_not_loading' });
     expect((await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { events })).status).toBe(200);
     await t.call(t.ruth, 'PUT', `/cases/${code}/goal`, { state: goal({ goalId: 'ask_assistant', words: 'ask the assistant for a change' }) });
-    const receipt = (await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
+    const receipt = (await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string; completeness: { items: Array<{ id: string }> } };
     expect(receipt.sentence).not.toContain('it stopped');
+    // Fix round 11: no "the step that stopped ✓" where nothing stopped
+    expect(receipt.completeness.items.map((i) => i.id)).not.toContain('failing_step');
     expect(receipt.sentence).toContain("The preview didn't load.");
     const card = (await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json()) as { tenSeconds: string };
     expect(card.tenSeconds).toMatch(/^Ruth[^.]* had trouble: the preview didn't load\./);

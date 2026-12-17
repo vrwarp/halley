@@ -78,6 +78,10 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
   // office sees, and nothing about GitHub once it went (nothing false either)
   const quietStuck = detail.moment === 'stuck' || receipt?.outward.state === 'not_sent';
   const hideOutward = detail.moment === 'stuck' && receipt?.outward.state !== 'not_sent';
+  // The office logged it, or an email made it: no device of theirs, so no list of what came from one (fix round 11)
+  const noDevice = detail.source === 'office_log' || detail.source === 'email' || Boolean(detail.onBehalfOf);
+  // Gone to the developer: the receipt is in the past tense (fix round 11: "What was sent" before it went)
+  const went = Boolean(receipt && (receipt.confirmed || tracker?.stage !== 'received' || receipt.outward.state === 'sent'));
   useEffect(() => {
     helpApi.tracker(detail.code).then(setTracker).catch((err) => setError(plainHelpError(err)));
     helpApi.receipt(detail.code).then(setReceipt).catch((err) => console.warn('[halley] help: the receipt could not be read', err));
@@ -133,13 +137,13 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
         </Section>
       )}
       {receipt && (
-        <Section title={quietStuck ? 'What the office sees' : 'What was sent'} testId="help-case-receipt">
+        <Section title={quietStuck ? 'What the office sees' : went ? 'What was sent' : 'What will be sent'} testId="help-case-receipt">
           <p className="leading-relaxed whitespace-pre-line">{receipt.sentence}</p>
           {/* The person's words, past tense once sent, a circle for "not yet" (fix round 3: no "goal ×");
               nothing about the developer while nothing goes to them (fix round 4) */}
-          {!quietStuck && (
+          {!quietStuck && !noDevice && (
             <p className="mt-2 text-xs" style={{ color: C.soft }} data-testid="help-case-meter">
-              {personCompletenessLine(receipt.completeness.items, help.status?.developerName ?? 'the developer', receipt.confirmed || tracker.stage !== 'received' || receipt.outward.state === 'sent')}
+              {personCompletenessLine(receipt.completeness.items, help.status?.developerName ?? 'the developer', went)}
             </p>
           )}
           {receipt.attachments.length > 0 && (

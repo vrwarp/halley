@@ -527,7 +527,8 @@ export function completeness(f: CaseFile): HelpCompleteness {
   };
   // Filed by the office or by email: their device wasn't there, so nothing is asked of it (fix round 6;
   // fix round 9: nor when it went dark on "this phone")
-  const ids = noDeviceOf(f.row) ? ITEMS_FOR[kind].filter((id) => id !== 'device' && id !== 'last_good' && id !== 'steps' && id !== 'went_dark') : ITEMS_FOR[kind];
+  // Fix round 11: no "the step that stopped" where nothing stopped
+  const ids = (noDeviceOf(f.row) ? ITEMS_FOR[kind].filter((id) => id !== 'device' && id !== 'last_good' && id !== 'steps' && id !== 'went_dark') : ITEMS_FOR[kind]).filter((id) => id !== 'failing_step' || !nothingFailed(f));
   const items: HelpCompletenessItem[] = ids.map((id) => {
     const def = HELP_COMPLETENESS_ITEMS[id];
     return { id, label: def.label, required: (def.required as readonly string[]).includes(kind), ...check(id) };

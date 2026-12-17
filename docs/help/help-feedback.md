@@ -47,8 +47,10 @@ circle for "not yet" (for example *which screen it was ✓ what Halley's compute
 something is missing that you can help with, Help asks *one* more question, with buttons (for
 example *One more thing: when did it stop working?*). **I'm not sure** is always fine. Help never
 asks here what you were hoping to do: it asks that before anything is sent, and only when it can't
-tell. When the step that failed says what you were doing, that counts as known. A case the office
-logged for you, or an email, asks nothing about a device. For a "hard to find" note the list says *What stays in Halley for the office:*. When something can't be added now, Help says why, for example
+tell. When the step that failed says what you were doing, that counts as known; when nothing
+stopped, the list doesn't mention a step that stopped. On your case the box is headed *What will be
+sent* until it has gone, then *What was sent*. A case the office logged for you, or an email, asks
+nothing about a device and shows no such list. For a "hard to find" note the list says *What stays in Halley for the office:*. When something can't be added now, Help says why, for example
 *Server logs: will be added when Halley is back*.
 
 You can also tap **Add a screenshot**: pick a picture, draw on it to show where, then **Keep it**
