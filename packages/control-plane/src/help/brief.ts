@@ -176,7 +176,8 @@ export function fromThePhones(f: CaseFile, gate: ExportGate): string[] {
   return [
     '### From the phones',
     // Readable times, as the rest of the issue (fix round 6)
-    `- Last good answer from Halley: ${last ? readableIso(gate.v('iso', last.replace(/\.\d{3}Z$/, 'Z'))) : 'not known on this phone'}`,
+    // Which phone and which moment each time is (fix round 9: two "last good" and two "first failed" times read as one)
+    `- Last good answer from Halley on this phone: ${last ? readableIso(gate.v('iso', last.replace(/\.\d{3}Z$/, 'Z'))) : 'not known on this phone'}`,
     ...(failedOnes.length
       ? failedOnes.map((r) => `- ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? (r.outcome === 'network_error' ? 'no answer' : r.outcome)}${r.ms !== undefined ? ` after ${readableMs(r.ms)}` : ''} · ${halleysMark(f, r)}`)
       : ['- No failed request recorded on this phone']),
@@ -196,7 +197,7 @@ export function darkWindowLine(f: CaseFile, gate: ExportGate): string[] {
   const lastIso = lastOk ? new Date(lastOk.serverTime ?? lastOk.t + (lastOk.clockOffsetMs ?? offset)).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
   const gap = lastOk ? Math.max(0, Math.round((dark - lastOk.t) / 1000)) : null;
   return [
-    `- When it went dark: ${lastIso ? `between ${readableIso(gate.v('iso', lastIso))} (last good answer) and ` : 'at '}${readableIso(gate.v('iso', darkIso))} (first failed request)${gap !== null ? `, a gap of ${gap} s` : ''}`,
+    `- When it went dark: ${lastIso ? `between ${readableIso(gate.v('iso', lastIso))} (last good answer) and ` : 'at '}${readableIso(gate.v('iso', darkIso))} (the first sign on this phone, when it was recorded)${gap !== null ? `, a gap of ${gap} s` : ''}`,
   ];
 }
 
@@ -218,7 +219,7 @@ export function reproducedWords(check: HelpReplayCheck | null | undefined, code:
   if (check.state === 'fails') return check.commit === 'recorded' ? 'the recorded failure was replayed (simulated)' : `yes, it still fails${sha(check.commit)}`;
   if (!check.failedBefore) return `not reproduced (it passed${sha(check.commit)} without failing first)`;
   const not = replayCheckNotProof(check);
-  return not ? `failed before, passes after${sha(check.commit)} (not proof: ${not})` : `failed before, passes on the fix${sha(check.commit)}`;
+  return not ? `failed before, passes after${sha(check.commit)} (not proof: ${not})` : `failed before, passes after${sha(check.commit)}`;
 }
 
 /**

@@ -498,6 +498,8 @@ describe('pnpm repro', () => {
     const lib = (await import('../../../repro/lib.mjs')) as typeof import('../../../repro/lib.mjs');
     const failing = { method: 'GET', route: '/api/auth/me', outcome: 'http_error', status: 502 };
     expect(lib.verdict(failing, [{ method: 'GET', path: '/api/auth/me', status: 502 }]).state).toBe('reproduced');
+    // Fix round 9: one half's line never says "Reproduced" (a flaky pair's before half read as proof)
+    expect(lib.verdict(failing, [{ method: 'GET', path: '/api/auth/me', status: 502 }]).line).toBe('Failed here: GET /api/auth/me answered 502, as in the case.');
     const passes = lib.verdict(failing, [{ method: 'GET', path: '/api/auth/me', status: 200 }]);
     // Changed by design (fix round 7): one half's line carries no tick (the pair's verdict does; a flaky pair is not proof)
     expect(passes.line).toBe('Replay passes (GET /api/auth/me answered 200).');

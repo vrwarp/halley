@@ -113,7 +113,7 @@ async function main() {
   console.log(opts.beforeBase ? `Before: the reported build at ${opts.beforeBase}` : 'Before: replaying the recorded failure (pass --before-base <address> to run the reported build itself)');
   const before = await runOn(opts.beforeBase || base, !opts.beforeBase);
   // Fix round 5: a replayed recording didn't run anything, so it never reads "Reproduced"
-  console.log(`  ${opts.beforeBase ? before.line : `Simulated from the recording (not run): ${before.line.replace(/^Reproduced: /, '')}`}`);
+  console.log(`  ${opts.beforeBase ? before.line : `Simulated from the recording (not run): ${before.line.replace(/^Failed here: /, '')}`}`);
   console.log(`After: ${base}`);
   const after = await runOn(base, false);
   console.log(`  ${after.line}`);

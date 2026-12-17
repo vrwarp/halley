@@ -149,7 +149,8 @@ export function verdict(failing, seen) {
         ? r.status === failing.status
         : r.status >= 500,
   );
-  if (failedSame) return { state: 'reproduced', line: `Reproduced: ${what} answered ${failedSame.status || failing.outcome}, as in the case.` };
+  // One half never says "Reproduced": that is the pair's verdict (fix round 9: the flaky pair's before half did)
+  if (failedSame) return { state: 'reproduced', line: `Failed here: ${what} answered ${failedSame.status || failing.outcome}, as in the case.` };
   return { state: 'passes', status: same.at(-1).status, line: `Replay passes (${what} answered ${same.at(-1).status}).` };
 }
 
@@ -163,7 +164,7 @@ export function pairVerdict(failing, before, after, opts = {}) {
   const what = `${failing.method} ${failing.route}`;
   if (before.state === 'not_reached') return { state: 'not_reproduced', line: `Couldn't reproduce: the steps never reach ${what}, so this replay can't show the failure.` };
   if (after.state === 'not_reached') return { state: 'not_reached', line: `The failing step wasn't reached on ${opts.afterName ?? 'this Halley'}: ${what} was never sent.` };
-  if (after.state === 'reproduced') return { state: 'still_fails', line: `Reproduced: ${what} still fails on ${opts.afterName ?? 'this Halley'} (${after.line.replace(/^Reproduced: /, '')})` };
+  if (after.state === 'reproduced') return { state: 'still_fails', line: `Reproduced: ${what} still fails on ${opts.afterName ?? 'this Halley'} (${after.line.replace(/^Failed here: /, '')})` };
   if (before.state !== 'reproduced') return { state: 'not_reproduced', line: `Couldn't reproduce: it never failed ${opts.beforeName ?? 'before'}, so passing proves nothing.` };
   // Fix round 3: a failure from in front of Halley passing now proves no code fix; it never counts as one
   if (opts.transient) return { state: 'not_proof', inFront: true, line: `${what} failed before and answers now. Not proof: it came from in front of Halley, so this doesn't show a code fix.` };

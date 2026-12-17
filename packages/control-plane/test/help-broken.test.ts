@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { HELP_EVENT_SCHEMA_VERSION, HelpJoyCardSchema, HelpLiteConfigSchema, HelpMeSchema, makeReferenceCode, outageMessage, type CreateHelpCaseRequest } from '@halley/shared';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { realClock, type Clock } from '../src/clock.js';
 import { loadConfig } from '../src/config.js';
 import { readableIso } from '../src/help/brief.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
@@ -59,7 +60,7 @@ const driver: WorkspaceDriver = {
 let n = 100;
 const newCode = (dev = '7K') => makeReferenceCode({ atMs: Date.now(), deviceId: dev, random: () => ((n++ * 37) % 576) / 576 });
 
-async function setup(opts: { webDistDir?: string } = {}) {
+async function setup(opts: { webDistDir?: string; clock?: Clock } = {}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-help-broken-'));
   tmpDirs.push(tmp);
   const gh = new FakeHelpRepo('vrwarp/halley');
@@ -81,7 +82,7 @@ async function setup(opts: { webDistDir?: string } = {}) {
     publicUrl: 'https://halley.church.org',
     ...(opts.webDistDir ? { webDistDir: opts.webDistDir } : {}),
   };
-  const cp = createControlPlane(cfg, driver, undefined, { fetch: gh.fetch('http://gh.test'), helpLoop: false });
+  const cp = createControlPlane(cfg, driver, undefined, { fetch: gh.fetch('http://gh.test'), helpLoop: false, ...(opts.clock ? { clock: opts.clock } : {}) });
   planes.push(cp);
   const login = async (email: string, name: string) => {
     const res = await cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name }) });
@@ -420,6 +421,30 @@ describe('outages, from the reports people left (no watchdog)', () => {
     expect(card.replies.email).not.toContain("you'll see it move");
     // Fix round 9: the helper's line stops at what was tried once she was told the ending
     expect(card.tenSeconds).toMatch(/Tried: nothing yet\.$/);
+  });
+
+  it('decision 88 (fix round 9): a real outage ends by its own 10-minute quiet spell, with no admin sync', async () => {
+    let shift = 0;
+    const t = await setup({ clock: { ...realClock, now: () => Date.now() + shift } });
+    const a = newCode();
+    const outageAt = Date.now() - 60_000;
+    const failed = { v: HELP_EVENT_SCHEMA_VERSION, t: outageAt, seq: 1, kind: 'request', requestId: 'b-quiet-1', method: 'GET', route: '/', outcome: 'timeout', ms: 8000 };
+    const frozenCase = { v: HELP_EVENT_SCHEMA_VERSION, code: a, createdAt: outageAt + 4_000, expiresAt: outageAt + 86_400_000, deviceId: '7K', trigger: { kind: 'request_hanging', route: '/', method: 'GET', requestId: 'b-quiet-1' }, events: [failed] };
+    expect((await t.call(t.ruth, 'POST', '/cases', { ...t.queued(a, { at: outageAt + 4_000 }), evidence: { frozenCase } })).status).toBe(201);
+    await t.cp.help.issues.sendCase(a, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    const issue = [...t.gh.issues.values()][0]!;
+    // The background pass, not forced: still quiet for less than 10 minutes, so nothing ends yet
+    await t.cp.help.issues.tick();
+    expect(t.cp.help.outages.list()[0]!.state).toBe('open');
+    expect(issue.state).toBe('open');
+    // Eleven minutes later, the same pass ends it: the person is told, and the issue closes by itself
+    shift = 11 * 60_000;
+    await t.cp.help.issues.tick();
+    expect(t.cp.help.outages.list()[0]!.state).toBe('told');
+    expect(t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(a)!.id).map((m) => m.body).join('\n')).toContain('Halley is working again');
+    expect(issue.state).toBe('closed');
+    expect(issue.comments.filter((c) => c.body.includes('Halley answers again.'))).toHaveLength(1);
   });
 
   it('fix round 7: "You tried N times" counts only the person\'s own tries, not Halley\'s background requests or Help\'s checks', async () => {
