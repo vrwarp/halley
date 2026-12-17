@@ -198,6 +198,15 @@ Answered on 2026-12-17. They override anything below. Recorded only: both descri
 | 97 | **A case where nothing failed on the device and a repair already made it work keeps its Try again button** with its one ending message (decision 72). Only stuck cases have no button (decision 72). |
 | 98 | **An office-log or email report that arrives after its outage has ended stays a lone report**, waiting for the admin's manual "Halley is answering again" (decision 43), as built and as decision 93 says for lone reports. It does not join the ended outage or get its ending message. The help documents say so. |
 
+## Owner decisions (round 10, after the eleventh walkthrough review)
+
+Answered on 2026-12-17. They override anything below. Recorded only: both describe what is built.
+
+| # | Decision |
+|---|---|
+| 99 | **After a repair finds the part was already working, Help keeps offering "Restart my draft"** next, as built ("That part was already working. I'll send what I saw." with Restart my draft, Answer a few quick questions and Here's what I'll send). It is not removed from that card. |
+| 100 | **An office-log or email report whose estimated time is within the ±30-minute window still joins the outage**, and both times stay on the person's page (the outage's own time and "The office gave the time as about … (an estimate)"), as built. The join window is not changed and the office's estimate is not hidden. |
+
 ## The idea in one paragraph
 
 Halley Help is a calm, distinctive **tech-support desk built into Halley**. It is always one tap
