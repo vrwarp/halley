@@ -77,7 +77,7 @@ import { TellSomeone, useTray } from './TellSomeone.js';
 import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
 import { Receipt } from './Receipt.js';
 import { TicketStub } from '../TicketStub.js';
-import { UNDO_PILL_BY_SITUATION, undoMs } from './undo.js';
+import { UNDO_PILL_BY_SITUATION, trackUndo, undoMs } from './undo.js';
 import { statusLine } from './status-line.js';
 import { LightsView } from './LightsView.js';
 import { deviceFactsFromUserAgent } from '../instrument.js';
@@ -751,13 +751,18 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
           const wait = undoMs();
           let release: () => void = () => {};
           const held = new Promise<void>((resolve) => (release = resolve));
-          const timer = setTimeout(() => {
+          const runOut = () => {
+            clearTimeout(timer);
+            forget();
             holdRef.current = null;
             setUndo(null);
             release();
-          }, wait);
+          };
+          const timer = setTimeout(runOut, wait);
+          const forget = trackUndo(runOut);
           holdRef.current = () => {
             clearTimeout(timer);
+            forget();
             holdRef.current = null;
             release();
           };

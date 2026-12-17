@@ -5,7 +5,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary.js';
 import { HelpProvider, useHelpPlace } from './HelpProvider.js';
 import { setRecorder } from './instance.js';
 import { FlightRecorder } from './recorder.js';
-import { setUndoMs } from './sheet/undo.js';
+import { endUndoNow, setUndoMs } from './sheet/undo.js';
 import { ThatDidntWork } from './ThatDidntWork.js';
 import { memoryTrayStore, setTrayStore, trayItems } from './tray.js';
 
@@ -300,8 +300,8 @@ describe('Halley Help (DOM)', () => {
   });
 
   it('"That didn\'t work" marks the moment and takes the short path', async () => {
-    // Changed by design (decision 28): nothing leaves during the short undo (shortened here)
-    setUndoMs(300);
+    // Changed by design (decision 28): nothing leaves during the undo; the test ends it itself
+    setUndoMs(9_000);
     onTestFinished(() => setUndoMs(10_000));
     render(
       <HelpProvider>
@@ -320,6 +320,7 @@ describe('Halley Help (DOM)', () => {
     expect(document.body.textContent!.match(/Sending to Sam in \d s/g)).toHaveLength(1);
     expect(screen.getByTestId('help-sheet').textContent).not.toMatch(/I've told|✓|Sent to Sam|Told Sam/);
     expect(filed()).toHaveLength(0);
+    act(() => endUndoNow());
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect(screen.queryByTestId('help-undo')).toBeNull();
     // Once it has gone, it says so
@@ -330,7 +331,9 @@ describe('Halley Help (DOM)', () => {
   });
 
   it('fix round 3 (theme K): "Didn\'t work" beside the assistant asks what didn\'t work; the quick card asks nothing to be unsure of', async () => {
-    setUndoMs(50);
+    // The question is asked during the undo countdown; keep the countdown open while it is checked
+    // (a 50 ms countdown could run out first on a slow machine and the card would already say it went)
+    setUndoMs(5_000);
     onTestFinished(() => setUndoMs(10_000));
     render(
       <HelpProvider>
@@ -345,13 +348,14 @@ describe('Halley Help (DOM)', () => {
     expect(screen.getByTestId('help-answer-changed_nothing').textContent).toBe('It changed nothing');
     expect(screen.getByTestId('help-answer-said_couldnt').textContent).toBe("It said it couldn't");
     expect(screen.queryByTestId('help-answer-not_sure')).toBeNull();
-    // Let the report go before the next test (the undo is short here)
-    await waitFor(() => expect(filed()).toHaveLength(1));
-    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));
+    // Still counting down while the question is shown; take it back so nothing is left running
+    expect(filed()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('help-undo-button'));
+    expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Taken back. Nothing was sent.');
   });
 
   it('decision 76: answering "What didn\'t work?" during the countdown sends nothing early; the answer goes with the report when it runs out', async () => {
-    setUndoMs(400);
+    setUndoMs(9_000);
     onTestFinished(() => setUndoMs(10_000));
     render(
       <HelpProvider>
@@ -365,12 +369,13 @@ describe('Halley Help (DOM)', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(filed()).toHaveLength(0);
     expect(screen.getByTestId('help-undo')).toBeTruthy();
+    act(() => endUndoNow());
     await waitFor(() => expect(filed()).toHaveLength(1));
     await waitFor(() => expect([...filed(), ...enriched(), ...calls.filter((c) => c.url.endsWith('/send'))].some((c) => JSON.stringify(c.body).includes('changed_nothing'))).toBe(true));
   });
 
   it('fix round 3 (theme B): "That didn\'t work" right after a failure files that failure\'s case, with the code the error card showed', async () => {
-    setUndoMs(50);
+    setUndoMs(9_000);
     onTestFinished(() => setUndoMs(10_000));
     const recorder = new FlightRecorder({ openStore: undefined, local: null });
     setRecorder(recorder);
@@ -384,6 +389,7 @@ describe('Halley Help (DOM)', () => {
     );
     fireEvent.click(screen.getByTestId('didnt-work-publish'));
     expect((await screen.findByTestId('help-sheet-code')).textContent).toBe(shown.code);
+    act(() => endUndoNow());
     await waitFor(() => expect(filed()).toHaveLength(1));
     expect((filed()[0]!.body as { code: string }).code).toBe(shown.code);
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));

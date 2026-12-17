@@ -13,6 +13,20 @@ export function setUndoMs(next: number): void {
   ms = next;
 }
 
+// Countdowns running now, so a test can end one exactly when it means to (no racing a timer)
+const running = new Set<() => void>();
+
+/** The sheet registers each countdown's normal ending; returns how to forget it. */
+export function trackUndo(end: () => void): () => void {
+  running.add(end);
+  return () => running.delete(end);
+}
+
+/** Tests only: end every running countdown now, as if its time had run out. */
+export function endUndoNow(): void {
+  for (const end of [...running]) end();
+}
+
 /** The action a "That didn't work" pill was beside, from the problem Help opened with. */
 export const UNDO_PILL_BY_SITUATION: Record<string, string> = {
   publish_failed: 'didnt-work.publish',
