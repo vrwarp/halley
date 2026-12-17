@@ -3,7 +3,7 @@
  * through it." "Wasn't sure." "Picked: Start a new draft." "Tried from Help: reload the preview."
  * Repeats are counted ("Wasn't sure" just once), never listed four times; Joy's reason is the office's.
  */
-import type { HelpAnswer } from '@halley/shared';
+import { repairLine, type HelpAnswer, type HelpRepairRecord } from '@halley/shared';
 
 const TRY_CARD = /(^|\.)try$|^known$|^after_try$|^short\.try$/;
 const CONTROLS: Record<string, string> = {
@@ -59,4 +59,9 @@ export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 
     const text = `${o.text}${o.n > 1 && o.text !== "Wasn't sure" ? ` (${o.n} times)` : ''}`;
     return /[.!?]”$/.test(text) ? text : `${text}.`;
   });
+}
+
+/** "Already tried: …" in What Help noted; a repair that worked says decision 95's words (fix round 11). */
+export function repairNoted(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'before' | 'after' | 'reportQuietly'>, developer: string): string {
+  return `Already tried: ${repairLine(r)}${r.reportQuietly ? ` (it worked; I'll let ${developer} know anyway)` : ''}`;
 }

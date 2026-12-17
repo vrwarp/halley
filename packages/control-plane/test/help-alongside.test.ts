@@ -340,7 +340,7 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     // "Already tried" is on the case, folded quietly for the developer
     const d = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
     expect(d.repairs.filter((r) => r.repair === 'restart_preview')).toHaveLength(1);
-    expect(d.thread.at(-1)?.body).toMatch(/^Already tried: Restart my draft's preview: fixed it, ready in [\d.]+ s \(it was not ready\)\. It worked; the developer is told anyway\.$/);
+    expect(d.thread.at(-1)?.body).toMatch(/^Already tried: Restart my draft's preview: fixed it, ready in [\d.]+ s \(it was not ready\)\. It worked; I'll let the developer know anyway\.$/);
   });
 
   it('is skipped when the cause is upstream: the part that runs drafts is not ready', async () => {

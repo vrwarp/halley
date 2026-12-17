@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { notedSentences } from './noted.js';
+import { notedSentences, repairNoted } from './noted.js';
 import { verdictLine } from '@halley/shared';
 
 const a = (card: string, answer: string, label: string, typed?: string) => ({ card, answer, label, ...(typed ? { typed } : {}) });
@@ -55,5 +55,13 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
     expect(notedSentences([a('stuck.ask', 'send_it', 'Send it')], { stuck: true })).toEqual(['Chose to keep it in Halley.']);
     expect(notedSentences([a('office.reason', 'office_reason', 'Why', 'Bea is the third person this month.')])).toEqual(['The office added: “Bea is the third person this month.”']);
     expect(notedSentences([a('guess_goal', 'yes', 'Yes')])).toEqual(['Said the guess was right.']);
+  });
+});
+
+describe('"Already tried" in What Help noted (decision 95, fix round 11)', () => {
+  it("a repair that worked says I'll let Sam know anyway, never told anyway", () => {
+    const line = repairNoted({ repair: 'restart_preview', outcome: 'fixed', before: { state: 'degraded', code: 'preview_starting', ms: 0 }, after: { state: 'ok', code: 'preview_ready', ms: 1000 }, reportQuietly: true }, 'Sam');
+    expect(line).toBe("Already tried: Restart my draft's preview: fixed it, ready in 1.0 s (it was not ready). (it worked; I'll let Sam know anyway)");
+    expect(line).not.toMatch(/told anyway/);
   });
 });

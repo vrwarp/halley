@@ -208,7 +208,7 @@ async function runRepair(d: RepairDeps, row: HelpCaseRecord, user: UserDto | nul
 /** Writes the repair into the case's conversation ("Already tried"), quietly. */
 function noteOnCase(d: RepairDeps, row: HelpCaseRecord, rec: HelpRepairRecord): void {
   try {
-    d.help.store.addMessage(row.id, 'system', `Already tried: ${repairLine(rec)}${rec.reportQuietly ? ` It worked; ${d.help.developerName()} is told anyway.` : ''}`);
+    d.help.store.addMessage(row.id, 'system', `Already tried: ${repairLine(rec)}${rec.reportQuietly ? ` It worked; I'll let ${d.help.developerName()} know anyway.` : ''}`);
   } catch (err) {
     ignore(err, 'help: noting a repair on the case failed', { caseCode: row.code, repair: HELP_REPAIR_LABELS[rec.repair] });
   }

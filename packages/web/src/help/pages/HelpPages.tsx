@@ -20,7 +20,6 @@ import {
   isHelpGoalId,
   labelWords,
   outageSpan,
-  repairLine,
   type HelpCase,
   type HelpCaseDetail,
   type HelpMe,
@@ -36,7 +35,7 @@ import {
 import { ArrowLeft, Check } from 'lucide-react';
 import { Children, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
-import { notedSentences } from './noted.js';
+import { notedSentences, repairNoted } from './noted.js';
 import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { DeveloperBar, DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
@@ -286,8 +285,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 {detail.lights && <li>The lights said: {detail.lights.sentence.replace(/^[^.]*didn't go through\. (?=\S)/, '')}</li>}
                 {detail.repairs.map((r, i) => (
                   <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
-                    Already tried: {repairLine(r)}
-                    {r.reportQuietly ? ' (it worked; told anyway)' : ''}
+                    {repairNoted(r, developer)}
                   </li>
                 ))}
                 {detail.clarify && (
