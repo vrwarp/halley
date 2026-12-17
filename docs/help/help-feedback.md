@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer, fixes and the Help board
 summary: What Help sends and what stays in Halley, the progress steps up to Changed, try again, ideas, and the Help board for editors and admins.
-reviewed: 1154a43
+reviewed: 0e91582
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -49,7 +49,9 @@ example *One more thing: when did it stop working?*). **I'm not sure** is always
 asks here what you were hoping to do: it asks that before anything is sent, and only when it can't
 tell. When the step that failed says what you were doing, that counts as known; when nothing
 stopped, the list doesn't mention a step that stopped. On your case the box is headed *What will be
-sent* until it has gone, then *What was sent*. A case the office logged for you, or an email, asks
+sent* until it has gone, then *What was sent*. It says what Help tried, including **Try it while I
+watch** and what it saw, in the order it happened, and quotes only what you typed yourself as *In
+your words*. A case the office logged for you, or an email, asks
 nothing about a device and shows no such list. For a "hard to find" note the list says *What stays in Halley for the office:*. When something can't be added now, Help says why, for example
 *Server logs: will be added when Halley is back*.
 
@@ -234,6 +236,9 @@ log, it gives only their code, to quote if they ring or email), and:
   **Add as call notes** (these stay in Halley; nothing added this way goes to GitHub). A report from
   someone who wasn't signed in has nobody to reply to in Halley; it says what code to ask for if they
   get in touch. The conversation on someone else's case has no second box: you write in this one.
+  When it has no messages to show, there is no Conversation card on their case at all.
+  *What was sent* on their case speaks about them by name (for example *Bea rang the office.*), and
+  the line at the top says only where it is (*Sent to the developer.*, with the name an admin chose).
 - **Send to the developer** for a case Help kept back, or **Sorted, no need to send**. This works for
   a moment where someone was only stuck too: Help never sends those by itself, but you can, when you
   think it is really a problem in Halley. **Why are you sending this to the developer?** takes a
@@ -290,8 +295,8 @@ check* above it. A case where someone was stuck (nothing broke) has nothing to r
 message sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
 for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead.
 A case where nothing failed on the device (or with no device) waits like any other, and its line gives
-that reason instead of a replay to run, with *Nothing to replay, so send it with "Can't be replayed,
-send anyway".* in place of the waiting line: **Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
+that reason instead of a replay to run, with no waiting line under it:
+**Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*,
 or *Sent without proof from the replay check* when a check ran but didn't prove the fix).
 Above the buttons, **What changed, in one plain sentence (optional)** lets the developer add one

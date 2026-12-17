@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 1154a43
+reviewed: 0e91582
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -292,7 +292,7 @@ showed them how). To file for a person who phoned or emailed in, use the office 
 
 Cases where someone asked for a person come first, marked **Asked for a person · …** with the
 person's name. Opening someone else's case shows **What they saw in Help** (the goal card and the
-last card; only helpers see it, the person's own case doesn't show Help's old cards), what Help already tried, and, when it asked, what the person thinks happened beside what
+last card, its buttons listed as words after *Choices:*; only helpers see it, the person's own case doesn't show Help's old cards), what Help already tried, and, when it asked, what the person thinks happened beside what
 the evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
 line at a time; ask them to say when each step is done. Steps their device already sent are ticked. When Help didn't know their goal,
 it starts with *Ask them which of these they were trying to do:* and the same choices Help shows
