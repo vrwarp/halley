@@ -357,8 +357,9 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
           {row('Goal', `${b.goal.text} (${b.goal.confidence === 'confirmed' ? 'confirmed by the reporter' : b.goal.confidence})`)}
           {row('What happened', b.whatHappened)}
           {row('Expected', b.expected)}
-          {row('Steps', <ol className="list-decimal pl-5">{b.steps.map((s, i) => <li key={`${s}-${i}`}>{s}</li>)}</ol>)}
-          {row('Evidence', <ul>{b.evidence.map((e, i) => <li key={i}>{e.text} <span style={{ color: C.soft }}>({e.seen === 'live' ? 'seen live' : 'filled in afterwards'}{e.ref ? ` · ${e.ref}` : ''})</span></li>)}</ul>)}
+          {/* Not drawn empty (fix round 9: an office-log case has no device, so no steps or evidence) */}
+          {b.steps.length > 0 && row('Steps', <ol className="list-decimal pl-5">{b.steps.map((s, i) => <li key={`${s}-${i}`}>{s}</li>)}</ol>)}
+          {b.evidence.length > 0 && row('Evidence', <ul>{b.evidence.map((e, i) => <li key={i}>{e.text} <span style={{ color: C.soft }}>({e.seen === 'live' ? 'seen live' : 'filled in afterwards'}{e.ref ? ` · ${e.ref}` : ''})</span></li>)}</ul>)}
           {row('Already tried', b.alreadyTried.length ? <ul>{b.alreadyTried.map((t) => <li key={t}>{t}</li>)}</ul> : 'Nothing')}
           {row('Suspected component', b.component)}
           {row('Likely cause', `${b.likelyCause.text} (${HELP_CONFIDENCE_WORDS[b.likelyCause.confidence]})${b.likelyCause.codeArea ? ` · ${b.likelyCause.codeArea}` : ''}`)}
@@ -400,7 +401,8 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                 (an outage ends by itself, decision 88: one ending, so no button for it) */}
             {inFrontOfHalley(dev.issue) && !detail.outage && dev.issue.state !== 'closed' && !fixed?.approvedAt && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-answering-again">
-                <p>The failure was in front of Halley: there is no code fix to replay.</p>
+                {/* The server's own reason, never a second guess here (fix round 9: an office-log case read "in front of Halley") */}
+                {dev.noReplay === 'no replay check (in front of Halley)' && <p>The failure was in front of Halley: there is no code fix to replay.</p>}
                 <Button testId="help-answering-again" onClick={() => void helpApi.answeringAgain(dev.issue!.id).then(load).then(onChanged).catch((err) => setNotice(plainHelpError(err)))}>
                   Tell them: “{HELP_ANSWERING_AGAIN_MESSAGE}”
                 </Button>
@@ -460,17 +462,19 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
           <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-[#FAF9F7] p-2 text-xs">{dev.outward.body ?? dev.outward.line}</pre>
         </details>
       </Section>
-      <Section title="The stitched trace" testId="help-dev-trace">
-        {/* The failing request is marked and scrolled to; routine polling is one count line (fix round 1) */}
-        <ul className="max-h-80 overflow-y-auto font-mono text-xs" ref={(el) => el?.querySelector('[data-failed="true"]')?.scrollIntoView?.({ block: 'center' })}>
-          {dev.trace.map((t, i) => (
-            <li key={i} data-failed={t.failed ? 'true' : undefined} className={t.failed ? 'rounded px-1 font-semibold' : undefined} style={{ color: t.failed ? '#B42318' : t.side === 'server' ? C.noteInk : C.ink, background: t.failed ? '#FDECEA' : undefined }}>
-              {t.at.slice(11, 23)} {t.side === 'device' ? 'device' : 'server'} {t.text}
-              {t.requestId ? ` [${t.requestId}]` : ''}
-            </li>
-          ))}
-        </ul>
-      </Section>
+      {dev.trace.length > 0 && (
+        <Section title="The stitched trace" testId="help-dev-trace">
+          {/* The failing request is marked and scrolled to; routine polling is one count line (fix round 1) */}
+          <ul className="max-h-80 overflow-y-auto font-mono text-xs" ref={(el) => el?.querySelector('[data-failed="true"]')?.scrollIntoView?.({ block: 'center' })}>
+            {dev.trace.map((t, i) => (
+              <li key={i} data-failed={t.failed ? 'true' : undefined} className={t.failed ? 'rounded px-1 font-semibold' : undefined} style={{ color: t.failed ? '#B42318' : t.side === 'server' ? C.noteInk : C.ink, background: t.failed ? '#FDECEA' : undefined }}>
+                {t.at.slice(11, 23)} {t.side === 'device' ? 'device' : 'server'} {t.text}
+                {t.requestId ? ` [${t.requestId}]` : ''}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section title="What they did and said (inside Halley only)" testId="help-dev-trail">
         <ul className="flex flex-col gap-1">
           {dev.trail.map((t, i) => (

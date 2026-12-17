@@ -61,6 +61,7 @@ import {
 import { LIFECYCLE_CODES, toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
 import { caseFingerprint, isMinifiedFile, stableFile, type Fingerprint } from './fingerprint.js';
 import { ExportGate, GateRefusal, exportableFrame, findLeak } from './gate.js';
+import { ESTIMATED_SOURCES } from './outage.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 
 /** Everything Help knows about one case, read from its row and its folder. */
@@ -465,7 +466,8 @@ export function completeness(f: CaseFile): HelpCompleteness {
         return requests(f).length > 0 ? ok() : no('No requests were recorded on this device', null);
       case 'server_lines':
         if ((f.server?.lines.length ?? 0) > 0) return ok();
-        if (serverDown || kind === 'most_broken') return no('Server logs: will be added when Halley is back', null);
+        // Not for an office-log case: Halley was answering when it was written (fix round 9)
+        if (serverDown || (kind === 'most_broken' && !noDeviceOf(f.row))) return no('Server logs: will be added when Halley is back', null);
         if (!f.server) return no('Server logs: being collected', null);
         return no('No server lines matched; the developer gets the time window', null);
       case 'build':
@@ -489,8 +491,9 @@ export function completeness(f: CaseFile): HelpCompleteness {
         return f.answers.some((a) => a.card === 'idea.often') ? ok() : no('How often it would help', 'idea.often');
     }
   };
-  // Filed by the office or by email: their device wasn't there, so nothing is asked of it (fix round 6)
-  const ids = noDeviceOf(f.row) ? ITEMS_FOR[kind].filter((id) => id !== 'device' && id !== 'last_good' && id !== 'steps') : ITEMS_FOR[kind];
+  // Filed by the office or by email: their device wasn't there, so nothing is asked of it (fix round 6;
+  // fix round 9: nor when it went dark on "this phone")
+  const ids = noDeviceOf(f.row) ? ITEMS_FOR[kind].filter((id) => id !== 'device' && id !== 'last_good' && id !== 'steps' && id !== 'went_dark') : ITEMS_FOR[kind];
   const items: HelpCompletenessItem[] = ids.map((id) => {
     const def = HELP_COMPLETENESS_ITEMS[id];
     return { id, label: def.label, required: (def.required as readonly string[]).includes(kind), ...check(id) };
@@ -731,7 +734,7 @@ function severityOf(f: CaseFile): HelpBrief['severity'] {
   const fixedByRepair = f.repairs.some((r) => r.outcome === 'fixed');
   // "Halley is down" only on evidence: an outage, the lights saying the server was down, or a crash
   if (f.row.moment === 'most_broken' && serverDownOnEvidence(f)) return { level: 'critical', words: 'Blocks: everyone using Halley while it lasted.' };
-  if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks} on this device; nothing else shows Halley was down.` };
+  if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks}${noDeviceOf(f.row) ? " for them, by the office's account" : ' on this device'}; nothing else shows Halley was down.` };
   if (oneRequestFailed(f)) return { level: 'medium', words: 'One request on one device failed; Halley answered the rest.' };
   if (f.row.moment === 'broken' && fixedByRepair) return { level: 'low', words: 'Blocks nothing now: a repair fixed it.' };
   if (f.row.moment === 'broken') return { level: 'high', words: `Blocks: ${blocks}.` };
@@ -1316,6 +1319,8 @@ export function composeIssue(
     ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
     : outageCase
       ? "Nothing to replay: Halley wasn't answering for a while (an outage). Its requests got no answer: Halley hung or stopped, or something in front of it didn't pass them on. The Outage section above has Halley's side of the window (restarts, crash notes, the server snapshot)."
+    : noneFailed && noDeviceOf(f.row)
+      ? "Nothing to replay: the office logged it, so no device evidence came with it. Check Halley's lines and restarts around the time the office gave (an estimate)."
     : noneFailed
       ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's lines at that time; the step strip shows what they did."
     : inFront
@@ -1347,7 +1352,7 @@ export function composeIssue(
         `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: \`${h.refs[0] ?? 'stepStrip'}\` · Reproduced: ${noCheck ?? `not attempted (run \`pnpm repro --case ${code}\`)`}`,
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
-        `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}`,
+        `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}${ctx.times === 1 && ESTIMATED_SOURCES.has(f.row.source) ? ' (an estimate)' : ''}`,
         `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${gate.maybe('code', fp.parts.code) ?? gate.maybe('label', fp.parts.code) ?? 'held back'}\`` : '-'} · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\`${fp.parts.frames.length ? ` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ')}` : ''}`,
       ],
     },
@@ -1375,12 +1380,12 @@ export function composeIssue(
           const v = [...f.answers].reverse().find((a) => a.card === 'help_page.verdict')?.answer;
           return v && !ctx.outage ? [`The help page's check: \`${gate.maybe('label', v) ?? 'held back'}\`${v === 'halley_answering' ? ' (Halley answered the page when this was sent)' : ''}.`] : [];
         })(),
-        '### Expected',
-        step ? `\`${step}\` completes.` : f.row.moment === 'idea' ? 'See the idea below.' : 'The step completes without trouble.',
+        // No "the step completes" when there is no step (fix round 9)
+        ...(step ? ['### Expected', `\`${step}\` completes.`] : f.row.moment === 'idea' ? ['### Expected', 'See the idea below.'] : []),
       ],
     },
-    { field: 'steps', lines: () => ['### Steps (masked step strip; Help\'s own steps folded into one line)', stepStrip(f, gate).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_'] },
-    {
+    // A case the office logged has no device: no steps and nothing to replay (fix round 9, as on the person's page)
+    ...(noDeviceOf(f.row) ? [] : [{ field: 'steps', lines: () => ['### Steps (masked step strip; Help\'s own steps folded into one line)', stepStrip(f, gate).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_'] }, {
       field: 'replay',
       lines: () => [
         '### Replay',
@@ -1388,7 +1393,7 @@ export function composeIssue(
         "The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.",
         `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office and admins can see it there).`,
       ],
-    },
+    }]),
     {
       field: 'evidence',
       lines: () => [
@@ -1402,7 +1407,7 @@ export function composeIssue(
         '',
         `- Crash notes: ${ev.crashNotes.length ? ev.crashNotes.map((n, i) => `${String(n.component)} exit ${String(n.exitCode ?? n.signal)}${n.oom ? ' (oom)' : ''} → \`evidence.crashNotes[${i}]\``).join('; ') : '_none_'}`,
         `- Since last good: ${lastGood}`,
-        `- Device notes: ${gate.v('fixed', deviceStorageLine(parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null)) ?? 'kept as usual')}`,
+        ...(noDeviceOf(f.row) ? [] : [`- Device notes: ${gate.v('fixed', deviceStorageLine(parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null)) ?? 'kept as usual')}`]),
         ...(facts as string[]),
       ],
     },
@@ -1427,7 +1432,8 @@ export function composeIssue(
     },
     { field: 'brief', lines: () => ['### Brief', briefConfirmedWords(brief.confirmedBy, g.confidence)] },
     { field: 'would prove', lines: () => ['### What would prove it', f.row.practice_json ? 'Nothing to prove: this was a rehearsal.' : hypothesisProof(h, gate)] },
-    { field: 'severity', lines: () => ['### Severity', brief.severity.words.replace(/Blocks: .*?\./, goal ? `Blocks: ${goal}.` : 'Blocks: the step above.')] },
+    // The brief's own sentence unless there is a goal or a step to name (fix round 9: an outage read "the step above")
+    { field: 'severity', lines: () => ['### Severity', goal ? brief.severity.words.replace(/Blocks: .*?\./, `Blocks: ${goal}.`) : step ? brief.severity.words.replace(/Blocks: .*?\./, 'Blocks: the step above.') : brief.severity.words] },
     { field: 'versions', lines: () => ['### Versions', versions] },
     { field: 'similar', lines: () => ['### Similar past issues', similar] },
     { field: 'code area', lines: () => ['### Suggested code area', codeArea ? `\`${codeArea}\`` : '_not known yet_'] },

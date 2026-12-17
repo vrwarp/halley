@@ -206,6 +206,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
   const [detail, setDetail] = useState<HelpCaseDetail | null>(null);
   // The helpers see the counts and Help's own workings; the person sees their case in their words
   const helperView = staff && !(detail?.ownProblem ?? true);
+  // The office logged it, or an email made it: no device of theirs was there (fix round 9: one condition)
+  const noDevice = Boolean(detail && (detail.source === 'office_log' || detail.source === 'email' || detail.onBehalfOf));
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -301,7 +303,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 )}
                 {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help itself stopped at step {detail.helpFailedAt} and fell back to its simplest layer.</li>}
                 {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
-                {helperView && (
+                {helperView && !noDevice && (
                   <li>
                     What this device noticed: {detail.device.events} {detail.device.events === 1 ? 'note' : 'notes'}
                     {detail.server ? `; Halley's server added ${detail.server.lines} log ${detail.server.lines === 1 ? 'line' : 'lines'}` : ''}.
@@ -324,9 +326,9 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             );
           })()}
           {/* The person sees their own replay in their words; helpers and admins the full one */}
-          {/* A case the office logged or an email made has no device, so no steps to replay (fix round 7) */}
-          {/* Nor a case whose device sent no steps (fix round 8: Ken's borrowed phone read "Nothing to show yet") */}
-          {detail.source !== 'office_log' && detail.source !== 'email' && !detail.onBehalfOf && detail.device.events > 0 && <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />}
+          {/* A case the office logged or an email made has no device, so no steps to replay (fix round 7);
+              a replay with nothing to draw isn't shown either (ReplaySection) */}
+          {!noDevice && <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />}
           {/* What Help showed them, for the helpers: on the person's own case its old buttons read as live (fix round 8) */}
           {helperView && <WhatTheySaw detail={detail} />}
           {staff && !detail.ownProblem && <HelpingSomeone detail={detail} />}

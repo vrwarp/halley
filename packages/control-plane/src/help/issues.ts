@@ -229,6 +229,9 @@ export function parseReplayChecks(body: string): Array<{ state: 'passes' | 'fail
  */
 export const GATE_HELD_POLICY: 'open_without' | 'wait_for_admin' = 'open_without';
 
+/** How someone reached the office (the office log's fixed choices), in the issue's words. */
+const OFFICE_HOW_WORDS: Record<string, string> = { 'Phone call': 'they rang', 'Text message': 'they texted', Email: 'they emailed', 'In person': 'they came in' };
+
 export class HelpIssues {
   readonly gh: HelpGitHub;
   /** Decision 25: the web app's source maps, read on the server only. */
@@ -660,6 +663,11 @@ export class HelpIssues {
 
   /** "a volunteer on an iPad": who reported it, with no name and no number (decision 59). */
   reporter(f: CaseFile): string {
+    // The office logged it on its own computer: say so, not the office's role and computer (fix round 9)
+    if (f.row.source === 'office_log') {
+      const how = OFFICE_HOW_WORDS[/^How they reached the office: (.+)$/m.exec(f.row.words ?? '')?.[1]?.trim() ?? ''];
+      return `the office log${how ? ` (${how})` : ''}`;
+    }
     const role = f.role ? ROLE_WORDS[f.role] : f.row.source === 'email' ? 'emailed in' : f.row.on_behalf_of ? 'filed for them' : 'not signed in';
     return `${role}, ${deviceWords(f)}`;
   }

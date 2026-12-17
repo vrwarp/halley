@@ -715,6 +715,17 @@ describe('a rehearsal is marked as practice everywhere (fix round 1)', () => {
     expect((f.server?.lines ?? []).some((l) => /^PRACTICE_/.test(l.code ?? ''))).toBe(false);
     const { hypothesis } = await import('../src/help/brief.js');
     expect(hypothesis(f).text).not.toMatch(/PRACTICE_/);
+    // Fix round 9: her issue is written for the office log, not for a device that wasn't there
+    await t.cp.help.issues.sendCase(office, 'auto');
+    await t.cp.help.issues.drainOutbox(true);
+    const body = [...t.gh.issues.values()][0]!.body;
+    expect(body).toContain('**Reporter:** the office log (they emailed)');
+    expect(body).toMatch(/\*\*Seen:\*\* .* \(an estimate\)/);
+    for (const gone of ['### Replay', '### Steps', 'Device notes', 'This phone', 'will be added when Halley is back', 'the step above', 'help page measured', 'The step completes', 'editor, computer']) expect(body, gone).not.toContain(gone);
+    expect(body).toContain("Nothing to replay: the office logged it, so no device evidence came with it.");
+    const dev = await t.cp.help.issues.developerCase(t.cp.help.store.getCaseByCode(office)!);
+    expect(dev.noReplay).not.toBe('no replay check (in front of Halley)');
+    expect(dev.brief.severity.words).toContain("for them, by the office's account");
   });
 
   it('changed by design (decision 24): a rehearsal\'s issue closes itself when the practice is switched off, saying it was practice; an admin can keep them open', async () => {

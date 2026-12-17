@@ -501,7 +501,8 @@ export function ReplaySection({ code, person = false }: { code: string; person?:
   useEffect(() => {
     if (open && replay) ref.current?.scrollIntoView?.({ block: 'start' });
   }, [open, replay]);
-  if (error) return null;
+  // Nothing to draw (fix round 9: Ken's borrowed phone sent notes but no steps, and read "Nothing to show yet")
+  if (error || (replay && storyboard(replay, 8, { person }).length === 0)) return null;
   return (
     <section ref={ref} id="replay" data-testid="help-replay" className="min-w-0 max-w-full overflow-hidden rounded-2xl border bg-white p-5" style={{ borderColor: C.border }}>
       <div className="flex items-center justify-between gap-2">
