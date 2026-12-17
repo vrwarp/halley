@@ -188,9 +188,7 @@ export function RequestHistoryCard({ sessionId }: { sessionId: string }) {
       {heads.map((h) => (
         <div key={`${h.kind}:${h.message}`} className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            Heads-up: {h.message} <span className="text-amber-700">({h.file})</span>
-          </span>
+          <span>Heads-up: {h.message}</span>
         </div>
       ))}
       {hasHistory && hist && (
@@ -201,7 +199,7 @@ export function RequestHistoryCard({ sessionId }: { sessionId: string }) {
             {hist.originalOwner && hist.owner && <p>Taken over by {hist.owner} from {hist.originalOwner}</p>}
             {hist.publishedBy && <p>Published by {hist.publishedBy}{hist.publishedAt ? ` · ${new Date(hist.publishedAt).toLocaleString()}` : ''}</p>}
             {hist.reverts.map((r) => (
-              <p key={r.sessionId}>Reverted by {r.by ?? 'someone'}{r.at ? ` · ${new Date(r.at).toLocaleString()}` : ''}</p>
+              <p key={r.sessionId}>Undone by {r.by ?? 'someone'}{r.at ? ` · ${new Date(r.at).toLocaleString()}` : ''}</p>
             ))}
           </div>
         </div>

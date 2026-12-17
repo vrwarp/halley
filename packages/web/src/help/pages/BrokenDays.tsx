@@ -47,11 +47,10 @@ export function PracticeSwitch() {
     }
   };
   return (
-    <div className="mt-5 rounded-2xl border p-4" style={{ borderColor: C.border }} data-testid="help-practice-switch">
-      <p className="text-sm font-semibold text-stone-900">Practice: break it on purpose</p>
+    <div className="mt-5 border-t border-stone-200 pt-4" data-testid="help-practice-switch">
+      <p className="text-sm font-semibold text-stone-900">Outage drill</p>
       <p className="mt-1 text-xs leading-relaxed text-stone-600">
-        Rehearse Help on a broken day. Pick what breaks and for how long; every screen says it is practice, and it turns itself off. Halley's health checks keep
-        working, so nothing restarts.
+        Test how Help behaves during an outage. Pick what fails and for how long; every screen marks it as a test, and it turns itself off automatically. Halley&apos;s health checks keep working, so nothing restarts.
       </p>
       {practice ? (
         <div className="mt-3 flex flex-wrap items-center gap-3">

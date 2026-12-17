@@ -351,7 +351,7 @@ describe('Halley Help (DOM)', () => {
     // Still counting down while the question is shown; take it back so nothing is left running
     expect(filed()).toHaveLength(0);
     fireEvent.click(screen.getByTestId('help-undo-button'));
-    expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Taken back. Nothing was sent.');
+    expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Canceled. Nothing was sent.');
   });
 
   it('decision 76: answering "What didn\'t work?" during the countdown sends nothing early; the answer goes with the report when it runs out', async () => {
@@ -407,7 +407,7 @@ describe('Halley Help (DOM)', () => {
     );
     fireEvent.click(screen.getByTestId('didnt-work-publish'));
     fireEvent.click(await screen.findByTestId('help-undo-button'));
-    expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Taken back. Nothing was sent.');
+    expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Canceled. Nothing was sent.');
     // Fix round 3: the status line never says "Sent" after Undo
     expect(screen.getByTestId('help-status').textContent).toBe('Taken back: nothing was sent');
     await waitFor(() => expect(calls.some((c) => c.url === '/api/help/notes')).toBe(true));
@@ -450,7 +450,7 @@ describe('Halley Help (DOM)', () => {
     fireEvent.change(screen.getByTestId('help-typed'), { target: { value: 'I want to publish the website' } });
     fireEvent.click(screen.getByText('Use these words'));
     // Changed by design (fix round 3): her own words come back; the category is said quietly under them
-    expect(screen.getByTestId('help-reflect-line').textContent).toBe('So: “I want to publish the website”. Right?');
+    expect(screen.getByTestId('help-reflect-line').textContent).toBe('Use “I want to publish the website” as your answer?');
     expect(screen.getByTestId('help-reflect-means').textContent).toBe("I'll look at it as: publish my changes.");
     fireEvent.click(screen.getByText('Yes'));
     await waitFor(() => expect(filed()).toHaveLength(1));
@@ -467,7 +467,7 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(await screen.findByTestId('help-type-instead'));
     fireEvent.change(screen.getByTestId('help-typed'), { target: { value: '  The Harvest Supper notice for Saturday will not go on the front page.  ' } });
     fireEvent.click(screen.getByText('Use these words'));
-    expect(screen.getByTestId('help-reflect-line').textContent).toBe('So: “The Harvest Supper notice for Saturday will not go on the front page”. Right?');
+    expect(screen.getByTestId('help-reflect-line').textContent).toBe('Use “The Harvest Supper notice for Saturday will not go on the front page” as your answer?');
   });
 
   it('struggle: the button pulses gently and a quiet note is filed, never a pop-up', async () => {
@@ -480,7 +480,7 @@ describe('Halley Help (DOM)', () => {
     );
     for (let i = 0; i < 4; i++) recorder.record({ kind: 'tap', role: 'button', label: 'publish-confirm' });
     expect(await screen.findByTestId('help-pulse-note')).toBeTruthy();
-    expect(screen.getByTestId('help-pulse-note').textContent).toBe('Looks fiddly. Want a hand?');
+    expect(screen.getByTestId('help-pulse-note').textContent).toBe('Need help with this?');
     expect(screen.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('repeated_taps');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(calls.some((c) => c.url === '/api/help/notes')).toBe(true));

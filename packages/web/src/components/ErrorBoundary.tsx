@@ -61,16 +61,16 @@ export class ErrorBoundary extends Component<Props, State> {
             : this.context.open({ source: 'error_card', code, situation: 'app_crashed', retry: () => window.location.reload() })
         }
         onCarryOn={() => window.location.assign('/')}
-        carryOnLabel="Carry on from my drafts"
+        carryOnLabel="Back to drafts"
       />
     );
   }
 }
 
-/** "I'll try again by myself in 4 seconds." (never 0 seconds) */
+/** "Retrying automatically in 4 seconds." (never 0 seconds) */
 export function retryLine(ms: number): string {
   const n = Math.max(1, Math.round(ms / 1000));
-  return `I'll try again by myself in ${n} ${n === 1 ? 'second' : 'seconds'}.`;
+  return `Retrying automatically in ${n} ${n === 1 ? 'second' : 'seconds'}.`;
 }
 
 /**

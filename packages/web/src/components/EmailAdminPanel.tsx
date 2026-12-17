@@ -100,20 +100,18 @@ export function EmailAdminPanel({ users, onOpenSession, onUsersChanged }: { user
     <section id="email" className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-stone-900">
-            <Mail className="h-4 w-4" /> Email requests
-          </h2>
+          <h2 className="text-base font-semibold text-stone-900">Email requests</h2>
           <p className="mt-1 text-xs text-stone-500">
             Staff email {status?.settings.mailbox || 'the Halley mailbox'}; the first email in a thread starts a draft, later emails wait for review. Email can never publish.
           </p>
         </div>
-        {status && (
+        {status && status.mode !== 'on' && (
           <span
             className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-              status.mode === 'on' ? 'bg-emerald-100 text-emerald-800' : status.mode === 'dry_run' ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-600'
+              status.mode === 'dry_run' ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-600'
             }`}
           >
-            {status.mode === 'on' ? 'On' : status.mode === 'dry_run' ? 'Dry run' : 'Off'}
+            {status.mode === 'dry_run' ? 'Dry run' : 'Off'}
           </span>
         )}
       </div>
@@ -389,14 +387,14 @@ function Result({ ok, text }: { ok: boolean; text: string }) {
 
 function Overview({ status, run }: { status: EmailStatusDto; run: RunFn }) {
   const s = status.settings;
-  const row = (k: string, v: React.ReactNode) => (
-    <div className="grid grid-cols-[minmax(8rem,12rem)_1fr] gap-2 border-b border-stone-100 px-3 py-1.5 text-xs last:border-0">
+  const row = (k: string, v: React.ReactNode, mono = false) => (
+    <div className="grid grid-cols-[minmax(8rem,12rem)_1fr] gap-2 border-b border-stone-100 py-1.5 text-xs last:border-0">
       <span className="text-stone-500">{k}</span>
-      <span className="break-all font-mono text-stone-800">{v}</span>
+      <span className={mono ? 'break-all font-mono text-stone-800' : 'text-stone-800'}>{v}</span>
     </div>
   );
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={() => void run(() => api.emailPollNow(), 'Checked the mailbox.')}>
           <RefreshCw className="h-3.5 w-3.5" /> Check mailbox now
@@ -408,19 +406,19 @@ function Overview({ status, run }: { status: EmailStatusDto; run: RunFn }) {
           <Download className="h-3.5 w-3.5" /> What went live (CSV)
         </a>
       </div>
-      <div className="rounded-xl border border-stone-200">
-        <p className="border-b border-stone-100 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">Handoff facts</p>
-        {row('Tenant ID', s.tenantId || '—')}
-        {row('App (client) ID', s.clientId || '—')}
+      <div className="border-t border-stone-200 pt-3">
+        <p className="mb-1 text-xs font-semibold text-stone-700">Handoff facts</p>
+        {row('Tenant ID', s.tenantId || '—', Boolean(s.tenantId))}
+        {row('App (client) ID', s.clientId || '—', Boolean(s.clientId))}
         {row('Mailbox', s.mailbox || '—')}
         {row('Credential', status.cert.active ? `certificate · expires ${status.cert.active.notAfter.slice(0, 10)} (${status.cert.active.daysLeft} days)` : 'none')}
         {row('Renew', 'Setup wizard → steps 2–4 (about 10 minutes, no restart)')}
-        {row('After tenant changes', 'Run setup-mail.ps1 again')}
+        {row('After tenant changes', <>Run <code className="font-mono">setup-mail.ps1</code> again</>)}
         {row('Alerts go to', status.alertRecipients.map((a) => a.email).join(', ') || '—')}
         {row('Staff editors', status.staffEditors.map((u) => u.email).join(', ') || '—')}
       </div>
-      <div className="rounded-xl border border-stone-200">
-        <p className="border-b border-stone-100 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">Live</p>
+      <div className="border-t border-stone-200 pt-3">
+        <p className="mb-1 text-xs font-semibold text-stone-700">Live</p>
         {row('Last healthy check', status.lastPollOkAt ? new Date(status.lastPollOkAt).toLocaleString() : 'never')}
         {row('Oldest waiting email', status.oldestUnprocessedMinutes === null ? 'none' : `${status.oldestUnprocessedMinutes} minutes`)}
         {row('Held · awaiting review · Junk', `${status.heldCount} · ${status.pendingReviewCount} · ${status.junkCount ?? '?'}`)}
@@ -695,8 +693,12 @@ function People({ status, users, run, onUsersChanged }: { status: EmailStatusDto
           {aliases.map((a) => (
             <div key={a.id} className="flex items-center justify-between px-3 py-2 text-sm">
               <span>
-                {a.address} <span className="text-xs text-stone-500">→ {a.userName}</span>{' '}
-                <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${a.status === 'confirmed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{a.status}</span>
+                {a.address} <span className="text-xs text-stone-500">→ {a.userName}</span>
+                {a.status !== 'confirmed' && (
+                  <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                    {a.status === 'pending' ? 'Pending' : a.status}
+                  </span>
+                )}
               </span>
               <button
                 type="button"

@@ -72,7 +72,7 @@ The window shows a progress bar, a counter such as **Step 2/5 · 14s**, and five
 2. **Checking links & pages** — every page is checked for broken links, images and search details. You may see **Waiting for another editor's checks to finish (position 1)…**. The preview is briefly covered by **Running pre-publish checks…** and returns on its own.
 3. **Running final checks** — a last automated check by GitHub, the service that stores and builds your website.
 4. **Publishing to your website (~1 min)** — the live site is rebuilt.
-5. **Live on your website ✓**
+5. **Live on your website**
 
 The window says **Usually takes 1–2 minutes.** You do not have to wait: while a publish runs, the window's close button reads **Continue in background**; it closes the window while the publish carries on. A publish that has started cannot be cancelled. Closing the window any other way, or closing the browser, does not stop or undo a publish that has started; it keeps running and the top button shows its progress.
 
@@ -104,7 +104,7 @@ An amber card appears at the top of the window: **Your draft and the live site b
 
 - **Combine automatically** — let Halley merge both versions.
 - **Looks good** — you checked the combined result; dismiss the notice.
-- **Choose what to keep…** — have a stronger AI model redo the merge. You see a cost estimate before **Run with Advanced model**, then pick **Keep first** or **Use advanced** and click **Apply selected results**. Unavailable when you see **Not enough daily budget remaining. Ask an admin to grant extra allowance.**
+- **Choose what to keep…** — have a stronger AI model redo the combine. You see a cost estimate before **Retry combining**, then pick **Keep first** or **Use second pass** and click **Apply selected results**. Unavailable when you see **Not enough daily budget remaining. Ask an admin to grant extra allowance.**
 - **Undo update** — takes the other person's update back out of your draft, returning it to how it was before.
 
 When Halley cannot decide, a **Your choice needed** card (the word "version" on it means your wording or your colleague's wording for that one spot; it is not an undo and has nothing to do with **Version history**) explains the overlap and offers up to three options (one may be marked **Recommended**), such as **Keep your version**, **Keep (name)'s version (date)** or **Combine both updates**; for a deleted file, **Keep your edited file** / **Accept removal** or **Keep (name)'s updated file** / **Remove the file**. **Something else…** lets you describe what you want. Each option shows a short preview of the wording it would keep, so you can read the other person's version before choosing. Then click **Apply choices & combine**. Choosing your own version does not erase the other person's work: it stays in **Published History** as the update they published, and can be read or brought back from there. Nothing is live at this point, and **Undo update** on the amber card puts your draft back to how it was before their update was brought in. Until you do, you see **Resolve the overlapping changes above, then click Publish to Live Site.**
@@ -119,9 +119,9 @@ When the button and the window say **Published**, Halley has already confirmed t
 
 - Halley re-checks on its own after 2, 5, 10 and 15 minutes, then hourly for a day.
 - **Check again** checks now. Where the site is set up for it, this also asks GitHub to run the rebuild again.
-- The dashboard shows a **Waiting for your website to update** card (**Checking automatically** / **Checking now…**) with its own **Check again**.
+- The dashboard shows a **Waiting for your website to update** card (**Checking now…** while checking) with its own **Check again**.
 - On a phone, **Check website update** in the **…** menu does the same.
-- On a computer, the opened update shows **Merged (deploy pending)** and a **Retry deploy** or **Retry deploy check** button. Some messages use these names; they do the same as **Check again**.
+- On a computer, the opened update shows **Updating live site…** and a **Check live update** button. They do the same as **Check again**.
 - A later publish also settles it, because each rebuild publishes the whole site.
 
 ## When GitHub has problems
@@ -145,7 +145,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 - **Send for review** opens **Review & Send Proposal**, with the same screenshots and an optional **Note for reviewers**. It runs the same checks as publishing and will not send if one fails (**Couldn't send for review just yet**; use **Ask Halley to fix** or **Try again**). The button is disabled when there are no changes (**Make at least one change before submitting for review**) or Halley is working (**Wait for Halley to finish**).
 - Once sent, the draft is paused: **Submitted for review … — edits are paused so editors see a stable preview.** **Withdraw to edit** (phone: **Withdraw**) unlocks it. The pause applies to the contributor only: a reviewing editor can still change the proposal (**Browse & edit**, including asking Halley). The contributor is not notified of such edits; to tell them something, use **Request changes** or **Review notes**.
 - A draft only becomes **Pending review** when its own author clicks **Send for review**; nobody else can send it, and the author can take it back with **Withdraw to edit**.
-- An editor sees it as **Pending review**. The three buttons are together at the top of the open proposal (not on its dashboard card). The editor can **Approve & Publish** (opens the normal publish window; greyed out with **No file changes to publish** when the proposal changed nothing), **Request changes** (a note is required, then **Send back for changes**; no email is sent, for this or for an approval, so the contributor has to look at their dashboard to see the outcome; the contributor sees **Changes requested** there, and for the editor the proposal moves from **Proposals to Review** to **Team Drafts** marked **Waiting on … to revise**), or **Browse & edit** it themselves.
+- An editor sees it as **Pending review**. The three buttons are together at the top of the open proposal (not on its dashboard card). The editor can **Approve & Publish** (opens the normal publish window; greyed out with **No file changes to publish** when the proposal changed nothing), **Request changes** (a note is required, then **Send back for changes**; no email is sent, for this or for an approval, so the contributor has to look at their dashboard to see the outcome; the contributor sees **Changes requested** there, and for the editor the proposal moves from **Proposals to review** to **Team drafts (read-only)** marked **Waiting on … to revise**), or **Browse & edit** it themselves.
 - After **Changes requested**, the contributor edits and clicks **Resubmit for review**. Both sides can talk in **Review notes**, which are **not sent to Halley AI**. The notes are not private between two people: every editor who can open the proposal can read them.
 - Editors, staff editors and admins publish their own drafts directly and never see **Pending review** on them. If one of them opens a draft marked **Pending review**, it is a contributor's proposal: use **Approve & Publish** or **Request changes**; **Withdraw to edit** is only for the contributor who sent it.
 
@@ -155,7 +155,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 **How long does publishing take?** Usually 1–2 minutes. It can take much longer when GitHub is slow; Halley keeps waiting and tells you why.
 
-**Can I close the window while it publishes?** Yes. Click **Continue in background**; the top-right button shows **Publishing…** / **Deploying…**.
+**Can I close the window while it publishes?** Yes. Click **Continue in background**; the top-right button shows **Publishing…** / **Updating live site…**.
 
 **It says Published but I still see the old page.** **Published** means the live site was rebuilt with your changes. Reload the page in your browser (phones especially keep an old copy for a while) or open it in a private window.
 

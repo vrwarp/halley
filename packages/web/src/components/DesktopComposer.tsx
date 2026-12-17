@@ -187,7 +187,7 @@ export function DesktopComposer({
                 Photo or PDF
               </span>
               <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-stone-500">
-                Upload image, flyer, or PDF
+                JPG, PNG, PDF, or Word
               </span>
             </span>
           </button>
@@ -295,7 +295,7 @@ export function DesktopComposer({
           }}
           placeholder={
             liveBusy
-              ? 'Send a redirect or queue your next request…'
+              ? 'Type a correction or your next request…'
               : chipsCount > 0
                 ? isBrowseOnly
                   ? `Ask Halley about ${chipsCount === 1 ? 'this' : 'these'}…`
@@ -367,7 +367,7 @@ export function DesktopComposer({
                     title="Redirect Halley right now"
                     className="inline-flex h-[30px] items-center rounded-lg border border-amber-600/35 bg-amber-50 px-2.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
                   >
-                    Steer
+                    Redirect
                   </button>
                   <button
                     type="button"
@@ -375,17 +375,17 @@ export function DesktopComposer({
                     title="Run this after Halley finishes"
                     className="inline-flex h-[30px] items-center rounded-lg bg-stone-900 px-2.5 text-xs font-semibold text-white transition hover:bg-stone-800"
                   >
-                    Queue
+                    Send next
                   </button>
                 </>
               ) : (
                 <button
                   type="button"
                   disabled
-                  title="Type a message to queue"
+                  title="Type a message to send next"
                   className="inline-flex h-[30px] cursor-not-allowed items-center rounded-lg bg-stone-200 px-2.5 text-xs font-semibold text-stone-400"
                 >
-                  Queue
+                  Send next
                 </button>
               )
             ) : (
@@ -511,7 +511,7 @@ export function DesktopComposer({
         </div>
 
         <span className="shrink-0 pr-0.5 text-[10.5px] text-stone-400">
-          {liveBusy ? 'Enter to queue' : 'Enter to send'}
+          {liveBusy ? 'Enter to send next' : 'Enter to send'}
         </span>
       </div>
     </div>

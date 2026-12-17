@@ -6,7 +6,6 @@ import {
   Loader2,
   PauseCircle,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useHelp } from '../help/HelpProvider.js';
@@ -141,11 +140,10 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
             <div className="relative flex h-11 w-11 items-center justify-center sm:h-12 sm:w-12">
               <div className="absolute inset-0 rounded-full border-2 border-stone-200" />
               <div className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-amber-600" />
-              <Sparkles className="h-4 w-4 text-amber-700" />
             </div>
           )}
 
-          <h1 className="mt-4 font-serif text-xl text-stone-900 sm:mt-5 sm:text-2xl">
+          <h1 className="mt-4 text-lg font-semibold tracking-tight text-stone-900 sm:mt-5 sm:text-xl">
             <span className="sm:hidden">{mobileHeading}</span>
             <span className="hidden sm:inline">{heading}</span>
           </h1>
@@ -160,7 +158,7 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
               <span className="font-medium text-stone-600 sm:hidden">
                 Step {clampedStepIdx + 1}/{steps.length} · {currentStepLabel}
               </span>
-              <span className="font-mono">{formatElapsed(elapsedSec)}</span>
+              <span className="tabular-nums">{formatElapsed(elapsedSec)}</span>
             </div>
           )}
         </div>

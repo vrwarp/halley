@@ -32,7 +32,7 @@ export const CHAIN_LABELS: Record<HelpChainLens, string> = {
   preview: 'Preview',
   assistant: 'Assistant',
   email: 'Email',
-  github: 'GitHub',
+  github: 'Website publishing service',
 };
 
 export const STATE_LABELS: Record<LensState, string> = {
@@ -372,7 +372,7 @@ function lightsSentenceBase(r: Pick<LightsReport, 'byLens' | 'device' | 'others'
     const l = r.byLens[lens];
     if (!l) continue;
     if (lens === 'assistant' && l.code === 'allowance_used') {
-      problems.push('the assistant has done its work for today');
+      problems.push("today's AI assistant limit has been reached");
       continue;
     }
     const p = PROBLEM[lens]?.[l.state];
@@ -383,7 +383,7 @@ function lightsSentenceBase(r: Pick<LightsReport, 'byLens' | 'device' | 'others'
   if (draftAndPreview >= 0 && problems.some((p) => p.startsWith("your draft's preview"))) problems.splice(draftAndPreview, 1);
   let sentence: string;
   if (problems.length === 0) {
-    sentence = server?.state === 'degraded' ? 'Your phone is fine; the server is answering, a little unsteadily.' : 'Your phone and the server are fine, and so is everything else I can check.';
+    sentence = server?.state === 'degraded' ? 'Your phone is fine, but the server is responding slowly or intermittently.' : 'Your phone and the server are fine, and so is everything else checked.';
   } else {
     const first = problems.slice(0, 2).join(', and ');
     sentence = `Your phone and the server are fine; ${first}.`;

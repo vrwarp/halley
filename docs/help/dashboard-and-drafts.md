@@ -45,7 +45,7 @@ A draft (or "edit") is a private working copy of the website with its own previe
 
 Who can see what:
 
-- A draft belongs to the Google account that started it. Signing in with a different account does not move it: the other account sees it only as a teammate would (read-only under **Team Drafts**, or not at all for a contributor). Sign in with the first account again to carry on with it.
+- A draft belongs to the Google account that started it. Signing in with a different account does not move it: the other account sees it only as a teammate would (read-only under **Team drafts (read-only)**, or not at all for a contributor). Sign in with the first account again to continue with it.
 - Website visitors see nothing of a draft until it is published.
 - Editors, staff editors and admins can open any teammate's unfinished draft read-only, and that includes its chat with Halley. They see the draft as it is at that moment.
 - Contributors see only their own proposals and published edits. A contributor's own drafts, sent for review or not, can be opened by every editor, staff editor and admin, not just the person who reviews them.
@@ -56,11 +56,11 @@ Who can see what:
 
 - Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials).
 - **Browse & Ask** card: opens a private chat to explore the live site and ask Halley questions "without starting a draft". Nothing is changed.
-- **Start a new website edit** (contributors: **Propose a website change**): type a title, click **New edit** (contributors: **New proposal**). The button is greyed out until you type a title. If Halley can't start the draft, a card under the box says **That didn't work.** **You didn't break anything.** **Everything Halley had already saved is safe.**, with **Try again**, **Get help**, **Carry on** (hides the card) and **Your code** on Help's ticket stub.
+- **Start a new website edit** (contributors: **Propose a website change**): type a title, click **New edit** (contributors: **New proposal**). The button is greyed out until you type a title. If Halley can't start the draft, a card under the box says **That didn't work.** **You didn't break anything.** **Everything Halley had already saved is safe.**, with **Try again**, **Get help**, **Keep working** (hides the card) and **Your code** on Help's ticket stub.
 
 Two more cards appear only when relevant:
 
-- **Waiting for your website to update**: a publish was saved but Halley has not yet confirmed it on the live site. "Your changes are saved. Halley is confirming they appear on your live website." It shows **Checking automatically** / **Checking now…** and disappears when confirmed. **Check again** forces a check; **View details** opens the edit; **Technical details** shows an **Update ID**, any error, **Retry** and **View on GitHub**.
+- **Waiting for your website to update**: a publish was saved but Halley has not yet confirmed it on the live site. "Your changes are saved. Halley is confirming they appear on your live website." It shows **Checking now…** while checking and disappears when confirmed. **Check again** forces a check; **View details** opens the edit; **Technical details** shows an **Update ID**, any error, **Retry** and **View on GitHub**.
 - **Email requests · <address>**: only when an admin has switched email requests on (see below).
 
 ## Filter box and the three tabs
@@ -71,32 +71,31 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 ### Active Drafts (contributors: Your Proposals)
 
-For contributors this tab is labelled **Your Proposals**; their own work is under **Your Active Proposals** and they never see teammates' drafts.
+For contributors this tab is labelled **Your Proposals**; their own work is under **Your active proposals** and they never see teammates' drafts.
 
-- **Proposals to Review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
-- **Your Active Drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**. A card of your own has just these buttons: the open button, **Make a copy** and the bin (discard). There is no three-dots menu on dashboard cards.
+- **Proposals to review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
+- **Your active drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**. A card of your own has just these buttons: the open button, **Make a copy** and the bin (discard). There is no three-dots menu on dashboard cards.
 - The small grey line on each draft's card reads, for example, *3 page changes · 6/12/2026* (or **No changes yet**). The date is the day the draft was last worked on, not the day it was made; a proposal that has been sent shows *Submitted* and the date it was sent.
-- A draft stays under **Active Drafts** only until its publish has finished; then it moves to the **Published History** tab. So a draft still listed under **Active Drafts** has not been published yet (or its publish is still running or stopped; the badge says which). There is no "Shared with me" section; teammates' drafts are under **Team Drafts (Read-only)**.
+- A draft stays under **Active Drafts** only until its publish has finished; then it moves to the **Published History** tab. So a draft still listed under **Active Drafts** has not been published yet (or its publish is still running or stopped; a badge appears when something needs attention or is in progress). There is no "Shared with me" section; teammates' drafts are under **Team drafts (read-only)**.
 - A copy is named after the original with "(Copy)" on the end unless you typed another name; "(Copy)" only means it was made with **Make a copy**. The app adds no number to a name.
-- **Team Drafts (Read-only)** (not for contributors): teammates' drafts. **View read-only →** to look, **Copy to my drafts** to get your own copy.
+- **Team drafts (read-only)** (not for contributors): teammates' drafts. **View read-only →** to look, **Copy to my drafts** to get your own copy.
 
 | Status badge | Meaning |
 |---|---|
-| **Editing** (contributors: **Draft**) | Open and ready. |
+| *(no badge)* | Open and ready (or paused while idle; opening wakes it). |
 | **Starting…** | Preview is being prepared. |
-| **Sleeping** | Paused; nothing lost. Opening wakes it. |
 | **Start failed** | Preview could not start; open the draft to retry. |
 | **Pending review** / **Changes requested** | Proposal waiting for an editor / sent back to its author. |
 | **Publishing…** | Publish in progress. |
 | **Needs attention** | A publish of this draft stopped (a failed check, an overlap, or a problem on GitHub's side); open the draft and click the publish button to see why and retry. It has nothing to do with a new page Halley could not finish writing; that shows as a card in the chat. |
-| **Merged (deploy pending)** / **Merged (deploy check needed)** | Saved; waiting for confirmation on the live site. |
+| **Updating live site…** / **Live update needs a check** | Saved; waiting for confirmation on the live site. |
 | **Published** | Live. |
 
-**Needs attention** has a second, unrelated use inside the editor: the notice **Page "…" needs attention** means Halley could not finish writing a new page (the `pages` topic covers it). Neither use means waiting for approval; that is **Pending review**. No badge, whatever its colour, means a draft was deleted or thrown away: a discarded draft is simply no longer listed. The grey ones (**Sleeping**, **Editing**, **Draft**, **Pending review**) are ordinary states. Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention**, **Changes requested**, **Merged (deploy pending)**) mean something is under way or waiting for a person. No badge shows whether someone is looking at a draft right now.
+**Needs attention** has a second, unrelated use inside the editor: the notice **Page "…" needs attention** means Halley could not finish writing a new page (the `pages` topic covers it). Neither use means waiting for approval; that is **Pending review**. No badge, whatever its colour, means a draft was deleted or thrown away: a discarded draft is simply no longer listed. Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention**, **Changes requested**, **Updating live site…**) mean something is under way or waiting for a person. No badge shows whether someone is looking at a draft right now.
 
 ### Browse & Ask
 
-**Your Private Chats**: "Only visible to you · Auto-expires after 30 days of inactivity" (the number shown is your site's setting; 30 unless your administrator changed it). Not even admins can see them.
+**Your private chats**: "Only visible to you · Auto-expires after 30 days of inactivity" (the number shown is your site's setting; 30 unless your administrator changed it). Not even admins can see them.
 
 - **Open** reopens a chat; **Delete** removes it.
 - **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved."
@@ -113,9 +112,9 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 ## Rename, copy, discard
 
-- **Rename**: inside the draft, click its title in the top bar (tooltip **Rename thread**); Enter saves, Escape cancels. Read-only drafts cannot be renamed. Nothing can be renamed from the dashboard. On a phone, renaming (**Thread title** in the **…** menu) is offered for drafts only, so rename a **Browse & Ask** chat on a computer.
+- **Rename**: inside the draft, click its title in the top bar (tooltip **Rename draft**); Enter saves, Escape cancels. Read-only drafts cannot be renamed. Nothing can be renamed from the dashboard. On a phone, renaming (**Draft title** in the **…** menu) is offered for drafts only, so rename a **Browse & Ask** chat on a computer.
 - **Make a copy** (draft card, or **Make a copy…** in the draft's **More draft actions** menu): choose a **New draft name**. It "Copies all page edits, images, and chat summary" and "Leaves the original draft and live site unchanged."
-- **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft and its workspace. Your live site is not affected." It cannot be undone. The bin is only on your own drafts' cards, so from the dashboard you can discard only your own. A teammate's card under **Team Drafts (Read-only)** has no bin, only **View read-only** and **Copy to my drafts**; to remove a teammate's draft, ask them or an admin (admins can do it from the **Admin** page). A discarded draft is gone for everyone, not just for you. Discarding is not the only way a draft ends: one left untouched for 420 days (unless your administrator changed the number) expires as described under "Sleeping, limits and clean-up". Opening a draft never loses work. A published update has no bin; it stays under **Published History**. Only a publish that is running at that moment blocks it: **"Cannot delete a draft while publishing is in progress."** A draft marked **Needs attention** can be discarded straight away.
+- **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft. Your live site is not affected." It cannot be undone. The bin is only on your own drafts' cards, so from the dashboard you can discard only your own. A teammate's card under **Team drafts (read-only)** has no bin, only **View read-only** and **Copy to my drafts**; to remove a teammate's draft, ask them or an admin (admins can do it from the **Admin** page). A discarded draft is gone for everyone, not just for you. Discarding is not the only way a draft ends: one left untouched for 420 days (unless your administrator changed the number) expires as described under "Sleeping, limits and clean-up". Opening a draft never loses work. A published update has no bin; it stays under **Published History**. Only a publish that is running at that moment blocks it: **"Cannot delete a draft while publishing is in progress."** A draft marked **Needs attention** can be discarded straight away.
 - There is no manual "archive": published edits are kept automatically under Published History.
 - **Withdraw to edit** (on a contributor's submitted proposal) takes it out of review so it can be changed.
 
@@ -123,19 +122,19 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 - Editors see everyone's unfinished drafts read-only; contributors see only their own plus published edits.
 - To build on someone's draft: **Copy to my drafts** (inside the draft: **Duplicate into my edit** on a computer, **Copy to my drafts…** in the **…** menu on a phone). **Copy to my drafts** asks you to name the copy; **Duplicate into my edit** makes it at once with a default name you can change afterwards.
-- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner is not notified, and none of their work is removed. The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your Active Drafts** down to **Team Drafts (Read-only)**.
+- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner is not notified, and none of their work is removed. The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your active drafts** down to **Team drafts (read-only)**.
 - A draft title is a normal link; copy it to share. The other person must be signed in and allowed to see it.
 
 ## Sleeping, limits and clean-up
 
-- A draft untouched for about 20 minutes goes to **Sleeping**. Changes and chat are kept; opening it shows **Waking up your draft…** briefly.
+- A draft untouched for about 20 minutes pauses automatically. Changes and chat are kept; opening it shows **Waking up your draft…** briefly.
 - Only a limited number of drafts (5 by default, team-wide) are awake at once. When another needs to start, the longest-idle one is put to sleep. Drafts that are publishing are not put to sleep.
-- Files of unfinished drafts and published edits are kept 420 days unless your administrator changed it. After that: **Workspace expired after … days; conversation history is still available.** **Continue editing** and **Undo publication** still work.
+- Files of unfinished drafts and published edits are kept 420 days unless your administrator changed it. After that: **This draft's preview expired after … days, but your conversation history is still here.** **Continue editing** and **Undo publication** still work.
 - Browse & Ask chats are deleted after 30 days idle (or the number of days your administrator set; the dashboard shows it).
 
 ## Email requests (when switched on)
 
-Only email sent to the Halley address itself does anything. A draft started by email is named after the email's subject line ("Website update" if the subject was empty); the app never names a draft "Untitled" by itself. The first such email from a person Halley recognises as staff or an editor starts a draft by itself, owned by the person who sent it (so everyone else finds it under **Team Drafts (Read-only)**, not among their own), and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. Email that had the Halley address only in Cc, or that came from someone Halley does not recognise, is not turned into a draft; it is held, and staff editors and admins find it under **Held mail** on this card. If an emailed request seems lost, that is the place to ask a staff editor to look. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
+Only email sent to the Halley address itself does anything. A draft started by email is named after the email's subject line ("Website update" if the subject was empty); the app never names a draft "Untitled" by itself. The first such email from a person Halley recognises as staff or an editor starts a draft by itself, owned by the person who sent it (so everyone else finds it under **Team drafts (read-only)**, not among their own), and Halley replies once by email when it is ready; nobody has to add it by hand. Only later emails in the same thread wait to be added. Email that had the Halley address only in Cc, or that came from someone Halley does not recognise, is not turned into a draft; it is held, and staff editors and admins find it under **Held mail** on this card. If an emailed request seems lost, that is the place to ask a staff editor to look. An ordinary email that someone sent to you is not seen by Halley and changes nothing; paste its text into the chat or forward it to the Halley address. Email never publishes.
 
 Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get one reply when it's ready to review; later emails in the thread wait here for you to add them. Nothing goes live until someone publishes it here."
 
@@ -150,7 +149,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 
 ## Installing the app and updates
 
-- An **Install Halley** card ("One-tap full-screen editor") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
+- An **Install Halley** card ("Open Halley from your home screen.") sits at the bottom of the dashboard when installing is possible. **Install** starts it; ✕ hides the card permanently on that device.
 - On iPhone/iPad Safari, tapping **Install** makes the card itself show the two steps: tap Safari's **Share** button, then **Add to Home Screen**. Safari does not prompt by itself. On an iPhone or iPad this works in Safari; other browsers and in-app browsers there may not offer it.
 - The browser's own menu entry (for example *Add to Home screen* or *Install app* in Chrome) installs the same app and works just as well.
 - The installed app is the same website in its own window, with the same sign-in and the same drafts; it is not a second copy. A draft open in two windows (app and browser, or two devices) is one draft: changes made in either land in the same place.
@@ -159,7 +158,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 
 ## Common questions
 
-**Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your Active Drafts** and, below them, teammates' under **Team Drafts (Read-only)** (your own drafts are never listed there). A draft that a staff editor took over is listed there too. A draft that has been published leaves this tab; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
+**Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your active drafts** and, below them, teammates' under **Team drafts (read-only)** (your own drafts are never listed there). A draft that a staff editor took over is listed there too. A draft that has been published leaves this tab; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
 
 **It says Sleeping. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it. Waking normally takes seconds; if it takes minutes, reload the page or reopen the draft from the dashboard.
 

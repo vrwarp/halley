@@ -115,18 +115,18 @@ export function JoyBoard({ onOpenCase }: { onOpenCase: (id: string) => void }) {
           const cards = board?.cards.filter((c) => c.stage === stage && !c.stuckOnly && !(c.askedPerson && c.stage !== 'told' && c.outcome !== 'sorted')) ?? [];
           return (
             <section key={stage} data-stage={stage} className="rounded-2xl p-3" style={{ background: '#F3F8F5' }}>
-              <h3 className="text-xs font-semibold uppercase tracking-wide" style={{ color: C.soft }}>
+              <h3 className="text-xs font-semibold" style={{ color: C.soft }}>
                 {HELP_STAGE_LABELS_HELPER[stage]} · {cards.length}
               </h3>
               <ul className="mt-2 flex flex-col gap-2">
                 {cards.map((c) => (
                   <li key={c.caseId}>
                     <button type="button" data-testid="help-board-card" onClick={() => onOpenCase(c.caseId)} className="w-full rounded-xl border bg-white p-3 text-left hover:bg-stone-50" style={{ borderColor: C.border }}>
-                      <p className="font-mono text-xs font-semibold" style={{ color: C.accent }}>
-                        {c.code}
+                      <p className="text-xs font-semibold" style={{ color: C.accent }}>
+                        <span className="font-mono">{c.code}</span>
                         {c.practice ? ' · Practice' : ''}
                         {c.askedPerson ? ' · asked for a person' : ''}
-                        {c.outcome === 'sorted' ? ' · Sorted, not sent' : c.outcome === 'kept_back' ? ' · Kept back' : c.outcome === 'stuck_note' ? ' · hard to find' : ''}
+                        {c.outcome === 'sorted' ? ' · Resolved, not sent' : c.outcome === 'kept_back' ? ' · Kept back' : c.outcome === 'stuck_note' ? ' · hard to find' : ''}
                       </p>
                       <p className="mt-1 text-sm" style={{ color: C.ink }}>
                         {c.tenSeconds}

@@ -17,7 +17,7 @@ export const ERROR_CARD_WORDS = {
   tryAgain: 'Try again',
   trying: 'Trying again…',
   getHelp: 'Get help',
-  carryOn: 'Carry on',
+  carryOn: 'Keep working',
   code: 'Your code',
   /** The fold over the technical words (an HTTP status): there for whoever wants it, not in the way. */
   more: 'More',

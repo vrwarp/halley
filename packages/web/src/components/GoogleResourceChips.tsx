@@ -226,9 +226,6 @@ export function GoogleResourceChipStrip({
                 <div className="min-w-0 leading-tight">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-900">
                     <span className="truncate">{res.title}</span>
-                    {res.visibility === 'public' && (
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-                    )}
                     {res.visibility === 'private' && (
                       <Lock className="h-3 w-3 shrink-0 text-amber-700" />
                     )}
@@ -331,9 +328,6 @@ export function GoogleResourceChipStrip({
                 <div className="min-w-0 leading-tight">
                   <div className="flex items-center gap-1">
                     <span className="truncate font-semibold text-stone-900">{res.title}</span>
-                    {res.visibility === 'public' && (
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" title="Public" />
-                    )}
                     {res.visibility === 'private' && (
                       <Lock className="h-3 w-3 shrink-0 text-amber-700" />
                     )}
@@ -462,7 +456,7 @@ export function GoogleResourceInspector({
       {/* Mode toggle for public / non-private resources */}
       {!isPrivate && res.availableIntents.length > 1 && (
         <div>
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+          <div className="mb-1 text-xs font-medium text-stone-600">
             How should Halley use this?
           </div>
           <div
@@ -495,8 +489,8 @@ export function GoogleResourceInspector({
       {!isPrivate && res.embedHtml && (
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-              Ready-to-use Embed Code
+            <span className="text-xs font-medium text-stone-600">
+              Embed code
             </span>
             <button
               type="button"
@@ -650,7 +644,7 @@ export function GoogleResourceInspector({
               <span className="truncate text-stone-500">
                 {res.visibility === 'private'
                   ? "Website visitors can't view this yet"
-                  : res.downloadLabel || `${friendlyGoogleKind(res.kind)} · Ready`}
+                  : res.downloadLabel || friendlyGoogleKind(res.kind)}
               </span>
             </div>
           </div>

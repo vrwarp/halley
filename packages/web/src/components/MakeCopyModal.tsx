@@ -1,4 +1,4 @@
-import { Check, Copy, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 interface Props {
@@ -56,16 +56,11 @@ export function MakeCopyModal({ draftTitle, busy, error, onCancel, onConfirm }: 
         onSubmit={handleSubmit}
         className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-5 shadow-xl space-y-4 sm:p-6"
       >
-        <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-700">
-            <Copy className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <h3 id="make-copy-modal-title" className="text-base font-semibold text-stone-900">
-              Make a copy of &ldquo;{draftTitle}&rdquo;
-            </h3>
-            <p className="mt-0.5 text-xs text-stone-500">Opens your new draft right away.</p>
-          </div>
+        <div className="min-w-0">
+          <h3 id="make-copy-modal-title" className="text-base font-semibold text-stone-900">
+            Make a copy of &ldquo;{draftTitle}&rdquo;
+          </h3>
+          <p className="mt-0.5 text-xs text-stone-500">Opens your new draft right away.</p>
         </div>
 
         <div>
@@ -87,16 +82,9 @@ export function MakeCopyModal({ draftTitle, busy, error, onCancel, onConfirm }: 
           />
         </div>
 
-        <ul className="space-y-2 rounded-xl bg-[#FAF9F7] px-3.5 py-2.5 text-xs text-stone-600">
-          <li className="flex items-center gap-2">
-            <Check className="h-3.5 w-3.5 shrink-0 text-stone-500" />
-            <span>Copies all page edits, images, and chat summary.</span>
-          </li>
-          <li className="flex items-center gap-2">
-            <Check className="h-3.5 w-3.5 shrink-0 text-stone-500" />
-            <span>Leaves the original draft and live site unchanged.</span>
-          </li>
-        </ul>
+        <p className="border-l-2 border-stone-200 pl-3 text-xs leading-relaxed text-stone-600">
+          Copies all page edits, images, and chat summary. Leaves the original draft and live site unchanged.
+        </p>
 
         {error && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>

@@ -199,12 +199,6 @@ export function ProposalThread({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          {!isPanel && !readOnly && (
-            <span className="text-[11px] text-[#6B6560]">
-              <span className="hidden sm:inline">Notes with editors · not sent to Halley AI</span>
-              <span className="sm:hidden">Not sent to Halley AI</span>
-            </span>
-          )}
           {onHide &&
             (isPanel ? (
               <button

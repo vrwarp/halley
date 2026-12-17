@@ -92,7 +92,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
   - Embed (**Embed doc**, **Embed live** for a sheet, **Embed slides**, **Embed form**, **Embed viewer**): the Google file is shown inside your page.
   - Import (**Import text** for a doc or for slides, which brings in the words only and not the layout; **Import table**, **Add to site** for a Drive image, **Host file**): the content is copied into your website.
   - **Link button**: a button that opens the file in Google.
-- **Ready-to-use Embed Code** with **Copy code** may also be offered.
+- **Embed code** with **Copy code** may also be offered.
 - Private files (chip reads **Fix sharing to use**) show **How to make it visible on your website:** with steps, **Open in Google**, and **Re-check access** to press after changing sharing in Google. Or pick **Keep private and add a sign-in link button instead**. Halley will not embed a file visitors cannot open, so a private file never ends up as a blank box on the page; the most it becomes is a button that asks the visitor to sign in to Google.
 - **Re-check access** also appears for Not found, Closed and Unverified links.
 
@@ -101,8 +101,8 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 - An amber bar shows what Halley is doing (**Sending…**, **Thinking…** or the current action), a count such as **3 steps**, and **Stop**, which halts the current request. On a phone **Stop** is on the same amber bar, apart from **Queue**. On a computer the bar, and **Stop** with it, is hidden for the moments when Halley is only writing its reply and not changing anything; it returns when Halley starts the next step. Stopping keeps whatever Halley had already changed (saved as a restore point named *Partial edit (stopped)*); use **Undo** if you do not want it.
 - Editing directly in the preview is paused only for the moments when Halley is actually changing the site's files, not for the whole time it is replying. A click during such a moment shows **Halley is updating files — you can still ask about this**; a text edit you had open at that moment is dropped (**Halley is editing this page…**) and has to be typed again. A direct edit made at any other time is saved normally. Nothing locks it, though: a later request to Halley that covers the same part of the page can change it again. If you want your own wording kept, say so in the request ("leave the heading as it is"), and use **Undo** or **Version history** if it was changed.
 - **Publish** does not depend on the editor's connection: with **Reconnecting…** or **Editor offline** showing, it still opens **Review & Publish Changes** and publishes what is saved in the draft. Nothing is held back to be sent later. Text still in the message box, or a text edit still open in the preview, is not in the draft yet.
-- You can keep typing in the chat: the message box stays usable and reads **Send a redirect or queue your next request…**. **Send** becomes two buttons: **Steer** (**Redirect Halley right now**) and **Queue** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to queue**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
-- Waiting messages sit on a shelf above the message box, labelled **Next** or **Steer**. Collapsed, it shows only the first waiting message and a count of the rest such as **+2**; clicking that expands it (**Queued (3)**, **Collapse**) with every message listed in order. Each queued message runs as its own request, one after another. The X (**Remove queued message**) cancels one before it runs.
+- You can keep typing in the chat: the message box stays usable and reads **Type a correction or your next request…**. **Send** becomes two buttons: **Redirect** (**Redirect Halley right now**) and **Send next** (**Run this after Halley finishes**). Both are grey until you type something (**Type a message to send next**). Enter queues. The message box empties as soon as a message is sent or queued; that is normal, and the message is then on the shelf described next or already with Halley. If sending fails you are told (**Couldn't send to Halley:** and the reason) and your text is kept in the box.
+- Waiting messages sit on a shelf above the message box, labelled **Next** or **Redirect**. Collapsed, it shows only the first waiting message and a count of the rest such as **+2**; clicking that expands it (**Up next (3)**, **Collapse**) with every message listed in order. Each queued message runs as its own request, one after another. The X (**Remove queued message**) cancels one before it runs.
 - Closing the browser tab, or losing your connection, does not stop Halley: it carries on and finishes the request, and the result is in the draft when you open it again. Only **Stop** halts it.
 - Ticks beside the steps in Halley's reply mean that step is done in the draft. They never mean the change is live; that takes a publish.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
@@ -113,7 +113,7 @@ These appear at the top of the chat while you edit. None of them means your work
 
 - **Heads up: … also edited a file you're changing** (or **… also has an unpublished draft**), naming a colleague and their draft: someone else has an unpublished draft touching the same page. It is only a warning; whoever publishes second will be asked to combine. It can also be your own second draft, for example one you started on your phone.
 - **The live site has … newer update** / **Live site was updated — … newer update… published.**: someone published since you started. **Get latest** brings it into your draft.
-- **An update from the live site overlaps your edits on … file**, with **Combine now**: the published update touches something you also changed. **Combine now** merges them in your draft; if Halley cannot decide, you get the **Your choice needed** cards described in the `publishing` topic.
+- **An update from the live site overlaps your edits on … page**, with **Combine now**: the published update touches something you also changed. **Combine now** merges them in your draft; if Halley cannot decide, you get the **Your choice needed** cards described in the `publishing` topic.
 
 ## Undoing changes
 
@@ -133,30 +133,30 @@ Shown on published edits (computer only) to people allowed to steer that edit. I
 A **Browse & Ask** chat is read-only: Halley can inspect the site, answer questions and plan, but cannot change anything.
 
 - **Start editing** turns the chat into a draft. The dialog **Start a website edit** says **Give this edit a name. Nothing goes live until you publish.** and **Moves this chat into Active Drafts with your full conversation preserved.** Fill in **Edit title** and confirm. The preview stays in **Browse** afterwards; click **Edit** above the preview (or press E) to change things by hand.
-- When you ask for a change, Halley posts a card **Ready to make this edit** marked **Proposed plan**. **Start editing & apply** opens the same dialog with a suggested title; confirming starts the draft and Halley carries out the plan. The card then reads **Completed** and **Edit started — full conversation carried over**.
+- When you ask for a change, Halley posts a card **Ready to make this edit**. **Start editing & apply** opens the same dialog with a suggested title; confirming starts the draft and Halley carries out the plan. The card then reads **Edit started — full conversation carried over**.
 - **Start editing** is disabled while Halley is answering (**Wait for Halley to finish**). Only the chat's owner can start the edit.
 - **Edit**, **Page**, visibility and **Rename URL** ask you to start an edit first.
 - If the live site changes meanwhile: **Live site was updated**, with **Refresh preview**.
 
 ## Renaming
 
-A draft has one name. The title in the top bar, the name on its dashboard card and the chat's name (called a thread in the tooltip, and **Thread title** on a phone) are all the same name, so renaming it in one place renames it everywhere. It is only a label: the app has no version numbers, so something like "v2" in a name was typed by a person. Click the title (tooltip **Rename thread**), type, and press Enter or click away; Esc cancels. Up to 200 characters. Halley may also give a chat a descriptive title itself. In drafts you cannot chat in, the title is not clickable. A failed save restores the old title and shows **Couldn't rename this thread:** with the reason.
+A draft has one name. The title in the top bar, the name on its dashboard card and the chat's name (**Draft title** on a phone) are all the same name, so renaming it in one place renames it everywhere. It is only a label: the app has no version numbers, so something like "v2" in a name was typed by a person. Click the title (tooltip **Rename draft**), type, and press Enter or click away; Esc cancels. Up to 200 characters. Halley may also give a chat a descriptive title itself. In drafts you cannot chat in, the title is not clickable. A failed save restores the old title and shows **Couldn't rename this draft:** with the reason.
 
 ## On a phone
 
 The phone layout is used on narrow screens. Most tablets, and a phone turned sideways, are wide enough to get the computer layout described above.
 
-- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Thread title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Get help** (Halley Help).
+- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Draft title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Get help** (Halley Help).
 - The round button opens the chat card; **Show history** opens **Conversation History**.
-- While Halley works you get **Queue** and **Stop** but no **Steer**.
+- While Halley works you get **Queue** and **Stop** but no **Redirect**.
 - **Add** has **Photo or PDF**, **Google link** and **Earlier edit**; no **Screenshot preview**.
 
 ## Loading, connection and errors
 
-- **Loading workspace…**, then **Opening your draft…** or **Waking up your draft…** with **Usually takes a few seconds.**
+- **Opening your draft…** or **Waking up your draft…** with **Usually takes a few seconds.**
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Get help** opens Halley Help about it; **Technical details** is for support.
 - Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
-- **Running pre-publish checks…** over the preview is normal: **Live preview is briefly paused so the production build gets full memory. It will return automatically.**
+- **Checking your pages…** over the preview is normal: **Your preview is paused for a moment while Halley checks your pages. It will come right back.**
 - Bottom-left **Reconnecting…** (with **Retry**): a short connection drop that mends itself. **Editor offline** (no **Retry**): the editor for this draft has stopped and will not come back by itself; copy any unsent text, then reload the page or reopen the draft from the dashboard. For both: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
 - Other errors appear in a red banner at the top; dismiss with the X.
 - A new page that shows a boxed notice reading **Unfinished Page** and **Halley is writing this page…** is not broken: it is the starter page waiting for Halley to write it. The `pages` topic says what to do if it stays that way.

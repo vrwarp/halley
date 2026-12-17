@@ -239,10 +239,10 @@ export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (
   const above = aboveChat();
   return (
     <div data-help-ui data-testid="help-watch" role="status" className="fixed inset-x-2 bottom-2 z-[395] mx-auto max-w-xl rounded-2xl border px-4 py-3 shadow-lg" style={{ background: C.sheet, borderColor: C.border, color: C.ink, ...(above !== null ? { bottom: `${above}px` } : {}) }}>
-      <p className="text-xs font-semibold" style={{ color: C.accent }}>
-        I'm watching · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
+      <p className="text-xs font-semibold tabular-nums" style={{ color: C.accent }}>
+        Recording diagnostics · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
       </p>
-      <p className="mt-1 text-base font-semibold">{lines.length === 0 ? 'Try it now, the same way as before.' : lines.at(-1)}</p>
+      <p className="mt-1 text-base font-semibold">{lines.length === 0 ? 'Try the action again now.' : lines.at(-1)}</p>
       {lines.length > 1 && (
         <ul data-testid="help-watch-lines" className="mt-1 text-sm" style={{ color: C.soft }}>
           {lines.slice(0, -1).map((l, i) => (
@@ -252,10 +252,10 @@ export function WatchStrip({ watching, onDone }: { watching: Watching; onDone: (
       )}
       <div className="mt-2 flex gap-3">
         <button type="button" data-testid="help-watch-done" className="min-h-10 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }} onClick={() => onDone(true, result)}>
-          That's it
+          Done
         </button>
         <button type="button" className="text-sm underline underline-offset-4" onClick={() => onDone(false, result)}>
-          Stop watching
+          Cancel
         </button>
       </div>
     </div>

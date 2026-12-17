@@ -143,9 +143,6 @@ export function AccountMenu({
           {user.isAdmin && (
             <>
               <div className="p-2">
-                <p className="px-2 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                  Admin
-                </p>
                 <button
                   type="button"
                   role="menuitem"

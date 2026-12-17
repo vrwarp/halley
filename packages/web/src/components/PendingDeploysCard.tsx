@@ -95,9 +95,11 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
               Waiting for your website to update
             </span>
           </div>
-          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-            {isChecking ? 'Checking now…' : 'Checking automatically'}
-          </span>
+          {isChecking && (
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+              Checking now…
+            </span>
+          )}
         </div>
 
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
@@ -236,9 +238,11 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
                     >
                       {s.title}
                     </SessionLink>
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                      {isChecking ? 'Checking now…' : 'Checking automatically'}
-                    </span>
+                    {isChecking && (
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                        Checking now…
+                      </span>
+                    )}
                   </div>
                   <p className="mt-0.5 text-xs text-stone-500">
                     {s.ownerName}

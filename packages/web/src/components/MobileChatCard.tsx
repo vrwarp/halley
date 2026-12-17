@@ -357,9 +357,6 @@ export function MobileChatCard({
       {/* Slim Header */}
       <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-2xl border-b border-stone-100 bg-[#FAF9F7] px-3 py-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-stone-900 text-amber-400">
-            <Sparkles className="h-3 w-3" />
-          </div>
           <span className="text-xs font-semibold text-stone-900">Halley</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">

@@ -91,7 +91,7 @@ export const SITUATIONS: Record<HelpSituationId, Situation> = {
   },
   allowance_used: {
     id: 'allowance_used',
-    found: (ctx) => allowanceLine(ctx.allowance) ?? 'The assistant has done its work for today. It comes back tomorrow.',
+    found: (ctx) => allowanceLine(ctx.allowance) ?? "You've reached today's AI assistant limit. It resets tomorrow.",
     more: () => 'Each person has a daily amount of assistant work. An admin can give more for today. You can still edit words and pictures yourself in the preview.',
     tries: () => [{ id: 'edit_myself', label: "I'll edit it myself in the preview", icon: 'pencil', useful: true, close: true }, { id: 'ask_admin', label: 'I’ll ask an admin for more', icon: 'hand', useful: true, close: true }],
   },

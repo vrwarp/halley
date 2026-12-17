@@ -225,7 +225,7 @@ Give it when you write.*), so people recognise the code on their phone. The */he
 Halley's help page; on a phone that never opened Halley it needs Halley's server, so if it doesn't
 load either, the card says to email a person. **Print the office card** prints it in one tap; print it again when the contacts change.
 
-**Practice: break it on purpose** lets an admin rehearse Help on a broken day. Pick what breaks and
+**Outage drill** lets an admin test how Help behaves during an outage. Pick what fails and
 for how long (5, 15 or 30 minutes), then **Start practice**. The choices: the preview stops,
 Halley's server answers with an error page (502), the server hangs for 60 seconds, the AI is
 overloaded (529), email is refused, GitHub refuses Halley (401), or the server's disk is full.

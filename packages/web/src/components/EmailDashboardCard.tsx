@@ -232,8 +232,12 @@ export function EmailDashboardCard({
                   className="flex items-center justify-between text-xs"
                 >
                   <span>
-                    {a.address}{" "}
-                    <span className="text-stone-400">{a.status}</span>
+                    {a.address}
+                    {a.status !== "confirmed" && (
+                      <span className="ml-1.5 text-amber-800">
+                        {a.status === "pending" ? "Pending confirmation" : a.status}
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -288,10 +292,13 @@ export function EmailDashboardCard({
             <div className="mt-3">
               <button
                 type="button"
-                className="text-xs font-semibold text-stone-800 underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-stone-800 hover:text-stone-950"
                 onClick={() => setHeldOpen((o) => !o)}
               >
-                Held mail ({heldCount}) {heldOpen ? "▲" : "▼"}
+                <span>Held mail ({heldCount})</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${heldOpen ? "rotate-180" : ""}`}
+                />
               </button>
               {heldOpen && (
                 <div className="mt-2">

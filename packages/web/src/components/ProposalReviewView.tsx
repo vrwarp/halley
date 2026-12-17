@@ -2,7 +2,6 @@ import type { ChangeCardDto, EditorSessionDto, VisualDiffPageDto } from '@halley
 import {
   ArrowLeft,
   Camera,
-  Check,
   CheckCircle2,
   Eye,
   Loader2,
@@ -258,13 +257,6 @@ export function ProposalReviewView({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-sm font-semibold text-stone-900">{session.title}</h1>
-              <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">
-                Pending review
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
-                <Check className="h-3 w-3" />
-                Checks passed
-              </span>
             </div>
             <p className="truncate text-xs text-stone-500">{meta.join(' · ')}</p>
           </div>
@@ -343,7 +335,7 @@ export function ProposalReviewView({
               onHide={() => setShowThread(false)}
               onCountChange={setThreadCount}
               authorName={authorName}
-              emptySubtitle={`Review the visual changes below, approve & publish directly, or click ${browseLabel} to inspect the live preview.`}
+              emptySubtitle="No review notes yet."
             />
           ) : (
             <button
@@ -359,7 +351,7 @@ export function ProposalReviewView({
           {waking ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-              Waking preview to render visual diffs…
+              Preparing before-and-after previews…
             </div>
           ) : loadingReview ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">
@@ -391,7 +383,7 @@ export function ProposalReviewView({
               <Camera className="mx-auto h-6 w-6 text-stone-400" />
               <h2 className="mt-3 text-sm font-semibold text-stone-900">No page changes in this proposal</h2>
               <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
-                All file changes have been reverted. Open {browseLabel} to make updates or request changes from {authorName}.
+                All page changes have been undone. Open {browseLabel} to make updates or request changes from {authorName}.
               </p>
             </div>
           ) : (

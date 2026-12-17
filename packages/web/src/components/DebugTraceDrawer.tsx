@@ -168,8 +168,7 @@ export function DebugTraceDrawer({
               title="Download raw structured trace as JSON (.json)"
               className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
             >
-              <FileJson className="h-3.5 w-3.5" />
-              <Download className="h-3 w-3" />
+              <Download className="h-3.5 w-3.5" />
               .json
             </button>
             <button
@@ -543,16 +542,16 @@ function TraceEntryCard({
             {entry.toolCalls.map((call, i) => (
               <div
                 key={call.id || `${entry.id}-call-${i}`}
-                className="rounded-lg border border-indigo-200/80 bg-indigo-50/40 p-2.5"
+                className="rounded-lg border border-stone-200 bg-stone-50/80 p-2.5"
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <div className="flex items-center gap-1.5">
-                    <Wrench className="h-3.5 w-3.5 text-indigo-700" />
-                    <code className="font-mono text-[11px] font-semibold text-indigo-950">
+                    <Wrench className="h-3.5 w-3.5 text-stone-600" />
+                    <code className="font-mono text-[11px] font-semibold text-stone-900">
                       {call.name}
                     </code>
                     {call.id && (
-                      <span className="font-mono text-[10px] text-indigo-500">{call.id}</span>
+                      <span className="font-mono text-[10px] text-stone-500">{call.id}</span>
                     )}
                   </div>
                   <button
@@ -560,7 +559,7 @@ function TraceEntryCard({
                     onClick={() =>
                       onCopy(`${entry.id}-call-${i}`, JSON.stringify(call.arguments ?? {}, null, 2))
                     }
-                    className="inline-flex items-center gap-1 text-[10px] text-indigo-600 hover:text-indigo-900"
+                    className="inline-flex items-center gap-1 text-[10px] text-stone-500 hover:text-stone-900"
                   >
                     {copiedId === `${entry.id}-call-${i}` ? (
                       <Check className="h-3 w-3 text-emerald-600" />

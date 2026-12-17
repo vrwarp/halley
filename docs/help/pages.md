@@ -31,7 +31,7 @@ You need a draft you can edit. Any of these opens the **Create a new page** form
 
 - The **Page** button (with a plus sign) at the far left of the bar above the preview. Tooltip: **Create a new page**.
 - Click the page name in the bar above the preview, then **New page…** at the bottom of the list. If you typed something in **Filter pages…** that matches nothing, the button reads **New page "…"…** and the form opens with that text as the title.
-- **Add a new page** under **Ready when you are.** in an empty chat.
+- **Add a new page** in an empty chat.
 - On a phone, in a draft you can edit: the **…** button (top right) then **New page…** (this item is not shown in a **Browse & Ask** chat or a read-only draft; start an edit first); or tap the page path in the top bar and use **New page…** at the bottom of **Switch Page**; or **Add a new page** in the chat card.
 - Or ask Halley in chat ("add a page for the spring retreat").
 
@@ -53,7 +53,7 @@ In **Browse & Ask** (read-only) chats the **Page** button's tooltip is **Start a
 Two notices can appear above the buttons:
 
 - **Daily AI budget reached — Halley will still create the starter page right away, and content can be added later or by asking an admin.**
-- **Halley is finishing another task — your starter page will open right away and content writing will be queued next.**
+- **Halley is finishing another task — your starter page will open right away and Halley will write the content right after.**
 
 ## Page URL error messages
 
@@ -69,14 +69,13 @@ Shown in a red box under the URL. Choose a different URL ending or section.
 
 1. A starter page is created at once and Halley saves a restore point.
 2. The preview jumps to the new page.
-3. A card appears in the chat with the page title, its address (click it to open the page in the preview), and badges such as **Unlisted** / **Hidden**, **Menu: …** and **Styled like …**.
+3. A card appears in the chat with the page title, its address (click it to open the page in the preview), and details such as **Unlisted** / **Hidden**, **Menu: …** and **Styled like …**.
 4. Halley writes the content. The card's status line moves through:
    - **Starter page created…**
-   - **Queued — Halley will write this after the current task** (Halley was busy)
+   - **Up next — Halley will write this as soon as it finishes the current step** (Halley was busy)
    - **Writing page content…**
    - **Optimizing & adding hero photo…**
    - **Updating navigation menu…**
-   - **Page ready**
 
 If something goes wrong the card shows one of:
 

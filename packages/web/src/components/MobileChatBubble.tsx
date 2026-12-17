@@ -1,4 +1,4 @@
-import { Check, Loader2, Sparkles } from 'lucide-react';
+import { Check, Loader2, MessageSquare } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
 export interface BubblePos {
@@ -161,16 +161,14 @@ export function MobileChatBubble({
           e.currentTarget.blur();
           onTap();
         }}
-        className={`relative flex h-[54px] w-[54px] items-center justify-center rounded-full border-2 border-white/90 bg-stone-900 text-amber-400 shadow-[0_8px_24px_rgba(0,0,0,0.45),0_0_0_1px_rgba(28,25,23,0.2)] active:scale-95 transition-transform ${
-          entryPulse ? 'halley-bubble-pulse' : ''
-        }`}
+        className="relative flex h-[54px] w-[54px] items-center justify-center rounded-full border-2 border-white/90 bg-stone-900 text-amber-400 shadow-[0_8px_24px_rgba(0,0,0,0.45),0_0_0_1px_rgba(28,25,23,0.2)] active:scale-95 transition-transform"
       >
         {busy ? (
           <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
         ) : completionToast ? (
           <Check className="h-5 w-5 text-emerald-400" />
         ) : (
-          <Sparkles className="h-5 w-5" />
+          <MessageSquare className="h-5 w-5" />
         )}
 
         {needsAttention && (

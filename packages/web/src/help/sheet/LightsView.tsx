@@ -9,7 +9,7 @@ const DOT: Record<string, string> = {
   ok: '#3C8A5E',
   degraded: '#C08A2B',
   down: '#B5473A',
-  no_answer: '#8A6FB5',
+  no_answer: '#57534E',
   not_applicable: '#B8C4BD',
   unknown: '#B8C4BD',
 };

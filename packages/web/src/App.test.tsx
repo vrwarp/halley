@@ -45,7 +45,7 @@ describe('App initial load', () => {
     // Changed by design (fix round 1): plain words first; the technical message is folded under "More"
     expect(screen.getByTestId('load-error').textContent).toContain("Halley didn't load.");
     expect(screen.getByTestId('help-error-details').textContent).toContain('Network down');
-    expect(screen.getByText(/try again by myself in 1 second\./)).toBeTruthy();
+    expect(screen.getByText(/Retrying automatically in 1 second\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 
     // First backoff is 1s: nothing happens before it elapses.
@@ -54,7 +54,7 @@ describe('App initial load', () => {
     await advance(1);
     expect(me).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('load-error').textContent).toContain('Still down');
-    expect(screen.getByText(/try again by myself in 2 seconds/)).toBeTruthy();
+    expect(screen.getByText(/Retrying automatically in 2 seconds/)).toBeTruthy();
 
     // Second backoff doubles to 2s.
     await advance(1999);
@@ -63,7 +63,7 @@ describe('App initial load', () => {
     expect(me).toHaveBeenCalledTimes(3);
 
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText(/Sign in with your team Google account/)).toBeTruthy();
+    expect(screen.getByText(/Sign in with your Google account/)).toBeTruthy();
     // No further retries once recovered.
     await advance(60_000);
     expect(me).toHaveBeenCalledTimes(3);
@@ -79,13 +79,13 @@ describe('App initial load', () => {
     await flush();
     await advance(1000); // auto retry #1 -> next delay 2s
     expect(me).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/try again by myself in 2 seconds/)).toBeTruthy();
+    expect(screen.getByText(/Retrying automatically in 2 seconds/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await flush();
     expect(me).toHaveBeenCalledTimes(3);
     // Backoff reset by the manual retry: back to 1s, and the old 2s timer was cancelled.
-    expect(screen.getByText(/try again by myself in 1 second\./)).toBeTruthy();
+    expect(screen.getByText(/Retrying automatically in 1 second\./)).toBeTruthy();
     await advance(1000);
     expect(me).toHaveBeenCalledTimes(4);
     expect(screen.queryByRole('alert')).toBeNull();

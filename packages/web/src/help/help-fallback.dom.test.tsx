@@ -87,8 +87,8 @@ describe('simple mode', () => {
   it('says so honestly when Help runs without its AI, and who knows once it is sent', () => {
     const base = { aiAway: false, assistantDown: false, helpCapped: false, practiceAi: false, sent: false, contact: 'Joy', developer: 'the developer' };
     expect(simpleModeLine(base)).toBeNull();
-    expect(simpleModeLine({ ...base, aiAway: true })).toBe('Simple mode: the assistant is resting. I can still help and send this.');
-    expect(simpleModeLine({ ...base, practiceAi: true, sent: true })).toBe('Simple mode: the assistant is resting. I can still help and send this. Joy and the developer know. Try again after a while.');
-    expect(simpleModeLine({ ...base, helpCapped: true, sent: true, contact: null })).toBe('Simple mode: the assistant is resting. I can still help and send this. The developer knows. Try again after a while.');
+    expect(simpleModeLine({ ...base, aiAway: true })).toBe('Basic help mode: the AI assistant is currently unavailable, but you can still send a report.');
+    expect(simpleModeLine({ ...base, practiceAi: true, sent: true })).toBe('Basic help mode: the AI assistant is currently unavailable, but you can still send a report. Joy and the developer know. Please try again later.');
+    expect(simpleModeLine({ ...base, helpCapped: true, sent: true, contact: null })).toBe('Basic help mode: the AI assistant is currently unavailable, but you can still send a report. The developer knows. Please try again later.');
   });
 });

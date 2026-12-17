@@ -170,7 +170,7 @@ only when Halley knows it is; otherwise **Everything Halley had already saved is
 
 - **Try again**: tries once more. If it fails twice, **Get help** becomes the big button.
 - **Get help**: opens Help, already knowing what failed.
-- **Carry on** (or **Carry on from my drafts**, **Back to dashboard**): leave it and go on.
+- **Keep working** (or **Back to drafts**, **Back to dashboard**): leave it and go on.
 - **Your code**, for example *HLP-7K2Q-M4XA*, on Help's ticket stub (the same green stub
   as on the receipt, in My help and on the help page).
 
@@ -304,7 +304,7 @@ messages use for the developer, where help issues go on GitHub, and the people *
 problems to (**Add a person**, with who they are and their **Email**; they are shown in the order
 you list them). Help's notes on people's devices are always on. **Save Help settings** keeps
 them. The same section has the office card
-and **Practice: break it on purpose** (see "When Halley is down"). On a case, admins
+and **Outage drill** (see "When Halley is down"). On a case, admins
 see Halley's notes arrive while someone tries it while Help watches (Help's own requests counted
 on one *+N Help lines* line), and then what Help saw
 (*Watched: it went through.* or *Watched: it failed again.*).

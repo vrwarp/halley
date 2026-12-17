@@ -289,7 +289,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 {/* The office's words are in What was sent already (fix round 7: said once) */}
                 {detail.words && detail.source !== 'office_log' && <li className="whitespace-pre-wrap">{detail.words}</li>}
                 {/* Not "Publishing didn't go through." again under the headline that says it (fix round 9) */}
-                {detail.lights && <li>The lights said: {detail.lights.sentence.replace(/^[^.]*didn't go through\. (?=\S)/, '')}</li>}
+                {detail.lights && <li>Status check: {detail.lights.sentence.replace(/^[^.]*didn't go through\. (?=\S)/, '')}</li>}
                 {detail.repairs.map((r, i) => (
                   <li key={`${r.repair}-${i}`} data-testid="help-case-repair">
                     {repairNoted(r, developer)}
@@ -306,7 +306,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 {/* The office log's time is the office's estimate: it never waited on the person's device (fix round 5) */}
                 {detail.queued && detail.source !== 'office_log' && Date.parse(detail.queued.arrivedAt) - Date.parse(detail.queued.happenedAt) > 60_000 && (
                   <li data-testid="help-case-queued">
-                    It waited on the device while Halley was away: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
+                    Saved offline while Halley was unreachable: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
                   </li>
                 )}
                 {officeTimeNoted(detail, when) && <li data-testid="help-case-office-time">{officeTimeNoted(detail, when)}</li>}
@@ -316,7 +316,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                     {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
                   </li>
                 )}
-                {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help itself stopped at step {detail.helpFailedAt} and fell back to its simplest layer.</li>}
+                {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help ran into a problem on this screen and switched to the basic help page.</li>}
                 {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
                 {helperView && !noDevice && (
                   <li>

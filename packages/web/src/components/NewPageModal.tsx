@@ -312,7 +312,7 @@ export function NewPageModal({
                     setSlug(e.target.value);
                   }}
                   placeholder="spring-retreat"
-                  aria-label="URL slug"
+                  aria-label="Page address"
                   className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 font-mono text-xs text-stone-900 outline-none focus:border-amber-600"
                 />
               ) : (
@@ -532,7 +532,7 @@ export function NewPageModal({
             <div className="flex items-start gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-700">
               <Clock className="h-4 w-4 shrink-0 mt-0.5 text-stone-500" />
               <span>
-                Halley is finishing another task — your starter page will open right away and content writing will be queued next.
+                Halley is finishing another task — your starter page will open right away and Halley will write the content right after.
               </span>
             </div>
           )}

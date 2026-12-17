@@ -78,11 +78,9 @@ const ReviewLabelsContext = createContext<ReviewLabels>(DEFAULT_LABELS);
 function UnchangedDivider({ px, label }: { px: number; label?: string }) {
   if (px <= 0) return null;
   return (
-    <div className="my-1.5 flex items-center gap-2 text-[10px] font-mono text-stone-400 select-none">
+    <div className="my-1.5 flex items-center gap-2 text-[11px] text-stone-400 select-none">
       <span className="h-px flex-1 border-t border-dashed border-stone-300" />
-      <span>
-        {label ?? `${px.toLocaleString()} px unchanged`}
-      </span>
+      <span>{label ?? 'Unchanged section'}</span>
       <span className="h-px flex-1 border-t border-dashed border-stone-300" />
     </div>
   );
@@ -146,7 +144,7 @@ export function VisualReview({
       {/* Layer 1: Live vs Draft visual page comparison */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+          <h4 className="text-xs font-semibold text-stone-700">
             {L.heading}
           </h4>
 
@@ -308,7 +306,7 @@ export function VisualReview({
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-3.5 py-3 text-xs text-stone-600">
                       <span className="inline-flex items-center gap-1.5">
                         <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                        No visual pixel changes detected on this page.
+                        This page looks the same visually.
                       </span>
                       {canToggleFull && (
                         <button
@@ -330,8 +328,8 @@ export function VisualReview({
                               px={hunk.unchangedBeforePx}
                               label={
                                 hunkIdx === 0
-                                  ? `${hunk.unchangedBeforePx.toLocaleString()} px unchanged above`
-                                  : `${hunk.unchangedBeforePx.toLocaleString()} px unchanged`
+                                  ? 'Unchanged section above'
+                                  : 'Unchanged section'
                               }
                             />
                             {hunkHasLive && hunk.liveScreenshotDataUrl ? (
@@ -395,11 +393,7 @@ export function VisualReview({
                       })}
                       <UnchangedDivider
                         px={croppedShot?.unchangedAfterPx ?? 0}
-                        label={
-                          hasLive
-                            ? `${(croppedShot?.unchangedAfterPx ?? 0).toLocaleString()} px unchanged below`
-                            : `${(croppedShot?.unchangedAfterPx ?? 0).toLocaleString()} px more below`
-                        }
+                        label={hasLive ? 'Unchanged section below' : 'More of this page below'}
                       />
                     </div>
                   ) : hasLive && liveUrl && draftUrl ? (
@@ -482,7 +476,7 @@ export function VisualReview({
       {!hideChangeCards && (
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+          <h4 className="text-xs font-semibold text-stone-700">
             What changed ({cards.length})
           </h4>
           <button
@@ -755,7 +749,7 @@ function BeforeAfterWipe({
                   : 'text-stone-500 hover:bg-stone-200/70 hover:text-stone-900'
               }`}
             >
-              Diff
+              Highlights
             </button>
           )}
           {!showDiff && (
@@ -773,7 +767,7 @@ function BeforeAfterWipe({
           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-stone-500 hover:bg-stone-200/70 hover:text-stone-900"
         >
           <ZoomIn className="h-3 w-3" />
-          Zoom {showDiff && diffUrl ? 'Diff' : splitPct > 50 ? L.live : L.draft}
+          Zoom {showDiff && diffUrl ? 'Highlights' : splitPct > 50 ? L.live : L.draft}
         </button>
       </div>
 
@@ -783,20 +777,20 @@ function BeforeAfterWipe({
             <>
               <img
                 src={diffUrl}
-                alt={`Diff ${route}`}
+                alt={`Highlighted changes on ${route}`}
                 draggable={false}
                 className="block w-full select-none"
               />
               <div className="pointer-events-none absolute top-2 left-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-600/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm backdrop-blur-sm">
-                  Changed pixels
+                  Highlighted changes
                 </span>
               </div>
             </>
           ) : (
             <div className="flex h-36 items-center justify-center gap-2 text-xs text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin text-rose-600" />
-              <span>Computing perceptual diff…</span>
+              <span>Highlighting what changed…</span>
             </div>
           )}
         </div>

@@ -39,7 +39,7 @@ describe('ReplayView', () => {
     expect(screen.getByTestId('replay-state').textContent).toContain('Harvest Supper');
     expect(screen.getByTestId('replay-state').textContent).toContain('Publish (greyed out)');
     expect(screen.getByTestId('replay-preview-note').textContent).toContain("can't be recorded");
-    expect(screen.getByTestId('replay-layers').textContent).toContain('Rebuilt screens ✓ (1)');
+    expect(screen.getByTestId('replay-layers').textContent).toContain('Rebuilt screens: 1');
   });
 
   it('masks the recording until Show words; the scrubber steps through', () => {
@@ -117,7 +117,7 @@ describe("the person's own replay on their case (decision 36)", () => {
     fireEvent.click(toggle);
     expect(screen.getByTestId('replay-scrubber')).toBeTruthy();
     expect(screen.getByTestId('replay-sketch')).toBeTruthy();
-    expect(toggle.textContent).toBe('Back to the pictures');
+    expect(toggle.textContent).toBe('Back to summary');
     // Owner's answer (fix round 3): the person's full replay is the person's version: the same scrubber
     // and rebuilt screen, without times, status codes, the server's lines or internal names
     expect(screen.getByTestId('replay').getAttribute('data-person')).toBe('true');

@@ -87,7 +87,7 @@ describe('GoogleResourceChips', () => {
     expect(html).toContain('How should Halley use this?');
     expect(html).toContain('Embed form');
     expect(html).toContain('Link button');
-    expect(html).toContain('Ready-to-use Embed Code');
+    expect(html).toContain('Embed code');
     expect(html).toContain('Copy code');
     expect(html).toContain('viewform?embedded=true');
   });

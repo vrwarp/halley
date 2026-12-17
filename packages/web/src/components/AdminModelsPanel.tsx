@@ -207,18 +207,10 @@ export function AdminModelsPanel() {
 
   const renderProviderBadge = (provider: LlmProvider, label: string) => {
     const configured = data?.providers[provider].configured ?? false;
+    if (configured) return null;
     return (
-      <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-          configured
-            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-            : 'bg-stone-100 text-stone-500 border border-stone-200'
-        }`}
-      >
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${configured ? 'bg-emerald-500' : 'bg-stone-400'}`}
-        />
-        {label}: {configured ? 'Ready' : 'Not configured'}
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-[11px] font-medium text-stone-600">
+        {label}: Not configured
       </span>
     );
   };
@@ -227,10 +219,7 @@ export function AdminModelsPanel() {
     <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-amber-700" />
-            <h2 className="text-base font-semibold text-stone-900">AI Models &amp; Providers</h2>
-          </div>
+          <h2 className="text-base font-semibold text-stone-900">AI Models &amp; Providers</h2>
           <p className="mt-1 text-xs text-stone-600">
             Choose vision-verified models from Anthropic or OpenCode Go for chat, conflict resolution, and advanced escalation. Changes apply immediately to active sessions.
           </p>
@@ -238,15 +227,9 @@ export function AdminModelsPanel() {
         <div className="flex flex-wrap items-center gap-2">
           {data && renderProviderBadge('anthropic', 'Anthropic')}
           {data && renderProviderBadge('opencode-go', 'OpenCode Go')}
-          {data && (
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${
-                data.isOverridden
-                  ? 'bg-amber-50 text-amber-900 border-amber-200'
-                  : 'bg-stone-50 text-stone-600 border-stone-200'
-              }`}
-            >
-              {data.isOverridden ? 'Admin override active' : 'Using .env defaults'}
+          {data?.isOverridden && (
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
+              Admin override active
             </span>
           )}
         </div>
