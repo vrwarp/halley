@@ -333,6 +333,8 @@ describe("Joy's office log: the page's case form, its office version (decisions 
     window.dispatchEvent(new Event('online'));
     await until(async () => (await trayItems(tray)).length === 0, 'sent');
     expect(posts[0]!.body).toMatchObject({ source: 'office_log', onBehalfOf: 'Ruth Ashcombe' });
+    // Fix round 9: the office log says it went, as a phone's next visit does
+    await until(() => byId('office-log-saved')?.textContent === `Sent. For Ruth Ashcombe (${item!.code}) is in Halley.`, 'the sent line');
   });
 
   it("decision 68: when Halley answers, pick a person from Halley's list; the case is theirs. Times are choices in this browser's own writing", async () => {

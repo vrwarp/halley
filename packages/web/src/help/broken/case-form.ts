@@ -10,7 +10,7 @@
  */
 import { HELP_SITUATIONS, normalizeReferenceCode, type HelpLiteConfig, type HelpSituationId } from '@halley/shared';
 import { getRecorder } from '../instance.js';
-import { addToTray, flushTray, onTrayChange } from '../tray.js';
+import { addToTray, flushTray, onTrayChange, trayItems } from '../tray.js';
 import { tracedFetch } from '../traced-fetch.js';
 import { trayPanel } from './parts.js';
 import { C, S, clear, h } from './dom.js';
@@ -141,6 +141,8 @@ async function peopleList(): Promise<Array<{ name: string; email: string }>> {
 /** Joy's office log: the case form for someone who rang, emailed or came in (decision 68: the only way). */
 export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise<void> {
   let saved: string | null = null;
+  // What this log left waiting, so it can say when each went (fix round 9: the tray just vanished)
+  const waiting = new Map<string, string>();
   const people = await peopleList();
   const { form, submit, fill } = caseForm({ office: true, what: 'server_unreachable', people, onSubmit: (v, at) => void save(v, at) });
   // The same button as the page's (decision 68: no "Save to the log")
@@ -168,12 +170,20 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
         queued: { at, sentAt: at, clockOffsetMs: 0 },
       },
     });
+    waiting.set(caseCode, `For ${v.who}`);
     fill({});
     await render(`Left with Halley. Their code is ${caseCode}.`);
     void flushTray().catch((err) => console.warn('[halley] help: the office log waits for Halley', err));
   };
   const render = async (note?: string) => {
     if (note) saved = note;
+    // The next-visit line, for the office: "Sent. For Bea Lindqvist (HLP-…) is in Halley."
+    const items = await trayItems();
+    for (const [code, label] of waiting) {
+      if (items.some((i) => i.code === code)) continue;
+      waiting.delete(code);
+      saved = `Sent. ${label} (${code}) is in Halley.`;
+    }
     const sheet = h('section', { 'aria-label': 'Office log', 'data-testid': 'help-lite-office-log', style: S.sheet + 'border-radius:24px;margin-top:16px;' });
     sheet.append(h('p', { style: S.brand }, 'Halley Help · Office log'));
     sheet.append(h('p', { style: S.status }, 'For someone who rang, emailed or came in. It goes into Halley as a case for them; when Halley is down it waits on this computer.'));
