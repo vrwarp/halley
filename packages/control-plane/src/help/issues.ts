@@ -37,6 +37,7 @@ import {
   HELP_ANSWERING_AGAIN_MESSAGE,
   HELP_CONFIDENCE_WORDS,
   replayCheckLine,
+  noReplayLine,
   replayCheckProvesFix,
   HELP_SEND_ANYWAY_REASON,
   helpChangedLine,
@@ -990,9 +991,9 @@ export class HelpIssues {
       if (result === 'waits') {
         const first = this.help.store.listCasesByIssue(issue.id)[0];
         // Decision 96: a case where nothing failed has no replay to run; its reason instead
-        const noCheck = first ? noCheckWords(await this.caseFile(first)) : null;
+        const noReplay = first ? noReplayLine(noCheckWords(await this.caseFile(first))) : null;
         this.enqueue(issue.id, null, 'comment', {
-          body: `${MARK} fixed-waits -->\nNot sent yet: the message to the people waits for the replay check to read "failed before ✓ · passes after ✓". ${noCheck ? replayCheckLine(null, first?.code ?? '', noCheck) : `Run \`pnpm repro --case ${first?.code ?? '<code>'} --report\` on the reported build, then on the fix.`} If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
+          body: `${MARK} fixed-waits -->\nNot sent yet: the message to the people waits for the replay check to read "failed before ✓ · passes after ✓". ${noReplay ?? `Run \`pnpm repro --case ${first?.code ?? '<code>'} --report\` on the reported build, then on the fix.`} If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
         });
       }
       return;
@@ -1249,8 +1250,8 @@ export class HelpIssues {
     try {
       const check = parseJson<HelpReplayCheck | null>(this.getIssue(issue.id)?.replay_check_json ?? null, null);
       // Decision 96: nothing failed on the device, so there is no replay to ask for; the reason instead
-      const noCheck = check ? null : noCheckWords(f);
-      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe change is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : noCheck ? `${replayCheckLine(check, first.code, noCheck)}\n\nReply \`/fixed-message ok anyway\` if it can't be replayed.` : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
+      const noReplay = check ? null : noReplayLine(noCheckWords(f));
+      const body = gate.seal({ body: `${MARK} fixed-message -->\nThe change is in the running build. Halley drafted the message to send to ${people} ${people === 1 ? 'person' : 'people'}:\n\n> ${shown}\n\n${stuck ? 'A stuck case: nothing broke, so there is no replay check (decision 71). Approve it in Halley, or reply `/fixed-message ok`.' : noReplay ? `${noReplay}\n\nReply \`/fixed-message ok anyway\` if it can't be replayed.` : `${replayCheckLine(check, first.code)}\n\nApprove it in Halley, or reply \`/fixed-message ok\` (it waits for "failed before ✓ · passes after ✓"; \`/fixed-message ok anyway\` if it can't be replayed).`}` }).body;
       this.enqueue(issue.id, null, 'comment', { body });
     } catch (err) {
       if (!(err instanceof GateRefusal)) throw err;

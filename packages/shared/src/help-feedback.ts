@@ -428,14 +428,26 @@ export function replayCheckNotProof(check: HelpReplayCheck | null | undefined): 
   return null;
 }
 
+/** Decision 96: a broken case where nothing failed on the device waits at the normal gate, with this reason. */
+export const HELP_NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
+/** The same for a case with no device (the office log, an email): nothing came from a device to replay. */
+export const HELP_NO_DEVICE_NO_CHECK = 'no replay check (no device came with it)';
+
+/**
+ * Decision 96's reasons (nothing failed on the device, or no device) as the line shown in place of an
+ * instruction to run a replay (fix round 10); null for any other reason.
+ */
+export function noReplayLine(noCheck: string | null | undefined): string | null {
+  return noCheck === HELP_NOTHING_FAILED_NO_CHECK || noCheck === HELP_NO_DEVICE_NO_CHECK ? `${noCheck.charAt(0).toUpperCase()}${noCheck.slice(1)}.` : null;
+}
+
 /**
  * The words shown for a replay check, before the ending message is approved: exactly what was run.
- * `noCheck` is the case's reason there is nothing to replay (decision 96: "nothing failed on this
- * device"): with no check, that reason is shown in place of the instruction to run one.
+ * `noCheck` is the case's reason there is nothing to replay (see `noReplayLine`).
  */
 export function replayCheckLine(check: HelpReplayCheck | null, code: string, noCheck?: string | null): string {
   const on = (c: string | null | undefined) => (c === 'recorded' ? " (simulated: the recorded failure was replayed; the reported build wasn't run)" : c ? ` (on ${shortSha(c)})` : '');
-  if (!check && noCheck) return `${noCheck.charAt(0).toUpperCase()}${noCheck.slice(1)}.`;
+  if (!check && noReplayLine(noCheck)) return noReplayLine(noCheck)!;
   if (!check) return `Replay not rerun since the fix. Run \`pnpm repro --case ${code} --report\` on the reported build, then on the fix.`;
   // Fix round 3: replaying the recorded failure only shows the replay reaches the failing step
   const flaky = `the replay both failed and passed on the reported build (flaky), so it doesn't show a fix`;

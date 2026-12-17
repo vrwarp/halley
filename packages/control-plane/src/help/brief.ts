@@ -12,6 +12,8 @@
  */
 import {
   ticketStubText,
+  HELP_NOTHING_FAILED_NO_CHECK,
+  HELP_NO_DEVICE_NO_CHECK,
   buildHelpReplay,
   storyboard,
   HELP_COMPLETENESS_ITEMS,
@@ -270,9 +272,8 @@ export function caseGoalWords(f: CaseFile): string | null {
   return f.goal?.words ?? null;
 }
 
-export const NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
-/** The same for a case with no device (the office log, an email): nothing came from a device to replay. */
-export const NO_DEVICE_NO_CHECK = 'no replay check (no device came with it)';
+export const NOTHING_FAILED_NO_CHECK = HELP_NOTHING_FAILED_NO_CHECK;
+export const NO_DEVICE_NO_CHECK = HELP_NO_DEVICE_NO_CHECK;
 
 export const OUTAGE_NO_CHECK = "no replay check (an outage: Halley wasn't answering)";
 
@@ -1101,8 +1102,9 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     completeness: completeness(f).items.map((i) => ({ id: i.id, ok: i.ok, required: i.required })),
     versions: ctx.versions,
     replay: { strip: true, inHalley: replayLink(f.row.code) },
-    // Nothing to replay (decisions 43, 71, 96): no command for a coding agent to run (fix round 10)
-    reproduction: noCheckWords(f) ? Object.fromEntries(Object.entries(reproduction).filter(([k]) => k !== 'command')) : reproduction,
+    // Nothing a replay could show (an outage, decision 96's reasons): no command for a coding agent to
+    // run (fix round 10). A failure in front of Halley keeps it: the replay check says why it proves nothing
+    reproduction: [OUTAGE_NO_CHECK, NOTHING_FAILED_NO_CHECK, NO_DEVICE_NO_CHECK].includes(noCheckWords(f) ?? '') ? Object.fromEntries(Object.entries(reproduction).filter(([k]) => k !== 'command')) : reproduction,
   };
 }
 
