@@ -21,6 +21,8 @@ import {
   inFrontOfHalley,
   HELP_ANSWERING_AGAIN_MESSAGE,
   HELP_APPROVE_WAITS_LINE,
+  HELP_NO_REPLAY_SEND_LINE,
+  noReplayLine,
   HELP_CHANGED_MAX,
   type HelpCaseDetail,
   type HelpDeveloperCase,
@@ -430,7 +432,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
                     {/* Decision 23: Approve and send waits for "failed before ✓ · passes after ✓" */}
                     {!approvable && (
                       <p className="text-xs" style={{ color: C.soft }} data-testid="help-approve-waits">
-                        {HELP_APPROVE_WAITS_LINE}
+                        {noReplayLine(dev.noReplay) && !dev.issue.replayCheck ? HELP_NO_REPLAY_SEND_LINE : HELP_APPROVE_WAITS_LINE}
                       </p>
                     )}
                     {/* Decision 91: optional; nothing is shown to the person when it is empty */}

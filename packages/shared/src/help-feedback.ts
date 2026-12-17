@@ -493,6 +493,8 @@ export function inFrontOfHalley(issue: { hypothesis: { text: string } | null; la
 export const HELP_SEND_ANYWAY_REASON = "Can't be replayed";
 /** The plain line shown beside a disabled Approve and send. */
 export const HELP_APPROVE_WAITS_LINE = 'Approve and send waits for the replay check: "failed before ✓ · passes after ✓".';
+/** In its place under decision 96's reasons: there is nothing to replay, so the way through (fix round 11). */
+export const HELP_NO_REPLAY_SEND_LINE = `Nothing to replay, so send it with “${HELP_SEND_ANYWAY_REASON}, send anyway”.`;
 
 export const HelpIssueSchema = z.object({
   id: z.string(),

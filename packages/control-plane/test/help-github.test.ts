@@ -1081,7 +1081,9 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     const body = t.gh.issues.get(n)!.body;
     expect(body).toContain('Reproduced: no replay check (nothing failed on this device)');
     expect(body).not.toContain('### Reproduce');
-    expect(body).toContain("`/fixed-message ok anyway` if it can't be replayed");
+    // Fix round 11: the footer gives the reason, not "see Reproduced above"
+    expect(body).toContain('No replay check (nothing failed on this device). Once the change is in Halley, comment `/fixed-message ok anyway` to approve the message to the people.');
+    expect(body).not.toContain('see Reproduced above');
     t.gh.mergePr(t.gh.openPr(n), FIX);
     t.gh.contains.add(FIX);
     await t.issues.syncAll(true);
@@ -1093,6 +1095,13 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     const drafted = t.gh.issues.get(n)!.comments.find((c) => c.body.includes('fixed-message -->'))!.body;
     expect(drafted).toContain('No replay check (nothing failed on this device).');
     expect(drafted).not.toContain('pnpm repro');
+    // Fix round 11: "/fixed-message ok" without anyway answers with the reason, never "waits for the replay check"
+    t.gh.comment(n, '/fixed-message ok');
+    await t.issues.syncAll(true);
+    await t.issues.drainOutbox(true);
+    const waits = t.gh.issues.get(n)!.comments.find((c) => c.body.includes('fixed-waits -->'))!.body;
+    expect(waits).toContain('Not sent yet. No replay check (nothing failed on this device). Reply `/fixed-message ok anyway` to send it.');
+    expect(waits).not.toContain('waits for the replay check');
     const view = t.issues.issueView(t.issues.listIssues()[0]!);
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`)).status).toBe(409);
     expect((await t.call(t.admin, 'POST', `/issues/${view.id}/fixed-message/approve`, { anyway: true })).status).toBe(200);

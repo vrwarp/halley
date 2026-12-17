@@ -277,6 +277,15 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('pnpm repro --case HLP-7K2Q-M4XA')));
   });
 
+  it("fix round 11: decision 96's reason says how to send, never that Approve waits for a check it can't get", async () => {
+    routes[`/api/help/cases/${CODE}/developer`] = { ...devCase(), noReplay: 'no replay check (nothing failed on this device)' };
+    render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
+    expect((await screen.findByTestId('help-dev-replay-check')).textContent).toBe('No replay check (nothing failed on this device).');
+    expect((screen.getByTestId('help-approve-fixed') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('help-approve-waits').textContent).toBe('Nothing to replay, so send it with “Can\'t be replayed, send anyway”.');
+    expect(screen.getByTestId('help-send-anyway')).toBeTruthy();
+  });
+
   it('Approve and send is one tap once the replay check reads "failed before ✓ · passes after ✓" (decision 23)', async () => {
     // Changed by design (fix round 3): proof needs the pass on a build with the fix (onFix)
     routes[`/api/help/cases/${CODE}/developer`] = devCase({ replayCheck: { state: 'passes', at: '2026-12-15T11:00:00Z', commit: 'fix1234', by: 'GitHub (dev)', failedBefore: { commit: 'old1234', at: '2026-12-15T10:30:00Z' }, inFront: false, onFix: true, reported: 'old1234' } });

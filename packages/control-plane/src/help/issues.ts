@@ -994,7 +994,10 @@ export class HelpIssues {
         // Decision 96: a case where nothing failed has no replay to run; its reason instead
         const noReplay = first ? noReplayLine(noCheckWords(await this.caseFile(first))) : null;
         this.enqueue(issue.id, null, 'comment', {
-          body: `${MARK} fixed-waits -->\nNot sent yet: the message to the people waits for the replay check to read "failed before ✓ · passes after ✓". ${noReplay ?? `Run \`pnpm repro --case ${first?.code ?? '<code>'} --report\` on the reported build, then on the fix.`} If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
+          // Fix round 11: never "waits for the replay check" where there is nothing to replay
+          body: noReplay
+            ? `${MARK} fixed-waits -->\nNot sent yet. ${noReplay} Reply \`/fixed-message ok anyway\` to send it.`
+            : `${MARK} fixed-waits -->\nNot sent yet: the message to the people waits for the replay check to read "failed before ✓ · passes after ✓". Run \`pnpm repro --case ${first?.code ?? '<code>'} --report\` on the reported build, then on the fix. If it can't be replayed, reply \`/fixed-message ok anyway\`.`,
         });
       }
       return;

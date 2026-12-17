@@ -14,6 +14,7 @@ import {
   ticketStubText,
   HELP_NOTHING_FAILED_NO_CHECK,
   HELP_NO_DEVICE_NO_CHECK,
+  noReplayLine,
   buildHelpReplay,
   storyboard,
   HELP_COMPLETENESS_ITEMS,
@@ -1510,7 +1511,7 @@ export function composeIssue(
         : stuck
           ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
         : noneFailed
-          ? "Once the change is in Halley, comment `/fixed-message ok anyway` if it can't be replayed (see Reproduced above)."
+          ? `${noReplayLine(noCheck)} Once the change is in Halley, comment \`/fixed-message ok anyway\` to approve the message to the people.`
           : 'Comment `/fixed-message ok` to approve the message to the people once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);

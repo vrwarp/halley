@@ -288,7 +288,8 @@ check* above it. A case where someone was stuck (nothing broke) has nothing to r
 message sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
 for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead.
 A case where nothing failed on the device (or with no device) waits like any other, and its line gives
-that reason instead of a replay to run: **Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
+that reason instead of a replay to run, with *Nothing to replay, so send it with "Can't be replayed,
+send anyway".* in place of the waiting line: **Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with
 one tap; Halley keeps who chose it and why, and says so on the issue (*Sent without a replay check*,
 or *Sent without proof from the replay check* when a check ran but didn't prove the fix).
 Above the buttons, **What changed, in one plain sentence (optional)** lets the developer add one
