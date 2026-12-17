@@ -292,6 +292,14 @@ export function officeReason(f: Pick<CaseFile, 'answers'>): string | null {
   return [...f.answers].reverse().find((a) => a.card === 'office.reason' && a.typed)?.typed ?? null;
 }
 
+/**
+ * The step to name in a title and in "Expected": not on a broken case where nothing failed (fix round
+ * 12: "Expected: `draft.sync` completes." when the sync answered 200).
+ */
+export function stoppedStep(f: CaseFile): string | null {
+  return (f.row.moment === 'broken' || f.row.moment === 'most_broken') && nothingFailed(f) ? null : failingStep(f);
+}
+
 export function failingStep(f: CaseFile): string | null {
   if (f.frozen?.trigger.action) return f.frozen.trigger.action;
   const intent = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'intent' }> => e.kind === 'intent' && !e.action.startsWith('help.'));
@@ -852,7 +860,7 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
         ? `${f.frozen.trigger.kind}${step ? ` during ${step}` : ''}.`
         : (helpSituationTitle(f.row.situation) ?? 'Something went wrong.'),
     // No "the step completes" when there is no step: the issue's own rule (fix round 10)
-    expected: step ? `${step} completes.` : f.row.moment === 'idea' ? 'Something Halley could do.' : null,
+    expected: stoppedStep(f) ? `${stoppedStep(f)} completes.` : f.row.moment === 'idea' ? 'Something Halley could do.' : null,
     steps: plainSteps(f, 15),
     evidence: facts,
     alreadyTried: triedLines(triedRecord(f)),
@@ -959,7 +967,7 @@ export function issueTitle(f: CaseFile, gate: ExportGate, times: number): string
   // A case with no situation of its own is named by the goal the person confirmed (fix round 3: never "Problem")
   const goal = (f.row.situation ?? 'general') === 'general' ? briefGoal(f) : null;
   const base = gate.v('fixed', oneRequestFailed(f) ? HELP_ISSUE_TITLE_ONE_REQUEST : goal?.title && goal.confidence === 'confirmed' ? goal.title : (HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!), 'title');
-  const step = gate.maybe('label', failingStep(f) ?? '');
+  const step = gate.maybe('label', stoppedStep(f) ?? '');
   // A rehearsal says so first, so nobody triages it as real (fix round 1)
   return `${f.row.practice_json ? '[practice]' : ''}[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;
 }
@@ -1429,7 +1437,7 @@ export function composeIssue(
           return v && !ctx.outage ? [`The help page's check: \`${gate.maybe('label', v) ?? 'held back'}\`${v === 'halley_answering' ? ' (Halley answered the page when this was sent)' : ''}.`] : [];
         })(),
         // No "the step completes" when there is no step (fix round 9)
-        ...(step ? ['### Expected', `\`${step}\` completes.`] : f.row.moment === 'idea' ? ['### Expected', 'See the idea below.'] : []),
+        ...(step && stoppedStep(f) ? ['### Expected', `\`${step}\` completes.`] : f.row.moment === 'idea' ? ['### Expected', 'See the idea below.'] : []),
       ],
     },
     // A case the office logged has no device: no steps and nothing to replay (fix round 9, as on the person's page)

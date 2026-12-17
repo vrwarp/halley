@@ -1117,6 +1117,9 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     const t = await setup();
     const watched = newCode();
     expect((await t.call(t.ruth, 'POST', '/cases', { code: watched, moment: 'broken', source: 'button', situation: 'preview_not_loading', evidence: {}, answers: [] })).status).toBe(201);
+    // The sync it was doing answered 200: nothing failed, so no step is named as if it stopped (Ken)
+    const now = Date.now();
+    expect((await t.call(t.ruth, 'POST', `/cases/${watched}/enrich`, { events: [ev(now - 3000, 1, { kind: 'intent', action: 'draft.sync', ref: 'b-sev12-1' }), ev(now - 2900, 2, { kind: 'request', requestId: 'b-sev12-1', method: 'POST', route: '/api/sessions/:x/sync', outcome: 'ok', status: 200, ms: 229 })] })).status).toBe(200);
     await t.call(t.ruth, 'POST', `/cases/${watched}/watch`, { state: 'running', prefix: 'b-sev12-' });
     expect((await t.call(t.ruth, 'POST', `/cases/${watched}/watch`, { state: 'done', result: 'went_through' })).status).toBe(200);
     expect((await t.call(t.ruth, 'POST', `/cases/${watched}/send`, { confirmed: true })).status).toBe(200);
@@ -1126,6 +1129,8 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(issue.labels).not.toContain('severity:high');
     expect(issue.body).toContain('### Severity\nBlocks nothing now: it went through while Help watched.');
     expect(issue.body).not.toMatch(/### Severity\nBlocks: /);
+    expect(issue.title).not.toContain('draft.sync');
+    expect(issue.body).not.toContain('`draft.sync` completes.');
   });
 
   it('decision 42: a simulated "failed before" counts only for a failure in Halley\'s own code', async () => {
