@@ -1082,7 +1082,7 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     expect(body).toContain('Reproduced: no replay check (nothing failed on this device)');
     expect(body).not.toContain('### Reproduce');
     // Fix round 11: the footer gives the reason, not "see Reproduced above"
-    expect(body).toContain('No replay check (nothing failed on this device). Once the change is in Halley, comment `/fixed-message ok anyway` to approve the message to the people.');
+    expect(body).toContain('No replay check (nothing failed on this device). Once the change is in Halley, Halley drafts the message to the people. Reply `/fixed-message ok anyway` to send it.');
     expect(body).not.toContain('see Reproduced above');
     t.gh.mergePr(t.gh.openPr(n), FIX);
     t.gh.contains.add(FIX);
@@ -1095,6 +1095,9 @@ describe('the replay check tells the truth (fix round 3, theme G)', () => {
     const drafted = t.gh.issues.get(n)!.comments.find((c) => c.body.includes('fixed-message -->'))!.body;
     expect(drafted).toContain('No replay check (nothing failed on this device).');
     expect(drafted).not.toContain('pnpm repro');
+    // Fix round 12: one wording for the way through, never "if it can't be replayed" where that is known
+    expect(drafted).toContain('No replay check (nothing failed on this device).\n\nReply `/fixed-message ok anyway` to send it.');
+    expect(drafted).not.toContain("if it can't be replayed");
     // Fix round 11: "/fixed-message ok" without anyway answers with the reason, never "waits for the replay check"
     t.gh.comment(n, '/fixed-message ok');
     await t.issues.syncAll(true);
