@@ -35,7 +35,7 @@ import {
 import { ArrowLeft, Check } from 'lucide-react';
 import { Children, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
-import { notedSentences, repairNoted } from './noted.js';
+import { notedSentences, officeTimeNoted, repairNoted } from './noted.js';
 import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { DeveloperBar, DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
@@ -308,6 +308,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                     It waited on the device while Halley was away: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
                   </li>
                 )}
+                {officeTimeNoted(detail, when) && <li data-testid="help-case-office-time">{officeTimeNoted(detail, when)}</li>}
                 {/* Not again under the tracker line that already says the outage's ending (fix round 7) */}
                 {detail.outage && !detail.ending && (
                   <li data-testid="help-case-outage">

@@ -65,3 +65,8 @@ export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 
 export function repairNoted(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'before' | 'after' | 'reportQuietly'>, developer: string): string {
   return `Already tried: ${repairLine(r)}${r.reportQuietly ? ` (it worked; I'll let ${developer} know anyway)` : ''}`;
 }
+
+/** An office-log case's time as the office gave it, marked as its estimate, as the issue has it (fix round 11). */
+export function officeTimeNoted(d: { source: string; queued: { happenedAt: string } | null }, when: (iso: string) => string): string | null {
+  return d.source === 'office_log' && d.queued ? `The office gave the time as about ${when(d.queued.happenedAt)} (an estimate).` : null;
+}

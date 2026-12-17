@@ -200,7 +200,9 @@ The **Help board** has **For days when Halley is down**:
   else carries none of the office computer's own notes, nor any later notes from that person's own
   device. On its page for that person, how they reached you and what they were trying to do are said
 as sentences (for example *You emailed the office.*) and only your notes are quoted, as *The office
-wrote: …*; the developer's view shows all of it as *The office wrote: …*, line by line. Its case asks
+wrote: …*; the developer's view shows all of it as *The office wrote: …*, line by line. Under
+*What Help noted* the case gives the time you picked, as *The office gave the time as about … (an
+estimate).* Its case asks
   nothing about a device (no *your device's details* or *when it last worked*), and says *Staying in
   Halley: what the office wrote, their name.*
 - **Someone sent you a report?** explains what to do: forward the email to Halley's email address,

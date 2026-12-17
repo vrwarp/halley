@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { notedSentences, repairNoted } from './noted.js';
+import { notedSentences, officeTimeNoted, repairNoted } from './noted.js';
 import { verdictLine } from '@halley/shared';
 
 const a = (card: string, answer: string, label: string, typed?: string) => ({ card, answer, label, ...(typed ? { typed } : {}) });
@@ -63,5 +63,14 @@ describe('"Already tried" in What Help noted (decision 95, fix round 11)', () =>
     const line = repairNoted({ repair: 'restart_preview', outcome: 'fixed', before: { state: 'degraded', code: 'preview_starting', ms: 0 }, after: { state: 'ok', code: 'preview_ready', ms: 1000 }, reportQuietly: true }, 'Sam');
     expect(line).toBe("Already tried: Restart my draft's preview: fixed it, ready in 1.0 s (it was not ready). (it worked; I'll let Sam know anyway)");
     expect(line).not.toMatch(/told anyway/);
+  });
+});
+
+describe("an office-log case's time (fix round 11)", () => {
+  it("gives the office's time, marked as an estimate; nothing for other cases", () => {
+    const at = (iso: string) => iso.slice(11, 16);
+    expect(officeTimeNoted({ source: 'office_log', queued: { happenedAt: '2026-12-17T02:40:20Z' } }, at)).toBe('The office gave the time as about 02:40 (an estimate).');
+    expect(officeTimeNoted({ source: 'button', queued: { happenedAt: '2026-12-17T02:40:20Z' } }, at)).toBeNull();
+    expect(officeTimeNoted({ source: 'office_log', queued: null }, at)).toBeNull();
   });
 });
