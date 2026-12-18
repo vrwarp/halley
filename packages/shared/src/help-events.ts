@@ -523,9 +523,9 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'routes scan screenshot screenshots search selftest session session-exited sessions settings setup-report ' +
     'setup-script sleep staff-editor status submit summary sync takeover test title transcript undo uploads ' +
     'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws ' +
-    'agent ask-person goal live repairs steps watch ' +
-    'answer approve board card check developer fixed-message forward health-board issues outbox people receipt reply retention send send-to-developer sorted sync tracker ' +
-    'ping practice now outages office-card help-lite config.json real-stop ' +
+    'agent goal live repairs steps watch ' +
+    'answer approve board card check developer issues outbox people receipt reply retention send sync ' +
+    'ping ' +
     'replay repro'
   ).split(' '),
 );

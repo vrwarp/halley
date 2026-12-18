@@ -99,9 +99,8 @@ describe('buildHelpReplay', () => {
     expect(plain.frame).toBe(0);
   });
 
-  it('falls back to the waiting tray’s offset, then to none', () => {
+  it('has no offset without requests', () => {
     const noReq = caseEvents().filter((e) => e.kind !== 'request');
-    expect(clockOffset(noReq, -1200)).toEqual({ offsetMs: -1200, source: 'queued', samples: 0 });
     expect(clockOffset(noReq)).toEqual({ offsetMs: 0, source: 'none', samples: 0 });
   });
 
@@ -218,9 +217,8 @@ describe("the person's replay, in their words (fix round 1)", () => {
 });
 
 describe("Help's own steps (fix round 7)", () => {
-  it("the help page's form is Help's own: folded into \"used Help\", never a test id in the step strip", () => {
-    expect(isHelpOwnEvent({ kind: 'tap', label: 'case-form-details' })).toBe(true);
-    expect(isHelpOwnEvent({ kind: 'tap', label: 'help-lite-leave' })).toBe(true);
+  it("Help's own taps are folded into \"used Help\", never a test id in the step strip", () => {
+    expect(isHelpOwnEvent({ kind: 'tap', label: 'help-answer-publish' })).toBe(true);
     expect(isHelpOwnEvent({ kind: 'tap', label: 'editor.publish' })).toBe(false);
   });
 });

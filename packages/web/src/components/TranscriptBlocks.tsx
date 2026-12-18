@@ -4,6 +4,7 @@ import { CheckRepairLine } from './SiteChecksNotice.js';
 import { memo } from 'react';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import { EditProposalCard } from './EditProposalCard.js';
+import { OpenHelpCard } from './OpenHelpCard.js';
 import { UserMessageBadges } from './UserMessageBadges.js';
 import { NewPageCard } from './NewPageCard.js';
 import { UserMessageAttachments, type LightboxImageTarget } from './UserMessageAttachments.js';
@@ -12,17 +13,44 @@ export type TranscriptDisplayBlock =
   | { kind: 'entry'; entry: TranscriptEntryDto }
   | { kind: 'steps'; id: string; items: TranscriptEntryDto[] };
 
+/**
+ * The Open Help card goes under the assistant reply that follows its tool call (the reply is written
+ * after the call): each `helpOffer` entry moves to just after the next final assistant entry, or to
+ * the end while that reply is still coming.
+ */
+export function placeHelpOffers(entries: TranscriptEntryDto[]): TranscriptEntryDto[] {
+  if (!entries.some((e) => e.helpOffer)) return entries;
+  const out: TranscriptEntryDto[] = [];
+  let waiting: TranscriptEntryDto[] = [];
+  for (const entry of entries) {
+    if (entry.helpOffer) {
+      waiting.push(entry);
+      continue;
+    }
+    out.push(entry);
+    if (entry.role === 'user') {
+      out.splice(out.length - 1, 0, ...waiting);
+      waiting = [];
+    } else if (entry.role === 'assistant' && !entry.isIntermediate && entry.text.trim()) {
+      out.push(...waiting);
+      waiting = [];
+    }
+  }
+  return [...out, ...waiting];
+}
+
 export function groupTranscriptEntries(
-  entries: TranscriptEntryDto[],
+  rawEntries: TranscriptEntryDto[],
   collapseIntermediate: boolean,
 ): TranscriptDisplayBlock[] {
+  const entries = placeHelpOffers(rawEntries);
   if (!collapseIntermediate) {
     return entries.map((entry) => ({ kind: 'entry', entry }));
   }
   const blocks: TranscriptDisplayBlock[] = [];
   for (const entry of entries) {
     const isStep =
-      (entry.role === 'tool' && !entry.pageRequest && !entry.editProposal) ||
+      (entry.role === 'tool' && !entry.pageRequest && !entry.editProposal && !entry.helpOffer) ||
       (entry.role === 'assistant' && Boolean(entry.isIntermediate));
     if (isStep) {
       const prev = blocks[blocks.length - 1];
@@ -362,6 +390,7 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
         }
 
         if (entry.role === 'tool') {
+          if (entry.helpOffer) return <OpenHelpCard key={entry.id} summary={entry.helpOffer.summary} />;
           if (entry.editProposal) {
             return (
               <EditProposalCard

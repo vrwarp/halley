@@ -190,7 +190,7 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
                 data-help-id="draft-start.get-help"
                 onClick={() => {
                   const frozen = getRecorder().latestFrozenCase(5 * 60_000);
-                  help.open({ source: 'error_card', code: frozen?.code ?? null, frozen, situation: 'draft_wont_open', retry: onRetry, workSaved: true });
+                  help.open({ source: 'error_card', code: frozen?.code ?? null, frozen, situation: 'draft_wont_open' });
                 }}
                 className="min-h-[40px] rounded-xl border border-[#CFE0D5] bg-[#F3F8F5] px-4 py-2 text-xs font-semibold text-[#2F5D4A] hover:bg-[#E3EEE7]"
               >

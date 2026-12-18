@@ -19,7 +19,6 @@ import type { AssistantMessage, Message, Tool } from '@earendil-works/pi-ai';
 import { formatModelRef, parseModelRef, type ModelRef } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore } from '../log.js';
-import { practiceFails } from './practice.js';
 import { computeCostUsd, getModelRate } from '../proxy/llm-proxy.js';
 
 /** A tool as the help agent declares it (Anthropic shape; translated for other protocols). */
@@ -110,9 +109,6 @@ export async function openHelpConversation(
     await ctx.modelCatalog.ensureGoCatalogFresh().catch((err) => ignore(err, 'help model: the OpenCode Go list could not be refreshed', {}, 'debug'));
     convo = new GoConversation(ctx, ref, opts);
   }
-  // The practice switch: the AI answers "overloaded" (529), so Help runs on its scripted brain
-  const turn = convo.turn.bind(convo);
-  convo.turn = (signal) => (practiceFails('ai_529', { for: 'help-agent' }) ? Promise.reject(new HelpModelError(529, 'failed', 'The AI is overloaded (practice)')) : turn(signal));
   return convo;
 }
 

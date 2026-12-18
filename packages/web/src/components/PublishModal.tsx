@@ -32,7 +32,6 @@ import { VisualReview } from './VisualReview.js';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { reportIgnored } from '../lib/retry.js';
 import { useIntentOnMount } from '../help/use-intent.js';
-import { ThatDidntWork } from '../help/ThatDidntWork.js';
 import { ErrorCard } from '../help/error-card/ErrorCard.js';
 import { useHelp } from '../help/HelpProvider.js';
 import { getRecorder } from '../help/instance.js';
@@ -1060,7 +1059,7 @@ export function PublishModal({
               safety="server_kept"
               what="Publishing didn't finish. Your changes are still in your draft."
               onTryAgain={() => handlePublish()}
-              onGetHelp={() => help.open({ source: 'error_card', frozen: startFailed.frozen, code: startFailed.frozen?.code ?? null, situation: 'publish_failed', retry: () => handlePublish() })}
+              onGetHelp={() => help.open({ source: 'error_card', frozen: startFailed.frozen, code: startFailed.frozen?.code ?? null, situation: 'publish_failed' })}
               onCarryOn={() => setStartFailed(null)}
               testId="publish-error-card"
             />
@@ -1151,7 +1150,6 @@ export function PublishModal({
                   Close
                 </button>
               )}
-              <ThatDidntWork action="publish" />
               <button
                 type="button"
                 disabled={isInFlight || changes.length === 0 || hasPendingChoices}

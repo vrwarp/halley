@@ -40,7 +40,7 @@ Right side, in a draft you can edit:
 
 - **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working.
 - **Undo** and the clock icon **Version history** (see "Undoing changes").
-- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. The menu also has **Get help** (**With Halley itself, not the website**), which opens Halley Help (see the help topic on getting help with Halley itself).
+- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. The menu also has **Help** (**With Halley itself, not the website**), which opens Halley Help (see the help topic on getting help with Halley itself).
 - **Review notes**, only when the draft has review comments.
 - **Publish**, or **Send for review** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
 
@@ -146,7 +146,7 @@ A draft has one name. The title in the top bar, the name on its dashboard card a
 
 The phone layout is used on narrow screens. Most tablets, and a phone turned sideways, are wide enough to get the computer layout described above.
 
-- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Draft title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Get help** (Halley Help).
+- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Draft title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Help** (Halley Help).
 - The round button opens the chat card; **Show history** opens **Conversation History**.
 - While Halley works you get **Queue** and **Stop** but no **Redirect**.
 - **Add** has **Photo or PDF**, **Google link** and **Earlier edit**; no **Screenshot preview**.

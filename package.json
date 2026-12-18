@@ -19,7 +19,6 @@
     "repro": "node repro/repro.mjs",
     "test": "node scripts/check-log-codes.mjs && pnpm -r test",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "test:e2e:webkit": "HALLEY_E2E_BROWSER=webkit vitest run --config vitest.e2e.config.ts tests/help-broken.e2e.test.ts -t \"server 502|the phone is offline\"",
     "test:docker-smoke": "tsx tests/docker-smoke.ts",
     "test:setup-script": "pwsh -NoProfile -Command \"Invoke-Pester -Path scripts/tests -Output Detailed -CI\"",
     "dev:control-plane": "pnpm --filter @halley/control-plane dev",

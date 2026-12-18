@@ -44,7 +44,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
 import { useHelp } from '../help/HelpProvider.js';
-import { onRequestPrepared } from '../help/prepare.js';
 import { ErrorNoticeBanner, WsConnectionIndicator } from '../components/EditorStatusOverlays.js';
 import { errorMessage, reportIgnored, useStableCallback } from '../lib/retry.js';
 import { errorFrameText } from '../lib/client-frames.js';
@@ -518,9 +517,6 @@ export function EditorPage({
 
   // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app.
   useBackDismiss(isMobile && mobileChatOpen && 'chat', () => setMobileChatOpen(false));
-  // Help prepared a request for this draft (point, prepare, hand over): on a phone, open the chat so
-  // the person sees it in the box and presses Send themselves
-  useEffect(() => (isMobile ? onRequestPrepared(sessionId, () => setMobileChatOpen(true)) : undefined), [isMobile, sessionId]);
   useBackDismiss(isMobile && mobileSheet, (prev) =>
     setMobileSheet(prev as typeof mobileSheet),
   );
@@ -2203,7 +2199,7 @@ export function EditorPage({
                 >
                   <LifeBuoy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
                   <span className="min-w-0">
-                    <span className="block text-xs font-semibold text-stone-900">Get help</span>
+                    <span className="block text-xs font-semibold text-stone-900">Help</span>
                     <span className="mt-0.5 block text-[11px] text-stone-500">With Halley itself, not the website</span>
                   </span>
                 </button>
@@ -3867,7 +3863,7 @@ export function EditorPage({
               >
                 <LifeBuoy className="h-4 w-4 shrink-0 text-stone-600" />
                 <span className="min-w-0">
-                  <span className="block leading-tight">Get help</span>
+                  <span className="block leading-tight">Help</span>
                   <span className="mt-0.5 block text-xs font-normal text-stone-500">With Halley itself, not the website</span>
                 </span>
               </button>

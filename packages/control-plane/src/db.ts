@@ -996,7 +996,7 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
-  // ---- Halley Help, fix round 1: rehearsals marked as practice, and what the export gate held back ----
+  // ---- Halley Help: columns added by earlier migrations ----
   {
     version: 23,
     name: 'Halley Help: practice marks and held-back fields',

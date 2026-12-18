@@ -328,6 +328,11 @@ export const EditProposalMetadataSchema = z.object({
 });
 export type EditProposalMetadata = z.infer<typeof EditProposalMetadataSchema>;
 
+/** What the editing assistant wrote when it offered Help: one line on what went wrong. */
+export interface HelpOfferMetadata {
+  summary: string;
+}
+
 export interface TranscriptEntryDto {
   id: string;
   kind: string;
@@ -343,6 +348,11 @@ export interface TranscriptEntryDto {
   attachments?: StagedAttachment[];
   pageRequest?: PageRequestMetadata;
   editProposal?: EditProposalMetadata;
+  /**
+   * Set on a `user_frustrated` tool entry: the app shows an Open Help card under the assistant's
+   * reply, and Help starts from this summary.
+   */
+  helpOffer?: HelpOfferMetadata;
   /** Set on the entry that starts a turn fixing failed background site checks (shown as a notice, not a user message). */
   checkRepair?: { failedChecks: string[] };
   createdAt?: number;

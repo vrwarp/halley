@@ -32,7 +32,6 @@ import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
 import type { CaseFile } from './brief.js';
 import { toExportableLogLine } from './evidence.js';
-import { practiceFault } from './practice.js';
 import type { HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 
@@ -142,7 +141,6 @@ export class HelpReplays {
    * A full disk sheds both; Help's cap (90 % used: A; 97 %: both); many replays at once: A.
    */
   async shedding(): Promise<{ level: HelpReplayShedding; why: string | null }> {
-    if (practiceFault('disk_full')) return { level: 'ab', why: SHED_WORDS.full };
     if (!this.usage || this.now() - this.usage.at > 60_000) {
       const u = await this.help.usage();
       this.usage = { at: this.now(), ratio: u.capBytes > 0 ? u.bytes / u.capBytes : 0 };
@@ -247,7 +245,6 @@ export class HelpReplays {
         .filter((e): e is HelpEvent => e !== null);
     const medium = [...(await read('b')), ...(await read('a'))];
     const kept = replayKept(f.row);
-    const queued = parseJson<{ clockOffsetMs?: number } | null>(f.row.queued_json, null);
     const notes: string[] = [];
     const partial = f.server?.partial.length ? 'Some of the server’s notes from that time are missing (the log was partial).' : null;
     if (partial) notes.push(partial);
@@ -274,7 +271,6 @@ export class HelpReplays {
           msg: typeof l.raw.msg === 'string' ? l.raw.msg : null,
         };
       }),
-      queuedOffsetMs: typeof queued?.clockOffsetMs === 'number' ? queued.clockOffsetMs : null,
       layers: {
         a: { state: kept.a.state, why: kept.a.why },
         b: { state: kept.b.state, why: kept.b.why },

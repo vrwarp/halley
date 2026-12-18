@@ -130,8 +130,6 @@ export function App() {
     route: screenTemplate,
     sessionId: activeSessionId,
     signedIn,
-    drafts: sessions,
-    userId: auth?.user?.id ?? null,
   });
   const help = useHelp();
   useEffect(() => {
@@ -141,8 +139,6 @@ export function App() {
         openReplayNext(idOrCode);
         getAppHistory().navigate(myHelpUrl(idOrCode), { fromRoot: true });
       },
-      openDashboard: () => getAppHistory().navigate(dashboardUrl()),
-      openDraft: (id) => getAppHistory().navigate(editorUrl(id), { fromRoot: true }),
     });
     return () => help.setNavigator(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -185,7 +181,7 @@ export function App() {
           data-help-id="load-error-bar.get-help"
           onClick={() => {
             const frozen = getRecorder().latestFrozenCase(5 * 60_000);
-            help.open({ source: 'error_card', code: frozen?.code ?? null, frozen, retry: () => refresh({ manual: true }) });
+            help.open({ source: 'error_card', code: frozen?.code ?? null, frozen });
           }}
           className="shrink-0 rounded-md border border-red-300 bg-white px-2 py-0.5 font-semibold text-red-800 hover:bg-red-100"
         >

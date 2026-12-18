@@ -102,8 +102,6 @@ const PUBLISH_WORDS: Record<string, string> = { idle: 'Not publishing', building
 
 /** Help's own panels, notices and buttons (folded into "Help was open" in the person's view). */
 const HELP_OWN = /^(help[-._ ]|didnt-work[-.]|error-card\.)|^help$/;
-/** Labels only the help page at /help carries. */
-const HELP_PAGE = /^(help-lite|case-form)/;
 
 export function StateView({ state, words, compact, plain, noHelp }: { state: HelpStateEvent; words: boolean; compact?: boolean; plain?: boolean; noHelp?: boolean }) {
   const d = state.draft;
@@ -267,12 +265,8 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
     return (
       <ol data-testid="replay-storyboard" data-person="true" className="flex w-full min-w-0 flex-col gap-2">
         {panels.map((p) => {
-          const kept = p.frame !== null ? replay.frames[p.frame]?.ev : undefined;
-          // Decision 56 (fix round 7): a picture of the help page (/help) is Help's own, not Halley
-          // underneath: it is drawn as Help, never under the last screen of Halley's that was open
-          const helpPage = Boolean(kept?.nodes.some((n) => n.label && HELP_PAGE.test(n.label)));
-          const frame = helpPage ? undefined : kept;
-          const state = helpPage ? undefined : p.state !== null ? replay.states[p.state]?.ev : undefined;
+          const frame = p.frame !== null ? replay.frames[p.frame]?.ev : undefined;
+          const state = p.state !== null ? replay.states[p.state]?.ev : undefined;
           // Decision 78 (fix round 5): every box carries Halley's own label for what the step touched; the
           // failing one says "That didn't work", the error card's own title
           const s = replay.steps[p.step];
@@ -306,22 +300,16 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
                   <>
                     <div data-testid="replay-panel-drawn" className="flex h-16 flex-col overflow-hidden rounded-lg border bg-white" style={{ borderColor: p.failure ? C.fail : C.border }}>
                       <span className="px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ background: C.accent }}>
-                        {helpPage ? 'Help' : 'Halley'}
+                        Halley
                       </span>
                       {/* Decision 78: no grey bars; the screen's name, from Halley's own words */}
                       <span className="m-1 truncate text-[10px]" style={{ color: p.failure ? C.fail : C.soft }}>
-                        {helpPage ? 'the help page' : state ? (SCREEN_WORDS[state.screen] ?? 'Halley').toLowerCase() : p.line.replace(/^You opened /, '').replace(/\.$/, '')}
+                        {state ? (SCREEN_WORDS[state.screen] ?? 'Halley').toLowerCase() : p.line.replace(/^You opened /, '').replace(/\.$/, '')}
                       </span>
                     </div>
-                    {!helpPage && caption && caption !== (state && SCREEN_WORDS[state.screen]) && (
+                    {caption && caption !== (state && SCREEN_WORDS[state.screen]) && (
                       <span data-testid="replay-panel-label" className="mt-0.5 block break-words text-[11px] font-semibold leading-tight" style={{ color: p.failure ? C.fail : C.ink }}>
                         {caption}
-                      </span>
-                    )}
-                    {/* The help page's box is Help's (decision 56); what stopped was Halley: "Halley didn't answer" (fix round 9) */}
-                    {helpPage && p.failure && s?.kind === 'request' && !s.line.startsWith('It failed') && (
-                      <span data-testid="replay-panel-label" className="mt-0.5 block text-[11px] font-semibold leading-tight" style={{ color: C.fail }}>
-                        {s.line.replace(/\.$/, '')}
                       </span>
                     )}
                   </>

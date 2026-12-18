@@ -5,7 +5,7 @@
  * here, inside the church, to turn a minified frame (`assets/index-B6T4BFn2.js:1:23456 Te`) into
  * Halley's real file and function (`web/src/help/sheet/HelpSheet.tsx`, `sendNow`) for the brief,
  * the triage line and the fingerprint. The maps themselves never leave: only the real file path and
- * function name of Halley's own code do, through the export gate like any other frame.
+ * function name of Halley's own code do, like any other frame.
  *
  * Function names come from the call site one frame up (the standard way: the caller's position maps
  * to the original name of the function it called). Line and column come from the frame itself.

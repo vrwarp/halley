@@ -1,46 +1,31 @@
 /**
  * Halley Help's routes, all under `/api/help`.
  *
- * Help works for everyone, including people who are not signed in (the sign-in screen has a Help
- * button too): those can file a case, add to it by its code, read the general lenses and leave a
- * quiet note. Their intake is limited (proportionate to a church install on the internet).
+ * Help works for people who are not signed in too (an error card's Help button): those can file a
+ * case, add to it by its code and read Halley's health lens. Their intake is limited (proportionate
+ * to a church install on the internet).
  */
 import {
   CreateHelpCaseRequestSchema,
   EnrichHelpCaseRequestSchema,
   HELP_API_BASE,
-  HELP_LENS_TIMEOUT_MS,
-  HELP_SERVER_LENSES,
   PutHelpSettingsRequestSchema,
-  HelpStuckNoteRequestSchema,
-  PostHelpMessageRequestSchema,
   normalizeReferenceCode,
   HELP_REPAIRS,
   HelpAgentRequestSchema,
   HelpRepairRequestSchema,
-  HelpWatchRequestSchema,
-  PutHelpGoalRequestSchema,
-  PutHelpPracticeRequestSchema,
-  PutHelpRealStopRequestSchema,
   type HelpRepairId,
-  type HelpAssistantChatLens,
-  type HelpServerLens,
   type HelpStatus,
-  type TranscriptEntryDto,
   type UserDto,
 } from '@halley/shared';
 import type { Context } from 'hono';
 import type { ZodTypeAny, z } from 'zod';
 import { type App, type ControlPlaneContext, type Env } from '../control-plane-context.js';
 import { HelpCaseConflictError, HelpDiskFullError, helpRoleOf, isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
-import { practiceNow, startPractice, stopPractice } from '../help/practice.js';
-import { lastRealStop, realStopAvailability, startRealStop } from '../help/real-stop.js';
-import { registerBrokenDays } from './help-broken.js';
 import type { HelpCaseRecord } from '../help/store.js';
 import { readJsonObject } from '../http-body.js';
-import { ignore } from '../log.js';
 import { runHelpAgent } from '../help/agent.js';
-import { RepairRefusedError, startRepair } from '../help/repairs.js';
+import { RepairRefusedError, runRepair } from '../help/repairs.js';
 import { registerFeedback } from './help-feedback.js';
 import { registerReplay } from './help-replay.js';
 
@@ -87,9 +72,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return row;
   };
 
-  // Broken days: the help bundle's settings, the standalone help page, outages
-  registerBrokenDays(app, ctx, help);
-
   const tooBusy = (c: C) => c.json({ error: 'Halley is taking a lot of help requests right now. Please try again in a few minutes.' }, 429);
 
   // ---- who you are to Help ----
@@ -100,63 +82,10 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       signedIn: Boolean(user),
       role: user ? helpRoleOf(user) : null,
       developerName: help.developerName(),
-      contactName: help.contactName(),
       news: user ? help.newsFor(user) : 0,
-      me: user ? { email: user.email.toLowerCase(), name: user.name || user.email } : null,
-      practice: practiceNow(),
       build: (process.env.HALLEY_BUILD_SHA || '').trim() || null,
     };
     return c.json(status);
-  });
-
-  // "Halley answering?": the layer-2 help page's last check (one tiny answer, with Halley's mark)
-  app.get(`${base}/ping`, (c) => {
-    c.header('Cache-Control', 'no-store');
-    return c.json({ ok: true, at: new Date(ctx.clock.now()).toISOString() });
-  });
-
-  // ---- the practice switch (decision 11): admins only, never on by default, off by itself ----
-
-  // Anyone, even while the practice switch hangs the server (exempt): whether a rehearsal is on, so
-  // the help page can say so (fix round 1: the hang rehearsal looked like a real outage). No name.
-  app.get(`${base}/practice/now`, (c) => {
-    c.header('Cache-Control', 'no-store');
-    const p = practiceNow();
-    return c.json({ practice: p ? { ...p, by: 'an admin' } : null });
-  });
-  app.get(`${base}/practice`, auth.requireAdmin, (c) => c.json({ practice: practiceNow() }));
-  app.put(`${base}/practice`, auth.requireAdmin, async (c) => {
-    const parsed = await body(c, PutHelpPracticeRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const user = c.get('user');
-    return c.json({ practice: startPractice(parsed.data.state, parsed.data.minutes, user.name || user.email) });
-  });
-  // Decision 29: the real stop (admins only, one confirm in the app): the control plane really stops
-  // and starts again by itself after the chosen minutes (see help/real-stop.ts)
-  app.get(`${base}/practice/real-stop`, auth.requireAdmin, (c) => {
-    const a = realStopAvailability();
-    const last = lastRealStop(ctx.config.dataDir, ctx.clock.now());
-    return c.json({ ...a, last: last ? { since: last.since, until: last.until, backAt: last.backAt ?? null } : null });
-  });
-  app.put(`${base}/practice/real-stop`, auth.requireAdmin, async (c) => {
-    const parsed = await body(c, PutHelpRealStopRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const a = realStopAvailability();
-    if (!a.available) return c.json({ error: a.why }, 409);
-    // Seconds only for the server's own quick rehearsals (its end-to-end tests)
-    const quick = process.env.HALLEY_HELP_PRACTICE_QUICK === '1' && parsed.data.seconds !== undefined;
-    const ms = quick ? parsed.data.seconds! * 1000 : parsed.data.minutes * 60_000;
-    stopPractice();
-    const user = c.get('user');
-    // Decision 47: "practice stop in 10 s" first (6 s in the server's own quick rehearsals)
-    const note = startRealStop(ctx.config.dataDir, ms, user.name || user.email, ctx.clock.now(), quick ? 6_000 : undefined);
-    return c.json({ stopping: true, until: note.until });
-  });
-  app.delete(`${base}/practice`, auth.requireAdmin, (c) => {
-    stopPractice();
-    // Decision 24: the rehearsal's issues close themselves now, not at the next background pass
-    void help.issues.tick().catch((err) => ignore(err, 'help: rehearsal issues could not be closed now'));
-    return c.json({ practice: null });
   });
 
   // ---- cases ----
@@ -206,85 +135,18 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     }
   });
 
-  app.get(`${base}/cases`, auth.requireAuth, (c) => {
-    const user = c.get('user');
-    const all = c.req.query('scope') === 'all';
-    if (all && !isHelpEditorOrAdmin(user)) return c.json({ error: 'Only editors and admins can see everyone’s help.' }, 403);
-    return c.json({ cases: all ? help.listAll(user) : help.listMine(user) });
-  });
+  app.get(`${base}/cases`, auth.requireAuth, (c) => c.json({ cases: help.listMine(c.get('user')) }));
 
   app.get(`${base}/cases/:id`, auth.requireAuth, (c) => {
     const user = c.get('user');
     const row = caseFor(c, user);
-    return row ? c.json({ case: help.toDetail(row, user) }) : c.json({ error: 'Not found' }, 404);
-  });
-
-  app.post(`${base}/cases/:id/messages`, auth.requireAuth, async (c) => {
-    const user = c.get('user');
-    const row = caseFor(c, user);
     if (!row) return c.json({ error: 'Not found' }, 404);
-    const parsed = await body(c, PostHelpMessageRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    help.store.addMessage(row.id, `user:${user.email.toLowerCase()}`, parsed.data.body);
-    return c.json({ case: help.toDetail(help.store.getCase(row.id)!, user) }, 201);
+    // The person read it: the dot on My help goes
+    const seen = help.isMine(row, user) ? help.store.updateCase(row.id, { seen_at: help.store.nowIso() }) : row;
+    return c.json({ case: help.toDetail(seen, user) });
   });
 
-  // ---- walking alongside: the goal card, memory, the known-problems shelf ----
-
-  app.get(`${base}/me`, auth.requireAuth, (c) => c.json(help.me(c.get('user'))));
-
-  app.put(`${base}/cases/:id/goal`, async (c) => {
-    const user = viewer(c);
-    const row = ownCase(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    if (!user && !allowAnonymous()) return tooBusy(c);
-    const parsed = await body(c, PutHelpGoalRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const next = help.setGoal(row, parsed.data.state);
-    return c.json({ case: help.toDetail(next, user) });
-  });
-
-
-  // ---- a person at every layer: "Ask Joy now" ----
-
-  app.post(`${base}/cases/:id/ask-person`, async (c) => {
-    const user = viewer(c);
-    const row = ownCase(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    if (!user && !allowAnonymous()) return tooBusy(c);
-    return c.json(help.askPerson(row, user));
-  });
-
-  /** Helping someone: the goal's steps as lines to say, ticked from the person's live events. */
-  app.get(`${base}/cases/:id/steps`, auth.requireAuth, async (c) => {
-    const user = c.get('user');
-    const row = caseFor(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    return c.json(await help.steps(row));
-  });
-
-  // ---- try it while I watch ----
-
-  app.post(`${base}/cases/:id/watch`, async (c) => {
-    const user = viewer(c);
-    const row = ownCase(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    if (!user && !allowAnonymous()) return tooBusy(c);
-    const parsed = await body(c, HelpWatchRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const next = help.setWatch(row, parsed.data.state, parsed.data.prefix ?? null, parsed.data.result ?? null);
-    return c.json({ case: help.toDetail(next, user) });
-  });
-
-  /** The developer watches the case's request ids arrive, live (admins). */
-  app.get(`${base}/cases/:id/live`, auth.requireAdmin, (c) => {
-    const user = c.get('user');
-    const row = caseFor(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    return c.json(help.liveLines(row));
-  });
-
-  // ---- safe repairs that prove themselves ----
+  // ---- the repair ----
 
   app.post(`${base}/cases/:id/repairs/:repair`, async (c) => {
     const user = viewer(c);
@@ -296,19 +158,11 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     const parsed = await body(c, HelpRepairRequestSchema);
     if (!parsed.ok) return parsed.res;
     try {
-      const rec = await startRepair({ ctx, help }, row, user, repair, parsed.data);
-      return c.json({ repair: rec }, rec.outcome === 'running' ? 202 : 200);
+      return c.json({ repair: await runRepair({ ctx, help }, row, user, repair, parsed.data) });
     } catch (err) {
       if (err instanceof RepairRefusedError) return c.json({ error: err.message }, err.status);
       throw err;
     }
-  });
-
-  app.get(`${base}/cases/:id/repairs`, (c) => {
-    const user = viewer(c);
-    const row = ownCase(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    return c.json({ repairs: help.repairs(row) });
   });
 
   // ---- the agent: one card at a time, on Help's own allowance ----
@@ -320,53 +174,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     if (!parsed.ok) return parsed.res;
     return c.json(await runHelpAgent({ ctx, help }, parsed.data, user));
   });
-
-  // ---- the lights: one read-only endpoint per lens ----
-
-  app.get(`${base}/lens/assistant-chat`, auth.requireAuth, async (c) => {
-    const user = c.get('user');
-    const s = db.getVisibleSession(c.req.query('session') ?? '', user);
-    if (!s) return c.json({ state: 'not_applicable', messages: [] } satisfies HelpAssistantChatLens);
-    const fromEntries = (entries: TranscriptEntryDto[]): HelpAssistantChatLens['messages'] =>
-      entries
-        .filter((e) => e.role === 'user' && typeof e.text === 'string' && e.text.trim())
-        .slice(-20)
-        .map((e) => ({ text: e.text.slice(0, 2000), at: typeof e.createdAt === 'number' ? e.createdAt : null }));
-    const archived = (): HelpAssistantChatLens => {
-      const archive = db.getSessionArchive(s.id);
-      if (!archive) return { state: 'unknown', messages: [] };
-      try {
-        return { state: 'ok', messages: fromEntries((JSON.parse(archive.transcriptJson) as { entries?: TranscriptEntryDto[] }).entries ?? []) };
-      } catch (err) {
-        ignore(err, 'help: archived transcript is not valid JSON', { sessionId: s.id });
-        return { state: 'unknown', messages: [] };
-      }
-    };
-    if (!s.runner_url || s.status !== 'running') return c.json(archived());
-    try {
-      const res = await ctx.runnerFetch(`${s.runner_url}/internal/transcript`, { signal: ctx.clock.timeoutSignal(HELP_LENS_TIMEOUT_MS) });
-      if (!res.ok) return c.json(archived());
-      const data = (await res.json()) as { entries?: TranscriptEntryDto[] };
-      return c.json({ state: 'ok', messages: fromEntries(data.entries ?? []) } satisfies HelpAssistantChatLens);
-    } catch (err) {
-      ignore(err, 'help: the assistant chat lens got no answer from the draft', { sessionId: s.id }, 'debug');
-      return c.json({ state: 'no_answer', messages: [] } satisfies HelpAssistantChatLens);
-    }
-  });
-
-  app.get(`${base}/lens/:name`, async (c) => {
-    const name = c.req.param('name') as HelpServerLens;
-    if (!(HELP_SERVER_LENSES as readonly string[]).includes(name)) return c.json({ error: 'Not found' }, 404);
-    const user = viewer(c);
-    // Signed out (the sign-in screen): only Halley's own health; the rest is for people inside
-    if (!user && name !== 'health') {
-      return c.json({ lens: name, state: 'not_applicable', code: 'signed_out', ms: 0, checkedAt: new Date(ctx.clock.now()).toISOString(), facts: {} });
-    }
-    const result = await help.lens(name, { user, sessionId: c.req.query('session') || null });
-    return c.json(result);
-  });
-
-  app.get(`${base}/allowance`, (c) => c.json(help.allowance(viewer(c))));
 
   app.get(`${base}/settings`, auth.requireAdmin, (c) => c.json(help.settings()));
 
@@ -380,23 +187,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     }
   });
 
-  // ---- quiet notes: "people get stuck here" ----
-
-  app.post(`${base}/notes`, async (c) => {
-    const user = viewer(c);
-    if (!user && !allowAnonymous()) return tooBusy(c);
-    const parsed = await body(c, HelpStuckNoteRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    help.store.addStuckNote(parsed.data.kind, parsed.data.route ?? null, parsed.data.helpId ?? null, user?.email ?? null);
-    return c.json({ ok: true }, 201);
-  });
-
-  app.get(`${base}/notes`, auth.requireAuth, (c) => {
-    if (!isHelpEditorOrAdmin(c.get('user'))) return c.json({ error: 'Only editors and admins can see these.' }, 403);
-    return c.json({ notes: help.stuckNotes() });
-  });
-
-  // Slice 4: feedback, Joy's board, the developer's pages, GitHub
+  // Sending, the Help board, the developer's pages, GitHub, replays
   registerFeedback(app, ctx, help);
   registerReplay(app, ctx, help);
 }

@@ -952,9 +952,6 @@ export function spawnControlPlane(env: NodeJS.ProcessEnv, port: number, logs: st
   return proc;
 }
 
-/** The exit code with which the control plane asks to be started again (Halley Help's real stop). */
-export const CP_RESTART_ME_EXIT_CODE = 75;
-
 export async function startControlPlane(
   env: NodeJS.ProcessEnv,
   logs: string[],
@@ -985,11 +982,6 @@ export interface StackOptions {
   env?: NodeJS.ProcessEnv;
   anthropic?: FakeAnthropicHandler;
   fixture?: FixtureOptions;
-  /**
-   * Behave like Docker's `restart: unless-stopped` for the control plane: when it exits asking to be
-   * started again (Halley Help's real stop, exit code 75), start it again at once on the same port.
-   */
-  restartLikeDocker?: boolean;
 }
 
 export async function startStack(label: string, opts: StackOptions = {}): Promise<HalleyStack> {
@@ -1037,20 +1029,7 @@ export async function startStack(label: string, opts: StackOptions = {}): Promis
       ...opts.env,
     };
     let { proc: currentProc, port: currentPort } = await startControlPlane(cpEnv, logs);
-    let closing = false;
-    // Docker's restart policy, for the real-stop rehearsal: the same port, started again at once
-    const superviseLikeDocker = (proc: ChildProcess) => {
-      proc.once('exit', (code) => {
-        if (closing || code !== CP_RESTART_ME_EXIT_CODE || proc !== currentProc) return;
-        logs.push('[e2e] the control plane asked to be started again (exit 75); starting it like Docker would\n');
-        currentProc = spawnControlPlane(cpEnv, currentPort, logs);
-        superviseLikeDocker(currentProc);
-      });
-    };
-    const likeDocker = Boolean(opts.restartLikeDocker);
-    if (likeDocker) superviseLikeDocker(currentProc);
     cleanups.push(async () => {
-      closing = true;
       await stopProcess(currentProc, tmpDir);
     });
     const restartControlPlane = async (opts?: { abrupt?: boolean }): Promise<string> => {
@@ -1067,7 +1046,6 @@ export async function startStack(label: string, opts: StackOptions = {}): Promis
       const next = await startControlPlane(cpEnv, logs);
       currentProc = next.proc;
       currentPort = next.port;
-      if (likeDocker) superviseLikeDocker(currentProc);
       return `http://127.0.0.1:${currentPort}`;
     };
     return {

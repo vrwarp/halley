@@ -2,8 +2,7 @@
  * Halley Help, replay on the server (slice 6): the medium layers kept apart from the core case, who
  * may watch (the person, Joy, admins; masked on request), the server's lines on the same scrubber,
  * shedding under pressure (A then B; the step strip and logs stay), retention and eviction, the
- * issue's masked strip, admin link and `help:replay-attached`, the reproduction through the gate, and
- * "Replay now passes ✓".
+ * issue's masked strip, admin link and `help:replay-attached`, and the reproduction through the gate.
  */
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -12,8 +11,6 @@ import { HELP_EVENT_SCHEMA_VERSION, HelpReplaySchema, HelpReplayUploadResponseSc
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
-import { parseReplayCheck, parseReplayChecks } from '../src/help/issues.js';
-import { startPractice, stopPractice } from '../src/help/practice.js';
 import { REPLAY_CASE_MAX_MB, replayKept, takeMediumOut } from '../src/help/replay.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { createControlPlane } from '../src/index.js';
@@ -29,7 +26,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  stopPractice();
   resetServiceOutcomes();
   if (savedSha === undefined) delete process.env.HALLEY_BUILD_SHA;
   else process.env.HALLEY_BUILD_SHA = savedSha;
@@ -246,8 +242,6 @@ describe('replay: kept apart, watched by the right people', () => {
 describe('the reproduction types before the tap that used the words (fix round 4)', () => {
   it('a title typed into a text box, then New edit: the replay taps the box, types, then taps New edit', async () => {
     const { reproductionOf } = await import('../src/help/brief.js');
-    const { ExportGate, buildNeedles } = await import('../src/help/gate.js');
-    const gate = new ExportGate(buildNeedles({ people: [], setupValues: [], insideTexts: [], exportTokens: [] }));
     const events = [
       { kind: 'screen', screen: 'dashboard', route: '/' },
       { kind: 'tap', role: 'textbox', label: 'dashboard.title' },
@@ -256,7 +250,7 @@ describe('the reproduction types before the tap that used the words (fix round 4
       { kind: 'request', requestId: 'b-ord-1', method: 'POST', route: '/api/sessions', outcome: 'http_error', status: 500 },
     ];
     const f = { row: { code: 'HLP-7K2Q-M4XA' }, events, server: null } as unknown as Parameters<typeof reproductionOf>[0];
-    const out = reproductionOf(f, gate, events) as { steps: Array<Record<string, unknown>> };
+    const out = reproductionOf(f, events) as { steps: Array<Record<string, unknown>> };
     expect(out.steps.map((s) => `${String(s.do)} ${String(s.label ?? s.text ?? s.action ?? s.route ?? '')}`)).toEqual([
       'open /',
       'tap dashboard.title',
@@ -280,7 +274,8 @@ describe('replay on GitHub', () => {
     // Owner decision: the full link, with Halley's own address, and only there
     expect(issue.body).toContain(`Admins open it in Halley at ${t.publicUrl}/?view=help&case=${code}#replay (only`);
     expect(issue.body.split(new URL(t.publicUrl).host).length - 1).toBe(2); // the replay line and the bundle's inHalley
-    expect(issue.body).toContain(`pnpm repro --case ${code} --report`);
+    expect(issue.body).toContain(`pnpm repro --case ${code}`);
+    expect(issue.body).not.toContain("--report");
     expect(seedsIn(t.gh.outwardText())).toEqual([]);
     const json = /```json\n([\s\S]+?)\n```/.exec(issue.body)![1]!;
     const bundle = JSON.parse(json) as { evidence: { events: Array<{ kind: string }> }; reproduction: { steps: Array<Record<string, string>>; failing: Record<string, unknown> }; replay: Record<string, unknown> };
@@ -310,71 +305,9 @@ describe('replay on GitHub', () => {
     expect(issue.labels).toContain('help:replay-attached');
   });
 
-  it('the replay check from `/replay fails` then `/replay passes` on the issue, said before the ending message is approved', async () => {
-    const t = await setup();
-    await t.file([stateEv(Date.now())], { send: true });
-    const issue = [...t.gh.issues.values()][0]!;
-    // Changed by design (fix round 3): the check also says whether the failure came from in front of Halley
-    expect(parseReplayCheck('/replay passes abc1234')).toEqual({ state: 'passes', commit: 'abc1234', inFront: false });
-    expect(parseReplayCheck('well\n/replay fails')).toEqual({ state: 'fails', commit: null, inFront: false });
-    expect(parseReplayCheck('replay passes')).toBeNull();
-    expect(parseReplayCheck('/replay fails recorded')).toEqual({ state: 'fails', commit: 'recorded', inFront: false });
-    expect(parseReplayCheck('/replay passes abc1234 in-front')).toEqual({ state: 'passes', commit: 'abc1234', inFront: true });
-    expect(parseReplayCheck('/replay passes in-front')).toEqual({ state: 'passes', commit: null, inFront: true });
-    t.gh.mergePr(t.gh.openPr(issue.number), 'fix0000000000000000000000000000000000000f');
-    t.gh.contains.add('fix0000000000000000000000000000000000000f');
-    // Changed by design (fix round 1): a pass without a failure first is "couldn't reproduce"
-    t.gh.comment(issue.number, '/replay passes abcdef012345');
-    await t.cp.help.issues.syncAll(true);
-    await t.cp.help.issues.drainOutbox(true);
-    const row = t.cp.help.store.listCasesByIssue(t.cp.help.store.getCaseByCode([...t.cp.help.store.listAllCasesOldestFirst()][0]!.code)!.issue_id!)[0]!;
-    let view = t.cp.help.issues.issueView(t.cp.help.issues.getIssue(row.issue_id)!);
-    expect(view.replayCheck).toMatchObject({ state: 'passes', commit: 'abcdef012345', failedBefore: null });
-    expect(issue.comments.some((c) => c.body.includes("Couldn't reproduce: the replay never failed"))).toBe(true);
-    // Failing on the reported build first, then passing on the fix: "failed before ✓ · passes after ✓"
-    t.gh.comment(issue.number, '/replay fails 0123456789ab');
-    await t.cp.help.issues.syncAll(true);
-    t.gh.comment(issue.number, '/replay passes fedcba987654');
-    await t.cp.help.issues.syncAll(true);
-    await t.cp.help.issues.drainOutbox(true);
-    view = t.cp.help.issues.issueView(t.cp.help.issues.getIssue(row.issue_id)!);
-    expect(view.replayCheck).toMatchObject({ state: 'passes', commit: 'fedcba987654', failedBefore: { commit: '0123456789ab' } });
-    expect(view.fixedMessage?.approvedAt ?? null).toBeNull();
-    expect(issue.comments.some((c) => c.body.includes('failed before ✓ (on 0123456789ab) · passes after ✓ (on fedcba987654)'))).toBe(true);
-    // The drafted message on the issue carries the check too
-    expect(issue.comments.some((c) => c.body.includes('fixed-message') && /failed before ✓|Couldn't reproduce/.test(c.body))).toBe(true);
-    // Fix round 5: `--report` posts the pair as one comment, read in order
-    expect(parseReplayChecks('/replay fails 0123456789ab\n/replay passes fedcba987654').map((c) => c.state)).toEqual(['fails', 'passes']);
-    // A fail on a build without the fix is a "before": the person is told nothing
-    const stillFail = () => t.cp.help.store.listMessages(row.id).filter((m) => m.body.includes('they still fail')).length;
-    const told = stillFail();
-    t.gh.contains.clear();
-    t.gh.comment(issue.number, '/replay fails 0123456789ab');
-    await t.cp.help.issues.syncAll(true);
-    expect(stillFail()).toBe(told);
-    // Only a fail on a build with the fix is "still fails"
-    t.gh.contains.add('fix0000000000000000000000000000000000000f');
-    t.gh.comment(issue.number, '/replay fails abcabcabcabc');
-    await t.cp.help.issues.syncAll(true);
-    expect(stillFail()).toBe(told + 1);
-  });
 });
 
 describe('shedding under pressure and retention', () => {
-  it('a full disk sheds both medium layers; the step strip and logs stay', async () => {
-    const t = await setup();
-    const { code } = await t.file();
-    startPractice('disk_full', 5, 'test');
-    const res = HelpReplayUploadResponseSchema.parse(await (await t.call(t.person, 'POST', `/cases/${code}/replay`, { events: [stateEv(Date.now()), domEv(Date.now())] })).json());
-    expect(res).toMatchObject({ kept: { a: 0, b: 0 }, shed: 'ab' });
-    stopPractice();
-    const { replay } = await t.replayOf(t.person, code);
-    expect(replay!.layers.a.state).toBe('shed');
-    expect(replay!.layers.b.state).toBe('shed');
-    expect(replay!.layers.a.why).toContain('out of room');
-    expect(replay!.steps.length).toBeGreaterThan(0);
-    expect(replay!.server.length).toBeGreaterThan(0);
-  });
 
   it('Help’s cap nearly reached sheds the masked recording first; many replays at once shed it too', async () => {
     const t = await setup();
@@ -386,7 +319,7 @@ describe('shedding under pressure and retention', () => {
     t.cp.help.replays.forgetUsage();
     const res = HelpReplayUploadResponseSchema.parse(await (await t.call(t.person, 'POST', `/cases/${code}/replay`, { events: [stateEv(Date.now()), domEv(Date.now())] })).json());
     expect(res).toMatchObject({ kept: { a: 0, b: 1 }, shed: 'a' });
-    expect((await t.call(t.admin, 'GET', '/health-board').then((r) => r.json()) as { replayShedding: string }).replayShedding).toBe('a');
+    expect((await t.cp.help.replays.shedding()).level).toBe('a');
     await fs.rm(path.join(t.tmp, 'logs', 'control-plane', '2026-12-15T08-00-00.000Z-1-9.jsonl'));
     t.cp.help.replays.forgetUsage();
     process.env.HALLEY_HELP_REPLAY_LOAD = '2';
@@ -506,7 +439,6 @@ describe('pnpm repro', () => {
     expect(lib.verdict(failing, [{ method: 'POST', path: '/api/auth/me', status: 502 }]).state).toBe('not_reached');
     expect(lib.verdict({ method: 'POST', route: '/api/sessions/:x/publish', outcome: 'network_error' }, [{ method: 'POST', path: '/api/sessions/abc/publish', status: 0 }]).state).toBe('reproduced');
     expect(lib.verdict(null, []).state).toBe('no_failure');
-    expect(lib.reportComment(passes, 'abcdef0123456789')).toBe('/replay passes abcdef012345');
     // Fix round 1: a pass proves the fix only after it failed before; otherwise "couldn't reproduce"
     const failed = lib.verdict(failing, [{ method: 'GET', path: '/api/auth/me', status: 502 }]);
     const missed = lib.verdict(failing, []);
@@ -516,31 +448,23 @@ describe('pnpm repro', () => {
     expect(lib.pairVerdict(failing, missed, passes).line).toMatch(/^Couldn't reproduce: the steps never reach GET \/api\/auth\/me/);
     expect(lib.pairVerdict(failing, failed, failed).state).toBe('still_fails');
     expect(lib.pairVerdict(failing, failed, passes, { transient: true }).line).toMatch(/came from in front of Halley/);
-    // Fix round 3: never "fixed" when the failure came from in front of Halley; reported so Halley knows
+    // Fix round 3: never "fixed" when the failure came from in front of Halley
     expect(lib.pairVerdict(failing, failed, passes, { transient: true }).state).toBe('not_proof');
     expect(lib.pairVerdict(failing, failed, passes, { transient: true }).line).toMatch(/Not proof:/);
-    expect(lib.reportComment(lib.pairVerdict(failing, failed, passes, { transient: true }), 'abcdef0123456789')).toBe('/replay passes abcdef012345 in-front');
     expect(lib.EXIT.not_proof).not.toBe(0);
     expect(lib.EXIT.wrong_commit).not.toBe(0);
     // Fix round 4: the bundle names the reported build; a pass there is not proof (its own exit)
     expect(lib.EXIT.reported_build).not.toBe(0);
-    // Decision 86 (fix round 6): an earlier pass on the reported build makes the pair flaky, never exit 0
-    expect(lib.EXIT.flaky).not.toBe(0);
-    expect(lib.passedOnReported(['/replay passes a1b2c3d4e5f6'], 'a1b2c3d4e5f6abcd')).toBe(true);
-    expect(lib.passedOnReported(['/replay passes f1e2d3c4b5a6', '/replay fails a1b2c3d4e5f6'], 'a1b2c3d4e5f6')).toBe(false);
-    expect(lib.passedOnReported(['/replay passes a1b2c3d4e5f6 in-front'], 'a1b2c3d4e5f6')).toBe(false);
     expect(lib.readBundle({ schemaVersion: 1, code: 'HLP-7K2Q-M4XA', versions: { 'Halley commit': 'a1b2c3d4e5f6' } }, 'HLP-7K2Q-M4XA').reported).toBe('a1b2c3d4e5f6');
     expect(lib.readBundle({ schemaVersion: 1, code: 'HLP-7K2Q-M4XA', versions: { 'Halley commit': 'not a sha' } }, 'HLP-7K2Q-M4XA').reported).toBeNull();
     expect(lib.sameCommit('abcdef0', 'abcdef0123456789')).toBe(true);
     expect(lib.sameCommit('f1e2d3c4b5a6', 'a1b2c3d4e5f6')).toBe(false);
     expect(lib.EXIT.not_reproduced).not.toBe(0);
-    expect(lib.reportComment(failed, 'recorded')).toBe('/replay fails recorded');
-    expect(lib.reportComment(lib.pairVerdict(failing, passes, passes), 'abcdef0123456789')).toBeNull();
-    expect(lib.reportComment({ state: 'not_reached', line: '' }, null)).toBeNull();
     expect(lib.routeToPath('/?session=:x', 'abc')).toBe('/?session=abc');
     expect(lib.routeToPath('/?session=:x', null)).toBeNull();
     expect(lib.routeMatcher('/api/sessions/:x/publish').test('/api/sessions/s-1/publish')).toBe(true);
     expect(() => lib.parseArgs(['--case', 'nope'])).toThrow();
-    expect(lib.parseArgs(['--case', 'hlp-7k2q-m4xa', '--report', '--no-run'])).toMatchObject({ case: 'HLP-7K2Q-M4XA', report: true, run: false });
+    expect(lib.parseArgs(['--case', 'hlp-7k2q-m4xa', '--no-run'])).toMatchObject({ case: 'HLP-7K2Q-M4XA', run: false });
+    expect(() => lib.parseArgs(['--case', 'hlp-7k2q-m4xa', '--report'])).toThrow(/Unknown option --report/);
   });
 });

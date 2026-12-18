@@ -22,10 +22,10 @@ export const CODE_RE = /^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/;
 /**
  * Command-line options: `--case HLP-…`, `--bundle file`, `--base url`, `--before-base url` (the
  * reported build; without it the recorded failure is replayed), `--email`, `--session`, `--out dir`,
- * `--report`, `--no-run`.
+ * `--no-run`.
  */
 export function parseArgs(argv) {
-  const opts = { case: null, bundle: null, base: null, beforeBase: null, email: null, session: null, out: null, report: false, run: true, repo: null, githubApi: null, commit: null, issue: null };
+  const opts = { case: null, bundle: null, base: null, beforeBase: null, email: null, session: null, out: null, run: true, repo: null, githubApi: null, commit: null, issue: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -45,7 +45,6 @@ export function parseArgs(argv) {
     else if (a === '--github-api') opts.githubApi = next();
     else if (a === '--commit') opts.commit = next();
     else if (a === '--issue') opts.issue = Number(next());
-    else if (a === '--report') opts.report = true;
     else if (a === '--no-run') opts.run = false;
     else throw new Error(`Unknown option ${a}`);
   }
@@ -171,16 +170,7 @@ export function pairVerdict(failing, before, after, opts = {}) {
   return { state: 'fixed', line: `failed before ✓ · passes after ✓ (${what} answered ${after.status ?? 'fine'})` };
 }
 
-export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4, not_proof: 6, wrong_commit: 7, reported_build: 8, flaky: 9 };
-
-/**
- * Decision 86 (fix round 6): an earlier `/replay passes <reported build>` on the issue makes a fail on
- * that build flaky, so this pair is not proof (Halley says the same).
- */
-export function passedOnReported(commentBodies, reported) {
-  if (!reported) return false;
-  return commentBodies.some((b) => [...String(b ?? '').matchAll(/^\/replay passes ([0-9a-f]{7,40})[^\S\n]*(in-front)?/gim)].some((m) => !m[2] && sameCommit(m[1], reported)));
-}
+export const EXIT = { passes: 0, no_failure: 0, fixed: 0, reproduced: 1, still_fails: 1, not_reached: 2, not_reproduced: 4, not_proof: 6, wrong_commit: 7, reported_build: 8 };
 
 /** Two commit ids name the same commit (one may be short). */
 export function sameCommit(a, b) {
@@ -188,16 +178,6 @@ export function sameCommit(a, b) {
   const x = String(a).toLowerCase();
   const y = String(b).toLowerCase();
   return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
-}
-
-/** The comment `--report` leaves on the issue (Halley pairs them: "failed before ✓ · passes after ✓"). */
-export function reportComment(v, commit) {
-  const sha = commit === 'recorded' ? ' recorded' : commit && /^[0-9a-f]{7,40}$/.test(commit) ? ` ${commit.slice(0, 12)}` : '';
-  // `in-front`: Halley must not take this pass as proof of a code fix (fix round 3)
-  if (v.state === 'not_proof') return `/replay passes${sha} in-front`;
-  if (v.state === 'passes' || v.state === 'fixed') return `/replay passes${sha}`;
-  if (v.state === 'reproduced' || v.state === 'still_fails') return `/replay fails${sha}`;
-  return null;
 }
 
 /**

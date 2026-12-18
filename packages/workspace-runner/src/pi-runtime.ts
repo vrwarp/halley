@@ -78,6 +78,7 @@ import { readFileOr, writeFileAtomic } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
 import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
 import { APP_HELP_ROLE_LINE, APP_HELP_TOOL_NAME, buildAppHelpToolDescription, buildHelpToolOutput } from './app-help-skill.js';
+import { createUserFrustratedTool, helpOfferSummary, USER_FRUSTRATED_TOOL_NAME } from './user-frustrated-skill.js';
 import { ignore, ignoreExpected, logger, orDefault } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
@@ -764,6 +765,8 @@ function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefin
       return str('route') ?? str('title');
     case 'rename_session':
       return str('title');
+    case USER_FRUSTRATED_TOOL_NAME:
+      return helpOfferSummary(args.what_went_wrong);
     case 'screenshot_page':
       return str('route') ?? str('path');
     case 'bash': {
@@ -2486,6 +2489,8 @@ export class HalleyPiRuntime {
       execute: async (args) => ({ output: buildHelpToolOutput(String(args.topic ?? '')) }),
     });
 
+    const userFrustratedTool = createUserFrustratedTool();
+
     const editToolDef = createEditTool();
     const writeToolDef = createWriteTool();
     const bashToolDef = createBashTool();
@@ -2637,6 +2642,7 @@ export class HalleyPiRuntime {
         renameSessionTool,
         proposeEditTool,
         halleyHelpTool,
+        userFrustratedTool,
       ],
       wraps: [wrapFileTool(editToolDef), wrapFileTool(writeToolDef), wrapBashTool],
       sections: [
@@ -3419,6 +3425,10 @@ export class HalleyPiRuntime {
         const argsSummary = toolArgsByCallId.get(cached.toolCallId);
         if (argsSummary) {
           dto = { ...dto, toolArgsSummary: argsSummary };
+        }
+        // The Open Help card: read from the call itself, so a replayed transcript shows it again
+        if (dto.toolName === USER_FRUSTRATED_TOOL_NAME && dto.toolStatus === 'done') {
+          dto = { ...dto, helpOffer: { summary: helpOfferSummary(argsSummary) } };
         }
       }
 
