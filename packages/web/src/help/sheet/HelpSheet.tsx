@@ -131,7 +131,7 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
     const text = words.trim();
     return {
       code,
-      moment: momentOf(situation, Boolean(frozen && frozen.trigger.kind !== 'manual') || request.source === 'chat'),
+      moment: momentOf(situation),
       source: request.source,
       situation,
       ...(place.sessionId ? { sessionId: place.sessionId } : {}),

@@ -20,9 +20,9 @@ describe('what a case is about', () => {
   });
 
   it('gives the moment and the failure as codes for the agent', () => {
-    expect(momentOf('publish_failed', false)).toBe('broken');
-    expect(momentOf('general', true)).toBe('broken');
-    expect(momentOf('general', false)).toBe('stuck');
+    expect(momentOf('publish_failed')).toBe('broken');
+    // Help opened from the menu with nothing failed on screen is a problem report, not "stuck"
+    expect(momentOf('general')).toBe('broken');
     expect(failureCodes(fc({ kind: 'http_5xx', status: 502, route: '/api/sessions/:x/publish', action: 'publish.start' }))).toBe('502 /api/sessions/:x/publish publish.start');
     expect(failureCodes(fc({ kind: 'manual' }))).toBeNull();
   });

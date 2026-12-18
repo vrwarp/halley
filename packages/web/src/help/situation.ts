@@ -34,10 +34,13 @@ export function situationOf(frozen: Pick<FrozenCase, 'trigger'> | null): HelpSit
   return RULES.find(([, when]) => when(t, code))?.[0] ?? 'general';
 }
 
-/** The kind of moment for a case: the situation's own, or broken when something failed. */
-export function momentOf(situation: HelpSituationId, failed: boolean): HelpMoment {
-  if (situation !== 'general') return HELP_SITUATIONS[situation].moment;
-  return failed ? 'broken' : 'stuck';
+/**
+ * The kind of moment for a case: the situation's own. Someone who opens Help with nothing failed on
+ * screen is reporting a problem too, so it is never assumed to be "stuck" (the server's logs may
+ * still hold the failure).
+ */
+export function momentOf(situation: HelpSituationId): HelpMoment {
+  return HELP_SITUATIONS[situation].moment;
 }
 
 /** The failure as codes for the agent: `502 /api/sessions/:x/publish publish.start`. */
