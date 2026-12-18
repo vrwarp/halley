@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 24dd397
+reviewed: 74696ec
 sources:
   - packages/web/src/help/error-card/words.ts
   - packages/web/src/pages/DashboardPage.tsx
@@ -68,7 +68,7 @@ Two more cards appear only when relevant:
 
 ## Filter box and the three tabs
 
-Below the filter box are three tabs side by side: **Active Drafts**, **Browse & Ask** and **Published History**. Each is its own tab; none is inside another.
+Below the filter box are three tabs side by side: **Active Drafts**, **Browse & Ask** and **Published History** (shortened to **Drafts**, **Browse** and **History** on narrow screens; contributors see **Your Proposals** or **Proposals**). Each is its own tab; none is inside another.
 
 The box **Filter by title, person, date, page or what was asked** narrows every tab as you type. It does not search the wording on your pages: *page* means the pages an edit changed. A date finds only published edits, by the day they were published; an unpublished draft cannot be found by the day it was started, so search for it by title, person or page. If the match is not in the title, a note shows where: **Asked by**, **Published**, **Pages**, **Summary** or **Request**.
 
