@@ -2,7 +2,7 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: 8cc780b
+reviewed: 24dd397
 sources:
   - packages/web/src/help/error-card/words.ts
   - packages/web/src/components/PublishModal.tsx
@@ -21,7 +21,7 @@ sources:
 
 # Publishing, site checks and going live
 
-![The Publish window before publishing: update title, what changed, and Publish to Live Site](images/publish-review.jpg)
+![The Publish window before publishing: Update title at the top, Live vs Draft with its Mobile and Desktop switch showing the draft page, and Publish to Live Site at the bottom right (What changed is further down the window)](images/publish-review.jpg)
 
 ![The Publish window while publishing, showing the five steps](images/publish-progress.jpg)
 
@@ -31,7 +31,7 @@ Publishing is per draft, not per page: one publish sends every page changed in t
 
 ## The Publish button
 
-The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. The number counts changed pages and files, not individual edits: two edits on one page count as 1. While a publish runs it reads **Publishing…**, then **Deploying…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone that amber state reads **Review**; otherwise a phone shows the same **Publish · 3**). After success it reads **Published** (on a phone, just a green tick).
+The button is at the top right of the editor. It reads **Publish**, or **Publish · 3** when three files have changed. The number counts changed pages and files, not individual edits: two edits on one page count as 1. While a publish runs it reads **Publishing…**, then **Updating live site…**. If the last attempt hit a problem it turns amber and reads **Publish · Needs review** (on a phone that amber state reads **Review**; otherwise a phone shows the same **Publish · 3**). After success it reads **Published** (on a phone, just a green tick).
 
 Three things near this button are easily mistaken for it:
 
@@ -41,7 +41,7 @@ Three things near this button are easily mistaken for it:
 
 Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
 
-This top button is never greyed out: it can always be clicked and only changes its wording and colour. When someone says "Publish is grey", they mean either **Publish to Live Site** inside the window (see the next section for why) or, for a contributor, **Send for review**. To tell whether a publish happened, read the top button: **Publish** or **Publish · 3** means the changes are still only in the draft; **Publishing…** or **Deploying…** means it is under way; **Published** means it is done.
+This top button is never greyed out: it can always be clicked and only changes its wording and colour. When someone says "Publish is grey", they mean either **Publish to Live Site** inside the window (see the next section for why) or, for a contributor, **Send for review**. To tell whether a publish happened, read the top button: **Publish** or **Publish · 3** means the changes are still only in the draft; **Publishing…** or **Updating live site…** means it is under way; **Published** means it is done.
 
 - *Editors and admins* see **Publish**.
 - **Contributors** can never publish, even their own drafts. They see **Send for review** (**Submit** on a phone). See "Sending for review" below.
@@ -51,7 +51,7 @@ This top button is never greyed out: it can always be clicked and only changes i
 ## What the review window shows
 
 - **Update title** — a short name for this update.
-- **Live vs Draft** — one picture per changed page that compares the live site with your draft. Drag across the picture to wipe between the two (**Drag to wipe**), or use **50/50** and **Diff**; with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
+- **Live vs Draft** — one picture per changed page that compares the live site with your draft. Drag across the picture to wipe between the two (**Drag to wipe**), or use **50/50** and **Highlights**; with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
 - **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) takes out everything you changed in that file, not just one word; it can be brought back from **Version history**.
 
 To back out without publishing, click **Close** or the X. Your changes stay in the draft.
@@ -60,9 +60,9 @@ Publishing sends only what this draft changed, and nothing else on the site is t
 
 **Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running. Tapping it while it is greyed out shows the reason in one line beside it.
 
-If publishing did not do what you expected, open **Help** from the editor's menu (see the help topic on getting help with Halley itself).
+If publishing did not do what you expected, open **Help** from the editor's **…** menu (beside **Publish** on a computer, top right on a phone); the topic `halley-help` covers Help.
 
-If Halley's server doesn't take the publish at all (it answers with a fault, or not at all), the window says so itself, above its buttons: **That didn't work.** **You didn't break anything.** *Publishing didn't finish. Your changes are still in your draft.*, with **Try again**, **Get help** (opens Help already knowing that publishing failed), **Carry on** (hides the card) and **Your code**. After two tries that didn't work, **Get help** becomes the big button. Nothing went live, and your draft is untouched.
+If Halley's server doesn't take the publish at all (it answers with a fault, or not at all), the window says so itself, above its buttons: **That didn't work.** **You didn't break anything.** *Publishing didn't finish. Your changes are still in your draft.*, with **Try again**, **Get help** (opens Help already knowing that publishing failed), **Keep working** (hides the card) and **Your code**. After two tries that didn't work, **Get help** becomes the big button. Nothing went live, and your draft is untouched.
 
 ## What happens after you click Publish to Live Site
 

@@ -168,6 +168,31 @@ describe('Halley Help: case intake', () => {
     expect(lines.map((l) => JSON.parse(l).seq)).toEqual([1, 2, 3]);
   });
 
+  it('a report from the menu is titled with the first words typed into Help, not "A problem with Halley"', async () => {
+    const t = await setup();
+    const code = newCode();
+    expect(
+      (
+        await t.call(t.ruth, 'POST', '/cases', {
+          code,
+          moment: 'broken',
+          source: 'menu',
+          situation: 'general',
+          answers: [
+            { card: 'ai.1', answer: 'next', label: 'It happened again', at: 1 },
+            { card: 'ai.2', answer: 'typed', label: 'Type it instead', typed: 'My draft for the Christmas page would not open\nIt just spins', at: 2 },
+          ],
+        })
+      ).status,
+    ).toBe(201);
+    const { case: c } = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json());
+    expect(c.summary).toBe('My draft for the Christmas page would not open');
+    // With nothing typed, the plain title
+    const other = newCode();
+    await t.call(t.ruth, 'POST', '/cases', { code: other, moment: 'broken', source: 'menu', situation: 'general' });
+    expect(HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${other}`)).json()).case.summary).toBe('A problem with Halley');
+  });
+
   it('another person cannot take over or read a case by its code', async () => {
     const t = await setup();
     const code = newCode();

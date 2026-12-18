@@ -36,7 +36,7 @@ export const HELP_SITUATIONS = {
   app_crashed: { title: 'Halley stopped on a screen', moment: 'broken' },
   control_not_working: { title: "A button didn't work", moment: 'broken' },
   idea: { title: 'An idea for Halley', moment: 'idea' },
-  general: { title: 'Something else', moment: 'stuck' },
+  general: { title: 'A problem with Halley', moment: 'broken' },
 } as const satisfies Record<string, HelpSituationInfo>;
 
 export type HelpSituationId = keyof typeof HELP_SITUATIONS;

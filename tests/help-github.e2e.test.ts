@@ -170,7 +170,7 @@ describe('Halley Help and GitHub (E2E)', () => {
       await ctx.close();
     }
   });
-  it("an editor's Help board is read only; a stuck moment the person sends goes to GitHub like any other report", async ({ expect }) => {
+  it("an editor's Help board is read only; a report from the menu is a problem, titled in Halley with the person's words and never on GitHub", async ({ expect }) => {
     const gh = stack.fakeGitHub.help;
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
     const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
@@ -179,7 +179,7 @@ describe('Halley Help and GitHub (E2E)', () => {
       const admin = await adminCtx.newPage();
       await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
       expect((await admin.request.post('/api/admin/allowlist', { data: { kind: 'email', value: 'joyeditor@thecrossing.website', role: 'editor' } })).status()).toBe(201);
-      // Ruth is only stuck, and sends it
+      // Ruth opens Help from the menu with nothing failed on screen, and sends it
       const ruth = await ruthCtx.newPage();
       await signIn(ruth, stack.baseUrl, 'ruthstuck@thecrossing.website');
       await ruth.getByRole('button', { name: 'Account menu' }).click();
@@ -190,10 +190,12 @@ describe('Halley Help and GitHub (E2E)', () => {
       const before = new Set(gh.issues.keys());
       await sendFromHelp(ruth, code);
       const c = ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case: { id: string; moment: string } }).case;
-      expect(c.moment).toBe('stuck');
-      await until(() => [...gh.issues.values()].some((i) => !before.has(i.number) && i.body.includes(code)), 'the issue for the stuck case');
+      // A problem report, not "stuck": the developer is never told "nothing broke" for it
+      expect(c.moment).toBe('broken');
+      await until(() => [...gh.issues.values()].some((i) => !before.has(i.number) && i.body.includes(code)), 'the issue for the report');
       const issue = [...gh.issues.values()].find((i) => !before.has(i.number) && i.body.includes(code))!;
-      expect(issue.labels).toContain('help:stuck');
+      expect(issue.labels).toContain('help:broken');
+      expect(issue.body).not.toContain('nothing broke');
       expect(issue.body.toLowerCase()).not.toContain('ruthstuck');
       expect(issue.body.toLowerCase()).not.toContain('could not find how to publish');
       expect(issue.body.toLowerCase()).not.toContain('thecrossing');
@@ -203,6 +205,8 @@ describe('Halley Help and GitHub (E2E)', () => {
       await joy.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
       const row = joy.getByTestId('help-board-row').filter({ hasText: `#${issue.number} · Open` });
       await row.waitFor();
+      // Its title in Halley is what Ruth typed (the issue above never carries it)
+      expect(await row.textContent()).toContain('I could not find how to publish');
       // Read only for an editor: no Check GitHub now
       expect(await joy.getByTestId('help-sync-github').count()).toBe(0);
       await row.getByTestId('help-board-open').click();

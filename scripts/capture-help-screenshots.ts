@@ -13,12 +13,30 @@
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, signIn, startStack, waitForPreviewEditMode, type Page } from '../tests/e2e-harness.js';
+import { chromium, signIn, startStack, waitForPreviewEditMode, type FakeAnthropicRequest, type Page } from '../tests/e2e-harness.js';
 
 const outDir = path.resolve('docs/help/images');
 const VIEWPORT = { width: 1280, height: 800 };
 
 const only = new Set(process.argv.slice(2));
+
+/** Help's agent, scripted (as in tests/help.e2e.test.ts): a first card, then one that answers what was typed. */
+function helpAgent(req: FakeAnthropicRequest): boolean {
+  if (req.purpose !== 'help') return false;
+  const typed = /"reply":"([^"]+)"/.exec(req.lastUserPrompt)?.[1];
+  const input = typed
+    ? { line: 'Thanks. I can send this to the developer now.', answers: [{ label: 'Tell the developer', do: { kind: 'send' } }, { label: 'Not now', do: { kind: 'close' } }] }
+    : {
+        line: "Your draft didn't open. Halley can restart it; your changes are kept.",
+        answers: [
+          { label: 'Restart my draft', do: { kind: 'repair', repair: 'restart_workspace' } },
+          { label: 'Tell the developer', do: { kind: 'send' } },
+          { label: 'Not now', do: { kind: 'close' } },
+        ],
+      };
+  req.reply([{ type: 'tool_use', id: `toolu_help_${Date.now()}`, name: 'show_card', input }]);
+  return true;
+}
 const taken = new Set<string>();
 
 /** Playwright's own browser when installed, otherwise the first Chromium/Chrome found on the machine. */
@@ -53,7 +71,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 async function main(): Promise<void> {
   await fs.mkdir(outDir, { recursive: true });
-  const stack = await startStack('help-shots');
+  const stack = await startStack('help-shots', { anthropic: helpAgent });
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: VIEWPORT, reducedMotion: 'reduce' });
@@ -106,6 +124,13 @@ async function main(): Promise<void> {
     // Publish window before publishing and while it runs
     await page.click('button:has-text("Publish")');
     await page.waitForSelector('button:has-text("Publish to Live Site")');
+    // Wait for the list of changes, not just the window
+    await page.getByText('Loading your changes…').waitFor({ state: 'hidden', timeout: 60_000 });
+    await page.waitForSelector('button:has-text("Publish to Live Site"):not([disabled])', { timeout: 60_000 });
+    await page
+      .getByText(/^Capturing (desktop|mobile)/)
+      .waitFor({ state: 'hidden', timeout: 90_000 })
+      .catch((err) => console.warn('publish-review: the Live vs Draft pictures were still being captured', err));
     await shot(page, 'publish-review');
     await page.click('button:has-text("Publish to Live Site")');
     await page.waitForSelector('button:has-text("Start new edit")', { timeout: 60_000 });
@@ -119,6 +144,28 @@ async function main(): Promise<void> {
     await page.goto(stack.baseUrl, { waitUntil: 'networkidle' });
     await page.waitForSelector('input[placeholder*="Easter service times"]');
     await shot(page, 'dashboard');
+
+    // Help from the account menu: the agent's card, then Send
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await page.getByTestId('help-card-line').waitFor({ timeout: 20_000 });
+    await shot(page, 'help-sheet');
+    await page.getByTestId('help-typed').fill('The draft for the Christmas Eve page would not open');
+    await page.getByTestId('help-typed-send').click();
+    await page.getByText('Thanks. I can send this to the developer now.').waitFor();
+    await page.getByRole('button', { name: 'Tell the developer' }).click();
+    await page.getByTestId('help-sent-line').waitFor({ timeout: 30_000 });
+
+    // The Help board and a case, as an admin sees them
+    const adminContext = await browser.newContext({ viewport: VIEWPORT, reducedMotion: 'reduce' });
+    const admin = await adminContext.newPage();
+    await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
+    await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
+    await admin.getByTestId('help-board-row').first().waitFor({ timeout: 20_000 });
+    await shot(admin, 'help-board');
+    await admin.getByTestId('help-board-row').first().getByTestId('help-board-open').click();
+    await admin.getByTestId('help-case-page').waitFor();
+    await shot(admin, 'help-case');
 
     const unknown = [...only].filter((n) => !taken.has(n));
     if (unknown.length > 0) throw new Error(`No such screenshot: ${unknown.join(', ')}. Known: ${[...taken].join(', ')}`);

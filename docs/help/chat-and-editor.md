@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: cee6331
+reviewed: 24dd397
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
@@ -14,6 +14,9 @@ sources:
   - packages/web/src/components/EditProposalCard.tsx
   - packages/web/src/components/EditorStatusOverlays.tsx
   - packages/web/src/components/WorkspaceLoadingScreen.tsx
+  - packages/web/src/components/OpenHelpCard.tsx
+  - packages/web/src/components/TranscriptBlocks.tsx
+  - packages/workspace-runner/src/user-frustrated-skill.ts
   - packages/web/src/hooks/useComposer.ts
   - packages/workspace-runner/src/routes/uploads.ts
 ---
@@ -34,13 +37,13 @@ Left side:
 
 - Back arrow (**Back to edits**): returns to your list of edits.
 - The **title** of this edit; click it to rename.
-- A badge when the draft is not fully editable: **Browse & Ask · Read-only**, **Read-only (owner's name)**, **Published archive** or **Merged (deploy pending)**.
+- A badge when the draft is not fully editable: **Browse & Ask · Read-only**, **Read-only (owner's name)**, **Published archive** or **Updating live site…** (published, and the live website is still being updated).
 
 Right side, in a draft you can edit:
 
 - **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working.
 - **Undo** and the clock icon **Version history** (see "Undoing changes").
-- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. The menu also has **Help** (**With Halley itself, not the website**), which opens Halley Help (see the help topic on getting help with Halley itself).
+- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. The menu also has **Help** (**With Halley itself, not the website**), which opens Halley Help; the topic `halley-help` covers it.
 - **Review notes**, only when the draft has review comments.
 - **Publish**, or **Send for review** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
 
@@ -50,7 +53,7 @@ The bar above the preview holds **Page** (new page), page visibility, the page s
 
 ## Writing a message
 
-Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. On a phone Enter only starts a new line, so tap **Send** (or **Queue** while Halley is working). **Send** is grey until there is something to send. Whenever the button reads **Send**, grey or not, Halley is idle; while Halley works it is replaced by **Queue** (and **Steer** on a computer). Halley is told which page you are viewing, so "this page" works.
+Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. On a phone Enter only starts a new line, so tap **Send** (or **Queue** while Halley is working). **Send** is grey until there is something to send. Whenever the button reads **Send**, grey or not, Halley is idle; while Halley works it is replaced by **Redirect** and **Send next** on a computer, or by **Queue** on a phone. Halley is told which page you are viewing, so "this page" works.
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
@@ -159,6 +162,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - **Checking your pages…** over the preview is normal: **Your preview is paused for a moment while Halley checks your pages. It will come right back.**
 - Bottom-left **Reconnecting…** (with **Retry**): a short connection drop that mends itself. **Editor offline** (no **Retry**): the editor for this draft has stopped and will not come back by itself; copy any unsent text, then reload the page or reopen the draft from the dashboard. For both: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
 - Other errors appear in a red banner at the top; dismiss with the X.
+- If you tell Halley in the chat that the app itself let you down (an error, something not loading or not saving), Halley may add a card under its reply: **Want to tell the developer? Help will collect what happened.** with **Open Help**. That opens Halley Help, already holding Halley's one-line summary of what went wrong; the topic `halley-help` covers Help. A calm question about how something works is simply answered in the chat.
 - A new page that shows a boxed notice reading **Unfinished Page** and **Halley is writing this page…** is not broken: it is the starter page waiting for Halley to write it. The `pages` topic says what to do if it stays that way.
 - **This draft isn't available**: it was removed, or it is an unpublished draft you cannot see.
 
@@ -183,7 +187,7 @@ Some of these can be had another way by asking Halley in the chat (for example e
 ## Common questions
 
 **Can I send another message while Halley is busy?**
-Yes. **Queue** runs it after the current task; **Steer** redirects Halley now.
+Yes. On a computer, **Send next** runs it after the current task and **Redirect** redirects Halley now; on a phone, **Queue** runs it after the current task.
 
 **How do I stop Halley?**
 Click **Stop** on the amber status bar. If something was already changed that you don't want, use **Undo** (on a phone: **…** at the top right, then **Undo last change**).

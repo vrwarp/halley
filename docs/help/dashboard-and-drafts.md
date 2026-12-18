@@ -2,11 +2,13 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 8cc780b
+reviewed: 24dd397
 sources:
   - packages/web/src/help/error-card/words.ts
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/SignInPage.tsx
+  - packages/web/src/App.tsx
+  - packages/web/src/components/ErrorBoundary.tsx
   - packages/web/src/components/AccountMenu.tsx
   - packages/web/src/components/EmailDashboardCard.tsx
   - packages/web/src/components/EmailReview.tsx
@@ -17,6 +19,7 @@ sources:
   - packages/control-plane/src/reaper.ts
   - packages/control-plane/src/config.ts
   - packages/control-plane/src/auth/google.ts
+  - packages/control-plane/src/routes/auth.ts
   - packages/control-plane/src/db.ts
   - packages/control-plane/src/email/service.ts
 ---
@@ -29,18 +32,18 @@ sources:
 
 - The only way in is **Continue with Google**. Only people whose email address (or email domain) an admin has allowed can sign in.
 - **"<your email> doesn't have editor access yet. Please ask your site administrator to add your email."**: Google recognised you, but that address is not allowed. The message names the address that was refused, so compare it with the one that was added for you. It does not mean Halley is closed or switched off for your organisation; click **Continue with Google** again and choose the account that was added. Ask an admin, or click **Continue with Google** again and choose a different account (you were never signed in, so there is nothing to sign out of). After **Continue with Google**, Google asks which of your accounts to use, so pick the allowed one there (for example the church address, not a personal Gmail). To change accounts later, use **Sign out** in the account menu and sign in again.
-- **"Sign-in did not complete (…). Please try again."**: the Google step was cancelled or failed; the words in brackets say why (for example **cancelled**).
+- **"Sign-in did not complete. Please try again."**: the Google step was cancelled or failed. Click **Continue with Google** again.
 - Trying to sign in again, however many times, does not lock your account in Halley. If one Google account is refused, choose the account your administrator added (often your church or work address, not a personal one).
 - Signing out does not delete anything. Text you typed in a chat's message box but did not send is kept in that browser for that chat, and is still there when you sign in again on the same browser.
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
-- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar saying *Something didn't load. Halley will try again by itself.* with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself. The technical message (for example an HTTP status) is folded under **More** on the card, for whoever helps you. **Try again** tries at once, **Get help** opens Halley Help (see the help topic on getting help with Halley itself).
+- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar saying *Something didn't load. Halley will try again by itself.* with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself (the card counts down: **Retrying automatically in … seconds.**). The technical message (for example an HTTP status) is folded under **More** on the card, for whoever helps you. **Try again** tries at once, **Get help** opens Halley Help; the topic `halley-help` covers it.
 
 ## Drafts and access levels
 
 A draft (or "edit") is a private working copy of the website with its own preview and chat. Nothing reaches the live site until it is published.
 
 - **Editors** start edits and publish them.
-- **Contributors** see **Contributor · Propose only** in the top bar. Their drafts are *proposals* that an editor reviews and publishes; the dashboard says "proposal" where editors see "draft" or "edit".
+- **Contributors**: their drafts are *proposals* that an editor reviews and publishes; the dashboard says "proposal" where editors see "draft" or "edit".
 - *Staff editors and admins* can also edit, take over and discard anyone's draft.
 
 Who can see what:
@@ -140,12 +143,12 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 - The card is not an inbox. A first email does not appear in it, because it has already become a draft under **Active Drafts**. The card lists only later emails waiting to be added and, for staff, held mail.
 - **N waiting** / **Emails waiting for review**: click **Open** (or **N new emails · Review** inside the draft) for **Review new emails**. Tick the emails Halley should act on and click **Add N emails**; unticked ones are dismissed (**Dismiss all** when none are ticked). Senders are labelled **Staff**, **Editor**, **Outsider**, **Outsider · not verified** or **Failed verification**. If the draft is already live, adding "starts a follow-up draft from the live site".
-- **My other email addresses**: **Add address** for another address you write from; Halley emails a confirmation link. If an admin added one, you see **Confirm address** and **Yes, this is my address** / **No**.
+- **My other email addresses**: **Add address** for another address you write from; Halley emails a confirmation link, and the address shows **Pending confirmation** until the link is used. If an admin added one, you see **Confirm address** and **Yes, this is my address** / **No**.
 - **Held mail (N)** (staff editors and admins): mail from unknown or unverified senders. **Claim** it to start a draft, or **Dismiss**.
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); a group **Halley Help** with **Help**, **My help** and, for editors and admins, **Help cases** (see the help topic on getting help with Halley itself); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** and **Optimize Astro** (admins only); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); a group **Halley Help** with **Help**, **My help** and, for editors and admins, **Help cases** (the topic `halley-help` covers these); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 
@@ -160,7 +163,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 
 **Where did my draft go?** Type part of its title, or a page it changed, in the filter box (or clear the box if something is left in it) and check **Active Drafts**. That tab has your own drafts under **Your active drafts** and, below them, teammates' under **Team drafts (read-only)** (your own drafts are never listed there). A draft that a staff editor took over is listed there too. A draft that has been published leaves this tab; published ones are under **Published History**, chats under **Browse & Ask**. Discarded drafts cannot be recovered.
 
-**It says Sleeping. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it. Waking normally takes seconds; if it takes minutes, reload the page or reopen the draft from the dashboard.
+**My draft was paused. Did I lose work?** No. Idle drafts are paused after about 20 minutes, or earlier when too many are open. Open it to wake it. Waking normally takes seconds; if it takes minutes, reload the page or reopen the draft from the dashboard.
 
 **Why can't I change a teammate's draft?** Team drafts are read-only unless you are a staff editor or admin. If you see a **Read-only** badge you are not one of those, so **Take over** is not offered to you: use **Duplicate into my edit** inside the draft (**Copy to my drafts** on the dashboard), or ask a staff editor to **Take over**.
 

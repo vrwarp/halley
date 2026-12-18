@@ -128,6 +128,24 @@ describe("the person's own replay on their case (decision 36)", () => {
     window.location.hash = '';
   });
 
+  it('a link to the replay still opens it for an admin whose role arrived after the case (the case page reads the role separately)', async () => {
+    const data = replay();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+    window.location.hash = '#replay';
+    // First render: the role is not known yet, so the page treats the viewer as the person
+    const { rerender } = render(<ReplaySection code="HLP-7K2Q-M4XA" person />);
+    await waitFor(() => expect(screen.getByTestId('replay-failure-arrow')).toBeTruthy());
+    expect(screen.queryByTestId('replay-scrubber')).toBeNull();
+    // The admin role arrives: the full replay opens, as the link asked
+    rerender(<ReplaySection code="HLP-7K2Q-M4XA" person={false} />);
+    await waitFor(() => expect(screen.getByTestId('replay')).toBeTruthy());
+    expect(screen.getByTestId('replay-scrubber')).toBeTruthy();
+    // Closing it is the viewer's choice from then on
+    fireEvent.click(screen.getByTestId('help-replay-toggle'));
+    expect(screen.queryByTestId('replay-scrubber')).toBeNull();
+    window.location.hash = '';
+  });
+
   it("the person's masked page never shows Help's internal names, and shows Halley's own fixed labels (fix round 3, decision 78)", () => {
     const r = buildHelpReplay({
       code: 'HLP-7K2Q-M4XA',

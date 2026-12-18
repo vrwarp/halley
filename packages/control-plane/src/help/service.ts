@@ -505,10 +505,12 @@ export class HelpService {
     return Boolean(viewer && (isHelpEditorOrAdmin(viewer) || this.isMine(row, viewer)));
   }
 
+  /** The case's title in Halley: its situation, else the person's own first words (typed in the form or in Type it instead). */
   summaryOf(row: HelpCaseRecord): string {
     const situation = helpSituationTitle(row.situation);
     if (situation && row.situation !== 'general') return situation;
-    const firstLine = row.words?.split('\n').find((l) => l.trim())?.trim();
+    const typed = parseJson<HelpAnswer[]>(row.answers_json, []).find((a) => a.typed?.trim())?.typed;
+    const firstLine = [row.words, typed].map((t) => t?.split('\n').find((l) => l.trim())?.trim()).find(Boolean);
     if (firstLine) return firstLine.slice(0, 120);
     return situation ?? HELP_MOMENT_LABELS[row.moment];
   }

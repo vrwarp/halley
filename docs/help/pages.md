@@ -2,7 +2,7 @@
 topic: pages
 title: Creating pages and page visibility
 summary: How to add a new page, what each New Page option means, Public/Unlisted/Hidden visibility, renaming a page URL, switching pages, and page errors.
-reviewed: cee6331
+reviewed: 24dd397
 sources:
   - packages/web/src/components/NewPageModal.tsx
   - packages/web/src/components/NewPageCard.tsx
@@ -77,6 +77,8 @@ Shown in a red box under the URL. Choose a different URL ending or section.
    - **Optimizing & adding hero photo…**
    - **Updating navigation menu…**
 
+   The status line goes away once the page is written.
+
 If something goes wrong the card shows one of:
 
 - **Daily AI budget reached — page created, content will need to be added later or ask an admin**. The starter page exists but Halley has not written it.
@@ -97,7 +99,7 @@ Being in a menu and being findable in search are separate: a Public page need no
 ### Changing a page's visibility
 
 - **Desktop**: click the eye icon just left of the page name in the bar above the preview (tooltip **Visibility: … — click to change**). The eye is always there on every page except the home page: a plain eye means Public, an eye with a line through it means Unlisted or Hidden. Or click the page name and choose **Change visibility** under **Current Page**.
-- **Phone**: there is no eye icon. Tap **…** (top right); under **Current Page** tap the button showing the current visibility.
+- **Phone**: there is no eye icon. Tap **…** (top right); under **Current page** tap the button showing the current visibility.
 - A small panel headed **This page is currently …** (or unlisted / hidden) lists the three choices. Click one to apply it, or **Cancel**.
 - Or ask Halley in chat.
 
@@ -115,9 +117,9 @@ The page address shown above the preview is not a box you can type in; clicking 
 
 Click the pencil icon to the right of the page name (tooltip **Rename URL**), or **Rename URL** under **Current Page**. On a phone it is next to the visibility button in the **…** menu.
 
-The **Change page URL** panel has **Section** and **URL slug**, shows old address → new address, and has **Cancel** and **Update URL**. Links elsewhere on the site that pointed to the old address are updated automatically, a restore point is saved, and the preview moves to the new address. Nothing is left at the old address: once the draft is published, anyone using the old address (a printed bulletin, an old email, another website) gets a page-not-found error. The app has no button for keeping the old address working. If it must, ask Halley in the chat whether it can add a redirect on your site, and test the old address after publishing.
+The **Change page URL** panel has **Section** and **Page address**, shows old address → new address, and has **Cancel** and **Update URL**. Links elsewhere on the site that pointed to the old address are updated automatically, a restore point is saved, and the preview moves to the new address. Nothing is left at the old address: once the draft is published, anyone using the old address (a printed bulletin, an old email, another website) gets a page-not-found error. The app has no button for keeping the old address working. If it must, ask Halley in the chat whether it can add a redirect on your site, and test the old address after publishing.
 
-Messages: **Enter a URL slug.**, **Enter a different path than the current URL.**, and the same address errors as for new pages. The home page's address cannot be changed. In Browse & Ask you are asked to start an edit first (**Start an edit to rename this page URL.**).
+Messages: **Enter a page address.**, **Enter a different path than the current URL.**, and the same address errors as for new pages. The home page's address cannot be changed. In Browse & Ask you are asked to start an edit first (**Start an edit to rename this page URL.**).
 
 ## Moving between pages in the preview
 
