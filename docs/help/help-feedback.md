@@ -14,6 +14,7 @@ sources:
   - packages/web/src/help/brain/cards.ts
   - packages/web/src/help/pages/FeedbackPanels.tsx
   - packages/web/src/help/pages/HelpBoard.tsx
+  - packages/control-plane/src/help/github-help.ts
   - packages/web/src/help/pages/HelpPages.tsx
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/components/AdminModelsPanel.tsx
@@ -309,7 +310,11 @@ waits for the replay check, and `/fixed-message ok anyway` sends it without one.
 Below the board, under *For the developer and admins: GitHub, the outbox and Help's disk*,
 everyone who uses the Help board (editors and admins) sees **Help issues on GitHub** (every problem with its step, how many
 people, when it was last seen and whether it was seen in the last hour), **Check GitHub now**,
-**The outbox** (anything waiting to reach GitHub and why, with **Try now**; anything the export gate
+**The outbox** (anything waiting to reach GitHub and why, with **Try now**; when GitHub refuses, the
+reason quotes GitHub's own words, for example *GitHub said 403: not allowed (“Resource not accessible by
+integration”)*, which means Halley's GitHub access can't write issues in the help repository: an admin
+installs Halley's GitHub App there, or sets `HALLEY_HELP_GITHUB_TOKEN` to a token that may write its
+issues, then presses **Try now**; anything the export gate
 left out, by name and reason, with **Send without it** or **Clear**), and
 **Help's disk**: how much space Help uses and its cap (*The cap is 2048 MB; the oldest goes first.*;
 admins also see *Change it in Admin, Halley Help.*). Only admins can check GitHub or use the outbox's buttons;

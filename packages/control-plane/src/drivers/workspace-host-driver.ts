@@ -153,6 +153,18 @@ export interface SupervisorReadiness {
   ageMs?: number;
 }
 
+/**
+ * The supervisor (the workspaces container, or the local one) gave no answer at all: refused, not
+ * found, reset or timed out, as opposed to answering with an error.
+ */
+export function supervisorUnreachable(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 3; e = (e as { cause?: unknown }).cause, depth++) {
+    if (e.name === 'TimeoutError' || e.name === 'AbortError') return true;
+    if (/fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|socket hang up/i.test(`${e.message} ${(e as { code?: unknown }).code ?? ''}`)) return true;
+  }
+  return false;
+}
+
 export class WorkspaceHostDriver implements WorkspaceDriver {
   private readonly internalHostToken: string;
   private readonly clock: Clock;
@@ -1027,7 +1039,12 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       return { runnerUrl, astroUrl, astroBase, baseSha };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[halley-host-driver] Failed to start session ${session.id.slice(0, 8)}: ${msg}`);
+      // Structured, with a code, so Halley Help can name the cause (its brief exports codes, never messages)
+      if (supervisorUnreachable(err)) {
+        logger.error('workspace failed to start: the supervisor did not answer', { code: 'WORKSPACE_HOST_UNREACHABLE', sessionId: session.id, err });
+      } else {
+        logger.error('workspace failed to start', { code: 'WORKSPACE_START_FAILED', sessionId: session.id, err });
+      }
       const info = this.crashTracker.recordFailure(session.id, msg);
       this.emitProgress(
         session.id,
@@ -1146,7 +1163,10 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       }
     } catch (err) {
       // The boot below goes through /start, which recreates the runner if it is not running
-      ignore(err, 'supervisor restart request failed; starting the workspace anyway', { sessionId: session.id });
+      ignore(err, 'supervisor restart request failed; starting the workspace anyway', {
+        sessionId: session.id,
+        ...(supervisorUnreachable(err) ? { code: 'WORKSPACE_HOST_UNREACHABLE' } : {}),
+      });
     }
     const fresh = this.db.getSession(session.id) ?? session;
     return this.bootSession(fresh);

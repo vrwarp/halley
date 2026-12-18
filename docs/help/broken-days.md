@@ -196,7 +196,8 @@ The **Help board** has **For days when Halley is down**:
   help page and goes when Halley is back and you are signed in: the open log tries again every 30
   seconds while anything waits, and also when you open it again. The log then says *Sent: …'s report
   (HLP-…) is in Halley.* Afterwards the form is empty again
-  and **When it happened** is back to *Just now* for the next person. A report filed for someone
+  and **When it happened** is back to *Just now* for the next person. **Back to the help page**, under
+  the log, opens the help page at /help (its checks and its form), not the Help board. A report filed for someone
   else carries none of the office computer's own notes, nor any later notes from that person's own
   device. On its page for that person, how they reached you and what they were trying to do are said
 as sentences (for example *You emailed the office.*) and only your notes are quoted, as *The office

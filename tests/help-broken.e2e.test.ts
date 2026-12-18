@@ -238,6 +238,25 @@ describe('Halley Help on broken days: the practice switch, end to end (E2E)', ()
     }
   });
 
+  it('the office log’s links: from the Help board to the office log, back to the help page, and over again', async ({ expect }) => {
+    const page = await adminCtx.newPage();
+    try {
+      await page.goto(`${stack.baseUrl}/?view=help-admin`);
+      await page.getByTestId('help-office-log-link').click();
+      await page.getByTestId('help-lite-office-log').waitFor();
+      // Safari reloaded the office log here: a reload after the click raced the page load
+      await page.getByTestId('office-log-back').click();
+      await page.getByTestId('help-lite-checks').waitFor();
+      expect(new URL(page.url()).hash).toBe('');
+      expect(await page.getByTestId('help-lite-office-log').count()).toBe(0);
+      await page.getByTestId('help-lite-office-log-link').click();
+      await page.getByTestId('help-lite-office-log').waitFor();
+      expect(new URL(page.url()).hash).toBe('#office-log');
+    } finally {
+      await page.close();
+    }
+  });
+
   it('server hangs 60 seconds: the page stops waiting, says so, keeps the report, and sends it when Halley answers', async ({ expect }) => {
     const ruth = await device('ruthhang@thecrossing.website');
     try {

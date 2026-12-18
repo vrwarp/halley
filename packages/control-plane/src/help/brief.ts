@@ -652,6 +652,15 @@ export function triedLines(t: TriedRecord): string[] {
 // The hypothesis and the developer brief
 // ---------------------------------------------------------------------------------------------
 
+/** Server codes whose cause can be said plainly, for the brief's cause line. */
+const PLAIN_CAUSES: Record<string, { text: string; codeArea: string; wouldProve: string }> = {
+  WORKSPACE_HOST_UNREACHABLE: {
+    text: "Halley couldn't reach the workspaces container: it gave no answer, so the draft could not start",
+    codeArea: 'control-plane/src/drivers/workspace-host-driver.ts',
+    wouldProve: "The workspaces container's own log for the same minutes (was it running, and on the address the control plane uses?), or its health answering again after a restart.",
+  },
+};
+
 const CODE_AREAS: Array<[RegExp, string]> = [
   [/^PUBLISH_|^DEPLOY_/, 'control-plane/src/publish-service.ts'],
   [/^PREVIEW_|^ASTRO_/, 'workspace-runner/src/astro'],
@@ -718,6 +727,21 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     };
   }
   const errLines = serverErrorLines(f);
+  // A code that names its cause plainly counts on a warn line too: the restart that could not reach the
+  // workspaces container warns, and the start that gave up errors (case HLP-37TN-36D7 read "not enough evidence")
+  const plain = (f.server?.lines ?? []).find((l) => l.code && PLAIN_CAUSES[l.code] && (l.level === 'warn' || l.level === 'error' || l.level === 'fatal')) ?? null;
+  if (plain?.code) {
+    const known = PLAIN_CAUSES[plain.code]!;
+    const idx = (f.server?.lines ?? []).indexOf(plain);
+    return {
+      text: `${known.text} (${plain.code}${step ? ` during ${step}` : ''})`,
+      confidence: raise(f.server?.matchedBy === 'ids' ? 'likely' : 'possible'),
+      component: plain.component,
+      codeArea: known.codeArea,
+      refs: [`evidence.serverLines[${Math.max(0, idx)}]`],
+      wouldProve: known.wouldProve,
+    };
+  }
   const first = errLines.find((l) => l.code) ?? null;
   if (first?.code) {
     const ex = toExportableLogLine(first);

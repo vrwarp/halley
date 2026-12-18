@@ -328,7 +328,17 @@ export async function startHelpPage(root: HTMLElement): Promise<void> {
           'p',
           { style: S.soft, 'data-testid': 'help-lite-office' },
           'For the office: ',
-          h('a', { href: '/help#office-log', style: `color:${C.accent};font-weight:600;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'office log'),
+          h('a', {
+            href: '/help#office-log',
+            style: `color:${C.accent};font-weight:600;`,
+            'data-testid': 'help-lite-office-log-link',
+            // Only the hash changes, which loads nothing: set it, then load the page for it (in that order, not raced)
+            onclick: (e: Event) => {
+              e.preventDefault();
+              location.hash = 'office-log';
+              location.reload();
+            },
+          }, 'office log'),
         ),
       );
       clear(root);

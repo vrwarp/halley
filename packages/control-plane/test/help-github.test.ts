@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { caseFingerprint } from '../src/help/fingerprint.js';
+import { HelpGitHubError, githubReason } from '../src/help/github-help.js';
 import { encodeVlq } from '../src/help/sourcemaps.js';
 import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
 import { foundWhen, goalForSituation, parseFixedMessageOk, stageFor } from '../src/help/issues.js';
@@ -1463,5 +1464,15 @@ describe('versions in the brief (fix round 1 leftovers)', () => {
     expect(bundle.versions.Astro).toBe('^5.2.0');
     expect(bundle.versions['service worker']).toBe('sw-3f2a91c0b7de');
     expect(bundle.versions['event schema']).toBe(String(HELP_EVENT_SCHEMA_VERSION));
+  });
+});
+
+describe('the outbox’s reason for a GitHub 403', () => {
+  it('says GitHub’s own words, and what to do when Halley’s GitHub access does not reach the help repository', () => {
+    expect(githubReason(new HelpGitHubError(403, 'Resource not accessible by integration'))).toBe(
+      'GitHub said 403: not allowed (“Resource not accessible by integration”): Halley’s GitHub access can’t write issues there. Install Halley’s GitHub App on the help repository, or set HALLEY_HELP_GITHUB_TOKEN',
+    );
+    expect(githubReason(new HelpGitHubError(403, 'API rate limit exceeded for installation ID 1.'))).toBe('GitHub said 403: not allowed (“API rate limit exceeded for installation ID 1.”)');
+    expect(githubReason(new HelpGitHubError(403, ''))).toBe('GitHub said 403: not allowed (rate limit or permissions)');
   });
 });

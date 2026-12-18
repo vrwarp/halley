@@ -19,6 +19,20 @@ export class HelpGitHubError extends Error {
   }
 }
 
+/**
+ * A 403 says GitHub's own words, which tell a rate limit from a missing permission: the install's
+ * GitHub App token only reaches the repositories the App is installed on, and the help repository is
+ * usually not one of them ("Resource not accessible by integration").
+ */
+function forbidden(githubMessage: string): string {
+  const said = githubMessage.trim().slice(0, 80);
+  if (!said) return 'not allowed (rate limit or permissions)';
+  if (/not accessible by/i.test(said)) {
+    return `not allowed (“${said}”): Halley’s GitHub access can’t write issues there. Install Halley’s GitHub App on the help repository, or set HALLEY_HELP_GITHUB_TOKEN`;
+  }
+  return `not allowed (“${said}”)`;
+}
+
 /** The outbox's plain reason for a GitHub answer: "GitHub said 401: token expired". */
 export function githubReason(err: unknown): string {
   if (err instanceof HelpGitHubError) {
@@ -26,7 +40,7 @@ export function githubReason(err: unknown): string {
       err.status === 401
         ? 'token expired or not accepted'
         : err.status === 403
-          ? 'not allowed (rate limit or permissions)'
+          ? forbidden(err.githubMessage)
           : err.status === 404
             ? 'repository not found or not reachable'
             : err.status === 422

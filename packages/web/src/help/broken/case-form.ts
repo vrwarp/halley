@@ -195,7 +195,9 @@ export async function officeLog(root: HTMLElement, cfg: HelpLiteConfig): Promise
     // The page's own waiting tray (decision 68: no separate list)
     const tray = await trayPanel(cfg, null);
     if (tray) sheet.append(tray);
-    sheet.append(h('a', { href: '/help', style: `${S.quiet};display:inline-block;`, onclick: () => setTimeout(() => location.reload(), 0) }, 'Back to the help page'));
+    // A plain link: leaving the hash is a whole page load already. A reload after it raced the load, and
+    // Safari reloaded the office log instead
+    sheet.append(h('a', { href: '/help', style: `${S.quiet};display:inline-block;`, 'data-testid': 'office-log-back' }, 'Back to the help page'));
     clear(root);
     root.append(sheet);
   };
