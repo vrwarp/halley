@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: 24dd397
+reviewed: 8a2118b
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/DesktopComposer.tsx
@@ -43,7 +43,7 @@ Right side, in a draft you can edit:
 
 - **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working.
 - **Undo** and the clock icon **Version history** (see "Undoing changes").
-- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**) and **Diagnostics (for support)**. Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard. The menu also has **Help** (**With Halley itself, not the website**), which opens Halley Help; the topic `halley-help` covers it.
+- **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**), and **Help** (**With Halley itself, not the website**), which opens Halley Help (the topic `halley-help` covers it). Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard.
 - **Review notes**, only when the draft has review comments.
 - **Publish**, or **Send for review** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
 
@@ -57,7 +57,7 @@ Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
-Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Formal", "Brief", "Plain" or other option; neither is a cheaper mode, and the daily limit is the same for both), and the setting is your own: a colleague cannot change it for you. It is saved with your account and does not reset by itself. **Everyday** already keeps Halley's replies to you short (a few sentences) and free of technical terms; **Developer** adds technical detail such as file names and code. Neither is a "brief" or "long" switch, and neither changes what Halley costs against your budget. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message.
+Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Formal", "Brief", "Plain" or other option; neither is a cheaper mode, and the daily limit is the same for both), and the setting is your own: a colleague cannot change it for you. It is saved with your account and does not reset by itself. **Everyday** already keeps Halley's replies to you short (a few sentences) and free of technical terms; **Developer** adds technical detail such as file names and code. Neither is a "brief" or "long" switch, and neither changes what Halley costs against your budget. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message. On a computer, this menu also includes **Diagnostics (for support)**.
 
 ## Attaching things: the Add button
 

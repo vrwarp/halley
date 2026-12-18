@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertCircle,
   ArrowUp,
   Camera,
@@ -42,6 +43,7 @@ export interface DesktopComposerProps {
   onCloseOtherPopovers: () => void;
   persona: 'non-technical' | 'developer';
   onChangePersona: (next: 'non-technical' | 'developer') => void;
+  onOpenDiagnostics?: () => void;
   onSend: (whenBusy?: 'steer' | 'followUp') => void;
 }
 
@@ -73,6 +75,7 @@ export function DesktopComposer({
   onCloseOtherPopovers,
   persona,
   onChangePersona,
+  onOpenDiagnostics,
   onSend,
 }: DesktopComposerProps) {
   const [showAddMenu, setShowAddMenu] = useState(false);
@@ -465,6 +468,24 @@ export function DesktopComposer({
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
                 )}
               </button>
+
+              {onOpenDiagnostics && (
+                <>
+                  <div className="my-1 h-px bg-stone-100" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowToneMenu(false);
+                      onOpenDiagnostics();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
+                  >
+                    <Activity className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                    <span>Diagnostics (for support)</span>
+                  </button>
+                </>
+              )}
             </div>
           )}
 
