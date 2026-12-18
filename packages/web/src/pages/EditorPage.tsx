@@ -2203,19 +2203,6 @@ export function EditorPage({
                     <span className="mt-0.5 block text-[11px] text-stone-500">With Halley itself, not the website</span>
                   </span>
                 </button>
-                <div className="my-1.5 h-px bg-stone-100" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setShowMoreMenu(false);
-                    setShowDebug(true);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
-                >
-                  <Activity className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                  <span>Diagnostics (for support)</span>
-                </button>
               </div>
             )}
           </div>
@@ -3130,6 +3117,7 @@ export function EditorPage({
                       reportIgnored(err, 'saving persona preference failed; reverted');
                     });
                   }}
+                  onOpenDiagnostics={() => setShowDebug(true)}
                   onSend={(whenBusy) => void sendPrompt(whenBusy)}
                 />
               </div>

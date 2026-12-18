@@ -132,6 +132,16 @@ describe('DesktopComposer (DOM)', () => {
     expect(screen.getByRole('button', { name: 'Editor wording: Developer' })).toBeTruthy();
   });
 
+  it('opens Diagnostics (for support) from the Editor wording menu when provided', () => {
+    const onOpenDiagnostics = vi.fn();
+    render(<DesktopComposer {...makeProps({ onOpenDiagnostics })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editor wording: Everyday' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Diagnostics \(for support\)/i }));
+    expect(onOpenDiagnostics).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu', { name: 'Editor wording' })).toBeNull();
+  });
+
   it('shows calm budget reached status when spendCapped is true', () => {
     render(<DesktopComposer {...makeProps({ spendCapped: true })} />);
     const status = screen.getByRole('status');

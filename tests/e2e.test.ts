@@ -145,8 +145,8 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await chatInput.press('Enter');
       await page.waitForSelector('text=passed all site checks', { timeout: 30_000 });
 
-      // 6b. Verify Diagnostics (Debug Trace) panel loads via More draft actions menu
-      await page.click('button[aria-label="More draft actions"]');
+      // 6b. Verify Diagnostics (Debug Trace) panel loads via Editor wording menu
+      await page.click('button[aria-label^="Editor wording:"]');
       await page.click('button[role="menuitem"]:has-text("Diagnostics (for support)")');
       await page.waitForSelector('text=Agent Debug Trace', { timeout: 10_000 });
       await page.waitForSelector('text=[Current Preview]', { timeout: 10_000 });
