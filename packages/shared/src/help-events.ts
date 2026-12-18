@@ -525,7 +525,7 @@ export const HALLEY_ROUTE_WORDS: ReadonlySet<string> = new Set(
     'upstream-status users verify visibility waiting wake withdraw workflow-branch workspaces ws ' +
     'agent ask-person goal live repairs steps watch ' +
     'answer approve board card check developer fixed-message forward health-board issues outbox people receipt reply retention send send-to-developer sorted sync tracker ' +
-    'ping practice now outages office-card help-lite config.json real-stop ' +
+    'ping practice now real-stop ' +
     'replay repro'
   ).split(' '),
 );

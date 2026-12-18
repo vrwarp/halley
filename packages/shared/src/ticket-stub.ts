@@ -1,6 +1,6 @@
 /**
  * Decision 41: Halley Help's signature look is a ticket stub carrying the reference code. The app
- * draws it (the receipt, My help); the printed office card and the GitHub issue get it as text.
+ * draws it (the receipt, My help); the GitHub issue gets it as text.
  */
 
 /** The code spaced for reading aloud and for screen readers: "H L P, 7 K 2 Q, M 4 X A". */

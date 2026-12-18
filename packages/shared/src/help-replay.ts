@@ -88,7 +88,7 @@ export const HelpReplaySchema = z.object({
   code: z.string(),
   /** True when every word is masked (inside-only fields removed). */
   masked: z.boolean(),
-  clock: z.object({ offsetMs: z.number(), source: z.enum(['requests', 'queued', 'none']), samples: z.number().int() }),
+  clock: z.object({ offsetMs: z.number(), source: z.enum(['requests', 'none']), samples: z.number().int() }),
   start: z.number(),
   end: z.number(),
   steps: z.array(HelpReplayStepSchema),
@@ -171,13 +171,6 @@ const LABEL_WORDS: Record<string, string> = {
   'page.create': 'Create page',
   'dashboard.new-edit': 'New edit',
   'dashboard.title': 'the box for what to change',
-  // The help page's form, by its own visible labels (fix round 6: "case form details" showed)
-  'case-form-details': 'Add details (optional)',
-  'case-form-who': 'Your name',
-  'case-form-doing': 'What were you trying to do?',
-  'case-form-what': 'What happened',
-  'case-form-code': 'A code, if Halley showed you one',
-  'case-form-notes': 'In your own words',
   'preview.edit-mode': 'Edit',
   'page.switcher': 'the page list',
   'chat.open': 'the chat button',
@@ -207,8 +200,7 @@ const LABEL_WORDS: Record<string, string> = {
  */
 export function isHelpOwnEvent(ev: { kind: string; action?: string; label?: string; route?: string }): boolean {
   if (ev.kind === 'intent') return typeof ev.action === 'string' && ev.action.startsWith('help.');
-  // The help page's own form (`case-form-*`) is Help's too (fix round 7: a test id in the step strip)
-  if (ev.kind === 'tap') return typeof ev.label === 'string' && /^(help[-.]|didnt-work[-.]|error-card\.|case-form-)/.test(ev.label);
+  if (ev.kind === 'tap') return typeof ev.label === 'string' && /^(help[-.]|didnt-work[-.]|error-card\.)/.test(ev.label);
   if (ev.kind === 'request') return typeof ev.route === 'string' && ev.route.startsWith('/api/help');
   return false;
 }
@@ -313,7 +305,7 @@ function isFailed(ev: HelpEvent): boolean {
 // ---------------------------------------------------------------------------------------------
 
 /** The device clock's offset from Halley's (median of the requests' measured offsets). */
-export function clockOffset(events: HelpEvent[], queuedOffsetMs: number | null = null): HelpReplay['clock'] {
+export function clockOffset(events: HelpEvent[]): HelpReplay['clock'] {
   const samples = events.flatMap((e) => (e.kind === 'request' && typeof e.clockOffsetMs === 'number' ? [e.clockOffsetMs] : []));
   if (samples.length > 0) {
     const sorted = [...samples].sort((a, b) => a - b);
@@ -321,7 +313,6 @@ export function clockOffset(events: HelpEvent[], queuedOffsetMs: number | null =
     const median = sorted.length % 2 ? sorted[mid]! : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
     return { offsetMs: median, source: 'requests', samples: samples.length };
   }
-  if (queuedOffsetMs !== null && Number.isFinite(queuedOffsetMs)) return { offsetMs: queuedOffsetMs, source: 'queued', samples: 0 };
   return { offsetMs: 0, source: 'none', samples: 0 };
 }
 
@@ -330,8 +321,6 @@ export interface BuildReplayInput {
   /** Every event the case has (core and medium), in any order. */
   events: HelpEvent[];
   server?: HelpReplayServerInput[];
-  /** The clock offset a waiting-tray case measured, when no request did. */
-  queuedOffsetMs?: number | null;
   /** What the server knows about layers it could not keep (shed under pressure, evicted by retention). */
   layers?: Partial<Record<'b' | 'a' | 'server', Pick<HelpReplayLayer, 'state' | 'why'>>>;
   /** Extra plain notes (the device trail was partial …). */
@@ -353,7 +342,7 @@ export function buildHelpReplay(input: BuildReplayInput): HelpReplay {
     return true;
   });
   const core = events.filter((e) => !isMediumEvent(e));
-  const clock = clockOffset(core, input.queuedOffsetMs ?? null);
+  const clock = clockOffset(core);
   const on = (t: number) => t + clock.offsetMs;
   const masked = input.masked === true;
 

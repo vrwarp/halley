@@ -55,6 +55,15 @@ export function placeKey(value: unknown): string {
   }
 }
 
+let step: { id: string; code: string | null; filed: boolean } | null = null;
+/** The card Help is on, its case's code and whether it is filed (so a failure can say "help failed at step X"). */
+export function setHelpStep(next: { id: string; code: string | null; filed: boolean } | null): void {
+  step = next;
+}
+export function helpStep(): { id: string; code: string | null; filed: boolean } | null {
+  return step;
+}
+
 /** For tests. */
 export function resetHelpFailedNotes(): void {
   noted.clear();

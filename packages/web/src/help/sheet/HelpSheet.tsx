@@ -71,9 +71,7 @@ import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type He
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { failedFromCase, failedFromSituation, lightsSentence, runLights, type LightsReport } from '../lights/lights.js';
-import { addToTray } from '../tray.js';
-import { setHelpStep } from '../help-fallback.js';
-import { TellSomeone, useTray } from './TellSomeone.js';
+import { setHelpStep } from '../safe.js';
 import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
 import { Receipt } from './Receipt.js';
 import { TicketStub } from '../TicketStub.js';
@@ -226,7 +224,6 @@ export function tidyTyped(text: string): string {
 }
 
 export function HelpSheet({ request, place, status, onClose, navigator, brain: givenBrain, alongside = noAlongside }: Props) {
-  const openedAt = useRef(Date.now());
   // The help agent writes cards in front of the scripted brain (signed in only; it falls back by itself)
   const agentRef = useRef<AgentBrain | null>(null);
   if (!givenBrain && !agentRef.current && place.signedIn) agentRef.current = new AgentBrain(scriptedBrain);
@@ -241,9 +238,11 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [checking, setChecking] = useState(false);
   const [allowance, setAllowance] = useState<HelpAllowance | null>(null);
   const [frozen, setFrozen] = useState<FrozenCase | null>(null);
-  const [delivery, setDelivery] = useState<'none' | 'sending' | 'sent' | 'waiting'>('none');
-  /** Why it waits: Halley's server away, or out of room (a full disk). */
-  const [waitWhy, setWaitWhy] = useState<'away' | 'full'>('away');
+  const [delivery, setDelivery] = useState<'none' | 'sending' | 'sent' | 'failed'>('none');
+  /** Why it didn't go: Halley's server away, or out of room (a full disk). */
+  const [failWhy, setFailWhy] = useState<'away' | 'full'>('away');
+  /** The steps that didn't go, in order, for Try again. */
+  const unsent = useRef<Array<() => void>>([]);
   /** What "Send it" did on the server: sent, folded into a known problem, kept as a note, … */
   const [sendResult, setSendResult] = useState<string | null>(null);
   const [showKnown, setShowKnown] = useState(false);
@@ -341,20 +340,20 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
             // The replay's medium layers follow the core case
             void sendReplay(code, frozenRef.current);
           } else await helpApi.enrichCase(code, body as EnrichHelpCaseRequest);
-          setDelivery('sent');
+          // An earlier step that didn't go still needs Try again
+          setDelivery(unsent.current.length > 0 ? 'failed' : 'sent');
         } catch (err) {
-          console.warn('[halley] help: Halley could not take this now; it waits on this device', err);
-          setWaitWhy(err instanceof HelpApiError && err.status === 507 ? 'full' : 'away');
-          // The phone itself was offline: say so, not "Halley wasn't answering" (fix round 1)
-          const offline = typeof globalThis.navigator !== 'undefined' && globalThis.navigator.onLine === false;
-          const label = kind === 'file' ? (offline ? 'Your phone was offline' : (HELP_SITUATIONS[(body as CreateHelpCaseRequest).situation as keyof typeof HELP_SITUATIONS]?.title ?? 'A report')) : 'More for a report';
-          await addToTray(kind === 'file' ? { kind, code, at: Date.now(), label, body: body as CreateHelpCaseRequest } : { kind, code, at: Date.now(), label, body: body as EnrichHelpCaseRequest });
-          setDelivery('waiting');
+          console.warn('[halley] help: Halley could not take this now', err);
+          setFailWhy(err instanceof HelpApiError && err.status === 507 ? 'full' : 'away');
+          unsent.current.push(() => deliverRef.current(kind, code, body));
+          setDelivery('failed');
         }
       });
     },
     [],
   );
+  const deliverRef = useRef(deliver);
+  deliverRef.current = deliver;
 
   const act = useCallback(
     async (a: HelpActionId) => {
@@ -472,13 +471,10 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         afterFiling(async () => {
           const t0 = Date.now();
           const evidence = deviceEvidence(getRecorder(), frozenRef.current);
-          // The case's device evidence first: to the server, or kept on this device
-          const result = await clearAfterSaving(
-            async () => {
-              await helpApi.enrichCase(c.code, { events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])].slice(-5000) });
-            },
-            () => void addToTray({ kind: 'enrich', code: c.code, at: Date.now(), label: 'Notes from this phone', body: { events: (evidence.snapshot?.events ?? []).slice(-5000) } }),
-          );
+          // The case's device evidence first (it stays on this device too, if the server can't take it)
+          const result = await clearAfterSaving(async () => {
+            await helpApi.enrichCase(c.code, { events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? [])].slice(-5000) });
+          });
           const device = { outcome: 'fixed' as const, before: { state: 'unknown' as const, code: 'stale_copy', ms: 0 }, after: { state: 'ok' as const, code: result.saved === 'server' ? 'cleared' : 'cleared_offline', ms: Date.now() - t0 }, note: 'reload_to_check' };
           const rec = await helpApi.repair(c.code, repair, { device }).catch((err) => {
             console.warn('[halley] help: the repair could not be recorded yet', err);
@@ -811,14 +807,12 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     setHelpStep(engine ? { id: engine.cardId, code: ctxRef.current?.code ?? null, filed: filedRef.current } : null);
   }, [engine]);
   useEffect(() => () => setHelpStep(null), []);
-  const tray = useTray();
 
   const card = ctx && engine ? currentCard(brain, ctx, engine) : null;
   // While the undo counts down nothing says it went (fix round 3)
   const cardCtx = ctx && engine ? { ...ctx, situation: engine.situation, sendingIn: undo ? Math.max(1, undo.left) : null, askingFirst: Boolean(goalFirst) } : null;
   const allAnswers = card && cardCtx ? answersOf(card, cardCtx) : [];
-  // One way to a person per card: while the waiting box offers "Email … now", no "Ask … now" link too (fix round 5)
-  const footerAnswers = allAnswers.filter((a) => a.footer && !(a.id === ASK_PERSON_ID && (delivery === 'waiting' || tray.length > 0)));
+  const footerAnswers = allAnswers.filter((a) => a.footer);
   const answers = allAnswers.filter((a) => !a.footer);
   const footer: CardFooter = card && cardCtx && engine ? footerOf(card, cardCtx, engine) : { send: null, sent: false, quiet: false };
   const wrong = cardCtx && engine ? somethingWrong(cardCtx, engine) : false;
@@ -1072,7 +1066,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   load={() => new Promise((resolve, reject) => afterFiling(async () => helpApi.receipt(cardCtx.code).then(resolve, reject)))}
                 />
               )}
-              {card.special === 'sent' && <Ticket code={cardCtx.code} delivery={delivery} waitWhy={waitWhy} developer={cardCtx.developer} sent={sendResult} />}
+              {card.special === 'sent' && <Ticket code={cardCtx.code} delivery={delivery} failWhy={failWhy} developer={cardCtx.developer} sent={sendResult} />}
 
               {engine.reflect ? (
                 <div data-testid="help-reflect" className="mt-5 rounded-2xl border bg-white p-4" style={{ borderColor: C.border }}>
@@ -1249,13 +1243,27 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   </p>
                 </div>
               )}
-              {(delivery === 'waiting' || tray.length > 0) && (
-                <TellSomeone code={cardCtx.code} at={prepared?.ctx.frozen?.createdAt ?? openedAt.current} verdict={delivery === 'waiting' && waitWhy === 'away' ? 'halley_not_answering' : 'halley_answering'} situation={engine.situation} doing={engine.goal?.words ?? null} />
+              {delivery === 'failed' && (
+                <div role="alert" data-testid="help-send-failed" className="mt-4 rounded-2xl border bg-white p-3 text-sm" style={{ borderColor: C.border, color: C.ink }}>
+                  <p>{failedWords(failWhy)}</p>
+                  <button
+                    type="button"
+                    data-testid="help-send-retry"
+                    className="mt-2 min-h-11 rounded-2xl px-4 font-semibold text-white"
+                    style={{ background: C.accent }}
+                    onClick={() => {
+                      const again = unsent.current;
+                      unsent.current = [];
+                      for (const send of again) send();
+                    }}
+                  >
+                    Try again
+                  </button>
+                </div>
               )}
               {/* The code: on the receipt, in My help and behind "What I know so far"; read by tests and screen readers here */}
-              <p className={delivery === 'waiting' ? 'mt-3 text-sm' : 'sr-only'} style={{ color: C.soft }}>
+              <p className={delivery === 'failed' ? 'mt-3 text-sm' : 'sr-only'} style={{ color: C.soft }}>
                 Your code: <span data-testid="help-sheet-code" className="font-mono font-semibold" style={{ color: C.ink }}>{cardCtx.code}</span>
-                {delivery === 'waiting' && <span data-testid="help-waiting"> · {waitingWords(waitWhy)}</span>}
               </p>
             </div>
           )}
@@ -1318,12 +1326,12 @@ export function goalKnownAtOpen(request: Pick<HelpOpenRequest, 'goal' | 'situati
   return GOAL_OF_ACTION.some(([re]) => re.test(action));
 }
 
-/** Why a step waits on the device, in plain words. */
-export function waitingWords(why: 'away' | 'full'): string {
-  return why === 'full' ? "Halley's server is out of room just now. This waits on your phone and goes when it can." : "Halley's server didn't answer. I'll send this when it's back.";
+/** Why a step didn't go, in plain words. */
+export function failedWords(why: 'away' | 'full'): string {
+  return why === 'full' ? "Halley's server is out of room just now. Try again in a little while." : "Couldn't reach Halley. Try again.";
 }
 
-function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; delivery: 'none' | 'sending' | 'sent' | 'waiting'; waitWhy: 'away' | 'full'; developer: string; sent: string | null }) {
+function Ticket({ code, delivery, failWhy, developer, sent }: { code: string; delivery: 'none' | 'sending' | 'sent' | 'failed'; failWhy: 'away' | 'full'; developer: string; sent: string | null }) {
   return (
     // Decision 41: the ticket stub, Help's signature, with the code
     <TicketStub
@@ -1331,8 +1339,8 @@ function Ticket({ code, delivery, waitWhy, developer, sent }: { code: string; de
       testId="help-ticket"
       codeTestId="help-ticket-code"
       caption={
-        delivery === 'waiting'
-          ? waitingWords(waitWhy)
+        delivery === 'failed'
+          ? failedWords(failWhy)
           : delivery === 'sending'
             ? 'Sending…'
             : sent === 'stuck_note'

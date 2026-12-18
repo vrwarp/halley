@@ -1,176 +1,16 @@
 /**
- * Halley Help on broken days (requirement R8, concept §7): what the device layer, the Service
- * Worker, the broken-day page at `/help` and the control plane share.
- *
- * - **Halley's mark**: every response from Halley carries `X-Halley: 1`. A navigation that answers
- *   5xx, or HTML without the mark (a router's or a NAS's own error page), counts as down.
- * - **The broken-day page** (`/help`, decision 58): one page, an entry of the app's own build. The
- *   Service Worker keeps it and its built files (from the build's manifest) and serves it when
- *   Halley is down. Its settings (`/help-lite/config.json`: the admin-configured contacts, the
- *   developer's name) are cached with it.
- * - **The practice switch** (decision 11): an admin breaks Halley on purpose, for a while.
+ * Halley Help's practice switch (decision 11): an admin breaks Halley on purpose, for a while, to
+ * rehearse Help. Shared by the control plane and the app.
  */
 import { z } from 'zod';
-import { HELP_SITUATIONS, isHelpSituationId } from './help-situations.js';
 
-const HelpCaseCodeSchema = z.string().regex(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);
-
-/** Every Halley response carries this header (value `1`). */
-export const HALLEY_MARK_HEADER = 'X-Halley';
 /** On the fake answers of the practice switch: which practice state made them. */
 export const HALLEY_PRACTICE_HEADER = 'X-Halley-Practice';
-
-/** The help page's settings (kept by the Service Worker with the page). */
-export const HELP_LITE_CONFIG = '/help-lite/config.json';
-/** The one broken-day page (decision 58): the Service Worker's stand-in when Halley is down, and for any device (decision 19). */
-export const HELP_PAGE_PATH = '/help';
-
-// ---------------------------------------------------------------------------------------------
-// Contacts (the help page's settings, `HelpLiteConfigSchema`, are in help-api.ts)
-// ---------------------------------------------------------------------------------------------
-
-
-
-// ---------------------------------------------------------------------------------------------
-// The verdict: one link at a time
-// ---------------------------------------------------------------------------------------------
-
-/**
- * What the layer-2 help page concluded, checking one link at a time (the phone online? Halley's
- * address reachable? Halley answering?).
- */
-export const HELP_VERDICTS = [
-  'phone_offline',
-  'halley_unreachable',
-  'halley_not_answering',
-  'halley_slow',
-  'halley_answering',
-  /** Halley answers, but this draft's preview stopped. */
-  'preview_stopped',
-  /**
-   * The phone says it is online, but neither the outside check nor Halley answered: a church Wi-Fi
-   * filter or a sign-in page can look like that, so Help doesn't guess which (fix round 1).
-   */
-  'cant_tell',
-  'app_failed',
-  'help_failed',
-] as const;
-export const HelpVerdictSchema = z.enum(HELP_VERDICTS);
-export type HelpVerdict = z.infer<typeof HelpVerdictSchema>;
-
-/**
- * The plain verdict, in Help's voice. `again`: this page itself saw Halley away first (fix round 5:
- * "again" only then, never on a phone that never saw it away).
- */
-export function verdictLine(v: HelpVerdict, opts: { again?: boolean; reassured?: boolean } = {}): string {
-  // On the help page the reassurance has its own line: said once (fix round 5)
-  const fault = opts.reassured ? '' : " That isn't your fault.";
-  switch (v) {
-    case 'phone_offline':
-      return "Your phone isn't connected to the internet. Halley is probably fine.";
-    case 'halley_unreachable':
-      return `Your internet is fine. Halley's server can't be reached.${fault}`;
-    case 'halley_not_answering':
-      return `Your internet is fine. Halley's server isn't answering.${fault}`;
-    case 'halley_slow':
-      return `Your internet is fine. Halley's server is answering very slowly.${fault}`;
-    case 'halley_answering':
-      return opts.again ? 'Halley is answering again.' : 'Halley is answering.';
-    case 'preview_stopped':
-      return `Halley is fine. Your draft's preview stopped.${fault}`;
-    case 'app_failed':
-      return "Halley's server is answering, but Halley didn't open on this phone. You didn't break anything.";
-    case 'help_failed':
-      return "Help stopped on this screen. You didn't break anything.";
-    case 'cant_tell':
-      return `I can't tell whether it's your internet or Halley's server.${fault}`;
-  }
-}
-
-/** True when the verdict means Halley's server is the problem (an outage, not the phone). */
-export function verdictIsOutage(v: HelpVerdict | null | undefined): boolean {
-  return v === 'halley_unreachable' || v === 'halley_not_answering' || v === 'halley_slow' || v === 'cant_tell';
-}
-
-// ---------------------------------------------------------------------------------------------
-// The kind of device a report came from (Copy report says it; decision 70 cut the HLPD1 digest)
-// ---------------------------------------------------------------------------------------------
-
-export type HelpDeviceKind = 'phone' | 'tablet' | 'desktop' | 'unknown';
-
-// ---------------------------------------------------------------------------------------------
-// The waiting tray: what a queued case carries
-// ---------------------------------------------------------------------------------------------
-
-/**
- * A case that waited on the device (Halley was away): when it happened by the device's clock and the
- * clock's offset from Halley's (from the last answer Halley gave). Decision 62: no tray id (the page
- * alone sends it) and decision 63: no identity.
- */
-export const HelpQueuedSchema = z
-  .object({
-    /** Device time when it happened, epoch ms. */
-    at: z.number().int().min(0),
-    /** Device time when it was sent, epoch ms. */
-    sentAt: z.number().int().min(0),
-    /** Halley's clock minus the device's, ms (0 when unknown). */
-    clockOffsetMs: z.number().int().min(-7 * 86_400_000).max(7 * 86_400_000).default(0),
-    /** The verdict the device reached when it was left with Halley. */
-    verdict: HelpVerdictSchema.optional(),
-  })
-  .strict();
-export type HelpQueued = z.infer<typeof HelpQueuedSchema>;
-
-// ---------------------------------------------------------------------------------------------
-// Outages: queued cases fold into one outage issue (decision 18: no watchdog)
-// ---------------------------------------------------------------------------------------------
-
-export const HelpOutageSchema = z.object({
-  id: z.string(),
-  /** When it started (the phones' first failed request, by their clocks corrected to Halley's; fix round 4). */
-  from: z.string(),
-  /** When Halley was back (the restart counter, or the first queued case that arrived). */
-  to: z.string().nullable(),
-  cases: z.number().int(),
-  people: z.number().int(),
-  issueId: z.string().nullable(),
-  /** The one message everyone affected gets ("Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us."). */
-  message: z.string(),
-  /** When it went out to everyone affected (null: not yet; the outage is still settling). */
-  toldAt: z.string().nullable(),
-  /** Who it goes to, by name (office-log callers included), for Joy to tell the ones she speaks to. */
-  who: z.array(z.string()).default([]),
-  /** A rehearsal: the practice switch was on (nothing was really down). */
-  practice: z.boolean().default(false),
-});
-export type HelpOutage = z.infer<typeof HelpOutageSchema>;
 
 /** "9:10" in the church's local time as the server knows it (a plain clock time, no seconds). */
 export function clockTime(iso: string, timeZone?: string): string {
   const d = new Date(iso);
   return d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: false, ...(timeZone ? { timeZone } : {}) }).replace(/^0(\d)/, '$1');
-}
-
-/**
- * How long it was down, the way people say it (fix round 1: never "from 23:59 to 23:59"): "for about
- * a minute around 23:59", "for a few minutes around 9:12", "from 9:10 to 9:40".
- */
-export function outageSpan(from: string, to: string, timeZone?: string): string {
-  const ms = Math.max(0, Date.parse(to) - Date.parse(from));
-  // Fix round 8: a two-minute real stop (1 min 58 s) is not "about a minute"
-  if (ms < 90_000) return `for about a minute around ${clockTime(from, timeZone)}`;
-  if (ms < 6 * 60_000) return `for a few minutes around ${clockTime(from, timeZone)}`;
-  return `from ${clockTime(from, timeZone)} to ${clockTime(to, timeZone)}`;
-}
-
-/**
- * The one outage message: "Halley was down from 9:10 to 9:40. Halley is working again. Thank you for
- * telling us." Decision 81: never "fixed", and the one exception to decision 72's ending (nobody changed Halley).
- */
-export function outageMessage(from: string, to: string, timeZone?: string, opts: { practice?: boolean; developer?: string } = {}): string {
-  // A rehearsal is never "fixed": nothing was really down (fix round 1)
-  if (opts.practice) return `This was a practice run. Nothing was really down. Thank you, your report reached ${opts.developer ?? 'the developer'}.`;
-  return `Halley was down ${outageSpan(from, to, timeZone)}. Halley is working again. Thank you for telling us.`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -255,7 +95,7 @@ export type HelpPractice = z.infer<typeof HelpPracticeSchema>;
 /**
  * A case made while the practice switch was on (fix round 1): marked as a rehearsal everywhere (the
  * person's tracker, Joy's board, the issue's title and labels, the messages). The device stamps it
- * when it knows (the banner, the help page); the server stamps it from its own switch.
+ * when it knows (the banner); the server stamps it from its own switch.
  */
 export const HelpPracticeMarkSchema = z
   .object({
@@ -291,16 +131,3 @@ export function practiceLine(p: HelpPractice, timeZone?: string, nowMs = Date.no
 }
 
 export const HelpPracticeResponseSchema = z.object({ practice: HelpPracticeSchema.nullable() });
-export const HelpOutageListSchema = z.object({ outages: z.array(HelpOutageSchema) });
-
-/** The office card: where its QR code points (decision 69: no "printed" mark). */
-export const HelpOfficeCardSchema = z.object({ helpPageUrl: z.string() });
-export type HelpOfficeCard = z.infer<typeof HelpOfficeCardSchema>;
-
-/**
- * The case form's own lines in a case's words (the /help form and the office log write them; Halley
- * reads them back): one copy of the labels (fix round 12).
- */
-export const HELP_FORM_LINES = { name: 'Name given', how: 'How they reached the office', doing: 'What they were trying to do' } as const;
-/** How someone reached the office: the office log's choices (the first is the default), and the verb Halley says each with. */
-export const HELP_OFFICE_HOW: Readonly<Record<string, string>> = { 'Phone call': 'rang', 'Text message': 'texted', Email: 'emailed', 'In person': 'came in' };

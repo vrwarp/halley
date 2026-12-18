@@ -247,7 +247,6 @@ export class HelpReplays {
         .filter((e): e is HelpEvent => e !== null);
     const medium = [...(await read('b')), ...(await read('a'))];
     const kept = replayKept(f.row);
-    const queued = parseJson<{ clockOffsetMs?: number } | null>(f.row.queued_json, null);
     const notes: string[] = [];
     const partial = f.server?.partial.length ? 'Some of the server’s notes from that time are missing (the log was partial).' : null;
     if (partial) notes.push(partial);
@@ -274,7 +273,6 @@ export class HelpReplays {
           msg: typeof l.raw.msg === 'string' ? l.raw.msg : null,
         };
       }),
-      queuedOffsetMs: typeof queued?.clockOffsetMs === 'number' ? queued.clockOffsetMs : null,
       layers: {
         a: { state: kept.a.state, why: kept.a.why },
         b: { state: kept.b.state, why: kept.b.why },

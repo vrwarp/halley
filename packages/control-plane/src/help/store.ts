@@ -54,10 +54,6 @@ export interface HelpCaseRecord {
   confirmed_at: string | null;
   news_at: string | null;
   seen_at: string | null;
-  // migration 21
-  queued_json: string | null;
-  help_failed_at: string | null;
-  outage_id: string | null;
   /** What the case's replay keeps (migration 22): `ReplayKept`. */
   replay_json?: string | null;
   /** A rehearsal: the practice state when it was filed (`{ state, by, since, until }`). */
@@ -115,10 +111,7 @@ type V19Columns =
   | 'attachments_json'
   | 'confirmed_at'
   | 'news_at'
-  | 'seen_at'
-  | 'queued_json'
-  | 'help_failed_at'
-  | 'outage_id';
+  | 'seen_at';
 
 export class HelpStore {
   constructor(
@@ -167,7 +160,6 @@ export class HelpStore {
       goal_state_json: row.goal_state_json ?? null,
       brain: row.brain ?? null,
       last_card_json: row.last_card_json ?? null,
-      queued_json: row.queued_json ?? null,
       practice_json: row.practice_json ?? null,
     };
     const keys = Object.keys(cols);
@@ -208,11 +200,6 @@ export class HelpStore {
     return this.db
       .prepared('SELECT * FROM help_cases WHERE person_email = ? OR filed_by_email = ? ORDER BY created_at DESC LIMIT 500')
       .all(email.toLowerCase(), email.toLowerCase()) as unknown as HelpCaseRecord[];
-  }
-
-  /** Cases folded into one outage, oldest first. */
-  listCasesByOutage(outageId: string): HelpCaseRecord[] {
-    return this.db.prepared('SELECT * FROM help_cases WHERE outage_id = ? ORDER BY created_at ASC').all(outageId) as unknown as HelpCaseRecord[];
   }
 
   /** Cases with this fingerprint-lite, oldest first (the known-problems shelf). */

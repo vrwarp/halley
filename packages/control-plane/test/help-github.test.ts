@@ -302,37 +302,6 @@ describe('fingerprints and folding', () => {
     expect('rootKey' in srv).toBe(false);
   });
 
-  it('repeats fold into one issue as +1 comments with new evidence only, a counter in the title, people and times', async () => {
-    const t = await setup();
-    await t.serverLine('b-fold01-1');
-    await t.fileBroken(t.ruth, { requestId: 'b-fold01-1' });
-    await t.serverLine('b-fold02-1');
-    await t.fileBroken(t.tom, { requestId: 'b-fold02-1', os: 'windows' });
-    await t.serverLine('b-fold03-1');
-    await t.fileBroken(t.ruth, { requestId: 'b-fold03-1' });
-    expect(t.gh.issues.size).toBe(1);
-    const issue = [...t.gh.issues.values()][0]!;
-    expect(issue.title).toMatch(/^\[help\]\[broken\]\[publish\] Publish does not finish during publish\.start \(x3\)$/);
-    expect(issue.labels).toEqual(expect.arrayContaining(['help', 'help:broken', 'area:publish', 'severity:high']));
-    expect(issue.body).toMatch(/\*\*Fingerprint:\*\* `[a-f0-9]{12}` \(v3\)/);
-    // Decision 41: Help's ticket stub with the reference code, as a small text block at the top
-    const stub = /```text\n(╭[^\n]*\n│ Halley Help │  │ (HLP-[A-Z0-9-]+) │\n╰[^\n]*)\n```/.exec(issue.body);
-    expect(stub).not.toBeNull();
-    expect(issue.body.indexOf('```text')).toBeLessThan(issue.body.indexOf('**Triage:**'));
-    const folds = issue.comments.filter((c) => c.body.includes('**+1**'));
-    expect(folds).toHaveLength(2);
-    expect(folds[0]!.body).toContain('2 people, 2 times');
-    expect(folds[0]!.body).toContain('`b-fold02-1`');
-    expect(folds[0]!.body).not.toContain('b-fold01-1');
-    expect(folds[0]!.body).toContain('New kind of device: `windows/safari/tablet`');
-    expect(folds[1]!.body).toContain('2 people, 3 times');
-    expect(folds[1]!.body).not.toContain('New kind of device');
-    // Confidence rises as traces share the cause
-    expect(folds[1]!.body).toMatch(/Confidence raised:\*\* likely → near certain/);
-    const view = t.issues.issueView(t.issues.listIssues()[0]!);
-    expect(view).toMatchObject({ people: 2, times: 3 });
-  });
-
   // Changed by design (decision 61): grouping is the fingerprint plus outages only; no root-cause grouping
   it('keeps different-looking cases apart even when they share one server error code', async () => {
     const t = await setup();
@@ -434,36 +403,6 @@ describe('the tracker', () => {
     expect([...t.gh.issues.values()][0]!.state).toBe('closed');
   });
 
-  it('/fixed-message ok on GitHub approves; a fingerprint that returns after the fix reopens the issue', async () => {
-    const t = await setup();
-    await t.serverLine('b-ret01-1');
-    await t.fileBroken(t.ruth, { requestId: 'b-ret01-1' });
-    const n = [...t.gh.issues.keys()][0]!;
-    t.gh.mergePr(t.gh.openPr(n), 'fixret0000000000000000000000000000000000c');
-    t.gh.contains.add('fixret0000000000000000000000000000000000c');
-    t.gh.close(n, 'completed');
-    await t.issues.syncAll(true);
-    // Changed by design (decision 23): `/fixed-message ok` follows the same rule as Halley: it waits
-    t.gh.comment(n, '/fixed-message ok');
-    await t.issues.syncAll(true);
-    await t.issues.drainOutbox(true);
-    expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.approvedAt).toBeNull();
-    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('Not sent yet: the message to the people waits for the replay check'))).toBe(true);
-    // "Can't be replayed, send anyway" from GitHub: sent, with who and why on the issue and in Halley
-    t.gh.comment(n, '/fixed-message ok anyway');
-    await t.issues.syncAll(true);
-    await t.issues.drainOutbox(true);
-    const sent = t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage!;
-    expect(sent.approvedBy).toContain('GitHub');
-    expect(sent.sentAnyway).toMatchObject({ reason: "Can't be replayed" });
-    expect(sent.sentAnyway?.by).toContain('GitHub');
-    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('**Sent without a replay check.**') && c.body.includes(`"Can't be replayed, send anyway"`))).toBe(true);
-    await t.serverLine('b-ret02-1');
-    await t.fileBroken(t.tom, { requestId: 'b-ret02-1' });
-    expect(t.gh.issues.get(n)!.state).toBe('open');
-    expect(t.gh.issues.get(n)!.comments.some((c) => c.body.includes('came back after the fix reached Halley'))).toBe(true);
-  });
-
   // Changed by design (decision 61): a duplicate closed by hand no longer moves cases (no merging)
   it('won’t fix: "Not planned", said plainly (decision 57: no "easier way"); a duplicate closed by hand moves nothing', async () => {
     const t = await setup();
@@ -511,24 +450,6 @@ describe('the tracker', () => {
 });
 
 describe('the outbox', () => {
-  it('fix round 3: a +1 queued behind an issue that had not opened goes with it, and a waiting row says why it waits', async () => {
-    const t = await setup({ failGitHub: [{ status: 401, message: 'Bad credentials' }] });
-    await t.serverLine('b-ofl01-1');
-    await t.fileBroken(t.ruth, { requestId: 'b-ofl01-1', drain: false });
-    await t.serverLine('b-ofl02-1');
-    await t.fileBroken(t.tom, { requestId: 'b-ofl02-1', drain: false });
-    const board = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
-    const behind = board.outbox.filter((o) => o.kind !== 'open_issue' && o.state === 'waiting');
-    expect(behind.length).toBeGreaterThan(0);
-    for (const o of behind) expect(o.reason).toBe('Waiting for its issue to open on GitHub first');
-    // Fix round 10: every row names its case
-    for (const o of board.outbox) expect(o.caseCode, o.kind).not.toBeNull();
-    // One drain: the issue opens, and what waited behind it goes too
-    await t.issues.drainOutbox(true);
-    const after = HelpHealthBoardSchema.parse(await (await t.call(t.admin, 'GET', '/health-board')).json());
-    expect(after.outbox.filter((o) => o.state === 'waiting')).toEqual([]);
-  });
-
   it('never loses an intent: retries with a visible reason, and "Send it to the developer again" sends it now', async () => {
     const t = await setup({ failGitHub: [{ status: 401, message: 'Bad credentials' }] });
     await t.serverLine('b-out01-1');
@@ -671,18 +592,6 @@ describe('stuck moments, ideas, email and retention', () => {
     expect(issue.comments.some((c) => c.body.includes('Sent without a replay check'))).toBe(false);
     expect(issue.comments.some((c) => c.body.includes('A stuck case: nothing broke, so there is no replay check'))).toBe(true);
     expect(t.issues.issueView(t.issues.listIssues()[0]!).fixedMessage?.sentAnyway).toBeNull();
-  });
-
-  it('decision 48: a report that waited on the phone while Halley was failing goes to the developer, whatever chip was picked', async () => {
-    const t = await setup();
-    const code = newCode();
-    const at = Date.now() - 60_000;
-    expect((await t.call(t.tom, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', evidence: {}, answers: [{ card: 'areas', answer: 'something_else', label: 'Something else', at }], sentByPerson: true, queued: { at, sentAt: Date.now(), clockOffsetMs: 0 } })).status).toBe(201);
-    const res = await t.call(t.tom, 'POST', `/cases/${code}/send`, { confirmed: true });
-    expect(((await res.json()) as { result: string }).result).not.toBe('stuck_note');
-    await t.issues.drainOutbox(true);
-    expect(t.cp.help.store.getCaseByCode(code)!.issue_id).not.toBeNull();
-    expect(t.cp.help.store.getCaseByCode(code)!.moment).toBe('broken');
   });
 
   it('decision 33: everyone on the Help board sees the developer and admin sections; only admins change them', async () => {
@@ -836,40 +745,6 @@ describe("Joy's world (fix round 1)", () => {
   });
 });
 
-describe('the export gate on a broken day (fix round 1)', () => {
-  it("Joy's ordinary office-log words never hold back a whole issue", async () => {
-    const t = await setup();
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam', contacts: [{ name: 'Joy', how: 'Church office', email: null }, { name: 'Sam', how: 'Looks after Halley', email: null }] });
-    // An earlier outage, already told, then Joy's log of a call arrives
-    const first = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code: first, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], sentByPerson: true, queued: { at: Date.now() - 3 * 3600_000, sentAt: Date.now() - 3 * 3600_000 + 60_000, clockOffsetMs: 0, verdict: 'halley_not_answering' } });
-    t.cp.help.outages.settle(true);
-    const code = newCode();
-    const res = await t.call(t.admin, 'POST', '/cases', {
-      code,
-      moment: 'most_broken',
-      source: 'office_log',
-      situation: 'server_unreachable',
-      evidence: {},
-      answers: [],
-      onBehalfOf: 'Margaret Ellison',
-      words: 'How they reached the office: Phone call\nHalley would not open on her laptop, just a grey page saying bad gateway',
-      sentByPerson: true,
-      queued: { at: Date.now() - 60_000, sentAt: Date.now(), clockOffsetMs: 0 },
-    });
-    expect(res.status).toBe(201);
-    // Halley's own log line about the outage (its wording repeats in the outage issue's template)
-    const dir = path.join(t.tmp, 'logs', 'control-plane');
-    await fs.mkdir(dir, { recursive: true });
-    await fs.appendFile(path.join(dir, '2026-12-15T09-00-00.000Z-1-1.jsonl'), `${JSON.stringify({ ts: new Date(Date.now() - 30_000).toISOString(), level: 'info', code: 'HELP_OUTAGE_OPENED', msg: 'help: an outage is known from the reports people left' })}\n`);
-    await t.cp.help.collectServerEvidence(code);
-    // The cause was Halley's own log wording counted as inside words: it no longer holds anything back
-    expect((await t.issues.sendCase(code, 'auto')).state).toBe('sent');
-    await t.issues.drainOutbox(true);
-    expect(t.gh.issues.size).toBe(1);
-  });
-});
-
 describe("the developer's issue tells the truth (fix round 1)", () => {
   /** A case with a publish 502, the ids given, Help's own steps around it, and server lines as given. */
   async function fileCase(t: Awaited<ReturnType<typeof setup>>, o: { prefix: string; lines?: Array<Record<string, unknown>>; status?: number; route?: string; moment?: 'broken' | 'most_broken'; situation?: string; action?: string }) {
@@ -957,23 +832,6 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect(dev.noReplay).toBe('no replay check (in front of Halley)');
     expect(dev.forCodingAgent).not.toContain('not attempted');
     expect(dev.forCodingAgent).not.toContain('### Reproduce');
-  });
-
-  it('"Seen" moves with every +1, with plurals right', async () => {
-    const t = await setup();
-    await fileCase(t, { prefix: 'b-seen1' });
-    const issue = [...t.gh.issues.values()][0]!;
-    expect(issue.body).toMatch(/\*\*Seen:\*\* 1 person, 1 time,/);
-    const second = newCode();
-    const fc = frozen(second, { requestId: 'b-seen2-31' });
-    await t.call(t.tom, 'POST', '/cases', { code: second, moment: 'broken', source: 'error_card', situation: 'publish_failed', route: '/?session=:x', evidence: { frozenCase: fc }, answers: [] });
-    await t.issues.sendCase(second, 'auto');
-    await t.issues.drainOutbox(true);
-    expect(issue.body).toMatch(/\*\*Seen:\*\* 2 people, 2 times,/);
-    expect(issue.title).toMatch(/\(x2\)$/);
-    // Halley names the issue as GitHub does
-    const view = t.issues.issueView(t.issues.listIssues()[0]!);
-    expect(view.title).toBe(issue.title);
   });
 
   it('one 502 on one phone is not "Halley is down": no critical severity, no server-down label', async () => {

@@ -20,7 +20,6 @@ sources:
   - packages/web/src/help/ThatDidntWork.tsx
   - packages/web/src/help/pages/HelpPages.tsx
   - packages/web/src/help/nudge.ts
-  - packages/web/src/help/tray.ts
   - packages/web/src/help/gestures/struggle.ts
   - packages/web/src/help/gestures/press.ts
   - packages/web/src/components/ErrorBoundary.tsx
@@ -28,8 +27,6 @@ sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/shared/src/help-api.ts
   - packages/control-plane/src/routes/help.ts
-  - packages/web/src/help/sheet/TellSomeone.tsx
-  - packages/web/src/help/help-fallback.ts
   - packages/control-plane/src/help/repairs.ts
   - packages/control-plane/src/help/agent.ts
   - packages/shared/src/help-goals.ts
@@ -76,8 +73,7 @@ The card's own answers come first. Under them, only what fits the moment:
   it. Cards that only tell you something (for example *That fixed it.* or *Let's try this.*) don't
   have it; where you could go on past them, they have **Skip this** instead (with an arrow, not a
   tick: skipping isn't something you tried). A card that offers to ask a person itself doesn't
-  repeat **Ask … now** in its bottom row, and neither does a card whose waiting box already offers
-  **Email … now**.
+  repeat **Ask … now** in its bottom row.
 - **More**: the detail behind a one-line card.
 - **Send it**: only when something went wrong and nothing has been sent yet. On the first card it
   sits beside **Walk me through it**, which goes on with Help instead. When Help is showing you how
@@ -172,7 +168,7 @@ only when Halley knows it is; otherwise **Everything Halley had already saved is
 - **Get help**: opens Help, already knowing what failed.
 - **Keep working** (or **Back to drafts**, **Back to dashboard**): leave it and go on.
 - **Your code**, for example *HLP-7K2Q-M4XA*, on Help's ticket stub (the same green stub
-  as on the receipt, in My help and on the help page).
+  as on the receipt and in My help).
 
 When Halley could not load at all, the card also says it will try again by itself and when.
 
@@ -207,20 +203,14 @@ pictures of your last steps, each in words (*You pressed Publish.*), with a big 
 It is made on your device, so it works even when Halley's server doesn't answer. Once the case is
 filed, **See the full replay** opens the case in **My help** at its replay.
 
-If Halley's server can't be reached, Help says *Halley's server didn't answer. I'll send this when
-it's back.* and keeps it on your device until it can, with **Tell someone now** (**Email …**,
-**Copy report**, which also shows the text it copied) and a note of what is waiting and
-when it goes. Once a report that waited has gone, a note at the bottom of the screen (clear of the
-page's buttons; tap it to close it) says where it went, for example *Sent. Your report from 23:59 (HLP-…) reached the developer.*, or for a note that
-stays in Halley *Saved. Your note from 23:59 (HLP-…) is in Halley for Joy. It didn't go to the
-developer.* It goes by itself after a few seconds. A report that waited on your phone because
-Halley itself was failing always goes to the developer. When Help's AI is
+If Halley's server can't be reached, Help says *Couldn't reach Halley. Try again.* with a
+**Try again** button that sends it again (or, when the server is out of room, *Halley's server is
+out of room just now. Try again in a little while.*). Nothing is kept on your device to send later. When Help's AI is
 really away, the top of the sheet says **Simple mode: the assistant is resting. I can still help and send this.**
-If Help itself stops on a screen, it says **Help stopped on this screen.** with your code,
-**Reload the page** and **Open the help page** (Halley's help page, with the same code), and notes on
-your report where Help stopped. Help is built so that it can't make Halley's own screens fail: if one of its parts goes
-wrong, that part is skipped quietly and the **Help** tab stays. The help topic "When Halley is down" explains the help page you see when Halley won't
-open at all, the waiting tray, the office log and the practice switch.
+If Help itself stops on a screen, it says **Help stopped on this screen.** (with your code, when
+the case was already filed) and **Reload the page**, and notes on your device where Help stopped;
+the note goes with your next report. Help is built so that it can't make Halley's own screens fail: if one of its parts goes
+wrong, that part is skipped quietly and the **Help** tab stays.
 
 ## Greyed-out buttons explain themselves
 
@@ -278,7 +268,7 @@ was breaking Halley on purpose) is marked *Practice: a rehearsal, nothing was re
 If you open Help again in the same sitting (within half an hour), what you tell it joins the case
 you already have, so it keeps one code. Open one to see what was sent, where it is and its conversation;
 **Send message** adds to it. **What happened (replay)** on the case shows the pictures of your steps
-(a case the office logged or an email made has no device, so it has no replay, nor does a case
+(a case made from an email has no device, so it has no replay, nor does a case
 whose device sent no steps); **What Help noted** is left out when Help noted nothing;
 **Watch it** steps through the whole replay (the help topic "After you send" explains it).
 
@@ -287,8 +277,7 @@ whose device sent no steps); **What Help noted** is left out when Help noted not
 Editors and admins have **Help cases** in the account menu. It opens the **Help board** (see the
 help topic "After you send"), then everyone's cases and **Where people get stuck** (the quiet
 counts, including stuck moments still open and steps people took a long time to find while Help
-showed them how). To file for a person who phoned or emailed in, use the office log
-(**Open the office log** on the board). It gets its own code.
+showed them how).
 
 Cases where someone asked for a person come first, marked **Asked for a person · …** with the
 person's name. Opening someone else's case shows **What they saw in Help** (the goal card and the
@@ -303,8 +292,8 @@ settings: Help's own small daily AI allowance (separate from the editing allowan
 messages use for the developer, where help issues go on GitHub, and the people **Ask … now** hands
 problems to (**Add a person**, with who they are and their **Email**; they are shown in the order
 you list them). Help's notes on people's devices are always on. **Save Help settings** keeps
-them. The same section has the office card
-and **Outage drill** (see "When Halley is down"). On a case, admins
+them. The same section has **Outage drill**: pick what fails and for how long to see how Help
+behaves; every screen marks it as a test and it turns itself off. On a case, admins
 see Halley's notes arrive while someone tries it while Help watches (Help's own requests counted
 on one *+N Help lines* line), and then what Help saw
 (*Watched: it went through.* or *Watched: it failed again.*).
@@ -337,8 +326,7 @@ as a badge next to Help while this page stays open (not on another device, and n
 it). Pressing **Help** then offers
 **Carry on with: …** or **Something new**.
 
-**Can I talk to a person?** Yes, **Ask … now** is on every card (or **Email … now**, when something
-is waiting to send).
+**Can I talk to a person?** Yes, **Ask … now** is on every card.
 
 **Where did "Report a problem" and "My reports" go?** Halley Help replaced them. Earlier reports
 are under **My help**, each with a code.

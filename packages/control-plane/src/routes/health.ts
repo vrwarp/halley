@@ -4,22 +4,6 @@ import { ignore } from '../log.js';
 import { renderHalleyServiceWorker } from '../proxy/preview-proxy.js';
 import { type App, type ControlPlaneContext } from '../control-plane-context.js';
 
-/** The built files the page at `/help` loads (its script, the chunks it imports, their styles), from Vite's manifest. */
-export async function helpPageAssets(webDistDir: string): Promise<string[]> {
-  type Entry = { file: string; css?: string[]; imports?: string[] };
-  const manifest = JSON.parse(await fs.readFile(path.join(webDistDir, '.vite', 'manifest.json'), 'utf8')) as Record<string, Entry>;
-  const files = new Set<string>();
-  const add = (key: string) => {
-    const e = manifest[key];
-    if (!e || files.has(`/${e.file}`)) return;
-    files.add(`/${e.file}`);
-    for (const css of e.css ?? []) files.add(`/${css}`);
-    for (const next of e.imports ?? []) add(next);
-  };
-  add('help.html');
-  return [...files];
-}
-
 /** Registers the health/readiness routes and the preview Service Worker script. */
 export function register(app: App, ctx: ControlPlaneContext) {
   const { config, db, driver } = ctx;
@@ -32,17 +16,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     } catch (err) {
       ignore(err, 'service worker: web dist index.html not found (dev mode)', { webDistDir: config.webDistDir }, 'debug');
     }
-    // Halley Help's broken-day page and the built files it needs (decision 58: one build; the
-    // build's manifest names them): the Service Worker keeps them for when Halley is down
-    const helpPage = await fs.readFile(path.join(config.webDistDir, 'help.html'), 'utf8').catch((err: unknown) => {
-      ignore(err, 'service worker: the help page is not built (dev mode)', {}, 'debug');
-      return '';
-    });
-    const helpAssets = await helpPageAssets(config.webDistDir).catch((err: unknown) => {
-      ignore(err, 'service worker: no build manifest for the help page (dev mode)', {}, 'debug');
-      return [];
-    });
-    return new Response(renderHalleyServiceWorker(indexHtml, helpPage, helpAssets), {
+    return new Response(renderHalleyServiceWorker(indexHtml), {
       status: 200,
       headers: {
         'Content-Type': 'application/javascript; charset=utf-8',

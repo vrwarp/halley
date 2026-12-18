@@ -626,7 +626,7 @@ export class EmailService {
       return;
     }
 
-    // Email covers the app: "Halley is broken" (or a Copy report / digest) becomes a help case
+    // Email covers the app: "Halley is broken" (or a reference code) becomes a help case
     const helpSignal = !root && this.ctx.help ? helpEmailSignal(mail.subject, mail.text ?? '') : null;
     if (helpSignal && this.ctx.help) {
       if (dry) {

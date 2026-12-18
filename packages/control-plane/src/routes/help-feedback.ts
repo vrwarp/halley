@@ -230,16 +230,6 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     return c.json({ card: await issues.joyCard(help.store.getCase(row.id)!) });
   });
 
-  /** The office log's "pick a person" (decision 68): names and addresses, inside only. */
-  app.get(`${base}/board/people`, (c) => {
-    if (!staff(c)) return forbidden(c);
-    return c.json({ people: ctx.db.listUsers().map((u) => ({ email: u.email, name: u.name || u.email })) });
-  });
-
-
-
-  // Decision 68: filing for someone who rang is the office log on /help only (no board new-case route)
-
   /** Check now: the lights chain on the server, one sentence, and who else had trouble lately. */
   app.post(`${base}/board/check`, async (c) => {
     const user = staff(c);

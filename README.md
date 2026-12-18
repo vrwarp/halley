@@ -23,13 +23,6 @@ pnpm test:e2e   # Self-contained Playwright + Astro E2E suite using local fakes 
 ```
 
 The E2E suite runs on Chromium (`HALLEY_E2E_CHROMIUM_PATH` points it at a Chromium you already have).
-The offline `/help` journeys (Halley's server not answering, the phone offline) also run once on
-WebKit, Safari's engine, outside the main run and in their own CI job:
-
-```bash
-pnpm --filter @halley/control-plane exec playwright install webkit --with-deps   # once
-pnpm test:e2e:webkit
-```
 
 ## Starter Template
 

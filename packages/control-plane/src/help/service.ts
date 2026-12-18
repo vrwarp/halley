@@ -52,7 +52,7 @@ import {
   type HelpRepairRecord,
   type HelpSeenCard,
   type HelpSettingsInput,
-  outageMessage,
+  HELP_PRACTICE_TOLD,
 } from '@halley/shared';
 import type { z } from 'zod';
 import { parseModelRef, type ModelRef } from '@halley/shared';
@@ -64,7 +64,6 @@ import { flushLogsSync, ignore, logFilesStatus, logger, recentLogLines } from '.
 import { listLogFiles } from '@halley/shared/log-files';
 import { DEFAULT_HELP_DISK_CAP_MB, routeTemplate } from '@halley/shared';
 import { HelpIssues } from './issues.js';
-import { HelpOutages, outageEvidenceWindow } from './outage.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
 import { practiceAt, practiceFails, practiceKnown, practiceNow } from './practice.js';
@@ -99,10 +98,10 @@ const SAME_SITTING = 'Opened Help again in the same sitting.';
 
 export class HelpCaseConflictError extends Error {}
 
-/** The case file could not be written: the server's disk is full. The device keeps the step. */
+/** The case file could not be written: the server's disk is full. */
 export class HelpDiskFullError extends Error {
   constructor() {
-    super("Halley's server is out of room to keep this right now. It waits on your device and is sent later.");
+    super("Halley's server is out of room to keep this right now. Please try again in a little while.");
   }
 }
 
@@ -110,32 +109,6 @@ export class HelpDiskFullError extends Error {
 /** A case in a few plain words. */
 function caseTitle(row: HelpCaseRecord): string {
   return helpSituationTitle(row.situation) ?? HELP_MOMENT_LABELS[row.moment];
-}
-
-/**
- * The waiting tray's columns: when it happened by Halley's clock (the device's time corrected by the
- * offset the device measured; else the device events' own offsets), when it arrived, the verdict, the
- * tray item, and the identity the device last knew when the sign-in had expired (confirmed later).
- */
-function queuedColumns(body: CreateBody, line: IntakeLine, events: HelpEvent[]): Partial<HelpCaseRecord> {
-  const q = body.queued;
-  if (!q) return {};
-  let offset = q.clockOffsetMs ?? 0;
-  if (!offset) {
-    const measured = [...events].reverse().find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number');
-    offset = (measured as { clockOffsetMs?: number } | undefined)?.clockOffsetMs ?? 0;
-  }
-  const happened = Math.min(Date.parse(line.at), q.at + offset);
-  // Evidence, not an estimate (fix round 4): when the phone's first request failed, on Halley's clock.
-  // An office-log or email time is someone's estimate and has none; it never moves an outage's window
-  const failed = events
-    .filter((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.outcome !== 'ok' && e.outcome !== 'aborted')
-    .map((e) => e.t + (e.clockOffsetMs ?? offset))
-    .filter((t) => Number.isFinite(t) && t <= Date.parse(line.at));
-  const failedAt = failed.length > 0 ? new Date(Math.min(...failed)).toISOString() : null;
-  return {
-    queued_json: JSON.stringify({ happenedAt: new Date(happened).toISOString(), arrivedAt: line.at, verdict: q.verdict ?? null, deviceAt: q.at, clockOffsetMs: offset, failedAt }),
-  };
 }
 
 export function nextUtcMidnightIso(nowMs: number): string {
@@ -171,47 +144,34 @@ async function statSafe(p: string): Promise<import('node:fs').Stats | null> {
   }
 }
 
-/** A phone's clock may be a little out: this much either side of a rehearsal still counts as inside it. */
-export const QUEUED_CLOCK_GRACE_MS = 10_000;
-
 /** The practice mark for a case being filed: what the device saw, or the switch on when it happened. */
 export function practiceMarkFor(body: CreateBody, filedAt: string): string | null {
   const given = (body as { practice?: { state: string; since?: string; until?: string; by?: string } }).practice;
   const asGiven = given ? { state: given.state, since: given.since ?? null, until: given.until ?? null, by: given.by ?? null } : null;
-  let server: ReturnType<typeof practiceAt>;
-  if (body.queued) {
-    // It waited on a phone (or in the office log): when it *happened*, on the phone's clock corrected by
-    // its offset, with a few seconds' grace for that clock only. When it was sent never counts (fix
-    // round 4: a real report Joy logged for 08:26 and sent just after a rehearsal stays real)
-    server = practiceAt(body.queued.at + (body.queued.clockOffsetMs ?? 0), { graceMs: QUEUED_CLOCK_GRACE_MS });
-    if (!server && practiceKnown()) return null;
-  } else {
-    // Filed live (fix round 3): the server's own clock is exact, so no grace after the switch went off.
-    // A case filed a second after a rehearsal ended is real, unless its failure happened inside it.
-    const frozen = body.evidence?.frozenCase;
-    const offset = frozen ? ([...frozen.events].reverse().find((e) => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number') as { clockOffsetMs?: number } | undefined)?.clockOffsetMs ?? 0 : 0;
-    server = practiceAt(Date.parse(filedAt), { graceMs: 0 }) ?? (frozen ? practiceAt(frozen.createdAt + offset, { graceMs: 0 }) : null);
-    // What the phone said counts only when this process knows of no practice at all (it restarted)
-    if (!server && practiceKnown()) return null;
-  }
+  // Fix round 3: the server's own clock is exact, so no grace after the switch went off. A case filed
+  // a second after a rehearsal ended is real, unless its failure happened inside it.
+  const frozen = body.evidence?.frozenCase;
+  const offset = frozen ? ([...frozen.events].reverse().find((e) => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number') as { clockOffsetMs?: number } | undefined)?.clockOffsetMs ?? 0 : 0;
+  const server = practiceAt(Date.parse(filedAt), { graceMs: 0 }) ?? (frozen ? practiceAt(frozen.createdAt + offset, { graceMs: 0 }) : null);
+  // What the phone said counts only when this process knows of no practice at all (it restarted)
+  if (!server && practiceKnown()) return null;
   const mark = server ?? asGiven;
   return mark ? JSON.stringify(mark) : null;
 }
 
 /**
  * Fix round 3 (theme E): a case is "most broken / Halley unreachable" only on evidence that Halley did
- * not answer: the help page's checks, the waiting tray (it waited because Halley was away), email from
- * the office, or the lights' server check failing. A single failed request filed live, while Halley
- * answered this very filing and the lights' server check, is an ordinary broken case on its route.
+ * not answer: email, or the lights' server check failing. A single failed request filed live, while
+ * Halley answered this very filing and the lights' server check, is an ordinary broken case on its route.
  */
-export function outageOnEvidence(body: CreateBody, outageOpen = false): void {
-  if (body.moment !== 'most_broken' || body.situation !== 'server_unreachable' || outageOpen) return;
+export function unreachableOnEvidence(body: CreateBody): void {
+  if (body.moment !== 'most_broken' || body.situation !== 'server_unreachable') return;
   // Only a failure the device saw answered (a 5xx came back): what a person picked themselves stays theirs
   if (body.evidence?.frozenCase?.trigger.kind !== 'http_5xx') return;
-  if (body.queued || body.source === 'help_page' || body.source === 'office_log' || body.source === 'email' || body.inboundEmailId) return;
+  if (body.source === 'email' || body.inboundEmailId) return;
   const serverDown = body.lights?.lights.some((l) => l.lens === 'server' && (l.state === 'down' || l.state === 'no_answer'));
   if (serverDown) return;
-  // The phone itself was offline when it failed: not Halley's outage either, but still not "Halley answered"
+  // The phone itself was offline when it failed: still not "Halley answered"
   const events = [...(body.evidence?.frozenCase?.events ?? []), ...(body.evidence?.snapshot?.events ?? [])];
   if (events.some((e) => e.kind === 'network' && !(e as { online?: boolean }).online)) return;
   (body as { moment: CreateBody['moment'] }).moment = 'broken';
@@ -236,8 +196,6 @@ export class HelpService {
   readonly files: CaseFiles;
   /** GitHub: issues, the outbox and the tracker (slice 4). */
   readonly issues: HelpIssues;
-  /** Outages known from the reports people left while Halley was away (slice 5). */
-  readonly outages: HelpOutages;
   /** Replays: the medium layers kept apart, shed first under pressure (slice 6). */
   readonly replays: HelpReplays;
   private evidenceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -247,7 +205,6 @@ export class HelpService {
     this.store = new HelpStore(ctx.db, ctx.clock, ctx.randomUUID);
     this.files = new CaseFiles(path.join(ctx.config.dataDir, 'help', 'cases'));
     this.issues = new HelpIssues(ctx, this);
-    this.outages = new HelpOutages(ctx, this);
     this.replays = new HelpReplays(ctx, this);
   }
 
@@ -268,15 +225,15 @@ export class HelpService {
       if (existing.person_email && existing.person_email !== email && existing.filed_by_email !== email) {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
       }
-      // A code someone emailed in (Copy report) arrives from its device: the case is theirs
+      // A code someone emailed in arrives later from its device: the case is theirs
       if (!existing.person_email && email && existing.source === 'email' && !existing.filed_by_email) {
         this.store.updateCase(existing.id, { person_email: email });
         this.store.addMessage(existing.id, 'system', 'The full case arrived from the device that made this code.');
       }
-      const { code: _code, source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, queued, ...rest } = body;
+      const { code: _code, source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, ...rest } = body;
       // One sitting, one case (fix round 1): Help opened again joins the first case as a new moment,
       // and never makes what is known vaguer (a fresh "general"/"stuck" doesn't replace a real situation)
-      if (SITTING_SOURCES.has(source) && !queued) {
+      if (SITTING_SOURCES.has(source)) {
         if (rest.situation === 'general' && existing.situation && existing.situation !== 'general') delete (rest as { situation?: string }).situation;
         if (rest.moment === 'stuck' && (existing.moment === 'broken' || existing.moment === 'most_broken')) delete (rest as { moment?: string }).moment;
         // Said once in a row (fix round 10: two opens in a minute read as two lines)
@@ -286,24 +243,20 @@ export class HelpService {
       return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
     }
     // Fix round 3 (theme E): "Halley unreachable" only on evidence that Halley didn't answer
-    outageOnEvidence(body, this.outages.openAround(this.ctx.clock.now(), practiceMarkFor(body, this.store.nowIso()) !== null));
+    unreachableOnEvidence(body);
     const line = await this.appendIntake(body.code, { op: 'create', at: this.store.nowIso(), by: user?.email.toLowerCase() ?? null, body: body as unknown as Record<string, unknown> });
     const row = this.apply(body.code, line);
     this.keepReplay(row, medium);
-    logger.info('help: case filed', { code: 'HELP_CASE_FILED', caseCode: row.code, moment: row.moment, source: row.source, queued: Boolean(body.queued) });
+    logger.info('help: case filed', { code: 'HELP_CASE_FILED', caseCode: row.code, moment: row.moment, source: row.source });
     this.scheduleEvidence(row.code, 0);
-    // It waited on a device while Halley was away: it may belong to an outage (folded before any AI work)
-    if (row.queued_json) this.outages.noteQueued(row);
-    // Filed straight away while an outage is open (the error card, the /help form): it joins it
-    else this.outages.noteLive(row);
     return row;
   }
 
   /**
    * Email covers the app: an email saying Halley is broken becomes a help case (source `email`), with
-   * the server's snapshot from when it came in. One carrying a code that
-   * Halley already has joins that case; a code Halley doesn't have yet (the device's waiting tray
-   * hasn't been sent) starts the case under that code, and the device's case links up later.
+   * the server's snapshot from when it came in. One carrying a code that Halley already has joins
+   * that case; a code Halley doesn't have yet starts the case under that code, and the device's case
+   * links up later.
    */
   async caseFromEmail(
     email: { id: string; fromAddress: string; fromName: string; subject: string; receivedAt: string; user: UserDto | null },
@@ -325,7 +278,6 @@ export class HelpService {
       if (!this.store.getCaseByCode(made)) code = made;
     }
     const situation = 'server_unreachable';
-    const received = Number.isFinite(Date.parse(email.receivedAt)) ? Date.parse(email.receivedAt) : now;
     const row = await this.createCase(
       {
         code,
@@ -338,8 +290,6 @@ export class HelpService {
         inboundEmailId: email.id,
         ...(email.user ? { forPerson: email.user.email } : { onBehalfOf: who.slice(0, 200) }),
         sentByPerson: true,
-        // When it happened: when the email came in (the snapshot is from then)
-        queued: { at: received, sentAt: received, clockOffsetMs: 0 },
       },
       null,
     );
@@ -354,10 +304,6 @@ export class HelpService {
     const next = this.apply(row.code, line);
     this.keepReplay(next, medium);
     if ((body.events?.length ?? 0) > 0) this.scheduleEvidence(row.code, 2_000);
-    if (body.helpFailedAt) {
-      logger.warn('help: Help itself failed on a device', { code: 'HELP_FAILED_ON_DEVICE', caseCode: row.code, step: body.helpFailedAt });
-      this.store.addMessage(row.id, 'system', `Help failed at step ${body.helpFailedAt}; it fell back to its simplest layer.`);
-    }
     return next;
   }
 
@@ -369,7 +315,7 @@ export class HelpService {
 
   /**
    * Writes the intake step to the case file (decision 19: the file first). A full disk (or the
-   * practice switch pretending one) is its own error: the device keeps the step and sends it later.
+   * practice switch pretending one) is its own error, so the device can say so.
    */
   private async appendIntake(code: string, step: Omit<IntakeLine, 'v' | 'seq'>): Promise<IntakeLine> {
     try {
@@ -423,7 +369,6 @@ export class HelpService {
         fingerprint: frozen && frozen.trigger.kind !== 'manual' ? fingerprintKey(frozen.trigger) : null,
         brain: body.brain ?? null,
         last_card_json: body.card ? JSON.stringify(body.card) : null,
-        ...queuedColumns(body, line, newEvents),
         // A rehearsal: the device's mark, or the switch that was on when it happened (fix round 1)
         practice_json: practiceMarkFor(body, line.at),
       });
@@ -446,7 +391,6 @@ export class HelpService {
       ...(body.card ? { last_card_json: JSON.stringify(body.card) } : {}),
       ...(body.brain ? { brain: existing.brain && existing.brain !== body.brain ? 'mixed' : body.brain } : {}),
       ...(body.clarify ? { clarify_json: JSON.stringify(body.clarify) } : {}),
-      ...(body.helpFailedAt ? { help_failed_at: body.helpFailedAt } : {}),
     });
   }
 
@@ -506,19 +450,12 @@ export class HelpService {
       } else if (e.kind === 'live_message' && e.msgId) msgIds.add(e.msgId);
       else if (e.kind === 'assistant_run' && e.runId) runIds.add(e.runId);
     }
-    // A case that waited on a device (or came in by email) is about when it happened, not when it arrived
-    const happened = parseJson<{ happenedAt?: string } | null>(row.queued_json, null)?.happenedAt;
-    const at = happened && Number.isFinite(Date.parse(happened)) ? Date.parse(happened) : Date.parse(row.created_at);
+    const at = Date.parse(row.created_at);
     // The first failed request, on Halley's clock where the phone knew the offset (else the filing time)
     const firstFailed = events.find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && (e.outcome !== 'ok' && e.outcome !== 'aborted'));
     const offset = [...events].reverse().find((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request' && e.clockOffsetMs !== undefined)?.clockOffsetMs ?? 0;
-    // Fix round 4: the device's failure is evidence; a queued time can be someone's estimate
     const anchor = firstFailed && Math.abs(firstFailed.t + offset - at) < 6 * 60 * 60_000 ? firstFailed.t + offset : at;
-    // An outage's lifecycle lines keep to the outage's own window (not every earlier rehearsal's)
-    const outage = row.outage_id ? this.outages.get(row.outage_id) : null;
-    const lifecycle = outage
-      ? outageEvidenceWindow(outage)
-      : { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: Math.max(at, anchor) + 10 * 60_000 };
+    const lifecycle = { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: Math.max(at, anchor) + 10 * 60_000 };
     // This process's own lines are buffered for up to a quarter second: write them first, so the
     // failing request's line is found by its id, not missed and replaced by a time window (fix round 1)
     flushLogsSync();
@@ -531,11 +468,9 @@ export class HelpService {
         runIds: [...runIds],
         // Anchored on when it went wrong (the first failed request), not on the filing (fix round 3)
         window: { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: anchor + 60_000 },
-        // An outage carries the outage: the server's own stop, restart and rehearsed-fault lines (fix round 3)
+        // Halley not answering: the server's own stop, restart and rehearsed-fault lines (fix round 3)
         ...(row.moment === 'most_broken' ? { lifecycle } : {}),
-        // Fix round 7: an outage counts restarts in its own window (as its snapshot does), and a real
-        // case never counts the restart a practice real stop caused
-        ...(outage ? { restartWindow: outageEvidenceWindow(outage) } : {}),
+        // A real case never counts the restart a practice real stop caused (fix round 7)
         real: !row.practice_json,
       },
       { now: this.ctx.clock.now(), writerStatus: writer ? [writer] : [] },
@@ -711,12 +646,12 @@ export class HelpService {
   /**
    * A case's own ending, in place of the dots running to Fixed: closed on GitHub with no fix, a
    * rehearsal that is over (fix round 6: a cleared practice case said "You'll see here when it
-   * moves"), or its outage's message (decision 81).
+   * moves").
    */
   endingOf(row: HelpCaseRecord): string | null {
     if (row.outcome === 'closed') return HELP_CLOSED_MESSAGE;
-    if (practiceEnded(row)) return outageMessage('', '', undefined, { practice: true, developer: this.developerName() });
-    return this.outages.endingOf(row);
+    if (practiceEnded(row)) return `${HELP_PRACTICE_TOLD} Thank you, your report reached ${this.developerName()}.`;
+    return null;
   }
 
   toCase(row: HelpCaseRecord, viewer: UserDto | null): HelpCase {
@@ -773,16 +708,7 @@ export class HelpService {
       clarify: parseJson<HelpClarify | null>(row.clarify_json, null),
       fingerprint: row.fingerprint,
       watch: parseJson<HelpCaseDetail['watch']>(row.watch_json, null),
-      queued: (() => {
-        const q = parseJson<{ happenedAt?: string; arrivedAt?: string; verdict?: string | null } | null>(row.queued_json, null);
-        return q?.happenedAt && q.arrivedAt ? { happenedAt: q.happenedAt, arrivedAt: q.arrivedAt, verdict: q.verdict ?? null } : null;
-      })(),
       deviceStorage: deviceStorageLine(parseJson<HelpRecorderStatus | null>(row.recorder_json, null)),
-      helpFailedAt: row.help_failed_at,
-      outage: (() => {
-        const o = row.outage_id ? this.outages.get(row.outage_id) : null;
-        return o ? { id: o.id, from: o.from_at, to: o.to_at } : null;
-      })(),
     };
   }
 

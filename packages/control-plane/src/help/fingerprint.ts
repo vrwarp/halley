@@ -3,7 +3,7 @@
  * code, or the error's name, or the HTTP status) + the top 3 normalised Halley stack frames (no line
  * numbers, paths hashed) + the route template + the failing step. Version `HELP_FINGERPRINT_VERSION`;
  * the hash is shown on every issue. Cases with the same fingerprint fold into one issue (+1
- * comments). Grouping is the fingerprint plus outages only (decision 61): no root-cause grouping.
+ * comments). No root-cause grouping (decision 61).
  */
 import crypto from 'node:crypto';
 import { HELP_FINGERPRINT_VERSION, isHelpOwnEvent, type FrozenCaseTriggerInfo, type HelpEvent, type HelpStackFrame } from '@halley/shared';

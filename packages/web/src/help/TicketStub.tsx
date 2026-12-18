@@ -1,7 +1,7 @@
 /**
  * Decision 41: Halley Help's signature, the ticket stub with the reference code. The same stub on
- * the receipt (the card after sending), in My help and on the case page; the printed office card and
- * the GitHub issue carry it as text (`ticketStubText`). Calm: Help's green, a dashed tear line with
+ * the receipt (the card after sending), in My help and on the case page; the GitHub issue carries it
+ * as text (`ticketStubText`). Calm: Help's green, a dashed tear line with
  * two notches, the code large and easy to read out. Screen readers hear "Your reference code" and the
  * code spelled out.
  */

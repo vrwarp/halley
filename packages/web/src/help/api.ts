@@ -69,10 +69,9 @@ import {
   type HelpTracker,
   HelpSendResponseSchema,
   HelpAttachmentResponseSchema,
-  HelpPeopleSchema,
   HelpFixedApproveResponseSchema,
 } from '@halley/shared';
-import { HelpOfficeCardSchema, HelpOutageListSchema, HelpPracticeResponseSchema, HelpRealStopResponseSchema, HelpRealStopStatusSchema, type HelpOfficeCard, type HelpOutage, type HelpPractice, type HelpPracticeState, type HelpRealStopStatus } from '@halley/shared';
+import { HelpPracticeResponseSchema, HelpRealStopResponseSchema, HelpRealStopStatusSchema, type HelpPractice, type HelpPracticeState, type HelpRealStopStatus } from '@halley/shared';
 import { tracedFetch } from './traced-fetch.js';
 
 /** The part of a shared (Zod) schema this file uses. */
@@ -184,7 +183,6 @@ export const helpApi = {
     (await call(`${base}/cases/${enc(idOrCode)}/forward`, HelpCaseResponseSchema, json('POST', { kind, body }))).case,
   sendToDeveloper: (idOrCode: string, reason?: string): Promise<unknown> => call(`${base}/cases/${enc(idOrCode)}/send-to-developer`, null, json('POST', reason ? { reason } : {})),
   sorted: (idOrCode: string): Promise<unknown> => call(`${base}/cases/${enc(idOrCode)}/sorted`, null, json('POST', {})),
-  people: async (): Promise<Array<{ email: string; name: string }>> => (await call(`${base}/board/people`, HelpPeopleSchema)).people,
   checkNow: (): Promise<HelpCheckNow> => call(`${base}/board/check`, HelpCheckNowSchema, json('POST', {})),
   developerCase: (idOrCode: string): Promise<HelpDeveloperCase> => call(`${base}/cases/${enc(idOrCode)}/developer`, HelpDeveloperCaseSchema),
   healthBoard: (): Promise<HelpHealthBoard> => call(`${base}/health-board`, HelpHealthBoardSchema),
@@ -195,7 +193,7 @@ export const helpApi = {
     (await call(`${base}/issues/${enc(issueId)}/fixed-message/approve`, HelpFixedApproveResponseSchema, json('POST', { ...(opts.anyway ? { anyway: true } : {}), ...(opts.changed?.trim() ? { changed: opts.changed.trim() } : {}) }))).fixedMessage,
   syncGitHub: (): Promise<HelpHealthBoard> => call(`${base}/sync`, HelpHealthBoardSchema, json('POST', {})),
   retryOutbox: (id: string): Promise<HelpHealthBoard> => call(`${base}/outbox/${enc(id)}/retry`, HelpHealthBoardSchema, json('POST', {})),
-  // ---- slice 5: broken days ----
+  // ---- the practice switch ----
   /** The address the practice switch never breaks: is a rehearsal on (decision 47: a real stop is announced here)? */
   practiceNow: async (): Promise<HelpPractice | null> => (await call(`${base}/practice/now`, HelpPracticeResponseSchema, { signal: timeoutSignal(4_000) })).practice,
   practice: async (): Promise<HelpPractice | null> => (await call(`${base}/practice`, HelpPracticeResponseSchema)).practice,
@@ -207,15 +205,11 @@ export const helpApi = {
   /** Decision 29: whether Halley can really stop and come back here, and the last real stop. */
   realStop: (): Promise<HelpRealStopStatus> => call(`${base}/practice/real-stop`, HelpRealStopStatusSchema),
   realStopNow: (minutes: number): Promise<{ stopping: boolean; until: string }> => call(`${base}/practice/real-stop`, HelpRealStopResponseSchema, json('PUT', { minutes })),
-  outages: async (): Promise<HelpOutage[]> => (await call(`${base}/outages`, HelpOutageListSchema)).outages,
-  officeCard: (): Promise<HelpOfficeCard> => call(`${base}/office-card`, HelpOfficeCardSchema),
   /** "Yes, this was mine": a case filed under this person while their sign-in had expired. */
   // Replay (slice 6)
   uploadReplay: (code: string, events: HelpEvent[]): Promise<HelpReplayUploadResponse> => call(`${base}/cases/${enc(code)}/replay`, HelpReplayUploadResponseSchema, json('POST', { events })),
   replay: async (idOrCode: string, masked = false): Promise<HelpReplay> => (await call(`${base}/cases/${enc(idOrCode)}/replay${masked ? '?masked=1' : ''}`, HelpReplaySchema)) as HelpReplay,
 };
-
-export type { HelpOfficeCard };
 
 export function plainHelpError(err: unknown): string {
   return err instanceof HelpApiError ? err.message : HELP_GENERIC;

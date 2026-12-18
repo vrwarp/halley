@@ -98,18 +98,6 @@ describe('Help never breaks the app (fix round 3)', () => {
   });
 });
 
-describe('the waiting-tray pill says where the report went (fix round 3, theme J)', () => {
-  it('"reached Sam" only when it did; a stuck note is kept in Halley for the office', async () => {
-    const { trayPillWords } = await import('./HelpProvider.js');
-    const item = { code: 'HLP-37PE-4AKX', at: Date.UTC(2026, 11, 16, 3, 43) };
-    expect(trayPillWords('kept', item, 'Sam', 'Joy')).toMatch(/^Saved\. Your note from \d\d:\d\d \(HLP-37PE-4AKX\) is in Halley for Joy\. It didn't go to Sam\.$/);
-    expect(trayPillWords('kept', item, 'Sam', 'Joy')).not.toContain('reached');
-    expect(trayPillWords('sent', item, 'Sam', null)).toContain('reached Sam.');
-    expect(trayPillWords('with_help', item, 'Sam', null)).toContain('is in Halley. My help shows where it goes next.');
-    expect(trayPillWords(null, item, 'Sam', null)).not.toContain('reached');
-  });
-});
-
 describe('with Help\'s notes off (fix round 3, theme L; decision 65: only when the recorder turned itself off)', () => {
   it('"Want to see what happened?" is not offered: nothing was kept', async () => {
     const { OwnReplay } = await import('./replay/OwnReplay.js');

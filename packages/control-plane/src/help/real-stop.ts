@@ -1,8 +1,7 @@
 /**
  * Decision 29: the practice switch's admin-only **real stop**. The control plane really stops (its
  * port closes, nothing answers, like a real outage) and comes back by itself after a few minutes, so a
- * rehearsal exercises the whole broken day: the help page's verdict, the waiting tray on phones, the
- * case filed when Halley is back, the outage issue (marked practice, closed by itself).
+ * rehearsal exercises Help when Halley is away: the case filed when Halley is back, marked practice.
  *
  * How it comes back without a watchdog (decision 18) and without fighting Docker's restart policy:
  *
@@ -19,7 +18,7 @@
  * Only offered where something restarts Halley (`HALLEY_HELP_REAL_STOP=on`, set in the compose
  * files) and only by the process that serves (it registers the handler that exits). A note older
  * than its window, or one asking for more than 15 minutes from now (a clock jump), is ignored.
- * Nothing is lost: phones keep their reports (the tray), case files are written before the stop
+ * Nothing is lost: case files are written before the stop
  * (intake writes first, evidence is flushed), drafts live in the workspaces and on disk.
  */
 import fs from 'node:fs';

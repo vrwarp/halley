@@ -35,7 +35,6 @@ import { type App, type ControlPlaneContext, type Env } from '../control-plane-c
 import { HelpCaseConflictError, HelpDiskFullError, helpRoleOf, isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
 import { practiceNow, startPractice, stopPractice } from '../help/practice.js';
 import { lastRealStop, realStopAvailability, startRealStop } from '../help/real-stop.js';
-import { registerBrokenDays } from './help-broken.js';
 import type { HelpCaseRecord } from '../help/store.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore } from '../log.js';
@@ -87,9 +86,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return row;
   };
 
-  // Broken days: the help bundle's settings, the standalone help page, outages
-  registerBrokenDays(app, ctx, help);
-
   const tooBusy = (c: C) => c.json({ error: 'Halley is taking a lot of help requests right now. Please try again in a few minutes.' }, 429);
 
   // ---- who you are to Help ----
@@ -102,23 +98,16 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
       developerName: help.developerName(),
       contactName: help.contactName(),
       news: user ? help.newsFor(user) : 0,
-      me: user ? { email: user.email.toLowerCase(), name: user.name || user.email } : null,
       practice: practiceNow(),
       build: (process.env.HALLEY_BUILD_SHA || '').trim() || null,
     };
     return c.json(status);
   });
 
-  // "Halley answering?": the layer-2 help page's last check (one tiny answer, with Halley's mark)
-  app.get(`${base}/ping`, (c) => {
-    c.header('Cache-Control', 'no-store');
-    return c.json({ ok: true, at: new Date(ctx.clock.now()).toISOString() });
-  });
-
   // ---- the practice switch (decision 11): admins only, never on by default, off by itself ----
 
   // Anyone, even while the practice switch hangs the server (exempt): whether a rehearsal is on, so
-  // the help page can say so (fix round 1: the hang rehearsal looked like a real outage). No name.
+  // every screen can say so (fix round 1: the hang rehearsal looked like a real outage). No name.
   app.get(`${base}/practice/now`, (c) => {
     c.header('Cache-Control', 'no-store');
     const p = practiceNow();

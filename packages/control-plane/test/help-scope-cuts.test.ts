@@ -79,20 +79,19 @@ async function setup() {
   return { cp, gh, admin, ruth, call, newCase, tmp };
 }
 
-describe('decision 58: one broken-day page at /help, one build', () => {
-  it('has no server-rendered form (no POST /help), no help bundle route, and the Service Worker keeps no help bundle', async () => {
+describe('no broken-day page: no /help, no waiting tray, no outages, no office log or card', () => {
+  it('serves no help page or its settings, has no outage, ping or office routes, and the Service Worker keeps no help copy', async () => {
     const t = await setup();
-    const form = new URLSearchParams({ doing: 'publishing', happened: 'wont_open' });
-    expect((await t.cp.app.request('/help', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() })).status).toBe(404);
-    expect((await t.cp.app.request('/help?happened=wont_open&doing=publishing')).headers.get('content-type') ?? '').not.toContain('json');
-    expect(await (await t.cp.app.request('/help?happened=wont_open')).text()).not.toContain('What were you trying to do?');
-    expect((await t.cp.app.request('/help-lite/help.js')).status).toBe(404);
+    expect((await t.cp.app.request('/help-lite/config.json')).headers.get('content-type') ?? '').not.toContain('json');
+    for (const url of ['/outages', '/office-card', '/ping', '/board/people']) expect((await t.call(t.admin, 'GET', url)).status, url).toBe(404);
     const sw = await (await t.cp.app.request('/halley-preview-sw.js')).text();
-    expect(sw).not.toMatch(/help-lite\/help\.js|offline\.html|HELP_TRAY_SYNC/);
-    // Kept: the request-id chain on the page's requests (every Halley answer echoes the id and the time)
-    const ping = await t.cp.app.request('/api/help/ping', { headers: { 'X-Request-Id': 'b-abc123-7' } });
-    expect(ping.headers.get('X-Request-Id')).toBe('b-abc123-7');
-    expect(Number(ping.headers.get('X-Halley-Time'))).toBeGreaterThan(0);
+    expect(sw).not.toMatch(/HELP_CACHE|OFFLINE_URL|help-lite|\/help#|halley-reason/);
+    // Kept: every Halley answer echoes the request id and the time
+    const status = await t.cp.app.request('/api/help/status', { headers: { 'X-Request-Id': 'b-abc123-7' } });
+    expect(status.headers.get('X-Request-Id')).toBe('b-abc123-7');
+    expect(Number(status.headers.get('X-Halley-Time'))).toBeGreaterThan(0);
+    // A case can no longer say it waited on the device
+    expect((await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'button', evidence: {}, answers: [], queued: { at: Date.now(), sentAt: Date.now() } })).status).toBe(400);
   });
 });
 
@@ -121,7 +120,7 @@ describe('decision 66: no /ask and no numbered email questions', () => {
   });
 });
 
-describe('decision 61: grouping is the fingerprint plus outages only', () => {
+describe('decision 61: no root-cause grouping', () => {
   it('has no "This is the same as…" route, and no root-cause or duplicate columns', async () => {
     const t = await setup();
     const a = await t.newCase(t.admin);
@@ -133,7 +132,7 @@ describe('decision 61: grouping is the fingerprint plus outages only', () => {
   });
 });
 
-describe('decisions 68 and 69: the office log is the only way to file for someone; no call sheet, no printed mark', () => {
+describe('decisions 68 and 69: no board route to file for someone; no call sheet, no printed mark', () => {
   it("has no board route to file for someone or look up a person's failures, and no office-card printed route", async () => {
     const t = await setup();
     expect((await t.call(t.admin, 'POST', '/board/new-case', { name: 'Margaret' })).status).toBe(404);
@@ -141,8 +140,6 @@ describe('decisions 68 and 69: the office log is the only way to file for someon
     expect((await t.call(t.admin, 'POST', '/office-card/printed')).status).toBe(404);
     // Nothing lists inbound emails for filing any more (the board's box went; email intake still joins cases by code)
     expect((await t.call(t.admin, 'GET', '/inbound-emails')).status).toBe(404);
-    // Kept: the people the office log's "pick a person" offers
-    expect((await t.call(t.admin, 'GET', '/board/people')).status).toBe(200);
   });
 });
 

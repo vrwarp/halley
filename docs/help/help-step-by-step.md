@@ -100,8 +100,7 @@ arriving below). A *Next: …* strip goes when you move to another screen.
 your problem to the person your church set (for example Joy in the office). Help then says, for
 example, *It's on Joy's Help board.*, and your case's conversation says the same. Halley doesn't email
 them: they see it next time they look at the Help board, with the same goal card and the card you
-were looking at. Halley keeps no office hours. While something is waiting on your phone to send, the
-card offers **Email … now** instead.
+were looking at. Halley keeps no office hours.
 
 When nobody is set up, the button says **Ask a person (on the Help board)**, and Help says honestly where it goes:
 *It's on Halley's Help board. Nobody is set up to answer straight away; the developer or an admin

@@ -45,17 +45,15 @@ export interface EvidenceQuery {
   /** Cap on returned lines (newest kept). Default 2000. */
   maxLines?: number;
   /**
-   * An outage (fix round 3): the server's own lifecycle lines in this window (a stop, a restart, a
-   * rehearsed fault) are added even when the ids matched, so the outage case carries the outage.
+   * Halley not answering (fix round 3): the server's own lifecycle lines in this window (a stop, a
+   * restart, a rehearsed fault) are added even when the ids matched, so the case carries them.
    */
   lifecycle?: { fromMs: number; toMs: number };
-  /** Restarts are counted here when given (an outage's own window, so the cause and the outage agree). */
-  restartWindow?: { fromMs: number; toMs: number };
   /** A real case (fix round 7): a restart a practice real stop caused is not counted. */
   real?: boolean;
 }
 
-/** Lines that say Halley stopped, waited, came back or was failing on purpose (an outage's own story). */
+/** Lines that say Halley stopped, waited, came back or was failing on purpose. */
 export const LIFECYCLE_CODES = /^(CP_START|PRACTICE_[A-Z0-9_]+|HELP_REAL_STOP_[A-Z_]+|HELP_PRACTICE_(ON|OFF))$/;
 
 /** A restart record without the starts a practice real stop caused (a real case never blames a rehearsal). */
@@ -76,7 +74,7 @@ export interface EvidenceLine {
   requestId?: string;
   runId?: string;
   sessionId?: string;
-  /** Added as the outage's own story (a stop, a restart, a rehearsed fault), not by id (fix round 3). */
+  /** Added as Halley's own story (a stop, a restart, a rehearsed fault), not by id (fix round 3). */
   lifecycle?: boolean;
   /** The whole parsed line (inside the church only). */
   raw: Record<string, unknown>;
@@ -296,8 +294,8 @@ export async function collectEvidence(
     return t >= span.fromMs - 60_000 && t <= span.toMs + 60_000;
   });
 
-  const restartFrom = query.restartWindow?.fromMs ?? (span ? span.fromMs - 10 * 60_000 : now - 3600_000);
-  const restartTo = query.restartWindow?.toMs ?? (span ? span.toMs + 10 * 60_000 : now);
+  const restartFrom = span ? span.fromMs - 10 * 60_000 : now - 3600_000;
+  const restartTo = span ? span.toMs + 10 * 60_000 : now;
   const restarts = Object.fromEntries(
     LOG_COMPONENTS.map((c) => {
       const read: RestartRecord | null = readRestartRecord(logDir, c);

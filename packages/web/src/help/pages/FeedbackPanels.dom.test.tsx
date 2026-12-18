@@ -130,10 +130,10 @@ describe('for the person', () => {
     expect(endingLine({ ending: ending, stage: 'sent', line: ending })).toBe(ending);
   });
 
-  it('fix round 11: before it went the box says "What will be sent"; an office-log case has no list of what came from a device', async () => {
+  it('fix round 11: before it went the box says "What will be sent"; a case filed for someone has no list of what came from a device', async () => {
     routes[`/api/help/cases/${CODE}/tracker`] = () => ({ stage: 'received', stageLabel: 'Received', line: 'Received. Help has it.', outcome: null, outcomeLabel: null, fixed: null, people: 1 });
     routes[`/api/help/cases/${CODE}/receipt`] = receipt({ confirmed: false });
-    const { unmount } = render(<PersonPanel detail={{ ...(detail as object), source: 'office_log', onBehalfOf: 'Margaret Ellison' } as never} onOpenSession={() => {}} onChanged={() => {}} />);
+    const { unmount } = render(<PersonPanel detail={{ ...(detail as object), source: 'email', onBehalfOf: 'Margaret Ellison' } as never} onOpenSession={() => {}} onChanged={() => {}} />);
     expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('What will be sent');
     expect(screen.getByTestId('help-case-receipt').textContent).not.toContain('What was sent');
     expect(screen.queryByTestId('help-case-meter')).toBeNull();
@@ -243,7 +243,6 @@ describe('for Joy', () => {
     const card = (code: string, stage: string, ten: string) => ({ caseId: code, code, tenSeconds: ten, who: 'X', steps: [], tried: [], workaround: null, stage, stageLabel: stage, outcome: stage === 'received' ? 'sorted' : null, replies: { email: '' }, same: [], issue: null, fixed: null, askedPerson: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z' });
     routes['/api/help/board'] = { cards: [card('HLP-7K2Q-M4XA', 'sent', 'First sent'), card('HLP-7K2Q-M4XB', 'sent', 'Second sent'), card('HLP-7K2Q-M4XC', 'received', 'A stuck one')]};
     routes['POST /api/help/board/check'] = { sentence: 'Halley is fine right now: the server, the assistant, email and the link to the developer all answered.', others: '2 people had trouble in the last hour.', lenses: [] };
-    routes['/api/help/board/people'] = { people: [{ email: 'ruth@church.org', name: 'Ruth' }] };
     const opened: string[] = [];
     render(<JoyBoard onOpenCase={(id) => opened.push(id)} />);
     await screen.findAllByTestId('help-board-card');
@@ -392,7 +391,7 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
 
 describe('the case page on a helper view (fix round 12)', () => {
   it("no empty Conversation card where a helper can't write, and the last card's choices are words, not live-looking buttons", async () => {
-    const office = { ...(detail as object), ownProblem: false, mine: false, person: null, onBehalfOf: 'Bea Lindqvist', source: 'office_log', stage: 'sent', thread: [], lastCard: { id: 'watch', at: 1, line: 'Would you try it once more while I watch?', answers: ['Yes, I\'ll try it now', 'Skip'] } };
+    const office = { ...(detail as object), ownProblem: false, mine: false, person: null, onBehalfOf: 'Bea Lindqvist', source: 'email', stage: 'sent', thread: [], lastCard: { id: 'watch', at: 1, line: 'Would you try it once more while I watch?', answers: ['Yes, I\'ll try it now', 'Skip'] } };
     routes[`/api/help/cases/${CODE}`] = { case: office };
     const value = { open: () => {}, close: () => {}, isOpen: false, setPlace: () => {}, place: { screen: null, route: null, sessionId: null, signedIn: true }, status: { role: 'editor', developerName: 'Sam' }, setNavigator: () => {}, walk: () => {}, failed: null } as never;
     render(

@@ -76,8 +76,8 @@ export function PersonPanel({ detail, onOpenSession, onChanged }: { detail: Help
   // office sees, and nothing about GitHub once it went (nothing false either)
   const quietStuck = detail.moment === 'stuck' || receipt?.outward.state === 'not_sent';
   const hideOutward = detail.moment === 'stuck' && receipt?.outward.state !== 'not_sent';
-  // The office logged it, or an email made it: no device of theirs, so no list of what came from one (fix round 11)
-  const noDevice = detail.source === 'office_log' || detail.source === 'email' || Boolean(detail.onBehalfOf);
+  // Filed for them, or an email made it: no device of theirs, so no list of what came from one (fix round 11)
+  const noDevice = detail.source === 'email' || Boolean(detail.onBehalfOf);
   // Gone to the developer: the receipt is in the past tense (fix round 11: "What was sent" before it went)
   const went = Boolean(receipt && (receipt.confirmed || tracker?.stage !== 'received' || receipt.outward.state === 'sent'));
   useEffect(() => {
@@ -232,7 +232,7 @@ export function JoyPanel({ detail, onChanged }: { detail: HelpCaseDetail; onChan
           Copy
         </button>
       </div>
-      {/* Nobody signed in (the /help page): there is no one to reply to in Halley (fix round 3) */}
+      {/* Nobody signed in: there is no one to reply to in Halley (fix round 3) */}
       {card.who.startsWith('Someone') && (
         <p data-testid="help-joy-no-reply" className="mt-4 text-sm" style={{ color: C.soft }}>
           No one to reply to in Halley: they weren't signed in. If they ring, ask for code {card.code}.
@@ -362,7 +362,7 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
           {row('Goal', `${b.goal.text} (${b.goal.confidence === 'confirmed' ? 'confirmed by the reporter' : b.goal.confidence})`)}
           {row('What happened', b.whatHappened)}
           {b.expected && row('Expected', b.expected)}
-          {/* Not drawn empty (fix round 9: an office-log case has no device, so no steps or evidence) */}
+          {/* Not drawn empty (fix round 9: a case with no device has no steps or evidence) */}
           {b.steps.length > 0 && row('Steps', <ol className="list-decimal pl-5">{b.steps.map((s, i) => <li key={`${s}-${i}`}>{s}</li>)}</ol>)}
           {b.evidence.length > 0 && row('Evidence', <ul>{b.evidence.map((e, i) => <li key={i}>{e.text} <span style={{ color: C.soft }}>({e.seen === 'live' ? 'seen live' : 'filled in afterwards'}{e.ref ? ` · ${e.ref}` : ''})</span></li>)}</ul>)}
           {row('Already tried', b.alreadyTried.length ? <ul>{b.alreadyTried.map((t) => <li key={t}>{t}</li>)}</ul> : 'Nothing')}
@@ -402,10 +402,10 @@ export function DeveloperPanel({ detail, onChanged }: { detail: HelpCaseDetail; 
               )}{' '}
               · {dev.issue.title} · {dev.issue.people} {dev.issue.people === 1 ? 'person' : 'people'}, {dev.issue.times} {dev.issue.times === 1 ? 'time' : 'times'} · fingerprint <code>{dev.issue.fingerprint}</code> (v{dev.issue.fingerprintV})
             </p>
-            {/* Closing on GitHub closes the case: no button in Halley for it (an outage ends by itself, decision 88) */}
-            {dev.issue.number !== null && !detail.outage && dev.issue.state !== 'closed' && !dev.issue.prNumber && !fixed?.approvedAt && (
+            {/* Closing on GitHub closes the case: no button in Halley for it */}
+            {dev.issue.number !== null && dev.issue.state !== 'closed' && !dev.issue.prNumber && !fixed?.approvedAt && (
               <div className="mt-3 rounded-xl p-3" style={{ background: C.note }} data-testid="help-dev-close-note">
-                {/* The server's own reason, never a second guess here (fix round 9: an office-log case read "in front of Halley") */}
+                {/* The server's own reason, never a second guess here (fix round 9: a case with no device read "in front of Halley") */}
                 {dev.noReplay === 'no replay check (in front of Halley)' && <p>The failure was in front of Halley: there is no code fix to replay.</p>}
                 <p>
                   Sorted without a code change (a rebuild or a restart)? Close the issue on GitHub as completed. That closes the case here, and they are told “{HELP_CLOSED_MESSAGE}”

@@ -26,12 +26,8 @@ import { overlapsContent } from './tuck.js';
 import { halfFinishedDraft, markNudged } from './nudge.js';
 import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
-import { deviceEvidence } from './case-payload.js';
-import { helpPageHref, helpStep, noteHelpStopped } from './help-fallback.js';
-import { flushTray, onTrayChange, rememberClockOffset, rememberIdentity, sentSinceLastLook, trayItems } from './tray.js';
-import { refreshConfig, rememberPractice } from './broken/config.js';
 import { practiceLine } from '@halley/shared';
-import { helpSafe, noteHelpFailed, placeKey, saneDrafts } from './safe.js';
+import { helpSafe, helpStep, noteHelpFailed, placeKey, saneDrafts } from './safe.js';
 
 export const HELP_COLORS = {
   sheet: '#F3F8F5',
@@ -171,7 +167,7 @@ class QuietBoundary extends Component<{ children: ReactNode; at: string; fallbac
 }
 
 /** The Help tab at its plainest, when Help's own tab could not be drawn. */
-function PlainHelpTab() {
+function PlainHelpTab({ onOpen }: { onOpen: () => void }) {
   return (
     <div data-help-ui className="fixed left-0 z-[300]" style={{ top: '62dvh' }}>
       <button
@@ -180,11 +176,7 @@ function PlainHelpTab() {
         aria-label="Help"
         className="min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold text-white shadow-md"
         style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent }}
-        onClick={() => {
-          // Decision 58: Help's tab failed, so the help page takes over, with this case's code
-          const code = getRecorder().newReferenceCode();
-          void noteHelpStopped({ code, filed: false, at: 'tab', evidence: deviceEvidence(getRecorder(), null) }).finally(() => window.location.assign(helpPageHref(code)));
-        }}
+        onClick={onOpen}
       >
         Help
       </button>
@@ -193,9 +185,8 @@ function PlainHelpTab() {
 }
 
 /**
- * If Help's own code fails, Help says so plainly, notes "help failed at step X" on the case, and
- * offers the broken-day page at `/help` with the same code (decision 58: the page, not a second copy
- * of Help's cards).
+ * If Help's own code fails, Help says so plainly and notes "help failed at step X" on the device (it
+ * goes with the next report).
  */
 class HelpBoundary extends Component<{ children: ReactNode; code: string | null; onClose: () => void }, { failed: boolean; code: string | null }> {
   state = { failed: false, code: null as string | null };
@@ -204,11 +195,10 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
   }
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error('[halley] Halley Help failed', error, info.componentStack);
-    const recorder = getRecorder();
     const at = helpStep();
-    const code = this.props.code ?? at?.code ?? recorder.newReferenceCode();
+    const code = this.props.code ?? (at?.filed ? at.code : null);
     this.setState({ code });
-    void noteHelpStopped({ code, filed: Boolean(at?.filed && at.code === code), at: at?.id ?? 'open', evidence: deviceEvidence(recorder, null) });
+    noteHelpFailed(at?.id ?? 'open', error);
   }
   render() {
     if (!this.state.failed) return this.props.children;
@@ -226,9 +216,6 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
           <button type="button" className="min-h-12 rounded-2xl px-5 font-semibold text-white" style={{ background: HELP_COLORS.accent }} onClick={() => window.location.reload()}>
             Reload the page
           </button>
-          <a href={helpPageHref(code)} data-testid="help-plain-open-page" className="inline-flex min-h-12 items-center rounded-2xl border px-5 font-medium" style={{ borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}>
-            Open the help page
-          </a>
           <button type="button" className="min-h-12 rounded-2xl px-5 font-medium" onClick={this.props.onClose}>
             Close
           </button>
@@ -236,18 +223,6 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
       </div>
     );
   }
-}
-
-/**
- * The pill after a report that waited on this phone went (fix round 3): "reached Sam" only when it did;
- * a stuck note stays in Halley for the office, and says so.
- */
-export function trayPillWords(fate: 'kept' | 'sent' | 'with_help' | null, item: { code: string; at: number }, developer: string, contact: string | null): string {
-  const when = new Date(item.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (fate === 'kept') return `Saved. Your note from ${when} (${item.code}) is in Halley for ${contact ?? 'the office'}. It didn't go to ${developer}.`;
-  if (fate === 'sent') return `Sent. Your report from ${when} (${item.code}) reached ${developer}.`;
-  // Said plainly where it is (fix round 4: "with Halley Help" didn't say whether anyone had it)
-  return `Sent. Your report from ${when} (${item.code}) is in Halley. My help shows where it goes next.`;
 }
 
 const PULSE_MS = 12_000;
@@ -283,7 +258,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   const [paused, setPaused] = useState<{ code: string; state: HelpGoalState } | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  /** Cancels a waiting-tray send that is waiting for its random moment. */
 
   const open = useCallback((req: HelpOpenRequest) => {
     setPulse(null);
@@ -310,15 +284,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       .then((s) => {
         if (cancelled) return;
         setStatus(s);
-        // Kept for broken days: who is signed in, Halley's clock, the contacts (with the help bundle)
-        if (s.me) rememberIdentity({ ...s.me, role: s.role });
-        const offset = [...getRecorder().snapshot().events].reverse().find((e) => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number') as { clockOffsetMs?: number } | undefined;
-        if (offset?.clockOffsetMs !== undefined) rememberClockOffset(offset.clockOffsetMs);
-        return refreshConfig();
-      })
-      .then(async (cfg) => {
-        // Halley answered: what waited on this device goes now (decision 62: the page sends it)
-        if (!cancelled && cfg && (await trayItems()).length > 0) void flushTray().catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
       })
       .catch((err) => console.warn('[halley] help: status unavailable; Help works without it', err));
     return () => {
@@ -336,7 +301,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         .practiceNow()
         .then((p) => {
           if (!p) return;
-          rememberPractice(p);
           setStatus((prev) => (prev ? { ...prev, practice: p } : prev));
         })
         .catch((err) => console.warn('[halley] help: could not ask whether a rehearsal is on', err));
@@ -351,7 +315,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       void helpApi
         .status(placeRef.current.sessionId)
         .then((s) => {
-          rememberPractice(s.practice ?? null);
           setStatus((prev) => (prev ? { ...prev, practice: s.practice ?? null } : s));
         })
         .catch((err) => console.warn('[halley] help: could not ask whether the rehearsal is still on', err));
@@ -388,52 +351,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   // Rescue (what the person types, kept on this device)
   useEffect(() => {
     installRescue();
-  }, []);
-
-  // Back online: the waiting tray goes now
-  useEffect(() => {
-    const onOnline = () => {
-      void refreshConfig()
-        .then(() => flushTray())
-        .catch((err) => console.warn('[halley] help: the waiting tray could not be sent yet', err));
-    };
-    window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, []);
-
-  // A report that waited on this phone went (by this page or another tab): say so once (fix round 1)
-  const [traySent, setTraySent] = useState<{ code: string; at: number }[]>([]);
-  /** Where the last report that waited ended up (fix round 3: a stuck note never "reached Sam"). */
-  const [trayFate, setTrayFate] = useState<'kept' | 'sent' | 'with_help' | null>(null);
-  const lastTray = traySent.at(-1)?.code ?? null;
-  useEffect(() => {
-    setTrayFate(null);
-    if (!lastTray) return;
-    let gone = false;
-    helpApi
-      .tracker(lastTray)
-      .then((t) => !gone && setTrayFate(t.outcome === 'stuck_note' ? 'kept' : t.stage === 'received' || t.stage === 'understood' ? 'with_help' : 'sent'))
-      .catch((err) => {
-        console.warn('[halley] help: could not see where the waiting report went', err);
-        if (!gone) setTrayFate('with_help');
-      });
-    // The pill goes by itself after a while, so it never sits over the page for long
-    const t = setTimeout(() => setTraySent([]), 20_000);
-    return () => {
-      gone = true;
-      clearTimeout(t);
-    };
-  }, [lastTray]);
-  useEffect(() => {
-    const check = () =>
-      void trayItems()
-        .then((items) => {
-          const gone = sentSinceLastLook(items);
-          if (gone.length > 0) setTraySent((prev) => [...prev, ...gone].slice(-3));
-        })
-        .catch((err) => console.warn('[halley] help: the waiting tray could not be read', err));
-    check();
-    return onTrayChange(check);
   }, []);
 
   // Long-press → "This isn't working"; a tap on a disabled control → its answer
@@ -637,25 +554,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       </QuietBoundary>
-      {/* Fix round 4: what the waiting tray sent docks at the bottom, clear of the page's controls
-          (it sat beside the tab, over a filter box); a tap dismisses it */}
-      {traySent.length > 0 && !request && (
-        <QuietBoundary at="help-tray-pill" fallback={null}>
-        <div data-help-ui className="pointer-events-none fixed inset-x-0 z-[300] flex justify-center px-4" style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}>
-          <button
-            type="button"
-            data-testid="help-tray-sent"
-            role="status"
-            onClick={() => setTraySent([])}
-            className="pointer-events-auto max-w-[22rem] rounded-2xl border px-3 py-2 text-left text-xs font-semibold shadow-md"
-            style={{ background: HELP_COLORS.accentSoft, borderColor: HELP_COLORS.border, color: HELP_COLORS.accent }}
-          >
-            {trayPillWords(trayFate, traySent.at(-1)!, status?.developerName ?? 'the developer', status?.contactName ?? null)}
-          </button>
-        </div>
-        </QuietBoundary>
-      )}
-      <QuietBoundary at="help-tab" fallback={<PlainHelpTab />}>
+      <QuietBoundary at="help-tab" fallback={<PlainHelpTab onOpen={() => open({ source: 'button' })} />}>
       <div data-help-ui className="pointer-events-none fixed left-0 z-[300] flex items-center gap-2" style={{ top: '62dvh' }}>
         <button
           type="button"

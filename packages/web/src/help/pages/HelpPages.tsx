@@ -5,8 +5,7 @@
  * everyone's cases, the quiet "people get stuck here" notes and filing for someone who emailed in;
  * admins set Help's own AI allowance and how the developer is named.
  */
-import { OfficeCard, PracticeSwitch } from './BrokenDays.js';
-import { refreshConfig } from '../broken/config.js';
+import { PracticeSwitch } from './BrokenDays.js';
 import {
   HELP_GOALS,
   HELP_GOAL_IDS,
@@ -19,7 +18,6 @@ import {
   helpStageLine,
   isHelpGoalId,
   labelWords,
-  outageSpan,
   type HelpCase,
   type HelpCaseDetail,
   type HelpMe,
@@ -35,7 +33,7 @@ import {
 import { ArrowLeft, Check } from 'lucide-react';
 import { Children, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { helpApi, plainHelpError } from '../api.js';
-import { notedSentences, officeTimeNoted, repairNoted } from './noted.js';
+import { notedSentences, repairNoted } from './noted.js';
 import { useHelp } from '../HelpProvider.js';
 import { getRecorder } from '../instance.js';
 import { DeveloperBar, DeveloperPanel, JoyPanel, PersonPanel } from './FeedbackPanels.js';
@@ -105,7 +103,7 @@ export function ParcelTracker({ stage, line = null, ending = null, changed = nul
           {changed}
         </p>
       )}
-      {/* The dots run to "Changed": a case with its own ending (answering again, an outage, practice) never went that way */}
+      {/* The dots run to "Changed": a case with its own ending (closed, practice) never went that way */}
       {!ending && (
         <ol data-testid="help-tracker" aria-label="Where it is" className="flex w-full items-start gap-1">
           {HELP_STAGES.map((s, i) => (
@@ -219,8 +217,8 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
   const [detail, setDetail] = useState<HelpCaseDetail | null>(null);
   // The helpers see the counts and Help's own workings; the person sees their case in their words
   const helperView = staff && !(detail?.ownProblem ?? true);
-  // The office logged it, or an email made it: no device of theirs was there (fix round 9: one condition)
-  const noDevice = Boolean(detail && (detail.source === 'office_log' || detail.source === 'email' || detail.onBehalfOf));
+  // Filed for them, or an email made it: no device of theirs was there (fix round 9: one condition)
+  const noDevice = Boolean(detail && (detail.source === 'email' || detail.onBehalfOf));
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -286,8 +284,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                     {line}
                   </li>
                 ))}
-                {/* The office's words are in What was sent already (fix round 7: said once) */}
-                {detail.words && detail.source !== 'office_log' && <li className="whitespace-pre-wrap">{detail.words}</li>}
+                {detail.words && <li className="whitespace-pre-wrap">{detail.words}</li>}
                 {/* Not "Publishing didn't go through." again under the headline that says it (fix round 9) */}
                 {detail.lights && <li>Status check: {detail.lights.sentence.replace(/^[^.]*didn't go through\. (?=\S)/, '')}</li>}
                 {detail.repairs.map((r, i) => (
@@ -303,20 +300,6 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 )}
                 {/* Counts and Help's own workings are for the helpers, not the person's page (fix round 4) */}
                 {helperView && (detail.brain === 'scripted' || detail.brain === 'mixed') && <li>Help ran without its AI for this case.</li>}
-                {/* The office log's time is the office's estimate: it never waited on the person's device (fix round 5) */}
-                {detail.queued && detail.source !== 'office_log' && Date.parse(detail.queued.arrivedAt) - Date.parse(detail.queued.happenedAt) > 60_000 && (
-                  <li data-testid="help-case-queued">
-                    Saved offline while Halley was unreachable: it happened at {when(detail.queued.happenedAt)} and arrived at {when(detail.queued.arrivedAt)}.
-                  </li>
-                )}
-                {officeTimeNoted(detail, when) && <li data-testid="help-case-office-time">{officeTimeNoted(detail, when)}</li>}
-                {/* Not again under the tracker line that already says the outage's ending (fix round 7) */}
-                {detail.outage && !detail.ending && (
-                  <li data-testid="help-case-outage">
-                    {detail.practice ? 'Part of a rehearsal: ' : 'Part of an outage: '}Halley was down {detail.outage.to ? outageSpan(detail.outage.from, detail.outage.to) : `from ${when(detail.outage.from)}`}.
-                  </li>
-                )}
-                {detail.helpFailedAt && <li data-testid="help-case-help-failed">Help ran into a problem on this screen and switched to the basic help page.</li>}
                 {detail.deviceStorage && <li data-testid="help-case-device-storage">{detail.deviceStorage}</li>}
                 {helperView && !noDevice && (
                   <li>
@@ -341,7 +324,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             );
           })()}
           {/* The person sees their own replay in their words; helpers and admins the full one */}
-          {/* A case the office logged or an email made has no device, so no steps to replay (fix round 7);
+          {/* A case filed for them or made from an email has no device, so no steps to replay (fix round 7);
               a replay with nothing to draw isn't shown either (ReplaySection) */}
           {!noDevice && <ReplaySection code={detail.code} person={(!staff || detail.ownProblem) && !admin} />}
           {/* What Help showed them, for the helpers: on the person's own case its old buttons read as live (fix round 8) */}
@@ -471,7 +454,6 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
   const [practiceClose, setPracticeClose] = useState(true);
   const [diskCap, setDiskCap] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const [saved, setSaved] = useState(0);
   useEffect(() => {
     helpApi
       .settings()
@@ -499,9 +481,6 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
       });
       setContacts(s.contacts);
       setSettings(s);
-      setSaved((n) => n + 1);
-      // The help bundle keeps the new contacts for broken days
-      void refreshConfig();
       setNotice('Saved.');
     } catch (err) {
       setNotice(plainHelpError(err));
@@ -567,7 +546,6 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
         </button>
         {notice && <span className="text-xs text-stone-600">{notice}</span>}
       </div>
-      {settings && <OfficeCard refreshKey={saved} />}
       {settings && <PracticeSwitch />}
     </section>
   );
@@ -730,7 +708,6 @@ function ContactsEditor({ contacts, onChange }: { contacts: HelpContact[]; onCha
   return (
     <div className="mt-4" data-testid="help-contacts">
       <p className="text-xs font-medium text-stone-700">People to ask (the first is shown as “Ask … now”; with none, Help says “Ask a person” and the case waits on the Help board)</p>
-      <p className="mt-1 text-xs text-stone-500">When Halley is down, the help page and the office card show these people and their email, in this order, with Email for the first one.</p>
       {contacts.map((c, i) => (
         <div key={i} className="mt-2 grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
           <input aria-label="Name" placeholder="Name" value={c.name} maxLength={40} onChange={(e) => set(i, { name: e.target.value })} className="min-h-10 rounded-xl border border-stone-300 px-3 text-sm" />

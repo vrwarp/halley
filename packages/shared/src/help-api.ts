@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { FixedLabelSchema, FrozenCaseSchema, HelpEventSchema, IntentActionSchema, RECORDER_STATES, RouteTemplateSchema } from './help-events.js';
 import { HelpGoalIdSchema, HelpGoalStateSchema } from './help-goals.js';
-import { HelpPracticeMarkSchema, HelpPracticeSchema, HelpQueuedSchema } from './help-broken.js';
+import { HelpPracticeMarkSchema, HelpPracticeSchema } from './help-broken.js';
 
 export const HELP_API_BASE = '/api/help';
 
@@ -44,10 +44,6 @@ export const HELP_SOURCES = [
   'email',
   'on_behalf',
   'migrated',
-  /** The layer-2 help page (Halley's server away) or the standalone help page. */
-  'help_page',
-  /** Joy's office log, kept on her computer while Halley was away. */
-  'office_log',
 ] as const;
 export const HelpSourceSchema = z.enum(HELP_SOURCES);
 export type HelpSource = z.infer<typeof HelpSourceSchema>;
@@ -539,8 +535,6 @@ export const CreateHelpCaseRequestSchema = z
     card: HelpSeenCardSchema.optional(),
     /** Which brain wrote the cards so far. */
     brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
-    /** It waited on the device while Halley was away (the waiting tray). */
-    queued: HelpQueuedSchema.optional(),
     /** Filed while the practice switch was on: a rehearsal. */
     practice: HelpPracticeMarkSchema.optional(),
   })
@@ -565,8 +559,6 @@ export const EnrichHelpCaseRequestSchema = z
     brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
     /** What the person thinks happened, beside what the evidence shows (clarifying questions). */
     clarify: HelpClarifySchema.optional(),
-    /** "Help failed at step X": Help's own failure, logged into the case. */
-    helpFailedAt: HelpCardIdSchema.optional(),
   })
   .strict();
 export type EnrichHelpCaseRequest = z.input<typeof EnrichHelpCaseRequestSchema>;
@@ -602,7 +594,7 @@ export const HelpCaseSchema = z.object({
   brain: z.enum(['agent', 'scripted', 'mixed']).nullable().default(null),
   /** How it ended besides the tracker (sorted, kept back, a stuck note, won't fix, answering again). */
   outcome: HelpOutcomeSchema.nullable().default(null),
-  /** A case's own ending, said instead of decision 72's: answering again (43), an outage (81), a rehearsal over (null otherwise). */
+  /** A case's own ending, said instead of decision 72's: a rehearsal over (null otherwise). */
   ending: z.string().nullable().default(null),
   /** The tracker's one line, worked out once on the server (fix round 6). */
   line: z.string().nullable().default(null),
@@ -671,14 +663,8 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
     })
     .nullable()
     .default(null),
-  /** It waited on the device while Halley was away: when it happened (Halley's clock), and when it arrived. */
-  queued: z.object({ happenedAt: z.string(), arrivedAt: z.string(), verdict: z.string().nullable() }).nullable().default(null),
   /** The device's notes, honestly: "device storage was cleared; the trail is partial" (null when nothing to say). */
   deviceStorage: z.string().nullable().default(null),
-  /** "Help failed at step X": Help itself stopped while this case was open. */
-  helpFailedAt: z.string().nullable().default(null),
-  /** The outage it was folded into. */
-  outage: z.object({ id: z.string(), from: z.string(), to: z.string().nullable() }).nullable().default(null),
 });
 export type HelpCaseDetail = z.infer<typeof HelpCaseDetailSchema>;
 
@@ -743,30 +729,12 @@ export const HelpStatusSchema = z.object({
   contactName: z.string().nullable().default(null),
   /** My help has something new (an ending message, a step forward). */
   news: z.number().int().default(0),
-  /** Who is signed in (kept on the device for the broken-day page; never used to file a case under them, decision 63). */
-  me: z.object({ email: z.string(), name: z.string() }).nullable().default(null),
   /** A practice state is on (decision 11): every screen says it is a rehearsal. */
   practice: HelpPracticeSchema.nullable().default(null),
   /** The commit this Halley runs (`HALLEY_BUILD_SHA`), so `pnpm repro` names the build it ran against. */
   build: z.string().nullable().default(null),
 });
 export type HelpStatus = z.infer<typeof HelpStatusSchema>;
-
-/**
- * What the help page needs when Halley is away (`/help-lite/config.json`), cached on the device:
- * the admin-configured contacts (decision 8: none built in), the developer's name, where issues go,
- * Halley's address, and a practice state that is on.
- */
-export const HelpLiteConfigSchema = z.object({
-  v: z.literal(1),
-  at: z.string(),
-  contacts: z.array(HelpContactSchema).max(5),
-  developerName: z.string(),
-  repo: z.string(),
-  publicUrl: z.string(),
-  practice: HelpPracticeSchema.nullable(),
-});
-export type HelpLiteConfig = z.infer<typeof HelpLiteConfigSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Walking alongside: the person's goal, memory, the known-problems shelf, a person, watching

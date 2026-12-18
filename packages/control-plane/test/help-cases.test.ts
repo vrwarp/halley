@@ -290,11 +290,11 @@ describe('Halley Help: quiet notes, status, settings and allowances', () => {
 
   it('says who you are to Help, and names the developer as the admin chose', async () => {
     const t = await setup();
-    expect(HelpStatusSchema.parse(await (await t.call(null, 'GET', '/status')).json())).toEqual({ signedIn: false, role: null, developerName: 'the developer', contactName: null, news: 0, me: null, practice: null, build: null });
+    expect(HelpStatusSchema.parse(await (await t.call(null, 'GET', '/status')).json())).toEqual({ signedIn: false, role: null, developerName: 'the developer', contactName: null, news: 0, practice: null, build: null });
     expect((await t.call(t.ruth, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam' })).status).toBe(403);
     const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam' });
     expect(await put.json()).toMatchObject({ helpDailyCapUsd: 1, developerName: 'Sam', contacts: [], model: null });
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json())).toEqual({ signedIn: true, role: 'contributor', developerName: 'Sam', contactName: null, news: 0, me: { email: expect.stringContaining('@'), name: expect.any(String) }, practice: null, build: null });
+    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json())).toEqual({ signedIn: true, role: 'contributor', developerName: 'Sam', contactName: null, news: 0, practice: null, build: null });
   });
 
   // Changed by design (decision 65): no recorder off-switch; the recorder is always on

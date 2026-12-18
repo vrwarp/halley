@@ -19,9 +19,7 @@ function loadSwSource(): string {
   if (!m) throw new Error('HALLEY_PREVIEW_SW_JS not found in preview-proxy.ts');
   // Evaluate the template literal body exactly as the TS module would (resolves `\\/` escapes).
   return (new Function(`return \`${m[1]}\`;`) as () => string)()
-    .replace('__HALLEY_SW_VERSION__', 'test')
-    .replace('__HALLEY_HELP_VERSION__', 'help-test')
-    .replace('__HALLEY_HELP_FILES__', '[]');
+    .replace('__HALLEY_SW_VERSION__', 'test');
 }
 
 interface FakeFetchEvent {
@@ -38,7 +36,7 @@ function createSw(clientUrls: Record<string, string>) {
   const cachesOpen = vi.fn(async () => ({ put: cachePut, match: cacheMatch, addAll: vi.fn() }));
   const fetchFn = vi.fn(
     async (input: unknown) =>
-      ({ ok: true, status: 200, type: 'basic', url: String(input), headers: new Headers({ 'X-Halley': '1', 'Content-Type': 'text/html' }), clone: () => ({}) }) as unknown as Response,
+      ({ ok: true, status: 200, type: 'basic', url: String(input), headers: new Headers({ 'Content-Type': 'text/html' }), clone: () => ({}) }) as unknown as Response,
   );
   const self = {
     location: new URL(`${ORIGIN}/halley-preview-sw.js`),
@@ -133,13 +131,11 @@ describe('unified service worker routing', () => {
     expect(sw.cachePut).not.toHaveBeenCalled();
   });
 
-  // Changed by design (Halley Help, broken days): a dead preview tab gets the help page, so the SW
-  // now answers preview navigations too, passing Halley's own answers through untouched
-  it("answers preview navigations, passing the preview's own (Halley-marked) pages straight through", async () => {
+  it('does not take over page loads (app or preview)', async () => {
     const sw = createSw(clients);
-    for (const p of ['/p/sess-1/about', '/__halley_p/sess-1/']) {
+    for (const p of ['/', '/sessions/abc', '/p/sess-1/about', '/__halley_p/sess-1/']) {
       const { responded } = await sw.dispatchFetch(p, { mode: 'navigate', resultingClientId: 'n1' });
-      expect(responded, p).toBe(true);
+      expect(responded, p).toBe(false);
     }
     expect(sw.cachePut).not.toHaveBeenCalled();
   });

@@ -7,7 +7,6 @@ import { setRecorder } from './instance.js';
 import { FlightRecorder } from './recorder.js';
 import { endUndoNow, setUndoMs } from './sheet/undo.js';
 import { ThatDidntWork } from './ThatDidntWork.js';
-import { memoryTrayStore, setTrayStore, trayItems } from './tray.js';
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[] = [];
@@ -487,11 +486,12 @@ describe('Halley Help (DOM)', () => {
     expect(calls.find((c) => c.url === '/api/help/notes')!.body).toEqual({ kind: 'repeated_taps', helpId: 'publish-confirm' });
   });
 
-  it('when Halley is away, steps wait on the device and Help says so', async () => {
-    const tray = memoryTrayStore();
-    setTrayStore(tray);
-    globalThis.fetch = vi.fn(async () => {
-      throw new TypeError('Failed to fetch');
+  it('when Halley is away, Help says it could not reach Halley and offers to try again', async () => {
+    let away = true;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (away) throw new TypeError('Failed to fetch');
+      return realFetch(input, init);
     }) as typeof fetch;
     render(
       <HelpProvider>
@@ -502,15 +502,11 @@ describe('Halley Help (DOM)', () => {
     fireEvent.click(await screen.findByTestId('help-answer-publish'));
     fireEvent.click(await screen.findByTestId('help-answer-stopped'));
     fireEvent.click(await screen.findByTestId('help-send-now'));
-    expect(await screen.findByTestId('help-waiting')).toBeTruthy();
-    // The waiting tray (shared with the help bundle and the Service Worker) keeps the case
-    await waitFor(async () => expect((await trayItems(tray)).map((i) => i.kind)).toEqual(['file', 'enrich', 'enrich']));
-    // …and the sheet says what waits, when it goes, and how to tell someone now
-    // One line per report (its later steps wait with it)
-    expect((await screen.findByTestId('help-waiting-tray')).getAttribute('data-waiting')).toBe('1');
-    // Changed by design (decision 62): the page sends the tray, so the line is the same everywhere
-    expect(screen.getByTestId('help-waiting-when').textContent).toBe("I'll send this as soon as Halley is back while this page is open, or next time you open Halley.");
-    expect(screen.getByTestId('help-copy-report')).toBeTruthy();
-    setTrayStore(null);
+    expect((await screen.findByTestId('help-send-failed')).textContent).toContain("Couldn't reach Halley. Try again.");
+    away = false;
+    fireEvent.click(screen.getByTestId('help-send-retry'));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.startsWith('/api/help/cases'))).toBe(true));
+    await waitFor(() => expect(screen.queryByTestId('help-send-failed')).toBeNull());
   });
+
 });

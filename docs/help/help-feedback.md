@@ -31,7 +31,7 @@ sources:
 
 # After you send: the developer, fixes and the Help board
 
-![The Help board: For days when Halley is down at the top (Open the office log, what to do with a report someone sends), then Check now with its one-sentence answer, and the cases in columns from Received to Person told, oldest first](images/help-board.jpg)
+![The Help board: Check now with its one-sentence answer, and the cases in columns from Received to Person told, oldest first](images/help-board.jpg)
 
 When Help sends a problem on, it goes to the developer who looks after Halley, and you can follow
 it in **My help** until you are told what happened. This page explains what is sent, what stays in your church's
@@ -52,7 +52,7 @@ tell. When the step that failed says what you were doing, that counts as known; 
 stopped, the list doesn't mention a step that stopped. On your case the box is headed *What will be
 sent* until it has gone, then *What was sent*. It says what Help tried, including **Try it while I
 watch** and what it saw, in the order it happened, and quotes only what you typed yourself as *In
-your words*. A case the office logged for you, or an email, asks
+your words*. A case made from an email asks
 nothing about a device and shows no such list. For a "hard to find" note the list says *What stays in Halley for the office:*. When something can't be added now, Help says why, for example
 *Server logs: will be added when Halley is back*.
 
@@ -94,9 +94,7 @@ On your own case you see up to five small pictures in one column, each with your
 *This is where Halley stopped. Not you.* (once, at that step, on the full replay too). Each picture
 is labelled with Halley's own name for what that step touched (for example *New edit*), and the one
 where it went wrong says *That didn't work* with what you pressed for it (for example *New edit*), or
-the screen it was on. A step with no picture is a small box with the screen's name. A picture of the help page
-(when Halley was away) is drawn as a small *Help* box saying *the help page*, not as a screen of
-Halley, with what went wrong under it (for example *Halley didn't answer*). *Help was open* is shown
+the screen it was on. A step with no picture is a small box with the screen's name. *Help was open* is shown
 only on a step that was Help's, and a picture's label is drawn only where it fits. A button you pressed is told
 once: what it started is not told again, and never as done when it failed. The pictures show Halley's own
 button and heading names, never your page's words or anything you typed. There are no times or
@@ -211,15 +209,13 @@ and anything they write back goes into the case in their own words.
 - **Check now** (under **Is Halley the problem?**): checks Halley's server, the assistant, email
   and the link to the developer, and says in one sentence whether Halley is the problem, and how
   many people had trouble in the last hour.
-- **Open the office log** (under **For days when Halley is down**): the one way to file for someone
-  who rang or emailed in, explained in the help topic on broken days.
 - **Asked for a person**: anyone who asked for a person comes first, in their own row, with the time
   they asked.
 - The cases in columns by step, oldest first, with short names for the helper: Received,
   Understood, Sent, Being changed, Changed, Change is live, Person told. A case solved without the
   developer shows **Sorted, not sent**. A moment where someone was only stuck, and didn't ask for
   anyone, is counted under **Where people get stuck** instead.
-- A case or outage from a rehearsal (the practice switch was on) is marked **Practice** while the
+- A case from a rehearsal (the practice switch was on) is marked **Practice** while the
   rehearsal runs; when it ends, its cases leave the board and My help.
 
 Opening someone else's case shows **For the helper** (never on your own case): a one-line summary you
@@ -229,9 +225,9 @@ they tried once more while Help watched, and where it went, for example *Goes to
 itself* for a problem that goes to the developer after a quiet spell, until the person has been told
 how it ended; skipping a card never counts as something tried), the steps in plain sentences,
 **Suggested reply** (an email to copy, with **Copy**; once the person has been told how it ended, it
-repeats the words they were sent, for example the outage's message, with their code; for someone who
-isn't in Halley, such as a report from the help page without signing in or a name typed in the office
-log, it gives only their code, to quote if they ring or email), and:
+repeats the words they were sent, with their code; for someone who isn't in Halley, such as a
+report sent without signing in or an email from someone without an account, it gives only their
+code, to quote if they ring or email), and:
 
 - One message box: **Reply to …** (in Halley), or **One reply for everyone (…)** with everyone who
   had the same problem; or keep what they sent you on the case with **Add as an email they sent** or
@@ -269,11 +265,10 @@ marked in red, a line saying so when Halley's server never saw it, a request the
 after the browser gave up, routine status checks counted on one line, and Help's own taps folded
 into one *In Help* line, except a Help request that failed or that Halley's server noted a problem
 for), everything the person did and
-said (an office-log case's words headed *The office wrote:*, line by line), the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
+said, the replay, and **Copy everything for my coding agent**. The brief also says how to replay the
 problem on the developer's own copy of Halley (the typed words are left out), except when there is
-nothing to replay: a rehearsal, a failure from in front of Halley, an outage (*no replay check (an
-outage: Halley wasn't answering)*), a case from a device where nothing failed (no request failed and
-nothing stopped: *no replay check (nothing failed on this device)*), a case the office logged or an
+nothing to replay: a rehearsal, a failure from in front of Halley, a case from a device where nothing failed (no request failed and
+nothing stopped: *no replay check (nothing failed on this device)*), a case an
 email made (*no replay check (no device came with it)*), or a stuck case, whose brief says why instead
 (*Reproduced: no replay check (in front of Halley)*). When a fix has reached
 Halley, the drafted message waits there under **The message to send:**, with a line above **Approve and send** saying

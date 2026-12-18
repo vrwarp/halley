@@ -32,8 +32,6 @@ function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>, st
   // Joy's reason when she sent it on (decision 45) is the office's, never the person's own typing (fix round 4)
   if (a.card === 'office.reason' && a.typed) return `The office added: “${a.typed}”`;
   if (a.typed) return `Typed: “${a.typed}”`;
-  // The help page's own check, never a choice the person made (fix round 5)
-  if (a.card === 'help_page.verdict') return `The help page said: “${a.label}”`;
   if (a.answer === 'not_sure') return "Wasn't sure";
   if (stuck && SENDS.has(a.answer)) return 'Chose to keep it in Halley';
   if (CONTROLS[a.answer]) return CONTROLS[a.answer]!;
@@ -64,9 +62,4 @@ export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 
 /** "Already tried: …" in What Help noted; a repair that worked says decision 95's words (fix round 11). */
 export function repairNoted(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'before' | 'after' | 'reportQuietly'>, developer: string): string {
   return `Already tried: ${repairLine(r)}${r.reportQuietly ? ` (it worked; I'll let ${developer} know anyway)` : ''}`;
-}
-
-/** An office-log case's time as the office gave it, marked as its estimate, as the issue has it (fix round 11). */
-export function officeTimeNoted(d: { source: string; queued: { happenedAt: string } | null }, when: (iso: string) => string): string | null {
-  return d.source === 'office_log' && d.queued ? `The office gave the time as about ${when(d.queued.happenedAt)} (an estimate).` : null;
 }

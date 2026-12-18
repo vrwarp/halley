@@ -2,7 +2,7 @@
  * Halley Help and GitHub (concept §6, §8): issues opened automatically through the export gate,
  * folded by fingerprint (+1 comments with new evidence only, a counter in the title, grouped by root
  * cause), tracked both ways (a poll: Halley receives no GitHub webhooks), the ending message
- * the developer approves, and reopening when a fingerprint returns, and the outbox that never loses an intent.
+ * the developer approves, and the outbox that never loses an intent.
  *
  * The tracker's stages and their triggers:
  * - **Understood**: the hypothesis is "likely" (or better), or the developer adds `help:triaged`;
@@ -75,7 +75,6 @@ import {
   completeness,
   noDeviceOf,
   failingStep,
-  composeFold,
   composeIssue,
   confidenceRank,
   deviceWords,
@@ -91,14 +90,12 @@ import {
   readableMs,
   seenLine,
   personSentence,
-  caseFormOf,
   firstNameOf,
   triedInOrder,
   NO_REPLAY_SEND,
   plainSteps,
   seenOf,
   type CaseFile,
-  type OutageSection,
   type HeldField,
   type SeenEvidence,
   reproducedWords,
@@ -114,7 +111,6 @@ import {
 } from './brief.js';
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
-import { ESTIMATED_SOURCES } from './outage.js';
 import { practiceNow } from './practice.js';
 import { exportableFrame, ExportGate, GateRefusal, buildNeedles } from './gate.js';
 import { HelpGitHub, githubReason, type GhComment } from './github-help.js';
@@ -286,9 +282,7 @@ export class HelpIssues {
         await this.drainOutbox(opts.force);
         await this.syncAll(opts.force);
         this.closeEndedRehearsals();
-        // Outages that have settled: one message to everyone affected, drafted for Joy too
-        this.help.outages.settle(opts.force);
-        // What those queued (a rehearsal's close, an outage's) goes in the same pass (fix round 7: a
+        // What those queued (a rehearsal's close) goes in the same pass (fix round 7: a
         // practice issue waited a whole tick, "not tried yet", to close)
         await this.drainOutbox(opts.force);
         if (opts.force || this.now() - this.lastRetentionAt > 60 * 60_000) {
@@ -419,15 +413,6 @@ export class HelpIssues {
     return this.getIssue(id)!;
   }
 
-  /**
-   * The issue a case folds into. Fix round 3: a real case never folds into a rehearsal's issue (which
-   * closes itself), and a rehearsal's case never into a real issue or a closed rehearsal's issue.
-   */
-  private findIssueFor(fp: Fingerprint, practice = false): HelpIssueRecord | null {
-    const kind = practice ? "AND COALESCE(practice, 0) = 1 AND state != 'closed'" : 'AND COALESCE(practice, 0) = 0';
-    return (this.db.prepared(`SELECT * FROM help_issues WHERE fingerprint = ? AND fingerprint_v = ? ${kind} ORDER BY created_at DESC LIMIT 1`).get(fp.hash, fp.v) as HelpIssueRecord | undefined) ?? null;
-  }
-
   private peopleOf(issue: HelpIssueRecord): string[] {
     return parseJson<string[]>(issue.people_json, []);
   }
@@ -474,25 +459,19 @@ export class HelpIssues {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Sending a case: open an issue or fold into one
+  // Sending a case: it opens its own issue
   // ---------------------------------------------------------------------------------------------
 
   /**
    * Sends a case where it belongs: a stuck moment stays in Halley as a "hard to find" note
-   * (decision 11); everything else opens an issue or folds into the one with its fingerprint.
+   * (decision 11); everything else opens its own issue.
    * `by`: who sent it (`person`, `auto` after a quiet spell, `contact` from the board).
    */
-  async sendCase(code: string, by: 'person' | 'auto' | 'contact'): Promise<{ state: 'sent' | 'folded' | 'stuck_note' | 'held' | 'already'; issueId: string | null }> {
+  async sendCase(code: string, by: 'person' | 'auto' | 'contact'): Promise<{ state: 'sent' | 'stuck_note' | 'held' | 'already'; issueId: string | null }> {
     const row = this.help.store.getCaseByCode(code);
     if (!row) return { state: 'already', issueId: null };
     if (row.issue_id) return { state: 'already', issueId: row.issue_id };
     if (row.outcome === 'stuck_note' && by !== 'contact') return { state: 'already', issueId: null };
-    // Decision 48: a report that waited on the phone because Halley itself was failing always goes to the
-    // developer, whatever chip the person picked (it is a broken case, never a quiet note)
-    if (row.moment === 'stuck' && row.queued_json) {
-      this.help.store.updateCase(row.id, { moment: 'broken' });
-      return this.sendCase(code, by);
-    }
     // A stuck moment stays a quiet note, unless an editor or admin sends it by hand (decision 32)
     if (row.moment === 'stuck' && by !== 'contact') {
       this.stuckNote(row);
@@ -501,86 +480,13 @@ export class HelpIssues {
     if (!row.server_json) await this.help.collectServerEvidence(code).catch((err) => ignore(err, 'help: evidence before sending', { caseCode: code }));
     const fresh = this.help.store.getCaseByCode(code)!;
     const f = await this.caseFile(fresh);
-    // Every case of one outage shares one fingerprint: the first opens the outage issue, the rest fold in
-    const outage = f.row.outage_id ? this.help.outages.get(f.row.outage_id) : null;
-    const fp = outage ? outageFingerprint(outage.id) : f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
-    const found = this.findIssueFor(fp, Boolean(f.row.practice_json));
+    const fp = f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
     const who = f.row.person_email ?? f.row.filed_by_email ?? f.row.on_behalf_of ?? f.row.code;
     const personHash = crypto.createHash('sha256').update(who.toLowerCase()).digest('hex').slice(0, 12);
     const now = this.iso();
-    // "Seen" is when it happened: a report that waited on a phone arrives later (fix round 8)
-    const seenAt = parseJson<{ happenedAt?: string } | null>(fresh.queued_json, null)?.happenedAt ?? now;
-    // An office-log or email time is an estimate (fix round 9): it never moves a "Seen" the phones set,
-    // as it never moves an outage's window; and a last is never earlier than the first
-    const estimated = ESTIMATED_SOURCES.has(fresh.source);
+    const seenAt = now;
     const h = hypothesis(f);
-    if (found) {
-      const issue = found;
-      const people = new Set(this.peopleOf(issue));
-      people.add(personHash);
-      const times = issue.times + 1;
-      // A fingerprint that comes back after its fix reached Halley reopens the issue
-      const returned = issue.fix_live_at !== null && issue.fingerprint_v === fp.v && issue.fingerprint === fp.hash;
-      const cases = [...this.help.store.listCasesByIssue(issue.id), fresh];
-      const lastAt = estimated ? (issue.last_at ?? issue.first_at) : [issue.first_at, issue.last_at, seenAt].filter((x): x is string => Boolean(x)).sort().at(-1)!;
-      let fold: ReturnType<typeof composeFold>;
-      const gate = this.gateFor(f);
-      try {
-        fold = composeFold(f, gate, {
-          reporter: this.reporter(f),
-          people: people.size,
-          times,
-          firstAt: issue.first_at,
-          lastAt,
-          seen: { requestIds: [], codes: [], devices: [], crashes: 0, ...parseJson<Partial<SeenEvidence>>(issue.seen_evidence_json, {}) },
-          previous: parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null),
-          // Only cases with a device's or the server's trace share a cause (fix round 9: not an office call)
-          sameCauseTraces: cases.filter((r) => !noDeviceOf(r)).length,
-          quiet: f.repairs.some((r) => r.outcome === 'fixed'),
-        });
-      } catch (err) {
-        if (!(err instanceof GateRefusal)) throw err;
-        this.held(issue.id, code, 'comment', err);
-        this.help.store.updateCase(fresh.id, { issue_id: issue.id, sent_at: now });
-        return { state: 'held', issueId: issue.id };
-      }
-      const prev = parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null);
-      // Fix round 4: the body keeps the first case's facts; a +1 may only raise the confidence (its own
-      // evidence is in its +1 comment)
-      const next = !prev ? fold.hypothesis : confidenceRank(fold.hypothesis.confidence) > confidenceRank(prev.confidence) ? { text: prev.text, confidence: fold.hypothesis.confidence } : prev;
-      const firstCode = this.help.store.listCasesByIssue(issue.id)[0]?.code ?? code;
-      const updated = this.updateIssue(issue.id, {
-        times,
-        people_json: JSON.stringify([...people]),
-        last_at: lastAt,
-        seen_evidence_json: JSON.stringify(fold.seen),
-        hypothesis_json: JSON.stringify(next),
-        ...(returned ? { fix_live_at: null, pr_merged_at: null, pr_number: null, fix_commit: null, fixed_message_json: null, state: issue.state === 'closed' ? 'open' : issue.state } : {}),
-      });
-      this.help.store.updateCase(fresh.id, { issue_id: issue.id, sent_at: now, outcome: null });
-      if (outage) this.help.outages.setIssue(outage.id, issue.id);
-      this.enqueue(issue.id, code, 'comment', { body: fold.body });
-      // The counter in the title, and the labels as they are now
-      try {
-        const title = gate.seal({ title: issueTitle(f, gate, times) }).title!;
-        // "Seen: N people, M times" in the body moves with every +1 (fix round 1)
-        const body = this.latestBody(issue.id);
-        const seen = `**Seen:** ${seenLine(people.size, times, issue.first_at, lastAt)}`;
-        const nextBody = body ? this.withTriage(body.replace(/^\*\*Seen:\*\* .*$/m, seen), next, parseJson<HelpReplayCheck | null>(updated.replay_check_json ?? null, null), firstCode) : null;
-        this.enqueue(issue.id, null, 'update_issue', { title, ...(nextBody && nextBody !== body ? { body: nextBody } : {}) });
-        this.updateIssue(issue.id, { title });
-      } catch (err) {
-        if (!(err instanceof GateRefusal)) throw err;
-      }
-      if (returned) {
-        this.enqueue(issue.id, code, 'reopen', { body: `${MARK} return -->\nThis fingerprint (\`${fp.hash}\`, v${fp.v}) came back after the fix reached Halley. Reopening.` });
-        this.moveCases(updated, 'sent', { allowBack: true });
-      }
-      const stage = this.stageOfIssue(updated, confidenceRank(next.confidence) >= confidenceRank('likely'));
-      this.help.store.updateCase(fresh.id, { stage: stageRank(stage) > stageRank(fresh.stage) ? stage : fresh.stage });
-      logger.info('help: a case folded into an issue', { code: 'HELP_CASE_FOLDED', caseCode: code, issueId: issue.id, returned });
-      return { state: 'folded', issueId: issue.id };
-    }
+    // Every report opens its own issue: nothing is folded or matched (a 200-person congregation has few)
     // A new issue
     const id = this.ctx.randomUUID();
     const flags = caseFlags(f);
@@ -594,8 +500,7 @@ export class HelpIssues {
     if (f.row.practice_json) this.updateIssue(id, { practice: 1 });
     if (f.buildSha) this.updateIssue(id, { reported_build: f.buildSha });
     this.help.store.updateCase(fresh.id, { issue_id: id, sent_at: now, outcome: null, stage: confidenceRank(h.confidence) >= confidenceRank('likely') ? 'understood' : fresh.stage });
-    if (outage) this.help.outages.setIssue(outage.id, id);
-    const payload = await this.composeOpen(id, f, fp, labels, outage ? await this.outageSection(outage.id) : null);
+    const payload = await this.composeOpen(id, f, fp, labels);
     if (!payload) return { state: 'held', issueId: id };
     this.enqueue(id, code, 'open_issue', payload);
     // A replay that arrived while the issue was being written (after the case was read, before the
@@ -606,19 +511,6 @@ export class HelpIssues {
     return { state: 'sent', issueId: id };
   }
 
-  /** The outage issue's section: the server snapshot taken after recovery, restarts and the outbox's history. */
-  private async outageSection(outageId: string): Promise<OutageSection | null> {
-    const o = this.help.outages.get(outageId);
-    if (!o) return null;
-    const snap = await this.help.outages.snapshot(o).catch((err) => {
-      ignore(err, 'help: the outage snapshot was not taken', { outageId });
-      return null;
-    });
-    if (!snap) return null;
-    const view = this.help.outages.view(o);
-    return { ...snap, cases: view.cases, people: view.people };
-  }
-
   /**
    * When the export gate distrusts one field of a case: `open_without` (decision 26, final) opens the
    * issue without that field and says so on the issue and in Halley; `wait_for_admin` (tests only)
@@ -626,7 +518,7 @@ export class HelpIssues {
    */
   gateHeldPolicy: 'open_without' | 'wait_for_admin' = GATE_HELD_POLICY;
 
-  private async composeOpen(issueId: string, f: CaseFile, fp: Fingerprint, labels: string[], outage: OutageSection | null = null, policy = this.gateHeldPolicy): Promise<{ title: string; body: string; labels: string[] } | null> {
+  private async composeOpen(issueId: string, f: CaseFile, fp: Fingerprint, labels: string[], policy = this.gateHeldPolicy): Promise<{ title: string; body: string; labels: string[] } | null> {
     const issue = this.getIssue(issueId)!;
     const gate = this.gateFor(f);
     try {
@@ -641,7 +533,6 @@ export class HelpIssues {
         similar: this.similar(issue),
         versions: this.versions(f),
         sameCauseTraces: 1,
-        outage,
         appUrl: this.ctx.config.publicUrl,
         policy,
       });
@@ -660,19 +551,12 @@ export class HelpIssues {
   }
 
   private stillHappeningOf(i: HelpIssueRecord): boolean {
-    const outage = this.db.prepared('SELECT to_at FROM help_outages WHERE issue_id = ? LIMIT 1').get(i.id) as { to_at: string | null } | undefined;
-    if (outage) return outage.to_at === null;
     // Fix round 3: "still happening" means seen in the last hour, not any time today
     return Boolean(i.last_at && this.now() - Date.parse(i.last_at) < 60 * 60_000);
   }
 
   /** "a volunteer on an iPad": who reported it, with no name and no number (decision 59). */
   reporter(f: CaseFile): string {
-    // The office logged it on its own computer: say so, not the office's role and computer (fix round 9)
-    if (f.row.source === 'office_log') {
-      const how = caseFormOf(f.row.words).how;
-      return `the office log${how ? ` (they ${how})` : ''}`;
-    }
     const role = f.role ? ROLE_WORDS[f.role] : f.row.source === 'email' ? 'emailed in' : f.row.on_behalf_of ? 'filed for them' : 'not signed in';
     return `${role}, ${deviceWords(f)}`;
   }
@@ -723,16 +607,14 @@ export class HelpIssues {
     const row = item.case_code ? this.help.store.getCaseByCode(item.case_code) : null;
     if (item.kind === 'open_issue' && issue && issue.number === null && row) {
       const f = await this.caseFile(row);
-      const fp = f.row.outage_id ? outageFingerprint(f.row.outage_id) : f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
-      const payload = await this.composeOpen(issue.id, f, fp, parseJson<string[]>(issue.labels_json, []), f.row.outage_id ? await this.outageSection(f.row.outage_id) : null, 'open_without');
+      const fp = f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
+      const payload = await this.composeOpen(issue.id, f, fp, parseJson<string[]>(issue.labels_json, []), 'open_without');
       // Nothing was queued (fix round 5): never marked sent; the gate's fresh held row replaces this one
       if (!payload) {
         this.db.prepared('DELETE FROM help_outbox WHERE id = ?').run(item.id);
         return;
       }
       this.enqueue(issue.id, row.code, 'open_issue', payload);
-    } else if (item.kind === 'comment' && issue && row) {
-      this.enqueue(issue.id, row.code, 'comment', { body: `${MARK} case=${row.code} fold -->\n**+1** · case \`${row.code}\` (its details were held back by the export gate; they stay in Halley)` });
     }
     this.db.prepared("UPDATE help_outbox SET state = 'sent', sent_at = ? WHERE id = ?").run(this.iso(), item.id);
     await this.drainOutbox(true);
@@ -882,10 +764,6 @@ export class HelpIssues {
           const { state: st, reason } = payload as { state?: 'open' | 'closed'; reason?: 'completed' | 'not_planned' };
           await this.gh.updateIssue(issue.number!, { ...(payload.title ? { title: payload.title } : {}), ...(payload.body ? { body: payload.body } : {}), ...(payload.labels ? { labels: payload.labels } : {}), ...(st ? { state: st } : {}), ...(st === 'closed' && reason ? { state_reason: reason } : {}) });
           if (st === 'closed') this.updateIssue(issue.id, { state: 'closed', closed_reason: reason ?? 'completed' });
-        } else if (item.kind === 'reopen') {
-          await this.gh.updateIssue(issue.number!, { state: 'open' });
-          if (payload.body) await this.gh.addComment(issue.number!, payload.body);
-          this.updateIssue(issue.id, { state: 'open', closed_reason: null });
         }
         this.db.prepared("UPDATE help_outbox SET state = 'sent', sent_at = ?, attempts = attempts + 1, last_error = NULL WHERE id = ?").run(this.iso(), item.id);
       } catch (err) {
@@ -964,8 +842,8 @@ export class HelpIssues {
     if (maxId !== lastId) issue = this.updateIssue(issue.id, { comment_cursor: `${maxId}|${maxTs}` });
     // Closing on GitHub closes the case. Not planned: "This won't change soon" (decision 57: no workaround
     // is attached). Completed with no fix in Halley's code (a rebuild, a restart): "This is sorted now".
-    // A case that already has its ending (an outage's own message, decision 88; a rehearsal that is over;
-    // a fix it was told about) gets nothing more.
+    // A case that already has its ending (a rehearsal that is over; a fix it was told about) gets nothing
+    // more.
     const noFix = gi.state === 'closed' && gi.state_reason !== 'not_planned' && !issue.pr_number && !issue.pr_merged_at;
     if (gi.state === 'closed' && (gi.state_reason === 'not_planned' || noFix)) {
       const wontFix = gi.state_reason === 'not_planned';
@@ -1080,27 +958,6 @@ export class HelpIssues {
     if (said) for (const row of this.help.store.listCasesByIssue(issue.id)) this.help.store.addMessage(row.id, 'system', said);
     logger.info('help: a replay was rerun', { code: 'HELP_REPLAY_CHECK', issueId: issue.id, state: check.state, proved });
     return rec;
-  }
-
-  /**
-   * Decision 88: a real outage that ended told its people by itself (the outage's own message), so its
-   * issue says so and closes as not planned (nothing changed in Halley's code). Rehearsals close as
-   * completed instead (decision 82).
-   */
-  outageOver(issueId: string, message: string): void {
-    const issue = this.getIssue(issueId);
-    // One ending: an issue already closed (by the developer) gets no second comment
-    if (!issue || issue.practice || issue.state === 'closed') return;
-    this.toldAndClosed(issue, `The outage is over (no code fix to replay), so the people were told "${message}" by Halley itself.`);
-  }
-
-  /** The comment that the people were told, and the close as not planned: nothing was fixed in Halley's code. */
-  private toldAndClosed(issue: HelpIssueRecord, said: string): void {
-    this.enqueue(issue.id, null, 'comment', { body: `${MARK} answering-again -->\nHalley answers again. ${said} Closing.` });
-    if (issue.state !== 'closed') {
-      this.enqueue(issue.id, null, 'update_issue', { state: 'closed', reason: 'not_planned' });
-      this.updateIssue(issue.id, { state: 'closed', closed_reason: 'not_planned' });
-    }
   }
 
   /**
@@ -1311,8 +1168,7 @@ export class HelpIssues {
   private async autoSend(): Promise<void> {
     const before = this.iso(this.now() - AUTO_SEND_AFTER_MS);
     const rows = this.db
-      // Outage cases go at once (they are already folded); others after a quiet spell
-      .prepared("SELECT * FROM help_cases WHERE issue_id IS NULL AND outcome IS NULL AND source != 'migrated' AND moment IN ('broken', 'most_broken') AND (updated_at <= ? OR outage_id IS NOT NULL) AND created_at >= ? ORDER BY created_at ASC LIMIT 20")
+      .prepared("SELECT * FROM help_cases WHERE issue_id IS NULL AND outcome IS NULL AND source != 'migrated' AND moment IN ('broken', 'most_broken') AND updated_at <= ? AND created_at >= ? ORDER BY created_at ASC LIMIT 20")
       .all(before, this.iso(this.now() - 14 * 24 * 60 * 60_000)) as unknown as HelpCaseRecord[];
     for (const row of rows) {
       // Signed out, with no evidence at all: kept back for the contact to look at
@@ -1342,7 +1198,7 @@ export class HelpIssues {
       const queued = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE issue_id = ? AND kind = 'update_issue' AND payload_json LIKE '%\"state\":\"closed\"%'").get(issue.id) as { n: number };
       if (queued.n > 0) continue;
       this.enqueue(issue.id, null, 'comment', { body: `${MARK} practice -->\nThis was a practice run: an admin was breaking Halley on purpose, and nothing was really down. The practice is over, so Halley closes this issue.` });
-      // Decision 82: a rehearsal closes as completed (only an outage that ended is not planned)
+      // Decision 82: a rehearsal closes as completed
       this.enqueue(issue.id, null, 'update_issue', { state: 'closed', reason: 'completed' });
     }
   }
@@ -1371,7 +1227,6 @@ export class HelpIssues {
       lastAt: i.last_at,
       stage: this.stageOfIssue(i, Boolean(h && confidenceRank(h.confidence) >= 2)),
       hypothesis: h,
-      // An outage that recovered isn't still happening; otherwise: seen in the last day
       stillHappening: this.stillHappeningOf(i),
       prNumber: i.pr_number,
       fixCommit: i.fix_commit,
@@ -1542,8 +1397,7 @@ export class HelpIssues {
     const trail = [
       ...plainSteps(f, 30),
       ...f.answers.map((a) => `Answered “${a.typed ?? a.label}” on ${a.card}`),
-      // The office's words are the office's (fix round 10: as on the person's page and the case header)
-      ...(row.words ? [`${row.source === 'office_log' ? 'The office wrote' : 'In their words'}: ${row.words}`] : []),
+      ...(row.words ? [`In their words: ${row.words}`] : []),
       ...f.notes.map((n) => `Note: ${n}`),
     ];
     const outward = await this.outward(row);
@@ -1572,7 +1426,6 @@ export class HelpIssues {
   async joyCard(row: HelpCaseRecord): Promise<HelpJoyCard> {
     const f = await this.caseFile(row);
     const who = f.person?.name ?? row.on_behalf_of ?? 'Someone (not signed in)';
-    // The name typed on the help page's form, when they weren't signed in (fix round 7: "Hi Someone,")
     const first = firstNameOf(f);
     // The goal card's goal only when it is this case's (fix round 8: not one already done, nor a goal that worked)
     const goalState = caseGoalState(f);
@@ -1606,7 +1459,7 @@ export class HelpIssues {
     // Once the person has been told how it ended, the reply repeats those words (fix round 8: not "you'll see it move")
     const told = ended ?? (row.stage === 'told' && fixedMsg?.approvedAt ? fixedMsg.text : null);
     const greet = first ? `Hi ${first},` : 'Hello,';
-    // Nobody in Halley to follow it there (signed out, or a name typed in the office log): the reference only (fix round 9)
+    // Nobody in Halley to follow it there (signed out, or filed for them): the reference only (fix round 9)
     const inHalley = Boolean(f.person);
     return {
       caseId: row.id,
@@ -1663,7 +1516,6 @@ export class HelpIssues {
 
 /** "Publishing didn't finish": an issue as people say it. */
 function plainIssueTitle(i: HelpIssueRecord): string {
-  if (i.title_base.startsWith('outage')) return "Halley wasn't answering";
   return helpSituationTitle(i.title_base) ?? capitalise(i.title_base.replace(/_/g, ' '));
 }
 
@@ -1673,17 +1525,6 @@ function HELP_ISSUE_TITLE_OF(i: HelpIssueRecord): string {
 }
 
 /** An idea's fingerprint: the area and the goal (ideas about the same thing fold together). */
-/** Every case of one outage folds into one issue. */
-export function outageFingerprint(outageId: string): Fingerprint {
-  const key = `v${HELP_FINGERPRINT_VERSION}|outage|${outageId}`;
-  return {
-    v: HELP_FINGERPRINT_VERSION,
-    key,
-    hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12),
-    parts: { code: 'HALLEY_UNREACHABLE', frames: [], route: '-', step: 'outage' },
-  };
-}
-
 export function ideaFingerprint(f: CaseFile): Fingerprint {
   const goal = f.goalState?.goalId ?? 'none';
   const area = areaOf(f);

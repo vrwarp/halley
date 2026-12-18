@@ -364,7 +364,7 @@ export type HelpCheckNow = z.infer<typeof HelpCheckNowSchema>;
 
 export const HelpOutboxItemSchema = z.object({
   id: z.string(),
-  kind: z.enum(['open_issue', 'comment', 'update_issue', 'reopen']),
+  kind: z.enum(['open_issue', 'comment', 'update_issue']),
   caseCode: z.string().nullable(),
   state: z.enum(['waiting', 'sent', 'held']),
   attempts: z.number().int(),
@@ -433,7 +433,7 @@ export function replayCheckNotProof(check: HelpReplayCheck | null | undefined): 
 
 /** Decision 96: a broken case where nothing failed on the device waits at the normal gate, with this reason. */
 export const HELP_NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
-/** The same for a case with no device (the office log, an email): nothing came from a device to replay. */
+/** The same for a case with no device (an email, or filed for someone): nothing came from a device to replay. */
 export const HELP_NO_DEVICE_NO_CHECK = 'no replay check (no device came with it)';
 
 /**
@@ -636,7 +636,6 @@ export const HELP_ISSUE_AREAS: Record<string, string> = {
 // Responses of the slice-4 routes (the app checks every answer against these)
 export const HelpSendResponseSchema = z.object({ result: z.string(), receipt: HelpReceiptSchema, tracker: HelpTrackerSchema });
 export const HelpAttachmentResponseSchema = z.object({ attachment: HelpAttachmentSchema });
-export const HelpPeopleSchema = z.object({ people: z.array(z.object({ email: z.string(), name: z.string() })) });
 export const HelpFixedApproveResponseSchema = z.object({ fixedMessage: HelpFixedMessageSchema });
 /** Decision 91: "what changed" is one short plain sentence on one line, or nothing. */
 export const HELP_CHANGED_MAX = 160;

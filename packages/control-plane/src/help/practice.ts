@@ -4,22 +4,20 @@
  * off), clearly labelled while on (every screen says so, and the fake answers carry
  * `X-Halley-Practice`), and off by itself after the chosen minutes.
  *
- * - `server_502`: every page and API answers a plain 502 error page **with Halley's mark** and the
- *   request's id (decision 77: it rehearses Halley's own 5xx, so the phone and the log agree that
- *   Halley answered).
+ * - `server_502`: every page and API answers a plain 502 error page with the request's id (decision
+ *   77: it rehearses Halley's own 5xx, so the phone and the log agree that Halley answered).
  * - `server_hang`: requests hang for 60 seconds, then a plain 504 (released at once when turned off).
  * - `preview_down`: drafts' previews answer "The preview stopped".
  * - `ai_529`: the AI answers "overloaded" (529), for the assistant and for Help's own agent.
  * - `email_refused`: Halley's mailbox refuses to send and to check.
  * - `github_401`: GitHub refuses Halley's token (401).
- * - `disk_full`: case files cannot be written (the device keeps the step and sends it later).
+ * - `disk_full`: case files cannot be written (Help says so and offers Try again).
  *
  * Always reachable, so the switch can be turned off and Halley's container stays healthy:
  * `/api/help/practice`, `/api/health*` (the orchestrator's health checks) and `/internal/*` (the
  * runners talking to the control plane).
  */
 import {
-  HALLEY_MARK_HEADER,
   HALLEY_PRACTICE_HEADER,
   HELP_PRACTICE_HANG_MS,
   HELP_PRACTICE_LABELS,
@@ -168,13 +166,13 @@ const SERVER_ERROR_HTML = '<html><head><title>502</title></head><body><h1>Halley
 const GATEWAY_TIMEOUT_HTML = '<html><head><title>504 Gateway Time-out</title></head><body><center><h1>504 Gateway Time-out</h1></center><hr><center>nginx</center></body></html>';
 
 function notHalley(status: number, html: string, state: HelpPracticeState): Response {
-  // Deliberately without Halley's mark: this is what a NAS or router in front of Halley answers
+  // What a NAS or router in front of Halley answers
   return new Response(html, { status, headers: { 'content-type': 'text/html', 'cache-control': 'no-store', [HALLEY_PRACTICE_HEADER]: state } });
 }
 
 /**
  * The first middleware: answers like a broken server in front of Halley while `server_502` or
- * `server_hang` is on. Registered before Halley marks its own answers.
+ * `server_hang` is on.
  */
 export function practiceMiddleware(): MiddlewareHandler {
   return async (c, next) => {
@@ -185,10 +183,10 @@ export function practiceMiddleware(): MiddlewareHandler {
     if (p.state === 'server_502') {
       const req = at();
       logPracticeFault(p.state, { ...req, status: 502 });
-      // Decision 77: Halley's own 5xx, so it carries Halley's mark and the request's id
+      // Decision 77: Halley's own 5xx, so it carries the request's id
       return new Response(SERVER_ERROR_HTML, {
         status: 502,
-        headers: { 'content-type': 'text/html', 'cache-control': 'no-store', [HALLEY_PRACTICE_HEADER]: p.state, [HALLEY_MARK_HEADER]: '1', [REQUEST_ID_HEADER]: req.requestId, [SERVER_TIME_HEADER]: String(Date.now()) },
+        headers: { 'content-type': 'text/html', 'cache-control': 'no-store', [HALLEY_PRACTICE_HEADER]: p.state, [REQUEST_ID_HEADER]: req.requestId, [SERVER_TIME_HEADER]: String(Date.now()) },
       });
     }
     if (p.state === 'server_hang') {

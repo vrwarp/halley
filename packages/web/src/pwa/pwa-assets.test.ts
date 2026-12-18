@@ -43,9 +43,7 @@ describe('PWA manifest, icons, and unified service worker', () => {
     }
   });
 
-  // Changed by design (decision 58): the offline fallback is the help page at /help (help.html, an entry of the build)
-  it('ships favicons, apple-touch-icon and the help page, and links them from index.html', () => {
-    expect(fs.existsSync(path.join(webDir, 'help.html'))).toBe(true);
+  it('ships favicons and apple-touch-icon, and links them from index.html', () => {
     for (const rel of ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png']) {
       const p = path.join(publicDir, rel);
       expect(fs.existsSync(p), `Missing public/${rel}`).toBe(true);
@@ -67,7 +65,6 @@ describe('PWA manifest, icons, and unified service worker', () => {
       expect(swSource).toContain(`'${prefix}'`);
     }
     expect(swSource).toContain('SKIP_WAITING');
-    expect(swSource).toContain("const OFFLINE_URL = '/help';")
     expect(swSource).toContain('__HALLEY_SW_VERSION__');
   });
 });

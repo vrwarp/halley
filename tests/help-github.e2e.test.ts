@@ -264,16 +264,14 @@ describe('Halley Help and GitHub (E2E)', () => {
       // Someone else is using Halley meanwhile (their requests are in the server's notes)
       const admin = await adminCtx.newPage();
       await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
-      // A report with nothing recorded on a device. Changed by design (decision 58): the server-rendered
-      // /help form is gone, and the page at /help records its own requests with ids, so this is a
-      // report sent the way the page sends one, with empty evidence
+      // A report with nothing recorded on a device: no request ids of its own
       const phone = await ctx.newPage();
       const code = makeReferenceCode({ atMs: Date.now(), deviceId: 'WP' });
-      const res = await phone.request.post('/api/help/cases', { data: { code, moment: 'most_broken', source: 'help_page', situation: 'server_unreachable', evidence: {}, answers: [], words: 'What they were trying to do: publishing\nIt will not open', sentByPerson: true } });
+      const res = await phone.request.post('/api/help/cases', { data: { code, moment: 'most_broken', source: 'button', situation: 'server_unreachable', evidence: {}, answers: [], words: 'It will not open', sentByPerson: true } });
       expect(res.status()).toBe(201);
       const before = new Set(gh.issues.keys());
       expect((await admin.request.post(`/api/help/cases/${code}/send-to-developer`)).status()).toBe(200);
-      await until(() => [...gh.issues.keys()].some((n) => !before.has(n)), 'the issue for the /help report');
+      await until(() => [...gh.issues.keys()].some((n) => !before.has(n)), 'the issue for the report');
       const issue = [...gh.issues.entries()].find(([n]) => !before.has(n))![1];
       expect(issue.body).toContain('**not matched by request id**');
       const bundle = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(issue.body)![1]!) as { evidence: { matchedBy: string; serverLines: Array<{ requestId?: string; route?: string; notMatchedById?: boolean }> } };

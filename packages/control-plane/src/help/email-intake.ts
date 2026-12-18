@@ -1,8 +1,7 @@
 /**
  * Email covers the app (concept §7): an email that says Halley is broken becomes a help case, with
- * the server's snapshot from the time it came in. A Copy report pasted into an email (or a code read
- * off a screen) carries the device's reference code: the email joins that case, and the full case from the device
- * links up with it when the device's waiting tray is sent.
+ * the server's snapshot from the time it came in. A reference code read off a screen joins the email
+ * to that case.
  */
 import { normalizeReferenceCode } from '@halley/shared';
 
@@ -10,7 +9,7 @@ import { normalizeReferenceCode } from '@halley/shared';
 const BROKEN = /\b(broken|down|not working|isn'?t working|is not working|won'?t (?:load|open|work|start)|can'?t (?:get in|sign in|log in|load|open|reach)|cannot (?:sign in|log in|load|open|reach)|keeps? crashing|crash(?:ed|es)?|error page|blank (?:page|screen)|offline|stuck|bad gateway|502)\b/i;
 
 export interface HelpEmailSignal {
-  /** A reference code the email carries (from Copy report, or read off a screen). */
+  /** A reference code the email carries (read off a screen). */
   code: string | null;
 }
 

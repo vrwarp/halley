@@ -1,12 +1,10 @@
 /**
- * Joy's board (editors and admins): every case by stage, oldest first; the way to the office log
- * (decision 68); Check now (the lights chain, one sentence, and who else had trouble).
+ * Joy's board (editors and admins): every case by stage, oldest first; Check now (the lights chain, one sentence, and who else had trouble).
  *
  * The developer's issue health board (admins, the same admin area): open help issues, people
  * affected, last seen, seen in the last hour, the outbox and why it waits, Check GitHub now, Help's
  * disk use and its one disk cap (decision 64), and where issues go.
  */
-import { BrokenDayKit } from './BrokenDays.js';
 import {
   HELP_STAGES,
   HELP_STAGE_LABELS_HELPER,
@@ -65,7 +63,6 @@ export function JoyBoard({ onOpenCase }: { onOpenCase: (id: string) => void }) {
   };
   return (
     <div className="flex flex-col gap-4" data-testid="help-board">
-      <BrokenDayKit />
       <div className="grid gap-4 lg:grid-cols-3">
         <Box title="Is Halley the problem?" testId="help-check-now">
           <Btn testId="help-check-now-button" onClick={() => void runCheck()} disabled={checking}>
