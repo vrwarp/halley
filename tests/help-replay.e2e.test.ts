@@ -1,18 +1,19 @@
 /**
  * Halley Help replay end to end (slice 6), in a real browser against a real stack and a fake GitHub:
- * a person with a planted name types planted words into Help, then hits a broken case (Halley's own
- * call answering 502) → the person's own short replay after "Here's what I found" → the issue in the
- * fake GitHub carries the masked step strip, the admin path to the replay and `help:replay-attached`,
- * and nothing planted → an admin watches the replay (masked until Show words, then the planted words
- * are there) → the person watches their own; someone else can't → `pnpm repro --case` finds the
- * bundle on the issue, writes a script with nothing planted in it and runs it against Halley.
+ * a person with a planted name types planted words into Help (its agent, scripted here, reads them
+ * back on its card), then hits a broken case (Halley's own call answering 502) and sends it from
+ * Help → the issue in the fake GitHub carries the masked step strip, the admin path to the replay
+ * and `help:replay-attached`, and nothing planted → an admin watches the replay (masked until Show
+ * words, then the planted words are there) → the person watches their own short replay; someone
+ * else can't → `pnpm repro --case` finds the bundle on the issue, writes a script with nothing
+ * planted in it and runs it against Halley.
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { chromium, startStack, type Browser, type HalleyStack, type Page } from './e2e-harness.js';
+import { chromium, startStack, type Browser, type FakeAnthropicRequest, type HalleyStack, type Page } from './e2e-harness.js';
 
 const RUNNING = 'e2erun000000000000000000000000000000000c';
 const PERSON = { email: 'thornreplay@thecrossing.website', name: 'Philippa Thornbury' };
@@ -36,6 +37,15 @@ async function until(check: () => boolean | Promise<boolean>, what: string, ms =
   throw new Error(`timed out waiting for ${what}`);
 }
 
+/** Help's agent, scripted: it reads the person's typed reply back on its card. */
+function helpAgent(req: FakeAnthropicRequest): boolean {
+  if (req.purpose !== 'help') return false;
+  const typed = /"reply":"([^"]+)"/.exec(req.lastUserPrompt)?.[1];
+  const line = typed ? `So: ${typed}. Shall I tell the developer?` : 'What went wrong?';
+  req.reply([{ type: 'tool_use', id: `toolu_help_${Date.now()}`, name: 'show_card', input: { line, answers: [{ label: 'Tell the developer', do: { kind: 'send' } }] } }]);
+  return true;
+}
+
 const planted = (text: string) => PLANTED.filter((p) => text.toLowerCase().includes(p));
 
 describe('Halley Help replay (E2E)', () => {
@@ -45,7 +55,7 @@ describe('Halley Help replay (E2E)', () => {
 
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
-    stack = await startStack('help-replay', { env: { HALLEY_BUILD_SHA: RUNNING } });
+    stack = await startStack('help-replay', { env: { HALLEY_BUILD_SHA: RUNNING }, anthropic: helpAgent });
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-repro-e2e-'));
   });
 
@@ -64,18 +74,18 @@ describe('Halley Help replay (E2E)', () => {
       // 1. Ruth (a planted name) types planted words into Help: they are on her screen, so in her replay
       const ruth = await ruthCtx.newPage();
       await signInAs(ruth, stack.baseUrl, PERSON.email, PERSON.name);
-      await ruth.getByTestId('help-button').click();
-      await ruth.getByText('What were you hoping to do?').waitFor();
-      await ruth.getByTestId('help-type-instead').click();
+      await ruth.getByRole('button', { name: 'Account menu' }).click();
+      await ruth.getByRole('menuitem', { name: 'Help', exact: true }).click();
+      await ruth.getByText('What went wrong?').waitFor();
       await ruth.getByTestId('help-typed').fill(TYPED);
-      await ruth.getByRole('button', { name: 'Use these words' }).click();
-      await ruth.getByTestId('help-reflect').waitFor();
+      await ruth.getByTestId('help-typed-send').click();
+      await ruth.getByText(`So: ${TYPED}. Shall I tell the developer?`).waitFor();
       // Let the masked recording see the screen with the words on it
       await ruth.waitForTimeout(2_500);
       await ruth.getByTestId('help-close').click();
       await ruth.waitForTimeout(1_500);
 
-      // 2. Halley's own call fails: the error card, Get help, the short path
+      // 2. Halley's own call fails: the error card, Get help, Send (signed out here: Help asks plainly)
       await ruth.route('**/api/auth/me', (route) => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
       await ruth.reload();
       const card = ruth.getByTestId('load-error');
@@ -83,17 +93,10 @@ describe('Halley Help replay (E2E)', () => {
       const code = (await ruth.getByTestId('help-reference-code').textContent())!;
       const replaySent = ruth.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/replay`) && r.request().method() === 'POST');
       await card.getByRole('button', { name: 'Get help' }).click();
-      await ruth.getByText("That didn't work. I've told the developer.").waitFor();
+      await ruth.getByTestId('help-fallback').waitFor();
+      await ruth.getByTestId('help-send').click();
+      await ruth.getByTestId('help-sent-line').waitFor();
       expect((await replaySent).status()).toBe(200);
-
-      // The person's own replay, after "Here's what I found": a short storyboard, a big arrow at the failure
-      await ruth.getByTestId('help-own-replay').click();
-      const own = ruth.getByTestId('help-own-replay-open');
-      await own.getByTestId('replay-storyboard').waitFor();
-      expect(await own.getByTestId('replay-failure-arrow').count()).toBe(1);
-      expect(await own.textContent()).toContain('This is where Halley stopped. Not you.');
-      // It fits the screen: no sideways scroll in the person's own replay (fix round 1)
-      expect(await own.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await ruth.unroute('**/api/auth/me');
 
       // 3. The issue in the fake GitHub: masked step strip, the admin path, help:replay-attached, nothing planted
@@ -135,10 +138,15 @@ describe('Halley Help replay (E2E)', () => {
       }
       expect(sawWords).toBe(true);
 
-      // 5. Ruth watches her own; Tom (someone else) can't
+      // 5. Ruth watches her own (a short storyboard, a big arrow at the failure); Tom (someone else) can't
       expect((await ruth.request.get(`/api/help/cases/${code}/replay`)).status()).toBe(200);
       await ruth.goto(`${stack.baseUrl}/?view=help&case=${code}`, { waitUntil: 'networkidle' });
-      await ruth.getByTestId('help-replay').waitFor();
+      const own = ruth.getByTestId('help-replay');
+      await own.getByTestId('replay-storyboard').waitFor();
+      expect(await own.getByTestId('replay-failure-arrow').count()).toBe(1);
+      expect(await own.textContent()).toContain('This is where Halley stopped. Not you.');
+      // It fits the screen: no sideways scroll in the person's own replay
+      expect(await own.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await ruth.getByTestId('help-replay-toggle').click();
       await ruth.getByTestId('replay-scrubber').waitFor();
       // Tom is a volunteer (a contributor), not Ruth and not the office

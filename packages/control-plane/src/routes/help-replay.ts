@@ -71,9 +71,8 @@ export function registerReplay(app: App, ctx: ControlPlaneContext, help: HelpSer
     if (!user?.isAdmin) return c.json({ error: 'Only admins can do this.' }, 403);
     if (!row) return notFound(c);
     const f = await help.issues.caseFile(row);
-    const gate = help.issues.gateFor(f);
     const fp = row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
-    const bundle = composeBundle(f, gate, { reporter: help.issues.reporter(f), fingerprint: fp, versions: help.issues.versions(f) });
-    return c.json({ code: row.code, command: `pnpm repro --case ${row.code}`, bundle });
+    const bundle = composeBundle(f, { reporter: help.issues.reporter(f), fingerprint: fp, versions: help.issues.versions(f) });
+    return c.json({ code: row.code, command: `pnpm repro --case ${row.code}`, bundle: JSON.parse(help.issues.scrubberFor(f).text(JSON.stringify(bundle))) as unknown });
   });
 }

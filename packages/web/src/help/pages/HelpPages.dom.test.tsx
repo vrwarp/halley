@@ -42,8 +42,6 @@ describe('My help', () => {
     render(<MyHelpPage onBack={() => {}} onOpenCase={() => {}} />);
     expect(await screen.findByText("Publishing didn't finish")).toBeTruthy();
     expect(screen.getByTestId('help-case-code').textContent).toBe('HLP-7K2Q-M4XA');
-    // Decision 41: the code sits on Help's ticket stub, read out spelled
-    expect(screen.getByTestId('help-case-stub').getAttribute('aria-label')).toBe('Your reference code: H L P, 7 K 2 Q, M 4 X A');
     expect(screen.getByTestId('help-case-line').textContent).toBe('Sent to the developer.');
     expect(screen.queryByTestId('help-tracker')).toBeNull();
     expect(screen.getByTestId('my-help-list').textContent).not.toMatch(/Understood|Being worked on|Changed, try again/);

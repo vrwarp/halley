@@ -1,12 +1,21 @@
 /**
  * Disabled things explain themselves. Each important control carries `data-help-id` (and, when it
- * knows, `data-help-reason` with why it is disabled right now). Tapping or long-pressing it while
- * it is disabled opens a one-line answer drawn from Halley's help documents, before any question.
+ * knows, `data-help-reason` with why it is disabled right now). Tapping it while it is disabled
+ * shows a one-line answer drawn from Halley's help documents beside it.
  *
  * Every line here is taken from a help document; `docPhrase` is the passage it comes from, and a
  * test checks that the document still says it (so the two cannot drift apart).
  */
-import type { DisabledAnswer } from '../engine/types.js';
+
+/** The one-line answer for a disabled control. */
+export interface DisabledAnswer {
+  helpId: string;
+  reason: string | null;
+  /** The one-line answer, from Halley's help documents. */
+  line: string;
+  /** The help document it comes from, and its title. */
+  doc: { topic: string; title: string } | null;
+}
 
 export interface DisabledReason {
   /** The one line Help shows (VOICE.md: short, no blame, what happens next). */
@@ -88,14 +97,6 @@ export const DISABLED_CONTROLS: Record<string, DisabledControl> = {
   },
 };
 
-/**
- * Where to look to make a greyed-out control light up (fix round 1: Help sat over the very box it
- * talked about): the title box for New edit; otherwise the control itself.
- */
-export const DISABLED_SHOW: Record<string, string> = {
-  'dashboard.new-edit': 'dashboard.title',
-};
-
 /** The one-line answer for a disabled control, or null when Help has none for it. */
 export function disabledAnswer(helpId: string | null | undefined, reason?: string | null): DisabledAnswer | null {
   if (!helpId) return null;
@@ -105,10 +106,29 @@ export function disabledAnswer(helpId: string | null | undefined, reason?: strin
   return { helpId, reason: reason && control.reasons[reason] ? reason : null, line: r.line, doc: control.doc };
 }
 
-/** True when the element (or the control it sits in) is disabled. */
-export function isDisabledControl(el: Element | null): boolean {
-  if (!el) return false;
-  const control = el.closest('button, input, select, textarea, [role="button"], [aria-disabled]');
-  if (!control) return false;
-  return (control as HTMLButtonElement).disabled === true || control.getAttribute('aria-disabled') === 'true';
+const CONTROL = 'button, input, select, textarea, [role="button"], [aria-disabled]';
+
+function isDisabled(el: Element): boolean {
+  return (el as HTMLButtonElement).disabled === true || el.getAttribute('aria-disabled') === 'true';
+}
+
+/** The answer for a disabled control under (x, y), or null (Help's own screens are skipped). */
+export function disabledAnswerAt(doc: Document, target: EventTarget | null, x: number, y: number): DisabledAnswer | null {
+  // Disabled controls receive no click, and in some browsers no pointer events either: look under the finger
+  const under = typeof doc.elementsFromPoint === 'function' ? doc.elementsFromPoint(x, y) : [];
+  const el = under.find((e) => e.matches(CONTROL) && isDisabled(e)) ?? (target instanceof Element ? target.closest(CONTROL) : null);
+  if (!el || !isDisabled(el) || el.closest('[data-help-ui]')) return null;
+  const labelled = el.closest('[data-help-id]');
+  return disabledAnswer(labelled?.getAttribute('data-help-id'), labelled?.getAttribute('data-help-reason'));
+}
+
+/** Listens for taps on disabled controls. Returns a function that stops listening. */
+export function installDisabledTaps(onAnswer: (a: DisabledAnswer, at: { x: number; y: number }) => void, doc: Document = document): () => void {
+  const onUp = (e: PointerEvent) => {
+    if (e.button !== undefined && e.button > 0) return;
+    const a = disabledAnswerAt(doc, e.target, e.clientX, e.clientY);
+    if (a) onAnswer(a, { x: e.clientX, y: e.clientY });
+  };
+  doc.addEventListener('pointerup', onUp, { capture: true, passive: true });
+  return () => doc.removeEventListener('pointerup', onUp, { capture: true });
 }

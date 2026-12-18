@@ -120,18 +120,6 @@ async function main(): Promise<void> {
     await page.waitForSelector('input[placeholder*="Easter service times"]');
     await shot(page, 'dashboard');
 
-    // Halley Help: the quick check behind Show me
-    await page.click('[data-testid="help-button"]');
-    await page.waitForSelector('text=It looks like you\'re trying to start a new draft. Right?');
-    await page.click('[data-testid="help-answer-not_sure"]');
-    await page.waitForSelector('text=What were you hoping to do?');
-    await page.click('[data-testid="help-answer-publish"]');
-    await page.click('[data-testid="help-answer-stopped"]');
-    await page.waitForSelector('[data-testid="help-lights-sentence"]', { timeout: 15_000 });
-    await page.click('button:has-text("Show me")');
-    await page.waitForSelector('[data-testid="help-lights-chain"]');
-    await shot(page, 'help-lights');
-
     const unknown = [...only].filter((n) => !taken.has(n));
     if (unknown.length > 0) throw new Error(`No such screenshot: ${unknown.join(', ')}. Known: ${[...taken].join(', ')}`);
   } catch (err) {

@@ -3,14 +3,13 @@
  *
  * A **case** is one problem (or idea), with the reference code the device made for it, the kind of
  * moment (stuck, broken, most things broken, an idea), the device's evidence (a recorder snapshot
- * or a frozen case, in the shared event format), the person's answers to Help's cards, their goal,
- * its GitHub issue, and the server's evidence (collected when the case arrives).
+ * or a frozen case, in the shared event format), the person's replies in Help, its GitHub issue,
+ * and the server's evidence (collected when the case arrives).
  *
  * Intake writes every case to a file first, then the database (owner decision 19).
  */
 import { z } from 'zod';
-import { FixedLabelSchema, FrozenCaseSchema, HelpEventSchema, IntentActionSchema, RECORDER_STATES, RouteTemplateSchema } from './help-events.js';
-import { HelpGoalIdSchema, HelpGoalStateSchema } from './help-goals.js';
+import { FrozenCaseSchema, HelpEventSchema, RECORDER_STATES, RouteTemplateSchema } from './help-events.js';
 
 export const HELP_API_BASE = '/api/help';
 
@@ -31,19 +30,7 @@ export const HelpMomentSchema = z.enum(HELP_MOMENTS);
 export type HelpMoment = z.infer<typeof HelpMomentSchema>;
 
 /** Where Help was opened from. */
-export const HELP_SOURCES = [
-  'button',
-  'error_card',
-  'long_press',
-  'mini_button',
-  'disabled',
-  'struggle',
-  'nudge',
-  'menu',
-  'email',
-  'on_behalf',
-  'migrated',
-] as const;
+export const HELP_SOURCES = ['error_card', 'menu', 'chat', 'email', 'on_behalf', 'migrated'] as const;
 export const HelpSourceSchema = z.enum(HELP_SOURCES);
 export type HelpSource = z.infer<typeof HelpSourceSchema>;
 
@@ -70,47 +57,23 @@ export const HELP_MOMENT_LABELS: Record<HelpMoment, string> = {
   idea: 'An idea',
 };
 
-/** Card and answer ids of Help's own cards: `happened.upload`, `not_sure`. */
+/** Card and answer ids in Help (`ai.1`, `ai_0`, `typed`). */
 export const HelpCardIdSchema = z.string().regex(/^[a-z][a-z0-9_.-]{0,79}$/);
 
-/** One answer the person gave on a card. */
+/** One reply the person gave in Help. */
 export const HelpAnswerSchema = z
   .object({
     card: HelpCardIdSchema,
     answer: HelpCardIdSchema,
-    /** The answer's words as shown (Halley's own wording; stays inside the church). */
+    /** The answer's words as shown (Halley's own wording, or the agent's). */
     label: z.string().max(300),
     /** Device time, epoch ms. */
     at: z.number().int().min(0),
-    /** What the person typed or said instead of tapping (one answer slot only). Inside only. */
+    /** What the person typed instead of tapping. Stays inside Halley. */
     typed: z.string().max(1000).optional(),
   })
   .strict();
 export type HelpAnswer = z.infer<typeof HelpAnswerSchema>;
-
-/** What the person was hoping to do. */
-export const HelpGoalSchema = z
-  .object({
-    /** Halley's own action name for it, when known (`publish.start`). */
-    action: IntentActionSchema.optional(),
-    /** The goal in plain words (Halley's wording or the person's). Inside only. */
-    words: z.string().max(500).optional(),
-    /** True when the person confirmed it; false when Help guessed. */
-    confirmed: z.boolean(),
-  })
-  .strict();
-export type HelpGoal = z.infer<typeof HelpGoalSchema>;
-
-/** The control the case is about (long-press "This isn't working", a disabled control). */
-export const HelpSubjectSchema = z
-  .object({
-    helpId: FixedLabelSchema.optional(),
-    role: z.string().regex(/^[a-z]{1,24}$/).optional(),
-    /** Why it was disabled, when Halley knew (`publish.no_changes`). */
-    reason: HelpCardIdSchema.optional(),
-  })
-  .strict();
-export type HelpSubject = z.infer<typeof HelpSubjectSchema>;
 
 /** The recorder's status as the device reported it (for "I can't keep notes on this device"). */
 export const HelpRecorderStatusSchema = z
@@ -153,12 +116,8 @@ export const HelpDeviceEvidenceSchema = z
 export type HelpDeviceEvidence = z.infer<typeof HelpDeviceEvidenceSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// The lights: lenses
+// Lenses (read-only checks: the agent's check_lens tool and the board's status line)
 // ---------------------------------------------------------------------------------------------
-
-/** The chain shown by "Show me", in order. */
-export const HELP_CHAIN_LENSES = ['phone', 'server', 'draft', 'preview', 'assistant', 'email', 'github'] as const;
-export type HelpChainLens = (typeof HELP_CHAIN_LENSES)[number];
 
 /** Every server lens (each a named, read-only endpoint `GET /api/help/lens/<name>`). */
 export const HELP_SERVER_LENSES = ['health', 'draft', 'preview', 'assistant', 'email', 'github', 'recent-errors'] as const;
@@ -190,81 +149,9 @@ export const HelpLensResultSchema = z
   .strict();
 export type HelpLensResult = z.infer<typeof HelpLensResultSchema>;
 
-/** `GET /api/help/lens/assistant-chat?session=ID`: what the person typed to the assistant (decision 17). Inside only. */
-export const HelpAssistantChatLensSchema = z.object({
-  state: LensStateSchema,
-  messages: z.array(z.object({ text: z.string(), at: z.number().nullable() })),
-});
-export type HelpAssistantChatLens = z.infer<typeof HelpAssistantChatLensSchema>;
-
-/** A light as the device worked it out (server lens result, or a device check). */
-export const HelpLightSchema = z
-  .object({
-    lens: z.enum(HELP_CHAIN_LENSES),
-    state: LensStateSchema,
-    code: z.string().regex(/^[a-z][a-z0-9_]{0,47}$/),
-    /** Round trip from the device, ms (null for a device-only check). */
-    ms: z.number().min(0).nullable(),
-  })
-  .strict();
-export type HelpLight = z.infer<typeof HelpLightSchema>;
-
-/**
- * The request that just failed, as the lights saw it (fix round 1: the lights name the failure
- * instead of showing all green beside it). Codes only: the action, route template and status.
- */
-export const HelpFailedLightSchema = z
-  .object({
-    action: z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/).nullable(),
-    route: z.string().max(200).nullable(),
-    /** HTTP status, or 0 when no answer came back. */
-    status: z.number().int().min(0).max(999),
-    /** Device time it failed. */
-    at: z.number().int().min(0),
-    /**
-     * Fix round 3: Help knows the step failed (the card it opened from says so) but its notes on this
-     * device were off, so it saw nothing of why. The lights then never say "everything is fine".
-     */
-    unseen: z.boolean().optional(),
-  })
-  .strict();
-export type HelpFailedLight = z.infer<typeof HelpFailedLightSchema>;
-
-/** The lights as they were when Help ran them, attached to the case. */
-export const HelpLightsSchema = z
-  .object({
-    at: z.number().int().min(0),
-    sentence: z.string().max(300),
-    lights: z.array(HelpLightSchema).max(20),
-    failed: HelpFailedLightSchema.nullable().optional(),
-  })
-  .strict();
-export type HelpLights = z.infer<typeof HelpLightsSchema>;
-
 // ---------------------------------------------------------------------------------------------
-// Allowances
+// Settings
 // ---------------------------------------------------------------------------------------------
-
-/**
- * `GET /api/help/allowance`: the person's assistant allowance (for plain account answers) and
- * Help's own small daily AI allowance, separate from editing.
- */
-export const HelpAllowanceSchema = z.object({
-  assistant: z.object({
-    capped: z.boolean(),
-    spentTodayUsd: z.number(),
-    dailyCapUsd: z.number(),
-    /** When the day's allowance starts again (ISO). */
-    resetsAt: z.string(),
-  }),
-  help: z.object({
-    capped: z.boolean(),
-    spentTodayUsd: z.number(),
-    dailyCapUsd: z.number(),
-    resetsAt: z.string(),
-  }),
-});
-export type HelpAllowance = z.infer<typeof HelpAllowanceSchema>;
 
 /** `PUT /api/help/settings` (admins): Help's own daily AI allowance and how the developer is named. */
 export const HelpSettingsSchema = z.object({
@@ -277,7 +164,7 @@ export const HelpSettingsSchema = z.object({
    * assistant's own model otherwise).
    */
   model: z.string().trim().max(160).nullable().default(null),
-  /** Read only: the model Help runs on now (`anthropic/haiku-latest`), or `none` (scripted brain only). */
+  /** Read only: the model Help runs on now (`anthropic/haiku-latest`), or `none` (Help then shows its plain form). */
   modelInUse: z.string().default('none'),
   /** Where help issues go (decision 7: Halley's own code repository, `vrwarp/halley`). Null: the default. */
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().default(null),
@@ -301,53 +188,16 @@ export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
 export type HelpSettingsInput = z.input<typeof PutHelpSettingsRequestSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Walking alongside: the card a person saw, clarifying answers, repairs
+// The repair
 // ---------------------------------------------------------------------------------------------
 
-/** A card as the person saw it (Halley's own wording; inside only). */
-export const HelpSeenCardSchema = z
-  .object({
-    id: HelpCardIdSchema,
-    line: z.string().max(400),
-    answers: z.array(z.string().max(300)).max(8),
-    at: z.number().int().min(0),
-  })
-  .strict();
-export type HelpSeenCard = z.infer<typeof HelpSeenCardSchema>;
-
-/**
- * Clarifying questions (at most three taps, chosen from the evidence): what the person thinks
- * happened, summarised, beside what the evidence shows.
- */
-export const HelpClarifySchema = z
-  .object({
-    /** The hypothesis ids still standing after the answers. */
-    standing: z.array(HelpCardIdSchema).max(10),
-    personThinks: z.string().max(500),
-    evidenceShows: z.string().max(500),
-  })
-  .strict();
-export type HelpClarify = z.infer<typeof HelpClarifySchema>;
-
-/**
- * Safe repairs (decision 3). Restarts need one confirm card; the rest are one tap. Each runs at most
- * once per case, is skipped when the lights show the cause is upstream, and records a probe before
- * and after. `retry_github` is the hook the GitHub sending (a later slice) plugs into.
- */
-export const HELP_REPAIRS = ['restart_preview', 'restart_workspace', 'retry_save', 'resend_email', 'retry_github', 'clear_cache'] as const;
+/** The one repair Help offers: restarting the person's draft. It runs at most once per case. */
+export const HELP_REPAIRS = ['restart_workspace'] as const;
 export const HelpRepairIdSchema = z.enum(HELP_REPAIRS);
 export type HelpRepairId = z.infer<typeof HelpRepairIdSchema>;
-export const HELP_RESTART_REPAIRS: readonly HelpRepairId[] = ['restart_preview', 'restart_workspace'];
-/** Repairs that run on the device (the server only records them). */
-export const HELP_DEVICE_REPAIRS: readonly HelpRepairId[] = ['retry_save', 'clear_cache'];
 
 export const HELP_REPAIR_LABELS: Record<HelpRepairId, string> = {
-  restart_preview: "Restart my draft's preview",
   restart_workspace: 'Restart my draft',
-  retry_save: 'Try saving again',
-  resend_email: "Check Halley's email again",
-  retry_github: 'Send it to the developer again',
-  clear_cache: "Clear this phone's copy of Halley",
 };
 
 /** A check before or after a repair. */
@@ -382,41 +232,20 @@ export const HelpRepairRecordSchema = z
   .strict();
 export type HelpRepairRecord = z.infer<typeof HelpRepairRecordSchema>;
 
-/** `POST /cases/:code/repairs/:repair`: run one (server) or record one the device ran. */
-export const HelpRepairRequestSchema = z
-  .object({
-    /** The person confirmed a restart on its confirm card. */
-    confirmed: z.boolean().default(false),
-    sessionId: z.string().max(200).optional(),
-    /** For a repair the device ran: what it saw before and after. */
-    device: z
-      .object({ outcome: HelpRepairOutcomeSchema, before: HelpProbeSchema.nullable(), after: HelpProbeSchema.nullable(), note: z.string().regex(/^[a-z][a-z0-9_]{0,47}$/).nullable().default(null) })
-      .strict()
-      .optional(),
-  })
-  .strict();
+/** `POST /cases/:code/repairs/:repair`: run it and wait for how it went. */
+export const HelpRepairRequestSchema = z.object({ sessionId: z.string().max(200).optional() }).strict();
 export type HelpRepairRequest = z.input<typeof HelpRepairRequestSchema>;
 export const HelpRepairResponseSchema = z.object({ repair: HelpRepairRecordSchema });
 export const HelpRepairListSchema = z.object({ repairs: z.array(HelpRepairRecordSchema) });
 
-/** "Already tried", in plain words: "Restart preview: fixed it, ready in 1.2 s (was not ready)". */
-/**
- * The part answered before the repair and after it: the repair changed nothing Halley can see, so it
- * is never "fixed it" (fix round 11).
- */
-export function repairFoundItWorking(r: Pick<HelpRepairRecord, 'outcome' | 'before' | 'after'>): boolean {
-  return r.outcome === 'not_fixed' && r.before?.state === 'ok' && r.after?.state === 'ok';
-}
-
+/** How a repair went, in one plain line: "Restart my draft: fixed it." */
 export function repairLine(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'before' | 'after'>): string {
   const name = HELP_REPAIR_LABELS[r.repair];
-  const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
-  const was = r.before && r.before.state !== 'ok' ? ` (it was ${r.before.state === 'down' ? 'not working' : r.before.state === 'degraded' ? 'not ready' : 'not answering'})` : '';
   switch (r.outcome) {
     case 'fixed':
-      return `${name}: fixed it${r.after ? `, ready in ${secs(r.after.ms)}` : ''}${was}.`;
+      return `${name}: fixed it.`;
     case 'not_fixed':
-      return repairFoundItWorking(r) ? `${name}: it was already working, so that changed nothing Halley can see.` : `${name}: tried; it didn't help${was}.`;
+      return r.before?.state === 'ok' && r.after?.state === 'ok' ? `${name}: it was already working, so that changed nothing Halley can see.` : `${name}: tried; it didn't help.`;
     case 'skipped_upstream':
       return `${name}: skipped, because the cause is further up.`;
     case 'running':
@@ -433,45 +262,38 @@ export function repairLine(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'bef
 // ---------------------------------------------------------------------------------------------
 
 /**
- * `POST /cases`: file a case. Sent as soon as Help opens from an error, or after the first answer
- * when someone is stuck. Filing the same code again only adds to it (it is idempotent).
- * Signed-out people may file too (from the sign-in screen); those cases have no person.
+ * `POST /cases`: file a case (Help's Send). Filing the same code again only adds to it.
+ * Signed-out people may file too (from an error card); those cases have no person.
  */
 export const CreateHelpCaseRequestSchema = z
   .object({
     code: HelpCaseCodeSchema,
     moment: HelpMomentSchema,
     source: HelpSourceSchema,
-    /** The flow the cards ran (`publish_failed`, `general`). */
+    /** What it is about (`publish_failed`, `general`): gives the case its title. */
     situation: HelpCardIdSchema.optional(),
-    subject: HelpSubjectSchema.optional(),
     /** The draft it is about. */
     sessionId: z.string().min(1).max(200).optional(),
     /** The screen, as a route template. */
     route: RouteTemplateSchema.optional(),
     evidence: HelpDeviceEvidenceSchema.default({}),
+    /** The person's replies in Help. Typed words stay inside Halley. */
     answers: z.array(HelpAnswerSchema).max(100).default([]),
-    goal: HelpGoalSchema.optional(),
     /** The person's own words (optional). Inside only. */
     words: z.string().max(5000).optional(),
-    lights: HelpLightsSchema.optional(),
-    /** True when the person pressed Send (rather than the case being filed in the background). */
+    /** True when the person pressed Send. */
     sentByPerson: z.boolean().optional(),
     /** Editors and admins: the person this is for (a name or an address), when they do not sign in. */
     onBehalfOf: z.string().trim().min(1).max(200).optional(),
     /** Editors and admins: the email the problem came in with. */
     inboundEmailId: z.string().min(1).max(200).optional(),
-    /** Editors and admins ("New case for…"): the Halley account it is for; their device attaches its trail. */
+    /** Editors and admins: the Halley account it is for. */
     forPerson: z.string().trim().email().max(200).optional(),
-    /** The card the person is looking at (so a helper can see what they saw). */
-    card: HelpSeenCardSchema.optional(),
-    /** Which brain wrote the cards so far. */
-    brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
   })
   .strict();
 export type CreateHelpCaseRequest = z.input<typeof CreateHelpCaseRequestSchema>;
 
-/** `POST /cases/:code/enrich`: more answers, events, the goal or the lights, added later. */
+/** `POST /cases/:code/enrich`: more replies, events or words, added later. */
 export const EnrichHelpCaseRequestSchema = z
   .object({
     moment: HelpMomentSchema.optional(),
@@ -479,16 +301,8 @@ export const EnrichHelpCaseRequestSchema = z
     answers: z.array(HelpAnswerSchema).max(100).optional(),
     /** More device events (de-duplicated by `t` and `seq`). */
     events: z.array(HelpEventSchema).max(5000).optional(),
-    goal: HelpGoalSchema.optional(),
     words: z.string().max(5000).optional(),
-    lights: HelpLightsSchema.optional(),
     sentByPerson: z.boolean().optional(),
-    /** The card the person is looking at (so Joy can see what they saw). */
-    card: HelpSeenCardSchema.optional(),
-    /** Which brain wrote the cards: the agent, or the scripted brain when the AI was away. */
-    brain: z.enum(['agent', 'scripted', 'mixed']).optional(),
-    /** What the person thinks happened, beside what the evidence shows (clarifying questions). */
-    clarify: HelpClarifySchema.optional(),
   })
   .strict();
 export type EnrichHelpCaseRequest = z.input<typeof EnrichHelpCaseRequestSchema>;
@@ -501,7 +315,8 @@ export const HelpCaseSchema = z.object({
   id: z.string(),
   code: HelpCaseCodeSchema,
   moment: HelpMomentSchema,
-  source: HelpSourceSchema,
+  /** Where Help was opened from (null for an old case from a way in that is gone). */
+  source: HelpSourceSchema.nullable(),
   situation: z.string().nullable(),
   /** One plain line saying what it is about. */
   summary: z.string(),
@@ -512,17 +327,15 @@ export const HelpCaseSchema = z.object({
   sessionId: z.string().nullable(),
   sentByPerson: z.boolean(),
   mine: z.boolean(),
-  /** The viewer is the person who had the problem (not someone filing for them): no helper panel for them. */
+  /** The viewer is the person who had the problem (not someone filing for them). */
   ownProblem: z.boolean().default(false),
-  /** Which brain wrote the cards: `scripted` (or `mixed`) when Help ran without its AI for some of them. */
-  brain: z.enum(['agent', 'scripted', 'mixed']).nullable().default(null),
   /** How it ended: its issue was closed (null while it is open or not sent). */
   outcome: HelpOutcomeSchema.nullable().default(null),
   /** Where it is, in one line for the person ("Sent to the developer."). */
   line: z.string(),
   /** Its GitHub issue: null before it is sent; `number` null while it waits to reach GitHub. */
   issue: z.object({ number: z.number().int().nullable(), url: z.string().nullable(), state: z.enum(['pending', 'open', 'closed']) }).nullable().default(null),
-  /** Something new for the person: the issue was closed (the dot on the Help tab). */
+  /** Something new for the person: the issue was closed. */
   news: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -543,10 +356,7 @@ export type HelpServerEvidenceSummary = z.infer<typeof HelpServerEvidenceSummary
 /** `GET /cases/:id`: the case with everything it carries. */
 export const HelpCaseDetailSchema = HelpCaseSchema.extend({
   answers: z.array(HelpAnswerSchema),
-  goal: HelpGoalSchema.nullable(),
-  subject: HelpSubjectSchema.nullable(),
   words: z.string().nullable(),
-  lights: HelpLightsSchema.nullable(),
   route: z.string().nullable(),
   device: z.object({
     events: z.number().int(),
@@ -554,35 +364,18 @@ export const HelpCaseDetailSchema = HelpCaseSchema.extend({
     recorder: HelpRecorderStatusSchema.nullable(),
   }),
   server: HelpServerEvidenceSummarySchema.nullable(),
-  /** The goal card, as the person last saw it. */
-  goalState: HelpGoalStateSchema.nullable().default(null),
-  /** "Already tried": every repair, with its probes. */
+  /** The repair, if it ran. */
   repairs: z.array(HelpRepairRecordSchema).default([]),
-  /** The last card the person saw. */
-  lastCard: HelpSeenCardSchema.nullable().default(null),
-  clarify: HelpClarifySchema.nullable().default(null),
   /** The case's fingerprint-lite (`502|/api/sessions/:x/publish|publish.start`), when it has one. */
   fingerprint: z.string().nullable().default(null),
-  /** "Try it while I watch": when it ran (or was saved for later). */
-  watch: z
-    .object({
-      state: z.enum(['later', 'running', 'done']),
-      startedAt: z.string().nullable(),
-      until: z.string().nullable(),
-      prefix: z.string().nullable(),
-      /** What the strip saw last (decision 94): the try went through, or it failed again. */
-      result: z.enum(['went_through', 'failed']).nullable().default(null),
-    })
-    .nullable()
-    .default(null),
   /** The device's notes, honestly: "device storage was cleared; the trail is partial" (null when nothing to say). */
   deviceStorage: z.string().nullable().default(null),
 });
 export type HelpCaseDetail = z.infer<typeof HelpCaseDetailSchema>;
 
 /**
- * The device's notes, honestly (concept §1): memory-only (private browsing, a full disk), or the
- * browser cleared Help's notes. Null when the recorder kept its notes as usual.
+ * The device's notes, honestly: memory-only (private browsing, a full disk), or the browser
+ * cleared Help's notes. Null when the recorder kept its notes as usual.
  */
 export function deviceStorageLine(rec: HelpRecorderStatus | null | undefined): string | null {
   if (!rec) return null;
@@ -599,11 +392,6 @@ export function deviceStorageLine(rec: HelpRecorderStatus | null | undefined): s
 export const HelpCaseListSchema = z.object({ cases: z.array(HelpCaseSchema) });
 export const HelpCaseResponseSchema = z.object({ case: HelpCaseDetailSchema });
 
-/** What the struggle detector notices on the device. */
-export const HELP_STRUGGLE_KINDS = ['repeated_taps', 'undo_loop', 'back_and_forth', 'disabled_tapped', 'same_question', 'hard_to_find', 'withdrawn'] as const;
-export const HelpStruggleKindSchema = z.enum(HELP_STRUGGLE_KINDS);
-export type HelpStruggleKind = z.infer<typeof HelpStruggleKindSchema>;
-
 /** `GET /status`: who the person is to Help. */
 export const HelpStatusSchema = z.object({
   signedIn: z.boolean(),
@@ -616,68 +404,6 @@ export const HelpStatusSchema = z.object({
   build: z.string().nullable().default(null),
 });
 export type HelpStatus = z.infer<typeof HelpStatusSchema>;
-
-// ---------------------------------------------------------------------------------------------
-// Walking alongside: the person's goal, memory, watching
-// ---------------------------------------------------------------------------------------------
-
-/**
- * `GET /api/help/me`: a "try it while I watch" saved for later (decision 63: a paused goal lasts
- * one sitting on one device, so it is not here), and what Help remembers to guess better. The memory is
- * used quietly (decision 14): never shown or said.
- */
-export const HelpMeSchema = z.object({
-  watchLater: z.array(z.object({ code: HelpCaseCodeSchema, situation: z.string().nullable() })).max(5),
-  memory: z.object({
-    /** Goals from past cases, most frequent first. */
-    goals: z.array(z.object({ goalId: HelpGoalIdSchema, count: z.number().int() })).max(10),
-    /** Goals set going and never ticked. */
-    halfFinished: z.array(HelpGoalIdSchema).max(10),
-    /** Situations from past cases, most frequent first. */
-    situations: z.array(z.object({ situation: z.string(), count: z.number().int() })).max(10),
-  }),
-});
-export type HelpMe = z.infer<typeof HelpMeSchema>;
-
-/** `PUT /api/help/cases/:code/goal`. */
-export const PutHelpGoalRequestSchema = z.object({ state: HelpGoalStateSchema.nullable() }).strict();
-
-
-/** `POST /api/help/cases/:code/watch`: "Try it while I watch" (or save it for later). */
-export const HelpWatchRequestSchema = z
-  .object({
-    state: z.enum(['later', 'running', 'done']),
-    /** The device's request-id prefix (`b-<session>-`): the server logs these at debug level for 2 minutes. */
-    prefix: z.string().regex(/^[A-Za-z0-9._:-]{3,64}$/).optional(),
-    /** With `done`: what the strip saw last (decision 94). */
-    result: z.enum(['went_through', 'failed']).optional(),
-  })
-  .strict();
-export type HelpWatchResult = 'went_through' | 'failed';
-/** The watched try in the one "Tried:" record (decision 94). */
-export const HELP_WATCH_TRIED: Record<HelpWatchResult, string> = {
-  went_through: 'try it while I watch — it went through',
-  failed: 'try it while I watch — it failed again',
-};
-export const HELP_WATCH_MS = 2 * 60_000;
-
-/** `GET /api/help/cases/:code/live` (admins): the server's lines for the watched request ids. */
-export const HelpLiveLinesSchema = z.object({
-  watching: z.boolean(),
-  lines: z.array(z.object({ ts: z.string(), level: z.string(), code: z.string().nullable(), requestId: z.string().nullable(), msg: z.string() })).max(200),
-});
-export type HelpLiveLines = z.infer<typeof HelpLiveLinesSchema>;
-
-/** `GET /api/help/cases/:code/steps` (helping someone): the goal's steps, ticked from the person's live events. */
-export const HelpCaseStepsSchema = z.object({
-  goal: HelpGoalStateSchema.nullable(),
-  steps: z.array(z.object({ id: z.string(), say: z.string(), done: z.boolean() })),
-  /** When the person's device last sent anything, ISO. */
-  lastHeardAt: z.string().nullable(),
-});
-export type HelpCaseSteps = z.infer<typeof HelpCaseStepsSchema>;
-
-
 
 /**
  * The fingerprint-lite of a failure as one string, `code|route|step` (`502|/api/sessions/:x/publish|publish.start`):

@@ -1,7 +1,7 @@
 /**
  * Halley Help's agent runs on whichever provider the install is configured for (Anthropic or
- * OpenCode Go), on the model an admin picked for Help, always on Help's own allowance, and falls back
- * to the scripted brain when no provider has a key.
+ * OpenCode Go), on the model an admin picked for Help, always on Help's own allowance, and says so
+ * (the sheet then shows its plain form) when no provider has a key.
  */
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -35,7 +35,7 @@ const driver: WorkspaceDriver = {
   fetchIntoSession: async () => {},
 };
 
-const CARD = { rhythm: 'hoping', line: 'What were you hoping to do?', answers: [{ label: 'Post the notice', do: { kind: 'goal', goalId: 'publish', words: 'post the notice' } }] };
+const CARD = { line: 'What were you hoping to do?', answers: [{ label: 'Post the notice', do: { kind: 'next' } }] };
 
 /** An OpenAI chat-completions stream that calls `show_card`, as OpenCode Go sends it. */
 function openAiToolStream(): Response {
@@ -93,8 +93,7 @@ async function setup(opts: { provider: 'anthropic' | 'opencode-go'; anthropicKey
 
 const agentReq = (code: string): HelpAgentRequest => ({
   code,
-  from: 'start',
-  context: { source: 'button', screen: 'dashboard', route: '/', sessionId: null, situation: 'general', matchedKnown: false, failure: null, action: null, trail: [], goalGuesses: [], lights: null, taps: 0, answers: [], tried: [] },
+  context: { source: 'menu', route: '/', sessionId: null, failure: null, trail: [], summary: null, turns: [], tried: [] },
 });
 
 describe('Halley Help: the agent on every provider', () => {
@@ -108,7 +107,7 @@ describe('Halley Help: the agent on every provider', () => {
     expect(t.calls.some((u) => u === 'http://go.test/openai/v1/chat/completions')).toBe(true);
     expect(t.calls.some((u) => u.startsWith('http://ai.test'))).toBe(false);
     // Paid from Help's allowance, not the editing allowance
-    expect(t.cp.help.allowance(null).help.spentTodayUsd).toBeGreaterThan(0);
+    expect(t.cp.help.store.helpSpend(new Date().toISOString().slice(0, 10)).costUsd).toBeGreaterThan(0);
   });
 
   it('uses the model an admin picked for Help in Admin → Models', async () => {
@@ -119,7 +118,7 @@ describe('Halley Help: the agent on every provider', () => {
     expect((await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, model: 'openai/gpt-1' })).status).toBe(400);
   });
 
-  it('falls back to the scripted brain when no provider has a key, and when the provider fails', async () => {
+  it('says no AI when no provider has a key, and fails plainly when the provider fails', async () => {
     const none = await setup({ provider: 'opencode-go' });
     expect(none.cp.help.settings().modelInUse).toBe('none');
     const code = makeReferenceCode({ atMs: Date.now(), deviceId: '7K' });

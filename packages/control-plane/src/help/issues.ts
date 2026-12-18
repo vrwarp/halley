@@ -1,7 +1,7 @@
 /**
- * Halley Help and GitHub (concept §6, §8): each sent report opens its own issue through the export
- * gate, the outbox that never loses an intent, and the issue read back (a poll: Halley receives no
- * GitHub webhooks). A case is waiting to reach GitHub (no issue number yet), sent (the issue is
+ * Halley Help and GitHub: each sent report opens its own issue (scrubbed of names, emails and the
+ * person's typed words), the outbox that never loses an intent, and the issue read back (a poll:
+ * Halley receives no GitHub webhooks). A case is waiting to reach GitHub (no issue number yet), sent (the issue is
  * open) or closed (the issue was closed: completed, or not planned).
  */
 import crypto from 'node:crypto';
@@ -9,22 +9,16 @@ import {
   HELP_EVENT_SCHEMA_VERSION,
   HELP_FINGERPRINT_VERSION,
   HELP_OUTCOME_LINES,
-  HelpAttachmentSchema,
   isHelpOwnEvent,
   isRoutineRequest,
   HELP_CONFIDENCE_WORDS,
   type FrozenCase,
   type HelpAnswer,
   type HelpBoard,
-  type HelpClarify,
   type HelpConfidence,
   type HelpDeveloperCase,
   type HelpEvent,
-  type HelpGoal,
-  type HelpLights,
   type HelpOutboxItem,
-  type HelpOutward,
-  type HelpReceipt,
   type UserDto,
 } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
@@ -33,29 +27,20 @@ import { SourceMaps, defaultSourceMapsDir } from './sourcemaps.js';
 import {
   ROLE_WORDS,
   areaOf,
-  attachmentsOf,
   buildBrief,
   caseFlags,
-  completeness,
   noDeviceOf,
-  failingStep,
   composeIssue,
   confidenceRank,
   deviceWords,
-  exportTokensOf,
   fingerprintOf,
   hypothesis,
-  insideTextsOf,
   issueLabels,
-  briefConfirmedWords,
   failedRequestId,
   readableMs,
-  personSentence,
-  firstNameOf,
   plainSteps,
-  seenOf,
+  typedTextsOf,
   type CaseFile,
-  type HeldField,
   noCheckWords,
   evidenceFallback,
   replayDraws,
@@ -63,9 +48,8 @@ import {
 } from './brief.js';
 import { toExportableLogLine, type CollectedEvidence } from './evidence.js';
 import type { Fingerprint } from './fingerprint.js';
-import { ExportGate, GateRefusal, buildNeedles } from './gate.js';
+import { Scrubber } from './scrub.js';
 import { HelpGitHub, githubReason } from './github-help.js';
-import { registerRepairHook } from './repairs.js';
 import { helpRoleOf, type HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 import { hasMediumReplay, replayKept } from './replay.js';
@@ -89,8 +73,6 @@ export interface HelpIssueRecord {
   first_at: string | null;
   last_at: string | null;
   hypothesis_json: string | null;
-  /** Fields the export gate held back from the issue (names and reason classes only). */
-  held_json?: string | null;
   /** The issue's title as it went to GitHub (Halley shows the same title). */
   title?: string | null;
   seen_evidence_json: string;
@@ -105,7 +87,7 @@ interface OutboxRecord {
   case_code: string | null;
   kind: HelpOutboxItem['kind'];
   payload_json: string;
-  state: 'waiting' | 'sent' | 'held';
+  state: 'waiting' | 'sent';
   attempts: number;
   last_error: string | null;
   next_at: string;
@@ -117,12 +99,6 @@ interface OutboxRecord {
 export const OUTBOX_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000, 3 * 60 * 60_000];
 /** A broken case nobody pressed Send on goes to the developer after this long without new steps. */
 export const AUTO_SEND_AFTER_MS = 10 * 60_000;
-/**
- * What happens when the export gate distrusts one field. Decision 26 (final): the issue opens without
- * it and says which field was held back and why. `wait_for_admin` stays only as the code path the
- * outbox's "Send without it" uses; it is not a setting.
- */
-export const GATE_HELD_POLICY: 'open_without' | 'wait_for_admin' = 'open_without';
 
 
 export class HelpIssues {
@@ -139,7 +115,6 @@ export class HelpIssues {
   ) {
     this.gh = new HelpGitHub(ctx, () => help.store.getSetting('repo'));
     this.sourceMaps = new SourceMaps(defaultSourceMapsDir(ctx.config.webDistDir));
-    registerRepairHook('retry_github', async ({ row }) => this.retryNow(row.code));
   }
 
   get db() {
@@ -186,7 +161,7 @@ export class HelpIssues {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // The case file and the gate
+  // The case file and the scrub
   // ---------------------------------------------------------------------------------------------
 
   async caseFile(row: HelpCaseRecord): Promise<CaseFile> {
@@ -222,12 +197,7 @@ export class HelpIssues {
       frozen,
       server,
       answers: parseJson<HelpAnswer[]>(row.answers_json, []),
-      goal: parseJson<HelpGoal | null>(row.goal_json, null),
-      goalState: this.help.goalState(row),
       repairs: this.help.repairs(row),
-      clarify: parseJson<HelpClarify | null>(row.clarify_json, null),
-      lights: parseJson<HelpLights | null>(row.lights_json, null),
-      attachments: attachmentsOf(row),
       person,
       role: user ? helpRoleOf(user) : null,
       buildSha: (process.env.HALLEY_BUILD_SHA || '').trim() || null,
@@ -246,34 +216,14 @@ export class HelpIssues {
     return f;
   }
 
-  /** The gate for one case: the people list, the church's setup values and the case's inside words. */
-  gateFor(f: CaseFile | CaseFile[]): ExportGate {
-    const files = Array.isArray(f) ? f : [f];
+  /** The scrub for one case: the people Halley knows and what the person typed. */
+  scrubberFor(f: CaseFile): Scrubber {
     const people: Array<{ name?: string | null; email?: string | null }> = this.ctx.db.listUsers().map((u) => ({ name: u.name, email: u.email }));
     const dev = this.help.settings().developerName;
     if (dev) people.push({ name: dev });
     for (const r of this.db.prepared('SELECT DISTINCT on_behalf_of AS n FROM help_cases WHERE on_behalf_of IS NOT NULL LIMIT 500').all() as Array<{ n: string }>) people.push({ name: r.n });
     for (const r of this.db.prepared('SELECT DISTINCT from_address AS a, from_name AS n FROM inbound_emails ORDER BY received_at DESC LIMIT 500').all() as Array<{ a: string; n: string | null }>) people.push({ name: r.n, email: r.a });
-    const cfg = this.ctx.config;
-    const host = (u: string) => {
-      try {
-        return u ? new URL(u).hostname : '';
-      } catch (err) {
-        ignore(err, 'help: a setup address could not be read', {}, 'debug');
-        return '';
-      }
-    };
-    const setupValues = [cfg.repo, host(cfg.publicUrl), host(cfg.liveSiteUrl), ...cfg.adminEmails, ...cfg.allowedEmails, ...cfg.allowedDomains].filter(Boolean);
-    return new ExportGate(
-      buildNeedles({ people, setupValues, insideTexts: files.flatMap(insideTextsOf), exportTokens: files.flatMap(exportTokensOf) }),
-    );
-  }
-
-  /** The gate for Halley's own fixed words (labels, check lines): the people list and the church's setup values. */
-  private fixedGate(): ExportGate {
-    const people = this.ctx.db.listUsers().map((u) => ({ name: u.name, email: u.email }));
-    const cfg = this.ctx.config;
-    return new ExportGate(buildNeedles({ people, setupValues: [cfg.repo, ...cfg.adminEmails, ...cfg.allowedEmails, ...cfg.allowedDomains].filter(Boolean), insideTexts: [], exportTokens: [] }));
+    return new Scrubber({ people, typed: typedTextsOf(f) });
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -296,20 +246,17 @@ export class HelpIssues {
     return parseJson<string[]>(issue.people_json, []);
   }
 
-  /**
-   * A case's replay arrived after its issue opened: the issue gets `help:replay-attached` (the labels
-   * are Halley's own fixed words; they go through the gate's label check like every label).
-   */
+  /** A case's replay arrived after its issue opened: the issue gets `help:replay-attached`. */
   async replayAttached(row: HelpCaseRecord): Promise<void> {
     const issue = this.getIssue(row.issue_id);
-    // Only a replay that draws something, as on the case page (fix round 10)
     if (!issue || !hasMediumReplay(replayKept(row)) || !replayDraws(await this.caseFile(row))) return;
     const labels = parseJson<string[]>(issue.labels_json, []);
     if (labels.includes('help:replay-attached')) return;
     const next = [...labels, 'help:replay-attached'];
     this.updateIssue(issue.id, { labels_json: JSON.stringify(next) });
-    this.enqueue(issue.id, null, 'update_issue', { labels: this.fixedGate().seal({ labels: next }).labels });
+    this.enqueue(issue.id, null, 'update_issue', { labels: next });
     logger.info('help: a replay was attached to an issue', { code: 'HELP_REPLAY_ATTACHED', caseCode: row.code, issueId: issue.id });
+    void this.drainOutbox().catch((err) => ignore(err, 'help: the outbox could not be drained now'));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -317,7 +264,7 @@ export class HelpIssues {
   // ---------------------------------------------------------------------------------------------
 
   /** Sends a case: it opens its own issue. `by`: the person, or `auto` after a quiet spell. */
-  async sendCase(code: string, by: 'person' | 'auto'): Promise<{ state: 'sent' | 'held' | 'already'; issueId: string | null }> {
+  async sendCase(code: string, by: 'person' | 'auto'): Promise<{ state: 'sent' | 'already'; issueId: string | null }> {
     const row = this.help.store.getCaseByCode(code);
     if (!row) return { state: 'already', issueId: null };
     if (row.issue_id) return { state: 'already', issueId: row.issue_id };
@@ -340,56 +287,35 @@ export class HelpIssues {
         `INSERT INTO help_issues (id, fingerprint, fingerprint_v, fingerprint_parts_json, state, moment, area, severity, title_base, labels_json, times, people_json, first_at, last_at, hypothesis_json, seen_evidence_json, created_at, updated_at)
          VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), seenAt, seenAt, JSON.stringify({ text: h.text, confidence: h.confidence }), JSON.stringify(seenOf(f)), now, now);
+      .run(id, fp.hash, fp.v, JSON.stringify(fp.parts), f.row.moment, areaOf(f), labels.find((l) => l.startsWith('severity:'))!.slice(9), f.row.situation ?? 'general', JSON.stringify(labels), JSON.stringify([personHash]), seenAt, seenAt, JSON.stringify({ text: h.text, confidence: h.confidence }), '{}', now, now);
     this.help.store.updateCase(fresh.id, { issue_id: id, sent_at: now });
-    const payload = await this.composeOpen(id, f, fp, labels);
-    if (!payload) return { state: 'held', issueId: id };
-    this.enqueue(id, code, 'open_issue', payload);
+    this.enqueue(id, code, 'open_issue', this.composeOpen(id, f, fp, labels));
     // A replay that arrived while the issue was being written (after the case was read, before the
-    // issue was linked) still labels it (found in fix round 3: a race the faster broken path exposed)
+    // issue was linked) still labels it
     const latest = this.help.store.getCaseByCode(code);
     if (latest) this.replayAttached(latest);
     logger.info('help: an issue will open', { code: 'HELP_ISSUE_QUEUED', caseCode: code, issueId: id, by });
     return { state: 'sent', issueId: id };
   }
 
-  /**
-   * When the export gate distrusts one field of a case: `open_without` (decision 26, final) opens the
-   * issue without that field and says so on the issue and in Halley; `wait_for_admin` (tests only)
-   * holds the issue until an admin presses "Send without it" in the outbox.
-   */
-  gateHeldPolicy: 'open_without' | 'wait_for_admin' = GATE_HELD_POLICY;
-
-  private async composeOpen(issueId: string, f: CaseFile, fp: Fingerprint, labels: string[], policy = this.gateHeldPolicy): Promise<{ title: string; body: string; labels: string[] } | null> {
+  private composeOpen(issueId: string, f: CaseFile, fp: Fingerprint, labels: string[]): { title: string; body: string; labels: string[] } {
     const issue = this.getIssue(issueId)!;
-    const gate = this.gateFor(f);
-    try {
-      const c = composeIssue(f, gate, {
-        reporter: this.reporter(f),
-        people: this.peopleOf(issue).length,
-        times: issue.times,
-        firstAt: issue.first_at,
-        lastAt: issue.last_at,
-        fingerprint: fp,
-        labels,
-        similar: this.similar(issue),
-        versions: this.versions(f),
-        sameCauseTraces: 1,
-        appUrl: this.ctx.config.publicUrl,
-        policy,
-      });
-      this.updateIssue(issueId, { title: c.title, held_json: c.held.length > 0 ? JSON.stringify(c.held) : null });
-      if (c.held.length > 0) {
-        this.help.store.updateCase(f.row.id, { held_json: JSON.stringify(c.held) });
-        this.noteHeldOpened(issueId, f.row.code, c.held);
-      }
-      return { title: c.title, body: c.body, labels: c.labels };
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      this.help.store.updateCase(f.row.id, { held_json: JSON.stringify([{ field: err.field, reason: err.why }]) });
-      this.held(issueId, f.row.code, 'open_issue', err);
-      return null;
-    }
+    const c = composeIssue(f, {
+      reporter: this.reporter(f),
+      people: this.peopleOf(issue).length,
+      times: issue.times,
+      firstAt: issue.first_at,
+      lastAt: issue.last_at,
+      fingerprint: fp,
+      labels,
+      versions: this.versions(f),
+      sameCauseTraces: 1,
+      appUrl: this.ctx.config.publicUrl,
+    });
+    const scrub = this.scrubberFor(f);
+    const title = scrub.text(c.title);
+    this.updateIssue(issueId, { title });
+    return { title, body: scrub.text(c.body), labels: c.labels };
   }
 
   /** "a volunteer on an iPad": who reported it, with no name and no number (decision 59). */
@@ -406,55 +332,6 @@ export class HelpIssues {
       if (p.body) return p.body;
     }
     return null;
-  }
-
-  /**
-   * The person confirmed what was sent ("That's right") after the issue opened: the issue's Brief and
-   * Goal lines say so too, so Halley and the issue never disagree (fix round 1).
-   */
-  noteConfirmed(row: HelpCaseRecord): void {
-    const issue = this.getIssue(row.issue_id);
-    if (!issue || !issue.number && !this.latestBody(issue.id)) return;
-    const body = this.latestBody(issue.id);
-    if (!body) return;
-    // Fix round 4: reading and sending the brief doesn't confirm a guessed goal; the Brief line says what
-    // the Goal line above it says (the same words as the case page)
-    const goalConfirmed = /goal confidence: confirmed by the reporter/.test(body);
-    const next = body.replace(/^Agent-written, not confirmed/m, briefConfirmedWords('reporter', goalConfirmed ? 'confirmed' : 'guessed'));
-    if (next !== body) this.enqueue(issue.id, null, 'update_issue', { body: next });
-  }
-
-  /** The outbox says what was left out of an issue that opened anyway (the field and why, never the words). */
-  private noteHeldOpened(issueId: string, caseCode: string, held: HeldField[]): void {
-    const what = held.map((x) => `${x.field} (${x.reason})`).join('; ');
-    logger.warn('help: the export gate left a field out of an issue', { code: 'HELP_GATE_HELD_FIELD', caseCode, fields: held.map((x) => x.field) });
-    this.db
-      .prepared("INSERT INTO help_outbox (id, issue_id, case_code, kind, payload_json, state, attempts, last_error, next_at, created_at) VALUES (?, ?, ?, 'update_issue', '{\"note\":true}', 'held', 0, ?, ?, ?)")
-      .run(this.ctx.randomUUID(), issueId, caseCode, `Opened without the ${what}: the export gate left it out. It stays in Halley.`, this.iso(), this.iso());
-  }
-
-  /**
-   * "Send without it" / "Try now" on a held outbox item: an issue the gate held back opens without the
-   * fields it distrusts; a note about an issue that opened anyway is cleared.
-   */
-  async retryHeld(itemId: string): Promise<void> {
-    const item = this.db.prepared("SELECT * FROM help_outbox WHERE id = ? AND state = 'held'").get(itemId) as OutboxRecord | undefined;
-    if (!item) return;
-    const issue = this.getIssue(item.issue_id);
-    const row = item.case_code ? this.help.store.getCaseByCode(item.case_code) : null;
-    if (item.kind === 'open_issue' && issue && issue.number === null && row) {
-      const f = await this.caseFile(row);
-      const fp = f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
-      const payload = await this.composeOpen(issue.id, f, fp, parseJson<string[]>(issue.labels_json, []), 'open_without');
-      // Nothing was queued (fix round 5): never marked sent; the gate's fresh held row replaces this one
-      if (!payload) {
-        this.db.prepared('DELETE FROM help_outbox WHERE id = ?').run(item.id);
-        return;
-      }
-      this.enqueue(issue.id, row.code, 'open_issue', payload);
-    }
-    this.db.prepared("UPDATE help_outbox SET state = 'sent', sent_at = ? WHERE id = ?").run(this.iso(), item.id);
-    await this.drainOutbox(true);
   }
 
   private astro: { at: number; version: string | null } | null = null;
@@ -498,12 +375,6 @@ export class HelpIssues {
     };
   }
 
-  /** Similar past issues: ones in the same area. */
-  private similar(issue: HelpIssueRecord): Array<{ number: number; state: string }> {
-    const rows = this.db.prepared('SELECT * FROM help_issues WHERE id != ? AND number IS NOT NULL AND area = ? ORDER BY updated_at DESC LIMIT 5').all(issue.id, issue.area) as unknown as HelpIssueRecord[];
-    return rows.map((r) => ({ number: r.number!, state: r.state }));
-  }
-
   // ---------------------------------------------------------------------------------------------
   // The outbox: never lost
   // ---------------------------------------------------------------------------------------------
@@ -514,49 +385,34 @@ export class HelpIssues {
       .run(this.ctx.randomUUID(), issueId, caseCode, kind, JSON.stringify(payload), 'waiting', this.iso(), this.iso());
   }
 
-  private held(issueId: string, caseCode: string | null, kind: OutboxRecord['kind'], err: GateRefusal): void {
-    logger.warn('help: the export gate held something back', { code: 'HELP_GATE_HELD', caseCode, field: err.field, why: err.why });
-    this.db
-      .prepared("INSERT INTO help_outbox (id, issue_id, case_code, kind, payload_json, state, attempts, last_error, next_at, created_at) VALUES (?, ?, ?, ?, '{}', 'held', 0, ?, ?, ?)")
-      .run(this.ctx.randomUUID(), issueId, caseCode, kind, `The export gate held back the ${err.field}: ${err.why}`, this.iso(), this.iso());
-  }
-
-  /** What has not reached GitHub yet (waiting or held), newest first. */
+  /** What has not reached GitHub yet, newest first. */
   unsent(limit = 50): OutboxRecord[] {
-    return this.db.prepared("SELECT * FROM help_outbox WHERE state != 'sent' ORDER BY created_at DESC LIMIT ?").all(limit) as unknown as OutboxRecord[];
+    return this.db.prepared("SELECT * FROM help_outbox WHERE state = 'waiting' ORDER BY created_at DESC LIMIT ?").all(limit) as unknown as OutboxRecord[];
   }
 
   outboxView(r: OutboxRecord): HelpOutboxItem {
     const reason =
-      r.state === 'held'
-        ? r.last_error
-        : r.state === 'waiting' && r.attempts > 0
+      r.state === 'waiting' && r.attempts > 0
           ? `Waiting to reach the developer, tried ${r.attempts} ${r.attempts === 1 ? 'time' : 'times'} — ${r.last_error ?? 'no answer'}`
           : r.state === 'waiting'
             ? this.getIssue(r.issue_id)?.number === null
               ? 'Waiting for its issue to open on GitHub first'
-              : // Which issue it is for (fix round 7: the rows named none)
-                `Waiting to go${this.getIssue(r.issue_id)?.number ? ` to #${this.getIssue(r.issue_id)!.number}` : ''} (not tried yet)`
+              : `Waiting to go${this.getIssue(r.issue_id)?.number ? ` to #${this.getIssue(r.issue_id)!.number}` : ''} (not tried yet)`
             : null;
-    // Every row names its case (fix round 10: an issue's own update named none)
     return { id: r.id, kind: r.kind, caseCode: r.case_code ?? this.help.store.listCasesByIssue(r.issue_id)[0]?.code ?? null, state: r.state, attempts: r.attempts, reason, nextAt: r.state === 'waiting' ? r.next_at : null, createdAt: r.created_at };
   }
 
-  /** "Send it to the developer again": the case's waiting outbox items go now. */
-  async retryNow(code: string): Promise<{ ok: boolean; note?: string }> {
-    const row = this.help.store.getCaseByCode(code);
-    if (!row) return { ok: false, note: 'no_case' };
-    if (!row.issue_id) await this.sendCase(code, 'person');
-    const fresh = this.help.store.getCaseByCode(code)!;
-    this.db.prepared("UPDATE help_outbox SET next_at = ? WHERE state = 'waiting' AND issue_id = ?").run(this.iso(), fresh.issue_id ?? '');
-    await this.drainOutbox(true);
-    const left = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE state = 'waiting' AND issue_id = ?").get(fresh.issue_id ?? '') as { n: number };
-    return left.n === 0 ? { ok: true } : { ok: false, note: 'github_not_reached' };
+  /** Sends what is due, one pass at a time (a second caller waits for the pass under way). */
+  drainOutbox(force = false): Promise<void> {
+    const run = this.drainChain.then(() => this.drainPass(force, 0));
+    this.drainChain = run.catch((err) => ignore(err, 'help: an outbox pass failed'));
+    return run;
   }
 
-  async drainOutbox(force = false, pass = 0): Promise<void> {
-    // Items queued while this pass ran (a +1's comment, the title's counter) go in a second pass, so
-    // nothing waits behind an issue that just opened (fix round 3: "Waiting to go" with no reason)
+  private drainChain: Promise<void> = Promise.resolve();
+
+  private async drainPass(force: boolean, pass: number): Promise<void> {
+    // Items queued while this pass ran go in a second pass, so nothing waits behind an issue that just opened
     const startedAt = this.iso();
     let openedOne = false;
     const due = this.db
@@ -568,7 +424,7 @@ export class HelpIssues {
       if (blocked.has(item.issue_id)) continue;
       const issue = this.getIssue(item.issue_id);
       if (!issue) {
-        this.db.prepared("UPDATE help_outbox SET state = 'held', last_error = 'The issue is gone' WHERE id = ?").run(item.id);
+        this.db.prepared("UPDATE help_outbox SET state = 'sent', last_error = 'The issue is gone' WHERE id = ?").run(item.id);
         continue;
       }
       if (item.kind !== 'open_issue' && issue.number === null) {
@@ -600,7 +456,7 @@ export class HelpIssues {
     }
     if (pass < 2) {
       const behind = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE state = 'waiting' AND created_at >= ? AND (? = 1 OR next_at <= ?)").get(startedAt, force ? 1 : 0, this.iso()) as { n: number };
-      if (openedOne || behind.n > 0) await this.drainOutbox(force, pass + 1);
+      if (openedOne || behind.n > 0) await this.drainPass(force, pass + 1);
     }
   }
 
@@ -638,9 +494,7 @@ export class HelpIssues {
     return issue;
   }
 
-  /**
-   * The issue body's cause line, rebuilt with a surer cause (fix round 3). Only these lines change.
-   */
+  /** The issue body's cause line, rebuilt with a surer cause. Only these lines change. */
   private withCause(body: string, cause: { text: string; confidence: HelpConfidence }): string {
     const words = HELP_CONFIDENCE_WORDS[cause.confidence];
     return body
@@ -650,10 +504,7 @@ export class HelpIssues {
       .replace(/("hypothesis":\{[^}]*?"confidence":")[a-z_]+"/, (_m, a: string) => `${a}${cause.confidence}"`);
   }
 
-  /**
-   * A case's own evidence came in after its issue opened (fix round 4): when it makes the cause surer,
-   * the issue's stored cause and its body say so too.
-   */
+  /** A case's own evidence came in after its issue opened: when it makes the cause surer, the issue says so too. */
   async raiseCause(issueId: string, code: string): Promise<void> {
     const issue = this.getIssue(issueId);
     const row = this.help.store.getCaseByCode(code);
@@ -699,69 +550,27 @@ export class HelpIssues {
     const developer = this.help.developerName();
     if (issue.number === null) {
       const waiting = this.db.prepared("SELECT * FROM help_outbox WHERE issue_id = ? AND state != 'sent' ORDER BY created_at ASC LIMIT 1").get(issue.id) as OutboxRecord | undefined;
-      if (waiting && (waiting.state === 'held' || waiting.attempts > 0)) return `Waiting to reach ${developer}. Halley keeps trying; nothing is lost.`;
+      if (waiting && waiting.attempts > 0) return `Waiting to reach ${developer}. Halley keeps trying; nothing is lost.`;
     }
     return `Sent to ${developer}.`;
   }
 
-  /** What leaves for GitHub, exactly (or would leave), for the receipt's "what leaves" note. */
-  async outward(row: HelpCaseRecord): Promise<HelpOutward> {
-    // Filed by the office or by email: what stays is theirs, not the person's (fix round 6)
-    const stays = row.source === 'email' ? ['your email', 'your name'] : noDeviceOf(row) ? ['what the office wrote', 'their name'] : ['your words', ...(attachmentsOf(row).some((a) => a.kind === 'screenshot') ? ['your screenshot'] : []), 'your name'];
-    // A replay with nothing to draw isn't promised (fix round 10, as on the case page)
-    const replay = hasMediumReplay(replayKept(row)) && replayDraws(await this.caseFile(row));
-    // No device, no steps (fix round 7): what goes is what happened and when
-    const going = noDeviceOf(row) ? 'what happened and when' : `the steps, codes and timings${replay ? ' (a replay with every word left out)' : ''}`;
-    const line = `Going to GitHub: ${going}, with no name. Staying in Halley: ${[...stays.slice(0, -1), ...(replay ? ['the full replay'] : []), stays.at(-1)!].join(', ')}.`;
-    const sent = (this.db.prepared("SELECT * FROM help_outbox WHERE case_code = ? AND kind IN ('open_issue', 'comment') ORDER BY created_at ASC LIMIT 1").get(row.code) as OutboxRecord | undefined) ?? null;
-    if (sent) {
-      const p = JSON.parse(sent.payload_json) as { title?: string; body?: string; labels?: string[] };
-      return { line, title: p.title ?? null, labels: p.labels ?? [], body: p.body ?? null, state: sent.state === 'held' ? 'held' : sent.state === 'sent' ? 'sent' : 'will_send', held: parseJson<HeldField[]>(row.held_json ?? null, []) };
-    }
-    // Not sent yet: compose what would go, through the same gate
-    const f = await this.caseFile(row);
-    const gate = this.gateFor(f);
+  /** The issue body a case would get now (scrubbed), before it is sent. */
+  private draftBody(f: CaseFile): string {
     const fp = f.row.moment === 'idea' ? ideaFingerprint(f) : fingerprintOf(f);
-    try {
-      const c = composeIssue(f, gate, {
-        reporter: this.reporter(f),
-        people: 1,
-        times: 1,
-        firstAt: row.created_at,
-        lastAt: row.created_at,
-        fingerprint: fp,
-        labels: issueLabels(f, caseFlags(f)),
-        similar: [],
-        versions: this.versions(f),
-        sameCauseTraces: 1,
-        appUrl: this.ctx.config.publicUrl,
-      });
-      return { line, title: c.title, labels: c.labels, body: c.body, state: 'will_send', held: c.held };
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      return { line, title: null, labels: [], body: null, state: 'held', held: [{ field: err.field, reason: err.why }] };
-    }
-  }
-
-  /** `forHelper`: Joy's or Sam's view of someone else's case, which names the person (fix round 12). */
-  async receipt(row: HelpCaseRecord, forHelper = false): Promise<HelpReceipt> {
-    // The person's meter: a failure Help understood names what they were doing (its failed step), so
-    // no empty circle sits under "When you started a new draft, it stopped." (fix round 6); the
-    // developer's brief still says the goal wasn't confirmed
-    const personCompleteness = (f: CaseFile) => {
-      const c = completeness(f);
-      if (f.row.moment !== 'broken' || !failingStep(f)) return c;
-      return { ...c, items: c.items.map((i) => (i.id === 'goal' ? { ...i, ok: true, why: null, fill: null } : i)) };
-    };
-    const f = await this.caseFile(row);
-    return {
-      code: row.code as HelpReceipt['code'],
-      sentence: personSentence(f, forHelper ? (firstNameOf(f) ?? 'They') : undefined),
-      completeness: personCompleteness(f),
-      outward: await this.outward(row),
-      attachments: attachmentsOf(row).map((a) => HelpAttachmentSchema.parse(a)),
-      confirmed: Boolean(row.confirmed_at),
-    };
+    const c = composeIssue(f, {
+      reporter: this.reporter(f),
+      people: 1,
+      times: 1,
+      firstAt: f.row.created_at,
+      lastAt: f.row.created_at,
+      fingerprint: fp,
+      labels: issueLabels(f, caseFlags(f)),
+      versions: this.versions(f),
+      sameCauseTraces: 1,
+      appUrl: this.ctx.config.publicUrl,
+    });
+    return this.scrubberFor(f).text(c.body);
   }
 
   /** The developer's case page: the brief, the stitched trace, the unmasked trail, the issue, everything. */
@@ -769,17 +578,17 @@ export class HelpIssues {
     const f = await this.caseFile(row);
     const issue = this.getIssue(row.issue_id);
     const brief = buildBrief(f, { sameCauseTraces: issue ? this.help.store.listCasesByIssue(issue.id).filter((r) => !noDeviceOf(r)).length : 1 });
-    // One cause everywhere (fix round 3): when the issue knows more (a +1 raised it), its cause text and
+    // One cause everywhere: when the issue knows more, its cause text and
     // confidence replace the case's own, together, so "not enough evidence (near certain)" can't happen
     const issueCause = issue ? parseJson<{ text: string; confidence: HelpConfidence } | null>(issue.hypothesis_json, null) : null;
     if (issueCause && confidenceRank(issueCause.confidence) > confidenceRank(brief.likelyCause.confidence)) brief.likelyCause = { ...brief.likelyCause, text: issueCause.text, confidence: issueCause.confidence };
     brief.triage = `Cause (${HELP_CONFIDENCE_WORDS[brief.likelyCause.confidence]}): ${brief.likelyCause.text} · Evidence: ${brief.likelyCause.refs[0] ?? evidenceFallback(row)} · Reproduced: ${noCheckWords(f) ?? 'not attempted'}`;
     // The stitched trace: device requests on the server's clock (by their recorded offset), server lines
     // by time; the failing request marked (with a row saying when the server has no line for it), and
-    // routine polling folded into count lines (fix round 1)
+    // routine polling folded into count lines
     const failedId = failedRequestId(f);
     const raw: Array<HelpDeveloperCase['trace'][number] & { routine: boolean }> = [];
-    // Help's own taps and calls fold into one "In Help" line, as in the issue and the step list (fix round 3)
+    // Help's own taps and calls fold into one "In Help" line, as in the issue and the step list
     const inHelp = { at: 0, n: 0 };
     const serverFlagged = new Set((f.server?.lines ?? []).filter((l) => l.requestId && (l.level === 'warn' || l.level === 'error')).map((l) => l.requestId!));
     for (const e of f.events) {
@@ -787,13 +596,13 @@ export class HelpIssues {
       const at = e.kind === 'request' && e.serverTime ? e.serverTime : e.t + ((e.kind === 'request' ? e.clockOffsetMs : undefined) ?? 0);
       // (a Help request that failed stays listed: it may be the evidence, as the agent's 529 is; so does
       // one the server logged a warning or error for, even when the device got an answer: the agent
-      // falls back to the scripted cards after a 529, so the phone sees 200)
+      // answers the sheet with its plain form after a 529, so the phone sees 200)
       if (e.kind !== 'error' && isHelpOwnEvent(e) && !(e.kind === 'request' && (e.requestId === failedId || (e.outcome !== 'ok' && e.outcome !== 'aborted') || (e.requestId && serverFlagged.has(e.requestId))))) {
         if (inHelp.n === 0) inHelp.at = at;
         inHelp.n += 1;
         continue;
       }
-      // The browser gave up, but the server finished it: say both (fix round 3)
+      // The browser gave up, but the server finished it: say both
       const finished = e.kind === 'request' && e.outcome === 'aborted' ? (f.server?.lines ?? []).find((l) => l.requestId === e.requestId && typeof l.raw.status === 'number') : undefined;
       const text =
         e.kind === 'request'
@@ -838,7 +647,7 @@ export class HelpIssues {
       ...f.answers.map((a) => `Answered “${a.typed ?? a.label}” on ${a.card}`),
       ...(row.words ? [`In their words: ${row.words}`] : []),
     ];
-    const outward = await this.outward(row);
+    const body = (issue && this.latestBody(issue.id)) ?? this.draftBody(f);
     return {
       brief,
       trace: trace.slice(-300),
@@ -848,9 +657,8 @@ export class HelpIssues {
         `Halley Help case ${row.code}${issue?.number ? ` (issue #${issue.number}${issue.url ? `, ${issue.url}` : ''})` : ''}.`,
         brief.triage,
         '',
-        outward.body ?? '(nothing has left Halley for this case)',
+        body,
       ].join('\n'),
-      attachments: f.attachments,
     };
   }
 
@@ -860,12 +668,11 @@ export class HelpIssues {
   }
 }
 
-/** An idea's fingerprint: the area and the goal (ideas about the same thing fold together). */
+/** An idea's fingerprint: its area. */
 export function ideaFingerprint(f: CaseFile): Fingerprint {
-  const goal = f.goalState?.goalId ?? 'none';
   const area = areaOf(f);
-  const key = `v${HELP_FINGERPRINT_VERSION}|idea|${area}|${goal}`;
-  return { v: HELP_FINGERPRINT_VERSION, key, hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12), parts: { code: 'idea', frames: [], route: f.row.route ?? '', step: goal } };
+  const key = `v${HELP_FINGERPRINT_VERSION}|idea|${area}`;
+  return { v: HELP_FINGERPRINT_VERSION, key, hash: crypto.createHash('sha256').update(key).digest('hex').slice(0, 12), parts: { code: 'idea', frames: [], route: f.row.route ?? '', step: '' } };
 }
 
 

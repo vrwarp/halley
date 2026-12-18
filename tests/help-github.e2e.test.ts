@@ -1,6 +1,6 @@
 /**
  * Halley Help and GitHub end to end, in a real browser against a real stack and a fake GitHub:
- * a broken case → an issue opened through the export gate → the Help board lists it with its issue
+ * a broken case → an issue opened with nothing personal → the Help board lists it with its issue
  * → the developer closes the issue on GitHub → the person's case says it is sorted.
  */
 import { afterAll, beforeAll, describe, it } from 'vitest';
@@ -10,18 +10,24 @@ import { chromium, signIn, startStack, type Browser, type HalleyStack, type Page
 const RUNNING = 'e2erun000000000000000000000000000000000a';
 
 async function failAndGetHelp(page: Page): Promise<string> {
-  // Halley's first call fails: the error card, then Get help on the short path
+  // Halley's first call fails: the error card, then Get help, then Send
   await page.route('**/api/auth/me', (route) => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
   await page.reload();
   const card = page.getByTestId('load-error');
   await card.waitFor();
   const code = (await page.getByTestId('help-reference-code').textContent())!;
-  const told = page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.request().method() === 'POST');
   await card.getByRole('button', { name: 'Get help' }).click();
-  await page.getByText("That didn't work. I've told the developer.").waitFor();
-  await told;
+  await sendFromHelp(page, code);
   await page.unroute('**/api/auth/me');
   return code;
+}
+
+/** The Help sheet is open on the plain form (no AI here): Send, and wait until it went. */
+async function sendFromHelp(page: Page, code: string): Promise<void> {
+  const sent = page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.request().method() === 'POST');
+  await page.getByTestId('help-send').click();
+  await sent;
+  await page.getByTestId('help-sent-line').waitFor();
 }
 
 async function until(check: () => boolean | Promise<boolean>, what: string, ms = 20_000): Promise<void> {
@@ -47,13 +53,13 @@ describe('Halley Help and GitHub (E2E)', () => {
     await stack?.close();
   });
 
-  it('broken case → issue through the gate → on the Help board with its issue → closed on GitHub → "This is sorted now"', async ({ expect }) => {
+  it('broken case → issue with nothing personal → on the Help board with its issue → closed on GitHub → "This is sorted now"', async ({ expect }) => {
     const gh = stack.fakeGitHub.help;
     const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     const tomCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: stack.baseUrl, isMobile: true, hasTouch: true });
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: stack.baseUrl });
     try {
-      // 1. Ruth's broken case opens an issue in Halley's own repository, through the export gate
+      // 1. Ruth's broken case opens an issue in Halley's own repository
       const ruth = await ruthCtx.newPage();
       await signIn(ruth, stack.baseUrl, 'ruthgithub@thecrossing.website');
       const before = new Set(gh.issues.keys());
@@ -136,16 +142,9 @@ describe('Halley Help and GitHub (E2E)', () => {
       await page.reload();
       await page.locator('[data-help-id="load-error-bar.get-help"]').click();
       await page.unroute('**/api/sessions');
-      await page.getByTestId('help-sheet-code').waitFor();
-      // Decision 49: when Help can't tell the goal, its one question comes before anything is sent
-      await page.getByTestId('help-card').waitFor();
-      if (await page.getByTestId('help-goal-first').isVisible().catch(() => false)) await page.getByTestId('help-goal-first-skip').click();
+      await page.getByTestId('help-fallback').waitFor();
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
-      const send = page.getByTestId('help-send-now');
-      const sentRes = page.waitForResponse((r) => r.url().includes(`/api/help/cases/${code}/send`) && r.request().method() === 'POST');
-      if (await send.isVisible().catch(() => false)) await send.click();
-      else expect((await page.request.post(`/api/help/cases/${code}/send`, { data: {} })).status()).toBeLessThan(300);
-      await sentRes.catch(() => undefined);
+      await sendFromHelp(page, code);
       await until(() => [...gh.issues.values()].some((i) => !before.has(i.number) && i.body.includes(code)), 'the issue for the gate case');
       const issue = [...gh.issues.values()].find((i) => !before.has(i.number) && i.body.includes(code))!;
 
@@ -164,8 +163,8 @@ describe('Halley Help and GitHub (E2E)', () => {
       const marked = issue.body.split('\n').filter((l) => l.includes('**→**'));
       expect(marked.length).toBeGreaterThan(0);
       for (const l of marked) expect([...l.matchAll(/`(b-[a-z0-9]+-\d+)`/g)].map((m) => m[1])).toEqual([failed.requestId]);
-      // The server's own line for it is in the evidence table, marked, with the status Halley logged
-      expect(marked.some((l) => l.startsWith('|') && l.includes('`HTTP_REQUEST`') && l.includes('404'))).toBe(true);
+      // The server's own line for it is in the stitched trace, marked, with the status Halley logged
+      expect(marked.some((l) => l.includes('`HTTP_REQUEST`') && l.includes('404'))).toBe(true);
       expect(issue.body).not.toContain('the server has no line for this request');
     } finally {
       await ctx.close();
@@ -183,19 +182,20 @@ describe('Halley Help and GitHub (E2E)', () => {
       // Ruth is only stuck, and sends it
       const ruth = await ruthCtx.newPage();
       await signIn(ruth, stack.baseUrl, 'ruthstuck@thecrossing.website');
-      await ruth.getByTestId('help-button').click();
-      const filed = ruth.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST' && r.status() === 201);
-      await ruth.getByTestId('help-answer-publish').click();
-      await filed;
+      await ruth.getByRole('button', { name: 'Account menu' }).click();
+      await ruth.getByRole('menuitem', { name: 'Help', exact: true }).click();
+      await ruth.getByTestId('help-fallback').waitFor();
       const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
+      await ruth.getByTestId('help-words').fill('I could not find how to publish');
+      const before = new Set(gh.issues.keys());
+      await sendFromHelp(ruth, code);
       const c = ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case: { id: string; moment: string } }).case;
       expect(c.moment).toBe('stuck');
-      const before = new Set(gh.issues.keys());
-      expect((await ruth.request.post(`/api/help/cases/${code}/send`, { data: { confirmed: true } })).status()).toBe(200);
       await until(() => [...gh.issues.values()].some((i) => !before.has(i.number) && i.body.includes(code)), 'the issue for the stuck case');
       const issue = [...gh.issues.values()].find((i) => !before.has(i.number) && i.body.includes(code))!;
       expect(issue.labels).toContain('help:stuck');
       expect(issue.body.toLowerCase()).not.toContain('ruthstuck');
+      expect(issue.body.toLowerCase()).not.toContain('could not find how to publish');
       expect(issue.body.toLowerCase()).not.toContain('thecrossing');
 
       const joy = await joyCtx.newPage();
@@ -225,10 +225,10 @@ describe('Halley Help and GitHub (E2E)', () => {
       // A report with nothing recorded on a device: no request ids of its own
       const phone = await ctx.newPage();
       const code = makeReferenceCode({ atMs: Date.now(), deviceId: 'WP' });
-      const res = await phone.request.post('/api/help/cases', { data: { code, moment: 'most_broken', source: 'button', situation: 'server_unreachable', evidence: {}, answers: [], words: 'It will not open', sentByPerson: true } });
+      const res = await phone.request.post('/api/help/cases', { data: { code, moment: 'most_broken', source: 'menu', situation: 'server_unreachable', evidence: {}, answers: [], words: 'It will not open', sentByPerson: true } });
       expect(res.status()).toBe(201);
       const before = new Set(gh.issues.keys());
-      expect((await phone.request.post(`/api/help/cases/${code}/send`, { data: { confirmed: true } })).status()).toBe(200);
+      expect((await phone.request.post(`/api/help/cases/${code}/send`, { data: {} })).status()).toBe(200);
       await until(() => [...gh.issues.keys()].some((n) => !before.has(n)), 'the issue for the report');
       const issue = [...gh.issues.entries()].find(([n]) => !before.has(n))![1];
       expect(issue.body).toContain('**not matched by request id**');

@@ -9,8 +9,6 @@ import crypto from 'node:crypto';
 export interface RequestContext {
   requestId?: string;
   runId?: string;
-  /** Log this request's debug lines too (Halley Help: "try it while I watch"). */
-  debug?: boolean;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();

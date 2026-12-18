@@ -2,7 +2,7 @@
  * Halley Help's GitHub client: issues in **Halley's own code repository** (decision 7: `vrwarp/halley`
  * unless an admin sets another), with the install's GitHub credentials (the GitHub App's installation
  * token, or `GITHUB_TOKEN`), or `HALLEY_HELP_GITHUB_TOKEN` when the App is not installed on the help
- * repository. Only the outbox and reading issues back call it; whatever they send has passed the export gate.
+ * repository. Only the outbox and reading issues back call it; what they send is already scrubbed.
  */
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { noteServiceOutcome } from './outcomes.js';

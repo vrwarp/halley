@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   HELP_EVENT_SCHEMA_VERSION,
-  HelpAllowanceSchema,
   HelpBoardSchema,
   HelpCaseListSchema,
   HelpCaseResponseSchema,
@@ -141,31 +140,29 @@ describe('Halley Help: case intake', () => {
     expect(res.status).toBe(400);
     const good = newCode();
     const misread = good.slice(0, -1) + (good.endsWith('2') ? '3' : '2');
-    const badCode = await t.call(t.ruth, 'POST', '/cases', { code: misread, moment: 'stuck', source: 'button' });
+    const badCode = await t.call(t.ruth, 'POST', '/cases', { code: misread, moment: 'stuck', source: 'menu' });
     expect(badCode.status).toBe(400);
   });
 
   it('enriches a case with answers and more events; filing the same code again adds to it', async () => {
     const t = await setup();
     const code = newCode();
-    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button' })).status).toBe(201);
+    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'menu' })).status).toBe(201);
     const enrich = await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, {
       situation: 'upload_failed',
       answers: [{ card: 'happened', answer: 'upload', label: 'A picture didn’t upload', at: 1 }],
-      goal: { words: 'Change the photo on the Youth page', confirmed: true },
       sentByPerson: true,
     });
     expect(enrich.status).toBe(200);
     const again = await t.call(t.ruth, 'POST', '/cases', {
       code,
       moment: 'broken',
-      source: 'button',
+      source: 'menu',
       answers: [{ card: 'try', answer: 'retry', label: 'Try again', at: 2 }],
     });
     expect(again.status).toBe(201);
     const { case: c } = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json());
     expect(c.answers.map((a) => a.answer)).toEqual(['upload', 'retry']);
-    expect(c.goal).toEqual({ words: 'Change the photo on the Youth page', confirmed: true });
     expect(c).toMatchObject({ moment: 'broken', situation: 'upload_failed', sentByPerson: true, summary: "A picture didn't upload" });
     const lines = (await fs.readFile(path.join(t.tmp, 'help', 'cases', code, INTAKE_FILE), 'utf8')).trim().split('\n');
     expect(lines.map((l) => JSON.parse(l).seq)).toEqual([1, 2, 3]);
@@ -174,8 +171,8 @@ describe('Halley Help: case intake', () => {
   it('another person cannot take over or read a case by its code', async () => {
     const t = await setup();
     const code = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button' });
-    expect((await t.call(t.tom, 'POST', '/cases', { code, moment: 'stuck', source: 'button' })).status).toBe(409);
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'menu' });
+    expect((await t.call(t.tom, 'POST', '/cases', { code, moment: 'stuck', source: 'menu' })).status).toBe(409);
     expect((await t.call(t.tom, 'POST', `/cases/${code}/enrich`, { words: 'x' })).status).toBe(404);
     expect((await t.call(t.tom, 'GET', `/cases/${code}`)).status).toBe(404);
     // An admin sees everything inside the church
@@ -184,8 +181,8 @@ describe('Halley Help: case intake', () => {
 
   it('lists mine, and everyone’s on the Help board for editors and admins only', async () => {
     const t = await setup();
-    await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'button', words: 'Where is the calendar?' });
-    await t.call(t.tom, 'POST', '/cases', { code: newCode(), moment: 'idea', source: 'button', situation: 'idea' });
+    await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'menu', words: 'Where is the calendar?' });
+    await t.call(t.tom, 'POST', '/cases', { code: newCode(), moment: 'idea', source: 'menu', situation: 'idea' });
     const mine = HelpCaseListSchema.parse(await (await t.call(t.ruth, 'GET', '/cases')).json()).cases;
     expect(mine.map((c) => c.summary)).toEqual(['Where is the calendar?']);
     expect((await t.call(t.ruth, 'GET', '/board')).status).toBe(403);
@@ -196,7 +193,7 @@ describe('Halley Help: case intake', () => {
   it('people who are not signed in can file (limited), and add to their case by its code', async () => {
     const t = await setup();
     const code = newCode();
-    const res = await t.call(null, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'cannot_sign_in' });
+    const res = await t.call(null, 'POST', '/cases', { code, moment: 'stuck', source: 'menu', situation: 'cannot_sign_in' });
     expect(res.status).toBe(201);
     const { case: c } = HelpCaseResponseSchema.parse(await res.json());
     expect(c.person).toBeNull();
@@ -205,9 +202,9 @@ describe('Halley Help: case intake', () => {
     for (let i = 2; i < ANONYMOUS_INTAKE_LIMIT; i++) {
       expect((await t.call(null, 'POST', `/cases/${code}/enrich`, { words: `step ${i}` })).status).toBe(200);
     }
-    expect((await t.call(null, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'button' })).status).toBe(429);
+    expect((await t.call(null, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'menu' })).status).toBe(429);
     // Signed-in people are not limited
-    expect((await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'button' })).status).toBe(201);
+    expect((await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'menu' })).status).toBe(201);
   });
 
   it('editors file for someone who emailed in (email intake becomes a help case)', async () => {
@@ -226,7 +223,7 @@ describe('Halley Help: case intake', () => {
   it('recovers intake steps the database never saw (written to the file, then a crash)', async () => {
     const t = await setup();
     const code = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button' });
+    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'menu' });
     const help = t.cp.help;
     // As if the process died right after the file write of a second step
     await help.files.append(code, { op: 'enrich', at: new Date().toISOString(), by: 'ruth@volunteers.org', body: { words: 'Added after the crash' } });
@@ -295,17 +292,16 @@ describe('Halley Help: status, settings and allowances', () => {
     const t = await setup();
     const help = t.cp.help;
     expect(help.settings().helpDailyCapUsd).toBe(0.5);
-    const before = HelpAllowanceSchema.parse(await (await t.call(t.ruth, 'GET', '/allowance')).json());
-    expect(before.help).toMatchObject({ capped: false, dailyCapUsd: 0.5, spentTodayUsd: 0 });
-    expect(before.assistant.resetsAt).toBe(nextUtcMidnightIso(Date.now()));
     expect(help.canSpendHelpAllowance(0.4)).toBe(true);
     help.recordHelpSpend(0.45);
     expect(help.canSpendHelpAllowance(0.1)).toBe(false);
     help.recordHelpSpend(0.1);
-    const after = HelpAllowanceSchema.parse(await (await t.call(t.ruth, 'GET', '/allowance')).json());
-    expect(after.help.capped).toBe(true);
+    expect(help.canSpendHelpAllowance(0)).toBe(false);
     // Editing's allowance is untouched
-    expect(after.assistant.capped).toBe(false);
+    const user = t.cp.db.getUserByEmail('ruth@volunteers.org')!;
+    expect(t.cp.db.getSpendStatus(user.id)).toMatchObject({ capped: false, spentTodayUsd: 0 });
+    // There is no allowance route for devices: the agent checks it on the server
+    expect((await t.call(t.ruth, 'GET', '/allowance')).status).toBe(404);
   });
 
   it('nextUtcMidnightIso is the next day at 00:00 UTC', () => {
@@ -314,25 +310,28 @@ describe('Halley Help: status, settings and allowances', () => {
   });
 });
 
+/** A lens as the agent's check_lens tool and the board read it (there is no lens route for devices). */
+async function lens(t: Awaited<ReturnType<typeof setup>>, name: Parameters<HelpService['lens']>[0], email: string | null, sessionId: string | null = null) {
+  return HelpLensResultSchema.parse(await t.cp.help.lens(name, { user: email ? t.cp.db.getUserByEmail(email) : null, sessionId }));
+}
+
 describe('Halley Help: lenses', () => {
   it('health answers from the database and the supervisor', async () => {
     const t = await setup({ getSupervisorReadiness: async () => ({ ok: false, error: 'down' }) });
-    const lens = HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/health')).json());
-    expect(lens).toMatchObject({ lens: 'health', state: 'degraded', code: 'supervisor_not_ready' });
-    expect((await t.call(null, 'GET', '/lens/nonsense')).status).toBe(404);
+    expect(await lens(t, 'health', null)).toMatchObject({ lens: 'health', state: 'degraded', code: 'supervisor_not_ready' });
+    expect((await t.call(null, 'GET', '/lens/health')).status).toBe(404);
   });
 
   it('a source that takes longer than 2 seconds is "no answer", not down', async () => {
     const t = await setup({ getSupervisorReadiness: () => new Promise((r) => setTimeout(() => r({ ok: true }), 5_000)) });
     const started = Date.now();
-    const lens = HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/health')).json());
-    expect(lens).toMatchObject({ state: 'no_answer', code: 'no_answer_in_time' });
+    expect(await lens(t, 'health', null)).toMatchObject({ state: 'no_answer', code: 'no_answer_in_time' });
     expect(Date.now() - started).toBeLessThan(4_000);
   });
 
   it('draft and preview are not applicable without a draft, and read the driver for one', async () => {
     const t = await setup({ isSessionAstroReady: () => false });
-    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/preview')).json())).toMatchObject({ state: 'not_applicable' });
+    expect(await lens(t, 'preview', 'ruth@volunteers.org')).toMatchObject({ state: 'not_applicable' });
     const created = await t.app.request('/api/sessions', {
       method: 'POST',
       headers: { Cookie: t.admin, 'Content-Type': 'application/json' },
@@ -340,34 +339,31 @@ describe('Halley Help: lenses', () => {
     });
     const sessionId = ((await created.json()) as { session: { id: string } }).session.id;
     t.cp.db.updateSession(sessionId, { status: 'running' });
-    const preview = HelpLensResultSchema.parse(await (await t.call(t.admin, 'GET', `/lens/preview?session=${sessionId}`)).json());
-    expect(preview).toMatchObject({ state: 'degraded', code: 'preview_not_ready' });
+    expect(await lens(t, 'preview', 'admin@church.org', sessionId)).toMatchObject({ state: 'degraded', code: 'preview_not_ready' });
     // Someone who cannot see the draft learns nothing about it
-    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', `/lens/draft?session=${sessionId}`)).json())).toMatchObject({ state: 'unknown', code: 'draft_not_found' });
+    expect(await lens(t, 'draft', 'ruth@volunteers.org', sessionId)).toMatchObject({ state: 'unknown', code: 'draft_not_found' });
   });
 
   it('assistant shows the allowance used up, and the provider failing', async () => {
     const t = await setup();
     const user = t.cp.db.getUserByEmail('ruth@volunteers.org')!;
     t.cp.db.recordSpend(user.id, 1000, 1, 1);
-    const capped = HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/assistant')).json());
+    const capped = await lens(t, 'assistant', 'ruth@volunteers.org');
     expect(capped).toMatchObject({ state: 'degraded', code: 'allowance_used' });
     expect(capped.facts.resetsAt).toBe(nextUtcMidnightIso(Date.now()));
     noteServiceOutcome('ai', 529);
     noteServiceOutcome('ai', 529);
-    expect(HelpLensResultSchema.parse(await (await t.call(t.tom, 'GET', '/lens/assistant')).json())).toMatchObject({ state: 'down', code: 'ai_failing' });
+    expect(await lens(t, 'assistant', 'tom@volunteers.org')).toMatchObject({ state: 'down', code: 'ai_failing' });
   });
 
   it('github reads the client’s last answer; email is not applicable when not set up', async () => {
     const t = await setup();
-    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/github')).json())).toMatchObject({ state: 'unknown', code: 'no_calls_yet' });
+    expect(await lens(t, 'github', 'ruth@volunteers.org')).toMatchObject({ state: 'unknown', code: 'no_calls_yet' });
     noteServiceOutcome('github', 401);
-    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/github')).json())).toMatchObject({ state: 'down', code: 'token_rejected' });
+    expect(await lens(t, 'github', 'ruth@volunteers.org')).toMatchObject({ state: 'down', code: 'token_rejected' });
     noteServiceOutcome('github', 200);
-    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/github')).json())).toMatchObject({ state: 'ok' });
-    expect(HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/email')).json())).toMatchObject({ state: 'not_applicable', code: 'email_not_set_up' });
-    // Signed out, only Halley's health is checked; the rest says so instead of looking down
-    expect(HelpLensResultSchema.parse(await (await t.call(null, 'GET', '/lens/github')).json())).toMatchObject({ state: 'not_applicable', code: 'signed_out' });
+    expect(await lens(t, 'github', 'ruth@volunteers.org')).toMatchObject({ state: 'ok' });
+    expect(await lens(t, 'email', 'ruth@volunteers.org')).toMatchObject({ state: 'not_applicable', code: 'email_not_set_up' });
   });
 
   it('recent errors counts other people’s cases in the last hour', async () => {
@@ -375,14 +371,9 @@ describe('Halley Help: lenses', () => {
     await t.call(t.tom, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'error_card', situation: 'preview_not_loading' });
     await t.call(t.admin, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'error_card', situation: 'preview_not_loading' });
     await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'error_card', situation: 'preview_not_loading' });
-    const lens = HelpLensResultSchema.parse(await (await t.call(t.ruth, 'GET', '/lens/recent-errors')).json());
-    expect(lens).toMatchObject({ state: 'degraded', code: 'others_had_trouble' });
-    expect(lens.facts).toMatchObject({ otherPeople: 2, 'situation.preview_not_loading': 2 });
+    const recent = await lens(t, 'recent-errors', 'ruth@volunteers.org');
+    expect(recent).toMatchObject({ state: 'degraded', code: 'others_had_trouble' });
+    expect(recent.facts).toMatchObject({ otherPeople: 2, 'situation.preview_not_loading': 2 });
   });
 
-  it('the assistant chat lens is read-only and needs a draft the person can see', async () => {
-    const t = await setup();
-    expect(await (await t.call(t.ruth, 'GET', '/lens/assistant-chat?session=nope')).json()).toEqual({ state: 'not_applicable', messages: [] });
-    expect((await t.call(null, 'GET', '/lens/assistant-chat?session=nope')).status).toBe(401);
-  });
 });

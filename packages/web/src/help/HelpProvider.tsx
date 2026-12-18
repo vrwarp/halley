@@ -1,32 +1,18 @@
 /**
- * Halley Help on every screen: one button labelled **Help**, always in the same place (the left
- * edge), on the sign-in screen, error screens and the editor alike. It opens the Help sheet, which
- * slides up over the current screen so the person keeps their place.
- *
- * Other ways in: a long-press on any control ("This isn't working"), a tap on a disabled control
- * (its one-line answer), the "That didn't work" mini-buttons, and every error card's **Get help**.
- * When someone struggles, the button pulses gently ("Looks fiddly. Want a hand?"), never a pop-up,
- * and a quiet "people get stuck here" note is filed. One nudge about a half-finished draft is
- * offered at the next visit.
+ * Halley Help on every screen. The Help sheet opens from the account menu's **Help**, an error
+ * card's **Get help**, and the chat's **Open Help** card; it slides up over the current screen so
+ * the person keeps their place. A tap on a greyed-out control shows its one-line answer beside it.
  *
  * The provider sits above the app's own error boundary (see `main.tsx`), with a boundary of its
  * own, so Help keeps working when the rest of the app has failed.
  */
-import { HELP_GOALS, goalCardLine, type EditorSessionDto, type FrozenCase, type HelpGoalId, type HelpGoalState, type HelpMe, type HelpSituationId, type HelpSource, type HelpStatus, type HelpSubject } from '@halley/shared';
-import { beginWatch, TogetherStrip, WatchStrip, type Together, type Watching } from './Alongside.js';
-import { installRescue } from './rescue.js';
+import type { FrozenCase, HelpSituationId, HelpStatus } from '@halley/shared';
+import { X } from 'lucide-react';
 import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { helpApi } from './api.js';
-import { disabledAnswer } from './brain/disabled.js';
-import type { DisabledAnswer } from './engine/types.js';
-import { installPressGestures, type PressTarget } from './gestures/press.js';
-import { setStruggleWatcher, StruggleWatcher, struggleQuietHere, type StruggleSignal } from './gestures/struggle.js';
+import { installDisabledTaps, type DisabledAnswer } from './disabled.js';
 import { getRecorder } from './instance.js';
-import { overlapsContent } from './tuck.js';
-import { halfFinishedDraft, markNudged } from './nudge.js';
-import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
-import { helpSafe, helpStep, noteHelpFailed, placeKey, saneDrafts } from './safe.js';
 
 export const HELP_COLORS = {
   sheet: '#F3F8F5',
@@ -40,38 +26,13 @@ export const HELP_COLORS = {
 
 /** What Help is opened with. */
 export interface HelpOpenRequest {
-  source: HelpSource;
+  source: 'menu' | 'error_card' | 'chat';
   /** The reference code of the problem (a frozen case's code). */
   code?: string | null;
   frozen?: FrozenCase | null;
-  subject?: HelpSubject | null;
-  disabled?: DisabledAnswer | null;
   situation?: HelpSituationId;
-  /** What "Try again" does, when Help was opened from a failure that can be retried. */
-  retry?: (() => void | Promise<void>) | null;
-  /** Whether the person's work is known to be saved. */
-  workSaved?: boolean | null;
-  /** Open on this card (after "Try it while I watch": what it saw, decision 94, or sending). */
-  startAt?: string;
-  /** A goal resumed from the badge (on any device). */
-  goal?: HelpGoalState | null;
-  /** Help opened while a goal is paused: offer "Carry on with: …" and "Something new" first. */
-  offerGoal?: { code: string; state: HelpGoalState } | null;
-}
-
-/** What the sheet can ask of Help outside it: the ghost hand, the goal badge, watching. */
-export interface HelpAlongside {
-  /** The ghost hand and the do-it-together strip for a goal. */
-  point: (goalId: HelpGoalId, words: string, code: string | null, opts?: { showMe?: boolean; step?: number; since?: number }) => void;
-  /** "I'll do it myself": Help closes; the next step (the goal's, or these words) stays visible. */
-  myself: (next: { goal: HelpGoalState | null; code: string | null; note: string; target?: string | null }) => void;
-  /** "Not now": the goal card becomes the badge on the Help button. */
-  pauseGoal: (code: string, state: HelpGoalState) => void;
-  /** The goal is ticked off. */
-  clearGoal: () => void;
-  /** Try it while I watch. */
-  watch: (code: string) => Promise<void>;
-  me: HelpMe | null;
+  /** From the chat's Open Help card: what the editing assistant wrote about what went wrong. */
+  summary?: string | null;
 }
 
 /** Where the person is, told by the app as it changes. */
@@ -80,9 +41,12 @@ export interface HelpPlace {
   route: string | null;
   sessionId: string | null;
   signedIn: boolean;
-  /** The person's drafts, for the half-finished-draft nudge. */
-  drafts?: EditorSessionDto[];
-  userId?: string | null;
+}
+
+export interface HelpNavigator {
+  openMyHelp: () => void;
+  /** Opens one case's page. */
+  openCase?: (idOrCode: string) => void;
 }
 
 export interface HelpApi {
@@ -94,24 +58,6 @@ export interface HelpApi {
   status: HelpStatus | null;
   /** Opens My help (set by the app; Help itself doesn't know the app's addresses). */
   setNavigator: (nav: HelpNavigator | null) => void;
-  /**
-   * Walks a goal from a step without opening the sheet: the strip and the outline on the button
-   * ("Try again" after a fix points at the step that failed).
-   */
-  walk: (goalId: HelpGoalId, step: number, code: string | null) => void;
-  /**
-   * Decision 27: the action that just failed (`publish.start`), while its "That didn't work" pill and
-   * the Help button pulse. Nothing opens by itself.
-   */
-  failed: string | null;
-}
-
-export interface HelpNavigator {
-  openMyHelp: () => void;
-  /** Opens one case's page (the person's own replay is a tap away from Help). */
-  openCase?: (idOrCode: string) => void;
-  openDashboard: () => void;
-  openDraft: (sessionId: string) => void;
 }
 
 const noop = () => {};
@@ -123,94 +69,43 @@ const OFF: HelpApi = {
   place: { screen: null, route: null, sessionId: null, signedIn: false },
   status: null,
   setNavigator: noop,
-  walk: noop,
-  failed: null,
 };
 
 export const HelpContext = createContext<HelpApi>(OFF);
-/** The context's value when no Help is there (the error boundary then opens Help's own bundle). */
+/** The context's value when no Help is there. */
 export const HELP_OFF: HelpApi = OFF;
-export { noAlongside };
 
 export function useHelp(): HelpApi {
   return useContext(HelpContext);
 }
 
+const placeKey = (p: Partial<HelpPlace>) => `${p.screen ?? ''}|${p.route ?? ''}|${p.sessionId ?? ''}|${p.signedIn ? 1 : 0}`;
+
 /** Tells Help where the person is (call from each screen; only the given fields change). */
 export function useHelpPlace(place: Partial<HelpPlace>): void {
   const { setPlace } = useHelp();
-  // Help never breaks the screen it sits on (fix round 3): odd data from the server is cleaned, never thrown on
-  const safe = helpSafe('useHelpPlace', () => ({ ...place, ...('drafts' in place ? { drafts: saneDrafts(place.drafts) } : {}) }), {} as Partial<HelpPlace>);
-  const key = helpSafe('useHelpPlace', () => placeKey({ ...safe, drafts: safe.drafts?.map((d) => `${d.id}:${d.lastActiveAt}:${d.changedFilesCount}`) }), '');
+  const key = placeKey(place);
   useEffect(() => {
-    helpSafe('useHelpPlace', () => setPlace(safe), undefined);
+    setPlace(place);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, setPlace]);
 }
 
-/**
- * Around Help's own pieces on a Halley screen (the tab, its badges, the nudge): if one of them fails,
- * it is noted and a plain Help tab stays (it opens Help's own small page). Never the host's error screen.
- */
-class QuietBoundary extends Component<{ children: ReactNode; at: string; fallback: ReactNode }, { failed: boolean }> {
+/** If Help's own code fails, Help says so plainly instead of taking the screen with it. */
+class HelpBoundary extends Component<{ children: ReactNode; onClose: () => void }, { failed: boolean }> {
   state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidCatch(error: unknown) {
-    noteHelpFailed(this.props.at, error);
-  }
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
-/** The Help tab at its plainest, when Help's own tab could not be drawn. */
-function PlainHelpTab({ onOpen }: { onOpen: () => void }) {
-  return (
-    <div data-help-ui className="fixed left-0 z-[300]" style={{ top: '62dvh' }}>
-      <button
-        type="button"
-        data-testid="help-button"
-        aria-label="Help"
-        className="min-h-11 rounded-r-2xl border border-l-0 px-3.5 text-sm font-semibold text-white shadow-md"
-        style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent }}
-        onClick={onOpen}
-      >
-        Help
-      </button>
-    </div>
-  );
-}
-
-/**
- * If Help's own code fails, Help says so plainly and notes "help failed at step X" on the device (it
- * goes with the next report).
- */
-class HelpBoundary extends Component<{ children: ReactNode; code: string | null; onClose: () => void }, { failed: boolean; code: string | null }> {
-  state = { failed: false, code: null as string | null };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error('[halley] Halley Help failed', error, info.componentStack);
-    const at = helpStep();
-    const code = this.props.code ?? (at?.filed ? at.code : null);
-    this.setState({ code });
-    noteHelpFailed(at?.id ?? 'open', error);
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    const code = this.state.code;
     return (
       <div data-help-ui role="dialog" aria-label="Halley Help" data-testid="help-plain-fallback" className="fixed inset-x-0 bottom-0 z-[400] rounded-t-3xl border-t p-6" style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}>
         <p className="text-lg font-semibold">Help stopped on this screen.</p>
         <p className="mt-2 text-base">You didn't break anything. Reloading the page brings Help back.</p>
-        {code && (
-          <p className="mt-2 text-base">
-            Your code is <span className="font-mono font-semibold" data-testid="help-plain-code">{code}</span>. Read it to whoever helps you.
-          </p>
-        )}
         <div className="mt-4 flex flex-wrap gap-3">
           <button type="button" className="min-h-12 rounded-2xl px-5 font-semibold text-white" style={{ background: HELP_COLORS.accent }} onClick={() => window.location.reload()}>
             Reload the page
@@ -224,45 +119,59 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
   }
 }
 
-const PULSE_MS = 12_000;
-
-const noAlongside: HelpAlongside = { point: noop, myself: noop, pauseGoal: noop, clearGoal: noop, watch: async () => {}, me: null };
+/** A greyed-out control's one-line answer, beside it. */
+function DisabledNote({ note, onClose }: { note: { answer: DisabledAnswer; x: number; y: number }; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const width = 288;
+  const left = Math.max(8, Math.min(note.x - width / 2, (typeof window === 'undefined' ? 1024 : window.innerWidth) - width - 8));
+  return (
+    <div data-help-ui className="fixed inset-0 z-[310]" onPointerDown={onClose}>
+      <div
+        role="status"
+        data-testid="help-disabled-note"
+        className="absolute rounded-2xl border p-3 text-sm shadow-lg"
+        style={{ left, top: Math.max(8, note.y + 16), width, background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-2">
+          <p className="flex-1 font-medium" data-testid="help-disabled-line">
+            {note.answer.line}
+          </p>
+          <button type="button" aria-label="Close" onClick={onClose} className="-m-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full hover:bg-white/70">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {note.answer.doc && (
+          <p className="mt-1 text-xs" style={{ color: HELP_COLORS.soft }}>
+            From the help page “{note.answer.doc.title}”.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function HelpProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<(HelpOpenRequest & { key: number }) | null>(null);
   const [place, setPlaceState] = useState<HelpPlace>(OFF.place);
   const [status, setStatus] = useState<HelpStatus | null>(null);
-  const [pulse, setPulse] = useState<StruggleSignal | null>(null);
-  /** The Help tab sits over the page's content: it tucks away to a small "?" (fix round 1 leftover). */
-  const [tucked, setTucked] = useState(false);
-  const [tabHeld, setTabHeld] = useState(false);
-  const tabRef = useRef<HTMLButtonElement | null>(null);
-  /** Decision 27: a failure the person just caused only pulses (the button and the pill), for a while. */
-  const [failed, setFailed] = useState<string | null>(null);
-  const [nudge, setNudge] = useState<{ sessionId: string; title: string } | null>(null);
+  const [note, setNote] = useState<{ answer: DisabledAnswer; x: number; y: number } | null>(null);
   const navRef = useRef<HelpNavigator | null>(null);
-  const openRef = useRef(false);
-  const placeRef = useRef(place);
-  placeRef.current = place;
   const keyRef = useRef(0);
-  const [me, setMe] = useState<HelpMe | null>(null);
-  const [together, setTogether] = useState<Together | null>(null);
-  const [watching, setWatching] = useState<Watching | null>(null);
-  /** The goal strip whose goal is done: it closes when a watch starts (fix round 9: one thing on screen). */
-  const doneTogether = useRef<Together | null>(null);
-  const [paused, setPaused] = useState<{ code: string; state: HelpGoalState } | null>(null);
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
 
   const open = useCallback((req: HelpOpenRequest) => {
-    setPulse(null);
-    setFailed(null);
-    setNudge(null);
+    setNote(null);
     keyRef.current += 1;
-    setRequest({ ...req, key: keyRef.current });
+    // The recorder freezes what happened now (unless Help opened from a failure it already froze)
+    const recorder = getRecorder();
+    const frozen = req.frozen ?? recorder.freezeCase({ kind: 'manual' });
+    setRequest({ ...req, frozen, code: frozen?.code ?? req.code ?? recorder.newReferenceCode(), key: keyRef.current });
   }, []);
   const close = useCallback(() => setRequest(null), []);
-  openRef.current = request !== null;
 
   const setPlace = useCallback((p: Partial<HelpPlace>) => {
     setPlaceState((prev) => {
@@ -277,8 +186,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     helpApi
       .status(place.sessionId)
       .then((s) => {
-        if (cancelled) return;
-        setStatus(s);
+        if (!cancelled) setStatus(s);
       })
       .catch((err) => console.warn('[halley] help: status unavailable; Help works without it', err));
     return () => {
@@ -286,130 +194,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     };
   }, [place.signedIn, place.sessionId]);
 
-  // A "Next: …" strip belongs to the screen it was for: it goes when the screen changes (fix round 3)
-  const stripScreen = useRef<string | null>(null);
-  useEffect(() => {
-    if (!together || together.goalId) {
-      stripScreen.current = null;
-      return;
-    }
-    if (stripScreen.current === null) stripScreen.current = place.screen;
-    else if (stripScreen.current !== place.screen) {
-      stripScreen.current = null;
-      setTogether(null);
-    }
-  }, [together, place.screen]);
-
-  // What Help remembers, quietly (decision 63: a paused goal lasts one sitting, on this device only)
-  const loadMe = useCallback(() => {
-    helpApi
-      .me()
-      .then((m) => setMe(m))
-      .catch((err) => console.warn('[halley] help: what Help remembers could not be read', err));
-  }, []);
-  useEffect(() => {
-    if (place.signedIn) loadMe();
-    else setMe(null);
-  }, [place.signedIn, loadMe]);
-
-  // Rescue (what the person types, kept on this device)
-  useEffect(() => {
-    installRescue();
-  }, []);
-
-  // Long-press → "This isn't working"; a tap on a disabled control → its answer
-  const [bubble, setBubble] = useState<PressTarget | null>(null);
-  useEffect(
-    () =>
-      installPressGestures({
-        onLongPress: (t) => {
-          if (openRef.current) return;
-          const answer = t.disabled ? disabledAnswer(t.subject.helpId, t.subject.reason) : null;
-          if (answer) open({ source: 'disabled', subject: t.subject, disabled: answer });
-          else setBubble(t);
-        },
-        onDisabledTap: (t) => {
-          if (openRef.current) return;
-          const answer = disabledAnswer(t.subject.helpId, t.subject.reason);
-          if (answer) open({ source: 'disabled', subject: t.subject, disabled: answer });
-        },
-      }),
-    [open],
-  );
-
-  // Struggle: a gentle pulse, never a pop-up
-  useEffect(() => {
-    const watcher = new StruggleWatcher((signal) => {
-      // Stepping through a replay or working the Help board is not struggling
-      if (struggleQuietHere(placeRef.current.screen)) return;
-      if (!openRef.current) setPulse(signal);
-    });
-    setStruggleWatcher(watcher);
-    const off = getRecorder().onEvent((ev) => watcher.noteEvent(ev));
-    return () => {
-      off();
-      setStruggleWatcher(null);
-    };
-  }, []);
-  useEffect(() => {
-    if (!pulse) return;
-    const t = setTimeout(() => setPulse(null), PULSE_MS);
-    return () => clearTimeout(t);
-  }, [pulse]);
-  // The tab tucks away while it covers the page's content (checked on scroll, resize and every few seconds)
-  useEffect(() => {
-    if (typeof document === 'undefined' || typeof document.elementsFromPoint !== 'function') return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const check = () => {
-      timer = null;
-      const el = tabRef.current;
-      if (!el) return;
-      // Measured at full size, so tucking never decides itself (and a failure here only leaves the tab as it is)
-      helpSafe(
-        'tuck',
-        () => {
-          const r = el.getBoundingClientRect();
-          setTucked(overlapsContent({ left: r.left, top: r.top, width: Math.max(r.width, 64), height: r.height }, (x, y) => document.elementsFromPoint(x, y)));
-        },
-        undefined,
-      );
-    };
-    const soon = () => {
-      if (!timer) timer = setTimeout(check, 250);
-    };
-    window.addEventListener('scroll', soon, true);
-    window.addEventListener('resize', soon);
-    const every = setInterval(soon, 3_000);
-    soon();
-    return () => {
-      window.removeEventListener('scroll', soon, true);
-      window.removeEventListener('resize', soon);
-      clearInterval(every);
-      if (timer) clearTimeout(timer);
-    };
-  }, []);
-
-  // A failure the person just caused: the button (and the action's pill) pulse; nothing opens by itself
-  useEffect(
-    () =>
-      getRecorder().onFrozen((c) => {
-        if (c.trigger.kind === 'manual' || openRef.current) return;
-        setFailed(c.trigger.action ?? 'unknown');
-      }),
-    [],
-  );
-  useEffect(() => {
-    if (!failed) return;
-    const t = setTimeout(() => setFailed(null), PULSE_MS);
-    return () => clearTimeout(t);
-  }, [failed]);
-
-  // One nudge about a half-finished draft at the next visit (decision 2)
-  useEffect(() => {
-    if (!place.signedIn || place.screen !== 'dashboard' || !Array.isArray(place.drafts) || !place.userId) return;
-    const draft = helpSafe('nudge', () => halfFinishedDraft(place.drafts!, place.userId!), null);
-    if (draft) setNudge({ sessionId: draft.id, title: draft.title });
-  }, [place.signedIn, place.screen, place.drafts, place.userId]);
+  // A tap on a greyed-out control: its answer, beside it
+  useEffect(() => installDisabledTaps((answer, at) => setNote({ answer, ...at })), []);
 
   const value = useMemo<HelpApi>(
     () => ({
@@ -422,219 +208,17 @@ export function HelpProvider({ children }: { children: ReactNode }) {
       setNavigator: (nav) => {
         navRef.current = nav;
       },
-      walk: (goalId, step, code) => {
-        setRequest(null);
-        setTogether({ goalId, words: HELP_GOALS[goalId].title.toLowerCase(), code, step, since: Date.now(), hand: true, showMe: false, sessionId: placeRef.current.sessionId });
-      },
-      failed,
     }),
-    [open, close, request, setPlace, place, status, failed],
+    [open, close, request, setPlace, place, status],
   );
-
-  const alongside = useMemo<HelpAlongside>(
-    () => ({
-      point: (goalId, words, code, opts = {}) => {
-        // One goal on screen at a time: a new goal replaces the paused one (fix round 1)
-        const p = pausedRef.current;
-        if (p && p.state.goalId !== goalId) void helpApi.setGoal(p.code, { ...p.state, paused: false }).catch((err) => console.warn('[halley] help: the earlier goal could not be put aside', err));
-        setPaused(null);
-        setTogether({ goalId, words, code, step: opts.step ?? 0, since: opts.since ?? Date.now(), hand: true, showMe: Boolean(opts.showMe), sessionId: placeRef.current.sessionId });
-      },
-      myself: ({ goal, code, note, target }) =>
-        setTogether(
-          goal
-            ? { goalId: goal.goalId, words: goal.words, code, step: goal.step, since: goal.since, hand: false, showMe: false, sessionId: goal.sessionId }
-            : { goalId: null, words: '', code, step: 0, since: Date.now(), hand: Boolean(target), showMe: false, note, sessionId: placeRef.current.sessionId, target: target ?? null },
-        ),
-      pauseGoal: (code, state) => {
-        setTogether(null);
-        setPaused({ code, state: { ...state, paused: true } });
-        void helpApi.setGoal(code, { ...state, paused: true }).catch((err) => console.warn('[halley] help: the goal could not be kept for later', err));
-      },
-      clearGoal: () => setPaused(null),
-      watch: async (code) => {
-        try {
-          setWatching(await beginWatch(code));
-          setTogether((t) => (t && t === doneTogether.current ? null : t));
-        } catch (err) {
-          console.warn('[halley] help: watching could not start; Help carries on without it', err);
-          getRecorder().setHighDetail(0);
-        }
-      },
-      me,
-    }),
-    [me],
-  );
-
-  const finishWatch = (finished: boolean, result: 'went_through' | 'failed' | null) => {
-    const w = watching;
-    setWatching(null);
-    getRecorder().setHighDetail(0);
-    if (!w) return;
-    void helpApi.watch(w.code, 'done', undefined, result ?? undefined).catch((err) => console.warn('[halley] help: could not say the watch ended', err));
-    // Decision 94: a try that went through ends like a working repair; otherwise back to sending
-    if (finished) open({ source: 'button', code: w.code, startAt: result === 'went_through' ? 'watch_worked' : 'send' });
-  };
-
-  const dismissNudge = (go: boolean) => {
-    if (!nudge || !place.userId) return;
-    markNudged(place.userId, nudge.sessionId);
-    if (go) navRef.current?.openDraft(nudge.sessionId);
-    setNudge(null);
-  };
-
-  /**
-   * Small ("?") while it sits over the page's content, unless the pointer or focus is on it. Pulsing
-   * no longer keeps it full size (fix round 3: it covered the error card's Try again): the small "?"
-   * pulses instead.
-   */
-  const small = tucked && !tabHeld;
 
   return (
     <HelpContext.Provider value={value}>
       {children}
-      <QuietBoundary at="help-tab" fallback={<PlainHelpTab onOpen={() => open({ source: 'button' })} />}>
-      <div data-help-ui className="pointer-events-none fixed left-0 z-[300] flex items-center gap-2" style={{ top: '62dvh' }}>
-        <button
-          type="button"
-          data-testid="help-button"
-          ref={tabRef}
-          data-help-pulse={pulse ? pulse.kind : failed ? 'failure' : undefined}
-          data-tucked={tucked ? 'true' : undefined}
-          onMouseEnter={() => setTabHeld(true)}
-          onMouseLeave={() => setTabHeld(false)}
-          onFocus={() => setTabHeld(true)}
-          onBlur={() => setTabHeld(false)}
-          aria-label={(status?.news ?? 0) > 0 ? 'Help (something new in My help)' : 'Help'}
-          onClick={() => {
-            if (paused) return open({ source: 'button', offerGoal: paused });
-            // A failure that just happened (the tab pulses for it): its case and code, never a second code
-            const recent = failed ? getRecorder().latestFrozenCase(PULSE_MS + 5_000) : null;
-            const theFailure = recent && recent.trigger.kind !== 'manual' ? recent : null;
-            open(theFailure ? { source: 'button', frozen: theFailure, code: theFailure.code } : { source: pulse ? 'struggle' : 'button' });
-          }}
-          className={`pointer-events-auto relative min-h-11 rounded-r-2xl border border-l-0 text-sm font-semibold shadow-md transition-all ${small ? 'px-1.5' : 'px-3.5'} ${small && !pulse && !failed ? 'opacity-80' : ''} ${pulse || failed ? 'halley-help-pulse' : ''}`}
-          style={{ background: HELP_COLORS.accent, borderColor: HELP_COLORS.accent, color: 'white' }}
-        >
-          {/* Tucked away over the page's content: a small "?" (fix round 1 leftover); full size again when held, pulsing or clear */}
-          {/* The same nodes either way (never swapped while a finger is on it, or the tap would be lost) */}
-          <span aria-hidden className={`pointer-events-none ${small ? '' : 'hidden'}`}>
-            {small ? '?' : ''}
-          </span>
-          <span className={`pointer-events-none ${small ? 'sr-only' : ''}`}>Help</span>
-          {/* News is a dot on the tab itself, never a badge beside it over the page (fix round 3) */}
-          {(status?.news ?? 0) > 0 && !request && (
-            <span data-testid="help-news-dot" aria-hidden className="pointer-events-none absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white" style={{ background: '#D97706' }} />
-          )}
-        </button>
-        {/* "Something new in My help" is in the sheet's first card and the dot on the tab (fix round 3) */}
-        {paused && !request && !pulse && !together && (
-          <button
-            type="button"
-            data-testid="help-goal-badge"
-            title={goalCardLine(paused.state)}
-            onClick={() => open({ source: 'button', code: paused.code, goal: paused.state })}
-            className="pointer-events-auto inline-flex max-w-[16rem] items-center rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm"
-            style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
-          >
-            {/* "step 2 of 2" is the step being worked on; "2/2" read as done (fix round 4). The goal's name
-                may shorten, never the step (fix round 5: "step …") */}
-            <span className="min-w-0 truncate">{HELP_GOALS[paused.state.goalId]?.title ?? 'Your goal'}</span>
-            <span className="shrink-0 whitespace-pre">{` · step ${Math.min(paused.state.step + 1, paused.state.steps)} of ${paused.state.steps}`}</span>
-          </button>
-        )}
-        {pulse && !request && (
-          <button
-            type="button"
-            data-testid="help-pulse-note"
-            onClick={() => open({ source: 'struggle' })}
-            className="pointer-events-auto rounded-2xl border px-3 py-2 text-sm shadow-sm"
-            style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}
-          >
-            Need help with this?
-          </button>
-        )}
-        {nudge && !pulse && !request && (
-          <div data-testid="help-nudge" className="pointer-events-auto max-w-[16rem] rounded-2xl border px-3 py-2 text-sm shadow-sm" style={{ background: HELP_COLORS.sheet, borderColor: HELP_COLORS.border, color: HELP_COLORS.ink }}>
-            <p>
-              You were working on “{nudge.title}”. Pick up where you left off?
-            </p>
-            <div className="mt-1.5 flex gap-3">
-              <button type="button" className="font-semibold underline underline-offset-2" onClick={() => dismissNudge(true)}>
-                Open it
-              </button>
-              <button type="button" className="underline underline-offset-2" onClick={() => dismissNudge(false)}>
-                Not now
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-      </QuietBoundary>
-      {bubble && !request && (
-        <div data-help-ui className="fixed inset-0 z-[310]" onClick={() => setBubble(null)}>
-          <button
-            type="button"
-            data-testid="help-not-working"
-            className="absolute rounded-2xl border px-4 py-2.5 text-base font-semibold shadow-lg"
-            style={{
-              left: Math.max(8, Math.min(bubble.x - 80, window.innerWidth - 200)),
-              top: Math.max(8, bubble.y - 64),
-              background: HELP_COLORS.accent,
-              borderColor: HELP_COLORS.accent,
-              color: 'white',
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              const t = bubble;
-              setBubble(null);
-              open({ source: 'long_press', subject: t.subject, situation: 'control_not_working' });
-            }}
-          >
-            This isn't working
-          </button>
-        </div>
-      )}
-      {together && !request && (
-        <HelpBoundary code={together.code} onClose={() => setTogether(null)}>
-          <TogetherStrip
-            together={together}
-            onClose={() => setTogether(null)}
-            onToggleHand={() => setTogether((t) => (t ? { ...t, hand: !t.hand } : t))}
-            onNotNow={(state) => {
-              if (together.code) alongside.pauseGoal(together.code, state);
-              else setTogether(null);
-            }}
-            onAchieved={(state) => {
-              doneTogether.current = together;
-              setPaused(null);
-              if (together.code) void helpApi.setGoal(together.code, state).catch((err) => console.warn('[halley] help: the goal could not be ticked on the case', err));
-            }}
-          />
-        </HelpBoundary>
-      )}
-      {watching && !request && <WatchStrip watching={watching} onDone={finishWatch} />}
+      {note && !request && <DisabledNote note={note} onClose={() => setNote(null)} />}
       {request && (
-        <HelpBoundary code={request.code ?? null} onClose={close}>
-          {request.offerGoal ? (
-            <GoalOffer
-              key={request.key}
-              goal={request.offerGoal.state}
-              onClose={close}
-              onCarryOn={() => open({ source: 'button', code: request.offerGoal!.code, goal: request.offerGoal!.state })}
-              onSomethingNew={() => open({ source: 'button' })}
-            />
-          ) : (
-          <HelpSheet
-            key={request.key}
-            request={request}
-            place={place}
-            status={status}
-            onClose={close}
-            navigator={() => navRef.current}
-            alongside={alongside}
-          />
-          )}
+        <HelpBoundary onClose={close}>
+          <HelpSheet key={request.key} request={request} place={place} status={status} onClose={close} navigator={() => navRef.current} />
         </HelpBoundary>
       )}
     </HelpContext.Provider>

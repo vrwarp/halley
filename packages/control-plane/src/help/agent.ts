@@ -1,23 +1,15 @@
 /**
- * Halley Help's agent: an AI that walks alongside the person, plugged into the device's card engine
- * as one more source of cards. It runs here in the control plane (so it works while a draft's own
- * workspace is down), on **Help's own daily allowance** (`canSpendHelpAllowance` /
- * `recordHelpSpend`), never the editing allowance.
+ * Halley Help's agent: an AI that answers the person in the Help sheet, one card at a time. It runs
+ * here in the control plane (so it works while a draft's own workspace is down), on **Help's own
+ * daily allowance** (`canSpendHelpAllowance` / `recordHelpSpend`), never the editing allowance.
  *
- * The boundary is in code (decision 13): its tool list holds only **read-only lenses** (the lights'
- * lenses, the help documents, the known-problems shelf, past fixes, what was typed to the assistant)
- * and **one support action**, `show_card`. It has no tool that edits, sends to the assistant or
- * publishes. A model answer that calls any other tool is refused and the device carries on with the
- * scripted brain. It always answers with a card (`show_card`), never prose: an answer without a
- * valid card is refused the same way.
- *
- * What Help remembers about the person (past goals, half-finished goals, past situations) is given to
- * the model to guess better, with the rule never to say it; cards that mention it are refused
- * (decision 14).
+ * The boundary is in code: its tool list holds only **read-only lenses** (Halley's health checks,
+ * the help documents, past fixes, what was typed to the assistant) and `show_card`. It has no tool
+ * that edits, sends to the assistant or publishes. A model answer that calls any other tool is
+ * refused, and so is an answer without a valid card: the sheet then shows its plain form.
  */
 import {
-  HELP_GOALS,
-  HELP_GOAL_IDS,
+  HELP_REPAIR_LABELS,
   HELP_SERVER_LENSES,
   HELP_SITUATIONS,
   HelpAgentCardSchema,
@@ -39,7 +31,7 @@ export { parseModelAnswer } from './model.js';
 
 /** Read-only lenses: what the agent may look at. */
 export const HELP_AGENT_READ_TOOLS = ['check_lens', 'read_help_doc', 'past_fixes', 'read_assistant_chat'] as const;
-/** Support actions: what the agent may do. Showing a card is the only one; the card's answers are the person's to tap. */
+/** What the agent may do: show a card. Its answers are the person's to tap. */
 export const HELP_AGENT_SUPPORT_TOOLS = ['show_card'] as const;
 export type HelpAgentToolName = (typeof HELP_AGENT_READ_TOOLS)[number] | (typeof HELP_AGENT_SUPPORT_TOOLS)[number];
 
@@ -71,12 +63,8 @@ export const HELP_AGENT_TOOLS: ReadonlyArray<{ name: HelpAgentToolName; descript
     input_schema: {
       type: 'object',
       properties: {
-        rhythm: { type: 'string', enum: ['hoping', 'happened', 'checking', 'found', 'try', 'send'] },
-        line: { type: 'string', description: 'One short line, at most 160 characters.' },
-        more: { type: 'string', description: 'Optional detail behind More, at most 400 characters.' },
-        reassure: { type: 'string', description: "Only when true, e.g. \"You didn't break anything.\"" },
-        guess: { type: 'boolean' },
-        useful: { type: 'boolean', description: 'True when this card itself answers or gives something to do.' },
+        line: { type: 'string', description: 'One short line, at most 200 characters.' },
+        more: { type: 'string', description: 'Optional detail behind More, at most 600 characters.' },
         answers: {
           type: 'array',
           minItems: 1,
@@ -84,15 +72,17 @@ export const HELP_AGENT_TOOLS: ReadonlyArray<{ name: HelpAgentToolName; descript
           items: {
             type: 'object',
             properties: {
-              label: { type: 'string' },
-              icon: { type: 'string' },
-              do: { type: 'object', description: 'One support action: {"kind":"next"} | {"kind":"card","card":"send|goal_grid|areas|hoping|clarify|after_try"} | {"kind":"situation","situation":id} | {"kind":"goal","goalId":id,"words":"…"} | {"kind":"repair","repair":"restart_preview|restart_workspace|retry_save|resend_email|clear_cache"} | {"kind":"point","goalId":id} | {"kind":"prepare_request","text":"…"} | {"kind":"watch"} | {"kind":"send"} | {"kind":"close"}' },
+              label: { type: 'string', description: 'The button text, at most 80 characters.' },
+              do: {
+                type: 'object',
+                description: 'What the button does: {"kind":"next"} (ask you again, with the label as their reply) | {"kind":"repair","repair":"restart_workspace"} | {"kind":"send"} (file the report for the developer) | {"kind":"close"}',
+              },
             },
             required: ['label', 'do'],
           },
         },
       },
-      required: ['rhythm', 'line', 'answers'],
+      required: ['line', 'answers'],
     },
   },
 ];
@@ -121,7 +111,6 @@ interface ToolQuery {
   user: UserDto;
   sessionId: string | null;
   code: string;
-  situation: string;
 }
 
 /** Runs one read-only tool. Anything not on the list is refused (it never runs). */
@@ -139,7 +128,7 @@ export async function runHelpAgentTool(d: HelpAgentDeps, name: string, input: Re
       return doc ? `${doc.title}\n\n${doc.body}`.slice(0, 12_000) : JSON.stringify({ error: 'no such topic', topics: HELP_DOCS.map((x) => x.topic) });
     }
     case 'past_fixes': {
-      const situation = String(input.situation ?? q.situation);
+      const situation = String(input.situation ?? 'general');
       const rows = d.help.store.listCasesBySituation(situation, 20).filter((r) => r.outcome === 'closed');
       return JSON.stringify(rows.slice(0, 5).map((r) => ({ closedAt: r.updated_at })));
     }
@@ -159,17 +148,13 @@ export async function runHelpAgentTool(d: HelpAgentDeps, name: string, input: Re
   }
 }
 
-function systemPrompt(developer: string, memory: unknown): string {
+function systemPrompt(developer: string): string {
   return [
-    'You are Halley Help: a calm help desk inside Halley, the app a church uses to edit its website. You walk alongside one person who is stuck or saw something fail.',
-    'You ALWAYS answer by calling the show_card tool exactly once. Never write prose. You cannot edit the website, send anything to the assistant, or publish: you have no tool for it. To help someone change the site, use {"kind":"prepare_request"} (it puts the words in the assistant box; the person presses Send) or {"kind":"point"} (it highlights the button to press).',
-    'Voice: short sentences, one idea each; never blame; reassure only when true ("You didn\'t break anything."); always say what happens next; plain words, no codes or developer words ("error", status numbers); no exclamation marks, no emoji. One question per card, two to four answers. Do not add "I\'m not sure" or "No, something else": the app adds them.',
-    `Goal first: work out what the person is trying to do (goal ids: ${HELP_GOAL_IDS.map((g) => `${g} = ${HELP_GOALS[g].title}`).join('; ')}). Offer your best guess as a card with "guess": true and confirm it with {"kind":"goal"}.`,
-    'Something useful must happen within three taps: an answer, something to try from the situation, or a safe repair ({"kind":"repair"}). Check the lenses before offering a restart: if the part that runs drafts is down, restarting won\'t help.',
-    'Clarifying questions: ask at most three, each chosen to split what could have happened.',
-    `People: ${developer} looks at problems.`,
-    `Situations you can hand over to (their scripted cards continue): ${Object.entries(HELP_SITUATIONS).map(([id, s]) => `${id} = ${s.title}`).join('; ')}.`,
-    `What Halley remembers about this person, to guess better. NEVER mention it, hint at it or say "last time", "you usually": ${JSON.stringify(memory)}`,
+    'You are Halley Help: a calm help desk inside Halley, the app a church uses to edit its website. You answer one person who is stuck or saw something go wrong in the app.',
+    'You ALWAYS answer by calling the show_card tool exactly once. Never write prose. You cannot edit the website, send anything to the assistant, or publish: you have no tool for it.',
+    'Voice: short sentences, one idea each; never blame; always say what happens next; plain words, no codes or developer words ("error", status numbers); no exclamation marks, no emoji. One question per card, one to four answers. The person can always type a reply instead of tapping.',
+    `Answers can: ask you again ({"kind":"next"}), run the one repair ({"kind":"repair","repair":"restart_workspace"}: "${HELP_REPAIR_LABELS.restart_workspace}", only when the person has a draft open and the lenses show the draft or preview is stuck; it runs at most once), send the report to ${developer} ({"kind":"send"}), or close Help ({"kind":"close"}).`,
+    'Answer from the help documents when the person is confused; check the lenses before suggesting the repair. When something in Halley really failed, or you cannot help, offer to send the report: Help collects what happened.',
   ].join('\n\n');
 }
 
@@ -177,7 +162,7 @@ const MAX_ROUNDS = 4;
 const MAX_TOKENS = 700;
 
 /**
- * One agent turn: the next card for the person, or why the device should use the scripted brain.
+ * One agent turn: the next card for the person, or why the sheet should show its plain form.
  * Never throws for the model's sake; refusals come back as `{ok: false, reason}`.
  */
 export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user: UserDto): Promise<HelpAgentResponse> {
@@ -187,10 +172,9 @@ export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user
   if (!ref) return { ok: false, reason: 'no_ai' };
   if (!help.canSpendHelpAllowance(0)) return { ok: false, reason: 'allowance_used' };
   const deadline = ctx.clock.now() + (d.timeoutMs ?? 10_000);
-  const me = help.me(user);
-  const system = systemPrompt(help.developerName(), me.memory);
-  const q: ToolQuery = { user, sessionId: req.context.sessionId, code: req.code, situation: req.context.situation };
-  const user0 = `The person's situation, from Halley's own evidence (JSON):\n${JSON.stringify(req.context)}\n\nAsked from card: ${req.from}. Show the next card.`;
+  const system = systemPrompt(help.developerName());
+  const q: ToolQuery = { user, sessionId: req.context.sessionId, code: req.code };
+  const user0 = `The person's situation, from Halley's own evidence, and the conversation so far (JSON):\n${JSON.stringify(req.context)}\n\nShow the next card.`;
   let convo: HelpModelConversation;
   try {
     convo = await openHelpConversation(ctx, ref, { system, user: user0, tools: HELP_AGENT_TOOLS, maxTokens: MAX_TOKENS, requireTool: true });

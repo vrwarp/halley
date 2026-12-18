@@ -2,7 +2,7 @@
  * Typed access to Halley Help's tables (migration 18, `help/schema.ts`). No behaviour here: the
  * service and the routes decide.
  */
-import type { HelpMoment, HelpSource } from '@halley/shared';
+import type { HelpMoment } from '@halley/shared';
 import type { Clock } from '../clock.js';
 import type { ControlPlaneDb } from '../db.js';
 import { ignore } from '../log.js';
@@ -11,7 +11,8 @@ export interface HelpCaseRecord {
   id: string;
   code: string;
   moment: HelpMoment;
-  source: HelpSource;
+  /** Where Help was opened from (old rows may name ways in that are gone). */
+  source: string;
   situation: string | null;
   person_email: string | null;
   filed_by_email: string | null;
@@ -19,11 +20,8 @@ export interface HelpCaseRecord {
   inbound_email_id: string | null;
   session_id: string | null;
   route: string | null;
-  subject_json: string | null;
-  goal_json: string | null;
   answers_json: string;
   words: string | null;
-  lights_json: string | null;
   device_trigger: string | null;
   device_events: number;
   recorder_json: string | null;
@@ -34,25 +32,15 @@ export interface HelpCaseRecord {
   updated_at: string;
   // migration 19
   fingerprint: string | null;
-  goal_state_json: string | null;
   repairs_json: string;
-  last_card_json: string | null;
-  brain: string | null;
-  clarify_json: string | null;
-  workaround: string | null;
-  watch_json: string | null;
   // migration 20
   issue_id: string | null;
   outcome: string | null;
   sent_at: string | null;
-  attachments_json: string;
-  confirmed_at: string | null;
   news_at: string | null;
   seen_at: string | null;
   /** What the case's replay keeps (migration 22): `ReplayKept`. */
   replay_json?: string | null;
-  /** What the export gate held back from GitHub for this case (`[{ field, reason }]`). */
-  held_json?: string | null;
 }
 
 export function parseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -67,22 +55,7 @@ export function parseJson<T>(raw: string | null | undefined, fallback: T): T {
 
 type CasePatch = Partial<Omit<HelpCaseRecord, 'id' | 'code' | 'created_at' | 'updated_at'>>;
 
-type V19Columns =
-  | 'fingerprint'
-  | 'goal_state_json'
-  | 'repairs_json'
-  | 'last_card_json'
-  | 'brain'
-  | 'clarify_json'
-  | 'workaround'
-  | 'watch_json'
-  | 'issue_id'
-  | 'outcome'
-  | 'sent_at'
-  | 'attachments_json'
-  | 'confirmed_at'
-  | 'news_at'
-  | 'seen_at';
+type V19Columns = 'fingerprint' | 'repairs_json' | 'issue_id' | 'outcome' | 'sent_at' | 'news_at' | 'seen_at';
 
 export class HelpStore {
   constructor(
@@ -113,11 +86,8 @@ export class HelpStore {
       inbound_email_id: row.inbound_email_id,
       session_id: row.session_id,
       route: row.route,
-      subject_json: row.subject_json,
-      goal_json: row.goal_json,
       answers_json: row.answers_json,
       words: row.words,
-      lights_json: row.lights_json,
       device_trigger: row.device_trigger,
       device_events: row.device_events,
       recorder_json: row.recorder_json,
@@ -127,9 +97,6 @@ export class HelpStore {
       created_at: row.created_at,
       updated_at: this.nowIso(),
       fingerprint: row.fingerprint ?? null,
-      goal_state_json: row.goal_state_json ?? null,
-      brain: row.brain ?? null,
-      last_card_json: row.last_card_json ?? null,
     };
     const keys = Object.keys(cols);
     this.db

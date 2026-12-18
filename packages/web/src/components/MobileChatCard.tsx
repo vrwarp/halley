@@ -1,4 +1,3 @@
-import { ThatDidntWork } from '../help/ThatDidntWork.js';
 import type {
   ElementContext,
   GoogleResourceIntent,
@@ -28,6 +27,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import { EditProposalCard } from './EditProposalCard.js';
+import { OpenHelpCard } from './OpenHelpCard.js';
 import {
   AddGoogleLinkPopover,
   GoogleFolderNotice,
@@ -297,6 +297,7 @@ export function MobileChatCard({
   let lastAssistant: TranscriptEntryDto | null = null;
   let turnPageRequest = lastUser?.pageRequest ?? null;
   let turnEditProposal: import('@halley/shared').EditProposalMetadata | null = null;
+  let turnHelpOffer: { summary: string } | null = null;
   for (let i = 0; i < turnEntries.length; i++) {
     const e = turnEntries[i]!;
     if (e.role === 'tool' && e.pageRequest) {
@@ -304,6 +305,9 @@ export function MobileChatCard({
     }
     if (e.role === 'tool' && e.editProposal) {
       turnEditProposal = e.editProposal;
+    }
+    if (e.role === 'tool' && e.helpOffer) {
+      turnHelpOffer = e.helpOffer;
     }
     if (e.role === 'assistant' && !e.isIntermediate && e.text.trim()) {
       lastAssistant = e;
@@ -519,6 +523,13 @@ export function MobileChatCard({
                 />
               </div>
             ) : null}
+
+            {/* Under the reply, once it is written */}
+            {turnHelpOffer && !isWorking && (
+              <OpenHelpCard
+                summary={turnHelpOffer.summary}
+              />
+            )}
 
             {live.runFailure && (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-800">
@@ -889,8 +900,6 @@ export function MobileChatCard({
                             )}
                           </button>
                         )}
-                        {/* Away from Send, so a thumb can't hit it instead (fix round 1) */}
-                        {!isWorking && <ThatDidntWork action="assistant" compact />}
 
                         {isWorking ? (
                           <button

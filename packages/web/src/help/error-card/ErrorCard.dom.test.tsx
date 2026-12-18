@@ -20,8 +20,6 @@ describe('the error card', () => {
     expect(screen.getByRole('button', { name: 'Get help' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Keep working' })).toBeTruthy();
     expect(screen.getByTestId('help-reference-code').textContent).toBe('HLP-7K2Q-M4XA');
-    // Decision 79: the code on Help's ticket stub
-    expect(screen.getByTestId('help-error-card-stub').getAttribute('data-help-stub')).toBe('small');
   });
 
   it('after a second failed Try again, Get help becomes the big button', async () => {

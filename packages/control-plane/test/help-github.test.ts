@@ -1,7 +1,7 @@
 /**
- * Halley Help, feedback and GitHub (slice 4), on the server: the export gate with seeded fixtures
- * (and a control case that must fail), fingerprints, the outbox's retries, the Help board, ideas,
- * retention, and closing on GitHub closing the case.
+ * Halley Help and GitHub, on the server: what goes to GitHub (with seeded fixtures that must never
+ * leave), fingerprints, the outbox's retries, the Help board, ideas, retention, and closing on GitHub
+ * closing the case.
  */
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,7 +10,6 @@ import {
   HELP_EVENT_SCHEMA_VERSION,
   HelpBoardSchema,
   HelpDeveloperCaseSchema,
-  HelpReceiptSchema,
   HelpCaseResponseSchema,
   makeReferenceCode,
   type FrozenCase,
@@ -22,9 +21,8 @@ import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { caseFingerprint } from '../src/help/fingerprint.js';
 import { HelpGitHubError, githubReason } from '../src/help/github-help.js';
 import { encodeVlq } from '../src/help/sourcemaps.js';
-import { ExportGate, GateRefusal, buildNeedles, findLeak } from '../src/help/gate.js';
+import { LEFT_OUT, Scrubber } from '../src/help/scrub.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
-import { registerRepairHook } from '../src/help/repairs.js';
 import { createControlPlane } from '../src/index.js';
 import { FakeHelpRepo } from './helpers/fake-help-github.js';
 
@@ -38,7 +36,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   resetServiceOutcomes();
-  registerRepairHook('retry_github', null);
   if (savedSha === undefined) delete process.env.HALLEY_BUILD_SHA;
   else process.env.HALLEY_BUILD_SHA = savedSha;
   for (const cp of planes.splice(0)) {
@@ -170,8 +167,8 @@ const outwardHasNoSeeds = (text: string) => {
   return SEEDS.filter((s) => low.includes(s));
 };
 
-describe('the export gate', () => {
-  it('lets only allowlisted values and the checked summary out; seeded names, emails and page text never leave', async () => {
+describe('what goes to GitHub', () => {
+  it('codes, routes and timings go; seeded names, emails, page text and what the person typed never leave', async () => {
     const t = await setup();
     await t.serverLine('b-seed01-1');
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-seed01-1', error: true, words: `It broke on ${SEED.pageTitle} after ${SEED.typedName} sent me ${SEED.upload}`, typed: `${SEED.typedName} told me to` });
@@ -188,7 +185,7 @@ describe('the export gate', () => {
     expect(outwardHasNoSeeds(out)).toEqual([]);
     expect(out).toContain('pnpm repro --case');
     expect(out).toContain('schemaVersion');
-    // Changed by design (decision 59): no "Person #N"; the reporter is their role and device only
+    // The reporter is their role and device only
     expect(out).toContain('**Reporter:** volunteer, iPad');
     expect(out).not.toMatch(/Person #\d/);
     expect(out).toContain('PUBLISH_FAILED');
@@ -196,74 +193,37 @@ describe('the export gate', () => {
     expect(out).toContain('Stitched trace');
     expect(out).toMatch(/control-plane error `PUBLISH_FAILED` \[`b-seed01-1`\]/);
     expect(out).toContain('<typed text');
-    // The receipt's "what leaves" shows exactly what went, and it is the same gated text
-    const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
-    expect(receipt.outward.state).toBe('sent');
-    expect(receipt.outward.line).toContain('Staying in Halley: your words');
-    // Fix round 6: the failed step is what they were doing, so the person's meter has no empty goal circle
-    expect(receipt.completeness.items.find((i) => i.id === 'goal')?.ok).toBe(true);
-    expect(outwardHasNoSeeds(`${receipt.outward.title} ${receipt.outward.body}`)).toEqual([]);
-    // Inside the church the words are all there (the person's own receipt, the developer's page)
-    expect(receipt.sentence).toContain(SEED.pageTitle);
+    // Inside Halley the words are all there (the developer's page), and the paste block is the scrubbed issue
     const dev = HelpDeveloperCaseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json());
     expect(dev.trail.join('\n')).toContain(SEED.typedName);
     expect(dev.forCodingAgent).toContain('pnpm repro --case');
     expect(outwardHasNoSeeds(dev.forCodingAgent)).toEqual([]);
   });
 
-  it('a control case must fail: free text with a seeded name or email is refused, and the issue is held, not sent', async () => {
-    const people = [{ name: SEED.member, email: SEED.memberEmail }, { name: 'Will Grace', email: 'will@church.org' }];
-    const gate = new ExportGate(buildNeedles({ people, setupValues: ['stmarks/thecrossing.website'], insideTexts: [`Our ${SEED.pageTitle} page`], exportTokens: ['TypeError'] }));
-    expect(() => gate.summary(`${SEED.member} could not publish`)).toThrow(GateRefusal);
-    expect(() => gate.summary(`Publish failed for ${SEED.memberEmail}`)).toThrow(GateRefusal);
-    expect(() => gate.summary('The family picnic page failed')).toThrow(GateRefusal);
-    expect(() => gate.summary('Will Grace reported it')).toThrow(GateRefusal);
-    expect(() => gate.v('label', 'ruth.ashcombe')).toThrow(GateRefusal);
-    expect(() => gate.v('route', '/p/ashcombe-family-picnic')).toThrow(GateRefusal);
-    expect(() => gate.seal({ body: 'see thecrossing.website' })).toThrow(GateRefusal);
-    // Ordinary words that are also names pass when they are not written as names
-    expect(gate.summary('The publish request will fail with PUBLISH_FAILED; a TypeError in publishNow follows.')).toContain('PUBLISH_FAILED');
-    expect(findLeak('nothing personal here', gate.needles)).toBeNull();
+  it('the scrub replaces emails, known names and typed words, and leaves Halley\'s own words alone', () => {
+    const scrub = new Scrubber({ people: [{ name: SEED.member, email: SEED.memberEmail }, { name: 'Will Grace', email: 'will@church.org' }, { name: 'Help Desk' }], typed: [`Our ${SEED.pageTitle} page`] });
+    expect(scrub.text(`${SEED.member} could not publish`)).toBe(`${LEFT_OUT} could not publish`);
+    expect(scrub.text(`Publish failed for ${SEED.memberEmail} and someone@else.org`)).toBe(`Publish failed for ${LEFT_OUT} and ${LEFT_OUT}`);
+    expect(scrub.text(`It said Our ${SEED.pageTitle} page twice`)).toBe(`It said ${LEFT_OUT} twice`);
+    expect(scrub.text('Will reported it; Ashcombe too')).toBe(`${LEFT_OUT} reported it; ${LEFT_OUT} too`);
+    // An ordinary word is a name only when written as one; Halley's own words are never scrubbed
+    expect(scrub.text('The publish request will fail with PUBLISH_FAILED')).toBe('The publish request will fail with PUBLISH_FAILED');
+    expect(scrub.text('[help][broken][drafts] Halley Help')).toBe('[help][broken][drafts] Halley Help');
+  });
 
-    // End to end: a part of the issue that carries a known name is held back. The issue opens without
-    // it and says so by name and reason (fix round 1).
+  it('a name in the issue is scrubbed and the issue still opens: nothing is held back for an admin', async () => {
     const t = await setup();
     // Someone whose surname is a word Halley's own text uses (the Reproduce section names Playwright)
     await t.cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'bea@volunteers.org', name: 'Bea Playwright' }) });
     await t.serverLine('b-held01-1');
-    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-held01-1' });
+    await t.fileBroken(t.ruth, { requestId: 'b-held01-1' });
     expect(t.gh.issues.size).toBe(1);
     const issue = [...t.gh.issues.values()][0]!;
-    expect(issue.body).toMatch(/> \*\*Held back by the export gate:\*\* .*\(a name from the people list\)/);
     expect(`${issue.title}\n${issue.body}`.toLowerCase()).not.toContain('playwright');
+    expect(issue.body).toContain(LEFT_OUT);
     for (const seed of SEEDS) expect(`${issue.title}\n${issue.body}`.toLowerCase()).not.toContain(seed);
-    // Halley says what was held back and why (the field and the reason, never the words)
     const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
-    expect(board.outbox.some((o) => o.state === 'held' && o.caseCode === code && /\(a name from the people list\)/.test(o.reason ?? ''))).toBe(true);
-    const receipt = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
-    expect(receipt.outward.held.length).toBeGreaterThan(0);
-    expect(receipt.outward.held.every((h) => h.reason === 'a name from the people list')).toBe(true);
-  });
-
-  it('fix round 5: Halley\'s own title words are never held, even when an error message repeats them', () => {
-    const gate = new ExportGate(buildNeedles({ people: [], setupValues: [], insideTexts: ['Could not create drafts: constraint failed in stuck queue'] }));
-    expect(gate.seal({ title: '[help][broken][drafts] A draft would not open during draft.create' }).title).toContain('[drafts]');
-    expect(gate.seal({ title: '[help][stuck][editor] Problem' }).title).toContain('[stuck]');
-  });
-
-  it('with the owner\'s "wait for an admin" policy, a distrusted field holds the issue until an admin sends it without it (fix round 1)', async () => {
-    const t = await setup();
-    t.issues.gateHeldPolicy = 'wait_for_admin';
-    await t.cp.app.request('/api/auth/dev-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'bea@volunteers.org', name: 'Bea Playwright' }) });
-    await t.serverLine('b-held02-1');
-    await t.fileBroken(t.ruth, { requestId: 'b-held02-1' });
-    expect(t.gh.issues.size).toBe(0);
-    const board = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json());
-    const heldItem = board.outbox.find((o) => o.state === 'held')!;
-    expect(heldItem.reason).toMatch(/a name from the people list/);
-    // Try now: an admin sends it without the field
-    await t.call(t.admin, 'POST', `/outbox/${heldItem.id}/retry`, {});
-    expect(t.gh.issues.size).toBe(1);
+    expect(board.outbox).toEqual([]);
   });
 });
 
@@ -317,9 +277,9 @@ describe('the outbox', () => {
     // Not due yet: nothing is sent until its time comes (or someone asks)
     await t.issues.drainOutbox();
     expect(t.gh.issues.size).toBe(0);
-    const res = await t.call(t.ruth, 'POST', `/cases/${code}/repairs/retry_github`, {});
-    expect(res.status).toBeLessThan(300);
-    await new Promise((r) => setTimeout(r, 100));
+    // Try now (admins, from the board) sends it now
+    const res = await t.call(t.admin, 'POST', `/outbox/${item.id}/retry`, {});
+    expect(res.status).toBe(200);
     expect(t.gh.issues.size).toBe(1);
     const sent = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
     expect(sent.line).toBe('Sent to the developer.');
@@ -342,33 +302,19 @@ describe('the Help board, ideas and retention', () => {
     expect((await t.call(joy, 'POST', '/sync')).status).toBe(403);
   });
 
-  it('completeness is checked by code per case type, and says why what is missing is missing', async () => {
-    const t = await setup();
-    const code = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'most_broken', source: 'button', situation: 'server_unreachable', answers: [] });
-    const r = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
-    expect(r.completeness.items.map((i) => i.id)).toEqual(['device', 'went_dark', 'last_good', 'server_lines']);
-    expect(r.completeness.items.find((i) => i.id === 'server_lines')?.why).toBe('Server logs: will be added when Halley is back');
-    expect(r.completeness.items.find((i) => i.id === 'went_dark')?.fill).toBe('dark_when');
-    expect(r.completeness.line).toMatch(/^What the developer will get: the device ✗/);
-  });
-
   it('ideas become a crisp request on GitHub, with the words kept in Halley', async () => {
     const t = await setup();
     const code = newCode();
     await t.call(t.ruth, 'POST', '/cases', {
       code,
       moment: 'idea',
-      source: 'button',
+      source: 'menu',
       situation: 'idea',
       answers: [
         { card: 'idea.what', answer: 'typed', label: 'Something else', typed: `Let ${SEED.typedName} post the rota`, at: Date.now() },
         { card: 'idea.often', answer: 'weekly', label: 'Every week', at: Date.now() },
       ],
     });
-    const r = HelpReceiptSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json());
-    expect(r.completeness.enough).toBe(true);
-    expect(r.sentence).toContain('How often: every week.');
     await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true });
     await t.issues.drainOutbox(true);
     const issue = [...t.gh.issues.values()][0]!;
@@ -387,7 +333,7 @@ describe('the Help board, ideas and retention', () => {
     expect(await put.json()).toMatchObject({ helpCapMb: 100 });
     expect((await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: null, helpCapMb: 5 })).status).toBe(400);
     const old = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code: old, moment: 'stuck', source: 'button', answers: [] });
+    await t.call(t.ruth, 'POST', '/cases', { code: old, moment: 'stuck', source: 'menu', answers: [] });
     // Newest first on the board
     const listed = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json()).cases.map((c) => c.code);
     expect(listed).toEqual([old]);
@@ -407,27 +353,14 @@ describe('the Help board, ideas and retention', () => {
 });
 
 describe("Joy's world (fix round 1)", () => {
-  it('one sitting, one case: Help opened again adds to the first case as a new moment, and never makes it vaguer', async () => {
-    const t = await setup();
-    const code = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'preview_not_loading', answers: [{ card: 'happened.edit', answer: 'preview', label: "The preview didn't load", at: 1 }] });
-    // The same sitting: a fresh conversation (general, stuck) joins the first case
-    expect((await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button', situation: 'general', answers: [{ card: 'hoping', answer: 'not_sure', label: "I'm not sure", at: 2 }] })).status).toBe(201);
-    const row = t.cp.help.store.getCaseByCode(code)!;
-    expect(row.situation).toBe('preview_not_loading');
-    expect(row.moment).toBe('broken');
-    expect(JSON.parse(row.answers_json)).toHaveLength(2);
-    expect(t.cp.help.store.listCases().filter((r) => r.person_email === row.person_email)).toHaveLength(1);
-  });
-
   it('the helper panel is for helping someone else: the person who had the problem never sees it on their own case', async () => {
     const t = await setup();
     const code = newCode();
-    await t.call(t.admin, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'publish_failed', answers: [] });
+    await t.call(t.admin, 'POST', '/cases', { code, moment: 'broken', source: 'menu', situation: 'publish_failed', answers: [] });
     const own = (await (await t.call(t.admin, 'GET', `/cases/${code}`)).json()).case;
     expect(own.ownProblem).toBe(true);
     const other = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code: other, moment: 'broken', source: 'button', situation: 'publish_failed', answers: [] });
+    await t.call(t.ruth, 'POST', '/cases', { code: other, moment: 'broken', source: 'menu', situation: 'publish_failed', answers: [] });
     expect((await (await t.call(t.admin, 'GET', `/cases/${other}`)).json()).case.ownProblem).toBe(false);
   });
 });
@@ -496,10 +429,9 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect(issue.body).toMatch(/\*\*Triage:\*\* Cause \([a-z ]+\): POST \/api\/sessions\/:x\/publish answered 502 in 11 ms with no server line for its request id: the answer came from in front of Halley/);
     expect(issue.body).not.toMatch(/app error ApiError/);
     expect(issue.body).toContain('`network / proxy in front of control-plane`');
-    expect(issue.body).toContain(`**→** \`${id(31)}\``);
-    expect(issue.body).toContain('**no server line**');
-    // Changed by design (decision 53): Help's own polling folds into the Help count
-    expect(issue.body).toMatch(/_\+\d+ Help lines? \(Halley Help's own requests and notes\) not listed/);
+    expect(issue.body).toContain(`**→** device POST \`/api/sessions/:x/publish\` → 502 (11 ms) [\`${id(31)}\`] · no server line`);
+    // Help's own requests are not the person's steps
+    expect(issue.body.split('### JSON bundle')[0]).not.toMatch(/device GET `\/api\/help\/status`/);
     expect(issue.body.split('### JSON bundle')[0]).not.toContain('{"durationMs"');
     expect(issue.body).toContain('after 11 ms');
     // Help's own steps fold into one line in the strip and stay out of the reproduction
@@ -507,8 +439,6 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
     expect(issue.body).not.toMatch(/tap button `help-close`/);
     const repro = bundleOf(issue.body).reproduction.steps;
     expect(repro.some((s) => (s.label ?? '').startsWith('help') || (s.action ?? '').startsWith('help.'))).toBe(false);
-    // The goal comes from the failing step when nobody confirmed one
-    expect(issue.body).toContain('Publish your changes · goal confidence: from the failing step');
     // Fix round 6: nothing to replay, so no Reproduce section, and the case page says the issue's reason
     expect(issue.body).not.toContain('### Reproduce');
     expect(issue.body).toContain('Reproduced: no replay check (in front of Halley)');
@@ -560,31 +490,6 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
   });
 });
 
-describe('the brief tells one consistent truth (fix round 3, theme H)', () => {
-  it('a goal Help is fairly sure of is offered for one tap; tried and offered are on the issue; never "confirmed" beside a guessed goal', async () => {
-    const t = await setup();
-    await t.serverLine('b-brh01-1');
-    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-brh01-1', send: false, drain: false });
-    // Changed by design (decision 49): pressed Publish in the publish window, the goal is known, so no question is asked
-    // She looked at the things to try, and sent it without taking the way round
-    expect((await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { answers: [{ card: 'short.try', answer: 'publish_later', label: 'Publish later', at: Date.now() }] })).status).toBe(200);
-    expect((await t.call(t.ruth, 'POST', `/cases/${code}/send`, { confirmed: true })).status).toBe(200);
-    await new Promise((r) => setTimeout(r, 20));
-    await t.issues.drainOutbox(true);
-    const issue = [...t.gh.issues.values()].at(-1)!;
-    expect(issue.body).toContain("- Tried from Help's cards: `publish_later`");
-    // Decision 57 (descoped): no workaround lines
-    expect(issue.body).not.toMatch(/[Ww]orkaround|Way round/);
-    expect(issue.body).not.toContain('Confirmed by the reporter');
-    expect(issue.body).toContain('Read and sent by the reporter; the goal was not confirmed');
-    // The case page lists the same questions as the issue
-    const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { questions: string[]; alreadyTried: string[]; triage: string } };
-    expect(dev.brief.questions.some((q) => q.startsWith('what you were hoping to do') || q.toLowerCase().includes('goal'))).toBe(true);
-    expect(dev.brief.alreadyTried).toContain('Tried from Help: publish later');
-    expect(dev.brief.triage).toContain('Reproduced: not attempted');
-  });
-});
-
 describe('issue text details (fix round 3, should fix)', () => {
   it('"Seen" is readable, "frames -" is left out when there are none', async () => {
     const { readableIso } = await import('../src/help/brief.js');
@@ -596,36 +501,6 @@ describe('issue text details (fix round 3, should fix)', () => {
     expect(issue.body).toMatch(/\*\*Seen:\*\* 1 person, 1 time, first \d{1,2} [A-Z][a-z]{2} \d\d:\d\d:\d\d UTC/);
     expect(issue.body).not.toMatch(/\*\*Seen:\*\* .*\d{4}-\d\d-\d\dT/);
     expect(issue.body).not.toContain('frames -');
-  });
-});
-
-describe('"Already tried" is truthful (decision 57)', () => {
-  it('fix round 5: "Skip this" and the other card controls are never something tried', async () => {
-    const { triedFromAnswers } = await import('../src/help/brief.js');
-    const a = (answer: string, label: string) => ({ card: 'publish.try', answer, label, at: 1 });
-    expect(triedFromAnswers([a('skip_this', 'Skip this'), a('send_now', 'Send it'), a('ask_joy', 'Ask Joy now'), a('reload', 'Reload the page')])).toEqual(['reload the page']);
-  });
-});
-
-describe('decision 53: Help\'s own lines fold into one count in the evidence table', () => {
-  it('lists Halley\'s lines, folds Help\'s info lines into "+N Help lines", and keeps Halley\'s own story and warnings listed', async () => {
-    const { evidenceTable } = await import('../src/help/brief.js');
-    const gate = new ExportGate(buildNeedles({ people: [], setupValues: [], insideTexts: [], exportTokens: [] }));
-    const ts = (n: number) => new Date(Date.UTC(2026, 11, 16, 3, 0, n)).toISOString();
-    const lines = [
-      { ts: ts(1), component: 'control-plane', level: 'info', code: 'HELP_CASE_FILED', requestId: 'x-1' },
-      { ts: ts(2), component: 'control-plane', level: 'info', code: 'HTTP_REQUEST', method: 'POST', route: '/api/help/cases/:x/enrich', status: 200, requestId: 'x-2' },
-      { ts: ts(3), component: 'control-plane', level: 'error', code: 'PUBLISH_FAILED', requestId: 'b-a-1' },
-      { ts: ts(4), component: 'control-plane', level: 'warn', code: 'HELP_OUTBOX_RETRY', requestId: 'x-3' },
-      { ts: ts(5), component: 'control-plane', level: 'info', code: 'CP_START' },
-    ];
-    const out = evidenceTable({ events: [], server: null } as never, gate, lines).join('\n');
-    expect(out).toContain('PUBLISH_FAILED');
-    expect(out).toContain('HELP_OUTBOX_RETRY');
-    expect(out).toContain('CP_START');
-    expect(out).not.toContain('HELP_CASE_FILED');
-    expect(out).not.toContain('/api/help/cases/:x/enrich');
-    expect(out).toContain('_+2 Help lines');
   });
 });
 

@@ -139,20 +139,12 @@ export function ErrorCard({
         )}
       </div>
       {code && (
-        // Decision 79: the code as Help's ticket stub (decision 41), the look people learn to recognise
-        <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-3 text-sm" style={{ borderColor: C.border, color: C.soft }}>
-          <span>{ERROR_CARD_WORDS.code}:</span>
-          {/* The small ticket stub's look, drawn here (the error card imports nothing but React and its words) */}
-          <span data-testid="help-error-card-stub" data-help-stub="small" role="group" aria-label={`Your reference code: ${code}`} className="inline-flex items-stretch overflow-hidden rounded-xl border bg-white" style={{ borderColor: '#2F5D4A' }}>
-            <span className="flex flex-col justify-center px-2 py-1 text-[9px] font-semibold uppercase tracking-wide" style={{ background: '#E3EEE7', color: '#2F5D4A', borderRight: '2px dashed #CFE0D5' }}>
-              <span>Halley</span>
-              <span>Help</span>
-            </span>
-            <span data-testid="help-reference-code" className="select-all px-2.5 py-1 font-mono text-sm font-semibold tracking-wide" style={{ color: '#2F5D4A' }}>
-              {code}
-            </span>
+        <p className="mt-5 border-t pt-3 text-sm" style={{ borderColor: C.border, color: C.soft }}>
+          {ERROR_CARD_WORDS.code}:{' '}
+          <span data-testid="help-reference-code" className="select-all font-mono font-semibold tracking-wide" style={{ color: C.ink }}>
+            {code}
           </span>
-        </div>
+        </p>
       )}
       {footer}
     </div>

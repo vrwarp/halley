@@ -187,7 +187,7 @@ export function AccountMenu({
               className={menuItemClass}
             >
               <LifeBuoy className="h-4 w-4 shrink-0 text-stone-500" />
-              <span>Get help</span>
+              <span>Help</span>
             </button>
             <button
               type="button"

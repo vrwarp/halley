@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<Props, State> {
           this.tries += 1;
           this.setState({ error: null });
         }}
-        onGetHelp={this.context === HELP_OFF ? null : () => this.context.open({ source: 'error_card', code, situation: 'app_crashed', retry: () => window.location.reload() })}
+        onGetHelp={this.context === HELP_OFF ? null : () => this.context.open({ source: 'error_card', code, situation: 'app_crashed' })}
         onCarryOn={() => window.location.assign('/')}
         carryOnLabel="Back to drafts"
       />
@@ -104,7 +104,7 @@ export function LoadErrorScreen({
             what={message}
             details={details}
             onTryAgain={onRetry}
-            onGetHelp={() => help.open({ source: 'error_card', code, frozen, retry: onRetry })}
+            onGetHelp={() => help.open({ source: 'error_card', code, frozen })}
             onCarryOn={onCarryOn ?? null}
             carryOnLabel={carryOnLabel}
             footer={

@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ThatDidntWork } from '../help/ThatDidntWork.js';
 
 export interface DesktopComposerProps {
   composerRef: RefObject<HTMLDivElement | null>;
@@ -260,9 +259,6 @@ export function DesktopComposer({
               </span>
             </button>
           )}
-          <div className="mt-1 flex justify-end border-t border-stone-100 px-1 pt-1.5">
-            <ThatDidntWork action="upload" />
-          </div>
         </div>
       )}
 
@@ -390,7 +386,6 @@ export function DesktopComposer({
               )
             ) : (
               <>
-              <ThatDidntWork action="assistant" compact />
               <button
                 type="button"
                 disabled={!hasContent || sendingPrompt}

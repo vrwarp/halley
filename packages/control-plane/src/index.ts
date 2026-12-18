@@ -51,7 +51,6 @@ import { register as registerAdmin } from './routes/admin.js';
 import { register as registerEmail } from './routes/email.js';
 import { register as registerHelp } from './routes/help.js';
 import { HelpService } from './help/service.js';
-import { watchFor } from './help/watch.js';
 import { EmailService } from './email/service.js';
 import { register as registerStatic } from './static.js';
 import { register as registerWs } from './ws-bridge.js';
@@ -228,10 +227,8 @@ export function createControlPlane(
     // Server clock in ms: the device's flight recorder lines its clock up with ours (Halley Help)
     c.header(SERVER_TIME_HEADER, String(Date.now()));
     markRequestStarted(requestId);
-    // Halley Help "Try it while I watch": a watched device's request ids are logged at debug level
-    const debug = Boolean(watchFor(requestId, clock.now()));
     try {
-      await runWithContext({ requestId, ...(debug ? { debug: true } : {}) }, () => next());
+      await runWithContext({ requestId }, () => next());
     } finally {
       markRequestFinished(requestId);
     }
@@ -249,12 +246,12 @@ export function createControlPlane(
     // Preview assets, static files and health probes are high-volume: debug only
     const level =
       (p.startsWith('/api/') && !p.startsWith('/api/health')) || p.startsWith('/internal/') ? 'info' : 'debug';
-    if (isLogLevelEnabled(level) || debug) {
+    if (isLogLevelEnabled(level)) {
       // The user id (never a name) lets Halley Help show a helper the failures a person ran into
       const userId = (c.get('user') as { id?: string } | undefined)?.id;
       // A stable code on access lines too (fix round 1: the issue's evidence table had an empty code column)
       const fields = { code: 'HTTP_REQUEST', requestId, method: c.req.method, path: p, status: c.res.status, durationMs: Math.round((performance.now() - startedAt) * 10) / 10, ...(userId ? { userId } : {}) };
-      runWithContext({ requestId, ...(debug ? { debug: true } : {}) }, () => log(level, 'http request', fields));
+      runWithContext({ requestId }, () => log(level, 'http request', fields));
     }
   });
 

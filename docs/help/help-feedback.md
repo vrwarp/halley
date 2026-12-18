@@ -1,17 +1,14 @@
 ---
 topic: help-feedback
 title: After you send: the developer and the Help board
-summary: What Help sends and what stays in Halley, where your report is in My help, ideas, and the Help board for editors and admins.
-reviewed: 27a6282
+summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
+reviewed: 653be20
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
   - packages/shared/src/help-replay.ts
   - repro/repro.mjs
-  - packages/web/src/help/sheet/Receipt.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
-  - packages/web/src/help/sheet/GoalOffer.tsx
-  - packages/web/src/help/brain/cards.ts
   - packages/web/src/help/pages/FeedbackPanels.tsx
   - packages/web/src/help/pages/HelpBoard.tsx
   - packages/control-plane/src/help/github-help.ts
@@ -22,7 +19,7 @@ sources:
   - packages/shared/src/help-api.ts
   - packages/control-plane/src/help/issues.ts
   - packages/control-plane/src/help/brief.ts
-  - packages/control-plane/src/help/gate.ts
+  - packages/control-plane/src/help/scrub.ts
   - packages/control-plane/src/help/sourcemaps.ts
   - packages/web/vite.config.ts
   - packages/control-plane/src/help/service.ts
@@ -35,50 +32,23 @@ When Help sends a problem on, it goes to the developer who looks after Halley, a
 **My help**. This page explains what is sent, what stays in your church's Halley, where your report
 is, and the Help board that editors and admins use.
 
-## "Here's what I'll send"
+## Sending
 
-Before anything goes, Help shows it to you in plain words, for example *You were trying to publish
-your changes. When you pressed Publish, it stopped. You tried twice.* **Is that right?** Tap
-**Send it**, or **Change something** to go back and put it right.
-
-Under it, a short list shows what the developer will get, in your words, each with a tick or a
-circle for "not yet" (for example *which screen it was ✓ what Halley's computer saw ○*). When
-something is missing that you can help with, Help asks *one* more question, with buttons (for
-example *One more thing: when did it stop working?*). **I'm not sure** is always fine. Help never
-asks here what you were hoping to do: it asks that before anything is sent, and only when it can't
-tell. When the step that failed says what you were doing, that counts as known; when nothing
-stopped, the list doesn't mention a step that stopped. On your case the box is headed *What will be
-sent* until it has gone, then *What was sent*. It says what Help tried, including **Try it while I
-watch** and what it saw, in the order it happened, and quotes only what you typed yourself as *In
-your words*. A case made from an email asks
-nothing about a device and shows no such list. When something can't be added now, Help says why, for example
-*Server logs: will be added when Halley is back*.
-
-You can also tap **Add a screenshot**: pick a picture, draw on it to show where, then **Keep it**
-(or **Cancel**). It stays in Halley.
-
-After sending, Help says **Thank you. That's really helpful.** and shows your code: *Sent to the
-developer. You'll see it move in My help.* (with the name an admin chose).
-
-When Help already knows the problem, it says *That didn't work. I've told the developer.* and sends
-it straight away, without asking you to check it first.
+**Send** in Help (on a card that offers to tell the developer, or on the plain **What happened?**
+form) sends your report straight away: there is no extra step to check it first. Help then says
+**Sent. You'll see it in My help.**
 
 ## What leaves Halley, and what stays
 
-The developer works on GitHub, outside your church's Halley. Only a careful, nameless version goes
-there: the steps as Halley's own names for screens and buttons, codes, timings and versions, and
-who reported it only as a role and a device (for example *volunteer, iPad*), never your name. Your words, your screenshot, the replay of what was on your screen, names, email addresses and what is on your
-pages stay in Halley. GitHub only gets the list of steps with every word left out, and a link to the
-replay. The link carries your Halley's web address, but it only opens for people signed in to Halley
-who are allowed to watch it. Apart from that one link, Halley checks everything that would leave
-against the names and addresses of everyone it knows. If one part might carry something from inside
-the church, that part is left out and the rest still goes: the issue says which part was left out
-and why (never the words themselves). The receipt says so before you send: *Kept in Halley: … The
-developer gets the rest.*
-
-The last line of **Here's what I'll send** says this in one sentence. Tap it
-(**See exactly what goes**) to read exactly what will go; on your case in **My help** the same line
-shows exactly what went.
+The developer works on GitHub, outside your church's Halley. Only a nameless version goes there:
+the steps as Halley's own names for screens and buttons, codes, timings and versions, and who
+reported it only as a role and a device (for example *volunteer, iPad*), never your name. What you
+typed or said in Help, the replay of what was on your screen, and what is on your pages stay in
+Halley; the issue names your case's code so the developer can find it there. GitHub only gets the
+list of steps with every word left out, and a link to the replay. The link carries your Halley's
+web address, but it only opens for people signed in to Halley who are allowed to watch it. Before
+anything goes, Halley also replaces every email address, the names of everyone it knows and the
+words you typed with *[left out]*; the rest of the report still goes.
 
 Each report opens its own issue on GitHub. The developer sees your problem by its code and its
 number there. You only ever need your code.
@@ -138,25 +108,16 @@ Each case in **My help** says where it is in one line:
 Closing the issue on GitHub closes the case in Halley: there is no button for it in Halley. If the
 developer opens the issue again, the case says *Sent to the developer.* again.
 
-When one of your cases closes, a small dot appears on the corner of the **Help** tab (screen readers
-hear "Help (something new in My help)"); the first Help card then says *Something new in My help.*
-with **Open My help**, and the case shows **Something new** until you open it.
+When one of your cases closes, it shows **Something new** in **My help** until you open it.
 
 A stuck moment (nothing broke, you couldn't find how to do something) goes to the developer like
 any other report when you send it.
 
 ## Ideas
 
-**I have an idea** on the first card walks you through it: **Let's write it up**, then
-**What would it let you do?** and **How often would you use it?**
-(**Every week**, **Every month**, **Now and then**), then **Here's what I'll send**. **Just send
-it** sends it as it is. Ideas go to the developer like problems; your words stay in Halley.
-
-## Picking up a paused goal
-
-If you paused a goal with **Not now** and press **Help** again, Help first asks
-**What would you like to do?** with **Carry on with: …** (your goal) and
-**Something new** side by side. Tapping the goal badge itself carries on straight away.
+An idea for Halley goes the same way: tell Help about it (**Type it instead**, or the
+**What happened?** box) and send it. It goes to the developer like a problem; your words stay in
+Halley.
 
 ## By email
 
@@ -184,18 +145,15 @@ them nothing by email and sends nothing back about it.
   report to open its case.
 - Admins also have **Check GitHub now**, which reads every open issue back at once.
 
-Opening someone else's case shows what happened, what Help noted, the replay, the GitHub issue, and
-**What they saw in Help** (the goal card and the last card, its buttons listed as words after
-*Choices:*). Admins also read *Close the issue on GitHub to close this case.* beside an open issue.
-**Help them now** (with the person on the phone) is explained in the help topic on Help step by
-step.
+Opening someone else's case shows what happened, what Help noted, the replay and the GitHub issue.
+Admins also read *Close the issue on GitHub to close this case.* beside an open issue.
 
 ## For admins: the developer's view
 
 At the bottom of every case, admins can open *For the developer: the brief and the stitched trace*
 (with the name an admin set). It has **The brief** (the problem written for the developer, with a
-first line that sums it up, the steps, the evidence, what was tried, the likely cause, open
-questions, and how serious it is), **The stitched trace** (the device's steps and Halley's own
+first line that sums it up, the steps, the evidence, what was tried, the likely cause, and how
+serious it is), **The stitched trace** (the device's steps and Halley's own
 notes on one timeline, with the request that failed marked in red, a line saying so when Halley's
 server never saw it, a request the server finished after the browser gave up, routine status checks
 counted on one line, and Help's own taps folded into one *In Help* line, except a Help request that
@@ -218,7 +176,7 @@ allowance.
 The device always keeps 10 minutes or 5 MB and problems frozen on the device for 7 days, and one
 replay keeps at most 4 MB. Nothing in Help goes by age: under the cap (2 GB unless an admin changes
 it) everything stays. Over it, the oldest goes first: the masked recordings, then the rebuilt
-screens, then the attachments of closed problems, then whole cases whose issue isn't open. Logs
+screens, then whole cases whose issue isn't open. Logs
 count toward the cap but keep their own limits. When Help is nearly out of room, or many reports
 arrive at once, new replays keep less for a while.
 
@@ -230,7 +188,8 @@ never your name, your email address or your words.
 **How will I know it's sorted?** Your case in **My help** says so once the developer closes the
 issue: *This is sorted now. Thank you for telling us.*
 
-**Can I see what was sent?** Yes. Open the case in **My help** and tap the line about GitHub.
+**Can I see what was sent?** Your case in **My help** shows what Help noted and where it is. The
+developer's copy on GitHub is the same report with names, email addresses and your words left out.
 
 **Who can watch my replay?** You, the office (editors) and admins, inside Halley. GitHub never gets
 the replay, only the list of steps with no words.
@@ -254,10 +213,6 @@ can't be recorded, so it shows as a grey box.
   from in front of Halley that answers now is *Not proof* (exit 6); a `--commit` that isn't what ran
   exits 7; a pass on the reported build itself (the bundle names it) is *Not proof: this is the
   reported build* (exit 8).
-- The issue's evidence table folds Halley Help's own lines into one *+N Help lines* count; every line
-  is still in the bundle.
-
-- Each issue starts with Help's ticket stub, as text, carrying the case's reference code.
 - Issues open in Halley's own code repository (by default `vrwarp/halley`), one per report. Each
   carries a "fingerprint" (the error code, Halley's own code locations, the screen and the step).
 - When none of Halley's notes carry the report's own request ids, the issue says *not matched by

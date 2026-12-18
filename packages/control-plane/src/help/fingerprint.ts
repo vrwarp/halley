@@ -7,7 +7,7 @@
  */
 import crypto from 'node:crypto';
 import { HELP_FINGERPRINT_VERSION, isHelpOwnEvent, type FrozenCaseTriggerInfo, type HelpEvent, type HelpStackFrame } from '@halley/shared';
-import { exportableFrame } from './gate.js';
+import { exportableFrame } from './scrub.js';
 
 export interface FingerprintParts {
   code: string;

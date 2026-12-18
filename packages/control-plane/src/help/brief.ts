@@ -1,64 +1,38 @@
 /**
- * One case file, two renderings (concept §3):
- *
- * - **for the person**: "Here's what I'll send: …" (`personSentence`) and the completeness meter;
- * - **for the developer**: the brief in its fixed shape (`buildBrief`) and, through the export gate,
- *   the GitHub issue (`composeIssue`) and the JSON bundle
- *   (`composeBundle`).
- *
- * Completeness ("enough") is defined per case type and checked here by code (`completeness`).
+ * One case file, rendered for the developer: the brief (`buildBrief`) for the case page, and the
+ * GitHub issue (`composeIssue`) with its JSON bundle (`composeBundle`, read by `pnpm repro` and the
+ * replay). The issue is built from Halley's own wording, codes, routes and timings; the finished
+ * text is scrubbed of names, emails and the person's typed words (`scrub.ts`).
  */
 import {
-  ticketStubText,
   buildHelpReplay,
   storyboard,
-  HELP_COMPLETENESS_ITEMS,
-  HELP_RECEIPT_NOTHING_TO_REFLECT,
   HELP_CONFIDENCE_WORDS,
   HELP_EVENT_SCHEMA_VERSION,
-  HELP_GOALS,
-  HELP_GOAL_IDS,
   HELP_ISSUE_AREAS,
   HELP_ISSUE_TITLES,
   HELP_ISSUE_TITLE_ONE_REQUEST,
-  HELP_REPAIR_LABELS,
-  completenessLine,
   deviceStorageLine,
   helpSituationTitle,
-  isHelpGoalId,
   isHelpOwnEvent,
   isRoutineRequest,
   repairLine,
   isMediumEvent,
-  routeTemplate,
   stepStripLine,
   toExportableEvent,
   type FrozenCase,
   type HelpAnswer,
-  type HelpAttachment,
   type HelpBrief,
   type HelpBriefFact,
-  type HelpCaseKind,
-  type HelpClarify,
-  type HelpCompleteness,
-  type HelpCompletenessItem,
-  type HelpCompletenessItemId,
   type HelpConfidence,
   type HelpEvent,
-  type HelpGoal,
-  type HelpGoalId,
-  type HelpGoalState,
-  type HelpLights,
   type HelpRecorderStatus,
   type HelpRepairRecord,
   type HelpStackFrame,
-  HELP_WATCH_TRIED,
-  type HelpWatchResult,
-  repairFoundItWorking,
 } from '@halley/shared';
-import { LIFECYCLE_CODES, toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
+import { toExportableCrashNote, toExportableLogLine, type CollectedEvidence, type EvidenceLine, type ExportableLogLine } from './evidence.js';
 import { caseFingerprint, isMinifiedFile, stableFile, type Fingerprint } from './fingerprint.js';
-import { ExportGate, GateRefusal, exportableFrame, findLeak } from './gate.js';
+import { exportableFrame } from './scrub.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 
 /** Everything Help knows about one case, read from its row and its folder. */
@@ -68,27 +42,18 @@ export interface CaseFile {
   frozen: FrozenCase | null;
   server: CollectedEvidence | null;
   answers: HelpAnswer[];
-  goal: HelpGoal | null;
-  goalState: HelpGoalState | null;
   repairs: HelpRepairRecord[];
-  clarify: HelpClarify | null;
-  lights: HelpLights | null;
-  attachments: HelpAttachment[];
   /** The person (inside only) and how Halley knows them. */
   person: { name: string; email: string } | null;
   role: 'contributor' | 'editor' | 'admin' | null;
   /** Halley's running build (`HALLEY_BUILD_SHA`), or null. */
   buildSha: string | null;
-  /** The model route Help and the assistant run on (`anthropic/haiku-latest`). */
+  /** The model route the assistant runs on (`provider/model`). */
   modelRoute: string;
   /** "Since last good": when this step last worked for anyone, ISO, or null. */
   lastGoodAt: string | null;
   /** The replay's medium layers kept in Halley (B rebuilt screens, A masked frames), when any. */
   replay?: { b: number; a: number } | null;
-}
-
-export function caseKind(row: Pick<HelpCaseRecord, 'moment'>): HelpCaseKind {
-  return row.moment;
 }
 
 const device = (f: CaseFile) => [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'device' }> => e.kind === 'device') ?? null;
@@ -106,38 +71,6 @@ function hasServerLine(f: CaseFile, requestId: string): boolean {
   return (f.server?.lines ?? []).some((l) => l.requestId === requestId);
 }
 
-/** The goal a failing step belongs to, when nobody confirmed one ("from the failing step"). */
-const STEP_GOALS: Array<[RegExp, HelpGoalId]> = [
-  [/^publish\./, 'publish'],
-  [/^page\.create/, 'add_page'],
-  [/^assistant\./, 'ask_assistant'],
-  [/^draft\.create/, 'start_draft'],
-  [/^change\.undo/, 'undo_change'],
-];
-
-/**
- * The goal for the brief and the issue: the pinned goal (as the person confirmed or Help guessed it),
- * else the goal the failing step belongs to; "Not known" only when there is neither (fix round 1).
- */
-export function briefGoal(f: CaseFile): { title: string | null; confidence: 'confirmed' | 'guessed' | 'from_step' | 'unknown' } {
-  if (f.goalState && isHelpGoalId(f.goalState.goalId)) return { title: HELP_GOALS[f.goalState.goalId].title, confidence: f.goalState.confidence === 'confirmed' ? 'confirmed' : 'guessed' };
-  const step = failingStep(f);
-  const fromStep = step ? STEP_GOALS.find(([re]) => re.test(step))?.[1] : undefined;
-  if (f.goal?.words) {
-    // The goal the person picked or confirmed, by its id or its own title (fix round 3: a hand-sent
-    // stuck case kept "start a new draft" in Halley but sent "Not known")
-    const picked = [...f.answers].reverse().find((a) => /^goal\./.test(a.answer) && isHelpGoalId(a.answer.slice(5)))?.answer.slice(5);
-    const said = f.goal.words.trim().replace(/\.$/, '').toLowerCase();
-    const byWords = HELP_GOAL_IDS.find((id) => HELP_GOALS[id].title.toLowerCase() === said);
-    const id = picked && isHelpGoalId(picked) ? picked : (byWords ?? fromStep);
-    // Never "confirmed" beside a goal that isn't known
-    return id ? { title: HELP_GOALS[id].title, confidence: f.goal.confirmed ? 'confirmed' : 'guessed' } : { title: null, confidence: 'unknown' };
-  }
-  if (fromStep) return { title: HELP_GOALS[fromStep].title, confidence: 'from_step' };
-  return { title: null, confidence: 'unknown' };
-}
-
-
 /** "the phone last got an answer from Halley at …": the device's last good answer, on Halley's clock. */
 export function deviceLastGood(f: CaseFile): string | null {
   const failed = failedRequest(f);
@@ -147,40 +80,16 @@ export function deviceLastGood(f: CaseFile): string | null {
   return new Date(ok.serverTime ?? ok.t + (ok.clockOffsetMs ?? 0)).toISOString();
 }
 
-/** "When it went dark: between 03:41:45Z (last good answer) and 03:41:49Z (first failed request), 4 s" (fix round 3). */
-export function darkWindowLine(f: CaseFile, gate: ExportGate): string[] {
-  const dark = wentDarkAt(f);
-  if (dark === null) return [];
-  const offset = [...requests(f)].reverse().find((r) => r.clockOffsetMs !== undefined)?.clockOffsetMs ?? 0;
-  const darkIso = new Date(dark + offset).toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const lastOk = [...requests(f)].reverse().find((r) => r.outcome === 'ok' && r.t <= dark);
-  const lastIso = lastOk ? new Date(lastOk.serverTime ?? lastOk.t + (lastOk.clockOffsetMs ?? offset)).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
-  const gap = lastOk ? Math.max(0, Math.round((dark - lastOk.t) / 1000)) : null;
-  return [
-    `- When it went dark: ${lastIso ? `between ${readableIso(gate.v('iso', lastIso))} (last good answer) and ` : 'at '}${readableIso(gate.v('iso', darkIso))} (the first sign on this phone, when it was recorded)${gap !== null ? `, a gap of ${gap} s` : ''}`,
-  ];
-}
-
 /**
- * Who confirmed the brief, never beside a goal that was only guessed (fix round 3): the reporter read
- * what was sent and sent it, but the goal itself may still be a guess.
- */
-export function briefConfirmedWords(confirmedBy: string, goal: 'confirmed' | 'guessed' | 'from_step' | 'unknown'): string {
-  if (confirmedBy !== 'reporter') return 'Agent-written, not confirmed';
-  return goal === 'confirmed' ? 'Confirmed by the reporter' : 'Read and sent by the reporter; the goal was not confirmed';
-}
-
-/**
- * Why there is nothing to replay (fix round 6): a failure from in front of Halley (no server line for
- * it), a stuck case, or nothing failed. Null for a case a replay can reproduce.
+ * Why there is nothing to replay: a failure from in front of Halley (no server line for it), a stuck
+ * case, or nothing failed. Null for a case a replay can reproduce.
  */
 export function noCheckWords(f: CaseFile): string | null {
   const failed = failedRequest(f);
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
   if (inFront) return 'no replay check (in front of Halley)';
   if (f.row.moment === 'stuck') return 'no replay check (nothing broke)';
-  // Nothing failed on this device (fix round 7: Ken's borrowed phone; fix round 8: any case, as Tomás's preview);
-  // with no device at all (an email, a case filed for someone) "on this device" isn't true (fix round 10)
+  // Nothing failed on this device; with no device at all (an email, a case filed for someone) say so
   if ((f.row.moment === 'most_broken' || f.row.moment === 'broken') && nothingFailed(f)) return noDeviceOf(f.row) ? NO_DEVICE_NO_CHECK : NOTHING_FAILED_NO_CHECK;
   return null;
 }
@@ -188,28 +97,6 @@ export function noCheckWords(f: CaseFile): string | null {
 /** No failed request, no screen that stopped, no device error and no server error: nothing to replay. */
 export function nothingFailed(f: CaseFile): boolean {
   return !failedRequest(f) && !f.frozen && serverErrorLines(f).length === 0 && !f.events.some((e) => e.kind === 'error' || (e.kind === 'assistant_run' && e.phase === 'end' && e.outcome === 'error'));
-}
-
-/**
- * The goal card's goal, when it is what this case is about (fix round 8): not one already done, and not
- * the sitting's goal on a broken case where nothing failed and the person named the problem (Tomás's
- * preview case read "couldn't ask the assistant", which had worked).
- */
-export function caseGoalState(f: CaseFile): HelpGoalState | null {
-  const g = f.goalState;
-  if (!g || g.achievedAt) return null;
-  const named = Boolean(f.row.situation && f.row.situation !== 'general' && helpSituationTitle(f.row.situation));
-  if ((f.row.moment === 'broken' || f.row.moment === 'most_broken') && named && nothingFailed(f)) return null;
-  return g;
-}
-
-/** The goal's words for the case's sentences: the goal card's (when it is this case's), or the words they gave. */
-export function caseGoalWords(f: CaseFile): string | null {
-  const g = caseGoalState(f);
-  if (g) return g.words;
-  // The goal card's words are also kept as the goal: not when the card's goal was set aside above
-  if (f.goalState && f.goal?.words === f.goalState.words) return null;
-  return f.goal?.words ?? null;
 }
 
 /** A broken case where nothing failed on the device: nothing to replay. */
@@ -222,10 +109,7 @@ export function noServerLineWhy(r: { status?: number }): string {
   return r.status === undefined || r.status === 0 ? 'no answer (nothing reached Halley, or it never answered)' : 'the answer came from in front of Halley, or Halley never logged it';
 }
 
-/**
- * The step to name in a title and in "Expected": not on a broken case where nothing failed (fix round
- * 12: "Expected: `draft.sync` completes." when the sync answered 200).
- */
+/** The step to name in a title and in "Expected": not on a broken case where nothing failed. */
 export function stoppedStep(f: CaseFile): string | null {
   return (f.row.moment === 'broken' || f.row.moment === 'most_broken') && nothingFailed(f) ? null : failingStep(f);
 }
@@ -287,7 +171,7 @@ export function actionWords(action: string | null | undefined): string | null {
 
 const SCREEN_WORDS: Record<string, string> = { dashboard: 'the list of drafts', editor: 'the editor', signin: 'the sign-in page', admin: 'the admin screen', help: 'My help' };
 
-/** Steps as plain sentences (for Joy and the person; inside the church). */
+/** Steps as plain sentences (for the case page; inside Halley). */
 export function plainSteps(f: CaseFile, max = 10): string[] {
   const out: string[] = [];
   let lastScreen = '';
@@ -303,7 +187,7 @@ export function plainSteps(f: CaseFile, max = 10): string[] {
       if (e.route.startsWith('/api/help')) continue;
       out.push(e.outcome === 'hanging' || e.outcome === 'timeout' ? "Halley didn't answer." : e.outcome === 'network_error' ? "The phone couldn't reach Halley." : "It didn't go through.");
     } else if (e.kind === 'error') {
-      // The screen showing the failure just after it is the same moment, not a later one (fix round 1)
+      // The screen showing the failure just after it is the same moment, not a later one
       const prev = out.at(-1);
       if (prev !== "It didn't go through." && prev !== "Halley didn't answer." && prev !== "The phone couldn't reach Halley.") out.push('Halley stopped on the screen.');
     }
@@ -316,9 +200,9 @@ export function plainSteps(f: CaseFile, max = 10): string[] {
 
 /**
  * The masked step strip (outward): ids, fixed labels, route templates and statuses only. The lines are
- * the replay's own (`stepStripLine` in `@halley/shared`), each value admitted by the export gate.
+ * the replay's own (`stepStripLine` in `@halley/shared`).
  */
-export function stepStrip(f: CaseFile, gate: ExportGate, max = 20): string[] {
+export function stepStrip(f: CaseFile, max = 20): string[] {
   const out: string[] = [];
   // Help's own steps (its sheet, cards, lights, polling) fold into one line; the replay in Halley has them
   let help = 0;
@@ -335,7 +219,7 @@ export function stepStrip(f: CaseFile, gate: ExportGate, max = 20): string[] {
     const ex = toExportableEvent(e);
     if (!ex) continue;
     if (ex.kind === 'tap' && !ex.label) continue;
-    const line = stepStripLine(ex, (kind, value) => gate.maybe(kind, value));
+    const line = stepStripLine(ex);
     if (!line) continue;
     flush();
     if (line !== out[out.length - 1]) out.push(line);
@@ -344,73 +228,7 @@ export function stepStrip(f: CaseFile, gate: ExportGate, max = 20): string[] {
   return out.slice(-max);
 }
 
-function goalTitle(f: CaseFile): string | null {
-  if (f.goalState && isHelpGoalId(f.goalState.goalId)) return HELP_GOALS[f.goalState.goalId].title;
-  // A goal the person confirmed by words or a pick (fix round 3)
-  const g = f.goal?.words ? briefGoal(f) : null;
-  return g?.title ?? null;
-}
-
-/**
- * "Here's what I'll send: …" — the person's own rendering, with their words (inside). On a helper's
- * view, `they` names the person (fix round 12: Joy read "You rang the office" about Bea).
- */
-export function personSentence(f: CaseFile, they?: string): string {
-  const v = !they ? { Subj: 'You', subj: 'you', were: 'were', obj: 'you', poss: 'your' } : they === 'They' ? { Subj: 'They', subj: 'they', were: 'were', obj: 'them', poss: 'their' } : { Subj: they, subj: they, were: 'was', obj: they, poss: `${they}'s` };
-  const parts: string[] = [];
-  const goal = caseGoalState(f);
-  const goalWords = caseGoalWords(f);
-  const title = f.row.situation !== 'general' ? helpSituationTitle(f.row.situation) : null;
-  // A goal they typed is quoted, not made into a verb (fix round 7: "You were trying to opening Halley")
-  if (goal) parts.push(`${v.Subj} ${v.were} trying to ${lowerFirst(goal.words.replace(/\.$/, '')).replace(/\bmy\b/g, they ? 'their' : 'my')}.`);
-  else if (goalWords) parts.push(`What ${v.subj} ${v.were} trying to do: “${goalWords.replace(/\.$/, '')}”.`);
-  else if (title) parts.push(`${title}.`);
-  const step = actionWords(failingStep(f));
-  const failed = requests(f).filter((r) => r.outcome !== 'ok' && r.outcome !== 'aborted');
-  if (f.row.moment === 'broken' || f.row.moment === 'most_broken') {
-    // "It stopped" only when something did (fix round 8); otherwise the problem they named
-    if (nothingFailed(f)) {
-      if (title && goalWords) parts.push(`${title}.`);
-    } else if (step) parts.push(`When ${v.subj} ${step}, it stopped${failed.length > 0 && (failed.at(-1)!.outcome === 'hanging' || failed.at(-1)!.outcome === 'timeout') ? ' (Halley didn\'t answer)' : ''}.`);
-    else if (failed.length > 0 || f.frozen) parts.push('Something stopped working.');
-    // Only the person's own tries: a failed request one of their actions started (fix round 7: not
-    // Halley's own background requests or Help's checks)
-    const failedIds = new Set(failed.map((r) => r.requestId));
-    const tries = f.events.filter((e) => e.kind === 'intent' && !e.action.startsWith('help.') && Boolean(e.ref && failedIds.has(e.ref))).length;
-    if (tries >= 2) parts.push(`${v.Subj} tried ${tries === 2 ? 'twice' : `${tries} times`}.`);
-  }
-  if (f.row.moment === 'idea') {
-    const what = f.answers.find((a) => a.card === 'idea.what');
-    const often = f.answers.find((a) => a.card === 'idea.often');
-    if (what) parts.push(`It would let ${v.obj}: ${what.typed ?? what.label.toLowerCase()}.`);
-    if (often) parts.push(`How often: ${often.label.toLowerCase()}.`);
-  }
-  // The watched try too, in the order it all happened (fix round 12: the receipt left it out)
-  const tried = triedInOrder(f, (r) => HELP_REPAIR_LABELS[r.repair].toLowerCase());
-  if (tried.length > 0) parts.push(`Help tried: ${tried.join(', ')}.`);
-  const words = (f.row.words ?? '').trim();
-  if (words) parts.push(`In ${v.poss} words: “${words.slice(0, 300)}”`);
-  return parts.length > 0 ? parts.join(' ') : HELP_RECEIPT_NOTHING_TO_REFLECT;
-}
-
-/** The person's first name, as the helper's view says it: signed in, or filed for. */
-export function firstNameOf(f: Pick<CaseFile, 'person' | 'row'>): string | null {
-  const name = f.person?.name ?? f.row.on_behalf_of;
-  return name ? (name.split(/\s+/)[0] ?? name) : null;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Completeness
-// ---------------------------------------------------------------------------------------------
-
-const ITEMS_FOR: Record<HelpCaseKind, HelpCompletenessItemId[]> = {
-  broken: ['route', 'request_ids', 'server_lines', 'build', 'failing_step', 'goal'],
-  stuck: ['goal', 'steps', 'screen'],
-  most_broken: ['device', 'went_dark', 'last_good', 'server_lines'],
-  idea: ['goal', 'how_often'],
-};
-
-/** Whether the case's replay draws anything: the case page's rule (fix round 9), for the issue and the receipt too. */
+/** Whether the case's replay draws anything: the case page's rule, for the issue too. */
 export function replayDraws(f: CaseFile): boolean {
   return !noDeviceOf(f.row) && storyboard(buildHelpReplay({ code: f.row.code, events: f.events })).length > 0;
 }
@@ -425,132 +243,9 @@ export function noDeviceOf(row: Pick<HelpCaseRecord, 'source' | 'on_behalf_of'>)
   return row.source === 'email' || Boolean(row.on_behalf_of);
 }
 
-export function completeness(f: CaseFile): HelpCompleteness {
-  const kind = caseKind(f.row);
-  const serverDown = f.lights?.lights.some((l) => l.lens === 'server' && (l.state === 'down' || l.state === 'no_answer')) ?? false;
-  const goalConfirmed = Boolean(f.goalState?.confidence === 'confirmed' || f.goal?.confirmed);
-  const check = (id: HelpCompletenessItemId): Omit<HelpCompletenessItem, 'id' | 'label' | 'required'> => {
-    switch (id) {
-      case 'route':
-        return caseRoute(f) ? ok() : no("Help didn't see which screen it was", null);
-      case 'request_ids':
-        return requests(f).length > 0 ? ok() : no('No requests were recorded on this device', null);
-      case 'server_lines':
-        if ((f.server?.lines.length ?? 0) > 0) return ok();
-        // Not for a case with no device: Halley was answering when it was written (fix round 9)
-        if (serverDown || (kind === 'most_broken' && !noDeviceOf(f.row))) return no('Server logs: will be added when Halley is back', null);
-        if (!f.server) return no('Server logs: being collected', null);
-        return no('No server lines matched; the developer gets the time window', null);
-      case 'build':
-        return f.buildSha || device(f)?.appBuild ? ok() : no("This install doesn't name its build", null);
-      case 'failing_step':
-        return failingStep(f) || f.goalState ? ok() : no('Help could not tell which step failed', 'goal_grid');
-      case 'goal':
-        if (kind === 'idea') return f.answers.some((a) => a.card === 'idea.what') || goalConfirmed ? ok() : no('What it would let you do', 'idea.what');
-        return goalConfirmed ? ok() : no(f.goalState || f.goal ? 'The goal was guessed, not confirmed' : 'The goal is not known', 'goal_grid');
-      case 'steps':
-        return f.events.filter((e) => e.kind === 'screen' || e.kind === 'intent' || e.kind === 'tap').length >= 3 ? ok() : no('Fewer than three steps were recorded', null);
-      case 'screen':
-        return f.row.route || f.events.some((e) => e.kind === 'screen') ? ok() : no("Help didn't see the screen", null);
-      case 'device':
-        return device(f) ? ok() : no("This device didn't send its facts", null);
-      case 'went_dark':
-        return wentDarkAt(f) || f.answers.some((a) => a.card === 'dark_when') ? ok() : no("This phone recorded no failed request, so when it stopped isn't known", 'dark_when');
-      case 'last_good':
-        return requests(f).some((r) => r.outcome === 'ok') || f.lastGoodAt ? ok() : no('Nothing worked in the last few minutes on this device', null);
-      case 'how_often':
-        return f.answers.some((a) => a.card === 'idea.often') ? ok() : no('How often it would help', 'idea.often');
-    }
-  };
-  // Filed by the office or by email: their device wasn't there, so nothing is asked of it (fix round 6;
-  // fix round 9: nor when it went dark on "this phone")
-  // Fix round 11: no "the step that stopped" where nothing stopped
-  const ids = (noDeviceOf(f.row) ? ITEMS_FOR[kind].filter((id) => id !== 'device' && id !== 'last_good' && id !== 'steps' && id !== 'went_dark') : ITEMS_FOR[kind]).filter((id) => id !== 'failing_step' || !nothingFailed(f));
-  const items: HelpCompletenessItem[] = ids.map((id) => {
-    const def = HELP_COMPLETENESS_ITEMS[id];
-    return { id, label: def.label, required: (def.required as readonly string[]).includes(kind), ...check(id) };
-  });
-  // Enough: every required item is there, or can't be filled now (it says why, and no question can fill it)
-  const enough = items.every((i) => !i.required || i.ok || i.fill === null);
-  return { kind, items, enough, line: completenessLine(items) };
-}
-
-function ok() {
-  return { ok: true, why: null, fill: null };
-}
-function no(why: string, fill: string | null) {
-  return { ok: false, why, fill };
-}
-
-/**
- * When it went dark on this phone: the first sign Halley was gone (offline, a dropped live connection,
- * a request that got no answer, timed out, or a 5xx; fix round 3).
- */
-export function wentDarkAt(f: CaseFile): number | null {
-  const off = f.events.find(
-    (e) =>
-      (e.kind === 'network' && !e.online) ||
-      (e.kind === 'live_connection' && e.state === 'drop') ||
-      (e.kind === 'request' && (e.outcome === 'network_error' || e.outcome === 'hanging' || e.outcome === 'timeout' || (e.outcome === 'http_error' && (e.status ?? 0) >= 500))),
-  );
-  return off?.t ?? null;
-}
-
-// ---------------------------------------------------------------------------------------------
-// What was tried and offered: one record, read by the receipt, the brief and the issue
-// (fix round 3: the four can never disagree)
-// ---------------------------------------------------------------------------------------------
-
-/** The cards where Help offered things to try. */
-const TRY_CARD = /(^|\.)try$|^known$|^after_try$|^short\.try$/;
-// The card's own controls, never something tried (fix round 5: the Skip this button's id is `skip_this`); opening "Try it while I watch" is not a try (fix round 6)
-const NOT_A_TRY = /^(not_sure|something_else|myself|ask_person|ask_joy|send|send_it|send_now|what_now|walk|watch|next_time|skip|skip_this)$|^(repair|recent|goal)\./;
-
-/** What the person tried from Help's cards ("Reload the preview"), in their words, once each. */
-export function triedFromAnswers(answers: readonly HelpAnswer[]): string[] {
-  const out: string[] = [];
-  for (const a of answers) {
-    if (!TRY_CARD.test(a.card) || NOT_A_TRY.test(a.answer)) continue;
-    const w = lowerFirst(a.label.replace(/\.$/, ''));
-    if (!out.includes(w)) out.push(w);
-  }
-  return out;
-}
-
-export interface TriedRecord {
-  /** Repairs that ran, with their result ("Restart my draft's preview: it didn't help"). */
-  repairs: string[];
-  /** What the person tried from Help's cards, in Help's words. */
-  fromCards: string[];
-  /** The same, as the answers' ids (what may leave for GitHub). */
-  fromCardIds: string[];
-  /** The watched try and what the strip saw (decision 94): "try it while I watch — it went through". */
-  watched: HelpWatchResult | null;
-}
-
-/** What the strip saw when "Try it while I watch" ended (decision 94), or null. */
-export function watchedResult(row: Pick<HelpCaseRecord, 'watch_json'>): HelpWatchResult | null {
-  return parseJson<{ state?: string; result?: HelpWatchResult | null } | null>(row.watch_json, null)?.result ?? null;
-}
-
-/** Repairs and the watched try in the order they happened (fix round 12: Joy read Tomás's tries backwards). */
-export function triedInOrder(f: Pick<CaseFile, 'repairs' | 'row'>, repairWords: (r: HelpRepairRecord) => string): string[] {
-  const watch = parseJson<{ startedAt?: string | null; result?: HelpWatchResult | null } | null>(f.row.watch_json, null);
-  const at = (iso: string | null | undefined) => Date.parse(iso ?? '') || Number.MAX_SAFE_INTEGER;
-  const items: Array<[number, string]> = f.repairs.filter((r) => r.outcome !== 'running').map((r) => [at(r.at), repairWords(r)]);
-  if (watch?.result) items.push([at(watch.startedAt), HELP_WATCH_TRIED[watch.result]]);
-  return items.sort((a, b) => a[0] - b[0]).map(([, w]) => w);
-}
-
-export function triedRecord(f: Pick<CaseFile, 'repairs' | 'answers' | 'row'>): TriedRecord {
-  const ids: string[] = [];
-  for (const a of f.answers) if (TRY_CARD.test(a.card) && !NOT_A_TRY.test(a.answer) && !ids.includes(a.answer)) ids.push(a.answer);
-  return { repairs: f.repairs.filter((r) => r.outcome !== 'running').map((r) => repairLine(r)), fromCards: triedFromAnswers(f.answers), fromCardIds: ids, watched: watchedResult(f.row) };
-}
-
-/** "Already tried" in words, for Halley's own screens (the brief, the case page). */
-export function triedLines(t: TriedRecord): string[] {
-  return [...t.repairs, ...t.fromCards.map((w) => `Tried from Help: ${w}`), ...(t.watched ? [`Tried: ${HELP_WATCH_TRIED[t.watched]}`] : [])];
+/** "Already tried" in words: the repair, if it ran, and how it went. */
+export function triedLines(f: Pick<CaseFile, 'repairs'>): string[] {
+  return f.repairs.filter((r) => r.outcome !== 'running').map((r) => repairLine(r));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -602,7 +297,7 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       wouldProve: 'A crash note with oom=true (exit 137) naming one of the case request ids.',
     };
   }
-  // Halley not answering has its own story (fix round 3): Halley stopped and came back
+  // Halley not answering has its own story: Halley stopped and came back
   const allLines = f.server?.lines ?? [];
   const cpRestarts = f.server?.restarts['control-plane']?.restartsInWindow ?? 0;
   if (f.row.moment === 'most_broken' && cpRestarts > 0) {
@@ -647,7 +342,7 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     };
   }
   // A failed HTTP status beats the client error that wraps it; a 5xx the server never logged came
-  // from in front of Halley (a proxy or gateway), not from the web app (fix round 1)
+  // from in front of Halley (a proxy or gateway), not from the web app
   const failedFirst = failedRequest(f);
   if (failedFirst && (failedFirst.status ?? 0) >= 500 && !hasServerLine(f, failedFirst.requestId)) {
     const others = (f.server?.lines.length ?? 0) > 0 && f.server?.matchedBy === 'ids';
@@ -666,7 +361,7 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     const frame = err.frames.map(exportableFrame).find((x) => x) ?? null;
     // Minified names (`Te`) mean nothing: name the file instead
     const where = frame ? (isMinifiedFile(frame.file) || !frame.fn ? stableFile(frame.file) : frame.fn) : null;
-    // Help's own code threw (fix round 3): say so, so nobody hunts the host screen for it
+    // Help's own code threw: say so, so nobody hunts the host screen for it
     const byHelp = helpCausedIt(f);
     return {
       text: `${byHelp ? 'Halley Help itself caused this: ' : ''}app error ${err.name}${where ? ` in ${where}` : ''}`,
@@ -709,39 +404,31 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
 }
 
 function severityOf(f: CaseFile): HelpBrief['severity'] {
-  const blocks = goalTitle(f) ?? helpSituationTitle(f.row.situation) ?? 'their work';
+  const blocks = helpSituationTitle(f.row.situation) ?? 'their work';
   const fixedByRepair = f.repairs.some((r) => r.outcome === 'fixed');
-  // "Halley is down" only on evidence: the lights saying the server was down, or a crash
+  // "Halley is down" only on evidence: a crash or a restart
   if (f.row.moment === 'most_broken' && serverDownOnEvidence(f)) return { level: 'critical', words: 'Blocks: everyone using Halley while it lasted.' };
   if (f.row.moment === 'most_broken') return { level: 'high', words: `Blocks: ${blocks}${noDeviceOf(f.row) ? " for them, by the office's account" : ' on this device'}; nothing in this case shows Halley was down.` };
   if (oneRequestFailed(f)) return { level: 'medium', words: 'One request on one device failed; Halley answered the rest.' };
   if (f.row.moment === 'broken' && fixedByRepair) return { level: 'low', words: 'Blocks nothing now: a repair fixed it.' };
-  // Fix round 12: the person got through while Help watched, or every repair found the part already
-  // working where nothing failed; never "Blocks: …" against the case's own evidence
-  const through = watchedResult(f.row) === 'went_through';
-  const ran = f.repairs.filter((r) => r.outcome !== 'running');
-  if (f.row.moment === 'broken' && (through || (nothingFailed(f) && ran.length > 0 && ran.every(repairFoundItWorking)))) return { level: 'low', words: `Blocks nothing now: ${through ? 'it went through while Help watched' : 'it was already working'}.` };
   if (f.row.moment === 'broken') return { level: 'high', words: `Blocks: ${blocks}.` };
   return { level: 'low', words: f.row.moment === 'idea' ? 'An idea: nothing is blocked.' : `Slows down: ${blocks}.` };
 }
 
 /** Evidence that Halley itself was down (not one request on one phone). */
 export function serverDownOnEvidence(f: CaseFile): boolean {
-  if (f.lights?.lights.some((l) => l.lens === 'server' && (l.state === 'down' || l.state === 'no_answer'))) return true;
   if ((f.server?.crashNotes.length ?? 0) > 0) return true;
   return Object.values(f.server?.restarts ?? {}).some((r) => r.restartsInWindow > 0);
 }
 
 /** "Since last good": when this step last worked for anyone (from the server's access lines). */
 export function sinceLastGoodLine(f: CaseFile): string | null {
-  // A readable time, as the issue has it (fix round 5: a raw ISO time on the case page)
-  // Plain text on the case page (fix round 7: the issue's backticks showed there)
   return f.lastGoodAt ? `${lastGoodBasis(f, (r) => r).replace(/`/g, '')} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}.` : null;
 }
 
 /**
- * What "since last good" is based on (fix round 1): the failing request's method and route, whose
- * last answer below 400 in the access lines gave the time. Never a guess about another step.
+ * What "since last good" is based on: the failing request's method and route, whose last answer
+ * below 400 in the access lines gave the time. Never a guess about another step.
  */
 function lastGoodBasis(f: CaseFile, route: (r: string) => string | null): string {
   const failed = [...requests(f)].reverse().find((e) => e.outcome !== 'ok' && e.outcome !== 'aborted');
@@ -754,9 +441,8 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
   const fp = f.row.moment === 'broken' || f.row.moment === 'most_broken' ? fingerprintOf(f) : null;
   const step = failingStep(f);
   const failed = failedRequest(f);
-  const goalT = goalTitle(f);
   const facts: HelpBriefFact[] = [];
-  // Refs point at the bundle's own arrays, found by the exact request id (fix round 1)
+  // Refs point at the bundle's own arrays, found by the exact request id
   const bundleIds = bundleRequestIds(f);
   requests(f)
     .filter((r) => r.outcome !== 'ok' && !isHelpOwnEvent(r))
@@ -770,36 +456,22 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     .slice(0, 5)
     .forEach((l) => facts.push({ text: `${l.component} ${l.level} ${l.code ?? ''}${l.requestId ? ` for ${l.requestId}` : ''}`.trim(), seen: 'afterwards', ref: `evidence.serverLines[${f.server!.lines.indexOf(l)}]` }));
   (f.server?.crashNotes ?? []).slice(0, 2).forEach((n, i) => facts.push({ text: `${n.component} exited (${n.exitCode ?? n.signal ?? '?'}${n.oom ? ', out of memory' : ''})`, seen: 'afterwards', ref: `evidence.crashNotes[${i}]` }));
-  const questions: string[] = [];
-  // Every open question, as the issue lists them (fix round 3: the case page and the issue agree)
-  for (const item of completeness(f).items) if (!item.ok) questions.push(`${item.label}: ${item.why}`);
-  if (f.clarify && f.clarify.standing.length > 1) questions.push(`Help could not tell apart: ${f.clarify.standing.join(', ')}.`);
-  if (failed && !f.server?.lines.length) questions.push('Did the request reach Halley at all?');
   const triage = `Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${h.text} · Evidence: ${h.refs[0] ?? evidenceFallback(f.row)} · Reproduced: not attempted`;
   return {
     code: f.row.code as HelpBrief['code'],
     moment: f.row.moment,
     triage,
-    goal: (() => {
-      const g = briefGoal(f);
-      const text = f.goalState?.words ?? f.goal?.words ?? (g.title ? `${g.title}${g.confidence === 'from_step' ? ' (from the failing step)' : ''}` : (goalT ?? 'Not known'));
-      return { text, confidence: g.confidence === 'confirmed' ? 'confirmed' : g.confidence === 'unknown' ? 'unknown' : 'guessed' };
-    })(),
     whatHappened: failed
       ? `${failed.method} ${failed.route} → ${failed.status ?? failed.outcome}${step ? ` during ${step}` : ''}.`
       : f.frozen
         ? `${f.frozen.trigger.kind}${step ? ` during ${step}` : ''}.`
         : (helpSituationTitle(f.row.situation) ?? 'Something went wrong.'),
-    // No "the step completes" when there is no step: the issue's own rule (fix round 10)
     expected: stoppedStep(f) ? `${stoppedStep(f)} completes.` : f.row.moment === 'idea' ? 'Something Halley could do.' : null,
     steps: plainSteps(f, 15),
     evidence: facts,
-    alreadyTried: triedLines(triedRecord(f)),
+    alreadyTried: triedLines(f),
     component: h.component,
     likelyCause: { text: h.text, confidence: h.confidence, refs: h.refs, codeArea: h.codeArea },
-    questions,
-    personThinks: f.clarify?.personThinks ?? null,
-    confirmedBy: f.row.confirmed_at ? 'reporter' : 'agent',
     wouldProve: h.wouldProve,
     severity: severityOf(f),
     sinceLastGood: sinceLastGoodLine(f) ?? (deviceLastGood(f) ? `The phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}.` : null),
@@ -808,7 +480,7 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
 }
 
 // ---------------------------------------------------------------------------------------------
-// Outward: the issue, +1 comments and the JSON bundle (everything through the gate)
+// Outward: the issue and the JSON bundle
 // ---------------------------------------------------------------------------------------------
 
 export interface IssueContext {
@@ -820,14 +492,9 @@ export interface IssueContext {
   lastAt: string | null;
   fingerprint: Fingerprint;
   labels: string[];
-  similar: Array<{ number: number; state: string }>;
   versions: Record<string, string | null>;
   sameCauseTraces: number;
-  /**
-   * Halley's own public address (`HALLEY_PUBLIC_URL`). The owner chose a full replay link in the
-   * issue, so this one address is added after the gate has sealed the issue, and only as the
-   * replay link: the gate still holds back the address anywhere else.
-   */
+  /** Halley's own public address (`HALLEY_PUBLIC_URL`), for the full replay link. */
   appUrl?: string | null;
 }
 
@@ -840,7 +507,7 @@ export function isHelpFile(file: string): boolean {
   return /(^|\/)src\/help\//.test(file);
 }
 
-/** The last app error's top real frame is in Help's own code: Help, not the screen, threw (fix round 3). */
+/** The last app error's top real frame is in Help's own code: Help, not the screen, threw. */
 export function helpCausedIt(f: CaseFile): boolean {
   const err = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'error' }> => e.kind === 'error');
   const frame = err?.frames.map(exportableFrame).find((x) => x) ?? null;
@@ -860,16 +527,14 @@ export function areaOf(f: CaseFile): string {
   return 'app';
 }
 
-/** A server_unreachable case that turned out to be one failed request while Halley answered (fix round 3). */
+/** A server_unreachable case that turned out to be one failed request while Halley answered. */
 export function oneRequestFailed(f: Pick<CaseFile, 'row'>): boolean {
   return f.row.situation === 'server_unreachable' && f.row.moment === 'broken';
 }
 
-export function issueTitle(f: CaseFile, gate: ExportGate, times: number): string {
-  // A case with no situation of its own is named by the goal the person confirmed (fix round 3: never "Problem")
-  const goal = (f.row.situation ?? 'general') === 'general' ? briefGoal(f) : null;
-  const base = gate.v('fixed', oneRequestFailed(f) ? HELP_ISSUE_TITLE_ONE_REQUEST : goal?.title && goal.confidence === 'confirmed' ? goal.title : (HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!), 'title');
-  const step = gate.maybe('label', stoppedStep(f) ?? '');
+export function issueTitle(f: CaseFile, times: number): string {
+  const base = oneRequestFailed(f) ? HELP_ISSUE_TITLE_ONE_REQUEST : (HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!);
+  const step = stoppedStep(f);
   return `[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;
 }
 
@@ -897,24 +562,6 @@ export function caseFlags(f: CaseFile) {
   };
 }
 
-/** The tokens of a case's exportable values (so its own codes are not mistaken for inside words). */
-export function exportTokensOf(f: CaseFile): string[] {
-  const out: string[] = [];
-  for (const e of f.events) {
-    const ex = toExportableEvent(e);
-    if (ex) out.push(...Object.values(ex).filter((v): v is string => typeof v === 'string'));
-    if (e.kind === 'error') for (const fr of e.frames) out.push(fr.file, fr.fn ?? '');
-  }
-  // Halley's own words in the title (fix round 5: an error message saying "drafts" held "[drafts]")
-  out.push(areaOf(f), momentLabel(f.row.moment), failingStep(f) ?? '');
-  for (const l of f.server?.lines ?? []) {
-    const ex = toExportableLogLine(l);
-    out.push(ex.code ?? '', ex.errName ?? '', ex.errCode ?? '', ex.requestId ?? '', ex.runId ?? '');
-    for (const fr of ex.frames ?? []) out.push(fr.file, fr.fn ?? '');
-  }
-  return out.filter(Boolean);
-}
-
 /** The session prefix of this case's own request ids (`b-oouqw7`), from the device's requests. */
 function ownPrefixes(f: CaseFile): Set<string> {
   const out = new Set<string>();
@@ -934,7 +581,7 @@ function ownLine(l: ExportableLogLine, prefixes: Set<string>): boolean {
 
 /**
  * The server lines that leave: the window around the failing request (so the failure is never cut
- * off). Matched only by time (decision 31), every line in the window goes in full (allowlisted fields
+ * off). Matched only by time, every line in the window goes in full (allowlisted fields
  * only, like any line), and each line from another session is marked `notMatchedById`.
  */
 export function serverLinesOutward(f: CaseFile, max = 150): Array<ExportableLogLine & { notMatchedById?: true }> {
@@ -952,7 +599,7 @@ export function serverLinesOutward(f: CaseFile, max = 150): Array<ExportableLogL
   return all.slice(from, from + max);
 }
 
-/** How many of the time window's lines came from other sessions (decision 31: they go in full, labelled). */
+/** How many of the time window's lines came from other sessions (they go in full, labelled). */
 export function otherSessionLines(f: CaseFile): number {
   if (f.server?.matchedBy !== 'time_window') return 0;
   const prefixes = ownPrefixes(f);
@@ -970,35 +617,28 @@ export function bundleRequestIds(f: CaseFile): string[] {
 }
 
 /** The JSON bundle (`schemaVersion`): exportable fields only. Evidence links in the issue resolve here. */
-export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueContext, 'reporter' | 'fingerprint' | 'versions'>): Record<string, unknown> {
-  const clean = <T>(v: T): T | null => {
-    const s = JSON.stringify(v);
-    return findLeak(s.replace(/[_.:/-]+/g, ' '), gate.needles, { nameTokensEverywhere: true }) ? null : v;
-  };
+export function composeBundle(f: CaseFile, ctx: Pick<IssueContext, 'reporter' | 'fingerprint' | 'versions'>): Record<string, unknown> {
   const events = f.events
     .filter((e) => !isMediumEvent(e))
     .map(toExportableEvent)
     .filter((e): e is NonNullable<typeof e> => e !== null)
     .map((e) => (e.kind === 'error' ? { ...e, frames: e.frames.map(exportableFrame).filter((x): x is HelpStackFrame => x !== null) } : e))
-    .slice(-200)
-    // Something the gate won't let leave keeps its place (so every evidence link still points at its record)
-    .map((e) => clean(e) ?? ({ kind: e.kind, heldBack: true, ...(e.kind === 'request' ? { requestId: gate.maybe('id', String(e.requestId)) } : {}) } as unknown as typeof e));
+    .slice(-200);
   const reqs = events.filter((e) => e.kind === 'request');
-  const lines = serverLinesOutward(f).map((l) => clean(l) ?? { ts: l.ts, component: l.component, level: l.level, heldBack: true });
-  const crashNotes = (f.server?.crashNotes ?? []).slice(0, 5).map((n) => clean(toExportableCrashNote(n))).filter((x) => x !== null);
+  const lines = serverLinesOutward(f);
+  const crashNotes = (f.server?.crashNotes ?? []).slice(0, 5).map((n) => toExportableCrashNote(n));
   const dev = device(f);
-  const reproduction = reproductionOf(f, gate, events);
+  const reproduction = reproductionOf(f, events);
   const h = hypothesis(f);
   return {
     schemaVersion: HELP_EVENT_SCHEMA_VERSION,
-    code: gate.v('id', f.row.code),
-    fingerprint: { v: ctx.fingerprint.v, hash: ctx.fingerprint.hash, code: gate.maybe('code', ctx.fingerprint.parts.code), frames: ctx.fingerprint.parts.frames, route: gate.maybe('route', ctx.fingerprint.parts.route), step: gate.maybe('label', ctx.fingerprint.parts.step) },
+    code: f.row.code,
+    fingerprint: { v: ctx.fingerprint.v, hash: ctx.fingerprint.hash, code: ctx.fingerprint.parts.code || null, frames: ctx.fingerprint.parts.frames, route: ctx.fingerprint.parts.route || null, step: ctx.fingerprint.parts.step || null },
     moment: f.row.moment,
-    situation: f.row.situation ? gate.maybe('label', f.row.situation) : null,
+    situation: f.row.situation,
     area: areaOf(f),
     reporter: ctx.reporter,
-    goal: f.goalState ? { id: f.goalState.goalId, confidence: f.goalState.confidence, step: f.goalState.step, steps: f.goalState.steps } : null,
-    stepStrip: stepStrip(f, gate),
+    stepStrip: stepStrip(f),
     evidence: {
       matchedBy: f.server?.matchedBy ?? 'none',
       ...(f.server?.matchedBy === 'time_window' ? { notMatchedById: true, linesFromOtherSessions: otherSessionLines(f) } : {}),
@@ -1013,30 +653,28 @@ export function composeBundle(f: CaseFile, gate: ExportGate, ctx: Pick<IssueCont
     },
     device: dev ? { os: dev.os, browser: dev.browser, browserMajor: dev.browserMajor ?? null, deviceClass: dev.deviceClass, appBuild: dev.appBuild ?? null, swVersion: dev.swVersion ?? null, standalone: dev.standalone } : null,
     alreadyTried: f.repairs.map((r) => ({ repair: r.repair, outcome: r.outcome, before: r.before, after: r.after, note: r.note })),
-    clarify: f.clarify ? { standing: f.clarify.standing } : null,
     hypothesis: { component: h.component, confidence: h.confidence, codeArea: h.codeArea, refs: h.refs },
-    completeness: completeness(f).items.map((i) => ({ id: i.id, ok: i.ok, required: i.required })),
     versions: ctx.versions,
-    // Only when there is a replay to draw (the issue's Replay section's rule, fix round 11)
+    // Only when there is a replay to draw (the issue's Replay section's rule)
     replay: replayDraws(f) ? { strip: true, inHalley: replayLink(f.row.code) } : { strip: false, inHalley: null },
-    // Nothing a replay could show (decision 96's reasons): no command for a coding agent to
-    // run (fix round 10). A failure in front of Halley keeps it: the replay check says why it proves nothing
+    // Nothing a replay could show: no command for a coding agent to run. A failure in front of
+    // Halley keeps it: the replay check says why it proves nothing
     reproduction: [NOTHING_FAILED_NO_CHECK, NO_DEVICE_NO_CHECK].includes(noCheckWords(f) ?? '') ? Object.fromEntries(Object.entries(reproduction).filter(([k]) => k !== 'command')) : reproduction,
   };
 }
 
-/** Where admins open the full replay inside Halley: the path the gate checks. */
+/** Where admins open the full replay inside Halley. */
 export function replayLink(code: string): string {
   return `/?view=help&case=${code}#replay`;
 }
 
-/** The full replay link (owner decision): Halley's own address + the replay path. */
+/** The full replay link: Halley's own address + the replay path. */
 export function replayUrl(code: string, appUrl: string | null | undefined): string {
   const base = (appUrl ?? '').trim().replace(/\/+$/, '');
   return /^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(base) ? `${base}${replayLink(code)}` : replayLink(code);
 }
 
-/** After sealing: the replay path becomes the full link (the one place Halley's address may appear). */
+/** The replay path becomes the full link (the one place Halley's address appears). */
 function withFullReplayLink(text: string, code: string, appUrl: string | null | undefined): string {
   const full = replayUrl(code, appUrl);
   return full === replayLink(code) ? text : text.split(replayLink(code)).join(full);
@@ -1046,37 +684,33 @@ function withFullReplayLink(text: string, code: string, appUrl: string | null | 
 const TYPED_ACTIONS = new Set(['assistant.send', 'page.create', 'draft.rename', 'draft.create', 'help.typed']);
 
 /**
- * The reproduction (decision 4: the developer runs it, Halley doesn't): the replay's steps as data
- * for `pnpm repro --case <code>`, from exportable events only, typed text as `<typed text n>`, and the
- * failing request it expects. Sealed by the export gate as a whole; held back if the gate refuses.
+ * The reproduction (the developer runs it, Halley doesn't): the replay's steps as data for
+ * `pnpm repro --case <code>`, from exportable events only, typed text as `<typed text n>`, and the
+ * failing request it expects.
  */
-export function reproductionOf(f: CaseFile, gate: ExportGate, events: ExportableHelpEventLike[]): Record<string, unknown> {
+export function reproductionOf(f: CaseFile, events: ExportableHelpEventLike[]): Record<string, unknown> {
   let typedN = 0;
   const steps: Array<Record<string, string | number | boolean>> = [];
   let lastScreen = '';
   /**
-   * Where the words were typed: just after the last tap on a text box (fix round 4). The recorder never
+   * Where the words were typed: just after the last tap on a text box. The recorder never
    * keeps typed text, and the intent that used it (`draft.create`) is only known once its request goes,
    * after the button was tapped; the replay must type before that tap or the button is still grey.
    */
   let typedAt = -1;
   for (const e of events) {
-    // The person's steps, not their steps inside Help (fix round 1)
+    // The person's steps, not their steps inside Help
     if (isHelpOwnEvent(e as { kind: string; action?: string; label?: string; route?: string })) continue;
     if (e.kind === 'screen') {
-      const route = gate.maybe('route', String(e.route));
-      if (!route || `${e.screen}${route}` === lastScreen) continue;
+      const route = String(e.route);
+      if (`${e.screen}${route}` === lastScreen) continue;
       lastScreen = `${e.screen}${route}`;
       steps.push({ do: 'open', screen: String(e.screen), route });
     } else if (e.kind === 'tap' && e.label) {
-      const label = gate.maybe('label', String(e.label));
-      if (label) {
-        steps.push({ do: 'tap', label, ...(e.disabled ? { disabled: true } : {}) });
-        if (e.role === 'textbox') typedAt = steps.length;
-      }
+      steps.push({ do: 'tap', label: String(e.label), ...(e.disabled ? { disabled: true } : {}) });
+      if (e.role === 'textbox') typedAt = steps.length;
     } else if (e.kind === 'intent') {
-      const action = gate.maybe('label', String(e.action));
-      if (!action) continue;
+      const action = String(e.action);
       if (TYPED_ACTIONS.has(action)) {
         const typed = { do: 'type', text: `<typed text ${++typedN}>` };
         if (typedAt >= 0) steps.splice(typedAt, 0, typed);
@@ -1085,37 +719,22 @@ export function reproductionOf(f: CaseFile, gate: ExportGate, events: Exportable
       }
       steps.push({ do: 'intent', action });
     } else if (e.kind === 'request' && (e.outcome !== 'ok' || /^(POST|PUT|PATCH|DELETE)$/.test(String(e.method)))) {
-      const route = gate.maybe('route', String(e.route));
-      if (!route) continue;
+      const route = String(e.route);
       steps.push({ do: 'request', method: String(e.method), route, outcome: String(e.outcome), ...(typeof e.status === 'number' ? { status: e.status } : {}) });
     }
   }
   const failed = failedRequest(f);
-  const failRoute = failed ? gate.maybe('route', failed.route) : null;
-  const expect = failed && failRoute ? { method: failed.method, route: failRoute, outcome: failed.outcome, ...(failed.status !== undefined ? { status: failed.status } : {}) } : null;
+  const expect = failed ? { method: failed.method, route: failed.route, outcome: failed.outcome, ...(failed.status !== undefined ? { status: failed.status } : {}) } : null;
   // The steps that led to the failure (what came after it doesn't reproduce it)
   const failAt = expect ? steps.findIndex((s) => s.do === 'request' && s.method === expect.method && s.route === expect.route && s.outcome === expect.outcome) : -1;
   const leading = failAt >= 0 ? steps.slice(0, failAt + 1) : steps;
   // Came from in front of Halley (no server line for a 5xx, or no answer): passing later shows no code fix
   const transient = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId));
-  const out = { command: `pnpm repro --case ${f.row.code}`, steps: leading.slice(-80), failing: expect, transient };
-  try {
-    gate.seal({ body: JSON.stringify(out) });
-    return out;
-  } catch (err) {
-    if (!(err instanceof GateRefusal)) throw err;
-    return { command: out.command, steps: [], failing: null, heldBack: `The export gate held back the reproduction: ${err.why}` };
-  }
+  return { command: `pnpm repro --case ${f.row.code}`, steps: leading.slice(-80), failing: expect, transient };
 }
 
 type ExportableHelpEventLike = Record<string, unknown> & { kind: string };
 
-
-/** A field the export gate held back from GitHub: its name and the reason class, never the words. */
-export interface HeldField {
-  field: string;
-  reason: string;
-}
 
 /** Durations read the way people read them: "11 ms", "1.2 s". */
 export function readableMs(ms: number | undefined | null): string {
@@ -1128,125 +747,40 @@ function lineMs(l: ExportableLogLine): number | undefined {
   return l.durations?.durationMs ?? Object.values(l.durations ?? {})[0];
 }
 
-/**
- * The evidence table: centred on the failing request, which always has a row (an explicit "no server
- * line" row when the server never saw it); routine polling collapsed to one count line; durations in
- * words; empty columns left out (fix round 1).
- */
-export function evidenceTable(f: CaseFile, gate: ExportGate, bundleLines: Array<Record<string, unknown>>, max = 25): string[] {
-  const failed = failedRequest(f);
-  const rows = bundleLines.map((l, i) => ({ l: l as unknown as ExportableLogLine & { heldBack?: boolean }, i }));
-  const routine = (l: ExportableLogLine) => l.level === 'info' && !l.code?.startsWith('HELP_') && (l.status ?? 200) < 400 && (l.route ? isRoutineRequest({ method: l.method ?? 'GET', route: l.route, outcome: 'ok' }) : false);
-  const failIdx = failed ? rows.findIndex((r) => r.l.requestId === failed.requestId) : -1;
-  const at = failed ? (failed.serverTime ?? failed.t + (failed.clockOffsetMs ?? 0)) : null;
-  let anchor = failIdx;
-  if (anchor < 0 && at !== null) anchor = rows.findIndex((r) => Date.parse(r.l.ts) >= at);
-  if (anchor < 0) anchor = rows.length - 1;
-  // Decision 53: Help's own info lines (`/api/help/*`, `HELP_*`) fold into one count; Halley's own story,
-  // the failing request's line and anything warn or worse stay listed. Every line stays in the bundle.
-  const helpOwn = (l: ExportableLogLine) =>
-    l.level === 'info' && !(failed && l.requestId === failed.requestId) && !(l.code && LIFECYCLE_CODES.test(l.code)) && ((l.code ?? '').startsWith('HELP_') || (l.route ?? '').startsWith('/api/help'));
-  const helpCount = rows.filter((r) => helpOwn(r.l)).length;
-  const notRoutine = rows.filter((r) => !routine(r.l) && !helpOwn(r.l));
-  const routineCount = rows.length - notRoutine.length - helpCount;
-  // The lines nearest the failure, most before it
-  const nearest = [...notRoutine].sort((a, b) => Math.abs(a.i - anchor) - Math.abs(b.i - anchor)).slice(0, max);
-  // Halley's own story (a stop, a restart) is always listed (fix round 3)
-  const story = notRoutine.filter((r) => r.l.code && LIFECYCLE_CODES.test(r.l.code) && !nearest.includes(r)).slice(0, 8);
-  const near = [...nearest, ...story].sort((a, b) => a.i - b.i);
-  const cols = ['ts', 'component', 'level', 'code', 'request', 'route', 'status', 'time', 'ref'] as const;
-  const cell = (r: { l: ExportableLogLine & { heldBack?: boolean }; i: number }): Record<(typeof cols)[number], string> => ({
-    ts: r.l.ts.slice(11, 23),
-    component: r.l.component,
-    level: r.l.level,
-    code: r.l.code ? `\`${gate.maybe('code', r.l.code) ?? 'held back'}\`` : '',
-    request: r.l.requestId ? `${failed && r.l.requestId === failed.requestId ? '**→** ' : ''}\`${gate.maybe('id', r.l.requestId) ?? '?'}\`` : '',
-    route: r.l.route ? `${r.l.method ?? ''} \`${gate.maybe('route', r.l.route) ?? '?'}\``.trim() : '',
-    status: r.l.status ? String(r.l.status) : '',
-    time: readableMs(lineMs(r.l)),
-    ref: `\`evidence.serverLines[${r.i}]\``,
-  });
-  const body = near.map(cell);
-  if (failed && failIdx < 0) {
-    const id = gate.maybe('id', failed.requestId) ?? '?';
-    const row = { ts: at ? new Date(at).toISOString().slice(11, 23) : '', component: '-', level: '-', code: '', request: `**→** \`${id}\``, route: `${failed.method} \`${gate.maybe('route', failed.route) ?? '?'}\``, status: String(failed.status ?? failed.outcome), time: readableMs(failed.ms), ref: `**no server line**: ${noServerLineWhy(failed)}` };
-    const pos = body.findIndex((b) => at !== null && b.ts > row.ts);
-    body.splice(pos < 0 ? body.length : pos, 0, row);
-  }
-  if (body.length === 0) return helpCount > 0 ? [`_+${helpCount} Help ${helpCount === 1 ? 'line' : 'lines'} (Halley Help's own requests and notes), in \`evidence.serverLines\`._`] : ['_none_'];
-  const used = cols.filter((c) => body.some((b) => b[c] !== ''));
-  const lines = [`| ${used.join(' | ')} |`, `| ${used.map(() => '---').join(' | ')} |`, ...body.map((b) => `| ${used.map((c) => b[c].replace(/\|/g, '/')).join(' | ')} |`)];
-  if (routineCount > 0) lines.push('', `_${routineCount} routine ${routineCount === 1 ? 'request' : 'requests'} (status checks and polling, all answered) not listed; they are in \`evidence.serverLines\`._`);
-  if (helpCount > 0) lines.push('', `_+${helpCount} Help ${helpCount === 1 ? 'line' : 'lines'} (Halley Help's own requests and notes) not listed; they are in \`evidence.serverLines\`._`);
-  return lines;
-}
-
-/** The request ids worth naming: the failing one first, then the person's own around it (no polling, no Help). */
-function namedRequestIds(f: CaseFile, gate: ExportGate, bundleIds: string[]): string[] {
-  const failed = failedRequest(f);
-  const own = requests(f).filter((r) => !isHelpOwnEvent(r) && !isRoutineRequest(r));
-  const pick = [...(failed ? [failed] : []), ...own.filter((r) => r !== failed).slice(-7)];
-  return pick.map((r) => {
-    const i = bundleIds.indexOf(r.requestId);
-    return `\`${gate.maybe('id', r.requestId) ?? '?'}\`${i >= 0 ? ` (\`evidence.requests[${i}]\`)` : ''}${r === failed ? ' (the failing request)' : ''}`;
-  });
-}
-
-/** The GitHub issue: the developer brief through the export gate, plus everything a coding agent needs. */
-export function composeIssue(
-  f: CaseFile,
-  gate: ExportGate,
-  ctx: IssueContext & { policy?: 'open_without' | 'wait_for_admin' },
-): { title: string; body: string; labels: string[]; bundle: Record<string, unknown>; held: HeldField[] } {
-  const held: HeldField[] = [];
+/** The GitHub issue: the developer brief, plus everything a coding agent needs. Scrubbed by the caller. */
+export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; body: string; labels: string[]; bundle: Record<string, unknown> } {
   const brief = buildBrief(f, { sameCauseTraces: ctx.sameCauseTraces });
   const h = hypothesis(f, { sameCauseTraces: ctx.sameCauseTraces });
-  const bundle = composeBundle(f, gate, ctx);
+  const bundle = composeBundle(f, ctx);
   const ev = bundle.evidence as { requests: Array<Record<string, unknown>>; serverLines: Array<Record<string, unknown>>; crashNotes: Array<Record<string, unknown>>; linesFromOtherSessions?: number };
   const bundleIds = ev.requests.map((r) => String(r.requestId ?? ''));
   const code = f.row.code;
   const fp = ctx.fingerprint;
-  const step = gate.maybe('label', failingStep(f) ?? '');
-  const route = gate.maybe('route', caseRoute(f) ?? '');
-  const g = briefGoal(f);
-  const goal = g.title ? gate.v('fixed', g.title) : null;
+  const step = failingStep(f);
+  const route = caseRoute(f);
   const failed = failedRequest(f);
-  const hypText = hypothesisOutward(h, gate);
-  const codeArea = h.codeArea ? gate.maybe('version', h.codeArea) : null;
+  const hypText = h.text.replace(/`/g, '');
+  const codeArea = h.codeArea;
   // Each fact links to the bundle record with the same request id (equality, never a substring)
   const facts = brief.evidence
     .map((fact) => {
       const req = fact.requestId ? requests(f).find((r) => r.requestId === fact.requestId) : undefined;
       if (req) {
         const i = bundleIds.indexOf(req.requestId);
-        return `- (seen live) ${req.method} \`${gate.maybe('route', req.route)}\` → ${req.status ?? req.outcome}${req.ms !== undefined ? ` in ${readableMs(req.ms)}` : ''} [\`${gate.maybe('id', req.requestId)}\`]${i >= 0 ? ` → \`evidence.requests[${i}]\`` : ''}`;
+        return `- (seen live) ${req.method} \`${req.route}\` → ${req.status ?? req.outcome}${req.ms !== undefined ? ` in ${readableMs(req.ms)}` : ''} [\`${req.requestId}\`]${i >= 0 ? ` → \`evidence.requests[${i}]\`` : ''}`;
       }
       return fact.ref ? `- (filled in afterwards) server evidence → \`${fact.ref}\`` : null;
     })
     .filter(Boolean);
   const tried = f.repairs
     .filter((r) => r.outcome !== 'running')
-    .map((r) => `- ${repairLine(r)}${r.before ? ` Before: ${r.before.state} \`${gate.maybe('label', r.before.code) ?? '?'}\` ${readableMs(r.before.ms)}.` : ''}${r.after ? ` After: ${r.after.state} \`${gate.maybe('label', r.after.code) ?? '?'}\` ${readableMs(r.after.ms)}.` : ''}${r.reportQuietly ? ' (it worked; reported quietly)' : ''}`);
-  // The same record the case page reads (fix round 3)
-  const tr = triedRecord(f);
-  for (const id of tr.fromCardIds) {
-    const safe = gate.maybe('label', id);
-    if (safe) tried.push(`- Tried from Help's cards: \`${safe}\``);
-  }
-  // Decision 94: the watched try, in Halley's own fixed words
-  if (tr.watched) tried.push(`- ${HELP_WATCH_TRIED[tr.watched]}`);
-  const questions = completeness(f)
-    .items.filter((i) => !i.ok)
-    .map((i) => `- ${i.label}: ${i.why}`);
-  if (f.clarify && f.clarify.standing.length > 1) questions.push(`- Help could not tell apart: ${f.clarify.standing.map((s) => `\`${gate.maybe('label', s) ?? '?'}\``).join(', ')}`);
+    .map((r) => `- ${repairLine(r)}${r.before ? ` Before: ${r.before.state} \`${r.before.code}\`.` : ''}${r.after ? ` After: ${r.after.state} \`${r.after.code}\` ${readableMs(r.after.ms)}.` : ''}`);
   const versions = Object.entries(ctx.versions)
-    .map(([k, v]) => `- ${k}: ${v ? `\`${gate.maybe('version', v) ?? 'held back'}\`` : 'unknown'}`)
+    .map(([k, v]) => `- ${k}: ${v ? `\`${v}\`` : 'unknown'}`)
     .join('\n');
-  const similar = ctx.similar.map((s) => `- #${s.number} (${s.state})`).join('\n') || '_none found_';
-  const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => gate.maybe('route', r))} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
+  const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
   const bundleJson = JSON.stringify(bundle);
-  // Fix round 4 (decision 43): a failure from in front of Halley has nothing to fix
-  // in Halley's code; the coding agent is told so instead of being sent to "fix" it
+  // A failure from in front of Halley has nothing to fix in Halley's code: the coding agent is told so
   const noCheck = noCheckWords(f);
   const inFront = noCheck === 'no replay check (in front of Halley)';
   const noneFailed = noCheck === NOTHING_FAILED_NO_CHECK || noCheck === NO_DEVICE_NO_CHECK;
@@ -1254,216 +788,118 @@ export function composeIssue(
   const nothingToFix =
     noneFailed && noDeviceOf(f.row)
       ? "Nothing to replay: it was filed for them or came in by email, so no device evidence came with it. Check Halley's lines and restarts around the time it was filed (an estimate)."
-    : noneFailed
-      ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's lines at that time; the step strip shows what they did."
-    : inFront
-      ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
-      : stuck
-        ? 'Nothing broke: someone could not find how to do something. Make the next step easier to find; the step strip shows where they stopped. There is no replay check for it (decision 71).'
-        : null;
-  // Fix round 5: the triage, "What would prove it" and the footer say the same as the paste block
+      : noneFailed
+        ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's lines at that time; the step strip shows what they did."
+        : inFront
+          ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
+          : stuck
+            ? 'Nothing broke: someone could not find how to do something. Make the next step easier to find; the step strip shows where they stopped. There is no replay check for it.'
+            : null;
   const paste = nothingToFix
     ? [nothingToFix, `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage.replace(/Reproduced: not attempted$/, `Reproduced: ${noCheck ?? 'not attempted'}`)}`, `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}).`].join('\n')
     : [
-    `You are fixing a bug in Halley (this repository), reported by a person through Halley Help.`,
-    `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage}`,
-    `Failing step: ${step ?? 'unknown'} on ${route ?? 'an unknown route'}${failed ? `; ${failed.method} ${gate.maybe('route', failed.route)} answered ${failed.status ?? failed.outcome}${hasServerLine(f, failed.requestId) ? '' : ' (no server line for it)'}` : ''}.`,
-    `Suspected component: ${h.component}${codeArea ? `; start at ${codeArea}` : ''}.`,
-    `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}); evidence links name its fields.`,
-    `Reproduce: pnpm repro --case ${code}  (it runs against the reported build first and must fail there, then pass after your fix).`,
-    `What would prove it: ${hypothesisProof(h, gate)}`,
-    `Write a failing test first, then fix. Reference "Fixes #<this issue>" in the pull request.`,
-  ].join('\n');
+        `You are fixing a bug in Halley (this repository), reported by a person through Halley Help.`,
+        `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage}`,
+        `Failing step: ${step ?? 'unknown'} on ${route ?? 'an unknown route'}${failed ? `; ${failed.method} ${failed.route} answered ${failed.status ?? failed.outcome}${hasServerLine(f, failed.requestId) ? '' : ' (no server line for it)'}` : ''}.`,
+        `Suspected component: ${h.component}${codeArea ? `; start at ${codeArea}` : ''}.`,
+        `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}); evidence links name its fields.`,
+        `Reproduce: pnpm repro --case ${code}  (it runs against the reported build first and must fail there, then pass after your fix).`,
+        `What would prove it: ${h.wouldProve}`,
+        `Write a failing test first, then fix. Reference "Fixes #<this issue>" in the pull request.`,
+      ].join('\n');
   const sm = f.server?.matchedBy;
-  // The body in sections: a section the gate distrusts is left out by name, never the whole issue (fix round 1)
-  const sections: Array<{ field: string; lines: () => string[] }> = [
-    {
-      field: 'summary',
-      lines: () => [
-        `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: ${h.refs[0] ? `\`${h.refs[0]}\`` : evidenceFallback(f.row)} · Reproduced: ${noCheck ?? `not attempted (run \`pnpm repro --case ${code}\`)`}`,
-        '',
-        `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
-        `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}${ctx.times === 1 && f.row.source === 'email' ? ' (an estimate)' : ''}`,
-        `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${gate.maybe('code', fp.parts.code) ?? gate.maybe('label', fp.parts.code) ?? 'held back'}\`` : '-'} · route \`${gate.maybe('route', fp.parts.route) ?? '-'}\` · step \`${gate.maybe('label', fp.parts.step) ?? '-'}\`${fp.parts.frames.length ? ` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ')}` : ''}`,
-      ],
-    },
-    {
-      field: 'goal',
-      // A goal the person typed stays in Halley (R11), but it is known (fix round 6: "Not known")
-      lines: () => ['### Goal', `${goal ?? (f.goal?.words ? 'Typed by the person (their words stay in Halley)' : 'Not known')} · goal confidence: ${GOAL_CONFIDENCE_WORDS[g.confidence]}`],
-    },
-    {
-      field: 'what happened',
-      lines: () => [
-        '### What happened',
-        failed
-          ? `${failed.method} \`${gate.maybe('route', failed.route)}\` answered ${failed.status ?? failed.outcome}${failed.ms !== undefined ? ` after ${readableMs(failed.ms)}` : ''}${step ? ` during \`${step}\`` : ''}${hasServerLine(f, failed.requestId) ? '.' : '; the server has no line for this request.'}`
-          : f.frozen
-            ? `Trigger \`${f.frozen.trigger.kind}\`${step ? ` during \`${step}\`` : ''}.`
-            : goal && f.row.moment === 'stuck'
-              ? `Stuck while trying to: ${goal}. Nothing failed that Halley could see.`
-              : `${gate.v('fixed', HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? 'Problem')}.`,
-        // No "the step completes" when there is no step (fix round 9)
-        ...(step && stoppedStep(f) ? ['### Expected', `\`${step}\` completes.`] : f.row.moment === 'idea' ? ['### Expected', 'See the idea below.'] : []),
-      ],
-    },
-    // A case with no device: no steps and nothing to replay (fix round 9, as on the person's page)
-    ...(noDeviceOf(f.row) ? [] : [{ field: 'steps', lines: () => ['### Steps (masked step strip; Help\'s own steps folded into one line)', stepStrip(f, gate).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_'] }]),
-    // A replay with nothing to draw isn't offered, as on the case page (fix round 10: Ken's borrowed phone)
-    ...(!replayDraws(f) ? [] : [{
-      field: 'replay',
-      lines: () => [
-        '### Replay',
-        // No counts (fix round 8): the screens often arrive after the issue opens; the label says when they did
-        "The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.",
-        `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office and admins can see it there).`,
-      ],
-    }]),
-    // No device and nothing Halley kept: no empty Evidence or trace sections (fix round 10, as the Steps)
-    ...(noDeviceOf(f.row) && ev.serverLines.length === 0 && ev.crashNotes.length === 0 ? [] : [{
-      field: 'evidence',
-      lines: () => [
-        '### Evidence',
-        `- Request ids: ${namedRequestIds(f, gate, bundleIds).join(', ') || '_none_'} → \`evidence.requests\``,
-        sm === 'time_window'
-          ? `- Server lines (**not matched by request id**: a time window around the case, every line in full; ${ev.linesFromOtherSessions ?? 0} from other sessions, each marked \`notMatchedById\`): ${ev.serverLines.length} → \`evidence.serverLines\``
-          : `- Server lines (${sm ?? 'not collected'}${f.server?.partial.length ? ', partial' : ''}): ${ev.serverLines.length} → \`evidence.serverLines\``,
-        '',
-        ...evidenceTable(f, gate, ev.serverLines),
-        '',
-        `- Crash notes: ${ev.crashNotes.length ? ev.crashNotes.map((n, i) => `${String(n.component)} exit ${String(n.exitCode ?? n.signal)}${n.oom ? ' (oom)' : ''} → \`evidence.crashNotes[${i}]\``).join('; ') : '_none_'}`,
-        `- Since last good: ${lastGood}`,
-        ...(noDeviceOf(f.row) ? [] : [`- Device notes: ${gate.v('fixed', deviceStorageLine(parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null)) ?? 'kept as usual')}`]),
-        ...(facts as string[]),
-      ],
-    }]),
-    ...(noDeviceOf(f.row) && stitchedTrace(f, gate).length === 0 ? [] : [{ field: 'stitched trace', lines: () => ['### Stitched trace (device and server, by request id)', stitchedTrace(f, gate).join('\n') || '_nothing to stitch_'] }]),
-    { field: 'already tried', lines: () => ['### Already tried', tried.join('\n') || '_nothing_'] },
-    {
-      field: 'cause',
-      lines: () => [
-        '### Suspected component',
-        `\`${h.component}\``,
-        `### Cause (${HELP_CONFIDENCE_WORDS[h.confidence]})`,
-        `${hypText}${h.refs.length ? ` · evidence: ${h.refs.map((r) => `\`${r}\``).join(', ')}` : ''} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
-      ],
-    },
-    { field: 'questions', lines: () => ['### Questions Help could not answer', questions.join('\n') || '_none_'] },
-    {
-      field: 'what the person thinks',
-      lines: () => ['### What the person thinks happened', f.clarify ? `Summarised as Help's hypotheses: ${f.clarify.standing.map((s) => `\`${gate.maybe('label', s) ?? '?'}\``).join(', ') || '-'} (their words stay in Halley)` : '_not asked_'],
-    },
-    { field: 'brief', lines: () => ['### Brief', briefConfirmedWords(brief.confirmedBy, g.confidence)] },
-    { field: 'would prove', lines: () => ['### What would prove it', hypothesisProof(h, gate)] },
-    // The brief's own sentence unless there is a goal or a step to name (fix round 9)
-    { field: 'severity', lines: () => ['### Severity', goal ? brief.severity.words.replace(/Blocks: .*?\./, `Blocks: ${goal}.`) : step ? brief.severity.words.replace(/Blocks: .*?\./, 'Blocks: the step above.') : brief.severity.words] },
-    { field: 'versions', lines: () => ['### Versions', versions] },
-    { field: 'similar', lines: () => ['### Similar past issues', similar] },
-    { field: 'code area', lines: () => ['### Suggested code area', codeArea ? `\`${codeArea}\`` : '_not known yet_'] },
-    { field: 'paste', lines: () => ['### Paste this to your coding agent', '```text', paste, '```'] },
-    // Nothing to reproduce on a stuck case or a failure in front of Halley (decisions 71, 43; fix round 6)
-    ...(nothingToFix ? [] : [{
-      field: 'reproduce',
-      lines: () => [
-        '### Reproduce',
-        `\`pnpm repro --case ${code}\` finds this issue's JSON bundle (with \`GITHUB_TOKEN\`, or \`--bundle case-${code}.json\`), writes \`repro/out/case-${code}.mjs\` (a Playwright script built from the person's steps, Help's own left out; typed text is replaced by placeholders) and runs it against your own Halley (\`--base <address>\` or \`HALLEY_REPRO_BASE\`; \`--email\` signs in with dev login; \`--session <draft id>\` for draft screens). It names the commit of the Halley it ran against, read from that Halley.`,
-        'Run it on the reported build first (it must fail there), then after the fix. A run that never saw it fail says "couldn\'t reproduce".',
-      ],
-    }]),
-    {
-      field: 'bundle',
-      lines: () => [
-        '### JSON bundle',
-        `<details><summary>case-${code}.json (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}, ${Math.max(1, Math.round(bundleJson.length / 1024))} KB)</summary>`,
-        '',
-        '```json',
-        bundleJson.length > 40_000 ? JSON.stringify({ ...bundle, evidence: { ...(bundle.evidence as object), events: '(trimmed: open the case in Halley)' } }) : bundleJson,
-        '```',
-        '</details>',
-      ],
-    },
+  const trace = stitchedTrace(f);
+  const sections: string[][] = [
+    [
+      `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: ${h.refs[0] ? `\`${h.refs[0]}\`` : evidenceFallback(f.row)} · Reproduced: ${noCheck ?? `not attempted (run \`pnpm repro --case ${code}\`)`}`,
+      '',
+      `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\` (what the person said stays there)`,
+      `**Seen:** ${seenLine(ctx.people, ctx.times, ctx.firstAt, ctx.lastAt)}${ctx.times === 1 && f.row.source === 'email' ? ' (an estimate)' : ''}`,
+      `**Fingerprint:** \`${fp.hash}\` (v${fp.v}) · code ${fp.parts.code ? `\`${fp.parts.code}\`` : '-'} · route \`${fp.parts.route || '-'}\` · step \`${fp.parts.step || '-'}\`${fp.parts.frames.length ? ` · frames ${fp.parts.frames.map((x) => `\`${x}\``).join(', ')}` : ''}`,
+    ],
+    [
+      '### What happened',
+      failed
+        ? `${failed.method} \`${failed.route}\` answered ${failed.status ?? failed.outcome}${failed.ms !== undefined ? ` after ${readableMs(failed.ms)}` : ''}${step ? ` during \`${step}\`` : ''}${hasServerLine(f, failed.requestId) ? '.' : '; the server has no line for this request.'}`
+        : f.frozen
+          ? `Trigger \`${f.frozen.trigger.kind}\`${step ? ` during \`${step}\`` : ''}.`
+          : `${HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? 'Problem'}.`,
+      ...(step && stoppedStep(f) ? ['### Expected', `\`${step}\` completes.`] : f.row.moment === 'idea' ? ['### Expected', 'See the idea in Halley.'] : []),
+    ],
+    // A case with no device: no steps and nothing to replay
+    ...(noDeviceOf(f.row) ? [] : [["### Steps (masked step strip; Help's own steps folded into one line)", stepStrip(f).map((s, i) => `${i + 1}. ${s}`).join('\n') || '_none recorded_']]),
+    ...(!replayDraws(f)
+      ? []
+      : [
+          [
+            '### Replay',
+            "The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.",
+            `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office and admins can see it there).`,
+          ],
+        ]),
+    ...(noDeviceOf(f.row) && ev.serverLines.length === 0 && ev.crashNotes.length === 0
+      ? []
+      : [
+          [
+            '### Evidence',
+            `- Request ids: ${failed ? `\`${failed.requestId}\` (the failing request), ` : ''}${bundleIds.length} in all → \`evidence.requests\``,
+            sm === 'time_window'
+              ? `- Server lines (**not matched by request id**: a time window around the case, every line in full; ${ev.linesFromOtherSessions ?? 0} from other sessions, each marked \`notMatchedById\`): ${ev.serverLines.length} → \`evidence.serverLines\``
+              : `- Server lines (${sm ?? 'not collected'}${f.server?.partial.length ? ', partial' : ''}): ${ev.serverLines.length} → \`evidence.serverLines\``,
+            `- Crash notes: ${ev.crashNotes.length ? ev.crashNotes.map((n, i) => `${String(n.component)} exit ${String(n.exitCode ?? n.signal)}${n.oom ? ' (oom)' : ''} → \`evidence.crashNotes[${i}]\``).join('; ') : '_none_'}`,
+            `- Since last good: ${lastGood}`,
+            ...(noDeviceOf(f.row) ? [] : [`- Device notes: ${deviceStorageLine(parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null)) ?? 'kept as usual'}`]),
+            ...(facts as string[]),
+          ],
+        ]),
+    ...(noDeviceOf(f.row) && trace.length === 0 ? [] : [['### Stitched trace (device and server, by request id)', trace.join('\n') || '_nothing to stitch_']]),
+    ['### Already tried', tried.join('\n') || '_nothing_'],
+    [`### Cause (${HELP_CONFIDENCE_WORDS[h.confidence]})`, `${hypText} · component: \`${h.component}\`${h.refs.length ? ` · evidence: ${h.refs.map((r) => `\`${r}\``).join(', ')}` : ''} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`],
+    ['### What would prove it', h.wouldProve],
+    ['### Severity', step ? brief.severity.words.replace(/Blocks: .*?\./, 'Blocks: the step above.') : brief.severity.words],
+    ['### Versions', versions],
+    ['### Paste this to your coding agent', '```text', paste, '```'],
+    // Nothing to reproduce on a stuck case or a failure in front of Halley
+    ...(nothingToFix
+      ? []
+      : [
+          [
+            '### Reproduce',
+            `\`pnpm repro --case ${code}\` builds a Playwright script from the person's steps (typed text as placeholders) and runs it against your own Halley (\`--base <address>\`). Run it on the reported build first (it must fail there), then after the fix.`,
+          ],
+        ]),
+    [
+      '### JSON bundle',
+      `<details><summary>case-${code}.json (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}, ${Math.max(1, Math.round(bundleJson.length / 1024))} KB)</summary>`,
+      '',
+      '```json',
+      bundleJson.length > 40_000 ? JSON.stringify({ ...bundle, evidence: { ...(bundle.evidence as object), events: '(trimmed: open the case in Halley)' } }) : bundleJson,
+      '```',
+      '</details>',
+    ],
   ];
-  // Decision 41: Help's ticket stub with the reference code, small, as text
-  const parts: string[] = [`<!-- halley-help case=${code} fingerprint=${fp.hash} v=${fp.v} -->`, ['```text', ticketStubText(code), '```'].join('\n')];
-  for (const sec of sections) {
-    let text: string;
-    try {
-      text = sec.lines().join('\n');
-      const leak = findLeak(text, gate.needles);
-      if (leak) throw new GateRefusal(sec.field, leak);
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      held.push({ field: sec.field, reason: err.why });
-      text = `### ${sec.field.charAt(0).toUpperCase()}${sec.field.slice(1)}\n_Held back by the export gate (${err.why}). It stays in Halley, where the case shows it._`;
-    }
-    parts.push(text);
-  }
-  parts.push(
+  const body = [
+    `<!-- halley-help case=${code} fingerprint=${fp.hash} v=${fp.v} -->`,
+    ...sections.map((lines) => lines.join('\n')),
     '',
     '---',
-    'Closing this issue closes the case in Halley: closed as completed, the person is told it is sorted; closed as not planned, that it won\'t change soon.',
-  );
-  if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
-  if (held.length > 0 && ctx.policy === 'wait_for_admin') throw new GateRefusal(held[0]!.field, held[0]!.reason);
-  // Fix round 4 (decision 26, 45): the whole is checked again below; a part that leaks only there is
-  // held back on its own (with the reason the line above gives), never the whole issue
-  for (let i = 0; i < parts.length; i++) {
-    const leak = findLeak(parts[i]!, gate.needles);
-    if (!leak) continue;
-    held.push({ field: 'part of the body', reason: leak });
-    parts[i] = `_Part of this issue was held back by the export gate (${leak}). It stays in Halley, where the case shows it._`;
-  }
-  const body = parts.join('\n');
-  let title: string;
-  try {
-    title = gate.seal({ title: issueTitle(f, gate, ctx.times) }).title!;
-  } catch (err) {
-    if (!(err instanceof GateRefusal)) throw err;
-    held.push({ field: 'title', reason: err.why });
-    title = `[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!}`;
-  }
-  const labels = ctx.labels.filter((l) => {
-    try {
-      gate.seal({ labels: [l] });
-      return true;
-    } catch (err) {
-      if (!(err instanceof GateRefusal)) throw err;
-      held.push({ field: 'labels', reason: err.why });
-      return false;
-    }
-  });
-  // Decision 26: the issue opens without what the gate distrusts; a title still held is the case's code
-  try {
-    gate.seal({ title });
-  } catch (err) {
-    if (!(err instanceof GateRefusal)) throw err;
-    if (!held.some((x) => x.field === 'title')) held.push({ field: 'title', reason: err.why });
-    title = `[help] Case ${code}`;
-  }
-  const sealed = gate.seal({ title, body, labels });
+    "Closing this issue closes the case in Halley: closed as completed, the person is told it is sorted; closed as not planned, that it won't change soon.",
+  ].join('\n');
   const replay = bundle.replay as Record<string, unknown> | undefined;
   return {
-    title: sealed.title,
-    body: withFullReplayLink(sealed.body, code, ctx.appUrl),
-    labels: sealed.labels,
+    title: issueTitle(f, ctx.times),
+    body: withFullReplayLink(body, code, ctx.appUrl),
+    labels: ctx.labels,
     bundle: replay?.strip ? { ...bundle, replay: { ...replay, inHalley: replayUrl(code, ctx.appUrl) } } : bundle,
-    held,
   };
 }
-
-const GOAL_CONFIDENCE_WORDS: Record<ReturnType<typeof briefGoal>['confidence'], string> = {
-  confirmed: 'confirmed by the reporter',
-  guessed: 'guessed by Help, not confirmed',
-  from_step: 'from the failing step',
-  unknown: 'unknown',
-};
 
 /** "2 people, 3 times, first …, last …" (plurals right: "1 person, 1 time"). */
 export function seenLine(people: number, times: number, firstAt: string | null, lastAt: string | null): string {
   return `${people} ${people === 1 ? 'person' : 'people'}, ${times} ${times === 1 ? 'time' : 'times'}${firstAt ? `, first ${readableIso(firstAt)}` : ''}${lastAt ? `, last ${readableIso(lastAt)}` : ''}`;
 }
 
-/** "16 Dec 03:35:26 UTC", not a raw ISO timestamp (fix round 3). */
+/** "16 Dec 03:35:26 UTC", not a raw ISO timestamp. */
 export function readableIso(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return iso;
@@ -1473,7 +909,7 @@ export function readableIso(iso: string): string {
 }
 
 /** Device requests (on the server's clock) and the server's lines, by time, exportable fields only. */
-export function stitchedTrace(f: CaseFile, gate: ExportGate, max = 30): string[] {
+export function stitchedTrace(f: CaseFile, max = 30): string[] {
   const failed = failedRequest(f);
   const rows: Array<{ at: number; text: string; routine: boolean }> = [];
   for (const r of requests(f)) {
@@ -1481,11 +917,11 @@ export function stitchedTrace(f: CaseFile, gate: ExportGate, max = 30): string[]
     if (isHelpOwnEvent(r)) continue;
     const at = r.serverTime ?? r.t + (r.clockOffsetMs ?? 0);
     const mark = r === failed ? '**→** ' : '';
-    rows.push({ at, routine: false, text: `${mark}device ${r.method} \`${gate.maybe('route', r.route) ?? '?'}\` → ${r.status ?? r.outcome}${r.ms !== undefined ? ` (${readableMs(r.ms)})` : ''} [\`${gate.maybe('id', r.requestId) ?? '?'}\`]${r === failed && !hasServerLine(f, r.requestId) ? ` · no server line: ${noServerLineWhy(r)}` : ''}${r.outcome === 'aborted' && hasServerLine(f, r.requestId) ? ' · the browser gave up; the server finished it later (its line below)' : ''}` });
+    rows.push({ at, routine: false, text: `${mark}device ${r.method} \`${r.route}\` → ${r.status ?? r.outcome}${r.ms !== undefined ? ` (${readableMs(r.ms)})` : ''} [\`${r.requestId}\`]${r === failed && !hasServerLine(f, r.requestId) ? ` · no server line: ${noServerLineWhy(r)}` : ''}${r.outcome === 'aborted' && hasServerLine(f, r.requestId) ? ' · the browser gave up; the server finished it later (its line below)' : ''}` });
   }
   for (const l of serverLinesOutward(f)) {
     const routine = l.level === 'info' && (l.status ?? 200) < 400 && Boolean(l.route && isRoutineRequest({ method: l.method ?? 'GET', route: l.route, outcome: 'ok' }));
-    rows.push({ at: Date.parse(l.ts), routine, text: `${failed && l.requestId === failed.requestId ? '**→** ' : ''}${l.notMatchedById ? '_(not matched by request id)_ ' : ''}${l.component} ${l.level}${l.code ? ` \`${gate.maybe('code', l.code) ?? 'held'}\`` : ''}${l.route ? ` ${l.method ?? ''} \`${gate.maybe('route', l.route) ?? '?'}\``.replace('  ', ' ') : ''}${l.status ? ` ${l.status}` : ''}${l.requestId ? ` [\`${gate.maybe('id', l.requestId) ?? '?'}\`]` : ''}${lineMs(l) !== undefined ? ` ${readableMs(lineMs(l))}` : ''}` });
+    rows.push({ at: Date.parse(l.ts), routine, text: `${failed && l.requestId === failed.requestId ? '**→** ' : ''}${l.notMatchedById ? '_(not matched by request id)_ ' : ''}${l.component} ${l.level}${l.code ? ` \`${l.code}\`` : ''}${l.route ? ` ${l.method ?? ''} \`${l.route}\``.replace('  ', ' ') : ''}${l.status ? ` ${l.status}` : ''}${l.requestId ? ` [\`${l.requestId}\`]` : ''}${lineMs(l) !== undefined ? ` ${readableMs(lineMs(l))}` : ''}` });
   }
   rows.sort((a, b) => a.at - b.at);
   // Routine polling collapses to one count line between the lines that matter
@@ -1508,46 +944,8 @@ export function stitchedTrace(f: CaseFile, gate: ExportGate, max = 30): string[]
   return out.slice(-max);
 }
 
-function hypothesisOutward(h: Hypothesis, gate: ExportGate): string {
-  // The hypothesis is built from codes, components, steps and routes: check it as a summary
-  try {
-    return gate.summary(h.text.replace(/[`]/g, ''), 'hypothesis');
-  } catch (err) {
-    if (err instanceof GateRefusal) return 'held back by the export gate';
-    throw err;
-  }
-}
-
-function hypothesisProof(h: Hypothesis, gate: ExportGate): string {
-  try {
-    return gate.summary(h.wouldProve, 'would prove');
-  } catch (err) {
-    if (err instanceof GateRefusal) return 'One server line for the failing request.';
-    throw err;
-  }
-}
-
-
-/** What a case shows the issue first (so a +1 only reports what is new). */
-export function seenOf(f: CaseFile): SeenEvidence {
-  const dev = device(f);
-  return {
-    requestIds: requests(f).filter((r) => r.outcome !== 'ok').map((r) => r.requestId),
-    codes: [...new Set(serverErrorLines(f).flatMap((l) => (l.code ? [l.code] : [])))],
-    devices: dev ? [`${dev.os}/${dev.browser}/${dev.deviceClass}`] : [],
-    crashes: (f.server?.crashNotes ?? []).length,
-  };
-}
-
 export function confidenceRank(c: HelpConfidence): number {
   return { guess: 0, possible: 1, likely: 2, near_certain: 3 }[c];
-}
-
-export interface SeenEvidence {
-  requestIds: string[];
-  codes: string[];
-  devices: string[];
-  crashes: number;
 }
 
 /** The person's device in plain words: "iPad", "iPhone", "Windows PC". */
@@ -1566,38 +964,7 @@ export function deviceWords(f: CaseFile): string {
 
 export const ROLE_WORDS: Record<'contributor' | 'editor' | 'admin', string> = { contributor: 'volunteer', editor: 'editor', admin: 'admin' };
 
-/** The words that live only inside the church, for the gate's needles. */
-export function insideTextsOf(f: CaseFile): string[] {
-  const out: string[] = [];
-  if (f.row.words) out.push(f.row.words);
-  if (f.row.on_behalf_of) out.push(f.row.on_behalf_of);
-  if (f.goalState?.words) out.push(f.goalState.words);
-  if (f.goal?.words) out.push(f.goal.words);
-  for (const a of f.answers) if (a.typed) out.push(a.typed);
-  for (const e of f.events) {
-    const inside = (e as { inside?: Record<string, string | undefined> }).inside;
-    if (inside) for (const v of Object.values(inside)) if (v) out.push(v);
-  }
-  if (f.clarify?.personThinks) out.push(f.clarify.personThinks);
-  for (const l of f.server?.lines ?? []) {
-    // A log line's `msg` is Halley's own fixed wording ("help: case filed"); counting it as inside words held back issues whose templates repeat it (fix
-    // round 1). Error messages can carry what people typed, so they stay needles.
-    const err = l.raw.err as { message?: unknown } | undefined;
-    if (err && typeof err.message === 'string') out.push(err.message);
-  }
-  return out;
-}
-
-/** Used by tests and the routes: the case's attachments as stored. */
-export function attachmentsOf(row: HelpCaseRecord): HelpAttachment[] {
-  return parseJson<HelpAttachment[]>(row.attachments_json, []);
-}
-
-/** "Publish my changes" → "publish my changes" (an answer's label inside a sentence). */
-export function lowerFirst(s: string): string {
-  return /^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s;
-}
-
-export function routeOf(path: string): string {
-  return routeTemplate(path);
+/** What the person typed on this case (their words, typed replies): never sent to GitHub. */
+export function typedTextsOf(f: Pick<CaseFile, 'row' | 'answers'>): string[] {
+  return [...(f.row.words ? [f.row.words] : []), ...(f.row.on_behalf_of ? [f.row.on_behalf_of] : []), ...f.answers.flatMap((a) => (a.typed ? [a.typed] : []))];
 }

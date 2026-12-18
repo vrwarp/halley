@@ -73,7 +73,7 @@ async function setup() {
     });
   const newCase = async (cookie = ruth) => {
     const code = newCode();
-    expect((await call(cookie, 'POST', '/cases', { code, moment: 'broken', source: 'button', situation: 'general', evidence: {}, answers: [] })).status).toBe(201);
+    expect((await call(cookie, 'POST', '/cases', { code, moment: 'broken', source: 'menu', situation: 'general', evidence: {}, answers: [] })).status).toBe(201);
     return code;
   };
   return { cp, gh, admin, ruth, call, newCase, tmp };
@@ -91,21 +91,16 @@ describe('no broken-day page: no /help, no waiting tray, no outages, no office l
     expect(status.headers.get('X-Request-Id')).toBe('b-abc123-7');
     expect(Number(status.headers.get('X-Halley-Time'))).toBeGreaterThan(0);
     // A case can no longer say it waited on the device
-    expect((await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'button', evidence: {}, answers: [], queued: { at: Date.now(), sentAt: Date.now() } })).status).toBe(400);
+    expect((await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'broken', source: 'menu', evidence: {}, answers: [], queued: { at: Date.now(), sentAt: Date.now() } })).status).toBe(400);
   });
 });
 
-describe('decision 67: voice notes are gone, screenshots stay', () => {
-  it('refuses an audio attachment and keeps a screenshot, with no transcript anywhere', async () => {
+describe('no attachments: no voice notes and no screenshot scribble', () => {
+  it('has no attachments route', async () => {
     const t = await setup();
     const code = await t.newCase();
-    const audio = await t.call(t.ruth, 'POST', `/cases/${code}/attachments`, { kind: 'voice', mime: 'audio/webm', data: Buffer.from('ogg').toString('base64'), transcript: 'it broke' });
-    expect(audio.status).toBe(400);
-    const png = await t.call(t.ruth, 'POST', `/cases/${code}/attachments`, { kind: 'screenshot', mime: 'image/png', data: Buffer.from('png').toString('base64') });
-    expect(png.status).toBe(201);
-    const { attachment } = (await png.json()) as { attachment: Record<string, unknown> };
-    expect(attachment.kind).toBe('screenshot');
-    expect('transcript' in attachment).toBe(false);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/attachments`, { kind: 'voice', mime: 'audio/webm', data: Buffer.from('ogg').toString('base64') })).status).toBe(404);
+    expect((await t.call(t.ruth, 'POST', `/cases/${code}/attachments`, { kind: 'screenshot', mime: 'image/png', data: Buffer.from('png').toString('base64') })).status).toBe(404);
   });
 });
 

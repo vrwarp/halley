@@ -13,7 +13,6 @@ import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { helpEmailSignal } from '../src/help/email-intake.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { logger, startLogFiles, stopLogFiles } from '../src/log.js';
-import { registerRepairHook } from '../src/help/repairs.js';
 import { createControlPlane } from '../src/index.js';
 import { FakeHelpRepo } from './helpers/fake-help-github.js';
 
@@ -22,7 +21,6 @@ const planes: Array<ReturnType<typeof createControlPlane>> = [];
 
 afterEach(async () => {
   resetServiceOutcomes();
-  registerRepairHook('retry_github', null);
   for (const cp of planes.splice(0)) {
     cp.dispose();
     cp.db.close();

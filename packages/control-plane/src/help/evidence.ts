@@ -302,7 +302,7 @@ export async function collectEvidence(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The exportable view (what the export gate may let out)
+// The exportable view (what may go to GitHub)
 // ---------------------------------------------------------------------------------------------
 
 export interface ExportableLogLine {

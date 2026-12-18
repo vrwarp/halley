@@ -1,27 +1,21 @@
 /**
  * Halley Help's routes, all under `/api/help`.
  *
- * Help works for everyone, including people who are not signed in (the sign-in screen has a Help
- * button too): those can file a case, add to it by its code and read the general lenses. Their intake is limited (proportionate to a church install on the internet).
+ * Help works for people who are not signed in too (an error card's Help button): those can file a
+ * case, add to it by its code and read Halley's health lens. Their intake is limited (proportionate
+ * to a church install on the internet).
  */
 import {
   CreateHelpCaseRequestSchema,
   EnrichHelpCaseRequestSchema,
   HELP_API_BASE,
-  HELP_LENS_TIMEOUT_MS,
-  HELP_SERVER_LENSES,
   PutHelpSettingsRequestSchema,
   normalizeReferenceCode,
   HELP_REPAIRS,
   HelpAgentRequestSchema,
   HelpRepairRequestSchema,
-  HelpWatchRequestSchema,
-  PutHelpGoalRequestSchema,
   type HelpRepairId,
-  type HelpAssistantChatLens,
-  type HelpServerLens,
   type HelpStatus,
-  type TranscriptEntryDto,
   type UserDto,
 } from '@halley/shared';
 import type { Context } from 'hono';
@@ -30,9 +24,8 @@ import { type App, type ControlPlaneContext, type Env } from '../control-plane-c
 import { HelpCaseConflictError, HelpDiskFullError, helpRoleOf, isHelpEditorOrAdmin, type HelpService } from '../help/service.js';
 import type { HelpCaseRecord } from '../help/store.js';
 import { readJsonObject } from '../http-body.js';
-import { ignore } from '../log.js';
 import { runHelpAgent } from '../help/agent.js';
-import { RepairRefusedError, startRepair } from '../help/repairs.js';
+import { RepairRefusedError, runRepair } from '../help/repairs.js';
 import { registerFeedback } from './help-feedback.js';
 import { registerReplay } from './help-replay.js';
 
@@ -153,52 +146,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     return c.json({ case: help.toDetail(seen, user) });
   });
 
-  // ---- walking alongside: the goal card, memory ----
-
-  app.get(`${base}/me`, auth.requireAuth, (c) => c.json(help.me(c.get('user'))));
-
-  app.put(`${base}/cases/:id/goal`, async (c) => {
-    const user = viewer(c);
-    const row = ownCase(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    if (!user && !allowAnonymous()) return tooBusy(c);
-    const parsed = await body(c, PutHelpGoalRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const next = help.setGoal(row, parsed.data.state);
-    return c.json({ case: help.toDetail(next, user) });
-  });
-
-
-  /** Helping someone: the goal's steps as lines to say, ticked from the person's live events. */
-  app.get(`${base}/cases/:id/steps`, auth.requireAuth, async (c) => {
-    const user = c.get('user');
-    const row = caseFor(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    return c.json(await help.steps(row));
-  });
-
-  // ---- try it while I watch ----
-
-  app.post(`${base}/cases/:id/watch`, async (c) => {
-    const user = viewer(c);
-    const row = ownCase(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    if (!user && !allowAnonymous()) return tooBusy(c);
-    const parsed = await body(c, HelpWatchRequestSchema);
-    if (!parsed.ok) return parsed.res;
-    const next = help.setWatch(row, parsed.data.state, parsed.data.prefix ?? null, parsed.data.result ?? null);
-    return c.json({ case: help.toDetail(next, user) });
-  });
-
-  /** The developer watches the case's request ids arrive, live (admins). */
-  app.get(`${base}/cases/:id/live`, auth.requireAdmin, (c) => {
-    const user = c.get('user');
-    const row = caseFor(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    return c.json(help.liveLines(row));
-  });
-
-  // ---- safe repairs that prove themselves ----
+  // ---- the repair ----
 
   app.post(`${base}/cases/:id/repairs/:repair`, async (c) => {
     const user = viewer(c);
@@ -210,19 +158,11 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     const parsed = await body(c, HelpRepairRequestSchema);
     if (!parsed.ok) return parsed.res;
     try {
-      const rec = await startRepair({ ctx, help }, row, user, repair, parsed.data);
-      return c.json({ repair: rec }, rec.outcome === 'running' ? 202 : 200);
+      return c.json({ repair: await runRepair({ ctx, help }, row, user, repair, parsed.data) });
     } catch (err) {
       if (err instanceof RepairRefusedError) return c.json({ error: err.message }, err.status);
       throw err;
     }
-  });
-
-  app.get(`${base}/cases/:id/repairs`, (c) => {
-    const user = viewer(c);
-    const row = ownCase(c, user);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    return c.json({ repairs: help.repairs(row) });
   });
 
   // ---- the agent: one card at a time, on Help's own allowance ----
@@ -234,53 +174,6 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     if (!parsed.ok) return parsed.res;
     return c.json(await runHelpAgent({ ctx, help }, parsed.data, user));
   });
-
-  // ---- the lights: one read-only endpoint per lens ----
-
-  app.get(`${base}/lens/assistant-chat`, auth.requireAuth, async (c) => {
-    const user = c.get('user');
-    const s = db.getVisibleSession(c.req.query('session') ?? '', user);
-    if (!s) return c.json({ state: 'not_applicable', messages: [] } satisfies HelpAssistantChatLens);
-    const fromEntries = (entries: TranscriptEntryDto[]): HelpAssistantChatLens['messages'] =>
-      entries
-        .filter((e) => e.role === 'user' && typeof e.text === 'string' && e.text.trim())
-        .slice(-20)
-        .map((e) => ({ text: e.text.slice(0, 2000), at: typeof e.createdAt === 'number' ? e.createdAt : null }));
-    const archived = (): HelpAssistantChatLens => {
-      const archive = db.getSessionArchive(s.id);
-      if (!archive) return { state: 'unknown', messages: [] };
-      try {
-        return { state: 'ok', messages: fromEntries((JSON.parse(archive.transcriptJson) as { entries?: TranscriptEntryDto[] }).entries ?? []) };
-      } catch (err) {
-        ignore(err, 'help: archived transcript is not valid JSON', { sessionId: s.id });
-        return { state: 'unknown', messages: [] };
-      }
-    };
-    if (!s.runner_url || s.status !== 'running') return c.json(archived());
-    try {
-      const res = await ctx.runnerFetch(`${s.runner_url}/internal/transcript`, { signal: ctx.clock.timeoutSignal(HELP_LENS_TIMEOUT_MS) });
-      if (!res.ok) return c.json(archived());
-      const data = (await res.json()) as { entries?: TranscriptEntryDto[] };
-      return c.json({ state: 'ok', messages: fromEntries(data.entries ?? []) } satisfies HelpAssistantChatLens);
-    } catch (err) {
-      ignore(err, 'help: the assistant chat lens got no answer from the draft', { sessionId: s.id }, 'debug');
-      return c.json({ state: 'no_answer', messages: [] } satisfies HelpAssistantChatLens);
-    }
-  });
-
-  app.get(`${base}/lens/:name`, async (c) => {
-    const name = c.req.param('name') as HelpServerLens;
-    if (!(HELP_SERVER_LENSES as readonly string[]).includes(name)) return c.json({ error: 'Not found' }, 404);
-    const user = viewer(c);
-    // Signed out (the sign-in screen): only Halley's own health; the rest is for people inside
-    if (!user && name !== 'health') {
-      return c.json({ lens: name, state: 'not_applicable', code: 'signed_out', ms: 0, checkedAt: new Date(ctx.clock.now()).toISOString(), facts: {} });
-    }
-    const result = await help.lens(name, { user, sessionId: c.req.query('session') || null });
-    return c.json(result);
-  });
-
-  app.get(`${base}/allowance`, (c) => c.json(help.allowance(viewer(c))));
 
   app.get(`${base}/settings`, auth.requireAdmin, (c) => c.json(help.settings()));
 
@@ -294,7 +187,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     }
   });
 
-  // Slice 4: feedback, the Help board, the developer's pages, GitHub
+  // Sending, the Help board, the developer's pages, GitHub, replays
   registerFeedback(app, ctx, help);
   registerReplay(app, ctx, help);
 }

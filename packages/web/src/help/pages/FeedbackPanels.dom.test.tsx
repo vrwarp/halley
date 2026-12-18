@@ -1,13 +1,11 @@
 // @vitest-environment happy-dom
 /**
- * A case in the DOM: the person's "Here's what I'll send" with the meter and the "what leaves" note,
- * what was sent on the case page, the developer's brief, and the Help board with its status line,
+ * A case in the DOM: the case page, the developer's brief, and the Help board with its status line,
  * the outbox line and every report with its GitHub issue.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Receipt } from '../sheet/Receipt.js';
-import { DeveloperPanel, PersonPanel } from './FeedbackPanels.js';
+import { DeveloperPanel } from './FeedbackPanels.js';
 import { HelpBoard } from './HelpBoard.js';
 import { HelpContext } from '../HelpProvider.js';
 import { HelpCasePage } from './HelpPages.js';
@@ -18,27 +16,9 @@ let routes: Record<string, unknown> = {};
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 
 const CODE = 'HLP-7K2Q-M4XA';
-const receipt = (over: Record<string, unknown> = {}) => ({
-  code: CODE,
-  sentence: 'You were trying to post the Easter notice. When you pressed Publish, it stopped. You tried twice.',
-  completeness: {
-    kind: 'broken',
-    items: [
-      { id: 'route', label: 'where it happened', ok: true, required: true, why: null, fill: null },
-      { id: 'server_lines', label: 'server logs', ok: false, required: true, why: 'Server logs: will be added when Halley is back', fill: null },
-      { id: 'failing_step', label: 'the step that failed', ok: false, required: true, why: 'Help could not tell which step failed', fill: 'goal_grid' },
-    ],
-    enough: false,
-    line: 'What the developer will get: where it happened ✓ server logs ✗ the step that failed ✗',
-  },
-  outward: { line: 'Going to GitHub: the steps, codes and timings, with no name. Staying in Halley: your words, your name.', title: '[help][broken][publish] Publish does not finish', labels: ['help', 'help:broken'], body: '**Triage:** Likely cause (likely): server error PUBLISH_FAILED', state: 'will_send' },
-  attachments: [],
-  confirmed: false,
-  ...over,
-});
 const ISSUE = { number: 42, url: 'https://github.com/vrwarp/halley/issues/42', state: 'open' as const };
-const detail = { id: 'c1', code: CODE, moment: 'broken', source: 'error_card', situation: 'publish_failed', summary: "Publishing didn't finish", line: 'Sent to Sam.', issue: ISSUE, outcome: null, person: { email: 'ruth@church.org', name: 'Ruth' }, filedBy: null, onBehalfOf: null, sessionId: 's1', sentByPerson: true, mine: true, ownProblem: true, brain: null, news: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z', answers: [], goal: null, subject: null, words: null, lights: null, route: null, device: { events: 0, trigger: null, recorder: null }, server: null, goalState: null, repairs: [], lastCard: null, clarify: null, fingerprint: null, watch: null, deviceStorage: null } as never;
-const helpValue = (role: 'editor' | 'admin') => ({ open: () => {}, close: () => {}, isOpen: false, setPlace: () => {}, place: { screen: null, route: null, sessionId: null, signedIn: true }, status: { role, developerName: 'Sam' }, setNavigator: () => {}, walk: () => {}, failed: null }) as never;
+const detail = { id: 'c1', code: CODE, moment: 'broken', source: 'error_card', situation: 'publish_failed', summary: "Publishing didn't finish", line: 'Sent to Sam.', issue: ISSUE, outcome: null, person: { email: 'ruth@church.org', name: 'Ruth' }, filedBy: null, onBehalfOf: null, sessionId: 's1', sentByPerson: true, mine: true, ownProblem: true, news: false, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z', answers: [{ card: 'ai.1', answer: 'typed', label: 'Typed', typed: 'The notice did not go up', at: 1 }], words: null, route: null, device: { events: 0, trigger: null, recorder: null }, server: null, repairs: [], fingerprint: null, deviceStorage: null } as never;
+const helpValue = (role: 'editor' | 'admin') => ({ open: () => {}, close: () => {}, isOpen: false, setPlace: () => {}, place: { screen: null, route: null, sessionId: null, signedIn: true }, status: { role, developerName: 'Sam' }, setNavigator: () => {} }) as never;
 
 beforeEach(() => {
   calls = [];
@@ -56,59 +36,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-});
-
-describe('for the person', () => {
-  it('"Here\'s what I\'ll send": the sentence, the meter, one more question to fill a gap, and the exact text that leaves', async () => {
-    let r = receipt();
-    routes[`POST /api/help/cases/${CODE}/enrich`] = { case: detail };
-    render(<Receipt code={CODE} developer="Sam" fallback={['Help has your notes.']} load={async () => r as never} />);
-    expect((await screen.findByTestId('help-receipt-sentence')).textContent).toBe('You were trying to post the Easter notice. When you pressed Publish, it stopped. You tried twice. Is that right?');
-    const meter = screen.getByTestId('help-meter');
-    // Changed by design (fix round 1): the person's words, and a hollow circle for "not yet" (never a cross)
-    expect([...meter.querySelectorAll('li[data-ok]')].map((li) => li.textContent)).toEqual(['which screen it was ✓', "what Halley's computer saw ○", 'the step that stopped ○']);
-    expect(meter.textContent).toContain('What Sam will get:');
-    expect(meter.textContent).toContain('Server logs: will be added when Halley is back');
-    // Changed by design (decision 49): the goal is asked before sending, never here
-    expect(screen.queryByTestId('help-fill')).toBeNull();
-    r = receipt();
-    // The "what leaves" note, and the exact text behind it
-    expect(screen.getByTestId('help-what-leaves').textContent).toContain('Staying in Halley: your words');
-    fireEvent.click(screen.getByTestId('help-what-leaves'));
-    expect(screen.getByTestId('help-what-leaves-exact').textContent).toContain('[help][broken][publish] Publish does not finish');
-    expect(screen.getByTestId('help-screenshot')).toBeTruthy();
-    // Decision 67: voice notes are gone; screenshots stay
-    expect(screen.queryByTestId('help-voice-note')).toBeNull();
-  });
-
-  it('nothing of the person\'s to read back: no "Is that right?"; a broken case asks the goal when it isn\'t known (fix round 1)', async () => {
-    const base = receipt();
-    const r = {
-      ...base,
-      sentence: "I've got what your device noticed in the last few minutes.",
-      completeness: { ...base.completeness, items: [...base.completeness.items.filter((i) => i.id !== 'failing_step'), { id: 'goal', label: 'goal', ok: false, required: false, why: 'The goal is not known', fill: 'goal_grid' }] },
-    };
-    render(<Receipt code={CODE} developer="Sam" fallback={[]} load={async () => r as never} />);
-    expect((await screen.findByTestId('help-receipt-sentence')).textContent).toBe("I've got what your device noticed in the last few minutes.");
-    // Changed by design (decision 49): asked before sending, not on the receipt
-    expect(screen.queryByTestId('help-fill')).toBeNull();
-  });
-
-  it('on the case: "What will be sent" before it went, "What was sent" after; no meter and no list of what was kept back', async () => {
-    const held = [{ field: 'summary', reason: 'words from inside the church' }];
-    routes[`/api/help/cases/${CODE}/receipt`] = receipt({ confirmed: false, outward: { ...receipt().outward, held } });
-    const { unmount } = render(<PersonPanel detail={{ ...(detail as object), issue: null } as never} />);
-    expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('What will be sent');
-    expect(screen.getByTestId('help-case-receipt').textContent).not.toContain('What was sent');
-    unmount();
-    render(<PersonPanel detail={detail} />);
-    expect((await screen.findByTestId('help-case-receipt')).textContent).toContain('What was sent');
-    expect(screen.getByTestId('help-case-receipt').textContent).toContain('You were trying to post the Easter notice.');
-    expect(screen.getByTestId('help-case-receipt').textContent).not.toMatch(/✓|○|Kept private/);
-    // The exact text that went
-    fireEvent.click(screen.getByTestId('help-case-what-leaves'));
-    expect(screen.getByTestId('help-case-receipt').textContent).toContain('[help][broken][publish] Publish does not finish');
-  });
 });
 
 describe('the Help board', () => {
@@ -176,11 +103,10 @@ describe('the Help board', () => {
 
 describe('for the developer', () => {
   const devCase = () => ({
-    brief: { code: CODE, moment: 'broken', triage: 'Likely cause (likely): server error PUBLISH_FAILED in control-plane · Evidence: evidence.serverLines[0] · Reproduced: not attempted', goal: { text: 'post the Easter notice', confidence: 'confirmed' }, whatHappened: 'POST /api/sessions/:x/publish → 502.', expected: 'publish.start completes.', steps: ['Opened the editor.'], evidence: [{ text: 'POST … 502', seen: 'live', ref: 'evidence.requests[0]' }], alreadyTried: [], component: 'control-plane', likelyCause: { text: 'server error PUBLISH_FAILED', confidence: 'likely', refs: [], codeArea: 'control-plane/publish-service.ts' }, questions: [], personThinks: null, confirmedBy: 'reporter', wouldProve: 'A test', severity: { level: 'high', words: 'Blocks: Publish your changes.' }, sinceLastGood: null, fingerprint: { v: 1, hash: 'abcdef123456' } },
+    brief: { code: CODE, moment: 'broken', triage: 'Likely cause (likely): server error PUBLISH_FAILED in control-plane · Evidence: evidence.serverLines[0] · Reproduced: not attempted', whatHappened: 'POST /api/sessions/:x/publish → 502.', expected: 'publish.start completes.', steps: ['Opened the editor.'], evidence: [{ text: 'POST … 502', seen: 'live', ref: 'evidence.requests[0]' }], alreadyTried: [], component: 'control-plane', likelyCause: { text: 'server error PUBLISH_FAILED', confidence: 'likely', refs: [], codeArea: 'control-plane/publish-service.ts' }, wouldProve: 'A test', severity: { level: 'high', words: 'Blocks: Publish your changes.' }, sinceLastGood: null, fingerprint: { v: 1, hash: 'abcdef123456' } },
     trace: [{ at: '2026-12-15T10:00:00.000Z', side: 'device', text: 'POST /api/sessions/:x/publish → 502', requestId: 'b-a-1' }, { at: '2026-12-15T10:00:00.010Z', side: 'server', text: 'control-plane error PUBLISH_FAILED publish failed for Ruth', requestId: 'b-a-1' }],
     trail: ['Opened the editor.', 'In their words: the Easter notice'],
     forCodingAgent: 'Halley Help case HLP-7K2Q-M4XA (issue #42). pnpm repro --case HLP-7K2Q-M4XA',
-    attachments: [],
   });
 
   it('the brief, the stitched trace and copy for a coding agent; no confidence words, no fingerprint', async () => {
@@ -190,7 +116,7 @@ describe('for the developer', () => {
     render(<DeveloperPanel detail={detail} />);
     expect((await screen.findByTestId('help-brief-triage')).textContent).toContain('Reproduced: not attempted');
     const brief = screen.getByTestId('help-brief').textContent!;
-    for (const label of ['Goal', 'What happened', 'Expected', 'Steps', 'Evidence', 'Already tried', 'Suspected component', 'Likely cause', 'Questions', 'They think', 'Would prove it', 'Severity', 'Since last good']) expect(brief).toContain(label);
+    for (const label of ['What happened', 'Expected', 'Steps', 'Evidence', 'Already tried', 'Suspected component', 'Likely cause', 'Would prove it', 'Severity', 'Since last good']) expect(brief).toContain(label);
     expect(brief).toContain('server error PUBLISH_FAILED · control-plane/publish-service.ts');
     expect(brief).not.toMatch(/\(likely\)\s*·|seen live|abcdef123456|Completeness/);
     expect(screen.getByTestId('help-dev-trace').textContent).toContain('server control-plane error PUBLISH_FAILED');
@@ -212,21 +138,8 @@ describe('the case page', () => {
     expect(issue.textContent).toBe('GitHub: #42 · Open. Close the issue on GitHub to close this case.');
     expect(issue.querySelector('a')!.getAttribute('href')).toBe('https://github.com/vrwarp/halley/issues/42');
     expect(screen.queryByText('Conversation')).toBeNull();
-    expect(screen.queryByTestId('help-tracker')).toBeNull();
+    expect(screen.getByTestId('help-case-noted').textContent).toBe('Typed: “The notice did not go up”');
+    expect(screen.queryByText(/What they saw in Help|Help them now|Try it while I watch/)).toBeNull();
   });
 
-  it("on a helper view the last card's choices are words, not live-looking buttons (fix round 12)", async () => {
-    const office = { ...(detail as object), ownProblem: false, mine: false, person: null, onBehalfOf: 'Bea Lindqvist', source: 'email', lastCard: { id: 'watch', at: 1, line: 'Would you try it once more while I watch?', answers: ['Yes, I\'ll try it now', 'Skip'] } };
-    routes[`/api/help/cases/${CODE}`] = { case: office };
-    render(
-      <HelpContext.Provider value={helpValue('editor')}>
-        <HelpCasePage caseId={CODE} onBack={() => {}} onOpenSession={() => {}} />
-      </HelpContext.Provider>,
-    );
-    await screen.findByTestId('help-case-page');
-    // An editor sees the issue but not how to close it
-    expect(screen.getByTestId('help-case-issue').textContent).toBe('GitHub: #42 · Open');
-    expect(screen.getByTestId('help-case-last-card-answers').textContent).toBe("Choices: Yes, I'll try it now · Skip");
-    expect(screen.getByTestId('help-case-last-card').querySelectorAll('li')).toHaveLength(0);
-  });
 });

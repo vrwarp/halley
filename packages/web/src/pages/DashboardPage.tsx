@@ -496,7 +496,7 @@ export function DashboardPage({
                   code={createFailed.frozen?.code ?? null}
                   safety="server_kept"
                   onTryAgain={() => handleCreate()}
-                  onGetHelp={() => help.open({ source: 'error_card', frozen: createFailed.frozen, code: createFailed.frozen?.code ?? null, retry: () => handleCreate() })}
+                  onGetHelp={() => help.open({ source: 'error_card', frozen: createFailed.frozen, code: createFailed.frozen?.code ?? null })}
                   onCarryOn={() => setCreateFailed(null)}
                   testId="new-edit-error-card"
                 />
