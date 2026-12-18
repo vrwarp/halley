@@ -500,7 +500,12 @@ export function ReplaySection({ code, person = false }: { code: string; person?:
   const [error, setError] = useState<string | null>(null);
   // Decision 36: the person's own replay is the storyboard (with "where Halley stopped"); the full
   // replay is one tap away, never opened instead of it
-  const [open, setOpen] = useState(() => takeOpenReplay(code) && !person);
+  // A link to the replay opens it for helpers and admins. The viewer's role can arrive after this
+  // mounts, so it is read on every render, until the viewer opens or closes it themselves
+  const [fromLink] = useState(() => takeOpenReplay(code));
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? (fromLink && !person);
+  const setOpen = (next: boolean | ((v: boolean) => boolean)) => setToggled(typeof next === 'function' ? next(open) : next);
   const ref = useRef<HTMLElement | null>(null);
   useEffect(() => {
     helpApi
