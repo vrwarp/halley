@@ -24,7 +24,7 @@ export interface Together {
   since: number;
   /** The ghost hand shows; false after "I'll do it myself" (the next step stays visible). */
   hand: boolean;
-  /** "Show me how": nothing is filed; a step that takes long becomes a quiet "hard to find" note. */
+  /** "Show me how": nothing is filed. */
   showMe: boolean;
   /** The next step in words when there is no goal ("I'll do it myself" on a card). */
   note?: string;
@@ -38,9 +38,6 @@ export interface Watching {
   since: number;
   until: number;
 }
-
-/** A step not done after this long, while showing how, is "hard to find". */
-export const HARD_TO_FIND_MS = 60_000;
 
 /** The step's words when Help points at the way to its control (the phone's closed chat). */
 const FALLBACK_LINES: Record<string, (line: string) => string> = {
@@ -114,21 +111,6 @@ export function TogetherStrip({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress?.achieved]);
 
-  // Showing how: a step that takes long is quietly noted as hard to find (once per step)
-  const noted = useRef(new Set<number>());
-  useEffect(() => {
-    if (!together.showMe || !progress || progress.achieved || !next) return;
-    const i = progress.next;
-    const t = setTimeout(() => {
-      if (noted.current.has(i)) return;
-      noted.current.add(i);
-      void helpApi
-        .note({ kind: 'hard_to_find', ...(next.target ? { helpId: next.target } : {}), route: window.location.pathname || '/' })
-        .catch((err) => console.warn('[halley] help: the quiet note could not be filed', err));
-    }, HARD_TO_FIND_MS);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [together.showMe, progress?.next, progress?.achieved]);
 
   return (
     <>

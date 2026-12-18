@@ -30,22 +30,10 @@ describe('"What Help noted" in sentences (fix round 3)', () => {
     expect(notedSentences([a('typed', 'typed', 'Typed', 'The notice is missing')])).toEqual(['Typed: “The notice is missing”.']);
   });
 
-  it("fix round 4: the office's reason for sending it on is the office's, never the person's typing", () => {
-    expect(notedSentences([a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')])).toEqual(['The office added: “Third person this month”.']);
-  });
-
   // Changed by design (decision 84): the office's remark is shown to the person too (fix round 5 had
   // kept it for the helpers); one list for every view, so nothing else about the pass-on is said
-  it("decision 84: the office's remark is the same sentence on the person's own case as on the helpers' view", () => {
-    const answers = [a('office.reason', 'office_reason', 'Why the office sent it', 'Third person this month')];
-    expect(notedSentences(answers)).toEqual(['The office added: “Third person this month”.']);
-    expect(notedSentences(answers).join(' ')).not.toMatch(/passed|GitHub|sent it to/i);
-  });
-
-  it('fix round 6: a stuck case kept in Halley never reads "Sent it."; a quote that ends a sentence takes no second full stop; a yes to the guess says what it was', () => {
-    // Changed by design (fix round 8): her choice, said as a choice (it may go to the developer later)
-    expect(notedSentences([a('stuck.ask', 'send_it', 'Send it')], { stuck: true })).toEqual(['Chose to keep it in Halley.']);
-    expect(notedSentences([a('office.reason', 'office_reason', 'Why', 'Bea is the third person this month.')])).toEqual(['The office added: “Bea is the third person this month.”']);
+  it('fix round 6: a quote that ends a sentence takes no second full stop; a yes to the guess says what it was', () => {
+    expect(notedSentences([a('typed', 'typed', 'Typed', 'Bea is the third person this month.')])).toEqual(['Typed: “Bea is the third person this month.”']);
     expect(notedSentences([a('guess_goal', 'yes', 'Yes')])).toEqual(['Said the guess was right.']);
   });
 });

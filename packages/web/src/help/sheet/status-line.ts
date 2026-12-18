@@ -52,10 +52,6 @@ export interface StatusState {
   withdrawn?: boolean;
   /** How the developer is named ("Sam", "the developer"). */
   developer?: string;
-  /** A stuck note: it stays in Halley, it never goes to the developer. */
-  kept?: boolean;
-  /** Handed to a person with "Ask … now" (fix round 4, decision 75): "On Joy's Help board", not "Ready to send". */
-  asked?: string | null;
   /** Decision 49's one question is showing: nothing has gone yet (fix round 5: not "Ready to send"). */
   asking?: boolean;
   /** An ending card ("That fixed it"): nothing is being tried any more (fix round 5). */
@@ -75,11 +71,8 @@ export function statusLine(phase: Phase, situation: string, goal: HelpGoalState 
   // The countdown is said once, in the bar with Undo (fix round 4): the status line waits
   if (s.sendingIn) return '';
   if (s.asking) return 'One question first';
-  // A stuck note: it stays in Halley is said once, on the card (fix round 8); the line names the topic
-  if (s.told) return s.kept ? (known ? `${topic.charAt(0).toUpperCase()}${topic.slice(1)}` : '') : known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
+  if (s.told) return known ? `Told ${dev} about ${topic}` : `Told ${dev}`;
   if (phase === 'helping') return s.ended ? '' : known ? `Trying: ${topic}` : 'Trying something';
-  // Under its ending card ("It's on Joy's Help board.") the line goes quiet: said once (fix round 6)
-  if (s.asked) return s.ended ? '' : s.asked;
   if (phase === 'sending') return 'Ready to send';
   return known ? `Looking at: ${topic}` : '';
 }

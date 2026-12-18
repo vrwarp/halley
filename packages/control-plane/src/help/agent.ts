@@ -86,7 +86,7 @@ export const HELP_AGENT_TOOLS: ReadonlyArray<{ name: HelpAgentToolName; descript
             properties: {
               label: { type: 'string' },
               icon: { type: 'string' },
-              do: { type: 'object', description: 'One support action: {"kind":"next"} | {"kind":"card","card":"send|goal_grid|areas|hoping|clarify|after_try"} | {"kind":"situation","situation":id} | {"kind":"goal","goalId":id,"words":"…"} | {"kind":"repair","repair":"restart_preview|restart_workspace|retry_save|resend_email|clear_cache"} | {"kind":"point","goalId":id} | {"kind":"prepare_request","text":"…"} | {"kind":"ask_person"} | {"kind":"watch"} | {"kind":"send"} | {"kind":"close"}' },
+              do: { type: 'object', description: 'One support action: {"kind":"next"} | {"kind":"card","card":"send|goal_grid|areas|hoping|clarify|after_try"} | {"kind":"situation","situation":id} | {"kind":"goal","goalId":id,"words":"…"} | {"kind":"repair","repair":"restart_preview|restart_workspace|retry_save|resend_email|clear_cache"} | {"kind":"point","goalId":id} | {"kind":"prepare_request","text":"…"} | {"kind":"watch"} | {"kind":"send"} | {"kind":"close"}' },
             },
             required: ['label', 'do'],
           },
@@ -140,8 +140,8 @@ export async function runHelpAgentTool(d: HelpAgentDeps, name: string, input: Re
     }
     case 'past_fixes': {
       const situation = String(input.situation ?? q.situation);
-      const rows = d.help.store.listCasesBySituation(situation, 20).filter((r) => r.stage === 'fixed' || r.stage === 'fixed_live' || r.stage === 'told');
-      return JSON.stringify(rows.slice(0, 5).map((r) => ({ closedAt: r.updated_at, note: d.help.store.listMessages(r.id).at(-1)?.body.slice(0, 300) ?? null })));
+      const rows = d.help.store.listCasesBySituation(situation, 20).filter((r) => r.outcome === 'closed');
+      return JSON.stringify(rows.slice(0, 5).map((r) => ({ closedAt: r.updated_at })));
     }
     case 'read_assistant_chat': {
       if (!q.sessionId) return JSON.stringify({ messages: [] });
@@ -159,7 +159,7 @@ export async function runHelpAgentTool(d: HelpAgentDeps, name: string, input: Re
   }
 }
 
-function systemPrompt(developer: string, contact: string, memory: unknown): string {
+function systemPrompt(developer: string, memory: unknown): string {
   return [
     'You are Halley Help: a calm help desk inside Halley, the app a church uses to edit its website. You walk alongside one person who is stuck or saw something fail.',
     'You ALWAYS answer by calling the show_card tool exactly once. Never write prose. You cannot edit the website, send anything to the assistant, or publish: you have no tool for it. To help someone change the site, use {"kind":"prepare_request"} (it puts the words in the assistant box; the person presses Send) or {"kind":"point"} (it highlights the button to press).',
@@ -167,7 +167,7 @@ function systemPrompt(developer: string, contact: string, memory: unknown): stri
     `Goal first: work out what the person is trying to do (goal ids: ${HELP_GOAL_IDS.map((g) => `${g} = ${HELP_GOALS[g].title}`).join('; ')}). Offer your best guess as a card with "guess": true and confirm it with {"kind":"goal"}.`,
     'Something useful must happen within three taps: an answer, something to try from the situation, or a safe repair ({"kind":"repair"}). Check the lenses before offering a restart: if the part that runs drafts is down, restarting won\'t help.',
     'Clarifying questions: ask at most three, each chosen to split what could have happened.',
-    `People: ${developer} looks at problems; a person to ask now is ${contact} ({"kind":"ask_person"}).`,
+    `People: ${developer} looks at problems.`,
     `Situations you can hand over to (their scripted cards continue): ${Object.entries(HELP_SITUATIONS).map(([id, s]) => `${id} = ${s.title}`).join('; ')}.`,
     `What Halley remembers about this person, to guess better. NEVER mention it, hint at it or say "last time", "you usually": ${JSON.stringify(memory)}`,
   ].join('\n\n');
@@ -188,7 +188,7 @@ export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user
   if (!help.canSpendHelpAllowance(0)) return { ok: false, reason: 'allowance_used' };
   const deadline = ctx.clock.now() + (d.timeoutMs ?? 10_000);
   const me = help.me(user);
-  const system = systemPrompt(help.developerName(), help.contactName() ?? 'the office', me.memory);
+  const system = systemPrompt(help.developerName(), me.memory);
   const q: ToolQuery = { user, sessionId: req.context.sessionId, code: req.code, situation: req.context.situation };
   const user0 = `The person's situation, from Halley's own evidence (JSON):\n${JSON.stringify(req.context)}\n\nAsked from card: ${req.from}. Show the next card.`;
   let convo: HelpModelConversation;

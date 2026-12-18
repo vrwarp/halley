@@ -25,7 +25,6 @@ function ctx(over: Partial<HelpCtx> = {}): HelpCtx {
     workSaved: null,
     canRetry: false,
     action: null,
-    contact: 'Joy',
     goalGuesses: [],
     goal: null,
     repairs: [],
@@ -72,7 +71,7 @@ describe('the help agent as a card source', () => {
     const card = currentCard(agent, c, r.state);
     expect(card.line(c)).toBe(guessCard.line);
     // "No, something else", "I'm not sure", "Ask Joy now" and "I'll do it myself" are added as on every card
-    expect(answersOf(card, c).map((a) => a.label)).toEqual(['Yes', 'Not quite', 'No, something else', "I'm not sure", 'Ask Joy now', "I'll do it myself"]);
+    expect(answersOf(card, c).map((a) => a.label)).toEqual(['Yes', 'Not quite', 'No, something else', "I'm not sure", "I'll do it myself"]);
     // Confirming the goal pins the goal card and asks the agent for the next card
     const yes = step(agent, c, r.state, { type: 'answer', answerId: 'ai_0', at: 1 });
     expect(yes.effects).toContainEqual({ type: 'goal', goalId: 'ask_assistant', words: "post Sunday's announcement", confidence: 'confirmed' });

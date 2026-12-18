@@ -1,8 +1,8 @@
 ---
 topic: help-step-by-step
-title: Help step by step: goals, fixes and a person
-summary: How Help guesses your goal and shows the next button, Not now and the goal badge, safe fixes like restarting the preview, watching you try, and asking a person.
-reviewed: 0e91582
+title: Help step by step: goals and fixes
+summary: How Help guesses your goal and shows the next button, Not now and the goal badge, safe fixes like restarting the preview, and watching you try.
+reviewed: 27a6282
 sources:
   - packages/shared/src/help-goals.ts
   - packages/shared/src/help-api.ts
@@ -24,10 +24,10 @@ sources:
   - packages/control-plane/src/help/service.ts
 ---
 
-# Help step by step: goals, fixes and a person
+# Help step by step: goals and fixes
 
 Halley Help does more than ask questions. It works out what you are trying to do, shows you the
-next button to press, tries safe fixes, and hands you to a person when you want one. This page
+next button to press, and tries safe fixes. This page
 explains those parts. The Help button, the cards, the quick check and My help are explained in the
 help topic on getting help with Halley itself.
 
@@ -94,18 +94,6 @@ arriving below). A *Next: …* strip goes when you move to another screen.
   is noted with your case (for example *try it while I watch — it went through*), where the office
   and the developer see it.
 
-## Asking a person
-
-**Ask … now** is in the small row at the bottom of every card that asks you something. It hands
-your problem to the person your church set (for example Joy in the office). Help then says, for
-example, *It's on Joy's Help board.*, and your case's conversation says the same. Halley doesn't email
-them: they see it next time they look at the Help board, with the same goal card and the card you
-were looking at. Halley keeps no office hours.
-
-When nobody is set up, the button says **Ask a person (on the Help board)**, and Help says honestly where it goes:
-*It's on Halley's Help board. Nobody is set up to answer straight away; the developer or an admin
-will see it there.*
-
 ## Common questions
 
 **How does Help know what I was doing?** From what you did in Halley in the last few minutes (which
@@ -124,9 +112,6 @@ while the preview starts again.
 
 **Why didn't Help try the restart?** Each fix runs at most once per problem, and Help doesn't
 restart when the part that runs previews is down, because it wouldn't help.
-
-**Who is "the office"?** When your church hasn't set a person to ask, Help hands your problem to the
-office. Admins set the names on the Admin screen.
 
 **Do I have to try it again while Help watches?** No. It is always optional; **Skip** goes straight
 on, and **Next time** asks again on your next visit.

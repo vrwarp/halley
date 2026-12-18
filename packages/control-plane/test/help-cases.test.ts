@@ -4,11 +4,11 @@ import path from 'node:path';
 import {
   HELP_EVENT_SCHEMA_VERSION,
   HelpAllowanceSchema,
+  HelpBoardSchema,
   HelpCaseListSchema,
   HelpCaseResponseSchema,
   HelpLensResultSchema,
   HelpStatusSchema,
-  HelpStuckNoteListSchema,
   makeReferenceCode,
   type FrozenCase,
   type HelpEvent,
@@ -122,7 +122,7 @@ describe('Halley Help: case intake', () => {
     });
     expect(res.status).toBe(201);
     const { case: c } = HelpCaseResponseSchema.parse(await res.json());
-    expect(c).toMatchObject({ code, moment: 'broken', stage: 'received', stageLabel: 'Received', summary: "Publishing didn't finish", mine: true });
+    expect(c).toMatchObject({ code, moment: 'broken', line: 'Received. Help has it.', issue: null, summary: "Publishing didn't finish", mine: true });
     expect(c.person?.email).toBe('ruth@volunteers.org');
     expect(c.device).toMatchObject({ events: 2, trigger: 'http_5xx' });
 
@@ -182,14 +182,14 @@ describe('Halley Help: case intake', () => {
     expect((await t.call(t.admin, 'GET', `/cases/${code}`)).status).toBe(200);
   });
 
-  it('lists mine, and everyone’s for admins only', async () => {
+  it('lists mine, and everyone’s on the Help board for editors and admins only', async () => {
     const t = await setup();
     await t.call(t.ruth, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'button', words: 'Where is the calendar?' });
     await t.call(t.tom, 'POST', '/cases', { code: newCode(), moment: 'idea', source: 'button', situation: 'idea' });
     const mine = HelpCaseListSchema.parse(await (await t.call(t.ruth, 'GET', '/cases')).json()).cases;
     expect(mine.map((c) => c.summary)).toEqual(['Where is the calendar?']);
-    expect((await t.call(t.ruth, 'GET', '/cases?scope=all')).status).toBe(403);
-    const all = HelpCaseListSchema.parse(await (await t.call(t.admin, 'GET', '/cases?scope=all')).json()).cases;
+    expect((await t.call(t.ruth, 'GET', '/board')).status).toBe(403);
+    const all = HelpBoardSchema.parse(await (await t.call(t.admin, 'GET', '/board')).json()).cases;
     expect(all).toHaveLength(2);
   });
 
@@ -203,7 +203,7 @@ describe('Halley Help: case intake', () => {
     expect((await t.call(null, 'POST', `/cases/${code}/enrich`, { words: 'The link never came' })).status).toBe(200);
     expect((await t.call(null, 'GET', '/cases')).status).toBe(401);
     for (let i = 2; i < ANONYMOUS_INTAKE_LIMIT; i++) {
-      expect((await t.call(null, 'POST', '/notes', { kind: 'repeated_taps' })).status).toBe(201);
+      expect((await t.call(null, 'POST', `/cases/${code}/enrich`, { words: `step ${i}` })).status).toBe(200);
     }
     expect((await t.call(null, 'POST', '/cases', { code: newCode(), moment: 'stuck', source: 'button' })).status).toBe(429);
     // Signed-in people are not limited
@@ -265,36 +265,17 @@ describe('Halley Help: case intake', () => {
     expect(full.lines).toHaveLength(1);
   });
 
-  it('keeps a conversation on a case', async () => {
-    const t = await setup();
-    const code = newCode();
-    await t.call(t.ruth, 'POST', '/cases', { code, moment: 'stuck', source: 'button' });
-    const res = await t.call(t.admin, 'POST', `/cases/${code}/messages`, { body: 'Thanks Ruth, looking at it.' });
-    expect(res.status).toBe(201);
-    const { case: c } = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json());
-    expect(c.thread[0]).toMatchObject({ authorKind: 'user', body: 'Thanks Ruth, looking at it.' });
-  });
 });
 
-describe('Halley Help: quiet notes, status, settings and allowances', () => {
-  it('counts "people get stuck here" notes per place; editors and admins read them', async () => {
-    const t = await setup();
-    await t.call(t.ruth, 'POST', '/notes', { kind: 'disabled_tapped', route: '/?session=:x', helpId: 'publish-button' });
-    await t.call(t.ruth, 'POST', '/notes', { kind: 'disabled_tapped', route: '/?session=:x', helpId: 'publish-button' });
-    await t.call(t.tom, 'POST', '/notes', { kind: 'disabled_tapped', route: '/?session=:x', helpId: 'publish-button' });
-    expect((await t.call(t.ruth, 'POST', '/notes', { kind: 'disabled_tapped', helpId: 'Ruth typed this' })).status).toBe(400);
-    expect((await t.call(t.ruth, 'GET', '/notes')).status).toBe(403);
-    const { notes } = HelpStuckNoteListSchema.parse(await (await t.call(t.admin, 'GET', '/notes')).json());
-    expect(notes).toEqual([expect.objectContaining({ kind: 'disabled_tapped', helpId: 'publish-button', count: 3, people: 2 })]);
-  });
+describe('Halley Help: status, settings and allowances', () => {
 
   it('says who you are to Help, and names the developer as the admin chose', async () => {
     const t = await setup();
-    expect(HelpStatusSchema.parse(await (await t.call(null, 'GET', '/status')).json())).toEqual({ signedIn: false, role: null, developerName: 'the developer', contactName: null, news: 0, practice: null, build: null });
+    expect(HelpStatusSchema.parse(await (await t.call(null, 'GET', '/status')).json())).toEqual({ signedIn: false, role: null, developerName: 'the developer', news: 0, build: null });
     expect((await t.call(t.ruth, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam' })).status).toBe(403);
     const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 1, developerName: 'Sam' });
-    expect(await put.json()).toMatchObject({ helpDailyCapUsd: 1, developerName: 'Sam', contacts: [], model: null });
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json())).toEqual({ signedIn: true, role: 'contributor', developerName: 'Sam', contactName: null, news: 0, practice: null, build: null });
+    expect(await put.json()).toMatchObject({ helpDailyCapUsd: 1, developerName: 'Sam', model: null });
+    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json())).toEqual({ signedIn: true, role: 'contributor', developerName: 'Sam', news: 0, build: null });
   });
 
   // Changed by design (decision 65): no recorder off-switch; the recorder is always on

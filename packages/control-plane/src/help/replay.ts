@@ -32,7 +32,6 @@ import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
 import type { CaseFile } from './brief.js';
 import { toExportableLogLine } from './evidence.js';
-import { practiceFault } from './practice.js';
 import type { HelpService } from './service.js';
 import { parseJson, type HelpCaseRecord } from './store.js';
 
@@ -142,7 +141,6 @@ export class HelpReplays {
    * A full disk sheds both; Help's cap (90 % used: A; 97 %: both); many replays at once: A.
    */
   async shedding(): Promise<{ level: HelpReplayShedding; why: string | null }> {
-    if (practiceFault('disk_full')) return { level: 'ab', why: SHED_WORDS.full };
     if (!this.usage || this.now() - this.usage.at > 60_000) {
       const u = await this.help.usage();
       this.usage = { at: this.now(), ratio: u.capBytes > 0 ? u.bytes / u.capBytes : 0 };

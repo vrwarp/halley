@@ -23,9 +23,9 @@ let repairs: unknown[] = [];
 
 function caseDetail(code: string) {
   return {
-    id: 'c1', code, moment: 'stuck', source: 'button', situation: null, summary: 'x', stage: 'received', stageLabel: 'Received', person: null, filedBy: null, onBehalfOf: null,
+    id: 'c1', code, moment: 'stuck', source: 'button', situation: null, summary: 'x', line: 'Received. Help has it.', person: null, filedBy: null, onBehalfOf: null,
     sessionId: null, sentByPerson: false, mine: true, createdAt: '2026-12-15T10:00:00Z', updatedAt: '2026-12-15T10:00:00Z', answers: [], goal: null, subject: null, words: null,
-    lights: null, route: null, device: { events: 0, trigger: null, recorder: null }, server: null, thread: [],
+    lights: null, route: null, device: { events: 0, trigger: null, recorder: null }, server: null,
   };
 }
 
@@ -42,7 +42,7 @@ beforeEach(() => {
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, url, body });
-    if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam', contactName: 'Joy' });
+    if (url.startsWith('/api/help/status')) return json({ signedIn: true, role: 'editor', developerName: 'Sam' });
     if (url === '/api/help/me') return json({ watchLater: [], memory: { goals: [], halfFinished: [], situations: [] } });
     if (url.startsWith('/api/help/lens/assistant-chat')) return json({ state: 'ok', messages: [] });
     if (url.startsWith('/api/help/lens/')) {
@@ -55,13 +55,12 @@ beforeEach(() => {
     }
     if (url === '/api/help/agent') return json(agentAnswer);
     if (url === '/api/help/cases' && method === 'POST') return json({ case: caseDetail((body as { code: string }).code) }, 201);
-    const m = /^\/api\/help\/cases\/([^/]+)\/(enrich|goal|ask-person|repairs\/[a-z_]+|repairs)$/.exec(url);
+    const m = /^\/api\/help\/cases\/([^/]+)\/(enrich|goal|repairs\/[a-z_]+|repairs)$/.exec(url);
     if (m) {
       const code = decodeURIComponent(m[1]!);
       if (m[2] === 'goal') {
         return json({ case: caseDetail(code) });
       }
-      if (m[2] === 'ask-person') return json({ name: 'Joy', how: 'Church office', named: true });
       if (m[2] === 'repairs') return json({ repairs });
       if (m[2]!.startsWith('repairs/')) {
         const repair = m[2]!.slice(8);
@@ -71,7 +70,6 @@ beforeEach(() => {
       }
       return json({ case: caseDetail(code) });
     }
-    if (url === '/api/help/notes') return json({ ok: true }, 201);
     return json({ error: 'Not found' }, 404);
   }) as typeof fetch;
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -200,26 +198,7 @@ describe('goal first, and the goal card', () => {
   });
 });
 
-describe('a person, repairs, and the agent', () => {
-  it('Ask Joy now hands the case over: "It\'s on Joy\'s Help board." (decision 75)', async () => {
-    render(
-      <HelpProvider>
-        <Place />
-      </HelpProvider>,
-    );
-    fireEvent.click(screen.getByTestId('help-button'));
-    fireEvent.click(await screen.findByTestId('help-answer-ask_person'));
-    expect(await screen.findByText("It's on Joy's Help board.")).toBeTruthy();
-    // An ending card: nothing under it
-    expect(screen.queryByTestId('help-footer')).toBeNull();
-    expect(screen.queryByTestId('help-answer-not_sure')).toBeNull();
-    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/ask-person'))).toBe(true));
-    // Filed first, then handed over
-    const iFile = calls.findIndex((c) => c.url === '/api/help/cases');
-    const iAsk = calls.findIndex((c) => c.url.endsWith('/ask-person'));
-    expect(iFile).toBeGreaterThanOrEqual(0);
-    expect(iAsk).toBeGreaterThan(iFile);
-  });
+describe('repairs, and the agent', () => {
 
   it('a restart: one confirm card ("This won’t lose your words"), then the probe before and after', async () => {
     render(

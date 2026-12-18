@@ -120,11 +120,9 @@ async function main(): Promise<void> {
     await page.waitForSelector('input[placeholder*="Easter service times"]');
     await shot(page, 'dashboard');
 
-    // Halley Help: the sheet over the dashboard (a guess at the goal, from starting a draft just
-    // now), then the quick check behind Show me
+    // Halley Help: the quick check behind Show me
     await page.click('[data-testid="help-button"]');
     await page.waitForSelector('text=It looks like you\'re trying to start a new draft. Right?');
-    await shot(page, 'help-sheet');
     await page.click('[data-testid="help-answer-not_sure"]');
     await page.waitForSelector('text=What were you hoping to do?');
     await page.click('[data-testid="help-answer-publish"]');
@@ -134,13 +132,6 @@ async function main(): Promise<void> {
     await page.waitForSelector('[data-testid="help-lights-chain"]');
     await shot(page, 'help-lights');
 
-    // The Help board (editors and admins): Check now, New case for…, known problems, the stages
-    await page.click('[data-testid="help-close"]');
-    await page.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('[data-testid="help-board-card"]');
-    await page.click('[data-testid="help-check-now-button"]');
-    await page.waitForSelector('[data-testid="help-check-sentence"]');
-    await shot(page, 'help-board');
     const unknown = [...only].filter((n) => !taken.has(n));
     if (unknown.length > 0) throw new Error(`No such screenshot: ${unknown.join(', ')}. Known: ${[...taken].join(', ')}`);
   } catch (err) {

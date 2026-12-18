@@ -31,7 +31,6 @@ import {
   type RestartRecord,
   type RollingLogStatus,
 } from '@halley/shared/log-files';
-import { practiceAt } from './practice.js';
 
 export interface EvidenceQuery {
   /** The case's request ids (browser `b-…` ids and any server ids). Matched first. */
@@ -45,26 +44,14 @@ export interface EvidenceQuery {
   /** Cap on returned lines (newest kept). Default 2000. */
   maxLines?: number;
   /**
-   * Halley not answering (fix round 3): the server's own lifecycle lines in this window (a stop, a
-   * restart, a rehearsed fault) are added even when the ids matched, so the case carries them.
+   * Halley not answering (fix round 3): the server's own lifecycle lines in this window (a stop or a
+   * restart) are added even when the ids matched, so the case carries them.
    */
   lifecycle?: { fromMs: number; toMs: number };
-  /** A real case (fix round 7): a restart a practice real stop caused is not counted. */
-  real?: boolean;
 }
 
-/** Lines that say Halley stopped, waited, came back or was failing on purpose. */
-export const LIFECYCLE_CODES = /^(CP_START|PRACTICE_[A-Z0-9_]+|HELP_REAL_STOP_[A-Z_]+|HELP_PRACTICE_(ON|OFF))$/;
-
-/** A restart record without the starts a practice real stop caused (a real case never blames a rehearsal). */
-export function withoutRealStops(rec: RestartRecord): RestartRecord {
-  return { ...rec, starts: rec.starts.filter((s) => practiceAt(Date.parse(s))?.state !== 'real_stop') };
-}
-
-/** A line a rehearsal wrote (decision 30): never a real case's evidence or cause. */
-export function isPracticeLine(code: string | undefined): boolean {
-  return Boolean(code && /^(PRACTICE_|HELP_PRACTICE_|HELP_REAL_STOP_)/.test(code));
-}
+/** Lines that say Halley stopped or came back. */
+export const LIFECYCLE_CODES = /^CP_START$/;
 
 export interface EvidenceLine {
   ts: string;
@@ -74,7 +61,7 @@ export interface EvidenceLine {
   requestId?: string;
   runId?: string;
   sessionId?: string;
-  /** Added as Halley's own story (a stop, a restart, a rehearsed fault), not by id (fix round 3). */
+  /** Added as Halley's own story (a stop, a restart), not by id (fix round 3). */
   lifecycle?: boolean;
   /** The whole parsed line (inside the church only). */
   raw: Record<string, unknown>;
@@ -298,8 +285,7 @@ export async function collectEvidence(
   const restartTo = span ? span.toMs + 10 * 60_000 : now;
   const restarts = Object.fromEntries(
     LOG_COMPONENTS.map((c) => {
-      const read: RestartRecord | null = readRestartRecord(logDir, c);
-      const rec = read && query.real ? withoutRealStops(read) : read;
+      const rec: RestartRecord | null = readRestartRecord(logDir, c);
       return [
         c,
         {

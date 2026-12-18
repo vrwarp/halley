@@ -26,11 +26,3 @@ export function trackUndo(end: () => void): () => void {
 export function endUndoNow(): void {
   for (const end of [...running]) end();
 }
-
-/** The action a "That didn't work" pill was beside, from the problem Help opened with. */
-export const UNDO_PILL_BY_SITUATION: Record<string, string> = {
-  publish_failed: 'didnt-work.publish',
-  save_failed: 'didnt-work.save',
-  upload_failed: 'didnt-work.upload',
-  assistant_not_answering: 'didnt-work.assistant',
-};

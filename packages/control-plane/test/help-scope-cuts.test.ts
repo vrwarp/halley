@@ -110,13 +110,13 @@ describe('decision 67: voice notes are gone, screenshots stay', () => {
 });
 
 describe('decision 66: no /ask and no numbered email questions', () => {
-  it('has no route to answer a question, no table for them, and nothing about them in the tracker', async () => {
+  it('has no route to answer a question, no table for them, and nothing about them on the case', async () => {
     const t = await setup();
     const code = await t.newCase();
     expect((await t.call(t.ruth, 'POST', '/asks/a1/answer', { choice: 'yes' })).status).toBe(404);
     expect(t.cp.db.prepared("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'help_asks'").get()).toBeUndefined();
-    const tracker = (await (await t.call(t.ruth, 'GET', `/cases/${code}/tracker`)).json()) as Record<string, unknown>;
-    expect('ask' in tracker).toBe(false);
+    const detail = (await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()) as { case: Record<string, unknown> };
+    expect('ask' in detail.case).toBe(false);
   });
 });
 
@@ -190,5 +190,36 @@ describe('migration 25', () => {
     expect(d.prepared("SELECT name FROM sqlite_master WHERE name IN ('help_asks', 'help_pseudonyms', 'idx_help_issues_root')").all()).toEqual([]);
     expect(d.tableColumns('help_issues').has('root_key')).toBe(false);
     expect(d.prepared("SELECT key FROM settings WHERE key = 'help.listen'").get()).toBeUndefined();
+  });
+});
+
+describe('no practice switch, progress steps, fixed message, person to ask, conversation or stuck notes', () => {
+  it('has none of their routes, and the case and status say nothing about them', async () => {
+    const t = await setup();
+    const code = await t.newCase();
+    for (const [method, url] of [
+      ['GET', '/practice'],
+      ['GET', '/practice/now'],
+      ['GET', '/practice/real-stop'],
+      ['GET', `/cases/${code}/tracker`],
+      ['GET', `/cases/${code}/card`],
+      ['POST', `/cases/${code}/ask-person`],
+      ['POST', `/cases/${code}/messages`],
+      ['POST', `/cases/${code}/forward`],
+      ['POST', `/cases/${code}/send-to-developer`],
+      ['POST', `/cases/${code}/sorted`],
+      ['POST', '/board/reply'],
+      ['GET', '/health-board'],
+      ['POST', '/issues/x/fixed-message/approve'],
+      ['GET', '/notes'],
+      ['POST', '/notes'],
+    ] as const) {
+      expect((await t.call(t.admin, method, url, method === 'POST' ? {} : undefined)).status, `${method} ${url}`).toBe(404);
+    }
+    const detail = ((await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()) as { case: Record<string, unknown> }).case;
+    for (const k of ['stage', 'stageLabel', 'practice', 'askedPerson', 'thread', 'changed', 'ending']) expect(k in detail, k).toBe(false);
+    const status = (await (await t.call(t.ruth, 'GET', '/status')).json()) as Record<string, unknown>;
+    expect('practice' in status).toBe(false);
+    expect('contactName' in status).toBe(false);
   });
 });

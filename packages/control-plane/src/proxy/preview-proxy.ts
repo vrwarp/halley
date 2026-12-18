@@ -7,7 +7,6 @@ import type { AuthService } from '../auth/google.js';
 import { canSteerSession, canViewSession, isProposalLockedForUser, type ControlPlaneDb } from '../db.js';
 import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
-import { practiceFails, practiceFault } from '../help/practice.js';
 
 function escapeHtml(str: string): string {
   return str
@@ -180,31 +179,6 @@ export const STARTING_STATUS_HTML = `<!doctype html>
       setTimeout(poll, delay);
     })();
   </script>
-</body>
-</html>`;
-
-/**
- * Halley's own page when a draft's preview stopped (the practice switch's `preview_down`): a calm
- * verdict and what is safe.
- */
-export const PREVIEW_STOPPED_HTML = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>The preview stopped</title>
-  <style>
-    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#F3F8F5; color:#1F3A2E; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; box-sizing:border-box; }
-    .card { max-width:420px; background:#EEF4F0; border:1px solid #CFE0D5; border-radius:24px; padding:24px; }
-    h1 { font-size:20px; margin:0 0 8px; }
-    p { font-size:16px; line-height:1.5; margin:0 0 8px; }
-  </style>
-</head>
-<body>
-  <div class="card" role="alert" data-testid="preview-stopped">
-    <h1>Your draft's preview stopped.</h1>
-    <p>You didn't break anything. Everything Halley had already saved is safe.</p>
-  </div>
 </body>
 </html>`;
 
@@ -535,17 +509,6 @@ export function createPreviewProxy(
     const isRead = c.req.method === 'GET' || c.req.method === 'HEAD';
     const answerEarlyIfCold =
       isRead && (acceptHeader.includes('text/html') || editorAction === '/__editor/health');
-
-    // The practice switch: this draft's preview has stopped
-    if (!editorAction && practiceFails('preview_down', { sessionId })) {
-      if (acceptHeader.includes('text/html')) {
-        return new Response(PREVIEW_STOPPED_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
-      }
-      return c.json({ error: 'The preview stopped', retryable: true }, 503);
-    }
-    if (practiceFault('preview_down') && editorAction === '/__editor/health') {
-      return c.json({ ok: false, astroReady: false, astroState: 'stopped' }, 503);
-    }
 
     let endpoint;
     try {

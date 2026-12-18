@@ -246,23 +246,6 @@ export const ALONGSIDE_CARDS: Record<string, CardDef> = {
     notSureNext: 'hoping',
   },
 
-  // ---- a person at every layer ----
-  asked: {
-    id: 'asked',
-    rhythm: 'sent',
-    useful: true,
-    noFooter: true,
-    // Honest about who sees it and when; with nobody set up it waits on the Help board (decision 8)
-    // Decision 35: it goes to them at any hour; decision 51: no hours are kept or said
-    // Decision 75: nothing is emailed to them, so never "has it" or "usually replies": it is on their board
-    line: (ctx) => (ctx.contact ? `It's on ${ctx.contact}'s Help board.` : `It's on Halley's Help board. Nobody is set up to answer straight away; ${ctx.developer} or an admin will see it there.`),
-    more: (ctx) => `Your code is ${ctx.code}. ${ctx.contact ?? 'Whoever picks it up'} can see what you saw here.`,
-    answers: (ctx) => [
-      { id: 'done', label: 'Done', icon: 'check', close: true },
-      ...(ctx.signedIn ? [{ id: 'my_help', label: 'Open My help', icon: 'home' as const, act: 'open_my_help' as const, close: true }] : []),
-    ],
-  },
-
   // ---- rescue ----
   rescue: {
     id: 'rescue',

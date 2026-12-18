@@ -1,9 +1,7 @@
 /**
- * One case file, three renderings (concept §3):
+ * One case file, two renderings (concept §3):
  *
  * - **for the person**: "Here's what I'll send: …" (`personSentence`) and the completeness meter;
- * - **for the contact** (Joy): the 10-second card, steps as plain sentences, what was already tried,
- *   suggested replies in two lengths (`joyCard` in the service builds on `joyLines`);
  * - **for the developer**: the brief in its fixed shape (`buildBrief`) and, through the export gate,
  *   the GitHub issue (`composeIssue`) and the JSON bundle
  *   (`composeBundle`).
@@ -12,9 +10,6 @@
  */
 import {
   ticketStubText,
-  HELP_NOTHING_FAILED_NO_CHECK,
-  HELP_NO_DEVICE_NO_CHECK,
-  noReplayLine,
   buildHelpReplay,
   storyboard,
   HELP_COMPLETENESS_ITEMS,
@@ -26,7 +21,6 @@ import {
   HELP_ISSUE_AREAS,
   HELP_ISSUE_TITLES,
   HELP_ISSUE_TITLE_ONE_REQUEST,
-  HELP_PRACTICE_LABELS,
   HELP_REPAIR_LABELS,
   completenessLine,
   deviceStorageLine,
@@ -58,8 +52,6 @@ import {
   type HelpRecorderStatus,
   type HelpRepairRecord,
   type HelpStackFrame,
-  replayCheckNotProof,
-  type HelpReplayCheck,
   HELP_WATCH_TRIED,
   type HelpWatchResult,
   repairFoundItWorking,
@@ -82,8 +74,6 @@ export interface CaseFile {
   clarify: HelpClarify | null;
   lights: HelpLights | null;
   attachments: HelpAttachment[];
-  /** Notes, forwards and messages on the case (inside only). */
-  notes: string[];
   /** The person (inside only) and how Halley knows them. */
   person: { name: string; email: string } | null;
   role: 'contributor' | 'editor' | 'admin' | null;
@@ -180,25 +170,11 @@ export function briefConfirmedWords(confirmedBy: string, goal: 'confirmed' | 'gu
   return goal === 'confirmed' ? 'Confirmed by the reporter' : 'Read and sent by the reporter; the goal was not confirmed';
 }
 
-/** "Reproduced: …" from the replay check on the issue (fix round 3: it moves after a replay). */
-export function reproducedWords(check: HelpReplayCheck | null | undefined, code: string): string {
-  if (!check) return `not attempted (run \`pnpm repro --case ${code}\`)`;
-  const sha = (c: string | null | undefined) => (c && c !== 'recorded' ? ` on \`${c.slice(0, 12)}\`` : '');
-  // Decision 86 first (fix round 6: it read "passed on <the fix> without failing first")
-  if (check.flaky) return `flaky on the reported build${check.reported ? ` (\`${check.reported.slice(0, 12)}\`)` : ''}: it both failed and passed; not proof`;
-  if (check.state === 'fails') return check.commit === 'recorded' ? 'the recorded failure was replayed (simulated)' : `yes, it still fails${sha(check.commit)}`;
-  if (!check.failedBefore) return `not reproduced (it passed${sha(check.commit)} without failing first)`;
-  const not = replayCheckNotProof(check);
-  return not ? `failed before, passes after${sha(check.commit)} (not proof: ${not})` : `failed before, passes after${sha(check.commit)}`;
-}
-
 /**
- * Why there is nothing to replay (fix round 6: the case page and the paste block said "not attempted
- * (run pnpm repro)" where the issue said there is no check): a rehearsal, a failure from in front of
- * Halley (no server line for it), or a stuck case. Null for a case a replay can prove.
+ * Why there is nothing to replay (fix round 6): a failure from in front of Halley (no server line for
+ * it), a stuck case, or nothing failed. Null for a case a replay can reproduce.
  */
 export function noCheckWords(f: CaseFile): string | null {
-  if (f.row.practice_json) return 'none (a rehearsal: nothing to prove)';
   const failed = failedRequest(f);
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
   if (inFront) return 'no replay check (in front of Halley)';
@@ -236,20 +212,14 @@ export function caseGoalWords(f: CaseFile): string | null {
   return f.goal?.words ?? null;
 }
 
-export const NOTHING_FAILED_NO_CHECK = HELP_NOTHING_FAILED_NO_CHECK;
-export const NO_DEVICE_NO_CHECK = HELP_NO_DEVICE_NO_CHECK;
-
-/** Decision 96's one instruction where there is nothing to replay: the issue's footer and both comments (fix round 12). */
-export const NO_REPLAY_SEND = 'Reply `/fixed-message ok anyway` to send it.';
+/** A broken case where nothing failed on the device: nothing to replay. */
+export const NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
+/** The same for a case with no device (an email, or filed for someone). */
+export const NO_DEVICE_NO_CHECK = 'no replay check (no device came with it)';
 
 /** Why a failed request has no server line: nothing answered, or something in front of Halley did. */
 export function noServerLineWhy(r: { status?: number }): string {
   return r.status === undefined || r.status === 0 ? 'no answer (nothing reached Halley, or it never answered)' : 'the answer came from in front of Halley, or Halley never logged it';
-}
-
-/** The reason Joy typed when she sent a stuck case by hand (decision 45), the latest. */
-export function officeReason(f: Pick<CaseFile, 'answers'>): string | null {
-  return [...f.answers].reverse().find((a) => a.card === 'office.reason' && a.typed)?.typed ?? null;
 }
 
 /**
@@ -423,7 +393,7 @@ export function personSentence(f: CaseFile, they?: string): string {
   return parts.length > 0 ? parts.join(' ') : HELP_RECEIPT_NOTHING_TO_REFLECT;
 }
 
-/** The person's first name, as Joy's card and the helper's view say it: signed in, or filed for. */
+/** The person's first name, as the helper's view says it: signed in, or filed for. */
 export function firstNameOf(f: Pick<CaseFile, 'person' | 'row'>): string | null {
   const name = f.person?.name ?? f.row.on_behalf_of;
   return name ? (name.split(/\s+/)[0] ?? name) : null;
@@ -527,7 +497,7 @@ export function wentDarkAt(f: CaseFile): number | null {
 }
 
 // ---------------------------------------------------------------------------------------------
-// What was tried and offered: one record, read by the receipt, Joy's panel, the brief and the issue
+// What was tried and offered: one record, read by the receipt, the brief and the issue
 // (fix round 3: the four can never disagree)
 // ---------------------------------------------------------------------------------------------
 
@@ -632,21 +602,18 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       wouldProve: 'A crash note with oom=true (exit 137) naming one of the case request ids.',
     };
   }
-  // Halley not answering has its own story (fix round 3): Halley stopped and came back (on purpose, or not)
+  // Halley not answering has its own story (fix round 3): Halley stopped and came back
   const allLines = f.server?.lines ?? [];
-  const stopLine = allLines.find((l) => l.code === 'PRACTICE_REAL_STOP') ?? allLines.find((l) => l.code === 'HELP_REAL_STOP_WAITING') ?? null;
   const cpRestarts = f.server?.restarts['control-plane']?.restartsInWindow ?? 0;
-  if (f.row.moment === 'most_broken' && (stopLine || cpRestarts > 0)) {
-    const idx = stopLine ? allLines.indexOf(stopLine) : allLines.findIndex((l) => l.code === 'CP_START');
+  if (f.row.moment === 'most_broken' && cpRestarts > 0) {
+    const idx = allLines.findIndex((l) => l.code === 'CP_START');
     return {
-      text: stopLine
-        ? `control-plane was stopped on purpose (${stopLine.code}, a practice real stop) and started again${cpRestarts > 0 ? ` (${cpRestarts === 1 ? 'one restart' : `${cpRestarts} restarts`} in the window)` : ''}`
-        : `control-plane restarted ${cpRestarts === 1 ? 'once' : `${cpRestarts} times`} in the window: Halley was not running for a while`,
-      confidence: raise(stopLine ? 'near_certain' : 'likely'),
+      text: `control-plane restarted ${cpRestarts === 1 ? 'once' : `${cpRestarts} times`} in the window: Halley was not running for a while`,
+      confidence: raise('likely'),
       component: 'control-plane',
-      codeArea: stopLine ? 'control-plane/src/help/real-stop.ts' : null,
+      codeArea: null,
       refs: idx >= 0 ? [`evidence.serverLines[${idx}]`] : ['evidence.restarts'],
-      wouldProve: stopLine ? 'The stop line and the restart counter in the same window as the phones\' failed checks.' : 'A crash note or the last lines before the restart, in the same window as the phones\' failed checks.',
+      wouldProve: 'A crash note or the last lines before the restart, in the same window as the phones\' failed checks.',
     };
   }
   const errLines = serverErrorLines(f);
@@ -682,17 +649,6 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
   // A failed HTTP status beats the client error that wraps it; a 5xx the server never logged came
   // from in front of Halley (a proxy or gateway), not from the web app (fix round 1)
   const failedFirst = failedRequest(f);
-  // Decision 77: a rehearsal's 5xx is Halley's own (the practice switch), never "in front of Halley"
-  if (f.row.practice_json && failedFirst && (failedFirst.status ?? 0) >= 500 && !hasServerLine(f, failedFirst.requestId)) {
-    return {
-      text: `${failedFirst.method} ${failedFirst.route} answered ${failedFirst.status}: a rehearsed fault (the practice switch was on)`,
-      confidence: raise('likely'),
-      component: 'control-plane',
-      codeArea: 'control-plane/src/help/practice.ts',
-      refs: ['evidence.requests'],
-      wouldProve: 'Nothing to prove: this was a rehearsal.',
-    };
-  }
   if (failedFirst && (failedFirst.status ?? 0) >= 500 && !hasServerLine(f, failedFirst.requestId)) {
     const others = (f.server?.lines.length ?? 0) > 0 && f.server?.matchedBy === 'ids';
     return {
@@ -747,7 +703,7 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     };
   }
   if (f.row.moment === 'stuck') {
-    return { text: 'nothing broke; the next step was hard to find', confidence: 'guess', component: 'web', codeArea: null, refs: [], wouldProve: 'Another person stuck at the same step (the "hard to find" notes).' };
+    return { text: 'nothing broke; the next step was hard to find', confidence: 'guess', component: 'web', codeArea: null, refs: [], wouldProve: 'Another person stuck at the same step.' };
   }
   return { text: 'not enough evidence for a cause yet', confidence: 'guess', component: 'unknown', codeArea: null, refs: [], wouldProve: 'One server line or device error at the time of the case.' };
 }
@@ -864,7 +820,7 @@ export interface IssueContext {
   lastAt: string | null;
   fingerprint: Fingerprint;
   labels: string[];
-  similar: Array<{ number: number; state: string; fixCommit: string | null }>;
+  similar: Array<{ number: number; state: string }>;
   versions: Record<string, string | null>;
   sameCauseTraces: number;
   /**
@@ -914,27 +870,7 @@ export function issueTitle(f: CaseFile, gate: ExportGate, times: number): string
   const goal = (f.row.situation ?? 'general') === 'general' ? briefGoal(f) : null;
   const base = gate.v('fixed', oneRequestFailed(f) ? HELP_ISSUE_TITLE_ONE_REQUEST : goal?.title && goal.confidence === 'confirmed' ? goal.title : (HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!), 'title');
   const step = gate.maybe('label', stoppedStep(f) ?? '');
-  // A rehearsal says so first, so nobody triages it as real (fix round 1)
-  return `${f.row.practice_json ? '[practice]' : ''}[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;
-}
-
-/** A rehearsal's practice mark (the state and the window), or null. */
-export function practiceOf(f: CaseFile): { state: string; since: string | null; until: string | null } | null {
-  const p = parseJson<{ state?: string; since?: string | null; until?: string | null } | null>(f.row.practice_json ?? null, null);
-  return p?.state ? { state: p.state, since: p.since ?? null, until: p.until ?? null } : null;
-}
-
-/** "> **Practice:** This was a practice run of …": the rehearsal's first line (no names: "an admin"). */
-export function practiceLine(f: CaseFile, gate: ExportGate): string | null {
-  const p = practiceOf(f);
-  if (!p) return null;
-  const label = HELP_PRACTICE_LABELS[p.state as keyof typeof HELP_PRACTICE_LABELS] ?? 'a broken state';
-  const at = (iso: string) => {
-    const ok = gate.maybe('iso', iso.replace(/\.\d{3}Z$/, 'Z'));
-    return ok ? readableIso(ok) : '?';
-  };
-  const window = p.since ? ` from ${at(p.since)}${p.until ? ` to ${at(p.until)}` : ''}` : '';
-  return `> **Practice:** This was a practice run of "${label}", switched on by an admin${window}. Nothing was really down.`;
+  return `[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${base}${step ? ` during ${step}` : ''}${times > 1 ? ` (x${times})` : ''}`;
 }
 
 export function issueLabels(f: CaseFile, flags: { offlineCaptured: boolean; serverDown: boolean; replayAttached: boolean }): string[] {
@@ -947,7 +883,6 @@ export function issueLabels(f: CaseFile, flags: { offlineCaptured: boolean; serv
     ...(flags.offlineCaptured ? ['help:offline-captured'] : []),
     ...(flags.serverDown ? ['help:server-down'] : []),
     ...(flags.replayAttached ? ['help:replay-attached'] : []),
-    ...(f.row.practice_json ? ['help:practice'] : []),
   ];
 }
 
@@ -1216,7 +1151,7 @@ export function evidenceTable(f: CaseFile, gate: ExportGate, bundleLines: Array<
   const routineCount = rows.length - notRoutine.length - helpCount;
   // The lines nearest the failure, most before it
   const nearest = [...notRoutine].sort((a, b) => Math.abs(a.i - anchor) - Math.abs(b.i - anchor)).slice(0, max);
-  // Halley's own story (a stop, a restart, a rehearsed fault) is always listed (fix round 3)
+  // Halley's own story (a stop, a restart) is always listed (fix round 3)
   const story = notRoutine.filter((r) => r.l.code && LIFECYCLE_CODES.test(r.l.code) && !nearest.includes(r)).slice(0, 8);
   const near = [...nearest, ...story].sort((a, b) => a.i - b.i);
   const cols = ['ts', 'component', 'level', 'code', 'request', 'route', 'status', 'time', 'ref'] as const;
@@ -1292,7 +1227,7 @@ export function composeIssue(
   const tried = f.repairs
     .filter((r) => r.outcome !== 'running')
     .map((r) => `- ${repairLine(r)}${r.before ? ` Before: ${r.before.state} \`${gate.maybe('label', r.before.code) ?? '?'}\` ${readableMs(r.before.ms)}.` : ''}${r.after ? ` After: ${r.after.state} \`${gate.maybe('label', r.after.code) ?? '?'}\` ${readableMs(r.after.ms)}.` : ''}${r.reportQuietly ? ' (it worked; reported quietly)' : ''}`);
-  // The same record Joy's panel and the case page read (fix round 3)
+  // The same record the case page reads (fix round 3)
   const tr = triedRecord(f);
   for (const id of tr.fromCardIds) {
     const safe = gate.maybe('label', id);
@@ -1307,18 +1242,17 @@ export function composeIssue(
   const versions = Object.entries(ctx.versions)
     .map(([k, v]) => `- ${k}: ${v ? `\`${gate.maybe('version', v) ?? 'held back'}\`` : 'unknown'}`)
     .join('\n');
-  const similar = ctx.similar.map((s) => `- #${s.number} (${s.state}${s.fixCommit ? `, fixed in \`${gate.maybe('version', s.fixCommit.slice(0, 12))}\`` : ''})`).join('\n') || '_none found_';
+  const similar = ctx.similar.map((s) => `- #${s.number} (${s.state})`).join('\n') || '_none found_';
   const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => gate.maybe('route', r))} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
   const bundleJson = JSON.stringify(bundle);
-  // Fix round 4 (decisions 24, 43): a rehearsal, or a failure from in front of Halley, has nothing to fix
+  // Fix round 4 (decision 43): a failure from in front of Halley has nothing to fix
   // in Halley's code; the coding agent is told so instead of being sent to "fix" it
   const noCheck = noCheckWords(f);
   const inFront = noCheck === 'no replay check (in front of Halley)';
   const noneFailed = noCheck === NOTHING_FAILED_NO_CHECK || noCheck === NO_DEVICE_NO_CHECK;
   const stuck = f.row.moment === 'stuck';
-  const nothingToFix = f.row.practice_json
-    ? "Nothing to fix in Halley's code: this was a rehearsal (an admin broke Halley on purpose with the practice switch)."
-    : noneFailed && noDeviceOf(f.row)
+  const nothingToFix =
+    noneFailed && noDeviceOf(f.row)
       ? "Nothing to replay: it was filed for them or came in by email, so no device evidence came with it. Check Halley's lines and restarts around the time it was filed (an estimate)."
     : noneFailed
       ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's lines at that time; the step strip shows what they did."
@@ -1340,14 +1274,12 @@ export function composeIssue(
     `What would prove it: ${hypothesisProof(h, gate)}`,
     `Write a failing test first, then fix. Reference "Fixes #<this issue>" in the pull request.`,
   ].join('\n');
-  const practice = practiceLine(f, gate);
   const sm = f.server?.matchedBy;
   // The body in sections: a section the gate distrusts is left out by name, never the whole issue (fix round 1)
   const sections: Array<{ field: string; lines: () => string[] }> = [
     {
       field: 'summary',
       lines: () => [
-        ...(practice ? [practice, ''] : []),
         `**Triage:** Cause (${HELP_CONFIDENCE_WORDS[h.confidence]}): ${hypText} · Evidence: ${h.refs[0] ? `\`${h.refs[0]}\`` : evidenceFallback(f.row)} · Reproduced: ${noCheck ?? `not attempted (run \`pnpm repro --case ${code}\`)`}`,
         '',
         `**Reporter:** ${ctx.reporter} · Full story in Halley: case \`${code}\``,
@@ -1416,28 +1348,26 @@ export function composeIssue(
         `${hypText}${h.refs.length ? ` · evidence: ${h.refs.map((r) => `\`${r}\``).join(', ')}` : ''} · code area: ${codeArea ? `\`${codeArea}\`` : 'not known'}`,
       ],
     },
-    // Decision 45: the office's own reason for sending a stuck case by hand, through the gate (held if distrusted)
-    ...(officeReason(f) ? [{ field: 'office reason', lines: () => ['### Why the office sent it', gate.summary(officeReason(f)!, 'office reason')] }] : []),
     { field: 'questions', lines: () => ['### Questions Help could not answer', questions.join('\n') || '_none_'] },
     {
       field: 'what the person thinks',
       lines: () => ['### What the person thinks happened', f.clarify ? `Summarised as Help's hypotheses: ${f.clarify.standing.map((s) => `\`${gate.maybe('label', s) ?? '?'}\``).join(', ') || '-'} (their words stay in Halley)` : '_not asked_'],
     },
     { field: 'brief', lines: () => ['### Brief', briefConfirmedWords(brief.confirmedBy, g.confidence)] },
-    { field: 'would prove', lines: () => ['### What would prove it', f.row.practice_json ? 'Nothing to prove: this was a rehearsal.' : hypothesisProof(h, gate)] },
+    { field: 'would prove', lines: () => ['### What would prove it', hypothesisProof(h, gate)] },
     // The brief's own sentence unless there is a goal or a step to name (fix round 9)
     { field: 'severity', lines: () => ['### Severity', goal ? brief.severity.words.replace(/Blocks: .*?\./, `Blocks: ${goal}.`) : step ? brief.severity.words.replace(/Blocks: .*?\./, 'Blocks: the step above.') : brief.severity.words] },
     { field: 'versions', lines: () => ['### Versions', versions] },
     { field: 'similar', lines: () => ['### Similar past issues', similar] },
     { field: 'code area', lines: () => ['### Suggested code area', codeArea ? `\`${codeArea}\`` : '_not known yet_'] },
     { field: 'paste', lines: () => ['### Paste this to your coding agent', '```text', paste, '```'] },
-    // Nothing to reproduce on a stuck case, a rehearsal or a failure in front of Halley (decisions 71, 43; fix round 6)
+    // Nothing to reproduce on a stuck case or a failure in front of Halley (decisions 71, 43; fix round 6)
     ...(nothingToFix ? [] : [{
       field: 'reproduce',
       lines: () => [
         '### Reproduce',
         `\`pnpm repro --case ${code}\` finds this issue's JSON bundle (with \`GITHUB_TOKEN\`, or \`--bundle case-${code}.json\`), writes \`repro/out/case-${code}.mjs\` (a Playwright script built from the person's steps, Help's own left out; typed text is replaced by placeholders) and runs it against your own Halley (\`--base <address>\` or \`HALLEY_REPRO_BASE\`; \`--email\` signs in with dev login; \`--session <draft id>\` for draft screens). It names the commit of the Halley it ran against, read from that Halley.`,
-        `Run it on the reported build first (it must fail there), then after the fix: \`pnpm repro --case ${code} --report\` comments the pair here, and Halley shows "failed before ✓ · passes after ✓". A run that never saw it fail says "couldn't reproduce".`,
+        'Run it on the reported build first (it must fail there), then after the fix. A run that never saw it fail says "couldn\'t reproduce".',
       ],
     }]),
     {
@@ -1471,15 +1401,7 @@ export function composeIssue(
   parts.push(
     '',
     '---',
-    f.row.practice_json
-      ? 'A rehearsal: this issue closes itself when practice is switched off.'
-      : inFront || (noneFailed && f.row.moment === 'most_broken')
-        ? 'No replay check and no message to approve: an admin tells the people "Halley is answering again" in Halley.'
-        : stuck
-          ? 'Comment `/fixed-message ok` to approve the message to the people once the change is in Halley (no replay check: nothing broke).'
-        : noneFailed
-          ? `${noReplayLine(noCheck)} Once the change is in Halley, Halley drafts the message to the people. ${NO_REPLAY_SEND}`
-          : 'Comment `/fixed-message ok` to approve the message to the people once the replay check reads "failed before ✓ · passes after ✓" (`/fixed-message ok anyway` if it can\'t be replayed).',
+    'Closing this issue closes the case in Halley: closed as completed, the person is told it is sorted; closed as not planned, that it won\'t change soon.',
   );
   if (held.length > 0) parts.splice(2, 0, `> **Held back by the export gate:** ${held.map((x) => `${x.field} (${x.reason})`).join('; ')}. Those parts stay in Halley; the rest is below.`);
   if (held.length > 0 && ctx.policy === 'wait_for_admin') throw new GateRefusal(held[0]!.field, held[0]!.reason);
@@ -1498,7 +1420,7 @@ export function composeIssue(
   } catch (err) {
     if (!(err instanceof GateRefusal)) throw err;
     held.push({ field: 'title', reason: err.why });
-    title = `${f.row.practice_json ? '[practice]' : ''}[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!}`;
+    title = `[help][${momentLabel(f.row.moment)}][${areaOf(f)}] ${HELP_ISSUE_TITLES[f.row.situation ?? 'general'] ?? HELP_ISSUE_TITLES.general!}`;
   }
   const labels = ctx.labels.filter((l) => {
     try {
@@ -1651,14 +1573,12 @@ export function insideTextsOf(f: CaseFile): string[] {
   if (f.row.on_behalf_of) out.push(f.row.on_behalf_of);
   if (f.goalState?.words) out.push(f.goalState.words);
   if (f.goal?.words) out.push(f.goal.words);
-  // The office's reason (decision 45) is meant to leave: it is checked by the gate itself, never a needle
-  for (const a of f.answers) if (a.typed && a.card !== 'office.reason') out.push(a.typed);
+  for (const a of f.answers) if (a.typed) out.push(a.typed);
   for (const e of f.events) {
     const inside = (e as { inside?: Record<string, string | undefined> }).inside;
     if (inside) for (const v of Object.values(inside)) if (v) out.push(v);
   }
   if (f.clarify?.personThinks) out.push(f.clarify.personThinks);
-  out.push(...f.notes);
   for (const l of f.server?.lines ?? []) {
     // A log line's `msg` is Halley's own fixed wording ("help: case filed"); counting it as inside words held back issues whose templates repeat it (fix
     // round 1). Error messages can carry what people typed, so they stay needles.

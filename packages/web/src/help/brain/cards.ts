@@ -6,7 +6,6 @@
  * them through `CardSource`.
  */
 import { HELP_SITUATIONS, isHelpSituationId, type HelpSituationId } from '@halley/shared';
-import { momentFor } from '../engine/engine.js';
 import type { AnswerDef, CardDef, CardSource, HelpCtx } from '../engine/types.js';
 import { getRecorder } from '../instance.js';
 import { failedFromCase } from '../lights/lights.js';
@@ -316,9 +315,8 @@ const COMMON: Record<string, CardDef> = {
     noFooter: true,
     // Thanks matter
     reassure: () => "Thank you. That's really helpful.",
-    // A stuck moment stays in Halley (decision 11): never "the developer has it" for those (fix round 1)
-    line: (ctx) => (momentFor(ctx.situation, ctx) === 'stuck' ? 'Noted. This stays in Halley: it helps us see where things are hard to find.' : ctx.sendingIn ? `I'll tell ${ctx.developer}.` : `Sent. ${capital(ctx.developer)} has it.`),
-    more: (ctx) => (ctx.signedIn ? "You'll see it move in My help. You don't need to do anything else." : `Keep your code: ${ctx.contact ?? capital(ctx.developer)} can look it up.`),
+    line: (ctx) => (ctx.sendingIn ? `I'll tell ${ctx.developer}.` : `Sent. ${capital(ctx.developer)} has it.`),
+    more: (ctx) => (ctx.signedIn ? "You'll see it move in My help. You don't need to do anything else." : `Keep your code: ${capital(ctx.developer)} can look it up.`),
     answers: (ctx) => [
       { id: 'done', label: 'Done', icon: 'check', close: true },
       ...(ctx.signedIn ? [{ id: 'my_help', label: 'Open My help', icon: 'home' as const, act: 'open_my_help' as const, close: true }] : []),

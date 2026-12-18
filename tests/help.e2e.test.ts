@@ -140,7 +140,7 @@ describe.concurrent('Halley Help (E2E)', () => {
       const row = page.getByTestId('help-case-row').filter({ hasText: code });
       await row.waitFor();
       // The short path said "I've told the developer": since slice 4 the case goes on to GitHub at once
-      await expect.poll(async () => row.getByTestId('help-tracker').locator('[aria-current="step"]').textContent(), { timeout: 15_000 }).toBe('Sent to the developer');
+      await expect.poll(async () => row.getByTestId('help-case-line').textContent(), { timeout: 15_000 }).toBe('Sent to the developer.');
     } finally {
       await context.close();
     }

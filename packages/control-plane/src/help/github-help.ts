@@ -2,11 +2,10 @@
  * Halley Help's GitHub client: issues in **Halley's own code repository** (decision 7: `vrwarp/halley`
  * unless an admin sets another), with the install's GitHub credentials (the GitHub App's installation
  * token, or `GITHUB_TOKEN`), or `HALLEY_HELP_GITHUB_TOKEN` when the App is not installed on the help
- * repository. Only the outbox and the tracker call it; whatever they send has passed the export gate.
+ * repository. Only the outbox and reading issues back call it; whatever they send has passed the export gate.
  */
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { noteServiceOutcome } from './outcomes.js';
-import { practiceFails } from './practice.js';
 
 export const DEFAULT_HELP_REPO = 'vrwarp/halley';
 
@@ -93,11 +92,6 @@ export class HelpGitHub {
     } catch (err) {
       throw new HelpGitHubError(401, err instanceof Error ? err.message.slice(0, 80) : 'no token');
     }
-    // The practice switch: GitHub refuses Halley's token
-    if (practiceFails('github_401')) {
-      noteServiceOutcome('github', 401, this.ctx.clock.now());
-      throw new HelpGitHubError(401, 'Bad credentials (practice)');
-    }
     let res: Response;
     try {
       res = await (this.ctx.deps.fetch ?? fetch)(`${this.ctx.config.githubApiBaseUrl}/repos/${this.repo}${path}`, {
@@ -145,25 +139,5 @@ export class HelpGitHub {
 
   getIssue(n: number): Promise<GhIssue> {
     return this.call('GET', `/issues/${n}`);
-  }
-
-  listComments(n: number, since: string | null): Promise<GhComment[]> {
-    return this.call('GET', `/issues/${n}/comments?per_page=100${since ? `&since=${encodeURIComponent(since)}` : ''}`);
-  }
-
-  /** Pull requests that mention the issue (timeline cross-references). */
-  async linkedPulls(n: number): Promise<number[]> {
-    const events = await this.call<Array<{ event: string; source?: { issue?: { number: number; pull_request?: unknown } } }>>('GET', `/issues/${n}/timeline?per_page=100`);
-    return [...new Set(events.filter((e) => e.event === 'cross-referenced' && e.source?.issue?.pull_request).map((e) => e.source!.issue!.number))];
-  }
-
-  getPull(n: number): Promise<{ number: number; state: string; merged: boolean; merge_commit_sha: string | null; merged_at: string | null; body: string | null; title: string }> {
-    return this.call('GET', `/pulls/${n}`);
-  }
-
-  /** Whether `head` contains `base` (the running build contains the fix commit). */
-  async contains(head: string, base: string): Promise<boolean> {
-    const r = await this.call<{ status: string }>('GET', `/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
-    return r.status === 'ahead' || r.status === 'identical';
   }
 }

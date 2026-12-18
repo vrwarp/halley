@@ -1,8 +1,7 @@
 /**
  * Halley Help walking alongside, end to end in a real browser against a real stack: goal first
  * (guess → confirm → goal card → Not now → resumed in the same sitting), a repair with its probes
- * before and after, Ask Joy now (the case at the top of the admin list, with what the person saw),
- * and the ghost hand on the real button. The fake AI here answers Help's agent with prose, so every
+ * before and after, and the ghost hand on the real button. The fake AI here answers Help's agent with prose, so every
  * flow also shows the scripted brain taking over.
  */
 import { afterAll, beforeAll, describe, it } from 'vitest';
@@ -107,41 +106,6 @@ describe.concurrent('Halley Help walking alongside (E2E)', () => {
       expect(mine.cases).toHaveLength(0);
     } finally {
       await context.close();
-    }
-  });
-
-  it('Ask Joy now: the person hears who has it; Joy sees the case first, with the same goal card', async ({ expect }) => {
-    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
-    const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
-    try {
-      const admin = await adminCtx.newPage();
-      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
-      const put = await admin.request.put('/api/help/settings', { data: { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null }] } });
-      expect(put.status()).toBe(200);
-
-      const ruth = await ruthCtx.newPage();
-      await signIn(ruth, stack.baseUrl, 'ruth-asks@thecrossing.website');
-      await ruth.locator('[data-help-id="dashboard.title"]').click();
-      await ruth.getByTestId('help-button').click();
-      await ruth.getByTestId('help-answer-goal.start_draft').click();
-      const ask = ruth.getByTestId('help-answer-ask_person');
-      expect(await ask.textContent()).toBe('Ask Joy now');
-      await ask.click();
-      await ruth.getByText("It's on Joy's Help board.").waitFor();
-      const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
-
-      await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
-      const first = admin.getByTestId('help-case-row').first();
-      await first.waitFor();
-      expect(await first.getByTestId('help-case-code').textContent()).toBe(code);
-      expect(await first.getByTestId('help-case-asked').textContent()).toBe('Asked for a person · Joy');
-      await first.click();
-      const saw = admin.getByTestId('help-case-saw');
-      await saw.waitFor();
-      expect(await saw.getByTestId('help-goal-card').textContent()).toContain('Goal: Start a new draft');
-    } finally {
-      await adminCtx.close();
-      await ruthCtx.close();
     }
   });
 

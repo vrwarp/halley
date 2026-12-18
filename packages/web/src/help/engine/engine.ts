@@ -20,18 +20,11 @@ export const NOT_SURE_ID = 'not_sure';
 export const ELSE_ID = 'something_else';
 export const NOT_SURE_LABEL = "I'm not sure";
 export const ELSE_LABEL = 'No, something else';
-export const ASK_PERSON_ID = 'ask_person';
 /** On a card that says something rather than asks (fix round 4): the way on, instead of "I'm not sure". */
 export const SKIP_ID = 'skip_this';
 export const SKIP_LABEL = 'Skip this';
 export const MYSELF_ID = 'myself';
 export const MYSELF_LABEL = "I'll do it myself";
-
-/** "Ask Joy now", with the configured name; "Ask a person" when nobody is set up (decision 8). */
-export function askPersonLabel(contact: string | null): string {
-  // With nobody set up, say where it goes (fix round 3)
-  return contact ? `Ask ${contact} now` : 'Ask a person (on the Help board)';
-}
 
 export interface EngineState {
   cardId: string;
@@ -133,13 +126,9 @@ export function answersOf(card: CardDef, ctx: HelpCtx): AnswerDef[] {
   const own = card.answers(ctx);
   if (card.special === 'thinking') return [];
   const ending = isEnding(card, ctx);
-  // One way to ask a person per card (fix round 4): a card that offers it itself gets no footer copy
-  const asksPerson = own.some((a) => a.act === 'ask_person');
   const footer: AnswerDef[] = ending
     ? []
     : [
-        // A person at every layer: a normal answer on any card
-        ...(asksPerson ? [] : [{ id: ASK_PERSON_ID, label: askPersonLabel(ctx.contact), icon: 'hand' as const, act: 'ask_person' as const, next: 'asked', useful: true, footer: true }]),
         // Closes Help; the next step stays visible
         { id: MYSELF_ID, label: MYSELF_LABEL, act: 'myself', close: true, footer: true },
       ];

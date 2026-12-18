@@ -2,8 +2,7 @@
  * Typed access to Halley Help's tables (migration 18, `help/schema.ts`). No behaviour here: the
  * service and the routes decide.
  */
-import crypto from 'node:crypto';
-import type { HelpMoment, HelpSource, HelpStage, HelpStruggleKind } from '@halley/shared';
+import type { HelpMoment, HelpSource } from '@halley/shared';
 import type { Clock } from '../clock.js';
 import type { ControlPlaneDb } from '../db.js';
 import { ignore } from '../log.js';
@@ -14,7 +13,6 @@ export interface HelpCaseRecord {
   moment: HelpMoment;
   source: HelpSource;
   situation: string | null;
-  stage: HelpStage;
   person_email: string | null;
   filed_by_email: string | null;
   on_behalf_of: string | null;
@@ -38,8 +36,6 @@ export interface HelpCaseRecord {
   fingerprint: string | null;
   goal_state_json: string | null;
   repairs_json: string;
-  asked_person_at: string | null;
-  asked_person_name: string | null;
   last_card_json: string | null;
   brain: string | null;
   clarify_json: string | null;
@@ -49,36 +45,14 @@ export interface HelpCaseRecord {
   issue_id: string | null;
   outcome: string | null;
   sent_at: string | null;
-  told_at: string | null;
   attachments_json: string;
   confirmed_at: string | null;
   news_at: string | null;
   seen_at: string | null;
   /** What the case's replay keeps (migration 22): `ReplayKept`. */
   replay_json?: string | null;
-  /** A rehearsal: the practice state when it was filed (`{ state, by, since, until }`). */
-  practice_json?: string | null;
   /** What the export gate held back from GitHub for this case (`[{ field, reason }]`). */
   held_json?: string | null;
-}
-
-export interface HelpMessageRecord {
-  id: string;
-  seq: number;
-  case_id: string;
-  /** `user:<email>` or `system`. */
-  author: string;
-  body: string;
-  created_at: string;
-}
-
-export interface HelpStuckNoteRecord {
-  kind: HelpStruggleKind;
-  route: string;
-  help_id: string;
-  count: number;
-  people_json: string;
-  last_at: string;
 }
 
 export function parseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -97,8 +71,6 @@ type V19Columns =
   | 'fingerprint'
   | 'goal_state_json'
   | 'repairs_json'
-  | 'asked_person_at'
-  | 'asked_person_name'
   | 'last_card_json'
   | 'brain'
   | 'clarify_json'
@@ -107,7 +79,6 @@ type V19Columns =
   | 'issue_id'
   | 'outcome'
   | 'sent_at'
-  | 'told_at'
   | 'attachments_json'
   | 'confirmed_at'
   | 'news_at'
@@ -127,7 +98,7 @@ export class HelpStore {
   // ---- cases ----
 
   insertCase(
-    row: Omit<HelpCaseRecord, 'id' | 'updated_at' | 'stage' | V19Columns> & Partial<Pick<HelpCaseRecord, V19Columns>> & { id?: string; stage?: HelpStage },
+    row: Omit<HelpCaseRecord, 'id' | 'updated_at' | V19Columns> & Partial<Pick<HelpCaseRecord, V19Columns>> & { id?: string },
   ): HelpCaseRecord {
     const id = row.id ?? this.randomUUID();
     const cols: Record<string, string | number | null> = {
@@ -136,7 +107,6 @@ export class HelpStore {
       moment: row.moment,
       source: row.source,
       situation: row.situation,
-      stage: row.stage ?? 'received',
       person_email: row.person_email?.toLowerCase() ?? null,
       filed_by_email: row.filed_by_email?.toLowerCase() ?? null,
       on_behalf_of: row.on_behalf_of,
@@ -160,7 +130,6 @@ export class HelpStore {
       goal_state_json: row.goal_state_json ?? null,
       brain: row.brain ?? null,
       last_card_json: row.last_card_json ?? null,
-      practice_json: row.practice_json ?? null,
     };
     const keys = Object.keys(cols);
     this.db
@@ -189,11 +158,9 @@ export class HelpStore {
     return (this.db.prepared('SELECT * FROM help_cases WHERE code = ?').get(code) as HelpCaseRecord | undefined) ?? null;
   }
 
+  /** Every case, newest first. */
   listCases(limit = 500): HelpCaseRecord[] {
-    // Cases where someone asked for a person come first ("Ask Joy now"), newest ask first
-    return this.db
-      .prepared('SELECT * FROM help_cases ORDER BY (asked_person_at IS NOT NULL) DESC, asked_person_at DESC, created_at DESC LIMIT ?')
-      .all(limit) as unknown as HelpCaseRecord[];
+    return this.db.prepared('SELECT * FROM help_cases ORDER BY created_at DESC LIMIT ?').all(limit) as unknown as HelpCaseRecord[];
   }
 
   listCasesFor(email: string): HelpCaseRecord[] {
@@ -202,10 +169,6 @@ export class HelpStore {
       .all(email.toLowerCase(), email.toLowerCase()) as unknown as HelpCaseRecord[];
   }
 
-  /** Cases with this fingerprint-lite, oldest first (the known-problems shelf). */
-  listCasesByFingerprint(fingerprint: string): HelpCaseRecord[] {
-    return this.db.prepared('SELECT * FROM help_cases WHERE fingerprint = ? ORDER BY created_at ASC LIMIT 500').all(fingerprint) as unknown as HelpCaseRecord[];
-  }
 
   /** Cases with this situation, newest first. */
   listCasesBySituation(situation: string, limit = 50): HelpCaseRecord[] {
@@ -223,6 +186,7 @@ export class HelpStore {
   }
 
   deleteCase(id: string): void {
+    // Old cases may still have messages
     this.db.prepared('DELETE FROM help_case_messages WHERE case_id = ?').run(id);
     this.db.prepared('DELETE FROM help_cases WHERE id = ?').run(id);
   }
@@ -230,47 +194,6 @@ export class HelpStore {
   /** Cases from everyone since `sinceIso` (for "two others had preview trouble in the last hour"). */
   listCasesSince(sinceIso: string): HelpCaseRecord[] {
     return this.db.prepared('SELECT * FROM help_cases WHERE created_at >= ? ORDER BY created_at DESC').all(sinceIso) as unknown as HelpCaseRecord[];
-  }
-
-  // ---- conversation ----
-
-  addMessage(caseId: string, author: string, body: string): HelpMessageRecord {
-    const id = this.randomUUID();
-    const seq = (this.db.prepared('SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM help_case_messages').get() as { n: number }).n;
-    this.db
-      .prepared('INSERT INTO help_case_messages (id, seq, case_id, author, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, seq, caseId, author, body, this.nowIso());
-    this.updateCase(caseId, {});
-    return this.db.prepared('SELECT * FROM help_case_messages WHERE id = ?').get(id) as unknown as HelpMessageRecord;
-  }
-
-  listMessages(caseId: string): HelpMessageRecord[] {
-    return this.db.prepared('SELECT * FROM help_case_messages WHERE case_id = ? ORDER BY seq ASC').all(caseId) as unknown as HelpMessageRecord[];
-  }
-
-  // ---- quiet notes ----
-
-  /** Counts one more "people get stuck here" note; people are kept as short hashes, at most 200. */
-  addStuckNote(kind: HelpStruggleKind, route: string | null, helpId: string | null, personEmail: string | null): void {
-    const r = route ?? '';
-    const h = helpId ?? '';
-    const existing = this.db
-      .prepared('SELECT * FROM help_stuck_notes WHERE kind = ? AND route = ? AND help_id = ?')
-      .get(kind, r, h) as HelpStuckNoteRecord | undefined;
-    const people = new Set(parseJson<string[]>(existing?.people_json, []));
-    if (personEmail && people.size < 200) {
-      people.add(crypto.createHash('sha256').update(personEmail.toLowerCase()).digest('hex').slice(0, 12));
-    }
-    this.db
-      .prepared(
-        `INSERT INTO help_stuck_notes (kind, route, help_id, count, people_json, last_at) VALUES (?, ?, ?, 1, ?, ?)
-         ON CONFLICT(kind, route, help_id) DO UPDATE SET count = count + 1, people_json = excluded.people_json, last_at = excluded.last_at`,
-      )
-      .run(kind, r, h, JSON.stringify([...people]), this.nowIso());
-  }
-
-  listStuckNotes(): HelpStuckNoteRecord[] {
-    return this.db.prepared('SELECT * FROM help_stuck_notes ORDER BY last_at DESC LIMIT 200').all() as unknown as HelpStuckNoteRecord[];
   }
 
   // ---- settings ----

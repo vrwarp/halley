@@ -5,7 +5,7 @@ import { supervisorUnreachable } from '../src/drivers/workspace-host-driver.js';
 
 function caseWith(lines: Array<{ level: string; code?: string }>): CaseFile {
   return {
-    row: { moment: 'broken', situation: 'draft_wont_open', outage_id: null, practice_json: null },
+    row: { moment: 'broken', situation: 'draft_wont_open', outage_id: null },
     events: [],
     frozen: null,
     server: { matchedBy: 'ids', span: null, crashNotes: [], restarts: {}, partial: [], truncated: false, filesRead: 1, lines: lines.map((l) => ({ ts: '2026-12-18T08:04:00.000Z', component: 'control-plane', requestId: 'b-x-1', ...l })) },

@@ -5,9 +5,8 @@
  * - Halley's own fixed wording (templates in code, situation and goal titles, repair names);
  * - **allowlisted values**, each checked by kind: ids, codes, enums, numbers, route templates,
  *   Halley's own stack frames, versions, durations, hashes, fixed labels;
- * - **short sentences** (Help's hypothesis, what would prove it, the office's reason for sending a
- *   stuck case), checked against every known name and email (the people list, the contacts, people
- *   filed for, email senders), the church's own setup values and the case's inside words.
+ * - **short sentences** (Help's hypothesis, what would prove it), checked against every known name
+ *   and email (the people list, people filed for, email senders), the church's own setup values and the case's inside words.
  *
  * Free text (what people typed or said, page titles, file names, error messages, Joy's notes,
  * forwarded emails) never becomes a value: it has no kind that accepts it. As a second line, the
@@ -102,7 +101,7 @@ const VOCABULARY: Set<string> = (() => {
   add(HELP_ISSUE_TITLE_ONE_REQUEST);
   // The title's own parts (fix round 5): area words and moments are Halley's, never inside words
   for (const a of Object.values(HELP_ISSUE_AREAS)) add(a);
-  add('broken most-broken stuck idea practice');
+  add('broken most-broken stuck idea');
   add(COMMON_WORDS);
   return words;
 })();

@@ -77,8 +77,6 @@ export type HelpActionId =
   | 'copy_code'
   /** Runs the lights again. */
   | 'check_again'
-  /** "Ask Joy now": hands the case to the configured person. */
-  | 'ask_person'
   /** The ghost hand: point at the next button and tick steps off together (the answer's `goalId`). */
   | 'point'
   /** "Open the editor with this ready": the request goes in the assistant box; the person presses Send. */
@@ -220,8 +218,6 @@ export interface HelpCtx {
   canRetry: boolean;
   /** Halley's own action in progress when it failed (`publish.start`). */
   action: string | null;
-  /** "Ask … now": the configured person's name, or null when nobody is set up (decision 8). */
-  contact: string | null;
   /** Goal guesses from the trail, best first (the guess and two alternatives). */
   goalGuesses: HelpGoalId[];
   /** The goal card, once a goal is confirmed (or resumed). */

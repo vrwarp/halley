@@ -26,7 +26,6 @@ import { overlapsContent } from './tuck.js';
 import { halfFinishedDraft, markNudged } from './nudge.js';
 import { GoalOffer } from './sheet/GoalOffer.js';
 import { HelpSheet } from './sheet/HelpSheet.js';
-import { practiceLine } from '@halley/shared';
 import { helpSafe, helpStep, noteHelpFailed, placeKey, saneDrafts } from './safe.js';
 
 export const HELP_COLORS = {
@@ -226,10 +225,6 @@ class HelpBoundary extends Component<{ children: ReactNode; code: string | null;
 }
 
 const PULSE_MS = 12_000;
-/** How often a phone showing the rehearsal banner asks whether it is still on. */
-export const PRACTICE_RECHECK_MS = 15_000;
-/** How often an open phone asks whether a rehearsal (a real stop's announcement) has begun. */
-export const PRACTICE_ANNOUNCE_POLL_MS = 5_000;
 
 const noAlongside: HelpAlongside = { point: noop, myself: noop, pauseGoal: noop, clearGoal: noop, watch: async () => {}, me: null };
 
@@ -291,37 +286,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     };
   }, [place.signedIn, place.sessionId]);
 
-  // Decision 47: a real stop is announced ("practice stop in 10 s") at the address practice never breaks;
-  // an open phone asks now and then, remembers it, and keeps the banner until Halley is back
-  useEffect(() => {
-    if (!place.signedIn || status?.practice) return;
-    const t = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void helpApi
-        .practiceNow()
-        .then((p) => {
-          if (!p) return;
-          setStatus((prev) => (prev ? { ...prev, practice: p } : prev));
-        })
-        .catch((err) => console.warn('[halley] help: could not ask whether a rehearsal is on', err));
-    }, PRACTICE_ANNOUNCE_POLL_MS);
-    return () => clearInterval(t);
-  }, [place.signedIn, status?.practice]);
-
-  // A rehearsal is on: ask now and then whether it still is, so its banner goes when it ends (fix round 3)
-  useEffect(() => {
-    if (!status?.practice) return;
-    const t = setInterval(() => {
-      void helpApi
-        .status(placeRef.current.sessionId)
-        .then((s) => {
-          setStatus((prev) => (prev ? { ...prev, practice: s.practice ?? null } : s));
-        })
-        .catch((err) => console.warn('[halley] help: could not ask whether the rehearsal is still on', err));
-    }, PRACTICE_RECHECK_MS);
-    return () => clearInterval(t);
-  }, [status?.practice]);
-
   // A "Next: …" strip belongs to the screen it was for: it goes when the screen changes (fix round 3)
   const stripScreen = useRef<string | null>(null);
   useEffect(() => {
@@ -373,15 +337,12 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     [open],
   );
 
-  // Struggle: a gentle pulse and a quiet note, never a pop-up
+  // Struggle: a gentle pulse, never a pop-up
   useEffect(() => {
     const watcher = new StruggleWatcher((signal) => {
       // Stepping through a replay or working the Help board is not struggling
       if (struggleQuietHere(placeRef.current.screen)) return;
       if (!openRef.current) setPulse(signal);
-      void helpApi
-        .note({ kind: signal.kind, ...(signal.route ? { route: signal.route } : {}), ...(signal.helpId ? { helpId: signal.helpId } : {}) })
-        .catch((err) => console.warn('[halley] help: the quiet note could not be filed', err));
     });
     setStruggleWatcher(watcher);
     const off = getRecorder().onEvent((ev) => watcher.noteEvent(ev));
@@ -532,28 +493,6 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   return (
     <HelpContext.Provider value={value}>
       {children}
-      <QuietBoundary at="practice-banner" fallback={null}>
-      {status?.practice && (
-        <div data-help-ui role="note" data-testid="help-practice-banner" className="fixed inset-x-0 top-0 z-[450] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-sm font-semibold" style={{ background: '#FFF7E6', borderColor: '#F2D49B', color: '#6B4A10' }}>
-          <span>{practiceLine(status.practice)} This is a rehearsal.</span>
-          {status.role === 'admin' && (
-            <button
-              type="button"
-              data-testid="help-practice-off"
-              className="underline underline-offset-2"
-              onClick={() =>
-                void helpApi
-                  .practiceOff()
-                  .then(() => setStatus((st) => (st ? { ...st, practice: null } : st)))
-                  .catch((err) => console.warn('[halley] help: the practice switch could not be turned off', err))
-              }
-            >
-              Turn it off
-            </button>
-          )}
-        </div>
-      )}
-      </QuietBoundary>
       <QuietBoundary at="help-tab" fallback={<PlainHelpTab onOpen={() => open({ source: 'button' })} />}>
       <div data-help-ui className="pointer-events-none fixed left-0 z-[300] flex items-center gap-2" style={{ top: '62dvh' }}>
         <button

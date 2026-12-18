@@ -12,7 +12,6 @@ import {
   CreateHelpCaseRequestSchema,
   EnrichHelpCaseRequestSchema,
   HELP_MOMENT_LABELS,
-  HELP_STAGE_LABELS,
   HELP_OUTCOMES,
   helpSituationTitle,
   deviceStorageLine,
@@ -22,9 +21,7 @@ import {
   type HelpAllowance,
   type HelpAnswer,
   type HelpCase,
-  HELP_CLOSED_MESSAGE,
   type HelpCaseDetail,
-  type HelpCaseMessage,
   type HelpEvent,
   type HelpGoal,
   type HelpLights,
@@ -32,27 +29,22 @@ import {
   type HelpRecorderStatus,
   type HelpServerEvidenceSummary,
   type HelpSettings,
-  type HelpStuckNote,
   type HelpSubject,
   type UserDto,
   HELP_GOALS,
   HELP_WATCH_MS,
   type HelpWatchResult,
-  HelpContactSchema,
   fingerprintKey,
   goalProgress,
   isHelpGoalId,
-  type HelpAskPersonResponse,
   type HelpCaseSteps,
   type HelpClarify,
-  type HelpContact,
   type HelpGoalState,
   type HelpLiveLines,
   type HelpMe,
   type HelpRepairRecord,
   type HelpSeenCard,
   type HelpSettingsInput,
-  HELP_PRACTICE_TOLD,
 } from '@halley/shared';
 import type { z } from 'zod';
 import { parseModelRef, type ModelRef } from '@halley/shared';
@@ -66,11 +58,10 @@ import { DEFAULT_HELP_DISK_CAP_MB, routeTemplate } from '@halley/shared';
 import { HelpIssues } from './issues.js';
 import { HelpReplays, SHED_WORDS, takeMediumOut } from './replay.js';
 import type { HelpEmailSignal } from './email-intake.js';
-import { practiceAt, practiceFails, practiceKnown, practiceNow } from './practice.js';
 import type { CaseFile } from './brief.js';
 import { startWatch, stopWatch, watchOfCase } from './watch.js';
 import { CaseFiles, REPLAY_FILES, type IntakeLine } from './case-files.js';
-import { collectEvidence, isPracticeLine } from './evidence.js';
+import { collectEvidence } from './evidence.js';
 import { runServerLens, type LensDeps, type LensQuery } from './lenses.js';
 import { HelpStore, parseJson, type HelpCaseRecord } from './store.js';
 
@@ -93,8 +84,6 @@ export function helpRoleOf(user: Pick<UserDto, 'isAdmin' | 'isStaffEditor' | 'ro
 export function isHelpEditorOrAdmin(user: Pick<UserDto, 'isAdmin' | 'isStaffEditor' | 'role'>): boolean {
   return helpRoleOf(user) !== 'contributor';
 }
-
-const SAME_SITTING = 'Opened Help again in the same sitting.';
 
 export class HelpCaseConflictError extends Error {}
 
@@ -144,21 +133,6 @@ async function statSafe(p: string): Promise<import('node:fs').Stats | null> {
   }
 }
 
-/** The practice mark for a case being filed: what the device saw, or the switch on when it happened. */
-export function practiceMarkFor(body: CreateBody, filedAt: string): string | null {
-  const given = (body as { practice?: { state: string; since?: string; until?: string; by?: string } }).practice;
-  const asGiven = given ? { state: given.state, since: given.since ?? null, until: given.until ?? null, by: given.by ?? null } : null;
-  // Fix round 3: the server's own clock is exact, so no grace after the switch went off. A case filed
-  // a second after a rehearsal ended is real, unless its failure happened inside it.
-  const frozen = body.evidence?.frozenCase;
-  const offset = frozen ? ([...frozen.events].reverse().find((e) => e.kind === 'request' && typeof (e as { clockOffsetMs?: number }).clockOffsetMs === 'number') as { clockOffsetMs?: number } | undefined)?.clockOffsetMs ?? 0 : 0;
-  const server = practiceAt(Date.parse(filedAt), { graceMs: 0 }) ?? (frozen ? practiceAt(frozen.createdAt + offset, { graceMs: 0 }) : null);
-  // What the phone said counts only when this process knows of no practice at all (it restarted)
-  if (!server && practiceKnown()) return null;
-  const mark = server ?? asGiven;
-  return mark ? JSON.stringify(mark) : null;
-}
-
 /**
  * Fix round 3 (theme E): a case is "most broken / Halley unreachable" only on evidence that Halley did
  * not answer: email, or the lights' server check failing. A single failed request filed live, while
@@ -177,24 +151,13 @@ export function unreachableOnEvidence(body: CreateBody): void {
   (body as { moment: CreateBody['moment'] }).moment = 'broken';
 }
 
-/**
- * Decision 46: a rehearsal's cases disappear from My help and Joy's board once it has ended (they stay
- * in Halley's records, and their GitHub issues close with a practice comment, decision 24).
- */
-export function practiceEnded(row: Pick<HelpCaseRecord, 'practice_json'>): boolean {
-  if (!row.practice_json) return false;
-  const mark = parseJson<{ state?: string; since?: string | null } | null>(row.practice_json, null);
-  const now = practiceNow();
-  return !now || (mark?.since ? now.since !== mark.since : now.state !== mark?.state);
-}
-
 /** Ways into Help that start a conversation (not a failure with its own frozen case): they join the sitting's case. */
 const SITTING_SOURCES = new Set(['button', 'struggle', 'menu', 'nudge', 'long_press']);
 
 export class HelpService {
   readonly store: HelpStore;
   readonly files: CaseFiles;
-  /** GitHub: issues, the outbox and the tracker (slice 4). */
+  /** GitHub: issues and the outbox (slice 4). */
   readonly issues: HelpIssues;
   /** Replays: the medium layers kept apart, shed first under pressure (slice 6). */
   readonly replays: HelpReplays;
@@ -226,18 +189,13 @@ export class HelpService {
         throw new HelpCaseConflictError('That reference code belongs to another case.');
       }
       // A code someone emailed in arrives later from its device: the case is theirs
-      if (!existing.person_email && email && existing.source === 'email' && !existing.filed_by_email) {
-        this.store.updateCase(existing.id, { person_email: email });
-        this.store.addMessage(existing.id, 'system', 'The full case arrived from the device that made this code.');
-      }
+      if (!existing.person_email && email && existing.source === 'email' && !existing.filed_by_email) this.store.updateCase(existing.id, { person_email: email });
       const { code: _code, source, subject: _subject, sessionId: _s, route: _r, evidence, onBehalfOf: _o, inboundEmailId: _i, forPerson: _p, ...rest } = body;
       // One sitting, one case (fix round 1): Help opened again joins the first case as a new moment,
       // and never makes what is known vaguer (a fresh "general"/"stuck" doesn't replace a real situation)
       if (SITTING_SOURCES.has(source)) {
         if (rest.situation === 'general' && existing.situation && existing.situation !== 'general') delete (rest as { situation?: string }).situation;
         if (rest.moment === 'stuck' && (existing.moment === 'broken' || existing.moment === 'most_broken')) delete (rest as { moment?: string }).moment;
-        // Said once in a row (fix round 10: two opens in a minute read as two lines)
-        if (this.store.listMessages(existing.id).at(-1)?.body !== SAME_SITTING) this.store.addMessage(existing.id, 'system', SAME_SITTING);
       }
       // (the card seen and the brain travel on as they are)
       return this.enrichCase(this.store.getCase(existing.id)!, { ...rest, events: [...(evidence.frozenCase?.events ?? []), ...(evidence.snapshot?.events ?? []), ...medium] }, user);
@@ -266,8 +224,8 @@ export class HelpService {
     const existing = signal.code ? this.store.getCaseByCode(signal.code) : null;
     const who = email.user?.name || email.fromName || email.fromAddress || 'someone';
     if (existing) {
-      this.store.addMessage(existing.id, 'system', `An email came in about this from ${who}:\n${text.slice(0, 4000)}`);
-      if (!existing.inbound_email_id) this.store.updateCase(existing.id, { inbound_email_id: email.id });
+      const words = `An email came in about this from ${who}:\n${text.slice(0, 4000)}`;
+      this.store.updateCase(existing.id, { words: [existing.words, words].filter(Boolean).join('\n\n').slice(0, 5000), ...(existing.inbound_email_id ? {} : { inbound_email_id: email.id }) });
       logger.info('help: an email joined a help case', { code: 'HELP_EMAIL_JOINED', caseCode: existing.code });
       return existing.code;
     }
@@ -314,12 +272,11 @@ export class HelpService {
   }
 
   /**
-   * Writes the intake step to the case file (decision 19: the file first). A full disk (or the
-   * practice switch pretending one) is its own error, so the device can say so.
+   * Writes the intake step to the case file (decision 19: the file first). A full disk is its own
+   * error, so the device can say so.
    */
   private async appendIntake(code: string, step: Omit<IntakeLine, 'v' | 'seq'>): Promise<IntakeLine> {
     try {
-      if (practiceFails('disk_full', { caseCode: code })) throw Object.assign(new Error('ENOSPC: no space left on device (practice)'), { code: 'ENOSPC' });
       return await this.files.append(code, step);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOSPC' || (err as NodeJS.ErrnoException).code === 'EDQUOT') {
@@ -369,8 +326,6 @@ export class HelpService {
         fingerprint: frozen && frozen.trigger.kind !== 'manual' ? fingerprintKey(frozen.trigger) : null,
         brain: body.brain ?? null,
         last_card_json: body.card ? JSON.stringify(body.card) : null,
-        // A rehearsal: the device's mark, or the switch that was on when it happened (fix round 1)
-        practice_json: practiceMarkFor(body, line.at),
       });
     }
     const body = b as unknown as EnrichBody;
@@ -468,22 +423,16 @@ export class HelpService {
         runIds: [...runIds],
         // Anchored on when it went wrong (the first failed request), not on the filing (fix round 3)
         window: { fromMs: anchor - EVIDENCE_WINDOW_MS, toMs: anchor + 60_000 },
-        // Halley not answering: the server's own stop, restart and rehearsed-fault lines (fix round 3)
+        // Halley not answering: the server's own stop and restart lines (fix round 3)
         ...(row.moment === 'most_broken' ? { lifecycle } : {}),
-        // A real case never counts the restart a practice real stop caused (fix round 7)
-        real: !row.practice_json,
       },
       { now: this.ctx.clock.now(), writerStatus: writer ? [writer] : [] },
     );
     if (this.closed) return null;
-    // A real case never takes a rehearsal's lines as its evidence or cause (decision 30 marks each one;
-    // fix round 6: Margaret's report was blamed on PRACTICE_SERVER_502). They stay counted.
-    const counted = found.lines.length;
-    if (!row.practice_json) found.lines = found.lines.filter((l) => !isPracticeLine(l.code));
     await this.files.writeServerEvidence(code, found);
     const summary: HelpServerEvidenceSummary = {
       matchedBy: found.matchedBy,
-      lines: counted,
+      lines: found.lines.length,
       errorCodes: [...new Set(found.lines.filter((l) => l.level === 'error' && l.code).map((l) => l.code!))].slice(0, 20),
       crashNotes: found.crashNotes.length,
       partial: found.partial.length > 0,
@@ -530,13 +479,10 @@ export class HelpService {
     return {
       helpDailyCapUsd: Number.isFinite(cap) && this.store.getSetting('daily_cap_usd') !== null ? cap : DEFAULT_HELP_DAILY_CAP_USD,
       developerName: this.store.getSetting('developer_name'),
-      contacts: this.contacts(),
       model: this.store.getSetting('model'),
       modelInUse: helpModelLabel(this.helpModel()),
       repo: this.store.getSetting('repo'),
       repoInUse: this.issues.gh.repo,
-      // Decision 24: on unless an admin turned it off
-      practiceCloseIssues: this.store.getSetting('practice_close_issues') !== '0',
       helpCapMb: this.diskCapMb(),
     };
   }
@@ -555,27 +501,8 @@ export class HelpService {
       this.store.setSetting('model', next.model ? next.model : null);
     }
     if (next.repo !== undefined) this.store.setSetting('repo', next.repo ? next.repo : null);
-    if (next.practiceCloseIssues !== undefined) this.store.setSetting('practice_close_issues', next.practiceCloseIssues ? null : '0');
     if (next.helpCapMb !== undefined) this.store.setSetting('disk_cap_mb', String(next.helpCapMb));
-    if (next.contacts !== undefined) {
-      const contacts = next.contacts.map((c) => HelpContactSchema.parse(c));
-      this.store.setSetting('contacts', contacts.length > 0 ? JSON.stringify(contacts) : null);
-    }
     return this.settings();
-  }
-
-  /** The people "Ask … now" hands a case to (decision 8: set by admins; none by default). */
-  contacts(): HelpContact[] {
-    const raw = parseJson<unknown[]>(this.store.getSetting('contacts'), []);
-    return raw.flatMap((c) => {
-      const parsed = HelpContactSchema.safeParse(c);
-      return parsed.success ? [parsed.data] : [];
-    });
-  }
-
-  /** The first contact's name, or null (cards then say "the office"). */
-  contactName(): string | null {
-    return this.contacts()[0]?.name ?? null;
   }
 
   /** "the developer", or the first name an admin set (decision 1). */
@@ -643,19 +570,8 @@ export class HelpService {
     return situation ?? HELP_MOMENT_LABELS[row.moment];
   }
 
-  /**
-   * A case's own ending, in place of the dots running to Fixed: closed on GitHub with no fix, a
-   * rehearsal that is over (fix round 6: a cleared practice case said "You'll see here when it
-   * moves").
-   */
-  endingOf(row: HelpCaseRecord): string | null {
-    if (row.outcome === 'closed') return HELP_CLOSED_MESSAGE;
-    if (practiceEnded(row)) return `${HELP_PRACTICE_TOLD} Thank you, your report reached ${this.developerName()}.`;
-    return null;
-  }
-
   toCase(row: HelpCaseRecord, viewer: UserDto | null): HelpCase {
-    const tracker = this.issues.tracker(row);
+    const issue = this.issues.getIssue(row.issue_id);
     return {
       id: row.id,
       code: row.code,
@@ -663,8 +579,6 @@ export class HelpService {
       source: row.source,
       situation: row.situation,
       summary: this.summaryOf(row),
-      stage: row.stage,
-      stageLabel: HELP_STAGE_LABELS[row.stage] ?? row.stage,
       person: this.person(row.person_email),
       filedBy: this.person(row.filed_by_email),
       onBehalfOf: row.on_behalf_of,
@@ -672,22 +586,15 @@ export class HelpService {
       sentByPerson: row.sent_by_person === 1,
       mine: this.isMine(row, viewer),
       ownProblem: Boolean(viewer && row.person_email === viewer.email.toLowerCase()),
-      practice: Boolean(row.practice_json),
-      askedPerson: row.asked_person_at ? { name: row.asked_person_name || 'the office', at: row.asked_person_at } : null,
       brain: row.brain === 'agent' || row.brain === 'scripted' || row.brain === 'mixed' ? row.brain : null,
+      // Old rows may carry outcomes that are gone (a stuck note, kept back): those read as none
       outcome: (HELP_OUTCOMES as readonly string[]).includes(row.outcome ?? '') ? (row.outcome as HelpCase['outcome']) : null,
-      ending: this.endingOf(row),
-      line: tracker.line,
-      changed: tracker.fixed?.changed ?? null,
+      line: this.issues.line(row),
+      issue: issue ? { number: issue.number, url: issue.url, state: issue.state } : null,
       news: Boolean(row.news_at && (!row.seen_at || row.seen_at < row.news_at)),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
-  }
-
-  message(m: { id: string; author: string; body: string; created_at: string }): HelpCaseMessage {
-    const isUser = m.author.startsWith('user:');
-    return { id: m.id, authorKind: isUser ? 'user' : 'system', person: isUser ? this.person(m.author.slice(5)) : null, body: m.body, createdAt: m.created_at };
   }
 
   toDetail(row: HelpCaseRecord, viewer: UserDto | null): HelpCaseDetail {
@@ -701,7 +608,6 @@ export class HelpService {
       route: row.route,
       device: { events: row.device_events, trigger: row.device_trigger, recorder: parseJson<HelpRecorderStatus | null>(row.recorder_json, null) },
       server: parseJson<HelpServerEvidenceSummary | null>(row.server_json, null),
-      thread: this.store.listMessages(row.id).map((m) => this.message(m)),
       goalState: this.goalState(row),
       repairs: this.repairs(row),
       lastCard: parseJson<HelpSeenCard | null>(row.last_card_json, null),
@@ -713,44 +619,15 @@ export class HelpService {
   }
 
   listMine(viewer: UserDto): HelpCase[] {
-    return this.store.listCasesFor(viewer.email).filter((r) => !practiceEnded(r)).map((r) => this.toCase(r, viewer));
+    return this.store.listCasesFor(viewer.email).map((r) => this.toCase(r, viewer));
   }
 
   listAll(viewer: UserDto): HelpCase[] {
-    return this.store.listCases().filter((r) => !practiceEnded(r)).map((r) => this.toCase(r, viewer));
-  }
-
-  /**
-   * "Where people get stuck": the quiet notes, plus the stuck moments still open (fix round 1: they
-   * used to show only once their quiet spell was over, so the list said "None yet" beside them).
-   */
-  stuckNotes(): HelpStuckNote[] {
-    const notes = this.store.listStuckNotes().map((n) => ({
-      kind: n.kind,
-      route: n.route || null,
-      helpId: n.help_id || null,
-      count: n.count,
-      people: parseJson<string[]>(n.people_json, []).length,
-      lastAt: n.last_at,
-    }));
-    const open = this.ctx.db
-      .prepared("SELECT * FROM help_cases WHERE moment = 'stuck' AND outcome IS NULL AND issue_id IS NULL AND asked_person_at IS NULL AND source != 'migrated' ORDER BY updated_at DESC LIMIT 200")
-      .all() as unknown as HelpCaseRecord[];
-    for (const row of open) {
-      const goal = this.goalState(row);
-      const helpId = goal ? `goal.${goal.goalId}` : null;
-      const route = row.route ?? null;
-      const same = notes.find((n) => n.kind === 'hard_to_find' && n.route === route && n.helpId === helpId);
-      if (same) {
-        same.count++;
-        if (row.updated_at > same.lastAt) same.lastAt = row.updated_at;
-      } else notes.push({ kind: 'hard_to_find', route, helpId, count: 1, people: 1, lastAt: row.updated_at });
-    }
-    return notes.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+    return this.store.listCases().map((r) => this.toCase(r, viewer));
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Walking alongside: the goal card, memory, the known-problems shelf, a person, watching
+  // Walking alongside: the goal card, memory, watching
   // ---------------------------------------------------------------------------------------------
 
   goalState(row: HelpCaseRecord): HelpGoalState | null {
@@ -784,7 +661,7 @@ export class HelpService {
       }
       if (row.situation && row.situation !== 'general') situations.set(row.situation, (situations.get(row.situation) ?? 0) + 1);
       const w = parseJson<{ state?: string } | null>(row.watch_json, null);
-      if (w?.state === 'later' && watchLater.length < 5 && !['fixed', 'fixed_live', 'told'].includes(row.stage)) watchLater.push({ code: row.code, situation: row.situation });
+      if (w?.state === 'later' && watchLater.length < 5 && !row.outcome) watchLater.push({ code: row.code, situation: row.situation });
     }
     const top = <K extends string>(m: Map<K, number>) => [...m].sort((a, b) => b[1] - a[1]).slice(0, 10);
     return {
@@ -799,21 +676,7 @@ export class HelpService {
 
   /** How many of the person's cases have something new for them (the badge on My help). */
   newsFor(user: UserDto): number {
-    // A rehearsal's cases left My help when it ended (decision 46): their news goes with them (fix round 4)
-    return this.store.listCasesFor(user.email).filter((r) => r.news_at && (!r.seen_at || r.seen_at < r.news_at) && !practiceEnded(r)).length;
-  }
-
-  /** "Ask Joy now": hands the case to the first contact (or "the office" when none is set). */
-  askPerson(row: HelpCaseRecord, user: UserDto | null): HelpAskPersonResponse {
-    const contact = this.contacts()[0] ?? null;
-    const name = contact?.name ?? 'the office';
-    this.store.updateCase(row.id, { asked_person_at: this.store.nowIso(), asked_person_name: name, sent_by_person: 1 });
-    const who = user?.name || user?.email || 'Someone';
-    // Decision 75: the card's own words; nothing says the person has been told (fix round 5)
-    this.store.addMessage(row.id, 'system', `${who} asked for a person. ${contact ? `It's on ${contact.name}'s Help board.` : "It's on Halley's Help board."}`);
-    logger.info('help: a person was asked', { code: 'HELP_PERSON_ASKED', caseCode: row.code, named: Boolean(contact) });
-    // Decision 35: it goes to them whatever the time (decision 51: no hours are kept or shown)
-    return { name, how: contact?.how ?? '', named: Boolean(contact) };
+    return this.store.listCasesFor(user.email).filter((r) => r.news_at && (!r.seen_at || r.seen_at < r.news_at)).length;
   }
 
   /** "Try it while I watch": later, running (debug logging for the device's request ids for 2 minutes), done. */
@@ -1016,17 +879,5 @@ export class HelpService {
     this.replays.forgetUsage();
     if (deletedCases + evicted > 0) logger.info('help: retention', { code: 'HELP_RETENTION', deletedCases, evicted });
     return { deletedCases, evicted };
-  }
-
-  // ---------------------------------------------------------------------------------------------
-  // Clarifying by email
-  // ---------------------------------------------------------------------------------------------
-
-  /** A reply on a thread Help started (the ending message): the person's words go into the case. */
-  emailReply(code: string, text: string, from: string | null): void {
-    const row = this.store.getCaseByCode(code);
-    if (!row) return;
-    this.store.addMessage(row.id, `user:${(from ?? 'email').toLowerCase()}`, `By email: ${text.trim().slice(0, 4000)}`);
-    logger.info('help: an emailed reply arrived', { code: 'HELP_EMAIL_ANSWER', caseCode: code });
   }
 }

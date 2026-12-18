@@ -1,8 +1,8 @@
 ---
 topic: halley-help
 title: Getting help with Halley itself
-summary: The Help button, goals and step-by-step help, what Help checks and tries, asking a person, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
-reviewed: 0e91582
+summary: The Help button, goals and step-by-step help, what Help checks and tries, the "That didn't work" card and its code, greyed-out buttons, My help, and Help cases.
+reviewed: 27a6282
 sources:
   - packages/web/src/help/TicketStub.tsx
   - packages/web/src/help/sheet/undo.ts
@@ -44,8 +44,6 @@ sources:
 
 # Getting help with Halley itself
 
-![The Help sheet open over the dashboard, its top line saying "Looking at: what you were doing": a guess at the goal ("It looks like you're trying to start a new draft. Right?") with small pictures of three goals, No, something else, I'm not sure, then one quiet row (Ask a person, I'll do it myself, What I know so far) and Show me how to do something; nothing has gone wrong yet, so there is nothing to send. The green Help tab is on the left edge](images/help-sheet.jpg)
-
 Halley Help is for when Halley itself gets in your way: something didn't work, a button is greyed
 out, or you can't find how to do something. It is about the Halley app, not about the church
 website. To change the website, ask in a draft as usual. Help never changes the website.
@@ -72,8 +70,7 @@ The card's own answers come first. Under them, only what fits the moment:
 - **I'm not sure**: a real answer on every card that asks you something. Help carries on without
   it. Cards that only tell you something (for example *That fixed it.* or *Let's try this.*) don't
   have it; where you could go on past them, they have **Skip this** instead (with an arrow, not a
-  tick: skipping isn't something you tried). A card that offers to ask a person itself doesn't
-  repeat **Ask … now** in its bottom row.
+  tick: skipping isn't something you tried).
 - **More**: the detail behind a one-line card.
 - **Send it**: only when something went wrong and nothing has been sent yet. On the first card it
   sits beside **Walk me through it**, which goes on with Help instead. When Help is showing you how
@@ -82,23 +79,21 @@ The card's own answers come first. Under them, only what fits the moment:
 - Once your problem has gone to the developer, the card says **Sent to …** (the developer) with a
   tick, and **See what I sent** shows **Here's what I sent.**, what the developer got, and *Anything to
 add?* with **That's all** and **Add something**.
-- One small row at the bottom: **Ask … now** (for example *Ask Joy now*;
-  **Ask a person (on the Help board)** when nobody is set up), **I'll do it myself** (closes Help; the next step stays on the screen) and
+- One small row at the bottom: **I'll do it myself** (closes Help; the next step stays on the screen) and
   **What I know so far** (see below).
 - **Type or say it instead** on question cards: write (or say, where the phone allows it) a few
   words, then **Use these words**. Help reads your own words back as a card ("So: “…”. Right?"),
   sometimes with a quiet line under them saying how it will look at it. It never turns into a chat.
 - **Show me how to do something** on the first card when nothing has gone wrong.
 
-Cards that end something (*That fixed it.*, *It's on Joy's Help board.*, the receipt after sending, a greyed-out
+Cards that end something (*That fixed it.*, the receipt after sending, a greyed-out
 button's answer, *Restart your draft's preview?*) show only their own answers.
 
 The line at the top says what Help is looking at and where your report is, for example *Looking at:
 publishing*, *Trying: your draft's preview*, *One question first*, *Ready to send*, *Sending to the
-developer in 8 s*, *Told the developer about publishing*, just the topic for a "hard to find" note
-(its card already says *Noted. This stays in Halley…*) or *Taken back: nothing was sent*. It never says a report went before it has, once
-something worked (*That fixed it.*) it no longer says *Trying*, and under *It's on Joy's Help
-board.* it says nothing more.
+developer in 8 s*, *Told the developer about publishing* or *Taken back: nothing was sent*. It
+never says a report went before it has, and once something worked (*That fixed it.*) it no longer
+says *Trying*.
 **What I know so far** lists what Halley already saw (which screen you were on, your device, what
 failed and when), with your code underneath. Tap **Not right** next to anything that is wrong.
 
@@ -194,8 +189,8 @@ Your case keeps your answers and words, what your device noticed in the last min
 which buttons were tapped, which requests failed, not what you typed into pages), a replay of what
 was on your screen, and the result of the quick check. Halley adds its own server notes for the same moment. All of that stays in your
 church's Halley. The developer gets a careful, nameless version on GitHub: no names, email
-addresses or words. The help topic "After you send" explains what is sent, the steps up to
-**Changed, try again**, and the Help board.
+addresses or words. The help topic "After you send" explains what is sent, where your report is,
+and the Help board.
 
 When Help says what it found, **Want to see what happened?** under the card shows up to five small
 pictures of your last steps, each in words (*You pressed Publish.*), with a big red arrow and
@@ -234,8 +229,7 @@ or on the Help board unless you tap **It still seems wrong**. This works for **P
   window's card showed, if it showed one). For about ten seconds Help shows *Sending to … in … s.
   Tapped it by mistake?* with **Undo**, and the card says *I'll tell … in … s*; nothing leaves your
   phone until then.
-  **Undo** shows **Taken back. Nothing was sent.**: Halley keeps only a quiet note that it happened
-  (on the Help board under **Where people get stuck**), and **Carry on** closes Help.
+  **Undo** shows **Taken back. Nothing was sent.**: nothing is kept, and **Carry on** closes Help.
 - When something you just did fails (for example publishing), the **Help** tab and the
   **That didn't work** button beside it pulse gently (with reduced motion, a still ring instead).
   Nothing opens by itself; tap one if you want help. When the tab sits over the page it stays a
@@ -246,10 +240,9 @@ or on the Help board unless you tap **It still seems wrong**. This works for **P
 
 If you tap the same thing again and again, undo several times in a row, go back and forth between
 two screens, tap a greyed-out button twice, or ask the assistant the same thing three times, the
-**Help** tab pulses gently and says **Looks fiddly. Want a hand?** Nothing pops up; tap it if you
-like. Halley also keeps a quiet, anonymous count of where people get stuck, so the screens can be
-made clearer. Stepping through a replay, and working on the Help board, case pages and the admin
-screens, never count as struggling.
+**Help** tab pulses gently and says **Looks fiddly. Want a hand?** Nothing pops up and nothing is
+filed; tap it if you like. Stepping through a replay, and working on the Help board, case pages and
+the admin screens, never count as struggling.
 
 When you come back to the dashboard and one of your drafts has changes that were never published,
 Help may ask once: *You were working on "…". Pick up where you left off?* with **Open it** and
@@ -258,45 +251,37 @@ Help may ask once: *You were working on "…". Pick up where you left off?* with
 ## My help
 
 **My help** in the account menu lists everything you asked Help about, newest first, each with its
-code and where it is, in one line of words (for example *Sent to the developer. You'll see here when
-it moves.*) with seven dots under it. The steps are **Received**, **Understood**,
-**Sent to the developer**, **Being worked on**, **Changed**, **Changed, try again** and
-**You've been told**. When the developer wrote one sentence about what changed, it sits under that
-line once you have been told. A case with news shows **Something new**. A case from a rehearsal (an admin
-was breaking Halley on purpose) is marked *Practice: a rehearsal, nothing was really down*.
+code and where it is, in one line (for example *Sent to the developer.*, or *This is sorted now.
+Thank you for telling us.* once the developer has closed it). A case with news shows **Something
+new**.
 
 If you open Help again in the same sitting (within half an hour), what you tell it joins the case
-you already have, so it keeps one code. Open one to see what was sent, where it is and its conversation;
-**Send message** adds to it. **What happened (replay)** on the case shows the pictures of your steps
-(a case made from an email has no device, so it has no replay, nor does a case
-whose device sent no steps); **What Help noted** is left out when Help noted nothing;
-**Watch it** steps through the whole replay (the help topic "After you send" explains it).
+you already have, so it keeps one code. Open one to see what happened, what was sent and where it
+is. **What happened (replay)** on the case shows the pictures of your steps (a case made from an
+email has no device, so it has no replay, nor does a case whose device sent no steps);
+**What Help noted** is left out when Help noted nothing; **Watch it** steps through the whole replay
+(the help topic "After you send" explains it).
 
 ## For editors and admins: Help cases
 
-Editors and admins have **Help cases** in the account menu. It opens the **Help board** (see the
-help topic "After you send"), then everyone's cases and **Where people get stuck** (the quiet
-counts, including stuck moments still open and steps people took a long time to find while Help
-showed them how).
+Editors and admins have **Help cases** in the account menu. It opens the **Help board**: one line
+about whether Halley is answering, and every report, newest first, with its GitHub issue (see the
+help topic "After you send").
 
-Cases where someone asked for a person come first, marked **Asked for a person · …** with the
-person's name. Opening someone else's case shows **What they saw in Help** (the goal card and the
-last card, its buttons listed as words after *Choices:*; only helpers see it, the person's own case doesn't show Help's old cards), what Help already tried, and, when it asked, what the person thinks happened beside what
-the evidence shows. With the person on the phone, **Help them now** gives the next thing to say, one
-line at a time; ask them to say when each step is done. Steps their device already sent are ticked. When Help didn't know their goal,
-it starts with *Ask them which of these they were trying to do:* and the same choices Help shows
-them.
+Opening someone else's case shows **What they saw in Help** (the goal card and the last card, its
+buttons listed as words after *Choices:*; only helpers see it, the person's own case doesn't show
+Help's old cards), what Help already tried, and, when it asked, what the person thinks happened
+beside what the evidence shows. With the person on the phone, **Help them now** gives the next
+thing to say, one line at a time; ask them to say when each step is done. Steps their device already
+sent are ticked. When Help didn't know their goal, it starts with *Ask them which of these they were
+trying to do:* and the same choices Help shows them.
 
 Admins also find **Halley Help** on the **Admin** screen, with **Open the Help board** and the
 settings: Help's own small daily AI allowance (separate from the editing allowance), the name
-messages use for the developer, where help issues go on GitHub, and the people **Ask … now** hands
-problems to (**Add a person**, with who they are and their **Email**; they are shown in the order
-you list them). Help's notes on people's devices are always on. **Save Help settings** keeps
-them. The same section has **Outage drill**: pick what fails and for how long to see how Help
-behaves; every screen marks it as a test and it turns itself off. On a case, admins
-see Halley's notes arrive while someone tries it while Help watches (Help's own requests counted
-on one *+N Help lines* line), and then what Help saw
-(*Watched: it went through.* or *Watched: it failed again.*).
+messages use for the developer, and where help issues go on GitHub. Help's notes on people's devices
+are always on. **Save Help settings** keeps them. On a case, admins see Halley's notes arrive while
+someone tries it while Help watches (Help's own requests counted on one *+N Help lines* line), and
+then what Help saw (*Watched: it went through.* or *Watched: it failed again.*).
 
 ## Common questions
 
@@ -326,8 +311,6 @@ as a badge next to Help while this page stays open (not on another device, and n
 it). Pressing **Help** then offers
 **Carry on with: …** or **Something new**.
 
-**Can I talk to a person?** Yes, **Ask … now** is on every card.
-
 **Where did "Report a problem" and "My reports" go?** Halley Help replaced them. Earlier reports
 are under **My help**, each with a code.
 
@@ -335,5 +318,3 @@ are under **My help**, each with a code.
 
 - Help cases are written to a file on the server first, then to Halley's database.
 - The quick check uses one read-only check per part, each limited to 2 seconds.
-- The "people get stuck here" notes hold only the kind of struggle, the screen and the button's
-  name, never what you typed.

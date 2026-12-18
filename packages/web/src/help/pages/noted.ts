@@ -1,7 +1,7 @@
 /**
  * "What Help noted" in sentences, not a list of button labels (fix round 3): "Asked to be walked
  * through it." "Wasn't sure." "Picked: Start a new draft." "Tried from Help: reload the preview."
- * Repeats are counted ("Wasn't sure" just once), never listed four times; Joy's reason is the office's.
+ * Repeats are counted ("Wasn't sure" just once), never listed four times.
  */
 import { repairLine, type HelpAnswer, type HelpRepairRecord } from '@halley/shared';
 
@@ -12,8 +12,6 @@ const CONTROLS: Record<string, string> = {
   send: 'Sent it',
   send_it: 'Sent it',
   send_now: 'Sent it',
-  ask_person: 'Asked for a person',
-  ask_joy: 'Asked for a person',
   myself: 'Chose to carry on alone',
   next_time: 'Saved "Try it while I watch" for next time',
   skip: 'Skipped it',
@@ -25,15 +23,9 @@ function lowerFirst(s: string): string {
   return s ? s.charAt(0).toLowerCase() + s.slice(1) : s;
 }
 
-// "Send it" on a stuck case kept it in Halley for the office (fix round 6: it read "Sent it.")
-const SENDS = new Set(['send', 'send_it', 'send_now']);
-
-function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>, stuck: boolean): string {
-  // Joy's reason when she sent it on (decision 45) is the office's, never the person's own typing (fix round 4)
-  if (a.card === 'office.reason' && a.typed) return `The office added: “${a.typed}”`;
+function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>): string {
   if (a.typed) return `Typed: “${a.typed}”`;
   if (a.answer === 'not_sure') return "Wasn't sure";
-  if (stuck && SENDS.has(a.answer)) return 'Chose to keep it in Halley';
   if (CONTROLS[a.answer]) return CONTROLS[a.answer]!;
   // A yes to Help's guess says what it agreed to (fix round 6: "Picked: Yes.")
   if (/goal/.test(a.card) && (a.answer === 'yes' || /^yes\b/i.test(a.label))) return 'Said the guess was right';
@@ -43,10 +35,10 @@ function sentence(a: Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>, st
   return `Chose “${a.label.replace(/\.$/, '')}”`;
 }
 
-export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>>, opts: { stuck?: boolean } = {}): string[] {
+export function notedSentences(answers: ReadonlyArray<Pick<HelpAnswer, 'card' | 'answer' | 'label' | 'typed'>>): string[] {
   const out: Array<{ text: string; n: number }> = [];
   for (const a of answers) {
-    const text = sentence(a, Boolean(opts.stuck));
+    const text = sentence(a);
     const last = out.at(-1);
     if (last && last.text === text) last.n += 1;
     else out.push({ text, n: 1 });

@@ -58,8 +58,6 @@ function answerFor(a: HelpAgentCard['answers'][number], i: number, ctx: HelpCtx)
       return { ...base, goalId: d.goalId, goal: { words: goalWords(d.goalId) }, act: 'point', useful: true, close: true };
     case 'prepare_request':
       return { ...base, act: 'prepare_request', prepare: d.text, useful: true, close: true };
-    case 'ask_person':
-      return { ...base, act: 'ask_person', next: 'asked', useful: true };
     case 'watch':
       return { ...base, next: 'watch_offer' };
     case 'send':

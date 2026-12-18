@@ -1,6 +1,6 @@
 /**
  * Halley Help, walking alongside (slice 3), on the server: the goal card kept on the case and
- * resumed on another device, quiet memory, the known-problems shelf, "Ask Joy now", safe repairs and
+ * resumed on another device, quiet memory, the card the person saw, safe repairs and
  * their rules, try it while I watch, and the agent's boundary and fallbacks.
  */
 import fs from 'node:fs/promises';
@@ -9,11 +9,9 @@ import path from 'node:path';
 import {
   HELP_EVENT_SCHEMA_VERSION,
   HelpAgentResponseSchema,
-  HelpCaseListSchema,
   HelpCaseResponseSchema,
   HelpKnownSchema,
   HelpMeSchema,
-  HelpStatusSchema,
   makeReferenceCode,
   type FrozenCase,
   type HelpAgentRequest,
@@ -207,20 +205,9 @@ describe('Halley Help: the goal card', () => {
     // Fix round 11: no "the step that stopped ✓" where nothing stopped
     expect(receipt.completeness.items.map((i) => i.id)).not.toContain('failing_step');
     expect(receipt.sentence).toContain("The preview didn't load.");
-    const card = (await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json()) as { tenSeconds: string };
-    expect(card.tenSeconds).toMatch(/^Ruth[^.]* had trouble: the preview didn't load\./);
-    expect(card.tenSeconds).not.toContain("couldn't ask the assistant");
     const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { noReplay: string | null; brief: { triage: string } };
     expect(dev.noReplay).toBe('no replay check (nothing failed on this device)');
     expect(dev.brief.triage).not.toContain('pnpm repro');
-    // A goal already done doesn't become the "couldn't" line either
-    const done = await t.file(t.ruth, { situation: 'general' });
-    await t.call(t.ruth, 'PUT', `/cases/${done}/goal`, { state: goal({ achievedAt: new Date().toISOString() }) });
-    expect(((await (await t.call(t.admin, 'GET', `/cases/${done}/card`)).json()) as { tenSeconds: string }).tenSeconds).not.toContain("couldn't post Sunday's announcement");
-    // Fix round 9: the goal card's own first-person words read as theirs on the helper's line
-    const mine = await t.file(t.ruth, { situation: 'general' });
-    await t.call(t.ruth, 'PUT', `/cases/${mine}/goal`, { state: goal({ words: 'Publish my changes' }) });
-    expect(((await (await t.call(t.admin, 'GET', `/cases/${mine}/card`)).json()) as { tenSeconds: string }).tenSeconds).toMatch(/^Ruth[^.]* couldn't publish their changes\./);
   });
 
   it('keeps the goal on the case, and (decision 63) never offers it on another device', async () => {
@@ -278,40 +265,13 @@ describe('Halley Help: the goal card', () => {
 
 // Decision 57 (descoped): the known-problems shelf / "Here's an easier way" and its test were removed.
 
-describe('Halley Help: a person at every layer', () => {
-  it('"Ask … now" hands the case to the configured contact; with none set, "the office"', async () => {
+describe('Halley Help: the card the person saw', () => {
+  it('an editor or admin opening the case sees the last card the person saw', async () => {
     const t = await setup();
-    const first = await t.file(t.ruth);
-    // Changed by design (decision 35): the answer carries the contact's hours (none here)
-    expect(await (await t.call(t.ruth, 'POST', `/cases/${first}/ask-person`)).json()).toEqual({ name: 'the office', how: '', named: false });
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).contactName).toBeNull();
-
-    const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: 'joy@church.org' }] });
-    expect(put.status).toBe(200);
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json()).contactName).toBe('Joy');
-    // Decision 35: her hours go with her name, so the phone can say when she'll see it
-    // Decision 51: no hours are kept or sent
-    expect(HelpStatusSchema.parse(await (await t.call(t.ruth, 'GET', '/status')).json())).not.toHaveProperty('contactHours');
-    // Saving without contacts keeps them (older screens)
-    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.6, developerName: null });
-    expect(((await (await t.call(t.admin, 'GET', '/settings')).json()) as { contacts: unknown[] }).contacts).toHaveLength(1);
-
-    const older = await t.file(t.tom);
-    const second = await t.file(t.ruth);
-    // Out of hours too, it goes to Joy (decision 35)
-    expect(await (await t.call(t.ruth, 'POST', `/cases/${second}/ask-person`)).json()).toMatchObject({ name: 'Joy', named: true });
-    // Asked-for cases come first on the admin list, newest ask first
-    const list = HelpCaseListSchema.parse(await (await t.call(t.admin, 'GET', '/cases?scope=all')).json()).cases;
-    expect(list.slice(0, 2).map((c) => c.code)).toEqual([second, first]);
-    expect(list[0]!.askedPerson?.name).toBe('Joy');
-    expect(list.find((c) => c.code === older)!.askedPerson).toBeNull();
-    // Joy sees the card Ruth saw
-    await t.call(t.ruth, 'POST', `/cases/${second}/enrich`, { card: { id: 'goal_guess', line: 'It looks like you want to publish your changes. Right?', answers: ['Yes'], at: Date.now() } });
-    const d = HelpCaseResponseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${second}`)).json()).case;
+    const code = await t.file(t.ruth);
+    await t.call(t.ruth, 'POST', `/cases/${code}/enrich`, { card: { id: 'goal_guess', line: 'It looks like you want to publish your changes. Right?', answers: ['Yes'], at: Date.now() } });
+    const d = HelpCaseResponseSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${code}`)).json()).case;
     expect(d.lastCard?.line).toMatch(/publish your changes/);
-    // Changed by design (decision 75, fix round 5): the card's words, never "Joy has it"
-    expect(d.thread.at(-1)?.body).toMatch(/asked for a person\. It's on Joy's Help board\./);
-    expect(d.thread.at(-1)?.body).not.toMatch(/has it/);
   });
 });
 
@@ -342,8 +302,6 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     // "Already tried" is on the case, folded quietly for the developer
     const d = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
     expect(d.repairs.filter((r) => r.repair === 'restart_preview')).toHaveLength(1);
-    // Fix round 12: said once, in What Help noted (the case's repairs); not again as a conversation message
-    expect(d.thread.some((m) => m.body.startsWith('Already tried'))).toBe(false);
   });
 
   it('a part that was already working before the restart is never "fixed it" (fix round 11, Ken)', async () => {
@@ -359,8 +317,6 @@ describe('Halley Help: safe repairs that prove themselves', () => {
     }
     // The bundle's outcome agrees with its checks: before ok, after ok, not fixed, not reported quietly
     expect(rec).toMatchObject({ outcome: 'not_fixed', before: { state: 'ok' }, after: { state: 'ok' }, reportQuietly: false });
-    const d = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
-    expect(d.thread.some((m) => m.body.startsWith('Already tried'))).toBe(false);
     // Fix round 12: nothing failed and the part was already working, so it blocks nothing (not severity:high)
     const dev12 = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { severity: { level: string; words: string } } };
     expect(dev12.brief.severity).toEqual({ level: 'low', words: 'Blocks nothing now: it was already working.' });
@@ -419,27 +375,23 @@ describe('Halley Help: try it while I watch', () => {
     expect(HelpMeSchema.parse(await (await t.call(t.ruth, 'GET', '/me')).json()).watchLater.map((w) => w.code)).toContain(later);
   });
 
-  it('decision 94: what the strip saw goes into the one "Tried:" record (the helper, the brief)', async () => {
+  it('decision 94: what the strip saw goes into the one "Tried:" record (the brief, the receipt)', async () => {
     const t = await setup();
     const code = await t.file(t.ruth);
     await t.call(t.ruth, 'POST', `/cases/${code}/watch`, { state: 'running', prefix: 'b-w4tch2-' });
     const done = await t.call(t.ruth, 'POST', `/cases/${code}/watch`, { state: 'done', result: 'went_through' });
     expect(HelpCaseResponseSchema.parse(await done.json()).case.watch).toMatchObject({ state: 'done', result: 'went_through' });
-    const card = (await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json()) as { tenSeconds: string };
-    expect(card.tenSeconds).toContain('Tried: try it while I watch — it went through.');
     const dev = (await (await t.call(t.admin, 'GET', `/cases/${code}/developer`)).json()) as { brief: { alreadyTried: string[] } };
     expect(dev.brief.alreadyTried).toContain('Tried: try it while I watch — it went through');
-    // Fix round 12: a repair after the watch comes after it (Joy read Tomás's tries backwards), and the
-    // person's receipt says the watched try too
+    // Fix round 12: a repair after the watch comes after it, and the person's receipt says the watched try too
     t.cp.help.recordRepair(code, { repair: 'restart_preview', at: new Date(Date.now() + 60_000).toISOString(), where: 'server', outcome: 'not_fixed', before: { state: 'ok', code: 'preview_ready', ms: 1 }, after: { state: 'ok', code: 'preview_ready', ms: 1100 }, note: null, reportQuietly: false });
-    const after = (await (await t.call(t.admin, 'GET', `/cases/${code}/card`)).json()) as { tenSeconds: string };
-    expect(after.tenSeconds).toContain("Tried: try it while I watch — it went through, restart my draft's preview (it was already working).");
     const receipt = (await (await t.call(t.ruth, 'GET', `/cases/${code}/receipt`)).json()) as { sentence: string };
     expect(receipt.sentence).toContain("Help tried: try it while I watch — it went through, restart my draft's preview.");
     // A try that failed again says so
     const other = await t.file(t.ruth);
     await t.call(t.ruth, 'POST', `/cases/${other}/watch`, { state: 'done', result: 'failed' });
-    expect(((await (await t.call(t.admin, 'GET', `/cases/${other}/card`)).json()) as { tenSeconds: string }).tenSeconds).toContain('try it while I watch — it failed again');
+    const otherDev = (await (await t.call(t.admin, 'GET', `/cases/${other}/developer`)).json()) as { brief: { alreadyTried: string[] } };
+    expect(otherDev.brief.alreadyTried.join(' ')).toContain('try it while I watch — it failed again');
   });
 
   // Changed by design (decision 60): "Listen closer" is gone; "Try it while I watch" is the only live view

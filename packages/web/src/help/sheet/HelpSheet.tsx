@@ -65,7 +65,7 @@ import { deviceEvidence } from '../case-payload.js';
 import { captureReplayFrame, setReplayState } from '../replay/capture.js';
 import { sendReplay } from '../replay/send.js';
 import { OwnReplay } from '../replay/OwnReplay.js';
-import { answersOf, ASK_PERSON_ID, currentCard, filesOnOpen, footerOf, isEnding, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
+import { answersOf, currentCard, filesOnOpen, footerOf, isEnding, MYSELF_ID, somethingWrong, startEngine, step, type CardFooter, type EngineAction, type EngineEffect, type EngineState } from '../engine/engine.js';
 import { knownSoFar } from '../engine/known.js';
 import { RHYTHM_PHASE, type CardSource, type HelpActionId, type HelpCtx, type HelpIcon, type RecentProblem } from '../engine/types.js';
 import { noAlongside, type HelpAlongside, type HelpNavigator, type HelpOpenRequest, type HelpPlace } from '../HelpProvider.js';
@@ -75,7 +75,7 @@ import { setHelpStep } from '../safe.js';
 import { REPAIR_POLL_MS, REPAIR_WAIT_MS } from './repair-timing.js';
 import { Receipt } from './Receipt.js';
 import { TicketStub } from '../TicketStub.js';
-import { UNDO_PILL_BY_SITUATION, trackUndo, undoMs } from './undo.js';
+import { trackUndo, undoMs } from './undo.js';
 import { statusLine } from './status-line.js';
 import { LightsView } from './LightsView.js';
 import { deviceFactsFromUserAgent } from '../instrument.js';
@@ -194,7 +194,6 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
       workSaved: request.workSaved ?? null,
       canRetry: Boolean(request.retry),
       action: frozen?.trigger.action ?? recorder.recentIntent(),
-      contact: status?.contactName ?? null,
       goalGuesses: guess.confident ? guess.ranked : [],
       goal: request.goal ?? null,
       repairs: [],
@@ -212,9 +211,9 @@ async function prepare(request: HelpOpenRequest, place: HelpPlace, status: HelpS
  * light down), with who knows once it is sent. A card Help refused is not the AI resting: then
  * Help just carries on with its own questions, with no banner (fix round 1).
  */
-export function simpleModeLine(o: { aiAway: boolean; assistantDown: boolean; helpCapped: boolean; practiceAi: boolean; sent: boolean; contact: string | null; developer: string }): string | null {
-  if (!(o.aiAway || o.assistantDown || o.helpCapped || o.practiceAi)) return null;
-  const who = o.contact ? `${o.contact} and ${o.developer} know.` : `${o.developer.charAt(0).toUpperCase()}${o.developer.slice(1)} knows.`;
+export function simpleModeLine(o: { aiAway: boolean; assistantDown: boolean; helpCapped: boolean; sent: boolean; developer: string }): string | null {
+  if (!(o.aiAway || o.assistantDown || o.helpCapped)) return null;
+  const who = `${o.developer.charAt(0).toUpperCase()}${o.developer.slice(1)} knows.`;
   return `Basic help mode: the AI assistant is currently unavailable, but you can still send a report.${o.sent ? ` ${who} Please try again later.` : ''}`;
 }
 
@@ -232,7 +231,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
   const [goal, setGoal] = useState<HelpGoalState | null>(request.goal ?? null);
   const [repairs, setRepairs] = useState<HelpRepairRecord[]>([]);
   const [clarify, setClarify] = useState<{ asked: string[]; standing: string[]; says: string[] }>({ asked: [], standing: [], says: [] });
-  const [contact, setContact] = useState<string | null>(status?.contactName ?? null);
   const [engine, setEngine] = useState<EngineState | null>(null);
   const [lights, setLights] = useState<LightsReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -278,9 +276,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       prepared
         ? // The engine reads the countdown too, so "What didn't work?" asked during it takes its answer
           // (decision 76: the answer goes with the report; nothing is sent early)
-          { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, contact: contact ?? status?.contactName ?? null, told, sendingIn: undo ? Math.max(1, undo.left) : null }
+          { ...prepared.ctx, frozen, lights, allowance, developer: status?.developerName ?? prepared.ctx.developer, goal, repairs, clarify, told, sendingIn: undo ? Math.max(1, undo.left) : null }
         : null,
-    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, contact, told, undo],
+    [prepared, frozen, lights, allowance, status, goal, repairs, clarify, told, undo],
   );
   const ctxRef = useRef<HelpCtx | null>(null);
   ctxRef.current = ctx;
@@ -320,11 +318,9 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
       answers: st.answers,
       ...(st.goal ? { goal: st.goal } : goalRef.current ? { goal: { words: HELP_GOALS[goalRef.current.goalId].title, confirmed: goalRef.current.confidence === 'confirmed' } } : {}),
       ...(l ? { lights: { at: l.at, sentence: l.sentence, lights: l.lights, failed: l.failed } } : {}),
-      // A rehearsal: the practice switch was on (fix round 1: marked as practice everywhere)
-      ...(status?.practice ? { practice: { state: status.practice.state, since: status.practice.since, until: status.practice.until } } : {}),
       sentByPerson,
     };
-  }, [seenCard, status?.practice]);
+  }, [seenCard]);
 
   const deliver = useCallback(
     (kind: 'file' | 'enrich', code: string, body: CreateHelpCaseRequest | EnrichHelpCaseRequest) => {
@@ -579,12 +575,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     const c = ctxRef.current!;
     const g = goalRef.current;
     switch (e.act) {
-      case 'ask_person':
-        afterFiling(async () => {
-          const r = await helpApi.askPerson(c.code);
-          setContact(r.named ? r.name : null);
-        });
-        return;
       case 'point': {
         const goalId = e.goalId ?? g?.goalId;
         if (!goalId) return;
@@ -655,16 +645,12 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
     return () => clearInterval(t);
   }, [undo !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** "Undo": nothing is filed or sent; Halley keeps only a quiet note that it happened. */
+  /** "Undo": nothing is filed or sent. */
   const takeBack = useCallback(() => {
     withdrawnRef.current = true;
     holdRef.current?.();
     setUndo(null);
     setWithdrawn(true);
-    const c = ctxRef.current;
-    void helpApi
-      .note({ kind: 'withdrawn', ...(c?.route ? { route: c.route } : {}), ...(c && UNDO_PILL_BY_SITUATION[c.situation] ? { helpId: UNDO_PILL_BY_SITUATION[c.situation] } : {}) })
-      .catch((err) => console.warn('[halley] help: the quiet note could not be filed', err));
   }, []);
 
   // ---- the lights ----
@@ -862,7 +848,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
         }
       : lights;
   // One look in every layer, with an honest status line when Help runs without its AI
-  const simple = simpleModeLine({ aiAway: Boolean(agentRef.current?.aiAway), assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), practiceAi: status?.practice?.state === 'ai_529', sent: sendResult === 'sent' || sendResult === 'folded' || sendResult === 'already', contact: cardCtx?.contact ?? null, developer: cardCtx?.developer ?? 'the developer' });
+  const simple = simpleModeLine({ aiAway: Boolean(agentRef.current?.aiAway), assistantDown: ['down', 'no_answer'].includes(lights?.byLens.assistant?.state ?? ''), helpCapped: Boolean(allowance?.help.capped), sent: sendResult === 'sent' || sendResult === 'folded' || sendResult === 'already', developer: cardCtx?.developer ?? 'the developer' });
   const known = cardCtx && engine ? knownSoFar(cardCtx, frozen?.events ?? getRecorder().snapshot().events, engine.goal) : [];
   const reassure = card && cardCtx ? (card.reassure?.(cardCtx) ?? null) : null;
   const more = card && cardCtx ? (card.more?.(cardCtx) ?? null) : null;
@@ -933,8 +919,6 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                   sendingIn: undo ? Math.max(1, undo.left) : null,
                   withdrawn,
                   developer: ctx?.developer ?? status?.developerName ?? 'the developer',
-                  kept: engine.moment === 'stuck',
-                  asked: engine.cardId === 'asked' ? (cardCtx?.contact ? `On ${cardCtx.contact}'s Help board` : 'On the Help board') : null,
                 })
               : ''}
           </p>
@@ -1208,7 +1192,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, brain: g
                         type="button"
                         data-testid={`help-answer-${a.id}`}
                         className="min-h-10 font-medium underline underline-offset-4"
-                        style={{ color: a.id === ASK_PERSON_ID ? C.accent : C.soft }}
+                        style={{ color: C.soft }}
                         onClick={() => dispatch({ type: 'answer', answerId: a.id, at: now() })}
                       >
                         {a.label}
@@ -1343,14 +1327,11 @@ function Ticket({ code, delivery, failWhy, developer, sent }: { code: string; de
           ? failedWords(failWhy)
           : delivery === 'sending'
             ? 'Sending…'
-            : sent === 'stuck_note'
-              ? // The card above already says it stays in Halley (fix round 8: said once)
-                null
-              : sent === 'sent' || sent === 'folded' || sent === 'already'
-                ? `Sent to ${developer}. You'll see it move in My help.`
-                : sent === 'held'
-                  ? `Kept safe in Halley for ${developer}.`
-                  : 'Received.'
+            : sent === 'sent' || sent === 'folded' || sent === 'already'
+              ? `Sent to ${developer}. You'll see it move in My help.`
+              : sent === 'held'
+                ? `Kept safe in Halley for ${developer}.`
+                : 'Received.'
       }
     />
   );

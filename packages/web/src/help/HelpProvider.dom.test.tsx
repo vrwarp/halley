@@ -19,8 +19,7 @@ function caseDetail(code: string) {
     source: 'button',
     situation: null,
     summary: 'x',
-    stage: 'received',
-    stageLabel: 'Received',
+    line: 'Received. Help has it.',
     person: null,
     filedBy: null,
     onBehalfOf: null,
@@ -37,7 +36,6 @@ function caseDetail(code: string) {
     route: null,
     device: { events: 0, trigger: null, recorder: null },
     server: null,
-    thread: [],
   };
 }
 
@@ -64,7 +62,6 @@ beforeEach(() => {
     }
     if (url === '/api/help/cases' && method === 'POST') return json({ case: caseDetail((body as { code: string }).code) }, 201);
     if (/\/api\/help\/cases\/.+\/enrich$/.test(url)) return json({ case: caseDetail(decodeURIComponent(url.split('/')[4]!)) });
-    if (url === '/api/help/notes') return json({ ok: true }, 201);
     return json({ error: 'Not found' }, 404);
   }) as typeof fetch;
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -394,7 +391,7 @@ describe('Halley Help (DOM)', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/send'))).toBe(true));
   });
 
-  it('decision 28: Undo after a mis-tapped "That didn\'t work": nothing is filed or sent; only a quiet note stays in Halley', async () => {
+  it('decision 28: Undo after a mis-tapped "That didn\'t work": nothing is filed or sent', async () => {
     setUndoMs(5_000);
     onTestFinished(() => setUndoMs(10_000));
     render(
@@ -409,8 +406,6 @@ describe('Halley Help (DOM)', () => {
     expect((await screen.findByTestId('help-withdrawn')).textContent).toContain('Canceled. Nothing was sent.');
     // Fix round 3: the status line never says "Sent" after Undo
     expect(screen.getByTestId('help-status').textContent).toBe('Taken back: nothing was sent');
-    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/notes')).toBe(true));
-    expect(calls.find((c) => c.url === '/api/help/notes')!.body).toMatchObject({ kind: 'withdrawn', helpId: 'didnt-work.publish' });
     await new Promise((r) => setTimeout(r, 50));
     expect(filed()).toHaveLength(0);
     expect(calls.some((c) => c.url.includes('/send'))).toBe(false);
@@ -469,7 +464,7 @@ describe('Halley Help (DOM)', () => {
     expect(screen.getByTestId('help-reflect-line').textContent).toBe('Use “The Harvest Supper notice for Saturday will not go on the front page” as your answer?');
   });
 
-  it('struggle: the button pulses gently and a quiet note is filed, never a pop-up', async () => {
+  it('struggle: the button pulses gently, never a pop-up, and nothing is filed', async () => {
     const recorder = new FlightRecorder({ openStore: undefined, local: null });
     setRecorder(recorder);
     render(
@@ -482,8 +477,8 @@ describe('Halley Help (DOM)', () => {
     expect(screen.getByTestId('help-pulse-note').textContent).toBe('Need help with this?');
     expect(screen.getByTestId('help-button').getAttribute('data-help-pulse')).toBe('repeated_taps');
     expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() => expect(calls.some((c) => c.url === '/api/help/notes')).toBe(true));
-    expect(calls.find((c) => c.url === '/api/help/notes')!.body).toEqual({ kind: 'repeated_taps', helpId: 'publish-confirm' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
   it('when Halley is away, Help says it could not reach Halley and offers to try again', async () => {

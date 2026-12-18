@@ -74,6 +74,8 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     const page = await ctx.newPage();
     try {
+      const admin = await adminCtx.newPage();
+      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
       await signIn(page, stack.baseUrl, 'undo@thecrossing.website');
       await page.fill('input[placeholder*="Easter service times"]', 'Round two');
       await page.click('button:has-text("New edit")');
@@ -98,11 +100,6 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       await page.waitForTimeout(1_500);
       expect(await caseStatus(page, code)).toBe(404);
       await page.getByTestId('help-withdrawn-done').click();
-      // Only a quiet note stays, on the Help board
-      const admin = await adminCtx.newPage();
-      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
-      await admin.goto(`${stack.baseUrl}/?view=help-admin`, { waitUntil: 'networkidle' });
-      await expect.poll(async () => (await admin.getByTestId('help-stuck-notes').textContent()) ?? '').toContain('tapped “That didn’t work”, then took it back');
 
       // Not taken back: it goes after the undo
       await pill.click();
@@ -173,10 +170,11 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
       expect(await page.getByTestId('help-card-line').textContent()).toBe("That went through while I watched. I'll let the developer know anyway.");
       expect(await page.getByTestId('help-answer-carry_on').textContent()).toBe('Carry on');
       expect(await page.getByTestId('help-answer-send').count()).toBe(0);
-      // The watched try is in the one "Tried:" line the helper reads, and Sam's view says what it saw
-      const card = (await (await admin.request.get(`/api/help/cases/${watchCode}/card`)).json()) as { caseId: string; tenSeconds: string };
-      expect(card.tenSeconds).toMatch(/Tried: .*try it while I watch — it went through/);
-      await admin.goto(`${stack.baseUrl}/?view=help&case=${card.caseId}`, { waitUntil: 'networkidle' });
+      // The watched try is in the one "Tried:" record of the brief, and Sam's view says what it saw
+      const dev = (await (await admin.request.get(`/api/help/cases/${watchCode}/developer`)).json()) as { brief: { alreadyTried: string[] } };
+      expect(dev.brief.alreadyTried.join(' ')).toMatch(/try it while I watch — it went through/);
+      const caseId = ((await (await admin.request.get(`/api/help/cases/${watchCode}`)).json()) as { case: { id: string } }).case.id;
+      await admin.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
       await expect.poll(async () => (await admin.getByTestId('help-watch-live').textContent()) ?? '').toContain('Watched: it went through.');
       await page.getByTestId('help-answer-carry_on').click();
       await expect.poll(() => page.getByTestId('help-sheet').count()).toBe(0);
@@ -186,38 +184,25 @@ describe.concurrent('Halley Help, round 2 decisions (E2E)', () => {
     }
   });
 
-  it('35 and 41: "Ask Joy now" at night still goes to Joy (decision 51: no hours said); the ticket stub in My help', async ({ expect }) => {
-    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
+  it('41: the ticket stub in My help', async ({ expect }) => {
     const ruthCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, baseURL: stack.baseUrl });
     try {
-      const admin = await adminCtx.newPage();
-      await signIn(admin, stack.baseUrl, 'admin@thecrossing.website');
-      const put = await admin.request.put('/api/help/settings', { data: { helpDailyCapUsd: 0.5, developerName: null, contacts: [{ name: 'Joy', how: 'Church office', email: null }] } });
-      expect(put.status()).toBe(200);
       const ruth = await ruthCtx.newPage();
-      // A Wednesday, just before midnight, on Ruth's own clock
-      await ruth.clock.setFixedTime(new Date(2026, 11, 16, 23, 40));
-      await signIn(ruth, stack.baseUrl, 'ruth-night@thecrossing.website');
+      await signIn(ruth, stack.baseUrl, 'ruth-stub@thecrossing.website');
       await ruth.locator('[data-help-id="dashboard.title"]').click();
       await ruth.getByTestId('help-button').click();
+      const filed = ruth.waitForResponse((r) => r.url().endsWith('/api/help/cases') && r.request().method() === 'POST' && r.status() === 201);
       await ruth.getByTestId('help-answer-goal.start_draft').click();
-      await ruth.getByTestId('help-answer-ask_person').click();
-      // Changed by design (decision 51): no hours are kept or said; it still goes to Joy
-      await ruth.getByText("It's on Joy's Help board.").waitFor();
-      expect(await ruth.getByText(/isn't in just now|from 9:00/).count()).toBe(0);
+      await filed;
       const code = (await ruth.getByTestId('help-sheet-code').textContent())!;
-      // It went to Joy all the same
-      const asked = async () => ((await (await admin.request.get(`/api/help/cases/${code}`)).json()) as { case?: { askedPerson?: { name: string } | null } }).case?.askedPerson?.name;
-      await expect.poll(asked).toBe('Joy');
       await ruth.getByTestId('help-close').click();
-      // 41: the ticket stub with the code in My help, read out as "Your reference code"
+      // The ticket stub with the code in My help, read out as "Your reference code"
       await ruth.goto(`${stack.baseUrl}/?view=help`, { waitUntil: 'networkidle' });
       const stub = ruth.getByTestId('help-case-stub').first();
       await stub.waitFor();
       expect(await stub.getAttribute('aria-label')).toMatch(/^Your reference code: H L P, /);
       expect(await ruth.getByTestId('help-case-code').first().textContent()).toBe(code);
     } finally {
-      await adminCtx.close();
       await ruthCtx.close();
     }
   });

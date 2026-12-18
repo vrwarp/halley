@@ -1,7 +1,6 @@
 /**
- * A fake of the GitHub issues API for Halley Help's repository, in memory: issues, comments, labels,
- * linked pull requests (timeline cross-references), merges, and which commits the running build
- * contains (`compare`). Used by the server tests (through a fake `fetch`) and the e2e harness (over
+ * A fake of the GitHub issues API for Halley Help's repository, in memory: issues, comments and
+ * labels. Used by the server tests (through a fake `fetch`) and the e2e harness (over
  * HTTP). Every call is recorded with its body, so tests can check exactly what left.
  */
 export interface FakeIssue {
@@ -12,24 +11,10 @@ export interface FakeIssue {
   state: 'open' | 'closed';
   state_reason: string | null;
   comments: Array<{ id: number; body: string; created_at: string; user: { login: string } }>;
-  prs: number[];
-}
-
-export interface FakePull {
-  number: number;
-  state: 'open' | 'closed';
-  merged: boolean;
-  merge_commit_sha: string | null;
-  merged_at: string | null;
-  title: string;
-  body: string;
 }
 
 export class FakeHelpRepo {
   issues = new Map<number, FakeIssue>();
-  pulls = new Map<number, FakePull>();
-  /** Fix commits the running build contains. */
-  contains = new Set<string>();
   /** The next calls fail with these answers (the outbox's retries). */
   failNext: Array<{ status: number; message: string }> = [];
   calls: Array<{ method: string; path: string; body: unknown }> = [];
@@ -49,28 +34,8 @@ export class FakeHelpRepo {
     return this.calls.filter((c) => c.method !== 'GET').map((c) => JSON.stringify(c.body)).join('\n');
   }
 
-  comment(issue: number, body: string, login = 'the-developer'): void {
-    this.issues.get(issue)!.comments.push({ id: ++this.commentId, body, created_at: this.ts(), user: { login } });
-  }
-
-  openPr(issue: number): number {
-    const number = 500 + this.pulls.size + 1;
-    this.pulls.set(number, { number, state: 'open', merged: false, merge_commit_sha: null, merged_at: null, title: 'Fix it', body: `Fixes #${issue}` });
-    this.issues.get(issue)!.prs.push(number);
-    return number;
-  }
-
-  mergePr(pr: number, sha: string): void {
-    const p = this.pulls.get(pr)!;
-    Object.assign(p, { state: 'closed', merged: true, merge_commit_sha: sha, merged_at: this.ts() });
-  }
-
   close(issue: number, reason: 'completed' | 'not_planned' | 'duplicate'): void {
     Object.assign(this.issues.get(issue)!, { state: 'closed', state_reason: reason });
-  }
-
-  addLabel(issue: number, label: string): void {
-    this.issues.get(issue)!.labels.push(label);
   }
 
   /** Handles one API call (`path` after `/repos/<owner>/<repo>`), or null when it is not this repo's. */
@@ -86,7 +51,7 @@ export class FakeHelpRepo {
     let m: RegExpExecArray | null;
     if (method === 'POST' && path === '/issues') {
       const b = body as { title: string; body: string; labels?: string[] };
-      const i: FakeIssue = { number: ++this.n, title: b.title, body: b.body, labels: b.labels ?? [], state: 'open', state_reason: null, comments: [], prs: [] };
+      const i: FakeIssue = { number: ++this.n, title: b.title, body: b.body, labels: b.labels ?? [], state: 'open', state_reason: null, comments: [] };
       this.issues.set(i.number, i);
       return { status: 201, json: view(i) };
     }
@@ -116,18 +81,6 @@ export class FakeHelpRepo {
         return { status: 201, json: c };
       }
       return { status: 200, json: i.comments };
-    }
-    if ((m = /^\/issues\/(\d+)\/timeline$/.exec(path))) {
-      const i = this.issues.get(Number(m[1]));
-      return { status: 200, json: (i?.prs ?? []).map((pr) => ({ event: 'cross-referenced', source: { issue: { number: pr, pull_request: {} } } })) };
-    }
-    if ((m = /^\/pulls\/(\d+)$/.exec(path))) {
-      const p = this.pulls.get(Number(m[1]));
-      return p ? { status: 200, json: p } : { status: 404, json: { message: 'Not Found' } };
-    }
-    if ((m = /^\/compare\/([^.]+)\.\.\.(.+)$/.exec(path))) {
-      const fix = decodeURIComponent(m[1]!);
-      return { status: 200, json: { status: this.contains.has(fix) ? 'ahead' : 'behind' } };
     }
     return { status: 404, json: { message: `Unhandled fake help GitHub route: ${method} ${path}` } };
   }

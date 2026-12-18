@@ -19,7 +19,6 @@ import { HELP_LENS_TIMEOUT_MS, type HelpLensResult, type HelpServerLens, type Le
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { logFilesStatus } from '../log.js';
 import { serviceOutcomes } from './outcomes.js';
-import { practiceFault } from './practice.js';
 import type { HelpStore } from './store.js';
 
 export interface LensQuery {
@@ -50,8 +49,6 @@ async function healthLens(d: LensDeps): Promise<LensBody> {
   if (!dbOk) return { state: 'down', code: 'database_unavailable', facts: { db: false, supervisor: supervisor.ok } };
   const facts = { db: true, supervisor: supervisor.ok, logsPartial: Boolean(logs?.partial), buildSha: (process.env.HALLEY_BUILD_SHA || '').trim() || null };
   if (!supervisor.ok) return { state: 'degraded', code: 'supervisor_not_ready', facts };
-  // A full disk: cases wait on people's devices, logs are partial ("server disk full: logs partial")
-  if (practiceFault('disk_full')) return { state: 'degraded', code: 'disk_full', facts: { ...facts, logsPartial: true } };
   if (logs?.partial) return { state: 'degraded', code: 'logs_partial', facts };
   return { state: 'ok', code: 'answering', facts };
 }
@@ -80,7 +77,6 @@ function draftLens(d: LensDeps, q: LensQuery): LensBody {
 
 function previewLens(d: LensDeps, q: LensQuery): LensBody {
   if (!q.sessionId) return { state: 'not_applicable', code: 'no_draft_open' };
-  if (practiceFault('preview_down')) return { state: 'down', code: 'preview_stopped', facts: { practice: 1 } };
   const s = sessionFor(d, q);
   if (!s) return { state: 'unknown', code: 'draft_not_found' };
   const crash = d.ctx.driver.getCrashInfo?.(s.id) ?? null;
@@ -110,7 +106,6 @@ function assistantLens(d: LensDeps, q: LensQuery): LensBody {
 }
 
 async function emailLens(d: LensDeps): Promise<LensBody> {
-  if (practiceFault('email_refused')) return { state: 'down', code: 'email_refused' };
   if (!d.ctx.email) return { state: 'not_applicable', code: 'email_not_set_up' };
   const st = await d.ctx.email.status();
   const now = d.ctx.clock.now();
@@ -147,8 +142,7 @@ function githubLens(d: LensDeps): LensBody {
 
 function recentErrorsLens(d: LensDeps, q: LensQuery): LensBody {
   const now = d.ctx.clock.now();
-  // Rehearsals never count as real trouble (fix round 3)
-  const cases = d.store.listCasesSince(new Date(now - 60 * 60_000).toISOString()).filter((c) => c.moment !== 'idea' && !c.practice_json);
+  const cases = d.store.listCasesSince(new Date(now - 60 * 60_000).toISOString()).filter((c) => c.moment !== 'idea');
   const mine = q.user?.email.toLowerCase();
   const others = cases.filter((c) => c.person_email !== mine);
   const people = new Set(others.map((c) => c.person_email ?? `anon:${c.id}`));

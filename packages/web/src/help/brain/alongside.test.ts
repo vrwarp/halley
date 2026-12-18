@@ -26,7 +26,6 @@ function ctx(over: Partial<HelpCtx> = {}): HelpCtx {
     workSaved: null,
     canRetry: false,
     action: null,
-    contact: null,
     goalGuesses: [],
     goal: null,
     repairs: [],
@@ -96,26 +95,12 @@ describe('a person (and no known-problems shelf, decision 57)', () => {
     expect(scriptedBrain.card('workaround_sent', c)).toBeNull();
   });
 
-  // Changed by design (fix round 1): with nobody set up, Help says honestly who will see it and where
-  it('"Ask … now" is a normal answer on every question card: the configured name, else "Ask a person"', () => {
-    for (const [contact, label, line] of [
-      ['Joy', 'Ask Joy now', "It's on Joy's Help board."],
-      // Changed by design (fix round 3): it says where it goes
-      [null, 'Ask a person (on the Help board)', "It's on Halley's Help board. Nobody is set up to answer straight away; Sam or an admin will see it there."],
-    ] as const) {
-      const c = ctx({ contact });
-      const st = startEngine(scriptedBrain, c).state;
-      const a = answersOf(currentCard(scriptedBrain, c, st), c).find((x) => x.id === 'ask_person')!;
-      expect(a.label).toBe(label);
-      const r = step(scriptedBrain, c, st, { type: 'answer', answerId: 'ask_person', at: 1 });
-      expect(r.effects).toContainEqual(expect.objectContaining({ type: 'act', act: 'ask_person' }));
-      expect(r.effects[0]).toEqual({ type: 'file', sentByPerson: false });
-      expect(currentCard(scriptedBrain, c, r.state).line(c)).toBe(line);
-      // "I'll do it myself" closes Help and keeps the next step
-      const m = step(scriptedBrain, c, st, { type: 'answer', answerId: 'myself', at: 1 });
-      expect(m.state.closed).toBe(true);
-      expect(m.effects).toContainEqual(expect.objectContaining({ type: 'act', act: 'myself' }));
-    }
+  it('"I\'ll do it myself" closes Help and keeps the next step', () => {
+    const c = ctx({});
+    const st = startEngine(scriptedBrain, c).state;
+    const m = step(scriptedBrain, c, st, { type: 'answer', answerId: 'myself', at: 1 });
+    expect(m.state.closed).toBe(true);
+    expect(m.effects).toContainEqual(expect.objectContaining({ type: 'act', act: 'myself' }));
   });
 });
 
@@ -211,7 +196,7 @@ describe('rescue and try it while I watch', () => {
     const st = startEngine(scriptedBrain, c).state;
     expect(st.cardId).toBe('rescue');
     expect(st.usefulAtTap).toBe(0);
-    expect(answersOf(currentCard(scriptedBrain, c, st), c).map((a) => a.act).filter(Boolean)).toEqual(['rescue_put_back', 'rescue_copy', 'ask_person', 'myself']);
+    expect(answersOf(currentCard(scriptedBrain, c, st), c).map((a) => a.act).filter(Boolean)).toEqual(['rescue_put_back', 'rescue_copy', 'myself']);
   });
 
   it('is always optional, with a real Skip, never blocks sending, and can be saved for later', () => {

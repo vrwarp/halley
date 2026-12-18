@@ -37,7 +37,6 @@ export const HelpSupportActionSchema = z.discriminatedUnion('kind', [
    * person reads it and presses Send themselves.
    */
   z.object({ kind: z.literal('prepare_request'), text: z.string().trim().min(1).max(500) }).strict(),
-  z.object({ kind: z.literal('ask_person') }).strict(),
   z.object({ kind: z.literal('watch') }).strict(),
   z.object({ kind: z.literal('send') }).strict(),
   z.object({ kind: z.literal('close') }).strict(),
