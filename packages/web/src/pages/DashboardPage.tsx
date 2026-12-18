@@ -536,13 +536,21 @@ export function DashboardPage({
           <button
             type="button"
             onClick={() => onTabChange('drafts')}
-            className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
+            className={`inline-flex items-center gap-2 border-b-2 px-2.5 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
               tab === 'drafts'
                 ? 'border-stone-900 text-stone-900'
                 : 'border-transparent text-stone-600 hover:text-stone-900'
             }`}
           >
-            <span>
+            <span className="sm:hidden">
+              {isContributor ? 'Proposals' : 'Drafts'} (
+              {countOf(
+                submittedProposals.length + myDrafts.length + teamDrafts.length,
+                allSubmittedProposals.length + allMyDrafts.length + allTeamDrafts.length,
+              )}
+              )
+            </span>
+            <span className="hidden sm:inline">
               {isContributor ? 'Your Proposals' : 'Active Drafts'} (
               {countOf(
                 submittedProposals.length + myDrafts.length + teamDrafts.length,
@@ -559,14 +567,15 @@ export function DashboardPage({
           <button
             type="button"
             onClick={() => onTabChange('chats')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
+            className={`inline-flex items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
               tab === 'chats'
                 ? 'border-stone-900 text-stone-900'
                 : 'border-transparent text-stone-500 hover:text-stone-800'
             }`}
           >
             <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            Browse &amp; Ask ({myBrowseChats.length})
+            <span className="sm:hidden">Browse ({myBrowseChats.length})</span>
+            <span className="hidden sm:inline">Browse &amp; Ask ({myBrowseChats.length})</span>
           </button>
           <button
             type="button"
@@ -574,14 +583,19 @@ export function DashboardPage({
               onTabChange('history');
               void loadHistory();
             }}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
+            className={`inline-flex items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
               tab === 'history'
                 ? 'border-stone-900 text-stone-900'
                 : 'border-transparent text-stone-500 hover:text-stone-800'
             }`}
           >
             <History className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            Published History ({countOf(shownHistory.length, history.length)})
+            <span className="sm:hidden">
+              History ({countOf(shownHistory.length, history.length)})
+            </span>
+            <span className="hidden sm:inline">
+              Published History ({countOf(shownHistory.length, history.length)})
+            </span>
           </button>
         </div>
 

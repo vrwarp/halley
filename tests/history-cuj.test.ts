@@ -185,9 +185,9 @@ async function readWhere(page: Page): Promise<string> {
       ? `editor:${new URLSearchParams(location.search).get('session')}`
       : document.querySelector('[data-testid="load-error"]')
         ? 'load-error'
-        : /Continue with Google|Sign in/i.test(text) && !/Published History/.test(text)
+        : /Continue with Google|Sign in/i.test(text) && !/(?:Published )?History/.test(text)
           ? 'signin'
-          : /Published History/.test(text)
+          : /(?:Published )?History/.test(text)
             ? 'dashboard'
             : 'other';
     const dialogs = [...document.querySelectorAll('[role=dialog]')]
@@ -310,7 +310,7 @@ describe.each([
     const { page, close } = await open({ mobile });
     try {
       await page.goto(`${APP}/`);
-      await button(page, /Published History/).click();
+      await button(page, /(?:Published )?History/).click();
       await page.getByText('Live updates made in Halley and outside Halley').waitFor();
       expect(new URL(page.url()).searchParams.get('tab')).toBe('history');
       await page.reload();
