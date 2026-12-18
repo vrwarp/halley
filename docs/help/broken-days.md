@@ -160,8 +160,8 @@ someone's estimate: it is kept with the report but never moves the outage's time
 joins an outage the phones reported while that outage is still going, but never starts one by
 itself: when only the office log or an email says Halley was down, or the report arrives after the
 outage has already ended, it is an ordinary report to the developer, and nobody is told times
-Halley never saw. Such a report doesn't end by itself: it waits until an admin tells the person
-*Halley is answering again*. Its issue for the developer says it came from the office log (for example
+Halley never saw. Such a report doesn't end by itself: it ends when the developer closes its issue
+on GitHub. Its issue for the developer says it came from the office log (for example
 *the office log (they emailed)*), marks its time as an estimate, and asks nothing about a device. The developer gets one issue for it, with Halley's own notes
 gathered after it recovered. Everyone who reported it gets one message in Halley, for example
 *Halley was down from 9:10 to 9:40. Halley is working again. Thank you for telling us.* (or *for
@@ -169,13 +169,12 @@ about a minute around 23:59*, *for a few minutes around 9:12* when it was short)
 My help then end on the same words in place of the progress steps; so does the case for the office,
 whose suggested reply repeats those words. Nobody changed Halley, so it
 never says it was fixed. At the same moment the developer's issue says the people were told and
-closes by itself (as not planned: there was no code to fix), so an outage's issue offers the
-developer no *Halley is answering again* button: it ends once, by itself. The issue says Halley
+closes by itself (as not planned: there was no code to fix): it ends once, by itself. The issue says Halley
 wasn't answering (*no replay check (an outage: Halley wasn't answering)*), not that the problem was
 in front of Halley, and a restart caused by a practice run is never counted as its cause. When Halley
 was stopped on purpose for a practice run, the outage lasts until the stop ended. A practice run's
-issue closes as completed instead, and a single failure in front of Halley still waits for an
-admin's *Halley is answering again*.
+issue closes as completed instead, and a single failure in front of Halley ends when the developer
+closes its issue on GitHub.
 
 An email to Halley that says Halley is broken (or that contains a pasted report or its short line)
 becomes a help case too, with Halley's notes from that time. When the phone that made the code

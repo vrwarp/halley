@@ -22,7 +22,7 @@ import {
   type HelpAllowance,
   type HelpAnswer,
   type HelpCase,
-  HELP_ANSWERING_AGAIN_MESSAGE,
+  HELP_CLOSED_MESSAGE,
   type HelpCaseDetail,
   type HelpCaseMessage,
   type HelpEvent,
@@ -709,12 +709,12 @@ export class HelpService {
   }
 
   /**
-   * A case's own ending, in place of the dots running to Fixed: "answering again" (decision 43), a
+   * A case's own ending, in place of the dots running to Fixed: closed on GitHub with no fix, a
    * rehearsal that is over (fix round 6: a cleared practice case said "You'll see here when it
    * moves"), or its outage's message (decision 81).
    */
   endingOf(row: HelpCaseRecord): string | null {
-    if (row.outcome === 'answering_again') return HELP_ANSWERING_AGAIN_MESSAGE;
+    if (row.outcome === 'closed') return HELP_CLOSED_MESSAGE;
     if (practiceEnded(row)) return outageMessage('', '', undefined, { practice: true, developer: this.developerName() });
     return this.outages.endingOf(row);
   }

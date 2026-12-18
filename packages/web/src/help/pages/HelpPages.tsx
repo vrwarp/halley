@@ -143,7 +143,7 @@ function CaseRow({ c, onOpen, showPerson }: { c: HelpCase; onOpen: () => void; s
             Something new
           </p>
         )}
-        {c.outcome && c.outcome !== 'answering_again' && (
+        {c.outcome && (
           <p className="mt-1 text-xs" style={{ color: C.soft }}>
             {HELP_OUTCOME_LABELS[c.outcome]}
           </p>

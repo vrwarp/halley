@@ -94,10 +94,10 @@ export const HELP_STAGE_LABELS_HELPER: Record<HelpStage, string> = {
  * - `kept_back`: Help did not send it on its own (Joy can **Send to the developer**);
  * - `stuck_note`: a stuck moment: stays in Halley as a "hard to find" note (decision 11);
  * - `wont_fix`: the developer closed it as not planned;
- * - `answering_again`: a failure in front of Halley; the people were told "Halley is answering again;
- *   please try once more" (decision 43), never the ending message.
+ * - `closed`: the developer closed it as completed with no fix in Halley's code (a rebuild, a restart,
+ *   something outside Halley): closing on GitHub closes the case, and the people are told it is sorted.
  */
-export const HELP_OUTCOMES = ['sorted', 'kept_back', 'stuck_note', 'wont_fix', 'answering_again'] as const;
+export const HELP_OUTCOMES = ['sorted', 'kept_back', 'stuck_note', 'wont_fix', 'closed'] as const;
 export const HelpOutcomeSchema = z.enum(HELP_OUTCOMES);
 export type HelpOutcome = z.infer<typeof HelpOutcomeSchema>;
 
@@ -106,7 +106,7 @@ export const HELP_OUTCOME_LABELS: Record<HelpOutcome, string> = {
   kept_back: 'Kept back',
   stuck_note: 'Kept as a "hard to find" note',
   wont_fix: 'Not planned',
-  answering_again: 'Halley is answering again',
+  closed: 'Closed by the developer',
 };
 
 export const HELP_MOMENT_LABELS: Record<HelpMoment, string> = {

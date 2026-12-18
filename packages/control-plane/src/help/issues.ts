@@ -34,7 +34,7 @@ import {
   isHelpOwnEvent,
   isRoutineRequest,
   type HelpGoalId,
-  HELP_ANSWERING_AGAIN_MESSAGE,
+  HELP_CLOSED_MESSAGE,
   HELP_CONFIDENCE_WORDS,
   replayCheckLine,
   repairFoundItWorking,
@@ -962,14 +962,17 @@ export class HelpIssues {
       issue = this.getIssue(issue.id)!;
     }
     if (maxId !== lastId) issue = this.updateIssue(issue.id, { comment_cursor: `${maxId}|${maxTs}` });
-    // Won't fix: the person is told plainly (decision 57: no workaround or "easier way" is attached)
-    if (gi.state === 'closed' && gi.state_reason === 'not_planned') {
+    // Closing on GitHub closes the case. Not planned: "This won't change soon" (decision 57: no workaround
+    // is attached). Completed with no fix in Halley's code (a rebuild, a restart): "This is sorted now".
+    // A case that already has its ending (an outage's own message, decision 88; a rehearsal that is over;
+    // a fix it was told about) gets nothing more.
+    const noFix = gi.state === 'closed' && gi.state_reason !== 'not_planned' && !issue.pr_number && !issue.pr_merged_at;
+    if (gi.state === 'closed' && (gi.state_reason === 'not_planned' || noFix)) {
+      const wontFix = gi.state_reason === 'not_planned';
       for (const row of this.help.store.listCasesByIssue(issue.id)) {
-        // Decision 43: an issue closed after "answering again" is not planned on GitHub, never "won't change"
-        // (decision 88: nor after a real outage's own message)
-        if (row.outcome === 'wont_fix' || row.outcome === 'answering_again' || this.help.outages.endingOf(row)) continue;
-        this.help.store.updateCase(row.id, { outcome: 'wont_fix', news_at: this.iso() });
-        this.help.store.addMessage(row.id, 'system', "This won't change soon. Thank you for telling us.");
+        if (row.outcome === 'wont_fix' || row.outcome === 'closed' || row.stage === 'told' || this.help.endingOf(row)) continue;
+        this.help.store.updateCase(row.id, { outcome: wontFix ? 'wont_fix' : 'closed', news_at: this.iso() });
+        this.help.store.addMessage(row.id, 'system', wontFix ? "This won't change soon. Thank you for telling us." : HELP_CLOSED_MESSAGE);
       }
       return issue;
     }
@@ -1080,34 +1083,13 @@ export class HelpIssues {
   }
 
   /**
-   * Decision 43: a failure in front of Halley (a proxy, a server that was down) has no code fix to
-   * replay: the people are told "Halley is answering again. Please try once more", the issue says so,
-   * and it closes. Never the ending message, and no replay check.
-   */
-  async answeringAgain(issueId: string, by: string): Promise<boolean> {
-    const issue = this.getIssue(issueId);
-    if (!issue) return false;
-    // One ending (fix round 8): an issue already closed, or an outage's (it ends by itself, decision 88), gets nothing more
-    if (issue.state === 'closed' || this.help.store.listCasesByIssue(issue.id).some((r) => r.outage_id)) return true;
-    const now = this.iso();
-    for (const row of this.help.store.listCasesByIssue(issue.id)) {
-      // The tracker ends on the message that was sent (outcome `answering_again`), never "It's fixed"
-      this.help.store.updateCase(row.id, { outcome: 'answering_again', told_at: now, news_at: now });
-      this.help.store.addMessage(row.id, 'system', HELP_ANSWERING_AGAIN_MESSAGE);
-    }
-    this.toldAndClosed(issue, `The failure was in front of Halley (no code fix to replay), so the people were told "${HELP_ANSWERING_AGAIN_MESSAGE}" by an admin in Halley.`);
-    logger.info('help: people told Halley answers again', { code: 'HELP_ANSWERING_AGAIN', issueId: issue.id, by: by ? 'admin' : 'unknown' });
-    return true;
-  }
-
-  /**
    * Decision 88: a real outage that ended told its people by itself (the outage's own message), so its
-   * issue says so and closes, the same comment-and-close as "answering again". Rehearsals close as
+   * issue says so and closes as not planned (nothing changed in Halley's code). Rehearsals close as
    * completed instead (decision 82).
    */
   outageOver(issueId: string, message: string): void {
     const issue = this.getIssue(issueId);
-    // One ending: an issue already closed (by an admin's "answering again") gets no second comment
+    // One ending: an issue already closed (by the developer) gets no second comment
     if (!issue || issue.practice || issue.state === 'closed') return;
     this.toldAndClosed(issue, `The outage is over (no code fix to replay), so the people were told "${message}" by Halley itself.`);
   }
@@ -1360,7 +1342,7 @@ export class HelpIssues {
       const queued = this.db.prepared("SELECT COUNT(*) AS n FROM help_outbox WHERE issue_id = ? AND kind = 'update_issue' AND payload_json LIKE '%\"state\":\"closed\"%'").get(issue.id) as { n: number };
       if (queued.n > 0) continue;
       this.enqueue(issue.id, null, 'comment', { body: `${MARK} practice -->\nThis was a practice run: an admin was breaking Halley on purpose, and nothing was really down. The practice is over, so Halley closes this issue.` });
-      // Decision 82: a rehearsal closes as completed (only "answering again" is not planned, decision 43)
+      // Decision 82: a rehearsal closes as completed (only an outage that ended is not planned)
       this.enqueue(issue.id, null, 'update_issue', { state: 'closed', reason: 'completed' });
     }
   }

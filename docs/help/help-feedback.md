@@ -159,10 +159,11 @@ Other things you may see on your case:
 
 - **Not planned**: when the developer decides not to change Halley: *This won't change soon. Thank
   you for telling us.*
-- *Halley is answering again. Please try once more.*: when the problem was in front of Halley (a
-  network box), there is no fix to make, so this is the message instead of
-  "fixed". The case and My help then say it in place of the progress steps; they never say it was
-  fixed.
+- *This is sorted now. Thank you for telling us.*: when the developer closes the issue on GitHub as
+  completed without a fix in Halley's code (a rebuild or a restart sorted it, or the problem was
+  outside Halley). Closing on GitHub closes the case: there is no button for it in Halley. The case
+  and My help then say it in place of the progress steps; they never say it was fixed. The
+  developer's panel on an open issue with no fix says so: *Close the issue on GitHub as completed.*
 - *This was a practice run. Nothing was really down. Thank you, your report reached the developer.*:
   a report from a rehearsal that is over ends on this, on its own page too.
 - My help and your case always show the same one line about where it is. The ending is said once,
@@ -294,7 +295,7 @@ line says *Reproduced: flaky on the reported build*, and
 **Approve and send** waits until the check proves the fix; until then it is greyed out, with the line *Approve and send waits for the replay
 check* above it. A case where someone was stuck (nothing broke) has nothing to replay, so its
 message sends without the check (no **Can't be replayed, send anyway** and no *Sent without a replay check*
-for it). The same goes for a failure in front of Halley, which gets *Halley is answering again* instead.
+for it). A failure in front of Halley has no fix to replay either: close its issue on GitHub.
 A case where nothing failed on the device (or with no device) waits like any other, and its line gives
 that reason instead of a replay to run, with no waiting line under it:
 **Can't be replayed, send anyway** sends it. When the problem can't be replayed, **Can't be replayed, send anyway** sends it with

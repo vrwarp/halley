@@ -340,14 +340,12 @@ const devCase = (issue: Record<string, unknown> = {}) => ({
     expect(screen.getByTestId('help-send-anyway')).toBeTruthy();
   });
 
-  it('decision 43: in front of Halley, one plain message for the people, with no replay check', async () => {
-    routes[`/api/help/cases/${CODE}/developer`] = devCase({ hypothesis: { text: 'GET /api/auth/me answered 502 with no server line for its request id: the answer came from in front of Halley (a proxy or gateway)', confidence: 'possible' }, fixedMessage: null, state: 'open' });
-    routes['POST /api/help/issues/i1/answering-again'] = { told: true };
+  it('an open issue with no fix says how to close it: on GitHub, no button in Halley', async () => {
+    routes[`/api/help/cases/${CODE}/developer`] = devCase({ hypothesis: { text: 'GET /api/auth/me answered 502 with no server line for its request id: the answer came from in front of Halley (a proxy or gateway)', confidence: 'possible' }, fixedMessage: null, state: 'open', stage: 'sent', prNumber: null, fixCommit: null, fixLiveAt: null });
     render(<DeveloperPanel detail={detail} onChanged={() => {}} />);
-    const button = await screen.findByTestId('help-answering-again');
-    expect(button.textContent).toBe('Tell them: “Halley is answering again. Please try once more.”');
-    fireEvent.click(button);
-    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/help/issues/i1/answering-again')).toBe(true));
+    const note = await screen.findByTestId('help-dev-close-note');
+    expect(note.textContent).toContain('Close the issue on GitHub as completed. That closes the case here, and they are told “This is sorted now. Thank you for telling us.”');
+    expect(screen.queryByTestId('help-answering-again')).toBeNull();
   });
 
   it('the issue health board: open issues, people, still happening, and why the outbox waits', async () => {

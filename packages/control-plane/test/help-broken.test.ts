@@ -410,12 +410,9 @@ describe('outages, from the reports people left (no watchdog)', () => {
     t.cp.help.issues.outageOver(row.issue_id ?? t.cp.help.store.getCaseByCode(a)!.issue_id!, 'again');
     await t.cp.help.issues.drainOutbox(true);
     expect(issue.comments.filter((x) => x.body.includes('Halley answers again.'))).toHaveLength(1);
-    // Fix round 8: "answering again" on the server does nothing more for an outage's (closed) issue
-    const issueId = t.cp.help.store.getCaseByCode(a)!.issue_id!;
-    expect(await t.cp.help.issues.answeringAgain(issueId, 'admin')).toBe(true);
-    await t.cp.help.issues.drainOutbox(true);
-    expect(issue.comments.filter((x) => x.body.includes('Halley answers again.'))).toHaveLength(1);
-    expect(t.cp.help.store.getCaseByCode(a)!.outcome).not.toBe('answering_again');
+    // Reading the closed issue back keeps the outage's own ending: no "sorted" or "won't change" on top
+    await t.cp.help.issues.syncAll(true);
+    expect(t.cp.help.store.getCaseByCode(a)!.outcome).toBeNull();
     // The helper's suggested reply repeats the ending she was sent, not "you'll see it move"
     const card = HelpJoyCardSchema.parse(await (await t.call(t.admin, 'GET', `/cases/${a}/card`)).json());
     const ending = t.cp.help.endingOf(t.cp.help.store.getCaseByCode(a)!)!;

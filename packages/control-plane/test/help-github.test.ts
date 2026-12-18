@@ -1357,31 +1357,40 @@ describe('decision 53: Help\'s own lines fold into one count in the evidence tab
   });
 });
 
-describe('decision 43: a failure in front of Halley gets its own message, with no replay check', () => {
-  it('"Halley is answering again. Please try once more", the issue says why and closes; never the ending message', async () => {
+describe('closing on GitHub closes the case', () => {
+  it('closed as completed with no fix: "This is sorted now", never "fixed", and nothing more on GitHub', async () => {
     const t = await setup();
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-front1-1' });
     const issue = [...t.gh.issues.values()].at(-1)!;
-    const view = t.issues.issueView(t.issues.listIssues()[0]!);
-    expect(inFrontOfHalley(view)).toBe(true);
-    expect((await t.call(t.ruth, 'POST', `/issues/${view.id}/answering-again`)).status).toBe(403);
-    expect((await t.call(t.admin, 'POST', `/issues/${view.id}/answering-again`)).status).toBe(200);
-    await t.issues.drainOutbox(true);
-    const thread = t.cp.help.store.listMessages(t.cp.help.store.getCaseByCode(code)!.id).map((m) => m.body);
-    expect(thread).toContain('Halley is answering again. Please try once more.');
-    expect(thread.some((m) => /is fixed/.test(m))).toBe(false);
-    // The person's tracker ends on that message, not "It's fixed" (fix round 4)
-    const row = t.cp.help.store.getCaseByCode(code)!;
-    expect(row.outcome).toBe('answering_again');
-    expect(row.stage).not.toBe('told');
-    expect(t.issues.tracker(row).line).toBe('Halley is answering again. Please try once more.');
-    expect(issue.comments.some((c) => c.body.includes('no code fix to replay'))).toBe(true);
-    expect(issue.state).toBe('closed');
-    // Nothing was fixed in Halley's code: GitHub has it as not planned, and reading it back keeps the message
-    expect(issue.state_reason).toBe('not_planned');
+    const comments = issue.comments.length;
+    // The developer closes it on GitHub (a rebuild sorted it)
+    issue.state = 'closed';
+    issue.state_reason = 'completed';
     await t.issues.syncAll(true);
-    expect(t.cp.help.store.getCaseByCode(code)!.outcome).toBe('answering_again');
-    expect(t.cp.help.store.listMessages(row.id).some((m) => /won't change/.test(m.body))).toBe(false);
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    expect(row.outcome).toBe('closed');
+    expect(row.stage).not.toBe('told');
+    expect(t.issues.tracker(row).line).toBe('This is sorted now. Thank you for telling us.');
+    const thread = t.cp.help.store.listMessages(row.id).map((m) => m.body);
+    expect(thread.filter((m) => m === 'This is sorted now. Thank you for telling us.')).toHaveLength(1);
+    expect(thread.some((m) => /fixed|won't change/i.test(m))).toBe(false);
+    // Said once: reading it back again adds nothing
+    await t.issues.syncAll(true);
+    expect(t.cp.help.store.listMessages(row.id).filter((m) => m.body.startsWith('This is sorted now'))).toHaveLength(1);
+    await t.issues.drainOutbox(true);
+    expect(issue.comments.length).toBe(comments);
+  });
+
+  it('closed as not planned: "This won\'t change soon"', async () => {
+    const t = await setup();
+    const { code } = await t.fileBroken(t.ruth, { requestId: 'b-front2-1' });
+    const issue = [...t.gh.issues.values()].at(-1)!;
+    issue.state = 'closed';
+    issue.state_reason = 'not_planned';
+    await t.issues.syncAll(true);
+    const row = t.cp.help.store.getCaseByCode(code)!;
+    expect(row.outcome).toBe('wont_fix');
+    expect(t.issues.tracker(row).line).toBe("This won't change soon. Thank you for telling us.");
   });
 });
 

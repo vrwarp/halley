@@ -481,10 +481,10 @@ export function replayCheckProvesFix(check: HelpReplayCheck | null | undefined):
 }
 
 /**
- * Decision 43: failures in front of Halley (a proxy 502, a server that was down) get their own message,
- * with no replay check; it is not the ending message.
+ * Closing on GitHub closes the case: an issue closed as completed with no fix in Halley's code (a
+ * rebuild, a restart, something outside Halley) ends each of its cases on this message. Never "fixed".
  */
-export const HELP_ANSWERING_AGAIN_MESSAGE = 'Halley is answering again. Please try once more.';
+export const HELP_CLOSED_MESSAGE = 'This is sorted now. Thank you for telling us.';
 
 /** Whether an issue's failure was in front of Halley (no server line) or Halley was down: decision 43 applies. */
 export function inFrontOfHalley(issue: { hypothesis: { text: string } | null; labels?: string[]; title?: string }): boolean {
