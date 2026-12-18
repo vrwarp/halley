@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: 653be20
+reviewed: 24dd397
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -145,8 +145,12 @@ them nothing by email and sends nothing back about it.
   report to open its case.
 - Admins also have **Check GitHub now**, which reads every open issue back at once.
 
+![The Help board: the line about Halley at the top, then Reports with one row per report showing what happened, who, when and its GitHub issue (#1 · Open), and Check GitHub now on the right](images/help-board.jpg)
+
 Opening someone else's case shows what happened, what Help noted, the replay and the GitHub issue.
 Admins also read *Close the issue on GitHub to close this case.* beside an open issue.
+
+![A case as an admin sees it: the code and title, Sent to the developer with its GitHub issue, What Help noted, the replay pictures with Watch it, and the closed fold For the developer: the brief and the stitched trace](images/help-case.jpg)
 
 ## For admins: the developer's view
 
@@ -160,10 +164,10 @@ counted on one line, and Help's own taps folded into one *In Help* line, except 
 failed or that Halley's server noted a problem for), everything the person did and said, and
 **Copy everything for my coding agent**. The brief also says how to replay the problem on the
 developer's own copy of Halley (the typed words are left out), except when there is nothing to
-replay: a failure from in front of Halley, a case from a device where nothing failed (*no replay
-check (nothing failed on this device)*), a case an email made (*no replay check (no device came
-with it)*), or a stuck case, whose brief says why instead (*Reproduced: no replay check (in front
-of Halley)*).
+replay. The brief then says why instead: a failure from in front of Halley (*no replay check (in
+front of Halley)*), a case from a device where nothing failed (*no replay check (nothing failed on
+this device)*), a case an email made (*no replay check (no device came with it)*), or a stuck case
+(*no replay check (nothing broke)*).
 
 On the **Admin** screen, **Halley Help** has Help's own small daily AI allowance (separate from the
 editing allowance), the name messages use for the developer, where help issues go on GitHub, names

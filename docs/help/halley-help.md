@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and Help cases.
-reviewed: 653be20
+reviewed: 24dd397
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -58,6 +58,8 @@ while its AI looks. Then it shows one card:
 - **Type it instead**: a box to write your answer in your own words, then **Reply**. Help reads
   it and answers with a new card. It never turns into a long chat.
 
+![Halley Help open over the dashboard: the card's line at the top, three answer buttons (Restart my draft, Tell the developer, Not now), the Type it instead box with Reply, and Your code at the bottom](images/help-sheet.jpg)
+
 Help's AI has its own small daily allowance (separate from the assistant's) and runs on whichever
 AI service your Halley is set up with; admins can choose its model. It only ever answers with
 cards, and it can only look at Halley (its health checks, these help pages, and what you asked
@@ -69,7 +71,8 @@ When your draft or its preview seems stuck, Help may offer **Restart my draft**.
 it straight away; while it runs, Help says *Restart my draft…*. Then it says in one line how it
 went, for example *Restart my draft: fixed it.*, *Restart my draft: tried; it didn't help.* or
 *Restart my draft: it was already working, so that changed nothing Halley can see.*, and asks
-what next. It runs at most once for each problem, and it is skipped when the part of Halley that
+what next. Outside a draft (on the dashboard, say) there is nothing to restart, and it says
+*Restart my draft: not possible here.* It runs at most once for each problem, and it is skipped when the part of Halley that
 runs drafts isn't ready (restarting one draft couldn't help then). Your saved work is kept.
 
 ### When Help's AI is not available
