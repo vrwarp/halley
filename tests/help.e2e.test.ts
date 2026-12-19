@@ -85,7 +85,6 @@ describe.concurrent('Halley Help (E2E)', () => {
       // The dashboard is still there under the sheet
       expect(await page.locator('input[placeholder*="Easter service times"]').count()).toBe(1);
       await expect.poll(async () => (await page.getByTestId('help-card-line').textContent().catch(() => null)) ?? '', { timeout: 15_000 }).toBe('Publishing stopped before it finished. Your changes are still in your draft.');
-      await sheet.getByText('More').click();
       expect(await page.getByTestId('help-card-more').textContent()).toBe('Halley keeps your draft as it is.');
       const code = (await page.getByTestId('help-sheet-code').textContent())!;
       expect(code).toMatch(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);

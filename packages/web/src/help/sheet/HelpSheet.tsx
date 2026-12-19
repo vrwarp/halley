@@ -1,7 +1,7 @@
 /**
  * The Help sheet: slides up over the current screen (the person keeps their place), in Help's own
  * calm colour. On opening, the recorder freezes what happened and Help's agent answers with a card:
- * one line (detail behind More), up to four answers, and a box to type a reply instead. An answer
+ * one line (with a short detail under it), up to four answers, and a box to type a reply instead. An answer
  * asks the agent again, runs the one repair, sends the report, or closes Help.
  *
  * When the agent can't answer (signed out, no AI, its allowance used, no answer, an odd answer),
@@ -58,7 +58,6 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
   const frozen: FrozenCase | null = request.frozen ?? null;
   const [code] = useState(() => request.code ?? frozen?.code ?? getRecorder().newReferenceCode());
   const [view, setView] = useState<View>({ kind: 'thinking' });
-  const [more, setMore] = useState(false);
   const [reply, setReply] = useState('');
   const [words, setWords] = useState('');
   const [repairResult, setRepairResult] = useState<string | null>(null);
@@ -85,7 +84,6 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
   /** Asks the agent for the next card; anything but a good card shows the plain form. */
   const ask = async () => {
     setView({ kind: 'thinking' });
-    setMore(false);
     if (!place.signedIn) {
       setView({ kind: 'fallback' });
       return;
@@ -258,16 +256,9 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
                 {view.card.line}
               </p>
               {view.card.more && (
-                <div className="mt-1">
-                  <button type="button" className="text-sm font-medium underline underline-offset-4" style={{ color: C.soft }} onClick={() => setMore((v) => !v)}>
-                    {more ? 'Less' : 'More'}
-                  </button>
-                  {more && (
-                    <p data-testid="help-card-more" className="mt-1 text-base leading-relaxed" style={{ color: C.soft }}>
-                      {view.card.more}
-                    </p>
-                  )}
-                </div>
+                <p data-testid="help-card-more" className="mt-2 text-base leading-relaxed" style={{ color: C.soft }}>
+                  {view.card.more}
+                </p>
               )}
               <div className="mt-5 flex flex-col gap-2.5">
                 {view.card.answers.map((a, i) => (

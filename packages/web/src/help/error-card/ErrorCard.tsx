@@ -19,7 +19,7 @@ export interface ErrorCardProps {
   safety: ErrorCardSafety;
   /** A short extra line about what happened, in plain words (no codes or statuses). */
   what?: string | null;
-  /** The technical words (an HTTP status, an error message), folded under "More" (fix round 1). */
+  /** The technical words (an HTTP status, an error message), folded under "Technical details". */
   details?: string | null;
   onTryAgain?: (() => void | Promise<void>) | null;
   onGetHelp?: (() => void) | null;

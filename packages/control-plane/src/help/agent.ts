@@ -64,7 +64,7 @@ export const HELP_AGENT_TOOLS: ReadonlyArray<{ name: HelpAgentToolName; descript
       type: 'object',
       properties: {
         line: { type: 'string', description: 'One short line, at most 200 characters.' },
-        more: { type: 'string', description: 'Optional detail behind More, at most 600 characters.' },
+        more: { type: 'string', description: 'Optional: one or two short sentences shown under the line, at most 200 characters.' },
         answers: {
           type: 'array',
           minItems: 1,
@@ -231,7 +231,7 @@ export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user
   return { ok: false, reason: 'not_a_card' };
 }
 
-/** Keeps an agent card within the voice guide's shape (one line; More for detail). */
+/** Keeps an agent card within the voice guide's shape (one line, and a short detail under it). */
 function tidy(card: HelpAgentCard): HelpAgentCard {
   return { ...card, line: card.line.replace(/\s+/g, ' ').trim() };
 }

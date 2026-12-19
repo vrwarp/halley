@@ -42,7 +42,7 @@ describe('App initial load', () => {
     expect(me).toHaveBeenCalledTimes(1);
     // Changed by design with Halley Help: the calm error card replaced "Couldn't load Halley"
     expect(screen.getByText("That didn't work.")).toBeTruthy();
-    // Changed by design (fix round 1): plain words first; the technical message is folded under "More"
+    // Changed by design (fix round 1): plain words first; the technical message is folded under "Technical details"
     expect(screen.getByTestId('load-error').textContent).toContain("Halley didn't load.");
     expect(screen.getByTestId('help-error-details').textContent).toContain('Network down');
     expect(screen.getByText(/Retrying automatically in 1 second\./)).toBeTruthy();

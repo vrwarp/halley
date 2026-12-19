@@ -755,7 +755,7 @@ export function DashboardPage({
                             ).toLocaleDateString()}
                           </p>
                           {quoteBody && (
-                            <p className="mt-3 line-clamp-2 rounded-r-lg border-l-2 border-stone-300 bg-stone-50/80 px-3 py-2 text-xs text-stone-700">
+                            <p className="mt-3 line-clamp-4 rounded-r-lg border-l-2 border-stone-300 bg-stone-50/80 px-3 py-2 text-xs text-stone-700">
                               {isReplyWaiting && s.proposalLastComment?.authorName && (
                                 <strong className="text-stone-900">
                                   {s.proposalLastComment.authorName}:{' '}
@@ -858,14 +858,14 @@ export function DashboardPage({
                           s.proposalLastComment &&
                           s.proposalLastComment.kind === 'comment' &&
                           s.proposalLastComment.authorRole === 'editor' ? (
-                            <div className="mt-3 line-clamp-2 rounded-r-lg border-l-2 border-stone-300 bg-stone-50/80 px-3 py-2 text-xs leading-relaxed text-stone-700">
+                            <div className="mt-3 line-clamp-4 rounded-r-lg border-l-2 border-stone-300 bg-stone-50/80 px-3 py-2 text-xs leading-relaxed text-stone-700">
                               <span className="font-semibold text-stone-900">
                                 {s.proposalLastComment.authorName} replied:
                               </span>{' '}
                               &ldquo;{s.proposalLastComment.body}&rdquo;
                             </div>
                           ) : s.proposalStatus === 'changes_requested' && s.proposalFeedback ? (
-                            <div className="mt-3 line-clamp-2 border-l-2 border-amber-400 pl-3 text-xs leading-relaxed text-stone-700">
+                            <div className="mt-3 line-clamp-4 border-l-2 border-amber-400 pl-3 text-xs leading-relaxed text-stone-700">
                               <span className="font-semibold text-stone-900">
                                 {s.proposalReviewedByName || 'Reviewer'}:
                               </span>{' '}

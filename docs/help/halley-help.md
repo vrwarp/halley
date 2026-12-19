@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and Help cases.
-reviewed: 24dd397
+reviewed: 5c77e55
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -52,7 +52,7 @@ When Help opens, Halley keeps a note of what just happened on your device (which
 on, which requests failed, not what you typed into pages) and Help says **Looking at what happened…**
 while its AI looks. Then it shows one card:
 
-- one short line, and **More** for the detail behind it (**Less** hides it again);
+- one short line, sometimes with a sentence or two under it;
 - up to four buttons to tap. A button can ask Help a follow-up, restart your draft (see below),
   send a report to the developer, or close Help;
 - **Type it instead**: a box to write your answer in your own words, then **Reply**. Help reads
