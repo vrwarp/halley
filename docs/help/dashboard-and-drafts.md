@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 74696ec
+reviewed: 5c77e55
 sources:
   - packages/web/src/help/error-card/words.ts
   - packages/web/src/pages/DashboardPage.tsx
@@ -36,7 +36,7 @@ sources:
 - Trying to sign in again, however many times, does not lock your account in Halley. If one Google account is refused, choose the account your administrator added (often your church or work address, not a personal one).
 - Signing out does not delete anything. Text you typed in a chat's message box but did not send is kept in that browser for that chat, and is still there when you sign in again on the same browser.
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
-- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar saying *Something didn't load. Halley will try again by itself.* with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself (the card counts down: **Retrying automatically in … seconds.**). The technical message (for example an HTTP status) is folded under **More** on the card, for whoever helps you. **Try again** tries at once, **Get help** opens Halley Help; the topic `halley-help` covers it.
+- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar saying *Something didn't load. Halley will try again by itself.* with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself (the card counts down: **Retrying automatically in … seconds.**). The technical message (for example an HTTP status) is folded under **Technical details** on the card, for whoever helps you. **Try again** tries at once, **Get help** opens Halley Help; the topic `halley-help` covers it.
 
 ## Drafts and access levels
 

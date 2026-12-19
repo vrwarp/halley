@@ -139,9 +139,9 @@ describe('the Help sheet (DOM)', () => {
     expect(screen.getByTestId('help-thinking').textContent).toBe('Looking at what happened…');
     expect((await screen.findByTestId('help-card-line')).textContent).toBe('The preview stopped answering a minute ago.');
     expect(screen.getAllByTestId(/^help-answer-\d$/).map((b) => b.textContent)).toEqual(['Restart my draft', 'It happened again', 'Tell the developer', 'Never mind']);
-    expect(screen.queryByTestId('help-card-more')).toBeNull();
-    fireEvent.click(screen.getByText('More'));
+    // The detail is shown under the line, never folded behind a tap
     expect(screen.getByTestId('help-card-more').textContent).toBe('Your changes are saved in your draft.');
+    expect(screen.queryByText('More')).toBeNull();
     expect(screen.getByText('Type it instead')).toBeTruthy();
     expect(screen.getByTestId('help-sheet-code').textContent).toMatch(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);
     // What the agent was told: the place, as codes; nothing filed yet

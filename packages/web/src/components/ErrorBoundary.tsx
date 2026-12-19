@@ -81,7 +81,7 @@ export function LoadErrorScreen({
   safety = 'server_kept',
 }: {
   message: string;
-  /** The technical words, folded under "More" on the card (fix round 1). */
+  /** The technical words, folded under "Technical details" on the card. */
   details?: string | null;
   retryInMs: number | null;
   onRetry: () => void;
