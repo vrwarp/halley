@@ -131,8 +131,48 @@ function openHelp(props: { signedIn?: boolean; nav?: HelpNavigator } = {}) {
   fireEvent.click(screen.getByRole('button', { name: 'Help' }));
 }
 
+describe('closing Help keeps the conversation (doing a step means leaving Help)', () => {
+  it('opened again from the menu, it carries on: same code, same card, the reply kept, no new look; Start over begins afresh', async () => {
+    agentAnswers = [card({ line: 'Start a new website edit first.' }), card({ line: 'Now tap + Page at the top.' })];
+    openHelp();
+    await screen.findByText('Start a new website edit first.');
+    const code = screen.getByTestId('help-sheet-code').textContent;
+    fireEvent.change(screen.getByTestId('help-typed'), { target: { value: 'How do I add a page?' } });
+    fireEvent.click(screen.getByTestId('help-typed-send'));
+    await screen.findByText('Now tap + Page at the top.');
+    fireEvent.click(screen.getByTestId('help-close'));
+    expect(screen.queryByTestId('help-sheet')).toBeNull();
+    // The person does the step, then opens Help again
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+    expect(screen.getByTestId('help-card-line').textContent).toBe('Now tap + Page at the top.');
+    expect(screen.getByTestId('help-sheet-code').textContent).toBe(code);
+    expect(agentCalls()).toHaveLength(2);
+    // Asking again carries the whole conversation
+    fireEvent.click(screen.getByTestId('help-answer-1'));
+    await waitFor(() => expect(agentCalls()).toHaveLength(3));
+    expect((agentCalls()[2]!.body as { context: { turns: Array<{ reply: string }> } }).context.turns.map((t) => t.reply)).toEqual(['How do I add a page?', 'It happened again']);
+    // Start over: a fresh Help with a new code
+    fireEvent.click(await screen.findByTestId('help-start-over'));
+    await waitFor(() => expect(screen.getByTestId('help-sheet-code').textContent).not.toBe(code));
+    await waitFor(() => expect(agentCalls()).toHaveLength(4));
+    expect((agentCalls()[3]!.body as { context: { turns: unknown[] } }).context.turns).toEqual([]);
+  });
+
+  it('once the report went, opening Help again starts fresh', async () => {
+    openHelp();
+    await screen.findByTestId('help-card-line');
+    const code = screen.getByTestId('help-sheet-code').textContent;
+    fireEvent.click(screen.getByTestId('help-answer-2'));
+    await screen.findByTestId('help-sent-line');
+    fireEvent.click(screen.getByTestId('help-close'));
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+    await waitFor(() => expect(screen.getByTestId('help-sheet-code').textContent).not.toBe(code));
+    expect(screen.queryByTestId('help-sent-line')).toBeNull();
+  });
+});
+
 describe('the Help sheet (DOM)', () => {
-  it('opens over the screen, looks at what happened, then shows the agent card with More and up to four answers', async () => {
+  it('opens over the screen, looks at what happened, then shows the agent card with its detail and up to four answers', async () => {
     openHelp();
     expect(screen.getByRole('dialog', { name: 'Halley Help' })).toBeTruthy();
     expect(screen.getByText('The editor')).toBeTruthy();
@@ -146,6 +186,8 @@ describe('the Help sheet (DOM)', () => {
     expect(screen.getByTestId('help-sheet-code').textContent).toMatch(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);
     // What the agent was told: the place, as codes; nothing filed yet
     expect(agentCalls()[0]!.body).toMatchObject({ code: screen.getByTestId('help-sheet-code').textContent, context: { source: 'menu', route: '/?session=:x', sessionId: 's1', summary: null, turns: [], tried: [] } });
+    // Where they are, in plain words, so a "how do I" answer starts from there
+    expect((agentCalls()[0]!.body as { context: { where: string } }).context.where).toMatch(/^In a draft \(the editor\)/);
     expect(filed()).toHaveLength(0);
   });
 

@@ -28,7 +28,7 @@ import { HELP_COLORS as C, type HelpNavigator, type HelpOpenRequest, type HelpPl
 import { getRecorder } from '../instance.js';
 import { setReplayState } from '../replay/capture.js';
 import { sendReplay } from '../replay/send.js';
-import { failureCodes, momentOf, situationOf } from '../situation.js';
+import { failureCodes, momentOf, situationOf, whereWords } from '../situation.js';
 
 interface Props {
   request: HelpOpenRequest;
@@ -36,6 +36,12 @@ interface Props {
   status: HelpStatus | null;
   onClose: () => void;
   navigator: () => HelpNavigator | null;
+  /** Closed for now: the conversation is kept, so opening Help again carries on. */
+  hidden?: boolean;
+  /** Start over: a new Help, with a new code. */
+  onStartOver?: () => void;
+  /** The report went: the next Help starts fresh. */
+  onDone?: () => void;
 }
 
 type View = { kind: 'thinking' } | { kind: 'card'; card: HelpAgentCard; n: number } | { kind: 'fallback' } | { kind: 'sending' } | { kind: 'sent' } | { kind: 'failed'; why: 'away' | 'full' };
@@ -54,7 +60,7 @@ function trail(): string[] {
     .map((e) => (e.kind === 'intent' ? `intent:${e.action}` : e.kind === 'screen' ? `screen:${e.screen}` : '').slice(0, 80));
 }
 
-export function HelpSheet({ request, place, status, onClose, navigator }: Props) {
+export function HelpSheet({ request, place, status, onClose, navigator, hidden = false, onStartOver, onDone }: Props) {
   const frozen: FrozenCase | null = request.frozen ?? null;
   const [code] = useState(() => request.code ?? frozen?.code ?? getRecorder().newReferenceCode());
   const [view, setView] = useState<View>({ kind: 'thinking' });
@@ -73,6 +79,7 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
   const context = (): HelpAgentContext => ({
     source: request.source,
     route: place.route,
+    where: whereWords(place.screen, place.route),
     sessionId: place.sessionId,
     failure: failureCodes(frozen),
     trail: trail(),
@@ -110,19 +117,26 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
   }, []);
 
   useEffect(() => {
+    if (hidden) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, hidden]);
+
+  // Once the report went, the next Help starts fresh
+  useEffect(() => {
+    if (view.kind === 'sent') onDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.kind]);
 
   // The replay shows the card that was on screen
   const shownLine = view.kind === 'card' ? view.card.line : null;
   useEffect(() => {
-    setReplayState({ help: view.kind === 'card' ? { card: `ai.${view.n}`, line: view.card.line } : view.kind === 'fallback' ? { card: 'fallback' } : null });
+    setReplayState({ help: hidden ? null : view.kind === 'card' ? { card: `ai.${view.n}`, line: view.card.line } : view.kind === 'fallback' ? { card: 'fallback' } : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownLine, view.kind]);
+  }, [shownLine, view.kind, hidden]);
   useEffect(() => () => setReplayState({ help: null }), []);
 
   const caseBody = (sentByPerson: boolean) => {
@@ -214,6 +228,8 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
     else window.location.assign('/?view=help');
   };
 
+  if (hidden) return null;
+
   const button = 'flex min-h-12 w-full items-center rounded-2xl border bg-white px-4 text-left text-base font-medium hover:brightness-[0.98] disabled:opacity-50';
   const primary = 'min-h-12 rounded-2xl px-5 text-base font-semibold text-white disabled:opacity-50';
 
@@ -232,6 +248,11 @@ export function HelpSheet({ request, place, status, onClose, navigator }: Props)
           <p className="flex-1 text-sm font-semibold tracking-wide" style={{ color: C.accent }}>
             Halley Help
           </p>
+          {onStartOver && turns.current.length > 0 && view.kind !== 'sent' && view.kind !== 'sending' && (
+            <button type="button" data-testid="help-start-over" onClick={onStartOver} className="text-sm underline underline-offset-4" style={{ color: C.soft }}>
+              Start over
+            </button>
+          )}
           <button type="button" aria-label="Close Help" data-testid="help-close" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/70">
             <X className="h-5 w-5" />
           </button>

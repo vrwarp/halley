@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and Help cases.
-reviewed: 5c77e55
+reviewed: d0be7f8
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -46,11 +46,19 @@ There is no Help tab on the edge of the screen. Help slides up from the bottom o
 your screen stays where it was underneath; close it (the cross, top right, **Close Help**) and you
 are back where you were.
 
+Closing Help doesn't end it. When Help tells you to do something, close it, do the step, and open
+**Help** from the menu again: it carries on where you left off, with the same code and what you
+already said, for half an hour. **Start over** at the top of Help begins a fresh one. Help starts
+fresh by itself once your report has been sent, and when you open it from an error card or from the
+assistant's **Open Help** card (that is a new problem).
+
 ## How Help answers
 
 When Help opens, Halley keeps a note of what just happened on your device (which screens you were
 on, which requests failed, not what you typed into pages) and Help says **Looking at what happened…**
-while its AI looks. Then it shows one card:
+while its AI looks. Help also knows which screen you are on (the dashboard, a draft…), so for a "how
+do I…" question it starts from there: the first step or two, with each button's name and where it
+is. Then it shows one card:
 
 - one short line, sometimes with a sentence or two under it;
 - up to four buttons to tap. A button can ask Help a follow-up, restart your draft (see below),
@@ -179,8 +187,8 @@ find it in Halley.
 **Help only shows "What happened?". Is it broken?** No. Help's AI isn't available right now (or you
 are signed out), so Help asks you plainly. Your report still goes to the developer.
 
-**I closed Help by mistake. Is it lost?** Only reports you sent are kept, under **My help**. Open
-Help again and send it.
+**I closed Help by mistake. Is it lost?** No. Open **Help** from the menu again within half an hour
+and it carries on where you were. Reports you sent are under **My help**.
 
 **Can Help fix the website for me?** No. Help is the help desk, not the editor. It can restart your
 draft, and it tells the developer.
