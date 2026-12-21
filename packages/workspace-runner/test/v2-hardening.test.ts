@@ -41,6 +41,31 @@ describe('v2 workspace-runner hardening invariants', () => {
     expect(isDependencyMutationCommand('pnpm install')).toBe(true);
   });
 
+  it('deferSpeculativeFor leaves a speculative build that is already running to finish (the Publish window\'s screenshots must not restart the checks publishing needs)', async () => {
+    const clock = new ManualClock();
+    const queue = new FifoBuildQueue(5_000, 15_000, 2_000, () => {}, clock);
+    let preempted = false;
+    const running = await queue.acquire('sess-a', { priority: 'speculative', onPreempted: () => (preempted = true) });
+    queue.deferSpeculativeFor(3_000);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    clock.advance(1_000);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(preempted).toBe(false);
+    expect(queue.isLeaseActive(running.leaseId)).toBe(true);
+    // A new speculative build still waits for the deferral
+    let started = false;
+    const next = queue.acquire('sess-b', { priority: 'speculative' }).then((l) => {
+      started = true;
+      return l;
+    });
+    running.release();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(started).toBe(false);
+    clock.advance(2_100);
+    (await next).release();
+    expect(started).toBe(true);
+  });
+
   it('FifoBuildQueue waits for preempted speculative build cleanup before granting foreground lease and supports deferSpeculativeFor', async () => {
     const clock = new ManualClock();
     const queue = new FifoBuildQueue(5_000, 15_000, 2_000, () => {}, clock);
