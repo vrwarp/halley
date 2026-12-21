@@ -143,9 +143,11 @@ export class FifoBuildQueue {
   }
 
   /**
-   * Temporarily defers speculative background builds while CPU-sensitive foreground work
+   * Temporarily defers new speculative background builds while CPU-sensitive foreground work
    * (such as full-page Chromium visual-review screenshots on a 4-core Ryzen V1500B) is running.
-   * Any currently running speculative build is also preempted cleanly.
+   * A speculative build already running is left to finish: the Publish window is what asks for
+   * this, and publishing needs that very build (its verify joins it), so killing it only meant
+   * starting the same build again from scratch.
    */
   deferSpeculativeFor(durationMs: number): void {
     const until = this.clock.now() + Math.max(0, durationMs);
@@ -158,10 +160,6 @@ export class FifoBuildQueue {
       this.pump();
     }, Math.max(50, this.deferSpeculativeUntil - this.clock.now() + 20));
     this.deferTimer.unref?.();
-
-    if (this.active && this.active.priority === 'speculative' && !this.active.preempting) {
-      this.beginPreemption(this.active);
-    }
   }
 
   private isSpeculativeDeferred(): boolean {
