@@ -50,6 +50,8 @@ export const HelpAgentContextSchema = z
   .object({
     source: z.string().max(40),
     route: z.string().max(200).nullable(),
+    /** Where the person is right now, in plain words ("On the dashboard … No draft is open."). */
+    where: z.string().max(300).nullable().default(null),
     sessionId: z.string().max(200).nullable(),
     /** The failure, as codes: `502 /api/sessions/:x/publish publish.start`. */
     failure: z.string().max(300).nullable(),

@@ -1,6 +1,6 @@
 import { HELP_EVENT_SCHEMA_VERSION, type FrozenCase } from '@halley/shared';
 import { describe, expect, it } from 'vitest';
-import { failureCodes, momentOf, situationOf } from './situation.js';
+import { failureCodes, momentOf, situationOf, whereWords } from './situation.js';
 
 const fc = (trigger: FrozenCase['trigger']): FrozenCase => ({ v: HELP_EVENT_SCHEMA_VERSION, code: 'HLP-7K2Q-M4XA', createdAt: 0, expiresAt: 1, deviceId: '7K', trigger, events: [] });
 
@@ -25,5 +25,14 @@ describe('what a case is about', () => {
     expect(momentOf('general')).toBe('broken');
     expect(failureCodes(fc({ kind: 'http_5xx', status: 502, route: '/api/sessions/:x/publish', action: 'publish.start' }))).toBe('502 /api/sessions/:x/publish publish.start');
     expect(failureCodes(fc({ kind: 'manual' }))).toBeNull();
+  });
+});
+
+describe('where the person is, in plain words for Help\'s agent', () => {
+  it('names the screen and says when no draft is open', () => {
+    expect(whereWords('dashboard', '/')).toBe('On the dashboard: the list of drafts, Browse & Ask, and the Start a new website edit box. No draft is open.');
+    expect(whereWords('dashboard', '/?tab=history')).toContain('showing the History tab');
+    expect(whereWords('editor', '/?session=:x')).toMatch(/^In a draft \(the editor\)/);
+    expect(whereWords(null, null)).toBeNull();
   });
 });

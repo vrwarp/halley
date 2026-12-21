@@ -114,9 +114,15 @@ function isDisabled(el: Element): boolean {
 
 /** The answer for a disabled control under (x, y), or null (Help's own screens are skipped). */
 export function disabledAnswerAt(doc: Document, target: EventTarget | null, x: number, y: number): DisabledAnswer | null {
-  // Disabled controls receive no click, and in some browsers no pointer events either: look under the finger
+  // Disabled controls receive no click, and in some browsers no pointer events either: look under the
+  // finger. Only the top layer counts: the first control found wins (an open menu's item over a greyed-out
+  // button is a tap on the menu), and a disabled control must be the top element, hold it, or sit in it
+  // (a menu or backdrop covering it is not a tap on it)
   const under = typeof doc.elementsFromPoint === 'function' ? doc.elementsFromPoint(x, y) : [];
-  const el = under.find((e) => e.matches(CONTROL) && isDisabled(e)) ?? (target instanceof Element ? target.closest(CONTROL) : null);
+  const top = under[0] ?? null;
+  const first = under.find((e) => e.matches(CONTROL)) ?? null;
+  const onTop = first && isDisabled(first) && top && (first === top || first.contains(top) || top.contains(first)) ? first : null;
+  const el = under.length > 0 ? onTop : target instanceof Element ? target.closest(CONTROL) : null;
   if (!el || !isDisabled(el) || el.closest('[data-help-ui]')) return null;
   const labelled = el.closest('[data-help-id]');
   return disabledAnswer(labelled?.getAttribute('data-help-id'), labelled?.getAttribute('data-help-reason'));

@@ -43,6 +43,30 @@ export function momentOf(situation: HelpSituationId): HelpMoment {
   return HELP_SITUATIONS[situation].moment;
 }
 
+const DASHBOARD_TABS: Record<string, string> = { chats: 'the Browse & Ask tab', history: 'the History tab' };
+
+/** Where the person is, in plain words for Help's agent (from the app's own screen and route). */
+export function whereWords(screen: string | null, route: string | null): string | null {
+  switch (screen) {
+    case 'dashboard': {
+      const tab = /[?&]tab=([a-z]+)/.exec(route ?? '')?.[1];
+      return `On the dashboard: the list of drafts, Browse & Ask, and the Start a new website edit box${tab && DASHBOARD_TABS[tab] ? `, showing ${DASHBOARD_TABS[tab]}` : ''}. No draft is open.`;
+    }
+    case 'editor':
+      return 'In a draft (the editor): the chat with Halley and the preview of the site, with Browse and Edit, + Page, and Publish.';
+    case 'help':
+      return 'On My help (their Help reports). No draft is open.';
+    case 'help-admin':
+      return 'On the Help board. No draft is open.';
+    case 'admin':
+      return 'On the Admin screen. No draft is open.';
+    case 'sign-in':
+      return 'On the sign-in screen: not signed in yet.';
+    default:
+      return null;
+  }
+}
+
 /** The failure as codes for the agent: `502 /api/sessions/:x/publish publish.start`. */
 export function failureCodes(frozen: Pick<FrozenCase, 'trigger'> | null): string | null {
   if (!frozen || frozen.trigger.kind === 'manual') return null;

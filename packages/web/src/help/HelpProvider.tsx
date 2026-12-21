@@ -155,23 +155,50 @@ function DisabledNote({ note, onClose }: { note: { answer: DisabledAnswer; x: nu
   );
 }
 
+/** A closed Help carries on when opened again from the menu within this long. */
+export const HELP_RESUME_MS = 30 * 60_000;
+
 export function HelpProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<(HelpOpenRequest & { key: number }) | null>(null);
+  // Closing hides Help and keeps its conversation: doing what it says means leaving it for a moment
+  const [shown, setShown] = useState(false);
+  const closedAt = useRef<number | null>(null);
+  const done = useRef(false);
   const [place, setPlaceState] = useState<HelpPlace>(OFF.place);
   const [status, setStatus] = useState<HelpStatus | null>(null);
   const [note, setNote] = useState<{ answer: DisabledAnswer; x: number; y: number } | null>(null);
   const navRef = useRef<HelpNavigator | null>(null);
   const keyRef = useRef(0);
 
-  const open = useCallback((req: HelpOpenRequest) => {
+  const fresh = useCallback((req: HelpOpenRequest) => {
     setNote(null);
     keyRef.current += 1;
+    done.current = false;
+    closedAt.current = null;
+    setShown(true);
     // The recorder freezes what happened now (unless Help opened from a failure it already froze)
     const recorder = getRecorder();
     const frozen = req.frozen ?? recorder.freezeCase({ kind: 'manual' });
     setRequest({ ...req, frozen, code: frozen?.code ?? req.code ?? recorder.newReferenceCode(), key: keyRef.current });
   }, []);
-  const close = useCallback(() => setRequest(null), []);
+  const open = useCallback(
+    (req: HelpOpenRequest) => {
+      // From the menu, a Help closed a moment ago carries on; a new failure or the chat's card starts fresh
+      const resumable = req.source === 'menu' && !req.frozen && request && !done.current && closedAt.current !== null && Date.now() - closedAt.current < HELP_RESUME_MS;
+      if (resumable) {
+        setNote(null);
+        closedAt.current = null;
+        setShown(true);
+        return;
+      }
+      fresh(req);
+    },
+    [fresh, request],
+  );
+  const close = useCallback(() => {
+    closedAt.current = Date.now();
+    setShown(false);
+  }, []);
 
   const setPlace = useCallback((p: Partial<HelpPlace>) => {
     setPlaceState((prev) => {
@@ -201,7 +228,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     () => ({
       open,
       close,
-      isOpen: request !== null,
+      isOpen: request !== null && shown,
       setPlace,
       place,
       status,
@@ -209,16 +236,28 @@ export function HelpProvider({ children }: { children: ReactNode }) {
         navRef.current = nav;
       },
     }),
-    [open, close, request, setPlace, place, status],
+    [open, close, request, shown, setPlace, place, status],
   );
 
   return (
     <HelpContext.Provider value={value}>
       {children}
-      {note && !request && <DisabledNote note={note} onClose={() => setNote(null)} />}
+      {note && !shown && <DisabledNote note={note} onClose={() => setNote(null)} />}
       {request && (
         <HelpBoundary onClose={close}>
-          <HelpSheet key={request.key} request={request} place={place} status={status} onClose={close} navigator={() => navRef.current} />
+          <HelpSheet
+            key={request.key}
+            request={request}
+            place={place}
+            status={status}
+            onClose={close}
+            navigator={() => navRef.current}
+            hidden={!shown}
+            onStartOver={() => fresh({ source: 'menu' })}
+            onDone={() => {
+              done.current = true;
+            }}
+          />
         </HelpBoundary>
       )}
     </HelpContext.Provider>
