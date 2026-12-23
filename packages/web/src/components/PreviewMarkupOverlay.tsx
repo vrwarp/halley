@@ -1,4 +1,4 @@
-import { ArrowUpRight, Circle, CornerDownLeft, Square, Undo2 } from 'lucide-react';
+import { ArrowUpRight, Circle, CornerDownLeft, Square } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MARKUP_HALO_COLOR,
@@ -194,17 +194,17 @@ export function PreviewMarkupOverlay({
       aria-label="Screenshot quick markup"
       className="absolute inset-0 z-30 flex flex-col bg-[#0B0D10] ring-2 ring-inset ring-amber-600"
     >
-      {/* Preview-anchored markup bar. In narrow (mobile) frames the actions wrap onto a second row. */}
+      {/* Preview-anchored markup bar. In narrow (mobile) frames the actions wrap onto a second row and both rows fill the width. */}
       <div className="pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center px-2">
         <div
           role="toolbar"
           aria-label="Screenshot markup tools"
           onPointerDown={(e) => e.stopPropagation()}
-          className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl border border-white/15 bg-zinc-900/95 p-2.5 text-sm text-zinc-200 shadow-[0_16px_40px_rgba(0,0,0,0.5)] backdrop-blur transition-opacity ${
+          className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl border border-stone-300 bg-white p-2.5 text-sm text-stone-600 shadow-[0_12px_32px_rgba(28,25,23,0.28)] transition-opacity ${
             draft ? 'opacity-30' : ''
           }`}
         >
-          <div className="flex items-center gap-1">
+          <div className="flex grow items-center rounded-[13px] bg-stone-100 p-[3px]">
             {TOOLS.map(({ id, label, title, Icon }) => (
               <button
                 key={id}
@@ -212,10 +212,10 @@ export function PreviewMarkupOverlay({
                 onClick={() => setTool(id)}
                 aria-pressed={tool === id}
                 title={title}
-                className={`inline-flex h-11 items-center gap-1.5 rounded-xl px-3.5 transition ${
+                className={`inline-flex h-[38px] flex-1 items-center justify-center gap-1.5 rounded-[10px] px-3.5 transition ${
                   tool === id
-                    ? 'bg-white font-semibold text-zinc-900'
-                    : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                    ? 'bg-white font-semibold text-stone-900 shadow-[0_1px_4px_rgba(28,25,23,0.2)]'
+                    : 'text-stone-700 hover:text-stone-950'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -224,23 +224,22 @@ export function PreviewMarkupOverlay({
             ))}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex grow items-center gap-0.5">
             <button
               type="button"
               disabled={strokes.length === 0 || attaching}
               onClick={() => setStrokes((prev) => prev.slice(0, -1))}
               title="Undo last stroke (Ctrl/Cmd+Z)"
-              aria-label="Undo last stroke"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-35"
+              className="h-11 rounded-xl px-2.5 transition hover:bg-stone-100 hover:text-stone-900 disabled:pointer-events-none disabled:opacity-40"
             >
-              <Undo2 className="h-[18px] w-[18px]" />
+              Undo
             </button>
             <button
               type="button"
               disabled={strokes.length === 0 || attaching}
               onClick={() => setStrokes([])}
               title="Clear all markup"
-              className="h-11 rounded-xl px-3 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-35"
+              className="h-11 rounded-xl px-2.5 transition hover:bg-stone-100 hover:text-stone-900 disabled:pointer-events-none disabled:opacity-40"
             >
               Clear
             </button>
@@ -250,7 +249,7 @@ export function PreviewMarkupOverlay({
               disabled={attaching}
               onClick={onCancel}
               title="Cancel screenshot (Esc)"
-              className="h-11 rounded-xl px-3 text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+              className="h-11 rounded-xl px-2.5 transition hover:bg-stone-100 hover:text-stone-900 disabled:opacity-40"
             >
               Cancel
             </button>
@@ -259,7 +258,7 @@ export function PreviewMarkupOverlay({
               disabled={attaching}
               onClick={() => void handleAttach()}
               title="Attach screenshot to chat (Enter)"
-              className="inline-flex h-11 items-center gap-2 rounded-xl bg-amber-600 px-6 text-base font-semibold text-white shadow-sm transition hover:bg-amber-500 disabled:opacity-60"
+              className="ml-1.5 inline-flex h-11 grow items-center justify-center gap-2 rounded-xl bg-amber-600 px-6 text-base font-semibold text-white shadow-sm transition hover:bg-amber-500 disabled:opacity-60"
             >
               <span>{attaching ? 'Attaching…' : 'Attach'}</span>
               {!attaching && <CornerDownLeft className="h-4 w-4 opacity-90" />}
