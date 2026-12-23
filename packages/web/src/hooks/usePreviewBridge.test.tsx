@@ -350,7 +350,7 @@ describe('usePreviewBridge refreshPreview', () => {
       act(() => t.api().handlePreviewLoad());
     };
     load(broken);
-    expect(t.api().pageError).toEqual({ route: '/about', message: '' });
+    expect(t.api().pageError).toEqual({ route: '/about', message: '', checking: true });
     act(() => void t.api().navigatePreview('/'));
     expect(t.api().pageError).toBeNull();
 
@@ -358,6 +358,49 @@ describe('usePreviewBridge refreshPreview', () => {
     frame.contentDocument = works;
     t.answer({ type: 'halley:ready', route: '/about' });
     expect(t.api().pageError).toBeNull();
+  });
+
+  it('calls a page broken only once it knows why, or after loading it a second time', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ astroReady: true, astroState: 'ready' }));
+    const t = setup();
+    const location = { pathname: `/p/${baseSession.id}/thecrossing.website/`, href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`, reload: vi.fn(), replace: vi.fn() };
+    const frame = t.api().iframeRef.current as unknown as Record<string, unknown>;
+    frame.contentWindow = { location, postMessage: vi.fn() };
+    const load = async (error: string | null) => {
+      const doc = document.implementation.createHTMLDocument('Error');
+      doc.head.innerHTML = '<script type="module" src="/@vite/client"></script>';
+      if (error !== null) {
+        const overlay = doc.createElement('vite-error-overlay');
+        overlay.attachShadow({ mode: 'open' }).innerHTML = `<p id="message-content">${error}</p>`;
+        doc.body.append(overlay);
+      }
+      frame.contentDocument = doc;
+      const before = location.reload.mock.calls.length + location.replace.mock.calls.length;
+      act(() => t.api().handlePreviewLoad());
+      expect(t.api().pageError?.checking).toBe(true);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(6_000)));
+      return { error: t.api().pageError, reloaded: location.reload.mock.calls.length + location.replace.mock.calls.length > before };
+    };
+    // the preview server was stopped while it rendered the page (issue #129)
+    expect(await load('The service is no longer running: write EPIPE')).toMatchObject({ error: { checking: true }, reloaded: true });
+    // ... and a server that never recovers is not reloaded for ever, whatever the half page reports
+    for (let i = 0; i < 2; i++) {
+      t.answer({ type: 'halley:ready', route: '/' });
+      expect((await load('The service is no longer running')).reloaded).toBe(true);
+    }
+    expect(await load('The service is no longer running')).toEqual({
+      error: { route: '/', message: 'The service is no longer running', checking: false },
+      reloaded: false,
+    });
+    act(() => void t.api().navigatePreview('/'));
+    // cut off, no reason given
+    expect(await load(null)).toMatchObject({ error: { checking: true }, reloaded: true });
+    expect(await load(null)).toEqual({ error: { route: '/', message: '', checking: false }, reloaded: false });
+    expect(await load('x is not defined')).toEqual({
+      error: { route: '/', message: 'x is not defined', checking: false },
+      reloaded: false,
+    });
   });
 
   it('exposes whether live refresh works', () => {

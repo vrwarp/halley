@@ -457,8 +457,15 @@ export default {
           p.once('exit', onExit);
         });
 
-      signalProcessGroup(p, 'SIGTERM');
+      // The server alone first: when its compiler (an esbuild child) dies before it does, the page being
+      // rendered at that moment fails with "The service is no longer running", as if the site were broken.
+      try {
+        p.kill('SIGTERM');
+      } catch (err) {
+        ignoreCodes(err, ['ESRCH'], 'astro: stop dev server (already exited)');
+      }
       const exitedGracefully = await waitExit(1_500);
+      if (exitedGracefully) signalProcessGroup(p, 'SIGTERM'); // whatever it left behind
       if (!exitedGracefully && p.exitCode === null) {
         signalProcessGroup(p, 'SIGKILL');
         await waitExit(1_000);

@@ -23,6 +23,12 @@ describe('PreviewErrorCover', () => {
     await waitFor(() => expect(button.disabled).toBe(false));
   });
 
+  it('does not speak of an error before it is sure of one', () => {
+    render(<PreviewErrorCover checking working={false} isDraft hasDetails={false} onAskFix={async () => true} />);
+    expect(screen.getByRole('status').textContent).toContain('Loading the page…');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('can be asked again when nothing started', async () => {
     vi.useFakeTimers();
     try {
@@ -74,6 +80,6 @@ describe('recognising a broken preview page', () => {
       '<h2 id="name">ReferenceError</h2><div id="message-content">x is\n not defined</div><section id="code"><header><h2>pages/a.astro:3:5</h2></header></section>';
     const message = readPreviewError(doc);
     expect(message).toBe('ReferenceError: x is not defined (pages/a.astro:3:5)');
-    expect(fixPagePrompt({ route: '/a', message })).toContain('The page /a shows an error');
+    expect(fixPagePrompt({ route: '/a', message, checking: false })).toContain('The page /a shows an error');
   });
 });

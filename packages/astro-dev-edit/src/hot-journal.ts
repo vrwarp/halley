@@ -33,7 +33,7 @@ export interface HotSnapshot {
   changes: HotChange[];
   /** The caller asked for changes older than the journal still holds. */
   truncated: boolean;
-  /** Changes the file watcher missed and a scan had to recover, since this boot. */
+  /** Changes to the site's files the watcher missed and a scan had to recover, since this boot. */
   missedByWatcher: number;
 }
 
@@ -54,7 +54,7 @@ export const HOT_PONG_EVENT = 'halley:pong';
  * changed: a page rendered in between has the content file's revision but still the old content, so
  * this file needs a revision of its own.
  */
-const DATA_STORE = '.astro/data-store.json';
+export const DATA_STORE = '.astro/data-store.json';
 
 export function isIgnoredForRefresh(rel: string): boolean {
   return (
@@ -188,7 +188,9 @@ export class HotJournal {
       await new Promise((r) => setTimeout(r, 100));
     }
     for (const { kind, file } of missed) {
-      this.missed += 1;
+      // Astro writes its data store while the server starts, often before the watcher is ready to report
+      // it: worth replaying, but no sign of a watcher that does not work
+      if (file !== DATA_STORE) this.missed += 1;
       this.replaying = true;
       try {
         this.opts.replay(kind, path.join(this.root, file));
